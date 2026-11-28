@@ -30,7 +30,7 @@ import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, ttlText, shortRef, leaseHostSummary } from '/platforms.js';
 import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
-import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips } from '/usage.js';
+import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks } from '/ask-model.js';
@@ -5045,12 +5045,27 @@ function syncDockModel(n) {
   // the reader's mode switch, left of the model label where it is always in reach (owner 2026-11-28)
   const rc = n && !dock.multi && readerOn(n) ? state.replies.get(n) : null;
   const sw = rc ? `<button class="rd-mode" data-act="${rc.full != null ? 'less' : 'more'}" data-n="${escapeHtml(n)}">${rc.full != null ? 'last reply only' : '\u2191 earlier conversation'}</button>` : '';
-  const html = PROVIDER_LABEL[a] ? `${sw}<span class="dp ${a}">${PROVIDER_LABEL[a]}</span>${m ? `<span class="dm">${escapeHtml(m)}</span>` : ''}` : '';
+  if (n) loadDockUsage(n);
+  const html = PROVIDER_LABEL[a] ? `${sw}${dockUsageHtml(dockUsage.get(n)?.usage)}<span class="dr"><span class="dp ${a}">${PROVIDER_LABEL[a]}</span>${m ? `<span class="dm">${escapeHtml(m)}</span>` : ''}</span>` : '';
   if (dk.dmodel.dataset.h === html) return;
   dk.dmodel.dataset.h = html;
   dk.dmodel.innerHTML = html;
   dk.dmodel.classList.toggle('hidden', !html);
 }
+// context window, session tokens and cache of the send target (GET /api/session-usage), at most every 15 s per session
+const dockUsage = new Map();   // name -> { at, usage }
+async function loadDockUsage(n) {
+  const hit = dockUsage.get(n);
+  if (isPhone() || document.hidden || !['claude', 'codex'].includes(agentOf(n)) || (hit && Date.now() - hit.at < 15000)) return;
+  dockUsage.set(n, { at: Date.now(), usage: hit?.usage || null });
+  try {
+    const r = await fetch(`/api/session-usage/${encodeURIComponent(n)}`);
+    if (!r.ok) return;
+    dockUsage.set(n, { at: Date.now(), usage: (await r.json()).usage });
+    if (!dock.multi && state.active === n) syncDockModel(n);
+  } catch { /* offline: the last figures stay */ }
+}
+setInterval(() => { if (!dock.multi && state.active) loadDockUsage(state.active); }, 15000);
 dk.dmodel.onclick = (e) => { const b = e.target.closest('.rd-mode'); if (b) switchReaderMode(b.dataset.n, b.dataset.act); };
 
 function renderMultiRow() {

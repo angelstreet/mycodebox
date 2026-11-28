@@ -18,4 +18,12 @@ if [ -n "$rl" ]; then
   tmp="$(mktemp "$state/.claude-rl.XXXXXX")"
   printf '%s' "$rl" | jq -c --argjson at "$(date +%s%3N)" '{at: $at, rate_limits: .}' > "$tmp" && mv "$tmp" "$out" || rm -f "$tmp"
 fi
+# the context window size of this conversation, for the dashboard's usage line (session-usage.js): the conversation file does not carry it
+sid="$(printf '%s' "$in" | jq -r '.session_id // empty' 2>/dev/null)"
+win="$(printf '%s' "$in" | jq -r '.context_window.context_window_size // empty' 2>/dev/null)"
+if printf '%s' "$sid" | grep -Eq '^[0-9a-f-]{8,64}$' && printf '%s' "$win" | grep -Eq '^[1-9][0-9]*$'; then
+  mkdir -p "$state/context-window"
+  f="$state/context-window/$sid.json"
+  [ "$(cat "$f" 2>/dev/null)" = "{\"window\":$win}" ] || printf '{"window":%s}\n' "$win" > "$f"
+fi
 printf '%s' "$in" | jq -r '"\(.model.display_name // "claude")" + (if .rate_limits.five_hour then " 5h \(.rate_limits.five_hour.used_percentage | floor)%" else "" end) + (if .rate_limits.seven_day then " wk \(.rate_limits.seven_day.used_percentage | floor)%" else "" end)' 2>/dev/null || echo claude

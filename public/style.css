@@ -519,10 +519,16 @@ body{ display:flex; flex-direction:column; }
 .dock .keys button:active{ background:var(--bg-3); color:var(--ink); }
 .dock .keys button.danger{ color:var(--waiting); }
 .dock .row{ display:flex; gap:6px; align-items:flex-end; }
-.dock .dmodel{ display:flex; justify-content:flex-end; gap:8px; padding:0 8px; margin-top:-2px; font-size:11.5px; line-height:16px; white-space:nowrap; overflow:hidden; }
+.dock .dmodel{ display:grid; grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr); container-type:inline-size; align-items:baseline; column-gap:10px; padding:0 8px; margin-top:-2px; font-size:11.5px; line-height:16px; white-space:nowrap; overflow:hidden; }
+.dock .dmodel .dr{ grid-column:3; justify-self:end; display:flex; gap:8px; min-width:0; }
+.dock .dmodel .du{ grid-column:2; display:flex; gap:12px; font-size:11px; min-width:0; overflow:hidden; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+.dock .dmodel .du b{ color:var(--ink-3); font-weight:500; }
+.dock .dmodel .du .dux{ color:var(--ink-3); }
+.dock .dmodel .du .dug.high{ color:var(--waiting); }
+@container (max-width: 900px){ .dock .dmodel .du .dux{ display:none; } }   /* by the line's own width: the model name and the reader switch keep theirs */
 .dock .dmodel .dp{ color:var(--ink); }
 .dock .dmodel .dm{ color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; }
-.dock .dmodel .rd-mode{ margin-right:auto; background:none; border:1px solid var(--line-2); color:var(--ink-2); border-radius:999px; padding:0 9px; font:inherit; font-size:11px; line-height:16px; cursor:pointer; }
+.dock .dmodel .rd-mode{ grid-column:1; grid-row:1; justify-self:start; margin-right:auto; background:none; border:1px solid var(--line-2); color:var(--ink-2); border-radius:999px; padding:0 9px; font:inherit; font-size:11px; line-height:16px; cursor:pointer; }
 .dock .dmodel .rd-mode:hover{ color:var(--accent); border-color:var(--accent); }
 @media (max-width: 720px){ .dock .dmodel{ display:none; } }   /* phones: the terminal keeps the height */
 .dock textarea{

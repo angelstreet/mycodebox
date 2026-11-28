@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Context, session usage and cache under the message box** — for the selected Claude or Codex session: how full the context window is, the tokens the whole conversation used (subagents included) and the share read from the cache. Desktop and tablet; Codex shows no subagent split.
+
 - **The top bar's first usage line is no longer cut off** — with a disk warning the figures wrapped to three or four lines that did not fit the bar. The lines are tighter, with smaller text at 1420 px and below.
 
 - **An idle Codex session can be parked again** — Codex 0.172 keeps its own app-server daemon running below it, and Park refused every time with `running child process: … codex`. Those two daemon processes no longer count as work; any other child still refuses the park.

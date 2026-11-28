@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const app = readFileSync(join(root, 'app.js'), 'utf8'), css = readFileSync(join(root, 'style.css'), 'utf8');
 test('the dock model line carries the reader switch before the provider label and wires it to switchReaderMode', () => {
-  assert.match(app, /const html = PROVIDER_LABEL\[a\] \? `\$\{sw\}<span class="dp/);
+  assert.match(app, /const html = PROVIDER_LABEL\[a\] \? `\$\{sw\}\$\{dockUsageHtml\(dockUsage\.get\(n\)\?\.usage\)\}<span class="dr"><span class="dp/);
   assert.match(app, /dk\.dmodel\.onclick = .*switchReaderMode\(b\.dataset\.n, b\.dataset\.act\)/);
   assert.match(app, /async function switchReaderMode\(n, act\)/);
   assert.match(css, /\.dock \.dmodel \.rd-mode\{[^}]*margin-right:auto/);

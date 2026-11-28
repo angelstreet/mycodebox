@@ -1437,6 +1437,8 @@ With two or more Claude accounts the strip shows one entry per account instead o
 used-up one has a red name and reads `full`, with the return time above 1780 px (always in the tooltip and the sheet). A standby
 account's percentages are its last reading. Only the account in use colours the strip.
 
+**The usage line under the message box.** `GET /api/session-usage/<session>` (`session-usage.js`; `{usage: null}` for MiniMax, a shell or no reply yet) gives `context {used, window, pct}`, `total` and `subagents` token counts and `cachePct` (cache reads over all input). Claude: the conversation file plus `<id>/**.jsonl`, one message counted once, read incrementally; `context.used` is the last main-thread call. The window size comes from the status line, kept in `<state>/context-window/<id>.json`; until it is known the line shows tokens only. It counts the current conversation, not earlier ones of the same tmux session. Codex: the rollout's newest `token_count` (no subagent split; the file is the newest one of the pane's folder, as for park). The browser asks at most every 15 s for the send target only; hidden on phones.
+
 | plan | source | notes |
 |---|---|---|
 | Codex | live account read: `codex app-server` over stdio JSON-RPC (`initialize`, `initialized`, `account/rateLimits/read`), killed after the answer, 20 s timeout, no model call | 5h = `primary` (300 min), week = `secondary` (10080 min); a window whose reset time has passed reads 0 % (`expired`) |

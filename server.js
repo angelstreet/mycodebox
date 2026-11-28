@@ -89,6 +89,7 @@
 //   GET  /api/quota             → plan windows (codex / claude / minimax); also pushed on /ws/status
 //   GET  /api/api-credit        → {at, month, orgs:[{org,label,budgetUsd,spentUsd,leftUsd,usedPercent,source,stale?,error?}]} Anthropic API spend this month per org (Admin API cost report, 15 min cache; ?force=1 pulls now, at most once a minute); pushed as apiCredit on /ws/status
 //   GET  /api/usage             → usage-summary.json (API-equivalent cost / tokens) + `sessions` {name:{todayCost, days[14]}} for live sessions; 404 when absent
+//   GET  /api/session-usage/<s> → { usage: context window, conversation tokens with subagents, cache } (session-usage.js)
 //   GET  /api/vm                → codebox health: cpu %, load vs cores, RAM, disks (also pushed on /ws/status)
 //   GET  /api/disk              → the disk-space policy: level, thresholds and the top consumers (also pushed on /ws/status)
 //                                 at 90 % used, starting new work is refused with 409 and the reason code `disk_low`
@@ -166,6 +167,7 @@ import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
+import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { createLimiter, createCoalescer } from './pane-cache.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
@@ -830,6 +832,7 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const NTFY_DONE = process.env.NTFY_DONE === '1';   // also alert when a turn finishes (off: only 'needs you' + disk)
 const NTFY_DEBOUNCE_MS = 60000;
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
+const sessionUsage = createSessionUsage({ stateDir: STATE_DIR });
 const push = createPush({ stateDir: STATE_DIR });
 const LINKS = publicLinks();   // langfuse / https PUBLIC_URL for the UI, from env only
 let assetlinks = null;         // /.well-known/assetlinks.json body from ANDROID_APP_* env or $STATE_DIR/assetlinks.json
@@ -3012,6 +3015,18 @@ async function handleHttp(req, res) {
     for (const e of ev) { const at = Date.parse(e.at); if (at) items.push({ at, kind: e.kind || 'event', text: String(e.title || '').slice(0, 200) + (e.body ? ' — ' + String(e.body).split('\n')[0].slice(0, 160) : ''), manager: true }); }
     items.sort((a, b) => a.at - b.at);
     return json(res, 200, { session, items: items.slice(-200) });
+  }
+  if (req.method === 'GET' && p.startsWith('/api/session-usage/')) {   // the usage line under the dock input
+    const session = decodeURIComponent(p.slice('/api/session-usage/'.length));
+    const st = (latest || await poll().catch(() => null))?.status?.[session];
+    let usage = null;
+    if (st?.agent === 'claude' && st.claudeSessionId) usage = await sessionUsage.claude(st.claudeSessionId).catch(() => null);
+    else if (st?.agent === 'codex') {
+      const pane = (await listPanes().catch(() => new Map())).get(session);
+      const codex = await codexOfPane(pane?.pid || 0, await processTable(), pane?.cwd || HOME, codexSessionsDir).catch(() => null);
+      if (codex?.file) usage = await sessionUsage.codex(codex.file).catch(() => null);
+    }
+    return json(res, 200, { session, usage });   // null: nothing to show (MiniMax, a shell, no reply yet)
   }
   if (req.method === 'GET' && p.startsWith('/api/transcript/')) {
     const session = decodeURIComponent(p.slice('/api/transcript/'.length));
