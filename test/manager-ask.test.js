@@ -21,6 +21,10 @@ test('askOptions: numbered by position when the options carry no number; "2." / 
   assert.deepEqual(askOptions({ question: 'q' }), []);
 });
 
+test('askSummary: "1, additions only" keeps no stray comma in the reason', () => {
+  assert.equal(askSummary({ id: 'Q1', options: ['1 publish', '2 leave as is'], recommendation: '1, additions only' }).rec, '1 — publish (additions only)');
+});
+
 test('looseRecommendation: only free text that points at no option stays a note (the "Recommends" box is gone otherwise)', () => {
   assert.equal(looseRecommendation(Q206), '');
   assert.equal(looseRecommendation({ ...Q206, recommendation: '1 — why' }), '');

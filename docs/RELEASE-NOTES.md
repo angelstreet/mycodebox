@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Question popup: copy sits beside play; no stray comma in the recommendation** — with one question the copy icon is on the play button's row, as in the reader (several questions keep one per row); a recommendation written "1, reason" no longer reads "(, reason)" (2026-11-28) · area: dashboard
+
 - **The temp-folder cleanup list covers the lane log test** — `test/integration-log.test.js` creates `intlog-` folders that `TMP_PREFIXES` did not name, so `health-watch.test.js` failed on main and returned merges (2026-11-28) · area: tests
 
 - **Two lease-lock tests no longer fail on a busy host** — the calls that must succeed had 150 to 200 ms, and `lock()` checks that limit right after breaking a stale lock, so a slow host reported "busy" with the lock free and the lane returned a merge (2026-11-28). Those calls now wait up to 5 s; the calls that must be refused keep the short wait. Test-only change · area: tests
