@@ -197,10 +197,13 @@ export function codexResumeCommand({ base, sessionId }) {
   }
   return `${base} resume ${sessionId}`;
 }
+// Codex 0.172 keeps its own app-server daemon below the TUI for as long as the session lives: a Codex park was always refused as
+// "running child process" (2026-11-28). Only the daemon's two command lines; any other `codex` child is still work.
+const CODEX_HELPER_RE = /^\S*codex app-server (?:daemon pid-update-loop$|--listen .*--managed-daemon(?:\s|$))/;
 // Child processes of the agent pid that are not MCP servers or the agent's own helper: a running background command / job.
 export function busyChildren(pid, table) {
   return (table.children.get(pid) || []).map((c) => ({ pid: c, args: table.args.get(c) || '' }))
-    .filter((c) => !/mcp/i.test(c.args) && !MCODE_HELPER_RE.test(c.args.replace(/\\012|\n/g, ' ')));
+    .filter((c) => !/mcp/i.test(c.args) && !MCODE_HELPER_RE.test(c.args.replace(/\\012|\n/g, ' ')) && !CODEX_HELPER_RE.test(c.args));
 }
 // Owner-forced park (owner 2026-11-22): the processes to stop are the running work under the agent pid: its busy children and
 // everything below them, found by walking the pid tree (never a name pattern). MCP servers and the agent's helpers stay (they

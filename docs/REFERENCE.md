@@ -1521,6 +1521,8 @@ below that pid, answer "Exit and stop tasks" to Claude's background-work menu, t
 resumable session id. The result carries `killed:[{pid,cmd,sigkill?}]` and `leases:[ids]` (the session's leases are listed, never released);
 the toast and the CLI print them. The automatic usage-limit swap (`claudeLimitTick`), the archived-session auto-park and `POST .../park`
 without `force` keep every check. Tests: `test/parking.test.js` (force park, `ownChildTree`, a real process tree). Tests: `test/claude-accounts.test.js`.
+This force path covers Claude sessions only: a Codex or MiniMax park keeps every check. Codex's own app-server daemon (`codex app-server
+daemon pid-update-loop`, `codex app-server --listen ... --managed-daemon`) runs below an idle Codex TUI and never counts as a running child.
 
 Env: `CODEX_BIN` (default `~/.local/bin/codex`), `MINIMAX_AUTH_FILE` (mcode login file, default the `en`/prod one),
 `CLAUDE_RATE_LIMITS_FILE` override the paths.

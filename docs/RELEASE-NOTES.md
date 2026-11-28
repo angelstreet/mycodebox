@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An idle Codex session can be parked again** — Codex 0.172 keeps its own app-server daemon running below it, and Park refused every time with `running child process: … codex`. Those two daemon processes no longer count as work; any other child still refuses the park.
+
 - **A skill-only change is now deployed** — the lane took the assistant's skill files for documentation, so a fix to them was merged but never went live; they now deploy and need a release note like code · area: lane
 
 - **An early conflict return names only the files to fix** — it also listed the version file and release notes, which the lane resolves itself, so a session could have set out to fix them by hand · area: lane
