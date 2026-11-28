@@ -10,12 +10,16 @@
 //   (d) manager-bg  the MANAGER session starting a background command that is not its event wait: every background command wakes the manager
 //                 again when it ends (61 such wakes on 2026-11-11, 53 did nothing; TASK-239 G6). Only manager-wait.sh, `integrate wait`,
 //                 a `vpt-lease ... --wait` / `vpt-lease run` and cbsession may run in the background there.
-// Owner override: GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|all in the SESSION's environment (the owner starts it so). An override typed
+//   (e) live-checkout  a branch switch in the live dashboard checkout, also through a failed `cd` (2026-11-28); override name live-checkout
+// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|all in the SESSION's environment (the owner starts it so). An override typed
 // into the command itself is refused: the agent cannot grant it to itself. Fails open when the lease registry cannot be read.
 // Installed by scripts/install-guard-hooks.js into ~/.claude/settings.json (next to kill-guard.py). Pure logic in guardCommand().
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { restartBlocker } from '../routine-restart.js';
+import { liveCheckoutSwitch } from './live-checkout-guard.js';
 
 const deny = (rule, why) => ({ rule, why: `session-guard (${rule}): ${why}` });
 
@@ -109,8 +113,16 @@ export function managerBackground(cmd, { background = false, session = '', manag
     + 'cbsession run in the background.');
 }
 
+// ---- (e) a branch switch in the live dashboard checkout (scripts/live-checkout-guard.js) ----
+export function liveCheckout(cmd, opts) {
+  const hit = liveCheckoutSwitch(withoutHeredocs(cmd), opts);
+  return hit && deny('live-checkout', `\`${hit.slice(0, 120)}\` would switch the branch of the LIVE dashboard checkout, which serves the running dashboard (a failed \`cd\` did this on 2026-11-28). `
+    + 'Work in your own worktree and write `cd <worktree> || exit 1` before git commands (`git worktree add -b <branch> <dir> origin/main` makes one). `git switch main` is allowed. '
+    + 'A rollback the integration lane printed runs as `git -C <live checkout> checkout --detach <sha>`.');
+}
+
 // -> { rule, why } | null. override: the session environment's GHOSTY_GUARD_OVERRIDE (never the command's).
-export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [] } = {}) {
+export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [], cwd = '', live = '' } = {}) {
   const c = String(cmd || '');
   if (!c.trim()) return null;
   if (/\bGHOSTY_GUARD_OVERRIDE\s*=/.test(c)) return deny('override', 'GHOSTY_GUARD_OVERRIDE is the owner\'s switch, read from the session environment; it cannot be set inside a command. Use the route / lease the refusal named, or ask with STATUS: needs-manager.');
@@ -118,6 +130,7 @@ export function guardCommand(cmd, { leases = undefined, session = '', override =
   const on = (r) => !off.has(r) && !off.has('all');
   const opts = readFile ? { readFile } : {};
   if (on('manager-bg')) { const r = managerBackground(c, { background, session, managers }); if (r) return r; }
+  if (on('live-checkout')) { const r = liveCheckout(c, { cwd, live }); if (r) return r; }
   if (on('sql')) { const r = sqlWrite(c, opts); if (r) return r; }
   if (on('host-config')) { const r = hostConfigWithoutDevices(c, opts); if (r) return r; }
   if (on('restart') && RESTART.test(c)) {
@@ -139,12 +152,12 @@ const liveLeases = () => { try { return JSON.parse(execFileSync('vpt-lease', ['l
 if (import.meta.url === `file://${process.argv[1]}`) {
   let raw = '';
   process.stdin.on('data', (d) => { raw += d; }).on('end', () => {
-    let cmd = '', background = false;
-    try { const ti = JSON.parse(raw)?.tool_input; cmd = ti?.command || ''; background = ti?.run_in_background === true; } catch { /* not a hook call */ }
+    let cmd = '', background = false, cwd = '';
+    try { const j = JSON.parse(raw), ti = j?.tool_input; cwd = j?.cwd || ''; cmd = ti?.command || ''; background = ti?.run_in_background === true; } catch { /* not a hook call */ }
     let managers = ['manager'];
     try { const j = JSON.parse(readFileSync(`${process.env.GHOSTY_STATE_DIR || `${process.env.HOME}/.local/state/ghosty`}/manager.json`, 'utf8')); if (Array.isArray(j?.managerSessions) && j.managerSessions.length) managers = j.managerSessions; } catch { /* default */ }
     let r = null;
-    try { r = guardCommand(cmd, { leases: liveLeases, session: sessionName(), override: process.env.GHOSTY_GUARD_OVERRIDE || '', background, managers }); } catch { r = null; }   // a guard bug never blocks a session
+    try { r = guardCommand(cmd, { leases: liveLeases, session: sessionName(), override: process.env.GHOSTY_GUARD_OVERRIDE || '', background, managers, cwd, live: process.env.GHOSTY_LIVE_CHECKOUT || join(homedir(), 'ghosty-sessions') }); } catch { r = null; }   // a guard bug never blocks a session
     if (r) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.why } }));
   });
 }

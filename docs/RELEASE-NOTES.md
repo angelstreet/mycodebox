@@ -6,7 +6,11 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- **Parked suggestions can be answered on desktop again** — with nothing else waiting, NEEDS YOU counted 0 and the whole strip was hidden, taking the "suggestions" button with it. The strip now stays while that button is there and is still hidden when empty (2026-11-28) · area: dashboard
+- **Agents cannot switch the live dashboard folder to another branch** — a failed `cd` once let a branch switch run there. The session guard now refuses it, also after a failed `cd`; going back to main, file restores and the lane's rollback command (which names the checkout) still run. Claude sessions only (2026-11-28) · area: harness
+
+- **Live browser checks cannot write, and the NEEDS YOU strip has a browser test** — `scripts/live_check.py` answers every write itself unless it is explicitly allowed; `test/needs-you-visibility.test.js` checks in a real browser when the strip is on screen (2026-11-28) · area: tests
+
+- **The desktop NEEDS YOU strip keeps its "suggestions" button** — once the button stopped being counted, a count of 0 hid the whole strip with the button in it. The strip now stays while the button is there and is still hidden when empty (2026-11-28) · area: dashboard
 
 - **A dashboard restart waits for a running UI review** — a restart threw the review away and the request started it over (one started over about 5 times while other changes deployed). `scripts/safe-restart.sh` now waits for it, 10 minutes at most (`GHOSTY_REVIEW_WAIT_MIN`, 0 = off), then restarts anyway; the deploy guard is unchanged and read again before the restart. Tests in `test/safe-restart.test.js` · area: integration lane
 
