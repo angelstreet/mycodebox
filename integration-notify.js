@@ -108,7 +108,7 @@ export function reviewCannotEvent(r) {
 function approvalNext(n) {
   const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager`;
   const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
-  return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself.`;
+  return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration).`;
 }
 export function integrationText(r) {
   if (!r || !isFinal(r.state)) return null;

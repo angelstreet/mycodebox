@@ -55,8 +55,9 @@ export function groupByRepo(requests) {
   for (const raw of requests) {
     const r = normRequest(raw);   // normalise once so the sort sees numeric timestamps and the row builders see deploy / version / env
     const k = r.repo || '(unknown repo)';
-    if (!repos.has(k)) repos.set(k, { repo: k, queue: [], running: [], results: [] });
+    if (!repos.has(k)) repos.set(k, { repo: k, queue: [], running: [], results: [], held: [] });
     const g = repos.get(k);
+    if (r.ownerApprovable) g.held.push(r);
     if (r.state === 'queued') g.queue.push(r); else if (r.state === 'running') g.running.push(r); else if (FINAL.includes(r.state)) g.results.push(r);
   }
   for (const g of repos.values()) {
@@ -104,19 +105,36 @@ export function resultRowHtml(r, now = Date.now()) {
     + (n.reason ? `<span class="lv-c lv-over">${bad ? icon('alert', 11) + ' ' : ''}${esc(n.reason)}</span>` : '') + '</div>';
 }
 
+// A request held as "needs approval" (the lane says which: ownerApprovable): what it waits on, the diff summary and the owner's
+// button. The button carries the commit shown, and the approval counts for that commit only.
+export function heldRowHtml(r, { armed = null } = {}) {
+  const n = normRequest(r);
+  const on = armed === `approve:${n.id}`;
+  const tail = String(n.tail || '').split('\n').slice(-TAIL_LINES).join('\n').slice(-1500);
+  return `<div class="lv-row idle iv-held" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">needs approval</span></span>`
+    + kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
+    + (n.reason ? `<span class="lv-c lv-over">${icon('alert', 11)} ${esc(n.reason)}</span>` : '')
+    + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '')
+    + `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-approve="${esc(n.id)}" data-iv-sha="${esc(n.branchSha)}">${icon('check', 12)} ${on ? `tap again to approve ${esc(sha12(n.branchSha))}` : 'approve'}</button></span></div>`;
+}
+
 export function viewHtml(data, { now = Date.now(), armed = null, limit = 8 } = {}) {
   if (data && data.ok === false) return `<div class="sheet-empty" role="alert">${esc(data.error || 'integration lane unavailable')}</div>`;
   const groups = groupByRepo(rowsOf(data));
   if (!groups.length) return '<div class="sheet-empty">No integration requests yet. A session hands off with <code>integrate request &lt;branch&gt;</code>.</div>';
   return groups.map((g) => `<section class="lv-env"><h3 class="lv-h">${icon('git-branch', 13)} ${esc(g.repo)}</h3>`
+    + (g.held.length ? `<h4 class="lv-h">${icon('alert', 12)} waiting for approval (${g.held.length})</h4>${g.held.map((r) => heldRowHtml(r, { armed })).join('')}` : '')
     + (g.running.length ? g.running.map((r) => runningRowHtml(r, now)).join('') : '<div class="sheet-empty">nothing running</div>')
     + (g.queue.length ? `<h4 class="lv-h">${icon('timer', 12)} queue (${g.queue.length})</h4>${g.queue.map((r) => queueRowHtml(r, { armed })).join('')}` : '')
-    + (g.results.length ? `<h4 class="lv-h">recent results</h4>${g.results.slice(0, limit).map((r) => resultRowHtml(r, now)).join('')}` : '')
+    + (g.results.length > g.held.length ? `<h4 class="lv-h">recent results</h4>${g.results.filter((r) => !r.ownerApprovable).slice(0, limit).map((r) => resultRowHtml(r, now)).join('')}` : '')
     + '</section>').join('');
 }
 
 // the two-tap rule: a tap arms the button, the same button tapped again fires. -> { arm, fire } (request id)
 export function tap(armed, id) { return armed === id ? { arm: null, fire: id } : { arm: id, fire: null }; }
+export function approveRequest(id, sha) {
+  return actionRequest(id) && /^[0-9a-f]{40,64}$/.test(String(sha || '')) ? { url: `/api/integration/requests/${encodeURIComponent(id)}/owner-approve`, body: { sha } } : null;
+}
 export function actionRequest(id) {
   return /^[\w.-]{1,64}$/.test(String(id || '')) ? { url: `/api/integration/requests/${encodeURIComponent(id)}/cancel`, body: {} } : null;
 }

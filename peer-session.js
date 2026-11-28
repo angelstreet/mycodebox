@@ -4,7 +4,7 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 
-const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 3000 }, (e, stdout) => resolve(e ? '' : String(stdout))));
+const run = (cmd, args) => new Promise((resolve) => execFile(cmd, args, { timeout: 3000 }, (e, stdout) => resolve(e ? null : String(stdout))));
 
 // parent pid from /proc/<pid>/stat (the command name may hold spaces and brackets: read after the last ')')
 export async function parentOf(pid, read = readFile) {
@@ -15,15 +15,17 @@ export async function parentOf(pid, read = readFile) {
   } catch { return 0; }
 }
 
-// panes: async () => [{ pid, name }] (every pane of every session). -> async (req) => session name | null
+// panes: async () => [{ pid, name }] (every pane of every session). -> async (req, { strict }) => session name | null
+// strict: a lookup that could not run (ss or the pane list failed) throws instead of reading as "no session".
 export function createPeerSession({ panes, exec = run, read = readFile, ss = 'ss', maxDepth = 64 } = {}) {
-  return async function peerSession(req) {
+  return async function peerSession(req, { strict = false } = {}) {
     const rp = Number(req?.socket?.remotePort), lp = Number(req?.socket?.localPort);
     if (!Number.isInteger(rp) || !Number.isInteger(lp) || rp <= 0 || lp <= 0) return null;
     const out = await exec(ss, ['-Htnp', `sport = :${rp} and dport = :${lp}`]);
+    if (out == null && strict) throw new Error('ss failed');
     const pids = [...new Set([...String(out).matchAll(/pid=(\d+)/g)].map((m) => Number(m[1])))];
     if (!pids.length) return null;
-    let list; try { list = await panes(); } catch { return null; }
+    let list; try { list = await panes(); } catch (e) { if (strict) throw e; return null; }
     const byPid = new Map((list || []).map((p) => [Number(p.pid), String(p.name)]));
     const found = new Set();
     for (const start of pids) {
