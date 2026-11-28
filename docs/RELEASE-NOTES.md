@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Merge reviews go first, and a restart no longer waits for a queued one** — the lane's reviews before a merge and after a deploy now ask for the review machine ahead of hand-run and nightly reviews (the reviewer side is in VirtualPyTest). The restart guard waits only for a lane review that holds the machine's review lock: one still queued has no work to lose. Tests `test/integration-ui-review.test.js`, `test/safe-restart.test.js` · area: integration lane, restart
+
 - **A busy review machine no longer sends a merge back** — one lock covers every UI review on the machine, hand-run ones too; a lane review that waited 10 minutes for it was returned although nothing had been judged. The lane now asks again itself, 3 tries in all; any other answer counts as before. Test `test/ui-review-busy.test.js` · area: integration lane · bug-0d71ebd1
 
 - **Question popup: copy sits beside play; no stray comma in the recommendation** — with one question the copy icon is on the play button's row, as in the reader (several questions keep one per row); a recommendation written "1, reason" no longer reads "(, reason)" (2026-11-28) · area: dashboard

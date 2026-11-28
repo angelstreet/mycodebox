@@ -50,7 +50,7 @@ if (command === 'systemctl') console.log('0');
     writeFileSync(join(dir, command), fake, { mode: 0o755 });
   }
   const result = spawnSync('/bin/bash', [resolve('scripts/safe-restart.sh'), ...args], {
-    env: { PATH: `${dir}:/usr/bin:/bin`, LANG: 'C.UTF-8', GHOSTY_STATE_DIR: dir, FAKE_DIR: dir,
+    env: { PATH: `${dir}:/usr/bin:/bin`, LANG: 'C.UTF-8', GHOSTY_STATE_DIR: dir, UI_REVIEW_STATE_DIR: dir, FAKE_DIR: dir,
       GHOSTY_URL: 'http://localhost:7777', ...env }, encoding: 'utf8', timeout: 60000,   // several fake commands start per wait loop; 5 s was too tight under a loaded run
   });
   assert.ifError(result.error);
@@ -328,17 +328,23 @@ test('a failed usage tailer restart (or no such unit) only warns: exit 0, dashbo
 });
 
 // A restart throws a running UI review away (2026-11-28: one review started over 5 times). The guard waits for it, with a limit.
-async function fakeReview(t, outDir) {
-  const p = spawn('python3', ['-c', 'import time; print(1, flush=True); time.sleep(90)', '/somewhere/scripts/review/ui_review_gate.py', 'live', '--out', outDir], { stdio: ['ignore', 'pipe', 'ignore'] });
+// `lock`: the machine's review lock this one holds; without it the fake is a review that is only queued.
+async function fakeReview(t, outDir, lock = null) {
+  const code = `import fcntl, sys, time
+if sys.argv[-1].endswith('gate.lock'):
+    f = open(sys.argv[-1], 'a'); fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+print(1, flush=True); time.sleep(90)`;
+  const p = spawn('python3', ['-c', code, '/somewhere/scripts/review/ui_review_gate.py', 'live', '--out', outDir, ...(lock ? [lock] : [])], { stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => p.kill('SIGKILL'));
   await new Promise((r) => p.stdout.once('data', r));
   return p;
 }
+const reviewLock = (dir) => join(dir, 'gate.lock');
 const sleeps = (r) => r.calls.filter(([c]) => c === 'sleep').length;
 
 test('a running UI review is waited for, then the restart goes ahead after a fresh idle check', async (t) => {
   const dir = tempDir(t);
-  const p = await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x', 'live'));
+  const p = await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x', 'live'), reviewLock(dir));
   const r = invoke(t, [response()], [], 0, { dir, env: { FAKE_REVIEW_PID: String(p.pid), FAKE_REVIEW_ENDS_S: '45' } });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /a UI review is running, waiting up to 10 min/);
@@ -350,7 +356,7 @@ test('a running UI review is waited for, then the restart goes ahead after a fre
 
 test('the UI review wait has a limit: a review that never ends does not hold the restart', async (t) => {
   const dir = tempDir(t);
-  await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x', 'pre-merge'));
+  await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x', 'pre-merge'), reviewLock(dir));
   const r = invoke(t, [response()], [], 0, { dir, env: { GHOSTY_REVIEW_WAIT_MIN: '2', FAKE_FRESH: '1' } });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(sleeps(r), 8);
@@ -360,7 +366,7 @@ test('the UI review wait has a limit: a review that never ends does not hold the
 
 test('the UI review wait never gets past the deploy guard, and does not use up the --wait time', async (t) => {
   const dir = tempDir(t);
-  await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x', 'live'));
+  await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x', 'live'), reviewLock(dir));
   const busy = response(snapshot({ running: { test: 'test-deploy' } }));
   // idle (review wait), then a deploy runs: still refused without --wait
   const refused = invoke(t, [response(), busy], [], 0, { dir, env: { GHOSTY_REVIEW_WAIT_MIN: '1' } });
@@ -368,7 +374,7 @@ test('the UI review wait never gets past the deploy guard, and does not use up t
   assert.equal(restarts(refused).length, 0);
   // 8 review polls (2 min) are longer than --wait 1: a deploy seen afterwards still gets its minute
   const dir2 = tempDir(t);
-  await fakeReview(t, join(dir2, 'integration', 'ui-review', 'int-x', 'live'));
+  await fakeReview(t, join(dir2, 'integration', 'ui-review', 'int-x', 'live'), reviewLock(dir2));
   const ok = invoke(t, [...Array(8).fill(response()), busy, response()], ['--wait', '1'], 0, { dir: dir2, env: { GHOSTY_REVIEW_WAIT_MIN: '2', FAKE_FRESH: '1' } });
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(restarts(ok).length, 1);
@@ -376,14 +382,29 @@ test('the UI review wait never gets past the deploy guard, and does not use up t
 
 test('a review of another state dir, or GHOSTY_REVIEW_WAIT_MIN=0, does not delay the restart', async (t) => {
   const dir = tempDir(t);
-  await fakeReview(t, join(tempDir(t), 'integration', 'ui-review', 'int-x', 'live'));
+  await fakeReview(t, join(tempDir(t), 'integration', 'ui-review', 'int-x', 'live'), reviewLock(dir));
   const other = invoke(t, [response()], [], 0, { dir });
   assert.equal(other.status, 0, other.stderr);
   assert.equal(sleeps(other), 0);
-  await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-y', 'live'));
-  const off = invoke(t, [response()], [], 0, { dir, env: { GHOSTY_REVIEW_WAIT_MIN: '0' } });
+  const dir2 = tempDir(t);
+  await fakeReview(t, join(dir2, 'integration', 'ui-review', 'int-y', 'live'), reviewLock(dir2));
+  const off = invoke(t, [response()], [], 0, { dir: dir2, env: { GHOSTY_REVIEW_WAIT_MIN: '0' } });
   assert.equal(off.status, 0, off.stderr);
   assert.equal(sleeps(off), 0);
+});
+
+test('a review that is only queued for the machine does not delay the restart, whoever holds the lock', async (t) => {
+  const dir = tempDir(t);
+  await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x', 'live'));
+  const free = invoke(t, [response()], [], 0, { dir });
+  assert.equal(free.status, 0, free.stderr);
+  assert.equal(sleeps(free), 0);
+  // a hand-run review (another state dir) holds the machine while the lane's one waits behind it
+  await fakeReview(t, join(tempDir(t), 'by-hand'), reviewLock(dir));
+  const behind = invoke(t, [response()], [], 0, { dir });
+  assert.equal(behind.status, 0, behind.stderr);
+  assert.equal(sleeps(behind), 0);
+  assert.equal(restarts(behind).length, 2, 'the call log holds both runs');
 });
 
 for (const bad of ['-1', '61', 'abc', '1.5']) {

@@ -1369,7 +1369,9 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
 - **Restart guard** (`scripts/safe-restart.sh`): busy = a `running` deploy, or an `approved` one, or a `queued` one while the runner is on, each deploy item except when it carries `blocked: true` (its last start attempt was refused because a lease or a ticket held it, so it cannot start before the restart; Q199, owner 2026-10-20). A `running` item is busy even when blocked; a missing `blocked` field counts as not blocked (an older server keeps today's safe rule) and a non-boolean one is an invalid snapshot (exit 2). A snapshot with `ok: false` and an error text (the runner could not read the lease registry, e.g. the service on proxmox was down after a deploy; bug-cdbffcbb) is a transient unknown: the guard prints "lease registry unavailable (<cause>)", never reads it as idle, and under `--wait` retries every 15 s until the deadline (then exits 2 naming the cause); without `--wait`, or with a stale timestamp, it refuses at once.
   **A running UI review is waited for** (2026-11-28): a restart throws it away and the resumed request starts it over (one
   review started over about 5 times behind other deploys). While the guard is idle and the lane's reviewer
-  (`ui_review_gate.py`, `--out` under this state dir's `integration/ui-review/`, read from `/proc`) runs, the script polls every
+  (`ui_review_gate.py`, `--out` under this state dir's `integration/ui-review/`, read from `/proc`) holds the machine's review
+  lock (`/proc/locks` against `~/.local/state/ui-review/gate.lock`, `UI_REVIEW_STATE_DIR`; one only queued for it has nothing
+  to lose and is not waited for), the script polls every
   15 s for at most `GHOSTY_REVIEW_WAIT_MIN` minutes (default 10, 0-60, 0 = do not wait), then restarts anyway. The limit
   counts from the first wait, so back-to-back reviews cannot hold a restart forever. It applies with and without `--wait`,
   does not use up the `--wait` minutes, and the deploy guard is read again after every poll and twice before the restart.
@@ -1875,6 +1877,9 @@ too) and `ui_review.py` share one lock, `~/.local/state/ui-review/gate.lock`, an
 served in order. When the reviewer's own `cannot` says "another UI review held this machine", the lane asks again, 3 tries
 in all (`BUSY_TRIES`), each with its own `timeoutMin`; only then is the request returned. No other `cannot` is retried and a
 retry can never turn into a pass by itself. Test: `test/ui-review-busy.test.js`.
+**Merge reviews first** (2026-11-28): the lane runs its pre-merge and after-deploy reviews with `UI_REVIEW_FIRST=1`
+(`first` in `review()`); the reviewer (VirtualPyTest `docs/agent/platform/UI_REVIEW.md`) then keeps hand-run, held-ask and
+nightly runs from taking the machine while one waits. A running review is never interrupted.
 
 **A restart during a review** (2026-11-28): the service unit is `KillMode=process`, so the running review (its own process
 group) outlives the restart while the resumed request reuses its paths. Its preview saw the tree replaced and left a real

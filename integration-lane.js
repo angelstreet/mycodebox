@@ -838,7 +838,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (r.approvedBy) { r.uiReview = { verdict: 'waived', summary: `waived by ${r.approvedBy}` }; persist(r); return; }
     let u;
     await step(r, 'ui-review', async (setLive) => {
-      u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive });
+      u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true });
       return { ok: u.verdict !== 'fail' && u.verdict !== 'cannot', tail: u.summary, info: { verdict: u.verdict, dir: u.dir } };
     });
     r.uiReview = u; persist(r);
@@ -861,7 +861,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     try {
       let res;
       await step(r, 'ui-review-live', async (setLive) => {
-        res = await ui.review(u, { id: r.id, mode: 'live', tree: wt, base: r.targetBase, head: r.sha, onData: setLive });
+        res = await ui.review(u, { id: r.id, mode: 'live', tree: wt, base: r.targetBase, head: r.sha, onData: setLive, first: true });
         return { ok: res.verdict !== 'fail', tail: res.summary, info: { verdict: res.verdict, dir: res.dir } };
       });
       r.uiReviewLive = res; persist(r);

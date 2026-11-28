@@ -99,7 +99,8 @@ export function createUiReview({ stateDir, git, run, log = () => {} }) {
 
   // mode 'pre-merge' | 'live' | 'nightly'. -> { verdict: pass|fail|partial|skip|cannot|absent, summary, table, dir }
   // partial: nothing got worse, but part was NOT reviewed (a sign-in the review cannot fix): the request goes on and says so
-  async function review(cfg, { id, mode, tree = null, base = null, head = null, onData }) {
+  // first: a merge waits on this answer, so the reviewer lets it take the machine ahead of hand-run and nightly runs (UI_REVIEW_FIRST).
+  async function review(cfg, { id, mode, tree = null, base = null, head = null, onData, first = false }) {
     const dir = path.join(root, id, mode);
     await stopLeftover(id);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -111,7 +112,7 @@ export function createUiReview({ stateDir, git, run, log = () => {} }) {
       if (e.missing) return { verdict: 'absent', summary: `the reviewer is not on ${cfg.ref} yet`, table: '', dir };
       const args = [mode, '--out', sq(dir), ...(mode === 'nightly' ? [] : ['--repo', cfg.repo, '--tree', sq(tree), '--base', sq(base), '--head', sq(head || 'HEAD')])];
       for (let attempt = 1; ; attempt++) {
-        const x = await run(`python3 ${sq(path.join(home, GATE))} ${args.join(' ')}`, { cwd: dir, timeoutMs: cfg.timeoutMin * 60_000, onData });
+        const x = await run(`${first ? 'UI_REVIEW_FIRST=1 ' : ''}python3 ${sq(path.join(home, GATE))} ${args.join(' ')}`, { cwd: dir, timeoutMs: cfg.timeoutMin * 60_000, onData });
         const last = /^ui-review-gate: (\w+) (?:uir-\S+ )?(.*)$/m.exec(x.out.split('\n').reverse().join('\n'));
         // the exit code alone proves nothing (python exits 2 when it cannot open the script): the reviewer's own last line must agree
         const said = { 0: 'pass', 1: 'fail', 2: 'skip', 4: 'partial' }[x.code];
