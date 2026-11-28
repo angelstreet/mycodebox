@@ -2399,6 +2399,16 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Steps** of a request: fetch, branch check, merge evaluation floor (sensitive files, conflicts), fresh worktree from `<remote>/<target>`, `git merge --no-ff`
   (convention files resolved by the repo's rule), the repo's test command, compare-and-swap push (target moved: re-merge, at most 3 times), CI on that
   commit, deploy (approved request, agent `integration:<id>`, through the deploy registry; `integration-deploys.js`).
+- **UI review timings (2026-11-28).** `uiReview` and `uiReviewLive` of a request carry `timings: {lockWaitS, lookS, totalS, runs}`: the time the
+  review waited for the machine's one review lock, the time it loaded, screenshot and script-checked pages, and its whole time, summed over the
+  `runs` lock-busy retries (the rest of `totalS` is previews and the model). The reviewer measures it (`result.json` `timings`, product repo); a review
+  the lane killed at `timeoutMin` or a reviewer without the line records none. Logging only: no verdict or order depends on it.
+  **Follow-up, not built (manager 2026-11-28): review the next queued frontend request ahead, in a second review slot.** Decide it on one full day
+  of `virtualpytest` data. It is justified only if all three hold: (1) the sum of `uiReview.timings.lookS` over requests that were already queued
+  when the previous pre-merge review in the lane started, and whose previous request then merged (the cases where the predicted tree could be the
+  real one), is at least 60 min in that day; (2) the sum of `lockWaitS` is under 20 % of the sum of `totalS` over pre-merge reviews (above it, fix
+  the contention for the one lock first: a second slot would hide it); (3) codebox can carry a second review: its 5 min load average, sampled while
+  a review runs, stays below the core count minus 2 in at least 80 % of samples (the load is not in the request log: sample it that day).
 - **Early conflict return (2026-11-28).** A request that cannot merge no longer waits for its turn to say so. When a request is queued, after each push
   to the repo's target and at lane start, every **queued** request of that repo is merged on paper: `git merge-tree --write-tree` of the remote's
   target and branch tips (`ls-remote`; missing objects are fetched into the lane clone without moving any ref). The conflicting files are sorted by the

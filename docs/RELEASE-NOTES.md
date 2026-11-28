@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Each screen review says where its time went** — the integration request now records how long its review waited for the machine and how long it looked at pages, to decide how to shorten the merge queue · area: integration lane
+
 - **An approval ask no longer waits in the queue** — a request that can only come back for the manager's approval (CI, deploy or infra files, the fingerprint floor, a cloud branch) is returned at once; the rules and the commit the approval covers are unchanged · area: integration lane
 
 - **An idle Codex session can be parked again** — Codex 0.172 keeps its own app-server daemon running below it, and Park refused every time with `running child process: … codex`. Those two daemon processes no longer count as work; any other child still refuses the park.
