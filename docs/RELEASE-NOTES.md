@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A full disk says so** — a send or an image upload that fails because the disk is full now shows "disk full" with the free space instead of only "failed · retry"; any other refused send shows the server's reason, and a message already typed is no longer reported as failed because its record could not be saved · area: dashboard
+
 - **No more approval reminders for a change that is already in** — the lane re-sent an approval ask nearly 4 hours old whose commit had already reached main; reminders now stop when the commit is in, the branch moved or was deleted, and never apply to asks from before the reminders existed · area: integration lane
 
 - **Approvals stop waiting at the back of the queue** — a request the manager approved at the exact commit it was asked about now goes next, once; docs- and test-only requests (read from the changed files, not a label) go before code, and nothing waits behind them more than three times; an unanswered approval ask is sent again at 5 min, then every 15 min; each ask comes with an Opus summary and risk flags of the diff, which never approve anything · area: integration lane
