@@ -116,7 +116,7 @@ Files: `integration-lane.js` (queue, steps, restart), `integration-routes.js` (H
 (`merged`, `deployed`, `returned`, `returned_after_deploy`, `merged_ci_red`, `merged_ci_superseded`, `deploy_failed`, `cancelled`). `notify(request, event)` fires on every
 transition; `event.kind` is `queued | running | step | resumed | state | coalesced | final`, `event.final` is true on a final state.
 
-**Coalescing and the settle window** (2026-10-20). One branch merged three times in three minutes, restarting the target CI each
+**Coalescing and the settle window** (2026-10-20). Since 2026-11-28 the window applies only where it can save a CI run (end of this block). One branch merged three times in three minutes, restarting the target CI each
 time, so a request for a repo + branch + target whose request is still `queued` updates that entry instead of adding a second one:
 same id and queue position, the newest tip, the notes appended, the widest `--deploy` scope, the newest `--approved-by` /
 `--migration-applied`, and a restarted settle window (`coalesced` counter, `event.kind: 'coalesced'`). A request whose predecessor
