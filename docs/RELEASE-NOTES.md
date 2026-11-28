@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Context, session usage and cache under the message box** — for the selected Claude or Codex session: how full the context window is, the tokens the whole conversation used (subagents included) and the share read from the cache. Desktop and tablet; Codex shows no subagent split.
+
 - **A re-sent branch no longer waits a minute for nothing** — the merge queue held a branch sent again within 10 minutes for 60 seconds to avoid a second automated test run; it now holds only where a push can start one (still held: virtualpytest and evolai) · area: integration lane
 
 - **You can approve a held change from the dashboard** — a change the integration lane holds for approval now shows an approve button under Integration, good for the exact commit shown and recorded as approved by the owner; agents are refused and the screen review still runs · area: integration

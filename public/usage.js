@@ -209,3 +209,22 @@ export function claudeAccountChips(accounts, { level, now = Date.now() } = {}) {
   }).join('');
   return chips && `<span class="qa-row">${chips}</span>`;
 }
+
+// The usage line under the dock input (owner 2026-11-28): context window, the whole conversation's tokens (subagents included), cache.
+// u: GET /api/session-usage (session-usage.js). Pure; '' when there is nothing to show. .dux parts are dropped on narrow screens.
+export function dockUsageHtml(u) {
+  if (!u || !u.total?.tokens) return '';
+  const part = (label, value, extra, cls = '') => `<span class="dug${cls}"><b>${label}</b> ${value}${extra ? `<span class="dux"> · ${extra}</span>` : ''}</span>`;
+  const c = u.context, parts = [];
+  if (c) parts.push(c.pct != null ? part('context', `${c.pct}%`, `${fmtTok(c.used)} of ${fmtTok(c.window)}`, c.pct >= 85 ? ' high' : '') : part('context', fmtTok(c.used), ''));
+  const sub = u.subagents?.tokens;
+  parts.push(part('session', fmtTok(u.total.tokens), sub ? `subagents ${fmtTok(sub)}` : ''));
+  if (u.cachePct != null) parts.push(part('cache', `${u.cachePct}%`, `${fmtTok(u.total.cacheRead)} read`));
+  const tip = [
+    c ? `context window: ${c.used.toLocaleString('en-US')} tokens${c.window ? ` of ${c.window.toLocaleString('en-US')}` : ''}` : '',
+    `this conversation: input ${fmtTok(u.total.input)} · output ${fmtTok(u.total.output)} · cache read ${fmtTok(u.total.cacheRead)} · cache write ${fmtTok(u.total.cacheWrite)}`,
+    u.subagents ? `of which subagents: ${fmtTok(u.subagents.tokens)}` : '',
+    u.cachePct != null ? `cache: ${u.cachePct}% of all input tokens were read from the cache` : '',
+  ].filter(Boolean).join('\n');
+  return `<span class="du" title="${tip}">${parts.join('')}</span>`;
+}

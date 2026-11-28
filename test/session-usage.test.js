@@ -1,0 +1,73 @@
+// The usage line under the dock input: context window, whole-conversation tokens with subagents, cache.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createSessionUsage, codexUsageOf } from '../session-usage.js';
+import { dockUsageHtml } from '../public/usage.js';
+
+const SID = '00000000-1111-2222-3333-444444444444';
+const line = (id, input, output, read, write, extra = {}) => JSON.stringify({ sessionId: SID, timestamp: '2026-11-28T10:00:00Z', ...extra,
+  message: { id, model: 'claude-x', usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: write } } }) + '\n';
+
+test('claude: totals include subagent files, a repeated message counts once, the context is the last main call', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ghosty-sessusage-'));
+  try {
+    const proj = join(dir, 'projects', 'p');
+    mkdirSync(join(proj, SID, 'subagents'), { recursive: true });
+    const main = join(proj, `${SID}.jsonl`);
+    // m1 is written twice while its output grows
+    writeFileSync(main, line('m1', 10, 1, 0, 90) + line('m1', 10, 5, 0, 90) + 'not json "usage"\n');
+    writeFileSync(join(proj, SID, 'subagents', 'a.jsonl'), line('s1', 2, 3, 200, 0) + line('m1', 10, 5, 0, 90));
+    const su = createSessionUsage({ stateDir: dir, roots: [join(dir, 'projects')] });
+    let u = await su.claude(SID);
+    assert.equal(u.total.tokens, 105 + 205);
+    assert.equal(u.subagents.tokens, 205);
+    assert.deepEqual(u.context, { used: 100, window: null, pct: null });
+    assert.equal(u.cachePct, Math.floor((200 / 302) * 100));
+    // appended lines are read from where the last read stopped; a half-written line waits
+    mkdirSync(join(dir, 'context-window'));
+    writeFileSync(join(dir, 'context-window', `${SID}.json`), '{"window":1000}\n');
+    const next = line('m2', 5, 5, 400, 95);
+    appendFileSync(main, next + next.replace('m2', 'm3').slice(0, 40));
+    u = await su.claude(SID);
+    assert.equal(u.total.tokens, 105 + 205 + 505);
+    assert.deepEqual(u.context, { used: 500, window: 1000, pct: 50 });
+    writeFileSync(join(dir, 'context-window', `${SID}.json`), '{"window":300}\n');
+    assert.equal((await su.claude(SID)).context.window, null, 'a window smaller than its content is stale');
+    assert.equal(await su.claude('ffffffff-0000-0000-0000-000000000000'), null);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('codex: the newest token_count record gives totals and window', () => {
+  const rec = (total, last) => JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: total, cached_input_tokens: total - 100, output_tokens: 50 }, last_token_usage: { total_tokens: last }, model_context_window: 1000 } } });
+  const u = codexUsageOf(`cut off line "token_count"\n${rec(500, 100)}\n${rec(1100, 250)}\n`);
+  assert.deepEqual(u.context, { used: 250, window: 1000, pct: 25 });
+  assert.equal(u.total.tokens, 1150);
+  assert.equal(u.total.cacheRead, 1000);
+  assert.equal(u.subagents, null);
+  assert.equal(codexUsageOf('nothing'), null);
+});
+
+test('the status line keeps the context window size per conversation', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ghosty-sessusage-sl-'));
+  try {
+    const run = (input) => spawnSync('bash', ['scripts/claude-statusline-ratelimits.sh'], { input: JSON.stringify(input), env: { ...process.env, GHOSTY_STATE_DIR: dir }, encoding: 'utf8' });
+    assert.match(run({ session_id: SID, context_window: { context_window_size: 1000000 }, model: { display_name: 'X' } }).stdout, /X/);
+    assert.equal(spawnSync('cat', [join(dir, 'context-window', `${SID}.json`)], { encoding: 'utf8' }).stdout.trim(), '{"window":1000000}');
+    assert.equal(run({ session_id: '../../x', context_window: { context_window_size: 5 } }).status, 0);
+    assert.equal(spawnSync('ls', [join(dir, 'context-window')], { encoding: 'utf8' }).stdout.trim(), `${SID}.json`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the dock line shows context, session with subagents and cache', () => {
+  const html = dockUsageHtml({ context: { used: 174000, window: 200000, pct: 87 }, total: { tokens: 48200000, input: 1e5, output: 2e5, cacheRead: 46100000, cacheWrite: 1200000 }, subagents: { tokens: 12100000 }, cachePct: 97 });
+  const text = html.replace(/ title="[^"]*"/, '').replace(/<[^>]+>/g, '');
+  assert.match(text, /context 87% · 174k of 200k/);
+  assert.match(text, /session 48\.2M · subagents 12\.1M/);
+  assert.match(text, /cache 97% · 46\.1M read/);
+  assert.match(html, /dug high/);
+  assert.equal(dockUsageHtml(null), '');
+});

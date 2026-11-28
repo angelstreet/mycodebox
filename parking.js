@@ -164,7 +164,7 @@ export async function findCodexSessionId({ sessionsDir, cwd, maxFiles = 40 }) {
     const meta = codexMetaOf(await firstLine(f.p));
     if (!meta) continue;
     if (want && (!meta.cwd || stripDeleted(meta.cwd) !== want)) continue;   // another pane's conversation
-    return meta;
+    return { ...meta, file: f.p };
   }
   return null;
 }
@@ -175,7 +175,7 @@ export async function codexOfPane(panePid, table, cwd, sessionsDir) {
   const pid = codexPidsUnder(panePid, table)[0];
   if (!pid) return null;
   const hit = await findCodexSessionId({ sessionsDir, cwd }).catch(() => null);
-  return { pid, cwd: hit?.cwd || cwd || null, args: table.args.get(pid) || '', sessionId: hit?.sessionId || null };
+  return { pid, cwd: hit?.cwd || cwd || null, args: table.args.get(pid) || '', sessionId: hit?.sessionId || null, file: hit?.file || null };
 }
 
 // mcode keeps its own helper as a child of every MiniMax session: `node --input-type=module --eval` with an inline
