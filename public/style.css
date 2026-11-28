@@ -2265,6 +2265,10 @@ body.res-hidden .topbar .summary{ margin-left:auto; }
 @media (max-width: 720px){ body[data-mode="card"] .topbar .summary{ margin-left:auto; } }
 /* quota takes all the free space (its text stays centred), so the status chips and view buttons stay at the right edge */
 .quota.inbar{ flex:1 1 0; margin:0; justify-content:center; text-align:center; }
+/* a disk warning and a "needs you" chip leave it so little room that it takes three or four lines: they must fit the top bar (the first
+   was cut off, 2026-11-28) */
+.quota.inbar{ padding-top:0; padding-bottom:0; row-gap:0; line-height:13px; }
+@media (max-width: 1420px){ .quota.inbar{ font-size:9.5px; line-height:11px; column-gap:7px; } .quota.inbar b, .quota.inbar small{ font-size:8.5px; letter-spacing:0; } }
 /* empty states keep their colours (red / purple / amber) */
 .attention.none{ background:rgba(255,95,95,0.10); border-color:rgba(255,95,95,0.35); }
 .attention.none .lbl{ color:var(--waiting); border-color:var(--waiting); }

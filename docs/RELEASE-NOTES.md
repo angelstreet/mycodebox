@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The top bar's first usage line is no longer cut off** — with a disk warning the figures wrapped to three or four lines that did not fit the bar. The lines are tighter, with smaller text at 1420 px and below.
+
 - **An idle Codex session can be parked again** — Codex 0.172 keeps its own app-server daemon running below it, and Park refused every time with `running child process: … codex`. Those two daemon processes no longer count as work; any other child still refuses the park.
 
 - **A skill-only change is now deployed** — the lane took the assistant's skill files for documentation, so a fix to them was merged but never went live; they now deploy and need a release note like code · area: lane
