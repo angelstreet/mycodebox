@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An early conflict return names only the files to fix** — it also listed the version file and release notes, which the lane resolves itself, so a session could have set out to fix them by hand · area: lane
+
 - **A request that cannot merge comes back at once** — queued requests are merged on paper when they are queued and after each push; a conflict outside the convention files returns them without waiting for their turn, any doubt leaves them queued · area: lane
 
 - **The lane no longer damages long release notes** — it decoded git output chunk by chunk, so accented and symbol characters could break: today's false "release note conflict" returns, and broken characters in a merged file. A further release-note entry of the same task is also no longer dropped silently · area: lane

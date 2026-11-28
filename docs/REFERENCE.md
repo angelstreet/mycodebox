@@ -2401,7 +2401,7 @@ repository, run by the server in its own clone, one request at a time per repo (
   to the repo's target and at lane start, every **queued** request of that repo is merged on paper: `git merge-tree --write-tree` of the remote's
   target and branch tips (`ls-remote`; missing objects are fetched into the lane clone without moving any ref). The conflicting files are sorted by the
   real merge's own rules; only a file outside `conventions`, `unionFiles` and `regenerate` returns the request, as
-  `merge conflict outside convention files: <files>` with `conflicts`, `early: {targetSha, branchSha, at}` and no `startedAt`. It stays queued for the
+  `merge conflict outside convention files: <files>` (only the files the session has to resolve, not those the lane resolves itself) with `conflicts`, `early: {targetSha, branchSha, at}` and no `startedAt`. It stays queued for the
   real merge on any doubt: a git error or timeout, an unknown or already merged branch, a tip that moved during the check, a `merge=` / `binary`
   `.gitattributes` on either side, a renamed-aside path, a revert (or one of this repo not yet pushed), a V2 `task/` branch, a cloud branch not yet
   approved, or an approval of another commit. A conflict only in the convention, union or regenerate files is never returned early (also when their

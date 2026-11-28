@@ -1380,13 +1380,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (m.code !== 1) return;   // 0 = clean; anything else = no answer
     const files = [...new Set(m.out.split('\0').slice(1).filter(Boolean))];
     if (files.some((f) => f.includes('~'))) return;   // a renamed-aside path (file/directory conflict): the names may differ from the real merge's
-    if (!classify(c, files.filter((f) => !isConvention(f, c.conventions))).other.length) return;
+    const { other } = classify(c, files.filter((f) => !isConvention(f, c.conventions)));   // only these are the session's to resolve
+    if (!other.length) return;
     const again = await remoteTips(r, c);   // a push during the check (the session's own fix): the next check or the real merge decides
     if (!again || again.target !== tips.target || again.branch !== tips.branch || !mine()) return;
     const at = `${c.target} ${tips.target.slice(0, 12)}`;
     r.early = { targetSha: tips.target, branchSha: tips.branch, at: iso() };
-    transition(r, 'returned', { reason: `merge conflict outside convention files: ${files.join(', ')}`, branchSha: tips.branch, conflicts: files,
-      tail: `found while queued (dry-run merge of ${r.branch} ${tips.branch.slice(0, 12)} into ${at}); merge ${c.remote}/${c.target} into your branch, resolve, push and request again\n${files.join('\n')}` });
+    transition(r, 'returned', { reason: `merge conflict outside convention files: ${other.join(', ')}`, branchSha: tips.branch, conflicts: other,
+      tail: `found while queued (dry-run merge of ${r.branch} ${tips.branch.slice(0, 12)} into ${at}); merge ${c.remote}/${c.target} into your branch, resolve, push and request again\n${other.join('\n')}` });
     kick(r.repo);   // the head of the queue may have changed
   }
 
