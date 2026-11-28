@@ -133,7 +133,7 @@ import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBac
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
-import { createOwnerStopTriage, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
+import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR } from './manager-owned.js';
@@ -1326,7 +1326,10 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
 // Needs-owner stops of owner-started sessions are checked first (owner-stop-triage.js, owner / manager 2026-11-28): a technical ask goes to the
 // manager and is shown in "Decided for you"; the floor, owner-reserved approvals (a tool's person-only confirm), doubt and every failure reach the owner.
 const ownerStopTriageMode = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).ownerStopTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
-const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
+// A minor, reversible owner ask the check reads as CONTINUE: the session goes on with its own option at once, the owner edits it afterwards
+// from "Decided for you" (owner 2026-11-28). manager.json `ownerStopProceed` live (default) | off.
+const ownerStopProceedMode = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).ownerStopProceed === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
+const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, proceedMode: ownerStopProceedMode, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
   ask: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage' }).catch(() => {}); } }),
   askSecond: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage (Fable)' }).catch(() => {}); } }),
   toManager: ({ session, question, why, source }) => {
@@ -1337,11 +1340,20 @@ const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: owner
     managerEvents.record({ key: `${session}:needs-manager`, title: `${session}: a technical question for you (asked the owner)`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default',
       body: `${`${session} asked the owner: ${String(question).replace(/\s+/g, ' ')}`.slice(0, Math.max(60, 300 - tail.length))}${tail}` }).catch((e) => console.error('[owner-stop-triage] event', e.message));
   },
+  proceed: ({ session, question, go }) => {
+    // a Mac / cloud row has no tmux pane: the manager relays it (SendMessage)
+    if (session.includes(':')) return managerEvents.record({ key: `${session}:needs-manager`, title: `${session}: tell it to go on (minor, reversible)`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default',
+      body: `${session} asked the owner: ${String(question).replace(/\s+/g, ' ').slice(0, 160)} [model check: minor and reversible. Send it: "${proceedText(go)}"]` }).catch((e) => console.error('[owner-stop-triage] proceed event', e.message));
+    harnessSend(session, proceedText(go)).catch((e) => console.error('[owner-stop-triage] proceed send', e.message));
+  },
   decided: ({ session, question, why, answer, kind }) => fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session,
-    decision: kind === 'answered' ? `${session} asked you "${String(question).slice(0, 200)}": the manager answered "${String(answer).replace(/\s+/g, ' ').slice(0, 120)}"`
+    decision: kind === 'proceeded' ? `${session} asked you "${String(question).slice(0, 200)}": it went on with "${String(answer).replace(/\s+/g, ' ').slice(0, 160)}" (minor, easy to undo)`
+      : kind === 'answered' ? `${session} asked you "${String(question).slice(0, 200)}": the manager answered "${String(answer).replace(/\s+/g, ' ').slice(0, 120)}"`
       : `${session} asked you "${String(question).slice(0, 200)}": routed to the manager (technical)`,
-    why: /^a dev -> prod/.test(why || '') ? `${why}; the owner said it should not need them.` : `the Opus / Fable check read it as technical${why ? ` (${String(why).slice(0, 100)})` : ''}; technical calls are the manager's (owner 2026-11-28).`,
-    undo: `Answer ${session} yourself, and tell the manager if this kind of question is yours.` }).catch((e) => console.error('[owner-stop-triage] decision', e.message)) });
+    why: kind === 'proceeded' ? 'the Opus / Fable check read it as a minor choice that is easy to undo, with an option the session proposed; you edit it afterwards (owner 2026-11-28).'
+      : /^a dev -> prod/.test(why || '') ? `${why}; the owner said it should not need them.` : `the Opus / Fable check read it as technical${why ? ` (${String(why).slice(0, 100)})` : ''}; technical calls are the manager's (owner 2026-11-28).`,
+    undo: kind === 'proceeded' ? `Tell ${session} what to change; to keep such questions for yourself, set ownerStopProceed: off in manager.json.`
+      : `Answer ${session} yourself, and tell the manager if this kind of question is yours.` }).catch((e) => console.error('[owner-stop-triage] decision', e.message)) });
 // The owner's yes / no to an item the Opus triage parked with the owner (dashboard NEEDS YOU "suggestions" chip). Only the owner's browser answers it.
 // A yes becomes a new round for the session (told at once; a Mac row or a closed session: the manager is told instead).
 async function answerParked(req, body = {}) {

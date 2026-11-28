@@ -3,17 +3,17 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createOwnerStopTriage, ownerKeeps, labPublish, parseVerdict, FILE_NAME } from '../owner-stop-triage.js';
+import { createOwnerStopTriage, ownerKeeps, labPublish, parseVerdict, proceedText, SYSTEM, FILE_NAME } from '../owner-stop-triage.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 
 const TECH = 'should I retry the flaky edge with a 2 s wait or raise its timeout to 20 s? I recommend the wait.';
 const PUBLISH = 'reply with stb-orchtnet to confirm publishing the node settings_profile_menu_language and the edge a8a95b81 to production, with the 10 changes above excluded.';
 const tick = () => new Promise((r) => setImmediate(r));
 
-function harness({ reply = { ok: true, text: 'MANAGER - a retry choice with a recommendation' }, second, mode = 'live', timeoutMs = 240000 } = {}) {
+function harness({ reply = { ok: true, text: 'MANAGER - a retry choice with a recommendation' }, second, mode = 'live', proceedMode = 'live', timeoutMs = 240000 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'owner-stop-'));
-  const calls = { ask: 0, second: 0, manager: [], decided: [] };
-  const t = createOwnerStopTriage({ stateDir: dir, mode: () => mode, timeoutMs,
+  const calls = { ask: 0, second: 0, manager: [], decided: [], proceed: [] };
+  const t = createOwnerStopTriage({ stateDir: dir, mode: () => mode, proceedMode: () => proceedMode, proceed: (e) => calls.proceed.push(e), timeoutMs,
     askSecond: second === undefined ? null : async () => { calls.second++; return typeof second === 'function' ? second() : second; },
     ask: async () => { calls.ask++; return typeof reply === 'function' ? reply() : reply; },
     toManager: (e) => calls.manager.push(e), decided: (e) => calls.decided.push(e), log: { error() {} } });
@@ -206,4 +206,58 @@ test('parseVerdict: a STATUS line the model adds after its verdict is ignored', 
   assert.deepEqual([v.verdict, v.opus], ['owner', 'owner']);
   assert.equal(parseVerdict('MANAGER - fine\nSTATUS: done').verdict, 'manager');
   assert.equal(parseVerdict('MANAGER - fine\nbut also this').opus, 'unparsed');
+});
+
+// owner 2026-11-28: "some times need you bloc the agent when he could continue and then edit at the end if it is minor"
+const MINOR = 'Should the empty-state text say "No runs yet" or "Nothing here yet"? I recommend "No runs yet".';
+test('CONTINUE: a minor, reversible ask is not the owner\'s turn; the session is told to go on, Decided for you keeps it for review', async () => {
+  const h = harness({ reply: { ok: true, text: 'CONTINUE - use "No runs yet" as the empty-state text' } });
+  try {
+    h.t.check('s1', { question: MINOR });
+    let resumed = 0;
+    assert.equal(h.t.takeAlert('s1', () => resumed++), true);
+    await tick(); await tick();
+    assert.equal(h.t.stateOf('s1'), 'proceed');
+    assert.equal(resumed, 0, 'the owner is not alerted');
+    assert.equal(h.calls.manager.length, 0, 'not a manager item either');
+    assert.deepEqual(h.calls.proceed, [{ session: 's1', question: MINOR, go: 'use "No runs yet" as the empty-state text' }]);
+    assert.deepEqual(h.calls.decided.map((d) => [d.kind, d.answer]), [['proceeded', 'use "No runs yet" as the empty-state text']]);
+    assert.equal(h.lines()[0].verdict, 'proceed');
+    assert.equal(isOwnersTurn({ state: 'waiting', waitingKind: 'needs-owner', ownerStop: 'proceed' }), false);
+    assert.match(proceedText('use "No runs yet"'), /Go on with: use "No runs yet"\. .*reviews it afterwards/);
+  } finally { h.cleanup(); }
+});
+
+test('CONTINUE never passes the floor, the switch off or a bare CONTINUE; Fable may say it on an Opus doubt', async () => {
+  // floor / reserved: no model call at all, the owner as before
+  const f = harness({ reply: { ok: true, text: 'CONTINUE - go' } });
+  try {
+    for (const q of ['should I buy the $20 plan? I recommend yes.', 'approve the rename of the scripts to the new naming convention? I recommend yes.', 'reply with yes-go to confirm the run on stb3']) {
+      f.t.check(q.slice(0, 8), { question: q }); assert.equal(f.t.takeAlert(q.slice(0, 8), () => {}), false, q);
+    }
+    assert.equal(f.calls.ask, 0); assert.equal(f.calls.proceed.length, 0);
+  } finally { f.cleanup(); }
+  // switch off: a CONTINUE reaches the owner, recorded as such
+  const off = harness({ reply: { ok: true, text: 'CONTINUE - use "No runs yet"' }, proceedMode: 'off' });
+  try {
+    let resumed = 0;
+    off.t.check('s2', { question: MINOR }); off.t.takeAlert('s2', () => resumed++);
+    await tick(); await tick();
+    assert.equal(resumed, 1); assert.equal(off.calls.proceed.length, 0); assert.equal(off.t.stateOf('s2'), null);
+    assert.equal(off.lines()[0].verdict, 'owner'); assert.equal(off.lines()[0].proceedOff, true);
+  } finally { off.cleanup(); }
+  // a CONTINUE naming no option is unreadable: the owner
+  assert.deepEqual([parseVerdict('CONTINUE').verdict, parseVerdict('CONTINUE -').verdict, parseVerdict('**CONTINUE** - keep option A').verdict], ['owner', 'owner', 'proceed']);
+  // Opus doubt -> Fable CONTINUE: the session goes on
+  const d = harness({ reply: { ok: true, text: 'DOUBT - a product detail' }, second: { ok: true, text: 'CONTINUE - option A, the recommended one' } });
+  try {
+    d.t.check('s3', { question: MINOR }); await tick(); await tick(); await tick(); await tick();
+    assert.equal(d.t.stateOf('s3'), 'proceed'); assert.equal(d.calls.proceed[0].go, 'option A, the recommended one');
+  } finally { d.cleanup(); }
+  assert.match(SYSTEM, /CONTINUE - /);
+});
+
+test('routeAsk: a manager ask read as CONTINUE stays with the manager', async () => {
+  const r = await routeAsk({ session: 'm', text: MINOR, ask: async () => ({ ok: true, text: 'CONTINUE - "No runs yet"' }) });
+  assert.equal(r.verdict, 'manager'); assert.equal(r.opus, 'continue');
 });

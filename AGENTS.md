@@ -236,7 +236,9 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   accepts only from a person (`user_ok`) is never filled by an agent. A VirtualPyTest dev -> prod userinterface publish is not an owner
   question (owner 2026-11-28): publish it yourself through the HTTP route with `require_evidence=true`, never the MCP confirm form
   ([CONTRACT](docs/CONTRACT.md#hard-floor) dated exceptions). The server checks every `needs-owner` stop of an
-  owner-started session before the owner sees it (`owner-stop-triage.js`; switch `ownerStopTriage: off` in `manager.json`)
+  owner-started session before the owner sees it (`owner-stop-triage.js`; switch `ownerStopTriage: off` in `manager.json`); a minor
+  choice that is cheap to undo, with the option you proposed, is answered "go on with it" and the owner edits it afterwards (owner 2026-11-28;
+  `ownerStopProceed: off`). So never stop on such a choice: go on with your recommendation and name it in your Summary.
   The manager's own asks (`scripts/manager-ask.js`) get the same check before they are filed. ([REFERENCE](docs/REFERENCE.md#needs-owner-stops-are-checked-first-owner--manager-2026-11-28)).
 
 - The server has no login; Tailscale policy is the only user-access gate. Do not expose it publicly.
