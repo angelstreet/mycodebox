@@ -2594,6 +2594,8 @@ body:not(.res-hidden) .fgrp{ display:none; }
 }
 .attention .qask:active{ background:rgba(232,154,74,.15); }
 .attnpop.qpop{ max-width:min(430px, calc(100vw - 16px)); max-height:60vh; overflow-y:auto; gap:10px; }
+.qpop .qrow-audio{ display:flex; align-items:center; gap:6px; }
+.qpop .qrow-audio .copy-prompt{ flex:0 0 auto; }
 .qpop .qrow1{ font-size:12px; line-height:1.45; color:var(--ink); }
 .qpop .qrow1 b{ color:var(--accent); margin-right:4px; }
 .qpop .qopts{ display:flex; flex-direction:column; gap:5px; padding:5px 0 0 14px; }
