@@ -883,14 +883,19 @@ fable, only then it comes to me if technical". A session the owner started that 
 | A VirtualPyTest dev -> prod userinterface publish (publish + prod + a node / edge / tree word or a tree name such as `stb-orchtnet`), with nothing else owner-only once the publish words and its confirm phrase are removed (`labPublish`, owner 2026-11-28 Q310) | The manager, no model call; its item says: never type into the session's MCP confirm form, send `Escape`, then tell it to publish through the HTTP route with `require_evidence=true` |
 | The ask hits the owner floor (`doubt.js` `ownerOnly`, the suggestion floors: money, customers, publishing, credentials, deleting data, physical action ...) or an approval the owner reserved (a confirmation a tool accepts only from a person such as `reply with <x> to confirm` / `user_ok`, names and renames, mockups and looks, "you asked me to approve") | The owner, at once, no model call |
 | One Opus call (`claude -p --model opus`, no tools, the ask and the last 2000 characters of the closing text as data) answers `MANAGER` | A `<session>:needs-manager` manager item; the owner is not told; a "Decided for you" line with the question text; when the manager answers through `/api/send` (`by: manager-agent`) a second line with the answer |
+| Opus answers `CONTINUE - <option>`: a minor choice that is cheap to undo (a wording, a small product or presentation detail, an order of work, a default) where the session already proposed an option | The session is told at once to go on with that option and name it in its closing Summary (`proceedText`); the owner is not alerted; a "Decided for you" line says what it went on with, so the owner edits it afterwards (owner 2026-11-28). A Mac / cloud row gets a manager item to relay it. A bare `CONTINUE` = the owner |
 | Opus answers `OWNER` | The owner |
-| Opus answers `DOUBT` | One Fable call with the same prompt: `MANAGER` = the manager, anything else = the owner |
+| Opus answers `DOUBT` | One Fable call with the same prompt: `MANAGER` = the manager, `CONTINUE` = the session goes on, anything else = the owner |
 | Switch off, an error, a timeout (7 min for both calls), a reply that is not one clean verdict line | The owner (the held alert is sent) |
 
 While the check runs, the owner alerts of that session are held and the row carries `ownerStop: 'pending'` (not the owner's turn in
 `public/ask-model.js` `isOwnersTurn`); a technical one keeps `ownerStop: 'manager'`. A new turn drops the check. Every verdict, with the question
-text, is a line of `<stateDir>/owner-stop-triage.jsonl`; the daily harness health check counts them (`needs-owner stops checked`) and flags a day
-with more than 3 stops that reached the owner unchecked (error / timeout / unreadable). Switch: `manager.json` `"ownerStopTriage": "off"`.
+text, is a line of `<stateDir>/owner-stop-triage.jsonl` (a minor one: `verdict: proceed`, row `ownerStop: 'proceed'`); the daily harness health check counts them (`needs-owner stops checked`) and flags a day
+with more than 3 stops that reached the owner unchecked (error / timeout / unreadable). Switch: `manager.json` `"ownerStopTriage": "off"`;
+`"ownerStopProceed": "off"` keeps the check but sends a `CONTINUE` to the owner as before (`proceedOff: true` on its line). Owner, 2026-11-28:
+"some times need you bloc the agent when he could continue and then edit at the end if it is minor"; measured over the 7 days before, owner
+decisions were 431 stops and 71 h of agent waiting, and about one owner reply in eight to a needs-owner stop was a plain "yes" / "go with your
+recommendation" (median 4 min after the stop). For the manager's own asks (`routeAsk`) a `CONTINUE` means the manager goes on itself.
 
 **The manager's own asks get the same check (owner 2026-11-28).** The owner reviewed the manager's 11 open NEEDS YOU questions: none had been
 shown to Opus, because `scripts/manager-ask.js` only checked the floor the manager declared itself. It now runs `routeAsk` (same file, same
