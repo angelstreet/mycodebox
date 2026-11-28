@@ -573,3 +573,16 @@ test('forget: the X on a Parked row drops only the record; an unknown name is nu
   assert.equal(await h.p.forget('S'), null);
   await assert.rejects(() => h.p.forget('../x'), /invalid session name/);
 });
+
+test('busyChildren ignores the Codex app-server daemon, so an idle Codex session can be parked; other codex work still counts', () => {
+  const bin = '/home/u/.codex/packages/app-server-daemon/releases/0.172.0-x86_64-unknown-linux-musl/bin/codex';
+  const tree = (...cmds) => ({ children: new Map([[1, cmds.map((_, i) => i + 2)]]), args: new Map(cmds.map((c, i) => [i + 2, c])) });
+  const daemon = [`${bin} app-server daemon pid-update-loop`, `${bin} app-server --listen unix:// --analytics-default-enabled --managed-daemon`];
+  assert.deepEqual(busyChildren(1, tree(...daemon)), []);
+  const work = [`${bin} exec "fix the bug"`, `${bin} app-server --listen unix://`, 'bash -c npm test', 'bash -c echo codex app-server daemon pid-update-loop'];
+  assert.deepEqual(busyChildren(1, tree(...daemon, ...work)).map((c) => c.args), work);
+  const facts = { codex: { sessionId: 'abc' }, state: 'idle', leases: [], backgroundWork: 0 };
+  const park = createParking({ file: '/nonexistent/parked.json', tmux: {} });
+  assert.deepEqual(park.checks({ ...facts, busy: busyChildren(1, tree(...daemon)) }), []);
+  assert.match(park.checks({ ...facts, busy: busyChildren(1, tree(...daemon, 'bash -c npm test')) })[0], /^running child process: bash -c npm test/);
+});
