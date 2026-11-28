@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A browser test edit no longer reruns every test** — a change to a Python file in `test/browser/` now runs only the tests that reach it, also through another browser file; anything that cannot be followed (a deleted file, one no test reaches, other shared test files) still runs everything (2026-11-28) · area: tests
+
 - **Agents cannot switch the live dashboard folder to another branch** — a failed `cd` once let a branch switch run there. The session guard now refuses it, also after a failed `cd`; going back to main, file restores and the lane's rollback command (which names the checkout) still run. Claude sessions only (2026-11-28) · area: harness
 
 - **Live browser checks cannot write, and the NEEDS YOU strip has a browser test** — `scripts/live_check.py` answers every write itself unless it is explicitly allowed; `test/needs-you-visibility.test.js` checks in a real browser when the strip is on screen (2026-11-28) · area: tests
