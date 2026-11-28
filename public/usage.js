@@ -189,3 +189,23 @@ export function managerBlockHtml(score, days, { fmtTok, fmtUsd, costOrNull, bugs
     <div class="urow"><div class="u1"><b>Performance</b><span class="grow"></span><b class="tk">${perf.stops || 0} stops</b></div><div class="u2">${perf.stops ? `${perf.resolved || 0} resolved (${pct(perf.resolvedFast != null && perf.stops ? perf.resolvedFast / perf.stops : null)} &le;5min) · ${perf.auto || 0} auto · ${perf.escalated || 0} escalated · median ${perf.medianTtrSec != null ? perf.medianTtrSec + 's' : '—'} · p90 ${perf.p90TtrSec != null ? perf.p90TtrSec + 's' : '—'}${perf.judgeMean != null ? ` · judge mean ${(perf.judgeMean).toFixed(2)}` : ''}${perf.agreement != null ? ` · agreement ${pct(perf.agreement)}` : ''}` : 'no stops today'}</div></div>
   </div></div>`;
 }
+
+// Top bar (owner 2026-11-28): every Claude account, not only the one in use. A used-up account says when it is back instead of
+// its percentages. The default seat is called "claude", the others by their id. Windows are shown as read; a standby reading can be old.
+const attr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const accountName = (a) => (a.id === 'default' ? 'claude' : a.id);
+export function claudeAccountChips(accounts, { level, now = Date.now() } = {}) {
+  const at = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+  const short = (n) => (n === 'week' ? 'wk' : n === 'month' ? 'mo' : n);
+  const chips = (accounts || []).map((a) => {
+    const out = !!a.exhausted;
+    const back = out && a.reset > now ? at(a.reset) : null;
+    const values = out ? `<span class="qi crit">full${back ? `<small class="qback">to ${attr(back)}</small>` : ''}</span>`
+      : (a.windows || []).length ? a.windows.map((w) => (w.usedPercent == null ? `<span class="qi na">?<small>${attr(short(w.name))}</small></span>`
+        : `<span class="qi ${level(w.usedPercent)}">${Math.round(w.usedPercent)}%<small>${attr(short(w.name))}</small></span>`)).join('')
+        : '<span class="qi na">?</span>';
+    const title = [a.label, a.active ? 'in use' : 'standby', out ? `used up${back ? ` until ${back}` : ''}` : null].filter(Boolean).join(' · ');
+    return `<span class="qg qa${a.active ? ' on' : ''}${out ? ' out' : ''}" data-acct="${attr(a.id)}" title="${attr(title)}"><b>${attr(accountName(a))}</b>${values}</span>`;
+  }).join('');
+  return chips && `<span class="qa-row">${chips}</span>`;
+}

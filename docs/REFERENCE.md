@@ -1423,6 +1423,10 @@ the quota strip shows one block per plan (`CODEX 0% 5h 32% wk`, `MINIMAX 2% 5h`;
 it is the only one), amber from 80 %, red from 95 %, tap for reset times. In the desktop top bar it wraps to a second row
 rather than clip; the health strip shows its details (`/6`, `20G free`) only on an amber or red value (always in the tooltip). One push alert when a window crosses 80 %, re-armed below 70 % (the first
 reading after a restart only seeds, it does not alert).
+With two or more Claude accounts the strip shows one entry per account instead of one `CLAUDE` block (owner, 2026-11-28;
+`claudeAccountChips` in `public/usage.js`): `claude` (the default seat), then the others by id. A dot marks the account in use; a
+used-up one has a red name and reads `full`, with the return time above 1780 px (always in the tooltip and the sheet). A standby
+account's percentages are its last reading. Only the account in use colours the strip.
 
 | plan | source | notes |
 |---|---|---|

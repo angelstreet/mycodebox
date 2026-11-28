@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The top bar shows every Claude account** — `claude`, `team1` and `team2` each have their own entry instead of only the one in use. A green dot marks the account in use; a used-up one has a red name and reads `full`, with the time it is back (on screens narrower than 1780 px the time is in the tooltip and the quota sheet). Like the rest of the quota figures, it is hidden at 1320 px and below.
+
 - **Each cloud session is told its exact branch** — `cloud-start` adds "push to exactly `claude/<label>`" to the task (default label `c-<UTC time>`), logs it as `branch` and prints the hand-off command; a session left to choose named its own branch and codebox missed it · area: cloud
 
 - **A return waiting on an approval says who approves** — instead of "fix it and request again", it names the manager-only command and, when a working session passed `--approved-by` itself, says that claim was ignored; that sent sessions round the queue twice · area: lane

@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { claudeAccountChips, accountName } from '../public/usage.js';
+
+const NOW = Date.UTC(2026, 10, 28, 12, 0);
+const level = (p) => (p >= 95 ? 'crit' : p >= 80 ? 'warn' : 'ok');
+const accounts = [
+  { id: 'default', label: 'Seat one', active: true, windows: [{ name: 'week', usedPercent: 12 }], exhausted: false },
+  { id: 'team1', label: 'Seat "two" <x>', active: false, windows: [{ name: 'week', usedPercent: 100 }], exhausted: true, reset: NOW + 3 * 86400000 },
+  { id: 'team2', label: 'Seat three', active: false, windows: [{ name: '5h', usedPercent: 0 }, { name: 'week', usedPercent: 85 }], exhausted: false },
+];
+const groups = (html) => html.split('<span class="qg ').slice(1);
+
+test('every account has its own entry; the default seat is called claude', () => {
+  const g = groups(claudeAccountChips(accounts, { level, now: NOW }));
+  assert.equal(g.length, 3);
+  assert.deepEqual(accounts.map(accountName), ['claude', 'team1', 'team2']);
+  assert.match(g[0], /^qa on" data-acct="default".*<b>claude<\/b>.*12%<small>wk/);
+  assert.match(g[2], /^qa" data-acct="team2".*0%<small>5h.*warn">85%<small>wk/);
+});
+
+test('a used-up account is marked and says when it is back; without a known time it says only full', () => {
+  const g = groups(claudeAccountChips(accounts, { level, now: NOW }));
+  assert.match(g[1], /^qa out".*<span class="qi crit">full<small class="qback">to \w{3} \d\d:\d\d<\/small>/);
+  assert.doesNotMatch(g[1], /100%/);
+  const unknown = claudeAccountChips([{ ...accounts[1], reset: null }], { level, now: NOW });
+  assert.match(unknown, />full<\/span>/);
+});
+
+test('no reading shows ?, labels are escaped, no accounts shows nothing', () => {
+  assert.match(claudeAccountChips([{ id: 'team9', label: 'n', windows: [] }], { level }), /<span class="qi na">\?<\/span>/);
+  assert.doesNotMatch(claudeAccountChips(accounts, { level, now: NOW }), /<x>|"two"/);
+  assert.equal(claudeAccountChips(null, { level }), '');
+});
+
+test('the top bar draws the account entries from app.js', () => {
+  assert.match(readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), /p\.accounts\?\.length\) return claudeAccountChips\(p\.accounts/);
+});
