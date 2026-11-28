@@ -188,6 +188,7 @@ import { createTurnMeter, statusMeterLine } from './turn-meter.js';
 import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
+import { failureOf } from './disk-error.js';
 import { createTts, parseRange } from './tts.js';
 import { publicLinks, loadAssetlinks } from './assetlinks.js';
 import { revertPlan } from './decided.js';
@@ -2637,6 +2638,11 @@ function logSend(session, by, payload) {
     .catch((e) => console.error(`[owner-asks] owner answer not recorded: ${e.message}`));
 }
 
+// The message is already typed: a record that cannot be saved (disk full) must not report the send as failed, a retry would type it twice.
+function afterSend(session, record) {
+  try { record(); } catch (e) { console.error(`[send] ${session}: sent, but its record failed: ${e.message}`); }
+}
+
 // What a queued send sees of a session: the last poll status, plus the hold and pause flags, which live off it.
 function sendCtxOf(session) {
   return { status: latest?.status?.[session], held: !!heldOf(session), paused: !!sessionMeta.isPaused(session) };
@@ -2667,11 +2673,11 @@ async function sendMany(sessions, payload, req) {
       const out = mine.key !== undefined
         ? await sendKey(session, String(mine.key))
         : await sendKeys(session, mine.keys, mine.enter !== false);
-      logSend(session, by, mine);
-      recordChoice(req, session, by, payload);
+      afterSend(session, () => { logSend(session, by, mine); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
     } catch (err) {
-      results[idx] = { session, ok: false, error: err.stderr ? String(err.stderr).trim().slice(0, 120) : err.message };
+      const fail = (await failureOf(err, homedir())).body;
+      results[idx] = { session, ...fail, error: !fail.reason && err.stderr ? String(err.stderr).trim().slice(0, 120) : fail.error };
     }
   });
   return { ok: results.every((r) => r.ok), results };
@@ -2856,8 +2862,9 @@ async function handleHttp(req, res) {
       done(200, { bytes: img.length, saved: file.split('/').pop() });
       return json(res, 200, { ok: true, path: file });
     } catch (err) {
-      done(err.status || 500, { error: String(err.message || err).slice(0, 200) });   // "aborted" / ECONNRESET: the browser dropped the connection mid-upload
-      return json(res, err.status || 500, { ok: false, error: err.message });
+      const fail = await failureOf(err, homedir());
+      done(fail.status, { error: String(err.message || err).slice(0, 200) });   // "aborted" / ECONNRESET: the browser dropped the connection mid-upload
+      return json(res, fail.status, fail.body);
     }
   }
   // the browser's own report of an upload that failed for good (a request that never arrived leaves no server line)
@@ -3229,13 +3236,13 @@ async function handleHttp(req, res) {
           ? await sendKey(session, String(payload.key))
           : await sendKeys(session, payload.keys || '', payload.enter !== false);
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
-      logSend(session, by, payload);
-      answering();
+      afterSend(session, () => { logSend(session, by, payload); answering(); });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(out));
     } catch (err) {
-      res.writeHead(err.status || 500, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: err.message }));
+      const fail = await failureOf(err, homedir());
+      res.writeHead(fail.status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(fail.body));
     }
     return;
   }
