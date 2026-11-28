@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Each screen review says where its time went** — the integration request now records how long its review waited for the machine and how long it looked at pages, to decide how to shorten the merge queue · area: integration lane
+
 - **The top bar's first usage line is no longer cut off** — with a disk warning the figures wrapped to three or four lines that did not fit the bar. The lines are tighter, with smaller text at 1420 px and below.
 
 - **An approval ask no longer waits in the queue** — a request that can only come back for the manager's approval (CI, deploy or infra files, the fingerprint floor, a cloud branch) is returned at once; the rules and the commit the approval covers are unchanged · area: integration lane

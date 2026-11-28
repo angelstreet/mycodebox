@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createIntegrationLane, validateConfig } from '../integration-lane.js';
-import { createNightlyUiReview, parseUiReview, touchesVisual } from '../ui-review-lane.js';
+import { createNightlyUiReview, parseUiReview, touchesVisual, addTimings } from '../ui-review-lane.js';
 import { createIntegrationNotify, integrationText, reviewCannotEvent } from '../integration-notify.js';
 import { createManagerEvents } from '../manager-events.js';
 import { makeWorld } from './helpers-lane.js';
@@ -46,6 +46,23 @@ test('config: a good block is kept, a bad one is reported and dropped without lo
   assert.ok(bad.repos.a && !bad.repos.a.uiReview);
   assert.match(bad.errors.join(), /uiReview: invalid path pattern/);
   assert.match(parseUiReview({ paths: ['x'], from: 'rel' }).error, /absolute/);
+});
+
+test('how long a review waited for the machine and looked at pages is kept on the request', async () => {
+  const w = world(`import json
+print('ui-review-gate-timings: ' + json.dumps({'lock_wait_s': 40.5, 'look_s': 25, 'total_s': 70}))
+print('ui-review-gate: pass uir-1 1 page(s) no worse')
+`);
+  w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
+  const r = await go(mk(w), { branch: 'feat', session: 's1' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.deepEqual(r.uiReview.timings, { lockWaitS: 40.5, lookS: 25, totalS: 70, runs: 1 });
+});
+
+test('timings add up over the lock-busy retries; no line or a broken one adds nothing', () => {
+  const line = 'ui-review-gate-timings: {"lock_wait_s": 600.1, "look_s": 0, "total_s": 600.2}\n';
+  assert.deepEqual(addTimings(addTimings(null, line), line), { lockWaitS: 1200.2, lookS: 0, totalS: 1200.4, runs: 2 });
+  for (const out of ['ui-review-gate: pass uir-1 ok', 'ui-review-gate-timings: {nope}', 'ui-review-gate-timings: {"lock_wait_s": "1"}']) assert.equal(addTimings(null, out), null);
 });
 
 test('visual paths: tests and docs in them do not count', () => {

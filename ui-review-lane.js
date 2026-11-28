@@ -18,6 +18,15 @@ export const GATE = 'scripts/review/ui_review_gate.py';
 export const BUSY_TRIES = 3;
 const BUSY = /^another UI review held this machine/;
 const CLOSURE = fileURLToPath(new URL('./scripts/ui-review-closure.py', import.meta.url));
+// The reviewer's own clock (`ui-review-gate-timings: {...}`), added up over the lock-busy retries. An older reviewer prints none.
+export function addTimings(sum, out) {
+  const line = /^ui-review-gate-timings: (\{.*\})$/m.exec(out || '');
+  let t = null;
+  try { t = line && JSON.parse(line[1]); } catch { /* not the reviewer's line */ }
+  if (!t || ![t.lock_wait_s, t.look_s, t.total_s].every(Number.isFinite)) return sum;
+  const add = (a, b) => Math.round((a + b) * 10) / 10;
+  return { lockWaitS: add(sum?.lockWaitS || 0, t.lock_wait_s), lookS: add(sum?.lookS || 0, t.look_s), totalS: add(sum?.totalS || 0, t.total_s), runs: (sum?.runs || 0) + 1 };
+}
 const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
 // -> the validated block, null when absent, or { error }.
@@ -111,10 +120,12 @@ export function createUiReview({ stateDir, git, run, log = () => {} }) {
       home = e.home;
       if (e.missing) return { verdict: 'absent', summary: `the reviewer is not on ${cfg.ref} yet`, table: '', dir };
       const args = [mode, '--out', sq(dir), ...(mode === 'nightly' ? [] : ['--repo', cfg.repo, '--tree', sq(tree), '--base', sq(base), '--head', sq(head || 'HEAD')])];
+      let timings = null;
       for (let attempt = 1; ; attempt++) {
         const x = await run(`${first ? 'UI_REVIEW_FIRST=1 ' : ''}python3 ${sq(path.join(home, GATE))} ${args.join(' ')}`, { cwd: dir, timeoutMs: cfg.timeoutMin * 60_000, onData });
         const last = /^ui-review-gate: (\w+) (?:uir-\S+ )?(.*)$/m.exec(x.out.split('\n').reverse().join('\n'));
         // the exit code alone proves nothing (python exits 2 when it cannot open the script): the reviewer's own last line must agree
+        timings = addTimings(timings, x.out);
         const said = { 0: 'pass', 1: 'fail', 2: 'skip', 4: 'partial' }[x.code];
         const verdict = !x.timedOut && said && last?.[1] === said ? said : 'cannot';
         let summary = x.timedOut ? `no answer in ${cfg.timeoutMin} min` : (last?.[2] || x.out.trim().split('\n').at(-1) || `exit ${x.code}`).slice(0, 400);
@@ -124,7 +135,7 @@ export function createUiReview({ stateDir, git, run, log = () => {} }) {
           if (attempt < BUSY_TRIES) { log('ui review', id, `the machine's review lock is busy, asking again (${attempt + 1}/${BUSY_TRIES})`); continue; }
           summary = `${summary} (${BUSY_TRIES} tries)`;
         }
-        return { verdict, ...(broke ? { broke } : {}), summary, table: readText(path.join(dir, 'table.md'), 6000), dir };
+        return { verdict, ...(broke ? { broke } : {}), ...(timings ? { timings } : {}), summary, table: readText(path.join(dir, 'table.md'), 6000), dir };
       }
     } catch (e) {
       log('ui review', id, e.message);
