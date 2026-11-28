@@ -113,7 +113,11 @@ export async function repoToplevel(cwd) {
 // Docs-only: markdown, a few well-known text files, and non-code files under docs/. Test code and generic .txt are code-like.
 const CODE_EXT = /\.(?:m?[jt]sx?|cjs|py|sh|bash|ps1|psm1|bat|cmd|rb|go|rs|java|c|cc|cpp|h|json|ya?ml|toml|sql|service|timer|socket|html?|css|php|pl)$|(?:^|\/)(?:GNU)?makefile$/i;
 const DOC_NAMES = /(^|\/)(?:LICENSE|CHANGELOG|NOTICE|AUTHORS|CONTRIBUTING|CODEOWNERS)(?:\.(?:md|txt))?$/;
-export const isDocFile = (f) => /\.(?:md|markdown)$/i.test(f) || DOC_NAMES.test(f) || (/^docs\//.test(f) && !CODE_EXT.test(f));
+// Markdown the product reads at run time is behaviour, not a doc: a merge of it must deploy (VirtualPyTest f63f8f396c40, a skill
+// fix that stayed undeployed). Atlas agent skills and their templates, feature skills, and a feature bot's knowledge.md.
+const RUNTIME_MD = /^(?:backend_server\/src\/agent\/skills\/(?:definitions|templates)\/|features\/[^/]+\/skills\/|features\/[^/]+\/lib\/(?=knowledge\.md$)).*\.md$/i;
+export const isRuntimeDoc = (f) => RUNTIME_MD.test(f) && !/(?:^|\/)README\.md$/i.test(f);
+export const isDocFile = (f) => !isRuntimeDoc(f) && (/\.(?:md|markdown)$/i.test(f) || DOC_NAMES.test(f) || (/^docs\//.test(f) && !CODE_EXT.test(f)));
 // docs images and the Pages-tab thumbnails (frontend/public/project-pages/<key>.png, CUSTOM_PAGES.md; bug-b9ac5715) are not a binary floor
 const DOC_IMAGE = /^(?:docs\/.*|frontend\/public\/project-pages\/[^/]+)\.(?:png|jpe?g|gif|svg|webp)$/i;
 // Image, video and font files (owner 2026-11-15: the website's 3D Learn cards are 450 WebP frames each). Their added bytes are

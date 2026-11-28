@@ -6,6 +6,7 @@
 // Journal: done-check.jsonl.
 import { claimsLive, claimMessage } from './deploy-live.js';
 import { proofGapOf, proofGapMessage } from './proof-risk.js';
+import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, verificationOf, verificationMessage, timeBoxWakeMessage, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
@@ -118,6 +119,7 @@ export function closingReviewMessage({ bugsMissing = false } = {}) {
 // merged lane requests ({ id, repo, branch, files, subjects }, from integration-lane.js `mergedFor`). Pure.
 export const RELEASE_NOTE_FILES = { virtualpytest: /(^|\/)docs\/release_note\/README\.md$/, mycodebox: /^docs\/RELEASE-NOTES\.md$/ };
 const NOT_CODE = /(^|\/)docs\/|\.md$|^VERSION\.txt$|(^|\/)package-lock\.json$/;
+const isCode = (f) => isRuntimeDoc(f) || !NOT_CODE.test(f);   // a runtime skill .md is shipped behaviour: it owes a release note
 const FIX_RE = /\b(?:fix(?:e[sd])?|bug(?:fix)?|hotfix|regression)\b/i;
 const BUG_ID = /\bbug-[0-9a-f]{6,}\b/i;
 const doneLineOf = (text) => {
@@ -139,13 +141,13 @@ export function evidenceGapOf(text, integrations, goal = '') {
   const releaseNote = [];
   for (const repo of Object.keys(RELEASE_NOTE_FILES)) {
     const mine = ints.filter((i) => i.repo === repo);
-    if (!mine.some((i) => i.files.some((f) => !NOT_CODE.test(f)))) continue;   // docs-only or no integration of this repo: no note owed
+    if (!mine.some((i) => i.files.some((f) => isCode(f)))) continue;   // docs-only or no integration of this repo: no note owed
     if (reasoned || mine.some((i) => i.files.some((f) => RELEASE_NOTE_FILES[repo].test(f)))) continue;   // the merged diff carries an entry, or a stated reason
     releaseNote.push(repo);
   }
-  const fixes = ints.filter((i) => i.files.some((f) => !NOT_CODE.test(f)) && FIX_RE.test([i.branch, ...(i.subjects || [])].join(' ')));
+  const fixes = ints.filter((i) => i.files.some((f) => isCode(f)) && FIX_RE.test([i.branch, ...(i.subjects || [])].join(' ')));
   let bug = null;
-  if (fixes.length || (ints.some((i) => i.files.some((f) => !NOT_CODE.test(f))) && (BUG_ID.test(goal) || /\bfix\b/i.test(goal)))) {
+  if (fixes.length || (ints.some((i) => i.files.some((f) => isCode(f))) && (BUG_ID.test(goal) || /\bfix\b/i.test(goal)))) {
     const seg = /\bbugs\s*[:=]\s*(.*)$/i.exec(line)?.[1] || '';
     const named = BUG_ID.test(seg);
     const none = /^none\b[\s:;,(—-]*(.{8,})/i.exec(seg);   // `bugs: none` needs a reason after a fix

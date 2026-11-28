@@ -56,3 +56,9 @@ test('done-check: pushed back once after a fix integration without evidence; non
   const dry = harness(line('REFERENCE.md', 'none'), [fixInt()], { mode: () => 'dry' });
   await dry.w.tick(); assert.equal(dry.sent.length, 0);
 });
+
+test('a runtime skill .md owes a release note like code', async () => {
+  const { evidenceGapOf } = await import('../done-check.js');
+  const g = evidenceGapOf('STATUS: done — x · closing review: docs none needed · bugs: none', [{ id: 'i1', repo: 'virtualpytest', files: ['backend_server/src/agent/skills/definitions/system-ops/SKILL.md'] }]);
+  assert.deepEqual(g.releaseNote, ['virtualpytest']);
+});

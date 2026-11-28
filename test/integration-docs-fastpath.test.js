@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createIntegrationLane } from '../integration-lane.js';
+import { isDocFile } from '../merge-policy.js';
 import { makeWorld } from './helpers-lane.js';
 import { git } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
@@ -31,6 +32,18 @@ test('a code file next to the docs: the deploy runs as before', async () => {
   let asked = 0;
   const l = lane(w, { deploy: { env: 'env-a', defaultScope: 'full' } }, { deploys: { request: async () => { asked++; return { id: 'd1' }; }, wait: async () => ({ ok: true, version: 'v1' }) } });
   const r = await go(l, { branch: 'feat', deploy: 'host' });
+  assert.equal(r.state, 'deployed', JSON.stringify(r)); assert.equal(asked, 1); assert.equal(r.docsOnly, undefined);
+});
+
+test('a runtime skill file is not a doc: a skill-only merge deploys', async () => {
+  for (const f of ['backend_server/src/agent/skills/definitions/system-ops/SKILL.md', 'backend_server/src/agent/skills/templates/after_run.md',
+    'features/universe/skills/universe/SKILL.md', 'features/tetris/lib/knowledge.md']) assert.equal(isDocFile(f), false, f);
+  for (const f of ['docs/agent/SKILL.md', '.claude/skills/x/SKILL.md', 'backend_server/src/agent/skills/definitions/README.md',
+    'features/universe/README.md', 'features/universe/lib/notes.md']) assert.equal(isDocFile(f), true, f);
+  const w = makeWorld(); w.branch('fix/skill', { 'backend_server/src/agent/skills/definitions/system-ops/SKILL.md': 's\n', 'VERSION.txt': '2\n' });
+  let asked = 0;
+  const l = lane(w, { deploy: { env: 'env-a', defaultScope: 'full' } }, { deploys: { request: async () => { asked++; return { id: 'd1' }; }, wait: async () => ({ ok: true, version: 'v1' }) } });
+  const r = await go(l, { branch: 'fix/skill', deploy: 'server' });
   assert.equal(r.state, 'deployed', JSON.stringify(r)); assert.equal(asked, 1); assert.equal(r.docsOnly, undefined);
 });
 
