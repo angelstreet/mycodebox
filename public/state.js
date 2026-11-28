@@ -11,14 +11,15 @@ export const STATE_LABEL = { working: 'working', waiting: 'needs you', manager: 
 
 // True when the turn ended but the session still has work coming:
 //  - Claude's Stop hook reported background tasks or scheduled crons (status.reporter),
-//  - the manager's own background_wait classification, or
+//  - the manager's own background_wait classification or a closing STATUS: waiting line (isSystemWait), or
 //  - the pane footer shows an mcode/Codex background marker (status.paneBackground), or
 //  - a script is still driving a `claude -p` / `sleep` child in the pane (status.scriptBusy).
 // Display only: status.state is left untouched so the manager / auto-answer logic is unaffected.
-// "STATUS: waiting: <its own test run>" asks the owner nothing (waiting for me is green/red, never this): a plain waiting line that names
-// no deploy and no owner word is the session's own job, so it reads as working.
+// A closing "STATUS: waiting" line is never "done": the session is woken when the thing ends and goes on (its own test run, another session's
+// merge, a lane request: owner 2026-11-28, one showed a blue done dot). Waiting for me is green/red, never this, so a wait that names no owner
+// word reads as working.
 const OWNER_WORDS = /\b(?:you|your|owner|approval|approve|decision|decide|go-ahead|answer|permission|input|review|confirm|sign[- ]?off|credentials?|token)\b|\?/i;
-const isOwnWait = (stall) => stall.status === 'waiting' && stall.case === 'waiting_deploy' && !stall.deployHint?.id && !OWNER_WORDS.test(stall.question || '');
+const isSystemWait = (stall) => stall.status === 'waiting' && stall.no_status !== true && !OWNER_WORDS.test(stall.question || '');
 
 // An explicit "STATUS: done" closing line (stall.source 'rule', case 'done'): by our own status rules nothing of the session's is still
 // running, so a reporter count of background tasks / crons does not outrank it (owner 2026-11-23: a session that said done for 33 min stayed
@@ -37,7 +38,7 @@ export function isLoopWaiting(status) {
   const r = status.reporter, stop = saidStop(status);
   return !!(
     (r && (r.backgroundWork > 0 || r.crons > 0) && !saidDone(status.stall) && !stop) ||
-    (!stop && status.stall && (status.stall.case === 'background_wait' || status.stall.case === 'own_job_wait' || isOwnWait(status.stall))) ||
+    (!stop && status.stall && (status.stall.case === 'background_wait' || status.stall.case === 'own_job_wait' || isSystemWait(status.stall))) ||
     status.paneBackground ||
     (status.paneShell && !saidDone(status.stall) && !stop) ||   // Claude's "1 shell" footer: a STATUS: done line outranks it (owner 2026-11-26: artifacts said done and stayed green)
     status.scriptBusy

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Waiting is no longer shown as done** — a session that ends on `STATUS: waiting` for something outside it (another session's merge, a lane request) had a blue done dot; it now reads as working, unless the line asks the owner for something · area: dashboard
+
 - **A minor question no longer stops the agent** — when an agent asks you a small choice that is easy to undo and has already proposed an option, the check of "needs you" stops now tells it to go on with that option; you see it under "Decided for you" and edit it afterwards. Money, customers, credentials, deleting data, physical acts, names and confirmations only a person may give still come to you. Switch: `ownerStopProceed: off` · area: owner questions
 
 - **No more approval reminders for a change that is already in** — the lane re-sent an approval ask nearly 4 hours old whose commit had already reached main; reminders now stop when the commit is in, the branch moved or was deleted, and never apply to asks from before the reminders existed · area: integration lane
