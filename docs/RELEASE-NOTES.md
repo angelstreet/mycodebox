@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A re-sent branch no longer waits a minute for nothing** — the merge queue held a branch sent again within 10 minutes for 60 seconds to avoid a second automated test run; it now holds only where a push can start one (still held: virtualpytest and evolai) · area: integration lane
+
 - **Each screen review says where its time went** — the integration request now records how long its review waited for the machine and how long it looked at pages, to decide how to shorten the merge queue · area: integration lane
 
 - **The top bar's first usage line is no longer cut off** — with a disk warning the figures wrapped to three or four lines that did not fit the bar. The lines are tighter, with smaller text at 1420 px and below.
