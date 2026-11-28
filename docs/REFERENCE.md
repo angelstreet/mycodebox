@@ -1574,6 +1574,15 @@ passes the flag. Resume never adds the default: park / rotation resume repeats t
 with neither, `claude --resume` keeps the conversation's own model (checked on 2.1.332: an Opus conversation started without `--model`
 resumed on Opus with the default already `sonnet`). The dashboard dialog still preselects the model picked last time.
 
+**Session cap (manager 2026-11-28, `session-cap.js`).** `GET /api/session-cap` answers `{held, reasons, working, load5, cores, max, loadPerCore}`:
+held when `working` (local sessions working now: tick status `working` or reporter activity; not the manager, not a `mac:`/cloud row) reaches
+`max` (default 8), or load5 reaches `loadPerCore` x cores (default 3). The defaults come from 157 h of health reports against the sessions
+spending tokens in the same 5 min: 6-8 working sessions -> median load 9.5 on 6 cores, 9-11 -> 12.9 (p90 28.5). `cbsession` asks it before
+`tmux new-session` and waits while held, checking every 30 s (`CBSESSION_CAP_POLL`), saying the reason once; after `CBSESSION_CAP_WAIT`
+seconds (default 3600) it starts anyway with a warning; a server that does not answer never holds a start; `CBSESSION_CAP=off` skips it.
+Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessionCap: {"max": 8, "loadPerCore": 3}` or `"off"`
+(read at server start). Cloud-by-default (start new work in a cloud VM instead) is not built: it spends money, so it is the owner's call.
+
 **Token-fix gates and the hourly check (manager-approved 2026-11-28, audit savings #1 and #3).** `cbsession -m fable` starts on Opus unless `-F` (or `CBSESSION_ALLOW_FABLE=1`); the V2 claude adapter does the same unless the run says `allow_fable: true`. Claude sessions get `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` (subagents on Sonnet) unless the main model is Haiku, the caller's env already sets it, or `CBSESSION_SUBAGENT_MODEL` is empty or `inherit`. `node scripts/token-watch.js` re-reads `/api/usage` `waste` and sums the last hour of the ledger (Fable share, cost of context above 300k, poll-size calls, subagent share and models, cache writes 1h/5m, top sessions, MiniMax polls) against the audit's figures; it appends one line per run to `$GHOSTY_STATE_DIR/token-watch.jsonl` and is run once an hour after each token-fix ship.
 
 - **Langfuse**: optional separately deployed service, outside this repository. Configure `LANGFUSE_URL`, project keys and access controls for your installation. Do not assume any deployment's Docker configuration, signup or telemetry settings. Keep its private configuration outside the checkout.
@@ -2431,6 +2440,24 @@ repository, run by the server in its own clone, one request at a time per repo (
   approval that follows is bound to the commit of the early return. Any other floor reason, an approved request, an evaluation error, or a lane clone
   whose tracking ref of the target is behind the remote (the check moves no ref) leaves it queued. The UI review is not part of it: it still runs
   in the serial lane, on the merged tree.
+- **Queue order, reminders and advice (manager 2026-11-28, `integration-lane.js`).** Merges stay one at a time per repo; only the
+  order of the queued requests changes (`queueOrder`), first match wins, then age:
+  1. **An approved request at the returned commit** goes first: the request that follows a `needs_approval` return of its branch, with the
+     approval bound to the exact SHA the ask covered (a `--sha` given with the request must match it), once per return (`priority.of` =
+     the returned request's id). A push to the branch while it waits marks the priority `stale`: it queues by age like any other.
+  2. **A request passed over 3 times** (`FAST_PASS_MAX`) goes next, so the fast lane never starves the rest.
+  3. **Fast**: the queued check reads `git diff --name-only <target>...<branch>`; when every changed path is a doc (`isDocFile`) or a test
+     file, and the request asks no deploy and is not an unapproved cloud branch, it is `fast`. Read from the paths, never from a label or a
+     note. Not for a self-deploy repo (mycodebox: every merge restarts the server); per-repo `fastLane: false` turns it off.
+  4. The rest, oldest first. `position` in the view follows this order.
+
+  **Reminders**: an approval ask (`needs_approval`) with no later request of its branch is sent again to the manager at 5 min, then every
+  15 min, at most 8 times and not for an ask older than a day (`realertApprovals`, a 60 s timer; key `lane:approval-wait:<id>:<n>`, high
+  priority, with the reason and the approve command). **Advice**: right after a CI/deploy/infra or cloud ask, one Opus read of the held
+  diff (capped at 60 000 characters, marked as untrusted data) is sent beside it (`lane:approval-advice:<id>:<sha12>`) and stored as
+  `advice {sha, text}` on the request: a summary, risk flags and the one thing to check first. It never approves; the gate is unchanged.
+  Once per request and commit; a failing model leaves the ask alone. `manager.json` `laneAdvice: "off"` turns it off. The fingerprint
+  floor gets no advice (its retest report is the proof).
 - **Throughput: the lane frees at the push (owner 2026-11-01).** Measured on the last 30 requests (2026-11-01): merge + test + push is ~25 s per request, but the registry deploy step held the lane 70-720 s (median ~190 s; six of ten deploy requests hit the ~11 min cap and ended `deploy_failed`), so queue waits reached 7-28 min. Now, for a repo with a registry deploy or CI (not `deploy.kind: 'self'`, which restarts this service and stays inline), the worker takes the next request as soon as the merge is pushed: CI and the deploy run as a **tail** outside the lane (the deploy keeps its own registry queue and leases). Still one writer to main (merge + test + push stay serial); the request stays `running` until its tail ends, and `position`/`afterId` count only requests still in the lane. A restart resumes a pushed `running` request from its recorded step (the tail restarts, `deploys.find` re-finds the deploy).
 - **Deploy coalescing.** Before requesting its own deploy, a pushed request checks for a later request of the same repo (queued or running, a scope that covers its own: the same scope, or `full`; frontend, server and host are independent targets, bug-51061123; not a revert). If there is one it waits (at most `deployCoalesceMs`, default 300000, per-repo config) for it; when that request is `deployed`, the earlier one ends `deployed` with the same `deployed` info and `coveredBy: <id>` (one deploy of the latest main, which carries both merges). If the later one ends without deploying (returned, CI red, failed) or the wait runs out, the earlier request deploys itself. A request ends `deployed` for scope S only when a deploy of S (or `full`) carried its merge: the cover's own `deployed.scope` is checked too, and a host deploy satisfies only scope host. A request with a deploy scope that ends `merged` without deploying (re-request of an already-merged branch, no `--deploy`) carries `reason: deploy pending: <scope>`. `deployCoalesceMs: 0` turns it off. Tests: `test/integration-lane-throughput.test.js`.
 - **Convention files are restamped, never copied.** A convention file (default `VERSION.txt`) that the branch changed is resolved by the repo's rule

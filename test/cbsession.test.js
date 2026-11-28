@@ -158,7 +158,7 @@ test('a manager start is on record before the tmux session exists; an owner star
   const bin = path.join(home, 'shim'); fs.mkdirSync(bin, { recursive: true });
   const seen = path.join(home, 'at-new-session.jsonl'), state = path.join(home, 'state-early'), children = path.join(state, 'manager-children.jsonl');
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\n[ "$1" = new-session ] && cat "${children}" > "${seen}" 2>/dev/null\nexit 1\n`, { mode: 0o755 });
-  const start = (name, by) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: state, CBSESSION_BY: by } });
+  const start = (name, by) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: state, CBSESSION_BY: by, CBSESSION_CAP: 'off' } });
   start('cb-early', 'manager');
   assert.match(fs.readFileSync(seen, 'utf8'), /"session":"cb-early","by":"manager"/);
   start('cb-early-own', 'dashboard');
@@ -189,4 +189,34 @@ test('token audit: -m fable starts on opus unless -F, subagents on sonnet unless
   r = spawnSync('bash', [SCRIPT, '-x', '-n', 'cb-inherit', '-d', work, '-t', 'x'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state'), CBSESSION_SUBAGENT_MODEL: 'inherit' } });
   assert.equal(r.status, 0, r.stderr);
   assert.doesNotMatch(launch('cb-inherit'), /CLAUDE_CODE_SUBAGENT_MODEL/);
+});
+
+// Session cap (manager 2026-11-28): a start waits while the server says the box is full, then goes; nothing is closed.
+test('a start waits while /api/session-cap says held, then starts; off and an unreachable server never hold', () => {
+  const bin = path.join(home, 'shim-cap'); fs.mkdirSync(bin, { recursive: true });
+  const n = path.join(home, 'cap-calls'), log = path.join(home, 'cap-order');
+  fs.writeFileSync(n, '');
+  // the first two answers say held, the third has room
+  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\ncase "$*" in *session-cap*) echo x >> "${n}"; echo cap >> "${log}"\n  if [ "$(wc -l < "${n}")" -le 2 ]; then echo '{"held":true,"reasons":["9 sessions working (cap 8)"]}'; else echo '{"held":false,"reasons":[]}'; fi; exit 0;; esac\nexit 7\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\n[ "$1" = new-session ] && echo tmux >> "${log}"\nexit 1\n`, { mode: 0o755 });
+  const start = (name, extra = {}) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x'], { encoding: 'utf8',
+    env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state-cap'), CBSESSION_CAP_POLL: '0', ...extra } });
+  let r = start('cb-cap');
+  assert.match(r.stderr, /this host is full \(9 sessions working \(cap 8\)\): cb-cap waits for room/);
+  assert.equal(r.stderr.match(/waits for room/g).length, 1, 'said once while the reason stays the same');
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['cap', 'cap', 'cap', 'tmux']);
+  fs.writeFileSync(log, ''); fs.writeFileSync(n, '');
+  r = start('cb-cap-off', { CBSESSION_CAP: 'off' });
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['tmux']);
+  // held for good: the wait is bounded, then it starts with a warning
+  fs.writeFileSync(log, ''); fs.writeFileSync(n, '');
+  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\necho '{"held":true,"reasons":["load 20.0 on 6 cores (cap 3 per core)"]}'\n`, { mode: 0o755 });
+  r = start('cb-cap-max', { CBSESSION_CAP_WAIT: '0' });
+  assert.match(r.stderr, /still full after 0 s .*starting cb-cap-max anyway/);
+  assert.match(fs.readFileSync(log, 'utf8'), /tmux/);
+  // server down: curl fails, the start goes
+  fs.writeFileSync(log, '');
+  fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\nexit 7\n', { mode: 0o755 });
+  r = start('cb-cap-down');
+  assert.doesNotMatch(r.stderr, /full/); assert.match(fs.readFileSync(log, 'utf8'), /tmux/);
 });

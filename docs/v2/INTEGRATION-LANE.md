@@ -138,6 +138,9 @@ resubmits with `integrate request <branch> --approved-by manager`; only the loop
 `lease-token.js add <name> --integrate --manager` may pass it (403 otherwise; with `INTEGRATION_MANAGER_CLIENT_ONLY=1` only the client, since every session can read the reporter token). The approval is stored on the request and in
 `merge-decisions.jsonl` and skips only the infra-path reason: secrets, sudoers, systemd units, conflicts and red tests still return it
 (a migration is its own rule, below).
+Since 2026-11-28 (manager) the ask also brings an Opus read of the diff (summary, risk flags, what to check first; advice only, never an
+approval), it is sent again at 5 min then every 15 min while unanswered, and the approved request at the asked commit goes first in the queue
+([REFERENCE](../REFERENCE.md), "Queue order, reminders and advice").
 
 **Approval identity** (2026-10-20). A working session approved its own `update_core` change by passing `--approved-by manager`, so the
 lane checks the requesting `session` against `manager.json` `managerSessions`: an approval (`--approved-by`, and with it

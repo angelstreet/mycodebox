@@ -1,0 +1,131 @@
+// Queue order, approval reminders and approval advice (manager 2026-11-28), against real throwaway git repos.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createIntegrationLane } from '../integration-lane.js';
+import { makeWorld } from './helpers-lane.js';
+import { git } from './helpers-git.js';
+import { tmp } from './helpers-tmp.js';
+
+const until = async (f, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await new Promise((r) => setTimeout(r, 20)); } return false; };
+const infraFiles = { '.github/workflows/ci.yml': 'on: push\n' };
+// An hour of settle window: the worker picks nothing until the clock moves, so the order can be read before any merge.
+const mk = (w, o = {}, cfg = {}) => {
+  const clock = { t: Date.parse('2026-11-28T20:00:00Z') };
+  const items = [], events = [];
+  const lane = createIntegrationLane({ stateDir: tmp('lane-state-'), config: { repos: { 'env-a': w.cfg({ settleMs: 3_600_000, ...cfg }) } },
+    notify: (r, e) => events.push({ id: r.id, state: r.state, ...e }), managerItem: (i) => items.push(i), settleQuietMs: 0, pollMs: 1, now: () => clock.t, ...o });
+  lane.start();
+  return { lane, items, events, clock };
+};
+const add = (lane, branch, extra = {}) => lane.enqueue({ repo: 'env-a', branch, session: 's1', ...extra }).id;
+const approve = (lane, branch, extra = {}) => add(lane, branch, { approvedBy: 'manager', claimant: 'manager', ...extra });
+
+test('an approval at the returned commit puts the request first, once; a new push since the ask loses it', async () => {
+  const w = makeWorld(); w.branch('a', { 'a.js': 'x\n' }); w.branch('infra', infraFiles);
+  const { lane } = mk(w);
+  const a = add(lane, 'a');
+  const held = add(lane, 'infra'); await lane.idle();
+  assert.equal(lane.get(held).state, 'returned');
+  const tip = git(w.remote, 'rev-parse', 'infra').trim();
+  const ok = approve(lane, 'infra'); await lane.idle();
+  assert.deepEqual(lane.queueOrder('env-a'), [ok, a]);
+  assert.equal(lane.get(ok).priority.of, held); assert.equal(lane.get(ok).priority.sha, tip);
+  // the branch moves while queued: the priority is for the approved commit only
+  w.branch('infra', { '.github/workflows/ci.yml': 'on: [push]\n' });
+  add(lane, 'a'); await lane.idle();   // a coalesce of 'a' re-runs the queued check
+  assert.ok(lane.get(ok).priority.stale);
+  assert.deepEqual(lane.queueOrder('env-a'), [a, ok]);
+});
+
+test('no priority: an approval given with a newer tip than the one returned, or a second request for the same return', async () => {
+  const w = makeWorld(); w.branch('a', { 'a.js': 'x\n' }); w.branch('infra', infraFiles);
+  const { lane } = mk(w);
+  const a = add(lane, 'a');
+  add(lane, 'infra'); await lane.idle();
+  const ok = approve(lane, 'infra', { sha: 'deadbeef' }); await lane.idle();
+  assert.equal(lane.get(ok).priority, undefined);
+  assert.deepEqual(lane.queueOrder('env-a'), [a, ok]);
+});
+
+test('fast: requests whose changed paths are only docs or tests go before code, by the paths not by a label', async () => {
+  const w = makeWorld();
+  w.branch('code', { 'src.js': 'x\n' });
+  w.branch('docs', { 'docs/guide.md': 'hello\n', 'README.md': 'x\n' });
+  w.branch('tests', { 'tests/test_x.py': 'def test_x(): pass\n', 'test/y.test.js': 'x\n' });
+  w.branch('mixed', { 'docs/a.md': 'x\n', 'src2.js': 'x\n' });
+  const { lane } = mk(w);
+  const ids = ['code', 'docs', 'mixed', 'tests'].map((b) => add(lane, b, { note: 'docs only, no deploy' })); await lane.idle();
+  const [code, docs, mixed, tests] = ids;
+  assert.deepEqual(lane.queueOrder('env-a'), [docs, tests, code, mixed]);
+  assert.ok(lane.get(docs).fast); assert.equal(lane.get(code).fast, undefined); assert.equal(lane.get(mixed).fast, undefined);
+  assert.equal(lane.get(code).position, 3);
+  const off = mk(w, {}, { fastLane: false });
+  const ids2 = ['code', 'docs'].map((b) => add(off.lane, b)); await off.lane.idle();
+  assert.deepEqual(off.lane.queueOrder('env-a'), ids2);
+});
+
+test('fast never starves the others: a request passed over 3 times goes next; the order of the real runs', async () => {
+  const w = makeWorld();
+  w.branch('code', { 'src.js': 'x\n' });
+  for (let i = 1; i <= 4; i++) w.branch(`d${i}`, { [`docs/d${i}.md`]: `${i}\n` });
+  const { lane, events, clock } = mk(w);
+  const code = add(lane, 'code');
+  const d = [1, 2, 3, 4].map((i) => add(lane, `d${i}`)); await lane.idle();
+  clock.t += 2 * 3600e3;   // all five settled; a new request (still settling itself) kicks the worker
+  w.branch('zz', { 'zz.js': 'x\n' }); add(lane, 'zz');
+  assert.ok(await until(() => [code, ...d].every((id) => !['queued', 'running'].includes(lane.get(id).state)), 60000));
+  await lane.idle();
+  const started = [...new Set(events.filter((e) => e.state === 'running').map((e) => e.id))];
+  assert.deepEqual(started, [d[0], d[1], d[2], code, d[3]], JSON.stringify(started));
+});
+
+test('an unanswered approval is asked again at 5 min, then every 15 min, until it is answered', async () => {
+  const w = makeWorld(); w.branch('infra', infraFiles);
+  const { lane, items, clock } = mk(w);
+  const held = add(lane, 'infra'); await lane.idle();
+  assert.equal(items.length, 1);
+  const tick = (min) => { clock.t += min * 60e3; lane.realertApprovals(); };
+  tick(4); assert.equal(items.length, 1);
+  tick(1.1); assert.equal(items.length, 2);
+  assert.equal(items[1].key, `lane:approval-wait:${held}:1`); assert.equal(items[1].priority, 'high');
+  assert.match(items[1].body, /Reminder 1 of 8/); assert.match(items[1].body, /--approved-by manager/);
+  tick(10); assert.equal(items.length, 2);
+  tick(5.1); assert.equal(items.length, 3); assert.equal(items[2].key, `lane:approval-wait:${held}:2`);
+  approve(lane, 'infra'); await lane.idle();
+  tick(30); assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 2, 'answered: no more reminders');
+});
+
+test('reminders stop after 8 and never start for an ask older than a day', async () => {
+  const w = makeWorld(); w.branch('infra', infraFiles);
+  const { lane, items, clock } = mk(w);
+  add(lane, 'infra'); await lane.idle();
+  for (let i = 0; i < 20; i++) { clock.t += 16 * 60e3; lane.realertApprovals(); }
+  assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 8);
+  const w2 = makeWorld(); w2.branch('infra', infraFiles);
+  const old = mk(w2);
+  add(old.lane, 'infra'); await old.lane.idle();
+  old.clock.t += 25 * 3600e3; old.lane.realertApprovals();
+  assert.equal(old.items.length, 1);
+});
+
+test('advice: one model read of the held diff goes to the manager after the ask; the gate is unchanged', async () => {
+  const w = makeWorld(); w.branch('infra', infraFiles);
+  const calls = [];
+  const advise = async (a) => { calls.push(a); return { ok: true, text: 'SUMMARY: adds a CI trigger. FLAGS: ci' }; };
+  const { lane, items } = mk(w, { advise });
+  const held = add(lane, 'infra'); await lane.idle();
+  assert.ok(await until(() => items.length === 2));
+  const tip = git(w.remote, 'rev-parse', 'infra').trim();
+  assert.equal(calls.length, 1); assert.equal(calls[0].sha, tip); assert.match(calls[0].diff, /ci\.yml/); assert.equal(calls[0].truncated, false);
+  assert.match(items[0].text, /needs manager approval/, 'the ask went first');
+  assert.match(items[1].key, new RegExp(`^lane:approval-advice:${held}:${tip.slice(0, 12)}$`));
+  assert.match(items[1].body, /still yours/);
+  const r = lane.get(held);
+  assert.equal(r.state, 'returned'); assert.equal(r.approvedBy, undefined);
+  assert.deepEqual([r.advice.sha, r.advice.text], [tip, 'SUMMARY: adds a CI trigger. FLAGS: ci']);
+  // a failing model: the ask stands alone
+  const w2 = makeWorld(); w2.branch('infra', infraFiles);
+  const f = mk(w2, { advise: async () => ({ ok: false, error: 'limit' }), log: () => {} });
+  add(f.lane, 'infra'); await f.lane.idle(); await new Promise((res) => setTimeout(res, 200));
+  assert.equal(f.items.length, 1);
+});
