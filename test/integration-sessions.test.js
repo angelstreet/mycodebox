@@ -390,3 +390,14 @@ test('deploy adapter: onRequested fires once the deploy is queued, never for a r
   assert.equal((await no.request({ env: 'env-a', scope: 'frontend', ref: 'main', agent: 'integration:i1' })).ok, false);
   assert.deepEqual(seen, ['d-9']);
 });
+
+test('texts: a return waiting on an approval says only a manager session approves, and an ignored claim is named', () => {
+  const plain = integrationText(req({ state: 'returned', outcome: 'needs_approval', reason: 'needs manager approval: touches CI/deploy/infra paths: ci.yml' }));
+  assert.match(plain, /returned: needs manager approval: touches CI\/deploy\/infra paths: ci\.yml\. Only a manager session can approve it, from its own session: integrate request feat\/x --repo demo-repo --approved-by manager\. Any other session: ask the manager, do not request it again yourself\.$/);
+  assert.doesNotMatch(plain, /Fix it on your branch|was ignored/);
+  const refused = integrationText(req({ state: 'returned', outcome: 'needs_approval', reason: 'needs manager approval: x', origin: 'external', externalLabel: 'cloud-fix',
+    approvalRefused: { by: 'manager', session: 'alpha', at: iso(0) } }));
+  assert.match(refused, /Your --approved-by was ignored: alpha is not a manager session\. Only a manager session can approve it, from its own session: integrate request feat\/x --repo demo-repo --mac cloud-fix --approved-by manager\./);
+  // any other return still asks for a fix
+  assert.match(integrationText(req({ state: 'returned', outcome: 'tests_red', reason: 'tests red' })), /Fix it on your branch and run integrate request again\.$/);
+});

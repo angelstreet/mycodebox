@@ -6,17 +6,18 @@
 //        Without --slug the slug is the file name; publish again to update the page at the same URL.
 //   page list            the published pages (slug, title, URL)
 //   page url <slug>      the URL of a page
+//   page remove <slug>   take a page down (its URL then answers 404)
 // The page is served sandboxed at <dashboard>/p/<slug>/ (Tailscale only): its scripts run but cannot fetch, post forms or call the
 // dashboard API, so put the data in the page. The list is <dashboard>/p/ (More menu > Pages).
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { accountOf, listPages, publishPage, readMeta } from '../pages.js';
+import { accountOf, listPages, publishPage, readMeta, removePage } from '../pages.js';
 
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
 const die = (m, code = 1) => { process.stderr.write(`page: ${m}\n`); process.exit(code); };
-const USAGE = 'usage: page publish <file.html|file.md|folder> [--slug s] [--title t] [--asset file ...] | page list | page url <slug>';
+const USAGE = 'usage: page publish <file.html|file.md|folder> [--slug s] [--title t] [--asset file ...] | page list | page url <slug> | page remove <slug>';
 
 // The address the owner opens: PUBLIC_URL (the server's), else GHOSTY_URL / MYCODEBOX_URL, else the dashboard's own answer.
 async function base() {
@@ -46,6 +47,11 @@ if (cmd === 'list') {
 if (cmd === 'url') {
   if (!args[0] || !readMeta(STATE_DIR, args[0])) die(`no page "${args[0] || ''}" (page list)`);
   console.log(`${await base()}/p/${args[0]}/`); process.exit(0);
+}
+if (cmd === 'remove') {
+  if (!args[0]) die(USAGE, 2);
+  try { const m = removePage(STATE_DIR, args[0]); console.log(`removed /p/${args[0]}/ ("${m.title}")`); } catch (e) { die(e.message); }
+  process.exit(0);
 }
 if (cmd !== 'publish') die(USAGE, 2);
 let src = '', slug = '', title = ''; const assets = [];

@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Each cloud session is told its exact branch** — `cloud-start` adds "push to exactly `claude/<label>`" to the task (default label `c-<UTC time>`), logs it as `branch` and prints the hand-off command; a session left to choose named its own branch and codebox missed it · area: cloud
+
+- **A return waiting on an approval says who approves** — instead of "fix it and request again", it names the manager-only command and, when a working session passed `--approved-by` itself, says that claim was ignored; that sent sessions round the queue twice · area: lane
+
+- **`page remove <slug>`** takes a published page down; before, a stray page was removed by hand in the state folder · area: pages
+
 - **A browser test edit no longer reruns every test** — a change to a Python file in `test/browser/` now runs only the tests that reach it, also through another browser file; anything that cannot be followed (a deleted file, one no test reaches, other shared test files) still runs everything (2026-11-28) · area: tests
 
 - **Merge reviews go first, and a restart no longer waits for a queued one** — the lane's reviews before a merge and after a deploy now ask for the review machine ahead of hand-run and nightly reviews (the reviewer side is in VirtualPyTest). The restart guard waits only for a lane review that holds the machine's review lock: one still queued has no work to lose. Tests `test/integration-ui-review.test.js`, `test/safe-restart.test.js` · area: integration lane, restart

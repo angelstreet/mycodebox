@@ -194,6 +194,18 @@ export function publishPage(stateDir, src, { slug, title, session = '', account 
   } catch (e) { rmSync(tmp, { recursive: true, force: true }); throw e; }
 }
 
+// Take a page down (`page remove <slug>`): the folder goes aside first, so a reader never sees half of it. -> its meta. Throws a plain Error.
+export function removePage(stateDir, slug) {
+  const s = String(slug || '');
+  if (!SLUG_RE.test(s)) throw new Error(`bad slug "${s}": lower-case letters, digits and dashes, 60 at most`);
+  const meta = readMeta(stateDir, s);
+  if (!meta) throw new Error(`no page "${s}" (page list)`);
+  const root = pagesDir(stateDir), gone = join(root, `.rm-${s}-${process.pid}-${Date.now()}`);
+  renameSync(join(root, s), gone);
+  rmSync(gone, { recursive: true, force: true });
+  return meta;
+}
+
 // A published page named by its stored file (<state>/pages/<slug>/site/...) -> its dashboard URL path, '' for anything else.
 // The stored path is under a dot folder, so a /files/ link to it answers "hidden folder" (owner 2026-11-28: a broken index.html link).
 export function pagePathOf(stateDir, file) {

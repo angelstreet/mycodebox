@@ -102,6 +102,14 @@ export function reviewCannotEvent(r) {
 }
 
 // -> the line for the session (and the own-job wake), or null when the state is not final
+// A return that waits on an approval: nothing to fix, and only a manager session's request carries one. A working session that
+// passed --approved-by itself was ignored (approvalRefused) and, told "run integrate request again", went round the queue a second
+// time for the same return (2026-11-28): say who approves and what to do instead.
+function approvalNext(n) {
+  const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager`;
+  const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
+  return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself.`;
+}
 export function integrationText(r) {
   if (!r || !isFinal(r.state)) return null;
   const n = normRequest(r);
@@ -125,7 +133,7 @@ export function integrationText(r) {
       return `Integration ${id}: merged ${where(n)} and deployed, then returned to you: ${reason.replace(/[.\s]+$/, '')}. The merge stays live: fix it on a new commit and run integrate request again.\n${tailLines(n.tail, UI_LINES)}`;
     case 'returned': {
       const t = tailLines(n.tail, n.outcome === 'ui_review' ? UI_LINES : undefined);
-      const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : 'Fix it on your branch and run integrate request again.';
+      const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : n.outcome === 'needs_approval' ? approvalNext(n) : 'Fix it on your branch and run integrate request again.';
       return `Integration ${id} (${one(n.branch) || '?'}) returned: ${reason.replace(/[.\s]+$/, '')}. ${next}${t ? `\n${t}` : ''}`;
     }
     case 'merged_ci_red': return `Integration ${id}: merged ${where(n)} but CI is red (${reason.replace(/[.\s]+$/, '')}). The merge stays on ${one(n.target) || 'the target'}; the manager decides, do not revert it yourself.`;
