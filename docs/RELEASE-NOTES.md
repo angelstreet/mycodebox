@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The "go on with a minor choice" rule is under design (2026-11-28).** `ownerStopProceed` is set to `off` (record-only): such a stop reaches the owner again, and the verdict is still recorded for the trial. AGENTS.md no longer tells sessions to go on with a minor choice by themselves.
 - **A refused send keeps your text** — when the refusal came back at once, a delayed clean-up of the message box erased the text that had just been given back · area: dashboard
 
 - **Waiting is no longer shown as done** — a session that ends on `STATUS: waiting` for something outside it (another session's merge, a lane request) had a blue done dot; it now reads as working, unless the line asks the owner for something · area: dashboard
