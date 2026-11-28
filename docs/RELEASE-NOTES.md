@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Each cloud session is told its exact branch** — `cloud-start` adds "push to exactly `claude/<label>`" to the task (default label `c-<UTC time>`), logs it as `branch` and prints the hand-off command; a session left to choose named its own branch and codebox missed it · area: cloud
+
+- **A return waiting on an approval says who approves** — instead of "fix it and request again", it names the manager-only command and, when a working session passed `--approved-by` itself, says that claim was ignored; that sent sessions round the queue twice · area: lane
+
+- **`page remove <slug>`** takes a published page down; before, a stray page was removed by hand in the state folder · area: pages
+
 - **A busy review machine no longer sends a merge back** — one lock covers every UI review on the machine, hand-run ones too; a lane review that waited 10 minutes for it was returned although nothing had been judged. The lane now asks again itself, 3 tries in all; any other answer counts as before. Test `test/ui-review-busy.test.js` · area: integration lane · bug-0d71ebd1
 
 - **Question popup: copy sits beside play; no stray comma in the recommendation** — with one question the copy icon is on the play button's row, as in the reader (several questions keep one per row); a recommendation written "1, reason" no longer reads "(, reason)" (2026-11-28) · area: dashboard

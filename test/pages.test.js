@@ -120,6 +120,22 @@ test('the page command publishes and prints the URL', () => {
   assert.match(execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'page'), 'list'], { env, encoding: 'utf8' }), /^note\tNote\thttps:\/\/box\.example\.ts\.net\/p\/note\/$/m);
 });
 
+test('page remove takes a page down; an unknown or bad slug is refused', () => {
+  const state = tmp('pages-state-'), src = tmp('pages-src-');
+  fs.writeFileSync(path.join(src, 'gone.md'), '# Gone\n');
+  fs.writeFileSync(path.join(src, 'kept.md'), '# Kept\n');
+  const env = { ...process.env, GHOSTY_STATE_DIR: state, PUBLIC_URL: 'https://box.example.ts.net', TMUX: '' };
+  const page = (...a) => execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'page'), ...a], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  page('publish', path.join(src, 'gone.md')); page('publish', path.join(src, 'kept.md'));
+  assert.equal(page('remove', 'gone').trim(), 'removed /p/gone/ ("Gone")');
+  assert.deepEqual(listPages(state).map((m) => m.slug), ['kept']);
+  assert.deepEqual(fs.readdirSync(path.join(state, 'pages')), ['kept'], 'nothing left aside');
+  assert.equal(resolvePageFile(state, 'gone/').status, 404);
+  assert.throws(() => page('remove', 'gone'), /no page "gone"/);
+  assert.throws(() => page('remove', '../kept'), /bad slug/);
+  assert.ok(fs.existsSync(path.join(state, 'pages', 'kept', 'meta.json')));
+});
+
 // --- the real server ---------------------------------------------------------------------------------------------------------
 const TMP = fs.realpathSync(tmp('pages-srv-'));
 const SOCK = `pages-${randomBytes(4).toString('hex')}`;

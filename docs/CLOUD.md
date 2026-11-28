@@ -115,14 +115,16 @@ network. Cloud work is code only: no device runs, deploys, leases or DB. Each re
 From codebox (any session; the branch must be pushed, the VM clones the GitHub remote at that branch):
 
 ```bash
-scripts/cloud-start -C ~/ghosty-sessions -l fix-foo -t "Fix ... ; run the tests; push claude/fix-foo"
+scripts/cloud-start -C ~/ghosty-sessions -l fix-foo -t "Fix ... ; run the tests"
 scripts/cloud-start -C ~/virtualpytest -l fix-bar -f /tmp/task.txt
 ```
 
 `cloud-start` passes `--model sonnet` (owner 2026-11-28; `-m <model>` wins; checked on 2.1.332: a cloud session started with `--model haiku` ran on
 Haiku). It runs `claude --cloud` (creating a cloud session is interactive only: `--print` is refused) in a private
 tmux, prints the session URL and appends one line to `$GHOSTY_STATE_DIR/cloud-sessions.jsonl`
-(`at, id, url, repo, base, label, by, task`). Run it once per task for parallel agents. Interactive alternative: type
+(`at, id, url, repo, base, label, branch, by, task`). It adds one line to the task: push to exactly `claude/<label>`
+(default label `c-<UTC time>`), and prints that branch and the hand-off command on stderr: left to choose, a session named its
+own branch and codebox missed it (2026-11-28). Run it once per task for parallel agents. Interactive alternative: type
 `claude --cloud "task"` in a terminal. From a phone or browser: claude.ai/code on the default login.
 
 Where they show up: the dashboard's **Cloud** view (More menu > Cloud, `/?cloud=1`: each session started with `cloud-start`, its task, a link
@@ -142,7 +144,8 @@ integrate request claude/fix-foo --repo mycodebox --mac cloud-fix-foo      # or 
 
 The lane first returns it with `needs manager approval: cloud branch (cloud-<label>)` and a manager item: nothing of the
 branch runs on codebox until the manager has read the diff and approved that commit with
-`integrate request claude/fix-foo --repo ... --mac cloud-fix-foo --approved-by manager`. Then it merges, tests and deploys
+`integrate request claude/fix-foo --repo ... --mac cloud-fix-foo --approved-by manager` from the manager's own session (the same
+flag from any other session is ignored, and the return says so: ask the manager). Then it merges, tests and deploys
 as for any branch (add `--deploy ...` when needed). The result is written to
 `<state>/integration/external-results/<id>.txt` and raised as the manager event `<id>:external-result`; the manager
 relays it and acks (`integrate ack <id>`), else the owner is pushed after 10 min. A returned request is fixed by a

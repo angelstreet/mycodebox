@@ -14,11 +14,13 @@ function run(t, args) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const stub = (name, body) => writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   stub('git', 'case "$1 $2" in "rev-parse --abbrev-ref") echo b ;; "rev-parse HEAD") echo abc ;; "ls-remote origin") printf "abc\\tr\\n" ;; *) echo https://example.invalid/repo.git ;; esac');
-  stub('tmux', 'case "$3" in new-session) for a; do last=$a; done; printf "%s" "$last" > "$STUB_DIR/cmd" ;; capture-pane) echo "View: https://claude.ai/code/session_FAKE1" ;; esac');
+  stub('tmux', 'case "$3" in new-session) for a; do last=$a; done; printf "%s" "$last" > "$STUB_DIR/cmd"; f=$(printf "%s" "$last" | sed -n "s/.*cat .\\([^ ]*\\/task\\).*/\\1/p"); [ -n "$f" ] && cp "$f" "$STUB_DIR/task.txt" ;; capture-pane) echo "View: https://claude.ai/code/session_FAKE1" ;; esac');
   const r = spawnSync('bash', [SCRIPT, '-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STUB_DIR: dir, GHOSTY_STATE_DIR: dir, MYCODEBOX_SESSION: 'test' } });
   let cmd = null;
   try { cmd = readFileSync(join(dir, 'cmd'), 'utf8'); } catch { /* refused before a start */ }
-  return { ...r, cmd, dir };
+  let task = null;
+  try { task = readFileSync(join(dir, 'task.txt'), 'utf8'); } catch { /* none */ }
+  return { ...r, cmd, task, dir };
 }
 
 test('cloud-start starts on Sonnet by default', (t) => {
@@ -56,4 +58,20 @@ test('cloud-start logs one valid JSON line, mode 600, whatever the task holds', 
   assert.equal(line.label, 'fix-foo');
   assert.equal(line.id, 'session_FAKE1');
   assert.equal(statSync(f).mode & 0o777, 0o600);
+});
+
+// 2026-11-28: a session left to name its branch pushed claude/<its own name>; codebox could not find it by label.
+test('cloud-start tells the session its exact branch claude/<label>, logs it and prints the hand-off', (t) => {
+  const r = run(t, ['-l', 'fix-foo', '-t', 'do it']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.task, /^do it\n\nPush your work to exactly this branch, no other name: claude\/fix-foo \(git push -u origin HEAD:claude\/fix-foo\)/);
+  const line = JSON.parse(readFileSync(join(r.dir, 'cloud-sessions.jsonl'), 'utf8').trim());
+  assert.equal(line.branch, 'claude/fix-foo');
+  assert.equal(line.task, 'do it', 'the logged first line is the owner task, not the push rule');
+  assert.match(r.stderr, /integrate request claude\/fix-foo --repo mycodebox --mac cloud-fix-foo/);
+  assert.equal(r.stdout.trim(), 'https://claude.ai/code/session_FAKE1', 'stdout stays the URL alone');
+  const d = run(t, ['-t', 'do it']);
+  const l2 = JSON.parse(readFileSync(join(d.dir, 'cloud-sessions.jsonl'), 'utf8').trim());
+  assert.match(l2.label, /^c-\d{8}-\d{6}$/);
+  assert.equal(l2.branch, `claude/${l2.label}`);
 });

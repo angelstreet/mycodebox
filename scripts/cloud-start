@@ -5,6 +5,8 @@
 # Creating a cloud session is interactive only (CLI 2.1.332: "--cloud cannot be combined with --print"), so
 # `claude --cloud` runs in a detached tmux on a private socket (no dashboard card); we read its "View:" line and close it.
 # The session keeps running in the cloud. Each start is one line in $GHOSTY_STATE_DIR/cloud-sessions.jsonl.
+# The session is told to push exactly claude/<label> (default label: c-<UTC time>), printed on stderr and logged as `branch`:
+# left to choose, a session named its own branch and codebox could not find it by label (2026-11-28).
 # Follow-up message to a running session: claude -p "<text>" --cloud <session-id>
 set -euo pipefail
 usage() { sed -n '2,3p' "$0" | sed 's/^# //' >&2; exit 2; }
@@ -19,6 +21,11 @@ done
 # The label becomes the lane's --mac cloud-<label>: same charset. A task starting with - would be read as a claude option.
 [ -z "$LABEL" ] || [[ $LABEL =~ ^[A-Za-z0-9._-]{1,50}$ ]] || { echo "cloud-start: label: letters, digits, . _ - only (max 50)" >&2; exit 2; }
 [[ $TASK != -* ]] || { echo "cloud-start: the task must not start with -" >&2; exit 2; }
+[ -n "$LABEL" ] || LABEL=c-$(date -u +%Y%m%d-%H%M%S)
+PUSH=claude/$LABEL
+TASK="$TASK
+
+Push your work to exactly this branch, no other name: $PUSH (git push -u origin HEAD:$PUSH). Codebox looks for that name."
 cd "$DIR"
 BR=$(git rev-parse --abbrev-ref HEAD)
 REM=$(git ls-remote origin "refs/heads/$BR" | cut -f1)
@@ -38,8 +45,10 @@ id=${url##*/}
 repo=$(basename "$(git remote get-url origin)" .git)
 mkdir -p "$STATE"
 # One JSON line, encoded by node (every field escaped); the file is private to the user (umask 077 on creation).
-(umask 077; AT=$(date -u +%FT%TZ) ID=$id URL=$url REPO=$repo BASE=$BR LABEL=${LABEL:-$id} \
+(umask 077; AT=$(date -u +%FT%TZ) ID=$id URL=$url REPO=$repo BASE=$BR LABEL=$LABEL BRANCH=$PUSH \
   BY=${MYCODEBOX_SESSION:-$(tmux display-message -p '#S' 2>/dev/null || echo cli)} TASK1=$(printf '%s' "$TASK" | head -n 1 | cut -c1-160) \
-  node -e 'const e=process.env; console.log(JSON.stringify({at:e.AT,id:e.ID,url:e.URL,repo:e.REPO,base:e.BASE,label:e.LABEL,by:e.BY,task:e.TASK1}))' \
+  node -e 'const e=process.env; console.log(JSON.stringify({at:e.AT,id:e.ID,url:e.URL,repo:e.REPO,base:e.BASE,label:e.LABEL,branch:e.BRANCH,by:e.BY,task:e.TASK1}))' \
   >> "$STATE/cloud-sessions.jsonl"; chmod 600 "$STATE/cloud-sessions.jsonl")
 echo "$url"
+case $repo in virtualpytest*) lane=virtualpytest ;; *) lane=mycodebox ;; esac
+echo "cloud-start: the session pushes $PUSH; then: integrate request $PUSH --repo $lane --mac cloud-$LABEL" >&2
