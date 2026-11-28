@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A busy review machine no longer sends a merge back** — one lock covers every UI review on the machine, hand-run ones too; a lane review that waited 10 minutes for it was returned although nothing had been judged. The lane now asks again itself, 3 tries in all; any other answer counts as before. Test `test/ui-review-busy.test.js` · area: integration lane · bug-0d71ebd1
+
 - **Question popup: copy sits beside play; no stray comma in the recommendation** — with one question the copy icon is on the play button's row, as in the reader (several questions keep one per row); a recommendation written "1, reason" no longer reads "(, reason)" (2026-11-28) · area: dashboard
 
 - **Parked suggestions can be answered on desktop again** — with nothing else waiting, NEEDS YOU counted 0 and the whole strip was hidden, taking the "suggestions" button with it. The strip now stays while that button is there and is still hidden when empty (2026-11-28) · area: dashboard
