@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A request that cannot merge comes back at once** — queued requests are merged on paper when they are queued and after each push; a conflict outside the convention files returns them without waiting for their turn, any doubt leaves them queued · area: lane
+
+- **The lane no longer damages long release notes** — it decoded git output chunk by chunk, so accented and symbol characters could break: today's false "release note conflict" returns, and broken characters in a merged file. A further release-note entry of the same task is also no longer dropped silently · area: lane
+
 - **The top bar shows every Claude account** — `claude`, `team1` and `team2` each have their own entry instead of only the one in use. A green dot marks the account in use; a used-up one has a red name and reads `full`, with the time it is back (on screens narrower than 1780 px the time is in the tooltip and the quota sheet). Like the rest of the quota figures, it is hidden at 1320 px and below.
 
 - **The manager's questions to the owner are checked by Opus first** — `manager-ask` now runs the same check as a session's needs-owner stop: a lab publish is refused, owner-floor wording is filed at once, anything else goes to Opus (Fable when Opus doubts) and a technical one is refused with "decide it yourself". None of the 11 open questions of 2026-11-28 had been checked. Q310's lab-publish wording is now recognised, and a STATUS line after the model's verdict no longer makes it unreadable · area: manager, owner asks

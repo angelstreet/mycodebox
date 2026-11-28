@@ -207,6 +207,9 @@ export function createDefaultGit() {
     const child = spawn('git', ['-c', 'pack.threads=2', ...args], { cwd, env: base, stdio: ['ignore', 'pipe', 'pipe'] });   // few pack threads: the box is memory- and pid-tight
     let out = '', err = '', timedOut = false;
     const t = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    // decoded as a stream, never chunk by chunk: a character split over two pipe chunks became U+FFFD, so the union merge of a
+    // 1.8 MB release note changed shipped lines (8 "release note conflict" returns on 2026-11-28, and damaged text on the target)
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
     child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out, err: e.message }); });
     child.on('close', (code) => { clearTimeout(t); resolve(timedOut ? { code: -1, out, err: 'git timed out', timedOut: true } : { code: code ?? -1, out, err }); });
@@ -222,7 +225,8 @@ export function createDefaultRun() {
   return (cmd, { cwd, timeoutMs = 30 * 60_000, env, onData } = {}) => new Promise((resolve) => {
     const child = spawn('sh', ['-c', cmd], { cwd, env: { ...scrubEnv(), ...(env || {}) }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let out = '', timedOut = false;
-    const take = (d) => { const s = d.toString('utf8'); out = (out + s).slice(-200_000); try { onData?.(s); } catch { /* observer */ } };
+    child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
+    const take = (s) => { out = (out + s).slice(-200_000); try { onData?.(s); } catch { /* observer */ } };
     child.stdout.on('data', take); child.stderr.on('data', take);
     const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } } };
     const t = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
@@ -233,7 +237,7 @@ export function createDefaultRun() {
 // 'github' CI: check-runs of the exact commit through `gh api`. status(sha, { clone, remote }) -> success|failure|cancelled|pending|missing|unknown
 export function createGithubCi({ exec = (argv, o) => new Promise((resolve) => {
   const c = spawn(argv[0], argv.slice(1), { cwd: o?.cwd, stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '', err = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
+  let out = '', err = ''; c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8'); c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { err += d; });
   const t = setTimeout(() => c.kill('SIGKILL'), 30_000);
   c.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out, err: e.message }); });
   c.on('close', (code) => { clearTimeout(t); resolve({ code: code ?? -1, out, err }); });
@@ -360,7 +364,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const iso = () => new Date(now()).toISOString();
   // Per-request milestone times (r.times, ISO): set once, where the state changes. integrate status shows them (integration-notify.js timeline()).
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); };
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); };   // the target moved: queued ones may conflict now
   const writeRequest = createRequestWriter(file);
   const persist = (r) => { try { writeRequest(r); } catch (e) { log('persist failed', e.message); } };
   let lastTold = Promise.resolve();   // the latest notify call, so a self deploy can let the notice out before its restart
@@ -417,7 +421,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (final) { r.endedAt = iso(); live.delete(r.id); if (state === 'returned') stamp(r, 'returnedAt'); if (state === 'deployed') stamp(r, 'deployedAt'); }
     persist(r);
     emit(r, { kind: final ? 'final' : state === 'running' ? 'running' : 'state', state, final, reason: r.reason ?? null, ...event });
-    if (final) { wake(r.id); const c = repoCfg(r.repo); if (c) dropWorktree(r, c).catch(() => {}); }   // a crash or restart mid-merge left <state>/integration/wt/<id> behind (9 trees, 1.7 GB on 2026-11-11)
+    if (final) { wake(r.id); const c = repoCfg(r.repo); if (c && !r.early) dropWorktree(r, c).catch(() => {}); }   // a crash or restart mid-merge left <state>/integration/wt/<id> behind (9 trees, 1.7 GB on 2026-11-11); an early return never had one
     if (state === 'merged' || state === 'deployed') cleanup(r);
   }
 
@@ -1231,7 +1235,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // The commit an approval covers: the tip the lane evaluated when it last returned this branch for approval. null when the
   // branch's latest request was not such a return (an approval given ahead of any evaluation covers the tip the lane resolves).
   const reviewedSha = (r) => {
-    const last = [...reqs.values()].filter((x) => x !== r && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
+    const last = [...reqs.values()].filter((x) => x !== r && !x.early && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
       .sort((a, b) => (b.seq || 0) - (a.seq || 0))[0];
     return last && last.state === 'returned' && last.outcome === 'needs_approval' && last.branchSha ? last.branchSha : null;
   };
@@ -1306,6 +1310,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (ap.honoured && r.approvedBy !== wasApproved) { try { journalApproval(r, v); } catch (e) { log('journal failed', e?.message); } }
     armSettle(v.key, settleLeft(r));
     kick(v.key);
+    precheck(v.key);
     return { id: r.id, position: ahead(r) + 1, repo: v.key, coalesced: true, duplicate: true, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
   }
   // The approval decision record for --approved-by (OWNER_DECISIONS §15); enqueue and a coalesce both write one.
@@ -1313,6 +1318,76 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     journal({ kind: 'merge', decision_id: `merge-approval-${r.id}`, ts: r.approvedAt, source: 'integration-lane', question: `Approve the infra-path floor reason for ${v.branch} into ${v.target}?`,
       chosen: 'approve', approvedBy: r.approvedBy, approvedAt: r.approvedAt, rationale: 'a manager approval skips only the CI/deploy/infra-path floor reason (image/video files need no approval since 2026-11-17); secrets, migrations, sudoers, units, other binaries, red tests and conflicts still return the request',
       request: r.id, repo: v.key, branch: v.branch, target: v.target });
+  }
+
+  // ---- early conflict return (2026-11-28: 113 of 169 queue minutes went on requests that could never merge) ----------------
+  // At enqueue and after each push to the target, every QUEUED request is merged on paper (git merge-tree: no checkout, no ref
+  // moved) and its conflicts are sorted by the real merge's own rules. Only a file outside the conventions / union / regenerate
+  // files returns it early; any doubt or error leaves it queued for the real merge. Runs beside the worker, never awaited by it.
+  const checks = new Map();   // repo -> { again, job }
+  function precheck(repo) {
+    if (stopped || !started) return;
+    const open = checks.get(repo);
+    if (open) { open.again = true; return; }
+    const slot = { again: false, job: null };
+    checks.set(repo, slot);
+    slot.job = (async () => {
+      await null;   // the caller (enqueue, the worker's push) goes on first
+      do {
+        slot.again = false;
+        for (const r of [...reqs.values()].filter((x) => x.repo === repo && x.state === 'queued')) {
+          try { await precheckOne(r); } catch (e) { log('conflict precheck failed', r.id, e?.message); }
+        }
+      } while (slot.again && !stopped);
+    })().finally(() => checks.delete(repo));
+  }
+  // A revert not yet pushed changes the target in a way that can remove a conflict.
+  const revertOpen = (repo) => [...reqs.values()].some((x) => x.repo === repo && x.revertOf && !FINAL.includes(x.state) && !x.pushed);
+  // The remote's tips of the target and the branch. -> { target, branch } | null (either one unknown)
+  async function remoteTips(r, c) {
+    const want = [`refs/heads/${c.target}`, `refs/heads/${r.branch}`];
+    const x = await G(r, c, ['ls-remote', c.remote, ...want], { timeoutMs: 60_000 });
+    if (x.code !== 0) return null;
+    const at = new Map(x.out.split('\n').map((l) => l.split('\t')).filter((p) => p.length === 2).map(([sha, ref]) => [ref, sha]));
+    const [target, branch] = want.map((w) => at.get(w));
+    return target && branch ? { target, branch } : null;
+  }
+  async function precheckOne(r) {
+    const c = repoCfg(r.repo);
+    const state = () => JSON.stringify([r.state, r.updatedAt, r.coalesced || 0, r.approvedBy || null]);
+    const before = state();
+    // untouched: anything but a still-queued request; reverts; V2 task branches (the grant is asked first)
+    const mine = () => !stopped && reqs.get(r.id) === r && state() === before && !revertOpen(r.repo);
+    if (!c || r.state !== 'queued' || r.revertOf || TASK_BRANCH_RE.test(r.branch) || !mine()) return;
+    const tips = await remoteTips(r, c);
+    if (!tips) return;
+    // approval rules stay the real flow's: an unapproved cloud branch, or an approval of another commit, is its to answer
+    if ((isCloudRequest(r) && !r.approvedBy) || (r.approvedBy && r.approvedSha && r.approvedSha !== tips.branch)) return;
+    const have = async (sha) => (await G(r, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
+    if (!(await have(tips.target)) || !(await have(tips.branch))) {
+      // objects only (empty refmap, no FETCH_HEAD, no gc): the worker's refs and clone state are not touched
+      const f = await G(r, c, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=',
+        c.remote, `refs/heads/${c.target}`, `refs/heads/${r.branch}`]);
+      if (f.code !== 0 || !(await have(tips.target)) || !(await have(tips.branch))) return;
+    }
+    // already merged (nothing to merge), or not answerable
+    if ((await G(r, c, ['merge-base', '--is-ancestor', tips.branch, tips.target])).code !== 1) return;
+    // a merge attribute can make the real merge (in a worktree of the target) differ from this one: leave it to the real merge
+    for (const sha of [tips.target, tips.branch]) {
+      if ((await G(r, c, ['grep', '-q', '-E', 'merge|binary', sha, '--', ':(glob)**/.gitattributes'])).code !== 1) return;
+    }
+    const m = await G(r, c, ['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', tips.target, tips.branch]);
+    if (m.code !== 1) return;   // 0 = clean; anything else = no answer
+    const files = [...new Set(m.out.split('\0').slice(1).filter(Boolean))];
+    if (files.some((f) => f.includes('~'))) return;   // a renamed-aside path (file/directory conflict): the names may differ from the real merge's
+    if (!classify(c, files.filter((f) => !isConvention(f, c.conventions))).other.length) return;
+    const again = await remoteTips(r, c);   // a push during the check (the session's own fix): the next check or the real merge decides
+    if (!again || again.target !== tips.target || again.branch !== tips.branch || !mine()) return;
+    const at = `${c.target} ${tips.target.slice(0, 12)}`;
+    r.early = { targetSha: tips.target, branchSha: tips.branch, at: iso() };
+    transition(r, 'returned', { reason: `merge conflict outside convention files: ${files.join(', ')}`, branchSha: tips.branch, conflicts: files,
+      tail: `found while queued (dry-run merge of ${r.branch} ${tips.branch.slice(0, 12)} into ${at}); merge ${c.remote}/${c.target} into your branch, resolve, push and request again\n${files.join('\n')}` });
+    kick(r.repo);   // the head of the queue may have changed
   }
 
   // The next queued request for a repo whose settle window has ended; null while the head one is still settling.
@@ -1339,13 +1414,13 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     start() {
       load(); started = true; stopped = false;
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
-      for (const repo of new Set([...reqs.values()].filter((x) => x.state === 'queued' || x.state === 'running').map((x) => x.repo))) kick(repo);
+      for (const repo of new Set([...reqs.values()].filter((x) => x.state === 'queued' || x.state === 'running').map((x) => x.repo))) { kick(repo); precheck(repo); }
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
     stop() { stopped = true; for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); },
     // Resolves when every worker has gone idle (tests, graceful shutdown).
-    async idle() { while (workers.size || tailJobs.size || cleanups.size) await Promise.allSettled([...workers.values(), ...tailJobs, ...cleanups]); },
+    async idle() { while (workers.size || tailJobs.size || cleanups.size || checks.size) await Promise.allSettled([...workers.values(), ...tailJobs, ...cleanups, ...[...checks.values()].map((x) => x.job)]); },
     // (done-check O) the session's merged requests since `sinceMs`: [{ id, repo, branch, files, subjects }] (files of the merge vs the target it joined).
     async mergedFor(session, sinceMs = 12 * 3600e3) {
       const out = [];
@@ -1414,6 +1489,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       emit(r, { kind: 'queued', state: 'queued', final: false });
       const out = { id: r.id, position: ahead(r) + 1, repo: key, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
       kick(key);
+      precheck(key);
       return out;
     },
     // The owner's one-tap revert of a merge the lane made: a request that reverts the merge commit (git revert -m 1) on the target, tests it and
