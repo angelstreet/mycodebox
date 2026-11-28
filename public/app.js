@@ -4949,7 +4949,14 @@ function clearSendInput(sent) {
   lastSent = { text: sent, at: Date.now() };
   els.sendInput.value = '';
   autoGrow();
-  setTimeout(() => { if (els.sendInput.value === sent) { els.sendInput.value = ''; autoGrow(); } }, 80);
+  lastSent.timer = setTimeout(() => { if (els.sendInput.value === sent) { els.sendInput.value = ''; autoGrow(); } }, 80);
+}
+// A refused send gives the text back. A refusal can come within the 80 ms (disk full): the late clear and the echo guard must not eat it.
+function restoreSendInput(text) {
+  clearTimeout(lastSent.timer);
+  lastSent = { text: '', at: 0 };
+  els.sendInput.value = text;
+  autoGrow();
 }
 
 async function send() {
@@ -4967,7 +4974,7 @@ async function send() {
   clearSendInput(keys);
   dock.recalled = null;
   const ok = await dispatch(keys, targets);
-  if (!ok && !els.sendInput.value) { els.sendInput.value = keys; autoGrow(); }
+  if (!ok && !els.sendInput.value) restoreSendInput(keys);
 }
 
 async function sendKey(name, key) {
