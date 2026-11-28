@@ -1,6 +1,8 @@
 // Queue order, approval reminders and approval advice (manager 2026-11-28), against real throwaway git repos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createIntegrationLane } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
 import { git } from './helpers-git.js';
@@ -84,27 +86,27 @@ test('an unanswered approval is asked again at 5 min, then every 15 min, until i
   const { lane, items, clock } = mk(w);
   const held = add(lane, 'infra'); await lane.idle();
   assert.equal(items.length, 1);
-  const tick = (min) => { clock.t += min * 60e3; lane.realertApprovals(); };
-  tick(4); assert.equal(items.length, 1);
-  tick(1.1); assert.equal(items.length, 2);
+  const tick = async (min) => { clock.t += min * 60e3; await lane.realertApprovals(); };
+  await tick(4); assert.equal(items.length, 1);
+  await tick(1.1); assert.equal(items.length, 2);
   assert.equal(items[1].key, `lane:approval-wait:${held}:1`); assert.equal(items[1].priority, 'high');
   assert.match(items[1].body, /Reminder 1 of 8/); assert.match(items[1].body, /--approved-by manager/);
-  tick(10); assert.equal(items.length, 2);
-  tick(5.1); assert.equal(items.length, 3); assert.equal(items[2].key, `lane:approval-wait:${held}:2`);
+  await tick(10); assert.equal(items.length, 2);
+  await tick(5.1); assert.equal(items.length, 3); assert.equal(items[2].key, `lane:approval-wait:${held}:2`);
   approve(lane, 'infra'); await lane.idle();
-  tick(30); assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 2, 'answered: no more reminders');
+  await tick(30); assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 2, 'answered: no more reminders');
 });
 
 test('reminders stop after 8 and never start for an ask older than a day', async () => {
   const w = makeWorld(); w.branch('infra', infraFiles);
   const { lane, items, clock } = mk(w);
   add(lane, 'infra'); await lane.idle();
-  for (let i = 0; i < 20; i++) { clock.t += 16 * 60e3; lane.realertApprovals(); }
+  for (let i = 0; i < 20; i++) { clock.t += 16 * 60e3; await lane.realertApprovals(); }
   assert.equal(items.filter((i) => /approval-wait/.test(i.key || '')).length, 8);
   const w2 = makeWorld(); w2.branch('infra', infraFiles);
   const old = mk(w2);
   add(old.lane, 'infra'); await old.lane.idle();
-  old.clock.t += 25 * 3600e3; old.lane.realertApprovals();
+  old.clock.t += 25 * 3600e3; await old.lane.realertApprovals();
   assert.equal(old.items.length, 1);
 });
 
@@ -128,4 +130,43 @@ test('advice: one model read of the held diff goes to the manager after the ask;
   const f = mk(w2, { advise: async () => ({ ok: false, error: 'limit' }), log: () => {} });
   add(f.lane, 'infra'); await f.lane.idle(); await new Promise((res) => setTimeout(res, 200));
   assert.equal(f.items.length, 1);
+});
+
+// manager 2026-11-28: a 223 min old ask whose commit had already reached main was re-sent.
+test('no reminder when the asked commit is already in the target, the branch moved or is gone, or the ask predates reminders', async () => {
+  const waits = (items) => items.filter((i) => /approval-wait/.test(i.key || '')).length;
+  const merged = makeWorld(); merged.branch('infra', infraFiles);
+  const m = mk(merged, { log: () => {} });
+  const id = add(m.lane, 'infra'); await m.lane.idle();
+  assert.ok(m.lane.get(id).askedAt);
+  git(merged.remote, 'update-ref', 'refs/heads/main', git(merged.remote, 'rev-parse', 'infra').trim());   // reached main another way
+  m.clock.t += 6 * 60e3; await m.lane.realertApprovals();
+  assert.equal(waits(m.items), 0); assert.equal(m.lane.get(id).realert.stop, 'already in main');
+  m.clock.t += 60 * 60e3; await m.lane.realertApprovals(); assert.equal(waits(m.items), 0, 'stopped for good');
+
+  const moved = makeWorld(); moved.branch('infra', infraFiles);
+  const v = mk(moved, { log: () => {} });
+  const id2 = add(v.lane, 'infra'); await v.lane.idle();
+  moved.branch('infra', { '.github/workflows/ci.yml': 'on: [push]\n' });
+  v.clock.t += 6 * 60e3; await v.lane.realertApprovals();
+  assert.equal(waits(v.items), 0); assert.match(v.lane.get(id2).realert.stop, /^branch moved to /);
+
+  const gone = makeWorld(); gone.branch('infra', infraFiles);
+  const g = mk(gone, { log: () => {} });
+  const id3 = add(g.lane, 'infra'); await g.lane.idle();
+  git(gone.remote, 'branch', '-D', 'infra');
+  g.clock.t += 6 * 60e3; await g.lane.realertApprovals();
+  assert.equal(waits(g.items), 0); assert.equal(g.lane.get(id3).realert.stop, 'branch deleted');
+
+  // a return recorded before the reminders existed has no askedAt: never reminded, also after a restart
+  const old = makeWorld(); old.branch('infra', infraFiles);
+  const dir = tmp('lane-state-');
+  const o1 = mk(old, { stateDir: dir });
+  const id4 = add(o1.lane, 'infra'); await o1.lane.idle(); o1.lane.stop();
+  const file = path.join(dir, 'integration', 'requests.jsonl');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/"askedAt":"[^"]*",?/g, ''));
+  const o = mk(old, { stateDir: dir });
+  assert.equal(o.lane.get(id4).outcome, 'needs_approval'); assert.equal(o.lane.get(id4).askedAt, undefined);
+  o.clock.t += 6 * 60e3; await o.lane.realertApprovals();
+  assert.equal(waits(o.items), 0);
 });
