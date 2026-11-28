@@ -12,6 +12,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Correction to "Parked suggestions can be answered on desktop again"** — only the button inside the NEEDS YOU strip had disappeared with the hidden strip; the top bar's suggestions button opened the list throughout, as the new browser test shows (2026-11-28) · area: dashboard
 
+- **A busy review machine no longer sends a merge back** — one lock covers every UI review on the machine, hand-run ones too; a lane review that waited 10 minutes for it was returned although nothing had been judged. The lane now asks again itself, 3 tries in all; any other answer counts as before. Test `test/ui-review-busy.test.js` · area: integration lane · bug-0d71ebd1
+
+- **Question popup: copy sits beside play; no stray comma in the recommendation** — with one question the copy icon is on the play button's row, as in the reader (several questions keep one per row); a recommendation written "1, reason" no longer reads "(, reason)" (2026-11-28) · area: dashboard
+
 - **Parked suggestions can be answered on desktop again** — with nothing else waiting, NEEDS YOU counted 0 and the whole strip was hidden, taking the "suggestions" button with it. The strip now stays while that button is there and is still hidden when empty (2026-11-28) · area: dashboard
 
 - **A dashboard restart waits for a running UI review** — a restart threw the review away and the request started it over (one started over about 5 times while other changes deployed). `scripts/safe-restart.sh` now waits for it, 10 minutes at most (`GHOSTY_REVIEW_WAIT_MIN`, 0 = off), then restarts anyway; the deploy guard is unchanged and read again before the restart. Tests in `test/safe-restart.test.js` · area: integration lane

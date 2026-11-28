@@ -6,7 +6,7 @@ export function askOptions(ask) {
   const raw = Array.isArray(ask?.options) ? ask.options.map(String) : [];
   const recText = String(ask?.recommendation ?? '').trim();
   const recN = (/^\s*(\d+)\b/.exec(recText) || [])[1] ?? null;
-  const why = recText.replace(/^\s*\d+\s*[-—:.)]*\s*/, '').trim();
+  const why = recText.replace(/^\s*\d+\s*[-–—:.,;)]*\s*/, '').trim();
   return raw.map((o, i) => {
     const m = /^\s*(\d+)\s*[.):\-]?\s+(\S[\s\S]*)$/.exec(o);
     const n = m ? m[1] : String(i + 1);

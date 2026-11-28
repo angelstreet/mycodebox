@@ -1773,8 +1773,10 @@ function showOwnerAsks(anchor, sess, qs, presetAudioText) {
   const qsrcs = qs.map((q) => [q.id, q.question, q.what, q.why, q.options?.length ? q.options.map((o, i) => `${i + 1}. ${o}`).join('\n') : null, q.recommendation ? `Recommends: ${q.recommendation}` : null].filter(Boolean).join('\n'));
   // What the owner reads, in the order he asked for (2026-10-25): the id, the one-line what, why it is his,
   // the recommendation. The options come after: they are how he answers.
-  pop.innerHTML = `<div class="qrow-audio">${audioChipHtml({ text: audioText, label: `Read ${displayName(sess)} questions aloud` })}</div>`
-    + qs.map((q, qi) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${copyPromptButtonHtml({ text: qsrcs[qi], label: `Copy question ${escapeHtml(q.id)}` })}<b>${escapeHtml(q.id)}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.rec ? `<div class="qrec">My view: ${escapeHtml(s.rec)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('')
+  const copyBtn = (q, qi) => copyPromptButtonHtml({ text: qsrcs[qi], label: `Copy question ${escapeHtml(q.id)}` });
+  const lone = qs.length === 1;   // one question: its copy icon sits beside play, as in the reader; several keep one per row
+  pop.innerHTML = `<div class="qrow-audio">${audioChipHtml({ text: audioText, label: `Read ${displayName(sess)} questions aloud` })}${lone ? copyBtn(qs[0], 0) : ''}</div>`
+    + qs.map((q, qi) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${lone ? '' : copyBtn(q, qi)}<b>${escapeHtml(q.id)}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.rec ? `<div class="qrec">My view: ${escapeHtml(s.rec)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('')
     + (exists ? `<button class="qgo" data-session="${escapeHtml(sess)}">Open ${escapeHtml(displayName(sess))}</button>` : '');
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
