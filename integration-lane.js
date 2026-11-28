@@ -434,26 +434,58 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // ---- approval reminders (manager 2026-11-28: a held cloud fix waited 20 min on a busy manager) ---------------------------
   // A request returned for approval and not answered yet (no later request of its branch) is asked again after 5 min, then every
   // 15 min, at most REALERT_MAX times and never for an ask older than a day. Reminders only: nothing is approved by them.
+  // Only an ask this code sent (`askedAt`, set by askItem): a return recorded before the feature is never reminded. Before each
+  // reminder the remote is read: a branch whose asked commit is already in the target, that moved since the ask, or that is gone
+  // stops its reminders for good (`realert.stop`); an unreadable remote skips this round (manager 2026-11-28: a 223 min old,
+  // already merged ask was re-sent).
   const REALERT_FIRST_MS = 5 * 60e3, REALERT_EVERY_MS = 15 * 60e3, REALERT_MAX = 8, REALERT_WITHIN_MS = 24 * 3600e3;
-  const unanswered = (r) => r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha
+  const unanswered = (r) => r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha && !!r.askedAt && !r.realert?.stop
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
-  function realertApprovals() {
-    const t = now();
-    for (const r of [...reqs.values()]) {
-      if (!unanswered(r)) continue;
-      const asked = Date.parse(r.endedAt || r.updatedAt || '') || 0;
-      const n = r.realert?.n || 0;
-      if (!asked || t - asked > REALERT_WITHIN_MS || n >= REALERT_MAX) continue;
-      if (t - (n ? Date.parse(r.realert.at) || 0 : asked) < (n ? REALERT_EVERY_MS : REALERT_FIRST_MS)) continue;
-      r.realert = { n: n + 1, at: iso() };
-      persist(r);
-      const mins = Math.round((t - asked) / 60e3);
-      const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager`;
-      askItem({ key: `lane:approval-wait:${r.id}:${n + 1}`, title: `${r.repo}: ${r.branch} still waits for your approval (${mins} min)`,
-        body: `Reminder ${n + 1} of ${REALERT_MAX}: ${String(r.reason || '').slice(0, 300)}. Asked ${mins} min ago for commit ${r.branchSha.slice(0, 12)}.`
-          + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
-        priority: 'high', url: '/?integration=1', session: r.session || undefined });
+  // -> null (still waits), a stop reason, or undefined (cannot tell now)
+  async function realertStop(r) {
+    const c = repoCfg(r.repo);
+    if (!c) return 'repo gone';
+    const x = await G(r, c, ['ls-remote', c.remote, `refs/heads/${c.target}`, `refs/heads/${r.branch}`], { timeoutMs: 60_000 });
+    if (x.code !== 0) return undefined;
+    const at = new Map(x.out.split('\n').map((l) => l.split('\t')).filter((p) => p.length === 2).map(([sha, ref]) => [ref, sha]));
+    const target = at.get(`refs/heads/${c.target}`), branch = at.get(`refs/heads/${r.branch}`);
+    if (!target) return undefined;
+    if (!branch) return 'branch deleted';
+    if (branch !== r.branchSha) return `branch moved to ${branch.slice(0, 12)}`;
+    const have = async (sha) => (await G(r, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
+    if (!(await have(target)) || !(await have(r.branchSha))) {
+      // objects only, as in the queued check: no ref of the worker moves
+      const f = await G(r, c, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=',
+        c.remote, `refs/heads/${c.target}`, `refs/heads/${r.branch}`]);
+      if (f.code !== 0 || !(await have(target)) || !(await have(r.branchSha))) return undefined;
     }
+    const a = await G(r, c, ['merge-base', '--is-ancestor', r.branchSha, target]);
+    return a.code === 0 ? `already in ${c.target}` : a.code === 1 ? null : undefined;
+  }
+  let realertBusy = false;
+  async function realertApprovals() {
+    if (realertBusy) return;
+    realertBusy = true;
+    try { for (const r of [...reqs.values()]) await realertOne(r); } finally { realertBusy = false; }
+  }
+  async function realertOne(r) {
+    if (!unanswered(r)) return;
+    const t = now();
+    const asked = Date.parse(r.askedAt) || 0;
+    const n = r.realert?.n || 0;
+    if (!asked || t - asked > REALERT_WITHIN_MS || n >= REALERT_MAX) return;
+    if (t - (n ? Date.parse(r.realert.at) || 0 : asked) < (n ? REALERT_EVERY_MS : REALERT_FIRST_MS)) return;
+    const stop = await realertStop(r).catch(() => undefined);
+    if (stop === undefined || !unanswered(r)) return;
+    if (stop) { r.realert = { ...(r.realert || { n: 0 }), stop, at: iso() }; persist(r); log(`approval reminders for ${r.id} stopped: ${stop}`); return; }
+    r.realert = { n: n + 1, at: iso() };
+    persist(r);
+    const mins = Math.round((t - asked) / 60e3);
+    const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager`;
+    sendItem({ key: `lane:approval-wait:${r.id}:${n + 1}`, title: `${r.repo}: ${r.branch} still waits for your approval (${mins} min)`,
+      body: `Reminder ${n + 1} of ${REALERT_MAX}: ${String(r.reason || '').slice(0, 300)}. Asked ${mins} min ago for commit ${r.branchSha.slice(0, 12)}.`
+        + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
+      priority: 'high', url: '/?integration=1', session: r.session || undefined });
   }
   let realertTimer = null;
   // A picked request: the older queued ones it passed count one more pass; its priority is spent.
@@ -791,7 +823,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
 const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || []), ...(c.regenerate || []).flatMap((g) => g.files)])];
 
   // The three approval asks, one text each for the real evaluation and the early check. -> { reason, tail, extra, item } | null
-  const askItem = (item) => { try { managerItem(item); } catch (err) { log('manager item failed', err?.message); } if (item?.kind === 'merge' && item.sha) adviseOn(item).catch((e) => log('approval advice failed', e?.message)); };
+  const sendItem = (item) => { try { managerItem(item); } catch (err) { log('manager item failed', err?.message); } };
+  // an approval ask: stamped on its request (reminders are for these only), then sent, with one model read of the diff beside it
+  const askItem = (item) => { if (item?.kind === 'merge' && reqs.get(item.id)) reqs.get(item.id).askedAt = iso(); try { managerItem(item); } catch (err) { log('manager item failed', err?.message); } if (item?.kind === 'merge' && item.sha) adviseOn(item).catch((e) => log('approval advice failed', e?.message)); };
   // One model read of the held diff, after the ask (never delaying it), once per request and commit. Advice only: the text says so.
   const advised = new Set();
   const ADVICE_DIFF_MAX = 60000;
@@ -1627,7 +1661,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // Load the log and resume: running requests continue, queued ones start. Safe to call once.
     start() {
       load(); started = true; stopped = false;
-      if (!realertTimer) { realertTimer = setInterval(() => { try { realertApprovals(); } catch (e) { log('approval reminder failed', e?.message); } }, 60e3); realertTimer.unref?.(); }
+      if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
       for (const repo of new Set([...reqs.values()].filter((x) => x.state === 'queued' || x.state === 'running').map((x) => x.repo))) { kick(repo); precheck(repo); }
       return this;
