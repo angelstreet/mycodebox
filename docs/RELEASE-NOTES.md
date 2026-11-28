@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A request that cannot merge comes back at once** — queued requests are merged on paper when they are queued and after each push; a conflict outside the convention files returns them without waiting for their turn, any doubt leaves them queued · area: lane
+
+- **The lane no longer damages long release notes** — it decoded git output chunk by chunk, so accented and symbol characters could break: today's false "release note conflict" returns, and broken characters in a merged file. A further release-note entry of the same task is also no longer dropped silently · area: lane
+
 - **Each cloud session is told its exact branch** — `cloud-start` adds "push to exactly `claude/<label>`" to the task (default label `c-<UTC time>`), logs it as `branch` and prints the hand-off command; a session left to choose named its own branch and codebox missed it · area: cloud
 
 - **A return waiting on an approval says who approves** — instead of "fix it and request again", it names the manager-only command and, when a working session passed `--approved-by` itself, says that claim was ignored; that sent sessions round the queue twice · area: lane

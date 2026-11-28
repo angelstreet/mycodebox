@@ -79,3 +79,13 @@ test('flat: anything but new whole entries is returned', () => {
     assert.equal(r.ok, false, what); assert.match(r.error, /merge the target yourself/, what);
   }
 });
+
+test('a further entry of a TASK is kept beside the ones main has or shipped; the same title is not repeated', () => {
+  const base = note('- **b0** ([BUG-2](x))');
+  const ours = note('- **main step** ([TASK-263](x))\n- **b0** ([BUG-2](x))').replace('- **old**', '- **shipped step** ([TASK-263](x))\n- **old**');
+  const theirs = note('- **my step** ([TASK-263](x))\n- **main step** ([TASK-263](x)), reworded\n- **shipped step** ([TASK-263](x)) again\n- **b0** ([BUG-2](x))');
+  const r = mergeReleaseNote(base, ours, theirs);
+  assert.deepEqual([r.ok, r.added], [true, 1]);
+  assert.match(r.text, /- \*\*my step\*\*/); assert.match(r.text, /- \*\*main step\*\*/);
+  assert.doesNotMatch(r.text, /reworded|again/);
+});

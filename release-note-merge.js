@@ -2,7 +2,7 @@
 // Every session adds entries at the top of "## Unreleased > ### <section>", and main's stamping moves Unreleased entries
 // into a "## build N" section, so a plain line union duplicates promoted entries or touches a shipped section (the
 // "release note: ## build N differs from what tag carries" returns of 2026-11-10). Here the target's file is kept as is
-// and only the entries the branch added under "## Unreleased" are re-applied, by section and by entry id.
+// and only the entries the branch added under "## Unreleased" are re-applied, by section (a repeat: same bug id, or same title for a TASK).
 // -> { ok: true, text, added } | { ok: false, error }   (null when a stage has no "## Unreleased": the caller falls back)
 // { flat: true } (docs/RELEASE-NOTES.md of mycodebox, owner 2026-11-26): one list under Unreleased, entries cite the same TASK ids, so
 // they are matched by their full text only, and anything but whole new entries from the branch is an error.
@@ -38,6 +38,11 @@ function sections(un) {
 // the ids an entry cites: its first line's BUG-/TASK- numbers, or none
 const ids = (e) => [...new Set(e.lines[0].match(/\b(?:BUG|TASK)-\d+\b/g) || [])].sort();
 const allIds = (lines) => new Set(lines.join('\n').match(/\b(?:BUG|TASK)-\d+\b/g) || []);
+
+// A TASK has many entries (2026-11-28: a dozen TASK-263 entries under Unreleased, so every further one was dropped without a
+// word): an entry citing a TASK is a repeat only when its title is already there. A BUG-only entry is still one per bug.
+const titleOf = (line) => /\*\*(.+?)\*\*/.exec(line)?.[1] ?? line.trim();
+const manyPerId = (k) => k.some((i) => i.startsWith('TASK-'));
 
 // what is left of the branch's block once its new entries are taken out must be the base's, blank lines aside
 const solid = (lines) => lines.filter((l) => l.trim()).join('\n');
@@ -81,11 +86,13 @@ export function mergeReleaseNote(base, ours, theirs, { flat = false } = {}) {
   const oursSec = sections(O.un);
   const have = new Set(oursSec.flatMap((s) => s.entries.map((e) => e.text)));
   const haveIds = new Set(oursSec.flatMap((s) => s.entries.map((e) => ids(e).join(','))).filter(Boolean));
+  const titles = new Set([...O.un, ...O.rest].filter((l) => /^-\s/.test(l)).map(titleOf));
   const plan = [];   // { title, entry }
   for (const s of sections(T.un)) for (const e of s.entries) {
     if (baseTexts.has(e.text) || have.has(e.text)) continue;          // not the branch's own addition, or already there
     const k = ids(e);
-    if (k.length && (haveIds.has(k.join(',')) || k.every((i) => shipped.has(i)))) continue;   // same entry id already in Unreleased, or already shipped by main
+    if (manyPerId(k)) { if (titles.has(titleOf(e.lines[0]))) continue; }
+    else if (k.length && (haveIds.has(k.join(',')) || k.every((i) => shipped.has(i)))) continue;   // same bug already in Unreleased, or already shipped by main
     plan.push({ title: s.title, entry: e });
   }
   const un = [...O.un];

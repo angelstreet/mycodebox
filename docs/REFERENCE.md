@@ -2384,6 +2384,16 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Steps** of a request: fetch, branch check, merge evaluation floor (sensitive files, conflicts), fresh worktree from `<remote>/<target>`, `git merge --no-ff`
   (convention files resolved by the repo's rule), the repo's test command, compare-and-swap push (target moved: re-merge, at most 3 times), CI on that
   commit, deploy (approved request, agent `integration:<id>`, through the deploy registry; `integration-deploys.js`).
+- **Early conflict return (2026-11-28).** A request that cannot merge no longer waits for its turn to say so. When a request is queued, after each push
+  to the repo's target and at lane start, every **queued** request of that repo is merged on paper: `git merge-tree --write-tree` of the remote's
+  target and branch tips (`ls-remote`; missing objects are fetched into the lane clone without moving any ref). The conflicting files are sorted by the
+  real merge's own rules; only a file outside `conventions`, `unionFiles` and `regenerate` returns the request, as
+  `merge conflict outside convention files: <files>` with `conflicts`, `early: {targetSha, branchSha, at}` and no `startedAt`. It stays queued for the
+  real merge on any doubt: a git error or timeout, an unknown or already merged branch, a tip that moved during the check, a `merge=` / `binary`
+  `.gitattributes` on either side, a renamed-aside path, a revert (or one of this repo not yet pushed), a V2 `task/` branch, a cloud branch not yet
+  approved, or an approval of another commit. A conflict only in the convention, union or regenerate files is never returned early (also when their
+  resolver would fail). A running request is never touched. The check runs beside the worker, one per repo, and the worker never waits for it; an early
+  return does not count as an evaluated request for a later approval. Tests: `test/integration-precheck.test.js`.
 - **Throughput: the lane frees at the push (owner 2026-11-01).** Measured on the last 30 requests (2026-11-01): merge + test + push is ~25 s per request, but the registry deploy step held the lane 70-720 s (median ~190 s; six of ten deploy requests hit the ~11 min cap and ended `deploy_failed`), so queue waits reached 7-28 min. Now, for a repo with a registry deploy or CI (not `deploy.kind: 'self'`, which restarts this service and stays inline), the worker takes the next request as soon as the merge is pushed: CI and the deploy run as a **tail** outside the lane (the deploy keeps its own registry queue and leases). Still one writer to main (merge + test + push stay serial); the request stays `running` until its tail ends, and `position`/`afterId` count only requests still in the lane. A restart resumes a pushed `running` request from its recorded step (the tail restarts, `deploys.find` re-finds the deploy).
 - **Deploy coalescing.** Before requesting its own deploy, a pushed request checks for a later request of the same repo (queued or running, a scope that covers its own: the same scope, or `full`; frontend, server and host are independent targets, bug-51061123; not a revert). If there is one it waits (at most `deployCoalesceMs`, default 300000, per-repo config) for it; when that request is `deployed`, the earlier one ends `deployed` with the same `deployed` info and `coveredBy: <id>` (one deploy of the latest main, which carries both merges). If the later one ends without deploying (returned, CI red, failed) or the wait runs out, the earlier request deploys itself. A request ends `deployed` for scope S only when a deploy of S (or `full`) carried its merge: the cover's own `deployed.scope` is checked too, and a host deploy satisfies only scope host. A request with a deploy scope that ends `merged` without deploying (re-request of an already-merged branch, no `--deploy`) carries `reason: deploy pending: <scope>`. `deployCoalesceMs: 0` turns it off. Tests: `test/integration-lane-throughput.test.js`.
 - **Convention files are restamped, never copied.** A convention file (default `VERSION.txt`) that the branch changed is resolved by the repo's rule
@@ -2394,8 +2404,13 @@ repository, run by the server in its own clone, one request at a time per repo (
   bare version line); a convention file without one (a lockfile, a changelog) keeps the target's version as it is. The rest of the file (the label, the
   repo's own history line) stays the target's: the repo's own stamp tool owns that.
   **Release notes** (a `unionFiles` path ending `release_note/README.md` with a `## Unreleased` section, `release-note-merge.js`; owner/manager 2026-11-10):
-  the lane keeps the target's file and re-applies only the entries the branch added under `## Unreleased`, by `###` section and by `BUG-`/`TASK-` id
-  (an entry whose id main already shipped or already has in Unreleased is skipped), so every shipped `## build N` section stays byte for byte main's.
+  the lane keeps the target's file and re-applies only the entries the branch added under `## Unreleased`, by `###` section, so every shipped
+  `## build N` section stays byte for byte main's. A repeat is skipped: a `BUG-` entry whose ids main already shipped or already has in Unreleased; an
+  entry citing a `TASK-` only when its bold title is already in main's file (2026-11-28: a task has many entries, and by id every further one was
+  dropped without a word).
+  The lane reads git output as one UTF-8 stream (2026-11-28): decoded chunk by chunk, a character split over two pipe chunks became U+FFFD, so on a
+  1.8 MB release note the merge saw shipped lines as changed (false `release note conflict with main` returns, at the merge and at the test stage) and
+  could write the damaged text to the target.
   A branch that edited a shipped section is returned with `release note conflict with main: ...` naming the line. A red test whose output says a shipped
   section differs from its tag is returned as `release note conflict with main: merge origin/main and keep main's shipped sections`, not as a branch failure.
   **mycodebox** (`unionFiles: ["docs/RELEASE-NOTES.md"]`, owner 2026-11-26): the same file is one flat list. The branch's new whole entries go on top
