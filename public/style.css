@@ -1337,6 +1337,16 @@ button.prio{ cursor:pointer; }
 .quota .qi.warn{ color:var(--accent); font-weight:700; margin:0; font-size:inherit; line-height:inherit; }
 .quota .qi.crit{ color:var(--waiting); font-weight:700; }
 .quota .qi.old{ opacity:.6; }
+/* one entry per Claude account: a dot marks the one in use, a used-up one has a red name */
+.quota .qa.on b{ color:var(--ink); font-weight:700; }
+.quota .qa.on b::before{ content:''; display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:50%; background:var(--working); vertical-align:1px; }
+.quota .qa.out b{ color:var(--waiting); }
+/* the accounts sit together, closer than two sources. Where the bar is narrow the return time goes (tooltip and sheet keep it):
+   three lines do not fit the top bar and the first was cut off (2026-11-28) */
+.quota .qa-row{ display:inline-flex; align-items:baseline; gap:12px; flex-shrink:0; }
+.quota .qback{ margin-left:4px; }
+@media (max-width: 1780px){ .quota.inbar .qback{ display:none; } .quota.inbar .qa-row{ gap:9px; } }
+@media (max-width: 1420px){ .quota.inbar{ column-gap:9px; padding:0 2px; font-size:10.5px; } .quota.inbar .qg{ gap:3px; } .quota.inbar b{ letter-spacing:.03em; } .quota.inbar .qa-row{ gap:7px; } }
 .quota.warn{ background:rgba(232,154,74,0.08); }
 .quota.crit{ background:rgba(255,95,95,0.12); }
 @media (max-width: 720px){ .quota{ font-size:10.5px; padding:2px 8px; } }

@@ -30,7 +30,7 @@ import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, ttlText, shortRef, leaseHostSummary } from '/platforms.js';
 import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
-import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml } from '/usage.js';
+import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks } from '/ask-model.js';
@@ -3610,6 +3610,7 @@ function onQuota(q) {
   const plans = q?.plans || [];
   if (!plans.length && !chip) { el.classList.add('hidden'); return; }
   const parts = plans.map((p) => {
+    if (p.plan === 'claude' && p.accounts?.length) return claudeAccountChips(p.accounts, { level: qLevel });
     const group = (title, html) => `<span class="qg"${title ? ` title="${escapeHtml(title)}"` : ''}><b>${p.plan}</b>${html}</span>`;
     if (!p.windows.length) return group(p.error || 'no reading yet', `<span class="qi na">${/login|expired/i.test(p.error || '') ? 'login expired' : '?'}</span>`);
     // an unlimited window never changes: left out unless it is all the plan has (the popup lists it)
