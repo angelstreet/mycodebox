@@ -16,6 +16,11 @@
 //   node scripts/manager-ask.js --resolve Q12 --answer "..."
 //   node scripts/manager-ask.js --stale [hours]   (open asks older than hours, default 48: '!! ask-stale ...' lines, exit 0)
 //
+// Model check (owner 2026-11-28): an ask whose words show no owner floor is shown to Opus first (Fable when Opus doubts), the same check
+// as a session's needs-owner stop (owner-stop-triage.js routeAsk). A MANAGER verdict refuses the ask (exit 2): decide it yourself. A dev ->
+// prod userinterface publish is refused with no model call (owner, Q310). Fails toward the owner. Off when manager.json says
+// ownerStopTriage: off, or when the state dir has no manager.json (a test dir: no model call). Every verdict: owner-stop-triage.jsonl.
+//
 // Floors (the only reasons a question may reach the owner, AGENTS.md autonomy by default):
 //   money | credentials | customers | deleting_data | host_units | production_migration | history_rewrite | owner_fact
 //
@@ -27,6 +32,10 @@ import { readFile, appendFile } from 'node:fs/promises';
 import { readLedger, openAsksFromRecords, withFileLock, appendRecord, fileAsk, staleAsks, STALE_ASK_HOURS } from '../owner-asks.js';
 import { askLine } from '../public/manager-ask.js';
 import { createManagerOwned, ownerAskRoute } from '../manager-owned.js';
+import { routeAsk, SYSTEM as ROUTE_SYSTEM, FILE_NAME as TRIAGE_FILE } from '../owner-stop-triage.js';
+import { askOpusOnAccounts } from '../suggestion-triage.js';
+import { usableAccounts, recordSwitch } from '../claude-accounts.js';
+import { existsSync, appendFileSync, readFileSync } from 'node:fs';
 
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
 const BASE = (process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '');
@@ -67,6 +76,9 @@ async function ask(f) {
   const { records } = await readLedger(LEDGER);
   const same = openAsksFromRecords(records).find((a) => a.session === session && a.question === question);
   if (same) { console.log(same.id); return; }
+  // the model check: a technical question never reaches the owner (owner 2026-11-28)
+  const routed = await modelCheck({ session: source || session, text: [question, f.what, f.why].filter(Boolean).join('\n') });
+  if (routed?.verdict === 'manager') die(2, `not the owner's (${routed.source}: ${routed.why}). Decide it yourself and record it in "Decided for you"; owner-only after all? reword the ask to name the floor it touches`);
   // the gate (owner-asks.js checkAsk): a refused ask writes nothing and prints why
   const filed = await fileAsk(LEDGER, {
     session, source, question, what: f.what, options,
@@ -90,6 +102,19 @@ async function ask(f) {
   if (!listed || !listed.some((a) => a.id === id)) die(1, `${id} written but GET /api/owner-asks does not list it${alertErr ? `; ${alertErr}` : ''}`);
   if (alertErr) die(1, `${id} is in the ledger but ${alertErr}`);
   console.log(id);
+}
+
+function triageMode() {
+  const file = join(STATE_DIR, 'manager.json');
+  if (!existsSync(file)) return 'off';
+  try { return JSON.parse(readFileSync(file, 'utf8')).ownerStopTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; }
+}
+async function modelCheck({ session, text }) {
+  if (triageMode() !== 'live') return null;
+  const on = (model, tag) => (prompt) => askOpusOnAccounts(prompt, { system: ROUTE_SYSTEM, model, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => recordSwitch(STATE_DIR, a, next, tag) });
+  const r = await routeAsk({ session, text, ask: on('opus', 'manager-ask'), askSecond: on('fable', 'manager-ask-fable') });
+  try { appendFileSync(join(STATE_DIR, TRIAGE_FILE), JSON.stringify({ at: new Date().toISOString(), point: 'manager-ask', session, question: text.slice(0, 600), ...r }) + '\n'); } catch {}
+  return r;
 }
 
 async function resolve(f) {

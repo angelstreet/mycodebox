@@ -175,3 +175,35 @@ test('a dev -> prod userinterface publish goes to the manager with no model call
     'reply with yes-go to confirm the run on stb3']) assert.equal(labPublish(q), null, q);
   assert.ok(labPublish(PUBLISH));
 });
+
+// ---- the manager's own asks (scripts/manager-ask.js, owner 2026-11-28) ----
+import { routeAsk } from '../owner-stop-triage.js';
+const Q310 = 'Publish the 2 menu-language items of stb-orchtnet to production? The server only accepts this confirmation from a person.\nAdds 1 screen and 1 path to the production navigation map; 10 other changes stay out.\nit changes the production navigation map of a customer (the operator), and a wrong publish could break that customer\'s test runs; the tool accepts the confirm only from a person';
+
+test('Q310 wording is a lab publish (the operator\'s tree is not a customer action), other customer wording still keeps it', () => {
+  assert.ok(labPublish(Q310));
+  assert.equal(labPublish(`${Q310}\nAnd email the customer the new build.`), null);
+});
+
+test('routeAsk: lab publish and floor wording need no model call; technical goes to Opus, a doubt to Fable; errors fail toward the owner', async () => {
+  let calls = 0;
+  const ask = async () => { calls++; return { ok: true, text: 'MANAGER - a retry choice' }; };
+  assert.equal((await routeAsk({ text: Q310, ask })).verdict, 'manager');
+  assert.equal((await routeAsk({ text: 'May the old database password be changed?', ask })).verdict, 'owner');
+  assert.equal(calls, 0);
+  const tech = await routeAsk({ text: TECH, ask });
+  assert.deepEqual([tech.verdict, tech.source, calls], ['manager', 'opus', 1]);
+  const doubt = async () => ({ ok: true, text: 'DOUBT - unclear' });
+  assert.equal((await routeAsk({ text: TECH, ask: doubt, askSecond: async () => ({ ok: true, text: 'MANAGER - fine' }) })).source, 'fable');
+  assert.equal((await routeAsk({ text: TECH, ask: doubt, askSecond: async () => ({ ok: false, error: 'x' }) })).verdict, 'owner');
+  assert.equal((await routeAsk({ text: TECH, ask: doubt })).verdict, 'owner');
+  assert.equal((await routeAsk({ text: TECH, ask: async () => { throw new Error('boom'); } })).verdict, 'owner');
+  assert.equal((await routeAsk({ text: TECH, ask: async () => ({ ok: true, text: 'sure, whatever' }) })).verdict, 'owner');
+});
+
+test('parseVerdict: a STATUS line the model adds after its verdict is ignored', () => {
+  const v = parseVerdict('OWNER - a person must move the camera.\nSTATUS: needs-owner: can someone move it? [yes / no]\n');
+  assert.deepEqual([v.verdict, v.opus], ['owner', 'owner']);
+  assert.equal(parseVerdict('MANAGER - fine\nSTATUS: done').verdict, 'manager');
+  assert.equal(parseVerdict('MANAGER - fine\nbut also this').opus, 'unparsed');
+});

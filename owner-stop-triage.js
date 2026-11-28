@@ -37,7 +37,11 @@ export function labPublish(text) {
   const t = String(text || '');
   const pub = /\b(?:re)?publish\w*\b/i.exec(t);
   if (!pub || !/\bprod(?:uction)?\b/i.test(t) || !/\b(?:nodes?|edges?|userinterfaces?|navigation (?:trees?|maps?)|trees?|screens?)\b|\b(?:stb|androidtv|androidmobile|appletv|firetv|tizen|web)-[a-z0-9][\w-]*/i.test(t)) return null;   // or a tree name: stb-orchtnet, web-rougetel ...
-  const rest = t.replace(CONFIRM_PHRASE, ' ').replace(/\b(?:re)?publish\w*\b/gi, ' ').replace(/\bprod(?:uction)?\b/gi, ' ');
+  // every lab tree is an operator's: "the navigation map of a customer (the operator)" or "that customer's test runs" is the tree, not a
+  // customer action (Q310 used exactly these words). Any other customer wording still keeps it.
+  const rest = t.replace(CONFIRM_PHRASE, ' ').replace(/\b(?:re)?publish\w*\b/gi, ' ').replace(/\bprod(?:uction)?\b/gi, ' ')
+    .replace(/\b(?:nodes?|edges?|userinterfaces?|navigation (?:trees?|maps?)|trees?|maps?|screens?|test runs?)\s+of\s+(?:a|an|the|that|this)?\s*customer(?:'s)?(?:\s*\((?:the |an? )?operator\))?/gi, ' ')
+    .replace(/\b(?:that|the|this|a)\s+customer's\s+(?:test runs?|navigation (?:trees?|maps?)|trees?|maps?|userinterfaces?)\b/gi, ' ');
   return ownerKeeps(rest) ? null : { words: pub[0] };
 }
 
@@ -66,7 +70,8 @@ export const promptOf = ({ session = '', question = '', context = '' }) => [
 
 // Pure. Opus's reply -> { verdict: 'manager'|'owner', opus, why }. Only a clean MANAGER line goes to the manager.
 export function parseVerdict(reply) {
-  const lines = String(reply || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  // a harness-style STATUS line the model adds after its verdict is not part of it (Q315 replay, 2026-11-28; as ask-opus.js)
+  const lines = String(reply || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^\W*STATUS:/i.test(l));
   const m = lines.length === 1 ? /^\**\s*(MANAGER|OWNER|DOUBT)\b\**\s*[-:—–]*\s*(.*)$/i.exec(lines[0]) : null;
   if (!m) return { verdict: 'owner', opus: 'unparsed', why: 'the reply could not be read' };
   const opus = m[1].toLowerCase();
@@ -74,6 +79,28 @@ export function parseVerdict(reply) {
 }
 
 export const keyOf = (question) => createHash('sha1').update(String(question || '').replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 12);
+
+// The same check for one question the MANAGER is about to put to the owner (scripts/manager-ask.js; owner 2026-11-28: the manager's 11
+// open asks had never been shown to Opus, only session stops were). Same order: lab publish -> the manager; owner floor wording -> the owner
+// with no model call; else Opus, Fable on an Opus DOUBT. Fails toward the owner. -> { verdict: 'manager'|'owner', source, why, ... }
+export async function routeAsk({ session = '', text = '', ask, askSecond = null } = {}) {
+  const t = String(text || '');
+  if (labPublish(t)) return { verdict: 'manager', source: 'lab-publish', why: 'a dev -> prod userinterface publish is the lab\'s step (owner 2026-11-28, Q310)' };
+  const keep = ownerKeeps(t);
+  if (keep) return { verdict: 'owner', source: keep.why, what: keep.what, words: keep.words };
+  const prompt = promptOf({ session, question: t });
+  try {
+    const r = await ask(prompt);
+    if (!r?.ok) return { verdict: 'owner', source: 'error', why: String(r?.error || 'no reply').slice(0, 200) };
+    const v = parseVerdict(r.text);
+    const acct = r.account ? { account: r.account } : {};
+    if (v.opus !== 'doubt' || !askSecond) return { verdict: v.verdict, source: v.opus === 'unparsed' ? 'unparsed' : 'opus', opus: v.opus, why: v.why, ...acct };
+    const f = await askSecond(prompt);
+    if (!f?.ok) return { verdict: 'owner', source: 'error', opus: 'doubt', why: v.why, fable: 'error', ...acct };
+    const fv = parseVerdict(f.text);
+    return { verdict: fv.verdict, source: fv.opus === 'unparsed' ? 'unparsed' : 'fable', opus: 'doubt', fable: fv.opus, why: fv.why || v.why, opusWhy: v.why, ...acct };
+  } catch (e) { return { verdict: 'owner', source: 'error', why: String(e?.message || e).slice(0, 200) }; }
+}
 
 // ask(prompt) -> { ok, text, account? } (Opus) ; askSecond(prompt) -> the same (Fable, asked only on an Opus DOUBT; null = none) ; mode() 'live'|'off' ; toManager(rec) raises the manager's item ; decided(rec) files the "Decided for you" line.
 export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', toManager = () => {}, decided = () => {}, timeoutMs = 240000, now = Date.now, log = console } = {}) {
