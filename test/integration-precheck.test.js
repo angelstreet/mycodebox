@@ -75,14 +75,63 @@ test('any error or doubt leaves a conflicting request queued', async () => {
   assert.equal(lane.get(id).state, 'queued');
 });
 
-test('a merge attribute leaves it queued; so does an unapproved cloud branch (the approval ask comes first)', async () => {
+test('a merge attribute leaves a conflicting request queued', async () => {
   const w = makeWorld(); w.branch('feat', { 'src.js': 'export const a = 1;\n' }); w.moveMain({ 'src.js': 'export const a = 2;\n' });
-  const { lane } = mk(w);
-  const id = add(lane, 'feat', { external: 'cloud-x' }); await checked(lane);
-  assert.equal(lane.get(id).state, 'queued');
   w.moveMain({ '.gitattributes': '*.js merge=union\n' });
-  const b = mk(w); const id2 = add(b.lane, 'feat'); await checked(b.lane);
-  assert.equal(b.lane.get(id2).state, 'queued');
+  const { lane } = mk(w); const id = add(lane, 'feat'); await checked(lane);
+  assert.equal(lane.get(id).state, 'queued');
+});
+
+const infraFiles = { '.github/workflows/ci.yml': 'on: push\n' };
+test('an infra change is returned for approval while still queued, with the same ask; the approval binds that commit', async () => {
+  const w = makeWorld(); w.branch('infra', infraFiles);
+  const items = [];
+  const { lane } = mk(w, { lane: { managerItem: (i) => items.push(i) } });
+  const id = add(lane, 'infra'); await checked(lane);
+  const r = lane.get(id), tip = git(w.remote, 'rev-parse', 'infra').trim();
+  assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'needs_approval');
+  assert.match(r.reason, /^needs manager approval: touches CI\/deploy\/infra paths: \.github\/workflows\/ci\.yml$/);
+  assert.equal(r.branchSha, tip); assert.deepEqual(r.infraPaths, ['.github/workflows/ci.yml']); assert.ok(r.early);
+  assert.equal(items.length, 1); assert.equal(items[0].id, id); assert.match(items[0].text, new RegExp(`covers commit ${tip.slice(0, 12)}`));
+  const ok = add(lane, 'infra', { approvedBy: 'manager', claimant: 'manager' }); await checked(lane);
+  assert.equal(lane.get(ok).state, 'queued', 'an approved request waits for the real run');
+  assert.equal(lane.get(ok).approvedSha, tip);
+  assert.equal(items.length, 1);
+});
+
+test('an unapproved cloud branch is asked for while still queued', async () => {
+  const w = makeWorld(); w.branch('feat', { 'src.js': 'export const a = 1;\n' });
+  const items = [];
+  const { lane } = mk(w, { lane: { managerItem: (i) => items.push(i) } });
+  const id = add(lane, 'feat', { external: 'cloud-x' }); await checked(lane);
+  const r = lane.get(id);
+  assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'needs_approval'); assert.equal(r.cloud, true);
+  assert.match(r.reason, /cloud branch \(cloud-x\)/); assert.equal(items.length, 1);
+});
+
+test('a fingerprint-floor change is asked for while still queued', async () => {
+  const w = makeWorld(); w.moveMain({ 'scripts/review/fingerprint_algorithm_paths.txt': 'src.js\n' }); w.branch('feat', { 'src.js': 'export const a = 1;\n' });
+  git(w.cfg().clone, 'fetch', '-q', 'origin');
+  const items = [];
+  const lane = createIntegrationLane({ stateDir: tmp('lane-state-'), config: { repos: { virtualpytest: w.cfg({ settleMs: 3_600_000 }) } }, settleQuietMs: 0, pollMs: 1, managerItem: (i) => items.push(i) });
+  lane.start();
+  const { id } = lane.enqueue({ repo: 'virtualpytest', branch: 'feat', session: 's1' }); await checked(lane);
+  const r = lane.get(id);
+  assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'needs_approval'); assert.deepEqual(r.fingerprintPaths, ['src.js']); assert.equal(items.length, 1);
+});
+
+test('no early approval ask when in doubt: other floor reasons, a failing evaluation, a tracking ref behind the remote', async () => {
+  const items = [];
+  const ran = async (w, o = {}) => { const m = mk(w, { lane: { managerItem: (i) => items.push(i), log: () => {}, ...o } }); const id = add(m.lane, 'infra'); await checked(m.lane); return m.lane.get(id); };
+  const mixed = makeWorld(); mixed.branch('infra', { ...infraFiles, '.env': 'A=obvious-fake\n' });
+  assert.equal((await ran(mixed)).state, 'queued');
+  const broken = makeWorld(); broken.branch('infra', infraFiles);
+  assert.equal((await ran(broken, { mergeEval: async () => { throw new Error('boom'); } })).state, 'queued');
+  const behind = makeWorld(); behind.branch('infra', infraFiles); behind.moveMain({ 'other.txt': 'x\n' });
+  const clone = behind.cfg().clone, refs = git(clone, 'for-each-ref');
+  assert.equal((await ran(behind)).state, 'queued');
+  assert.equal(git(clone, 'for-each-ref'), refs);
+  assert.equal(items.length, 0);
 });
 
 test('after each push the queued requests are checked again; the running one is never touched', async () => {
