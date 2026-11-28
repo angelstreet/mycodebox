@@ -152,6 +152,26 @@ identified carries no approval. An approval covers the commit that was returned 
 item as "covers commit <sha>"): when the branch tip is a different commit at processing time the approval is dropped
 (`approvalStale`), the request is evaluated without it and returned again with the new diff.
 
+**Owner approval on the dashboard** (owner 2026-11-28: "i owner should be able to approve"). The latest request of a branch that was
+returned as `needs_approval` (`ownerApprovable` in the API) is listed under "waiting for approval" in the Integration view with its
+commit, reason and diff summary, and a two-tap **approve** button. `POST /api/integration/requests/:id/owner-approve { sha }`
+(`lane.ownerApprove`) accepts only that commit, and only while it is still the branch's tip on the remote (409 `approval void`
+otherwise). It queues a new request with the same branch, session and deploy scope, `approvedBy: owner`,
+`ownerApproval: { sha, request, identity, at }`, journals "approved by owner" and tells the manager. If the tip moves before the
+lane processes it, the approval is dropped (`approvalStale`) like any other. A plain repeat of the request keeps it; a repeat with
+a claim of its own or another deploy scope does not.
+It stands where `--approved-by manager` stands for the approval floors (infra paths, cloud branch, fingerprint floor, which still
+needs its retest report), and **waives less**: the UI review still runs.
+
+*Who the route lets through:* a same-origin browser request with no token of any kind. Refused (403): every bearer client
+(managers included), the reporter token, a request with no browser signal, another origin, a headless browser, a process in a
+tmux pane (`peer-session.js`), a local call that no proxy marked as forwarded (so a detached process on the dashboard host, and
+also a browser on an SSH tunnel), a call from the dashboard host to its own LAN or tailnet address, and any call whose check cannot
+run.
+Typing `--approved-by owner` records `<session> citing owner`, never `owner`. **Limit:** the server has no login, so, as for every
+owner-only control, a program on another tailnet machine that forges browser headers cannot be told from the owner's browser.
+The rule in [CONTRACT](../CONTRACT.md#who-may-do-what-one-rule-text) forbids it; the journal and the manager notice show each use.
+
 ## Migrations merge by effect (Q199, owner 2026-10-20; additive migrations are free, owner 2026-10-21)
 
 The migration floor reads the **effect** of a migration, not its path. The lane collects the ADDED lines of each migration file of

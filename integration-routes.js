@@ -6,6 +6,8 @@
 //   GET  /requests/:id                                                                          -> { ok, request, ...summary }
 //   GET  /requests/:id/wait?timeout=30   long-poll (max 30 s) until a final state               -> { ok, request, final, ...summary }
 //   POST /requests/:id/cancel            only while queued                                      -> { ok, request }
+//   POST /requests/:id/owner-approve  { sha }  the OWNER's browser only (no token of any kind; ownerOnly below): approve a request held
+//                                     as "needs approval", for that commit only                  -> { ok, id (the new request), position, repo, approvedSha }
 //   POST /external-results/:id/ack    manager only: the result of an external-origin request was relayed (external-result.js)
 //   GET  /client-scripts                 { version, <name>.sha256 .. } of scripts/integrate + scripts/found-bug (any authorised client; `integrate self-update`)
 //   GET  /client-scripts/:name           the script itself (text/plain)
@@ -13,15 +15,20 @@
 //   GET  /repos                          configured repositories + queue depth                  -> { ok, repos: [...] }
 // `?format=kv` answers key=value lines (+ `---` and the output tail) for the POSIX-sh CLI, which has no JSON parser.
 import fs from 'node:fs';
+import os from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_CIDRS, parseCidrs, addrAllowed, readClients, clientOf, readBody } from './lease-routes.js';
 import { FINAL } from './integration-lane.js';
 import { integrationText, timeline } from './integration-notify.js';
 import { pendingText } from './deploy-live.js';
+import { requestIdentity } from './lease-source.js';
 import * as clientScripts from './client-scripts.js';
 
 export const PREFIX = '/api/integration';
 export const MAX_WAIT_S = 30;
+const bare = (a) => String(a || '').trim().toLowerCase().replace(/^::ffff:/, '').replace(/%.*$/, '');
+// This machine's own non-loopback addresses (its LAN and tailnet ones).
+export const hostAddresses = () => Object.values(os.networkInterfaces()).flat().filter((i) => i && !i.internal).map((i) => bare(i.address));
 const STATUS = { E_INVALID: 400, E_NOT_FOUND: 404, E_STATE: 409 };
 export const EXIT = { merged: 0, deployed: 0, returned: 3, cancelled: 3, merged_ci_red: 4, merged_ci_superseded: 0, deploy_failed: 4, returned_after_deploy: 3 };
 
@@ -38,7 +45,7 @@ export const summary = (r) => ({ id: r.id, repo: r.repo, branch: r.branch, targe
 const one = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ');
 export const kv = (o, tail = '') => `${Object.entries(o).map(([k, v]) => `${k}=${one(v)}`).join('\n')}\n${tail ? `---\n${tail}\n` : ''}`;
 
-export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null } = {}) {
+export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses } = {}) {
   const allow = parseCidrs([...DEFAULT_CIDRS, ...String(cidrs || '').split(',')].join(','));
   const clientsFile = join(stateDir, 'leases', 'clients.json');
   let cache = { key: '', clients: [] };
@@ -114,6 +121,44 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
     return { actor: 'owner', mayDecide: true };
   }
 
+  // Stricter than callerOf: an approval of a held request is the owner's alone (a manager client approves with --approved-by).
+  // The dashboard has no login (Tailscale is the gate), so "the owner" is a browser on the dashboard's own origin that is not
+  // an agent: no token, not a headless browser, not a process in a tmux pane, not a direct local call (Tailscale Serve marks
+  // what it forwards, so an unmarked one is a process on this box, detached ones included) and not a call from this box to its
+  // own LAN or tailnet address (which would hide the pane behind the proxy). A check that cannot run refuses. -> { identity } | { error }
+  async function ownerOnly(req) {
+    const no = (why) => ({ error: `only the owner approves, from the dashboard (${why}). A manager uses: integrate request <branch> --approved-by manager` });
+    const h = req.headers, addr = req.socket?.remoteAddress;
+    if (h.authorization !== undefined || h['x-ghosty-reporter-token'] !== undefined) return no('a request with a token is not the owner');
+    if (!addrAllowed(addr, allow)) return no('source address not allowed');
+    if (originOf(req) !== 'same') return no('not a same-origin browser request');
+    if (/HeadlessChrome/i.test(String(h['user-agent'] || ''))) return no('headless browser');
+    try {
+      const local = isLoopback(addr);
+      if (local && h['x-forwarded-for'] === undefined) return no('a direct call on the dashboard host');
+      const from = local ? String(h['x-forwarded-for']).split(',') : [addr];
+      const own = new Set((await ownAddresses()).map(bare));
+      if (from.some((a) => own.has(bare(a)))) return no('the call comes from the dashboard host itself');
+      const session = local && peerSession ? await peerSession(req, { strict: true }) : null;
+      if (session) return no(`the call comes from session ${session}`);
+    } catch { return no('the caller could not be checked'); }
+    return { identity: requestIdentity(h) };
+  }
+  async function ownerApprove(req, res, fmt, id) {
+    const who = await ownerOnly(req);
+    if (who.error) { send(res, 403, { ok: false, error: who.error }, fmt); return; }
+    // this route skips server.js's content-type rule for writes, so it keeps it itself
+    if (!/application\/json/i.test(req.headers['content-type'] || '')) { send(res, 415, { ok: false, error: 'content-type must be application/json' }, fmt); return; }
+    try {
+      let body; try { body = await readBody(req, 4 * 1024); } catch (e) { send(res, 400, { ok: false, code: 'E_INVALID', error: e.message }, fmt); return; }
+      const out = await lane.ownerApprove(id, { sha: body?.sha, identity: who.identity });
+      send(res, 200, { ok: true, ...out, flat: { id: out.id, position: out.position, repo: out.repo, approvedSha: out.approvedSha } }, fmt);
+    } catch (e) {
+      if (STATUS[e.code]) send(res, STATUS[e.code], { ok: false, code: e.code, error: e.message }, fmt);
+      else { console.error('[integration] owner approve', e?.message); send(res, 500, { ok: false, error: 'internal error' }, fmt); }
+    }
+  }
+
   const clientScriptsVersion = () => { try { return clientScripts.manifest(scriptsDir).version; } catch { return 0; } };
 
   // -> true when the request belonged to the integration API (and has been answered)
@@ -122,6 +167,8 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
     if (url.pathname !== PREFIX && !url.pathname.startsWith(`${PREFIX}/`)) return false;
     const fmt = url.searchParams.get('format') === 'kv' ? 'kv' : 'json';
     const sub = url.pathname.slice(PREFIX.length) || '/';
+    const oa = req.method === 'POST' && /^\/requests\/([\w-]{1,64})\/owner-approve$/.exec(sub);
+    if (oa) { await ownerApprove(req, res, fmt, oa[1]); return true; }
     const who = authorize(req, res, fmt, sub);
     if (!who) return true;
     const fail = (code, error) => send(res, STATUS[code] || 400, { ok: false, code, error }, fmt);

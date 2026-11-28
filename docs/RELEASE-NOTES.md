@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **You can approve a held change from the dashboard** — a change the integration lane holds for approval now shows an approve button under Integration, good for the exact commit shown and recorded as approved by the owner; agents are refused and the screen review still runs · area: integration
+
 - **Each screen review says where its time went** — the integration request now records how long its review waited for the machine and how long it looked at pages, to decide how to shorten the merge queue · area: integration lane
 
 - **The top bar's first usage line is no longer cut off** — with a disk warning the figures wrapped to three or four lines that did not fit the bar. The lines are tighter, with smaller text at 1420 px and below.

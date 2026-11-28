@@ -4760,20 +4760,21 @@ async function openIntegrationView() {
     body.addEventListener('click', async (e) => {
       const o = e.target.closest('[data-iv-open]');
       if (o) { e.preventDefault(); clearInterval(v.poll); close(); openCard(o.dataset.ivOpen); return; }
-      const b = e.target.closest('[data-iv-cancel]');
+      const b = e.target.closest('[data-iv-cancel], [data-iv-approve]');
       if (!b) return;
-      const t = iv.tap(v.armed, b.dataset.ivCancel);
+      const approve = b.dataset.ivApprove, sha = b.dataset.ivSha;   // the commit on screen at this tap
+      const t = iv.tap(v.armed, approve ? `approve:${approve}` : b.dataset.ivCancel);
       clearTimeout(v.timer);
       v.armed = t.arm;
-      if (t.arm) { v.timer = setTimeout(() => { v.armed = null; if (body.isConnected) paint(); }, 4000); paint(); return; }
-      const req = iv.actionRequest(t.fire);
+      if (t.arm) { v.timer = setTimeout(() => { v.armed = null; if (body.isConnected) paint(); }, approve ? 10000 : 4000); paint(); return; }
+      const req = approve ? iv.approveRequest(approve, sha) : iv.actionRequest(t.fire);
       if (!req) return;
       try {
         const r = await fetch(req.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req.body) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-        toast('cancelled', 2000);
-      } catch (er) { toast(`not cancelled: ${er.message}`, 4000); }
+        toast(approve ? `approved, queued as ${j.id}` : 'cancelled', approve ? 4000 : 2000);
+      } catch (er) { toast(`not ${approve ? 'approved' : 'cancelled'}: ${er.message}`, approve ? 8000 : 4000); }
       load();
     });
     paint(); load();

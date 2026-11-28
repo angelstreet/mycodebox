@@ -375,8 +375,12 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const o = structuredClone(r);
     const l = live.get(r.id); if (l && r.state === 'running') o.live = { ...l };
     if (r.state === 'queued') o.position = ahead(r) + 1;
+    if (awaitsApproval(r)) o.ownerApprovable = true;
     return o;
   }
+  // Held for approval: returned as "needs approval" at a known commit, and no later request of the branch replaced it.
+  const awaitsApproval = (r) => r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha
+    && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
   const ahead = (r) => [...reqs.values()].filter((x) => x.repo === r.repo && ((x.state === 'running' && !tails.has(x.id)) || (x.state === 'queued' && x.seq < r.seq))).length;
   const wake = (id) => { for (const f of waiters.get(id) || []) f(); };
 
@@ -847,7 +851,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   async function uiGate(r, c, wt, targetSha, sha) {
     const files = await changedFiles(r, c, targetSha, sha, wt);
     if (files && !touchesVisual(c.uiReview, files)) return;
-    if (r.approvedBy) { r.uiReview = { verdict: 'waived', summary: `waived by ${r.approvedBy}` }; persist(r); return; }
+    // The owner's dashboard approval answers the "needs approval" ask only: it waives no UI review.
+    if (r.approvedBy && !r.ownerApproval) { r.uiReview = { verdict: 'waived', summary: `waived by ${r.approvedBy}` }; persist(r); return; }
     let u;
     await step(r, 'ui-review', async (setLive) => {
       u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true });
@@ -1102,7 +1107,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         // An approval covers the commit that was returned for approval: a different tip is evaluated without it.
         if (r.approvedBy && r.approvedSha && r.approvedSha !== r.branchSha) {
           r.approvalStale = { approvedSha: r.approvedSha, at: iso() };
-          delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; delete r.migrationApplied; delete r.migrationAppliedBy; delete r.migrationAppliedAt;
+          delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; delete r.ownerApproval; delete r.migrationApplied; delete r.migrationAppliedBy; delete r.migrationAppliedAt;
           persist(r);
         }
         const alreadyIn = (await G(r, c, ['merge-base', '--is-ancestor', r.branchSha, `${c.remote}/${c.target}`])).code === 0;
@@ -1266,8 +1271,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // -> { honoured: boolean, refused: boolean }
   function applyApproval(r, input, claim) {
     const who = claim == null ? null : String(claim);
-    const by = input.approvedBy ? String(input.approvedBy).slice(0, 80) : null;
+    let by = input.approvedBy ? String(input.approvedBy).slice(0, 80) : null;
+    // "owner" alone is the record of the owner's own tap (ownerApprove): a typed claim may cite the owner, never be them.
+    if (by && /^owner\b/i.test(by)) by = `${who || 'a request'} citing ${by}`.slice(0, 80);
     const wantsMigration = !!input.migrationApplied;
+    // The owner's approval is bound to its commit (a moved tip drops it), so a plain repeat of the request (no claim of its
+    // own) leaves it in place. Any claim goes through the rules below.
+    if (r.ownerApproval && !by && !wantsMigration) return { honoured: false, refused: false };
+    delete r.ownerApproval;
     if (!by && !wantsMigration) {
       delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; delete r.migrationApplied; delete r.migrationAppliedBy; delete r.migrationAppliedAt; delete r.approvalRefused;
       return { honoured: false, refused: false };
@@ -1295,6 +1306,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const merged = [...new Set(parts)].join('\n');
       r.note = merged.length > 500 ? `…${merged.slice(merged.length - 499)}` : merged;
     }
+    const approvedScope = r.deployScope;
     if (!r.deployScope) { r.deployScope = v.deployScope; r.deployExplicit = r.deployExplicit || v.explicit; }
     else if (v.deployScope) {   // a scope that covers the other wins; unrelated explicit scopes (frontend, then host) become full, never silently one of them
       r.deployScope = r.deployExplicit ? scopeUnion(r.deployScope, v.deployScope) : v.deployScope;
@@ -1306,6 +1318,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (v.forSession) r.forSession = v.forSession;   // the newest --for wins
     if (input.external && !r.origin) { r.origin = 'external'; r.externalLabel = String(input.external).trim().replace(/[^\w.:@ -]/g, '?').slice(0, 60); }
     if (v.worktree && !r.worktree) r.worktree = v.worktree;
+    // The owner approved the request as shown: a repeat that changes what it deploys needs a new approval.
+    if (r.ownerApproval && r.deployScope !== approvedScope) { delete r.ownerApproval; delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; }
     const wasApproved = r.approvedBy;
     const ap = applyApproval(r, input, claimantOf(input, input.session));
     r.head = /^[0-9a-f]{7,64}$/.test(String(input.sha || '')) ? String(input.sha) : null;   // the caller's tip; the lane re-reads it from the remote
@@ -1321,10 +1335,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     precheck(v.key);
     return { id: r.id, position: ahead(r) + 1, repo: v.key, coalesced: true, duplicate: true, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
   }
-  // The approval decision record for --approved-by (OWNER_DECISIONS §15); enqueue and a coalesce both write one.
+  // The approval decision record for --approved-by and the owner's tap (OWNER_DECISIONS §15); enqueue and a coalesce write one.
   function journalApproval(r, v) {
-    journal({ kind: 'merge', decision_id: `merge-approval-${r.id}`, ts: r.approvedAt, source: 'integration-lane', question: `Approve the infra-path floor reason for ${v.branch} into ${v.target}?`,
-      chosen: 'approve', approvedBy: r.approvedBy, approvedAt: r.approvedAt, rationale: 'a manager approval skips only the CI/deploy/infra-path floor reason (image/video files need no approval since 2026-11-17); secrets, migrations, sudoers, units, other binaries, red tests and conflicts still return the request',
+    const own = r.ownerApproval;
+    journal({ kind: 'merge', decision_id: `merge-approval-${r.id}`, ts: r.approvedAt, source: 'integration-lane',
+      question: own ? `Approve held request ${own.request} (${v.branch}@${own.sha.slice(0, 12)}) into ${v.target}?` : `Approve the infra-path floor reason for ${v.branch} into ${v.target}?`,
+      chosen: 'approve', approvedBy: r.approvedBy, approvedAt: r.approvedAt, rationale: own
+        ? `approved by owner on the dashboard (${own.identity}), for commit ${own.sha.slice(0, 12)} only; UI review, red tests, conflicts, secrets, sudoers, units and destructive migrations still return the request`
+        : 'a manager approval skips only the CI/deploy/infra-path floor reason (image/video files need no approval since 2026-11-17); secrets, migrations, sudoers, units, other binaries, red tests and conflicts still return the request',
       request: r.id, repo: v.key, branch: v.branch, target: v.target });
   }
 
@@ -1487,7 +1505,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     repoKeys: () => Object.keys(cfgAll().repos),
 
     // { repo?, branch, session?, deploy?, note?, by? } -> { id, position, repo }. Throws E_INVALID / E_NOT_FOUND.
-    enqueue(input = {}) {
+    // `owner` is set by ownerApprove() only: no HTTP body reaches this argument.
+    enqueue(input = {}, owner = null) {
       const { repos } = cfgAll();
       const key = input.repo;
       if (!key || !repos[key]) throw coded(key ? 'E_NOT_FOUND' : 'E_INVALID', key ? `repo ${key} is not configured` : 'repo required');
@@ -1521,17 +1540,46 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // --approved-by / --migration-applied: honoured only when the requesting session is a manager session (2026-10-20); a claim from
       // any other session is ignored and the request is evaluated as if none was given.
       const ap = applyApproval(r, input, claimantOf(input, session));
+      if (owner) {
+        r.ownerApproval = { sha: owner.sha, request: owner.request, identity: owner.identity, at: iso() };
+        r.approvedBy = 'owner'; r.approvedAt = r.ownerApproval.at; r.approvedSha = owner.sha;
+      }
       try {
         const prev = Math.max(0, ...[...reqs.values()].filter((x) => session && x.session === session).map((x) => Date.parse(x.createdAt) || 0));
         const to = now(); r.usage = usage({ stateDir, session, worktree: r.worktree, from: Math.max(prev, to - 864e5), to });
       } catch (e) { log('usage attribution failed', e?.message); }
       reqs.set(r.id, r); markBehind(r); persist(r);
-      if (ap.honoured) { try { journalApproval(r, { key, branch, target: c.target }); } catch (e) { log('journal failed', e?.message); } }
+      if (ap.honoured || owner) { try { journalApproval(r, { key, branch, target: c.target }); } catch (e) { log('journal failed', e?.message); } }
       emit(r, { kind: 'queued', state: 'queued', final: false });
       const out = { id: r.id, position: ahead(r) + 1, repo: key, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
       kick(key);
       precheck(key);
       return out;
+    },
+    // The owner approves a held request from the dashboard (owner 2026-11-28). Only integration-routes' owner-only route calls
+    // this. Bound to the commit the owner was shown: it must be the held one and still the branch's tip, else nothing is queued.
+    // -> { id, position, repo, approvedSha }. Throws E_NOT_FOUND / E_INVALID / E_STATE.
+    async ownerApprove(id, { sha, identity = 'dashboard' } = {}) {
+      const held = () => {
+        const o = reqs.get(id);
+        if (!o) throw coded('E_NOT_FOUND', 'no such request');
+        if (!awaitsApproval(o)) throw coded('E_STATE', 'this request is not waiting for an approval (only the latest request of a branch returned as "needs approval" is)');
+        return o;
+      };
+      const o = held();
+      if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(String(sha || ''))) throw coded('E_INVALID', 'sha required: the full commit being approved');
+      if (sha !== o.branchSha) throw coded('E_STATE', `approval void: the held commit is ${o.branchSha.slice(0, 12)}, not ${sha.slice(0, 12)}`);
+      const c = repoCfg(o.repo);
+      if (!c) throw coded('E_NOT_FOUND', `repo ${o.repo} is not configured`);
+      const tips = await remoteTips(o, c);
+      if (!tips) throw coded('E_STATE', 'the branch tip cannot be read from the remote: nothing was approved, try again');
+      if (tips.branch !== sha) throw coded('E_STATE', `approval void: ${o.branch} moved to ${tips.branch.slice(0, 12)} since it was held at ${sha.slice(0, 12)}; it needs a new request`);
+      held();   // again, with no await up to the enqueue: a second tap or a new request may have arrived
+      const out = this.enqueue({ repo: o.repo, branch: o.branch, session: o.session, claimant: null, forSession: o.forSession, external: o.origin === 'external' ? o.externalLabel : null,
+        worktree: o.worktree, deploy: o.deployExplicit ? o.deployScope : null, note: o.note, sha, by: 'owner' }, { sha, request: o.id, identity });
+      askItem({ key: `lane:owner-approval:${out.id}`, title: `${o.repo}: the owner approved ${o.branch}`, priority: 'default', url: '/?integration=1',
+        body: `The owner approved ${o.id} at ${sha.slice(0, 12)} on the dashboard; it is queued as ${out.id}. Do not approve or request it again.` });
+      return { ...out, approvedSha: sha };
     },
     // The owner's one-tap revert of a merge the lane made: a request that reverts the merge commit (git revert -m 1) on the target, tests it and
     // pushes it like any merge. -> { id, position, repo }. Throws E_NOT_FOUND / E_INVALID.
