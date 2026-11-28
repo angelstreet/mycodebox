@@ -33,6 +33,18 @@ test('a queued request that conflicts outside the convention files is returned a
   assert.equal(w.main(), before);
 });
 
+test('the early return names only the files the session has to resolve, not the ones the lane resolves itself', async () => {
+  const w = makeWorld();
+  w.moveMain({ 'VERSION.txt': '1\n', 'NOTES.md': 'a\n' });
+  w.branch('mixed', { 'src.js': 'export const a = 1;\n', 'VERSION.txt': '5\n', 'NOTES.md': 'a\nmine\n' });
+  w.moveMain({ 'src.js': 'export const a = 2;\n', 'VERSION.txt': '2\n', 'NOTES.md': 'a\nmain\n' });
+  const { lane } = mk(w, { cfg: { unionFiles: ['NOTES.md'] } });
+  const id = add(lane, 'mixed'); await checked(lane);
+  const r = lane.get(id);
+  assert.equal(r.reason, 'merge conflict outside convention files: src.js');
+  assert.deepEqual(r.conflicts, ['src.js']); assert.doesNotMatch(r.tail, /VERSION\.txt|NOTES\.md/);
+});
+
 test('clean, convention-only and union-only branches stay queued', async () => {
   const w = makeWorld();
   w.moveMain({ 'VERSION.txt': '1\n', 'NOTES.md': 'a\n' });
