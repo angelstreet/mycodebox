@@ -4867,10 +4867,16 @@ async function postSend(name, body) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.ok) throw await sendError(r);
   state.sentAt[name] = Date.now();
   // a send to a session answers its stop; the text is already delivered, so a throw here must not report the send as failed
   try { if (popupApi) popupApi.sent(name, body.keys); } catch (e) { console.warn('[send] popup bookkeeping failed:', e); }
+}
+
+// The server's own words for a refused send, not only the status code.
+async function sendError(r) {
+  const j = await r.json().catch(() => null);
+  return Object.assign(new Error(j?.error || `HTTP ${r.status}`), { reason: j?.reason });
 }
 
 // Returns the list of session names that failed.
@@ -4888,11 +4894,13 @@ async function postMany(targets, keys) {
     for (const n of targets) state.sentAt[n] = now;
     const res = j && (j.results || j);
     const failed = [];
+    const why = Array.isArray(res) && res.find((x) => x?.ok === false && x.error);
+    if (why) postMany.why = { message: why.error, reason: why.reason };
     if (Array.isArray(res)) res.forEach((x, i) => { if (x && x.ok === false) failed.push(x.session || x.name || targets[i]); });
     else if (res && typeof res === 'object') for (const [k, v] of Object.entries(res)) if (v && v.ok === false && targets.includes(k)) failed.push(k);
     return failed;
   }
-  if (r && r.status !== 404 && r.status !== 405) throw new Error(`HTTP ${r.status}`);
+  if (r && r.status !== 404 && r.status !== 405) throw await sendError(r);
   const settled = await Promise.allSettled(targets.map((n) => postSend(n, { keys })));
   return targets.filter((_, i) => settled[i].status === 'rejected');
 }
@@ -4915,14 +4923,17 @@ async function dispatch(text, targets, isRetry) {
   const p = dock.pending = { text, targets: targets.slice(), at, snap, phase: 'sending', done: new Set(), failed: [] };
   renderDockStatus();
   try {
+    postMany.why = null;
     const failed = targets.length > 1 ? await postMany(targets, text) : (await postSend(targets[0], { keys: text }), []);
     if (dock.pending !== p) return true;
     p.failed = failed;
+    if (failed.length && postMany.why) { p.err = postMany.why.message; p.reason = postMany.why.reason; topToast(`not sent: ${p.err}`, 8000, 'error'); }
     p.phase = failed.length ? 'error' : 'sent';
     if (failed.length === targets.length) p.phase = 'error';
   } catch (err) {
     if (dock.pending !== p) return false;
-    p.phase = 'error'; p.failed = targets.slice(); p.err = err.message;
+    p.phase = 'error'; p.failed = targets.slice(); p.err = err.message; p.reason = err.reason;
+    topToast(`not sent: ${err.message}`, 8000, 'error');   // the title tooltip alone does not show on a phone
     console.warn('[send] failed:', targets.join(','), err.message);
   }
   if (p.phase !== 'error' && !isRetry) pushHist(text);
@@ -4999,7 +5010,10 @@ function renderDockStatus() {
   if (p.phase === 'sending') t = 'sending…';
   else if (p.phase === 'sent') t = multi ? `sent ✓ ${p.targets.length - p.failed.length}/${p.targets.length}` : 'sent ✓';
   else if (p.phase === 'delivered') t = multi ? `delivered ✓✓ ${p.done.size}/${p.targets.length}` : 'delivered ✓✓';
-  else t = multi && p.failed.length < p.targets.length ? `${p.failed.length} failed · retry` : 'failed · retry';
+  else {
+    const what = p.reason === 'disk_full' ? 'disk full' : 'failed';
+    t = multi && p.failed.length < p.targets.length ? `${p.failed.length} ${what} · retry` : `${what} · retry`;
+  }
   if (p.phase === 'sent' && multi && p.done.size) t = `delivered ${p.done.size}/${p.targets.length}`;
   const cls = `dstat on ${p.phase}`;
   if (el.className !== cls) el.className = cls;
@@ -6010,7 +6024,7 @@ async function attachImages(files) {
     autoGrow(); els.sendInput.focus();
   } catch (err) {
     console.error('[attach] upload failed:', err);   // keep the browser console useful for diagnosing "second time fails"
-    topToast(`upload failed: ${err.message || 'network error'} — try again`, 6000, 'error');
+    topToast(`upload failed: ${err.message || 'network error'}${err.status === 507 ? '' : ' — try again'}`, 8000, 'error');
   }
   finally { els.attachBtn.classList.remove('busy'); }
 }

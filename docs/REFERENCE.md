@@ -195,6 +195,9 @@ Langfuse 3.x observations; validate compatibility against your installed version
   `LANGFUSE_URL`) and `LANGFUSE_PROJECT` (default `codebox-usage`).
 
 
+
+**A write that fails on a full disk** (`disk-error.js`, owner 2026-11-28): `/api/upload`, `/api/send` and `/api/send-many` answer `ENOSPC` / `EDQUOT` (also a child's "No space left on device") with HTTP 507, reason `disk_full` and the free space. The dock shows `disk full · retry` and a toast; every other refused send shows the server's own error in the toast. The records saved after a message is typed cannot turn a delivered send into a failed one.
+
 ## Disk-space safety policy
 
 `disk-guard.js` turns a full disk from a report into a rule. Before, the dashboard only *showed* that the disk was
