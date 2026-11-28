@@ -2775,21 +2775,32 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
 
 ## Session guard hook (owner, 2026-11-11)
 
-`scripts/session-guard-hook.js`, a Claude PreToolUse(Bash) hook on codebox next to `~/.claude/hooks/kill-guard.py`, refuses three commands of
-2026-11-11 with the fix printed (pure logic `guardCommand()`, tests `test/session-guard-hook.test.js`):
+`scripts/session-guard-hook.js`, a Claude PreToolUse(Bash) hook on codebox next to `~/.claude/hooks/kill-guard.py`, refuses these commands (three
+of 2026-11-11, one of 2026-11-28) with the fix printed (pure logic `guardCommand()`, tests `test/session-guard-hook.test.js` and
+`test/live-checkout-guard.test.js`):
 
 | Rule | Refused | Fix printed | The case |
 |---|---|---|---|
 | `sql` | `psql` / `pgcli` with UPDATE ... SET, INSERT INTO, DELETE FROM, DROP, TRUNCATE, ALTER TABLE (inline, or in a readable `-f` file; heredocs that only write a file are not calls). A local `*test*` database passes | write through the platform PUT routes (node / edge PUT, settings routes); reads are fine; no route -> `STATUS: needs-manager` with the statement and its rollback | kpi-web wrote `navigation_edges` by psql over the jump host |
 | `restart` | `systemctl restart|stop <vpt-*>` after a `vpt-lease claim` joined by `;`, `||`, newline or a pipe; on the host of the nearest `ssh [-p N] [user@]<host>` before it (lab hosts are named `vpt-*` too; only unit names are skipped) when this session holds no exclusive host or device lease there (text in a heredoc, a `found-bug` argument or an `/api/send` message is not a restart); or (restart) while another session's lease covers it (`restartBlocker`, bug-486f0188) | `vpt-lease claim <env>/<host> --kind host --wait && ssh <host> sudo systemctl ...` or `vpt-lease run ... -- ...` | fp194-opus-status restarted vpt-host after a BUSY claim |
+| `live-checkout` | `git switch`, `git checkout <branch>` or `gh pr checkout` in the live dashboard checkout (`~/ghosty-sessions`, env `GHOSTY_LIVE_CHECKOUT`). The rule follows `cd` and `-C` from the hook's `cwd`, so a failed `cd` joined by `;` leaves git in the old folder (`scripts/live-checkout-guard.js`). Passes: going back to `main`, file restores, worktrees, an unknown folder (unresolved variable) and the lane's rollback `git -C <live> checkout --detach <sha>`. Not covered: `bash -c`, scripts, Codex and MiniMax sessions | work in a worktree, with `cd <worktree> \|\| exit 1` before git commands | `cd <removed worktree>; git switch --detach origin/main` ran in the live checkout. Replay of 36,323 Bash commands from 3 days of transcripts: 1 refused, that one |
 | `host-config` | `curl` POST / PUT to `/host/system/config` or `/server/settings/host-config` whose body has no `devices` object, an empty one, or comes from stdin / an unreadable file | GET the config, change only your key, send it back with `devices` filled | web-kpi-unblock's `devices:{}` deleted every DEVICE key of a host (bug-591e8166) |
 
-Owner override: `GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|all` in the session's environment; the same variable typed into a command is
+Owner override: `GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|all` in the session's environment; the same variable typed into a command is
 refused. The lease registry is read (`vpt-lease list --json`) only for a vpt-* restart / stop and the hook fails open when it cannot be read or
 throws. Install (idempotent, backup first): `node scripts/install-guard-hooks.js` (the entry runs the live checkout's copy and is a no-op while
 that copy does not exist). Replay of the 6,789 Bash commands in Claude transcripts of 2026-11-11 (leases not replayed): 12 refused, all real
 (kpi-web 5 and content-mobile 4 raw SQL writes, web-kpi-unblock's 2 `devices:{}` saves, fp194's unchecked claim + restart), no false refusal
 after the heredoc and route-target rules. Mac sessions: not installed (docs/MAC-HOOK.md "Guard hook").
+
+## Browser checks that cannot write (2026-11-28)
+
+A headless check against a running dashboard uses `scripts/live_check.py` (`with live_check(url, allow=["METHOD /path"]) as c`). The helper
+answers every request that is not GET / HEAD / OPTIONS itself and lists it in `c.blocked`, except an exact entry of `allow`; service workers
+are blocked; `c.fake(path, data)` answers a GET; `mute_ws=True` or `status={...}` replaces the websockets (the server ignores what a browser
+sends on them). Do not add a `page.route()` of your own (it runs before the gate), and `page.request` bypasses it. The default URL is
+`$GHOSTY_URL`, else the local dashboard. Tests: `test/live-check.test.js` (what reaches a fixture server is the proof) and
+`test/needs-you-visibility.test.js` (the NEEDS YOU strip per state and width). Both skip only where Python Playwright or its browser is missing.
 
 ## Found bugs (owner, 2026-10-28)
 

@@ -3047,7 +3047,7 @@ body.fv-page{ margin:0; background:var(--bg); }
   .alertrow .attention{ max-width:45%; }
   .alertrow .deployban{ max-width:40%; }
   .alertrow .leasebar{ flex:1 1 0; }
-  /* the quiet suggestions chip is not counted, but it is the only way to answer them: keep the strip while it is there (2026-11-28) */
+  /* the quiet suggestions chip is not counted but is drawn in the strip: keep the strip while it is there (2026-11-28) */
   .alertrow .attention.none:not(:has([data-parked])){ display:none; }
 }
 

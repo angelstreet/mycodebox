@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Agents cannot switch the live dashboard folder to another branch** — a failed `cd` once let a branch switch run there. The session guard now refuses it, also after a failed `cd`; going back to main, file restores and the lane's rollback command (which names the checkout) still run. Claude sessions only (2026-11-28) · area: harness
+
+- **Live browser checks cannot write, and the NEEDS YOU strip has a browser test** — `scripts/live_check.py` answers every write itself unless it is explicitly allowed; `test/needs-you-visibility.test.js` checks in a real browser when the strip is on screen (2026-11-28) · area: tests
+
+- **Correction to "Parked suggestions can be answered on desktop again"** — only the button inside the NEEDS YOU strip had disappeared with the hidden strip; the top bar's suggestions button opened the list throughout, as the new browser test shows (2026-11-28) · area: dashboard
+
 - **A busy review machine no longer sends a merge back** — one lock covers every UI review on the machine, hand-run ones too; a lane review that waited 10 minutes for it was returned although nothing had been judged. The lane now asks again itself, 3 tries in all; any other answer counts as before. Test `test/ui-review-busy.test.js` · area: integration lane · bug-0d71ebd1
 
 - **Question popup: copy sits beside play; no stray comma in the recommendation** — with one question the copy icon is on the play button's row, as in the reader (several questions keep one per row); a recommendation written "1, reason" no longer reads "(, reason)" (2026-11-28) · area: dashboard
