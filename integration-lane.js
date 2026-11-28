@@ -33,6 +33,32 @@ const SCOPE_REACH = Object.freeze({ frontend: ['frontend'], server: ['server'], 
 export const scopeCovers = (a, b) => !!SCOPE_REACH[a] && !!SCOPE_REACH[b] && SCOPE_REACH[b].every((t) => SCOPE_REACH[a].includes(t));
 // The one scope that deploys both: the one that covers the other, else `full`.
 export const scopeUnion = (a, b) => scopeCovers(a, b) ? a : scopeCovers(b, a) ? b : 'full';
+// Does a push to the target branch start a GitHub workflow? Only two answers are a sure "no": the file has no `push` event, or
+// its push has a tag filter and no branch filter. Branch and path filters are not evaluated, and anything unread is a yes.
+export function pushStartsRun(yaml) {
+  const lines = String(yaml || '').split('\n').map((l) => l.replace(/(^|\s)#.*$/, '').trimEnd());
+  const at = lines.findIndex((l) => /^(on|"on"|'on'):/.test(l));
+  if (at < 0) return true;
+  const inline = lines[at].slice(lines[at].indexOf(':') + 1).trim();
+  if (inline) return /\bpush\b|[{&*|>]/.test(inline) || (inline.startsWith('[') && !inline.endsWith(']'));
+  const block = [];
+  for (const l of lines.slice(at + 1)) { if (/^[^\s-]/.test(l)) break; if (l) block.push(l); }
+  if (!block.length) return true;
+  const depth = (l) => l.length - l.trimStart().length;
+  const top = depth(block[0]);
+  for (let i = 0; i < block.length; i++) {
+    if (depth(block[i]) > top) continue;
+    const m = /^(?:- +)?([a-z_]+)(:.*)?$/.exec(block[i].trim());
+    if (!m || depth(block[i]) < top) return true;
+    if (m[1] !== 'push') continue;
+    if ((m[2] || '').slice(1).trim()) return true;
+    const sub = [];
+    for (const l of block.slice(i + 1)) { if (depth(l) <= top) break; sub.push(l.trim()); }
+    const has = (re) => sub.some((l) => re.test(l));
+    if (!has(/^tags(-ignore)?:/) || has(/^branches(-ignore)?:/)) return true;
+  }
+  return false;
+}
 // A queued request waits this long without changing before the lane picks it: a session that pushes commit after commit and
 // re-requests must not restart the target's CI once per commit (2026-10-20: three merges of one branch in three minutes).
 export const DEFAULT_SETTLE_MS = 60_000;
@@ -401,6 +427,30 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const run = [...reqs.values()].find((x) => x.repo === r.repo && x.state === 'running' && !tails.has(x.id));
     r.afterId = run ? run.id : null;
   };
+  // The hold (2026-11-28) stays only where it can save a run: the lane waits for CI, a window was configured, or a push to
+  // the target starts a workflow (read from the clone's tracking ref). Any error keeps it.
+  async function holdSavesARun(r, c) {
+    if (c.ci || c.settleMs != null || cfgAll().settleMs != null) return true;
+    const ref = `refs/remotes/${c.remote}/${c.target}`;
+    const ls = await G(r, c, ['ls-tree', '--name-only', ref, '.github/workflows/']);
+    if (ls.code !== 0) return true;
+    for (const f of String(ls.out).split('\n').filter((x) => /\.ya?ml$/.test(x))) {
+      const file = await G(r, c, ['show', `${ref}:${f}`]);
+      if (file.code !== 0 || pushStartsRun(file.out)) return true;
+    }
+    return false;
+  }
+  function dropIdleHold(r) {
+    if (!r.settleUntil || !started || stopped) return;
+    const c = repoCfg(r.repo);
+    if (!c) return;
+    holdSavesARun(r, c).then((saves) => {
+      if (saves || stopped || r.state !== 'queued' || !r.settleUntil) return;
+      r.settleUntil = null; r.updatedAt = iso(); persist(r);
+      armSettle(r.repo, 0);
+      kick(r.repo);
+    }).catch((e) => log('hold check failed', r.id, e?.message));
+  }
   // Wake the picker for a repo in `ms`, replacing any timer already armed for it (a coalesce moves the window).
   function armSettle(repo, ms) {
     const old = settleTimers.get(repo);
@@ -1332,6 +1382,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (ap.honoured && r.approvedBy !== wasApproved) { try { journalApproval(r, v); } catch (e) { log('journal failed', e?.message); } }
     armSettle(v.key, settleLeft(r));
     kick(v.key);
+    dropIdleHold(r);
     precheck(v.key);
     return { id: r.id, position: ahead(r) + 1, repo: v.key, coalesced: true, duplicate: true, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
   }
@@ -1553,6 +1604,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       emit(r, { kind: 'queued', state: 'queued', final: false });
       const out = { id: r.id, position: ahead(r) + 1, repo: key, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
       kick(key);
+      dropIdleHold(r);
       precheck(key);
       return out;
     },

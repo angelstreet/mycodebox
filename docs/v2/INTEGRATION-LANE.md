@@ -122,7 +122,7 @@ same id and queue position, the newest tip, the notes appended, the widest `--de
 `--migration-applied`, and a restarted settle window (`coalesced` counter, `event.kind: 'coalesced'`). A request whose predecessor
 is `running` is queued as a second entry and marked `afterId`; the lane is serial per repo, so it starts only after that one ends.
 A queued request is picked once it has sat unchanged for `settleMs` (top level in `integration.json`, or per repo; default 60 s,
-0 disables). The request records `settleUntil` (ISO); a coalesce pushes it back.
+0 disables). The request records `settleUntil` (ISO); a coalesce pushes it back. With no `settleMs` configured the window is cleared at once where a push to the target starts no workflow and the lane waits for no CI (2026-11-28, [REFERENCE](../REFERENCE.md)).
 
 ## UI review before the merge (2026-11-25)
 
