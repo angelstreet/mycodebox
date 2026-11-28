@@ -895,7 +895,7 @@ While the check runs, the owner alerts of that session are held and the row carr
 `public/ask-model.js` `isOwnersTurn`); a technical one keeps `ownerStop: 'manager'`. A new turn drops the check. Every verdict, with the question
 text, is a line of `<stateDir>/owner-stop-triage.jsonl` (a minor one: `verdict: proceed`, row `ownerStop: 'proceed'`); the daily harness health check counts them (`needs-owner stops checked`) and flags a day
 with more than 3 stops that reached the owner unchecked (error / timeout / unreadable). Switch: `manager.json` `"ownerStopTriage": "off"`;
-`"ownerStopProceed": "off"` keeps the check but sends a `CONTINUE` to the owner as before (`proceedOff: true` on its line). Owner, 2026-11-28:
+`"ownerStopProceed": "off"` keeps the check but sends a `CONTINUE` to the owner as before (`proceedOff: true` on its line). **Live state: `off`** (record-only, manager 2026-11-28, as Fable advised): the "go on" rule is under design, not a rule yet; turn it on only when the recorded verdicts agree with the owner at least 9 times in 10 and never touch the hard floor. Owner, 2026-11-28:
 "some times need you bloc the agent when he could continue and then edit at the end if it is minor"; measured over the 7 days before, owner
 decisions were 431 stops and 71 h of agent waiting, and about one owner reply in eight to a needs-owner stop was a plain "yes" / "go with your
 recommendation" (median 4 min after the stop). For the manager's own asks (`routeAsk`) a `CONTINUE` means the manager goes on itself.
