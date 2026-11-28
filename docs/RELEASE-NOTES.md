@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A browser test edit no longer reruns every test** — a change to a Python file in `test/browser/` now runs only the tests that reach it, also through another browser file; anything that cannot be followed (a deleted file, one no test reaches, other shared test files) still runs everything (2026-11-28) · area: tests
+
 - **Merge reviews go first, and a restart no longer waits for a queued one** — the lane's reviews before a merge and after a deploy now ask for the review machine ahead of hand-run and nightly reviews (the reviewer side is in VirtualPyTest). The restart guard waits only for a lane review that holds the machine's review lock: one still queued has no work to lose. Tests `test/integration-ui-review.test.js`, `test/safe-restart.test.js` · area: integration lane, restart
 
 - **Agents cannot switch the live dashboard folder to another branch** — a failed `cd` once let a branch switch run there. The session guard now refuses it, also after a failed `cd`; going back to main, file restores and the lane's rollback command (which names the checkout) still run. Claude sessions only (2026-11-28) · area: harness

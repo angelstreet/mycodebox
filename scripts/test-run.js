@@ -19,15 +19,38 @@ export const BIG_RUN = 40;
 const FULL_IF = [/^package(?:-lock)?\.json$/, /^test\/(?!.*\.test\.js$)/];
 
 const tests = (root) => readdirSync(path.join(root, 'test')).filter((f) => f.endsWith('.test.js')).sort().map((f) => `test/${f}`);
+const browserFiles = (root) => { try { return readdirSync(path.join(root, 'test/browser')).filter((f) => f.endsWith('.py')).map((f) => `test/browser/${f}`); } catch { return []; } };
 
-// changed: repo-relative paths; read(file) -> test source. -> { full: reason } | { files: [...] }
-export function select(changed, all, read) {
+// The Python files of the browser tests are the exception (2026-11-28: one edit there cost a full run of about 8 minutes).
+const BROWSER_PY = /^test\/browser\/\w+\.py$/;
+
+// A test reaches a browser file directly or through another browser file that imports it. -> the file names a test may name (the changed
+// file and every browser file that mentions it, followed upwards; a mention covers any import form), or null = run everything: the file is
+// gone, or a script at the top of that chain is named by no test.
+function browserNames(file, browser, all, read) {
+  if (!browser.includes(file)) return null;
+  const users = (f) => { const word = new RegExp(`\\b${path.basename(f, '.py')}\\b`); return browser.filter((o) => o !== f && word.test(read(o))); };
+  const chain = new Set([file]);
+  for (const f of chain) for (const u of users(f)) chain.add(u);   // a Set also visits what it gains here
+  const named = (f) => { const name = new RegExp(`\\b${path.basename(f, '.py')}\\.py\\b`); return all.some((t) => name.test(read(t))); };
+  const tops = [...chain].filter((f) => !users(f).length);
+  return tops.length && tops.every(named) ? [...chain].map((f) => path.basename(f)) : null;
+}
+
+// changed: repo-relative paths; read(file) -> source; browser: the test/browser/*.py files that exist. -> { full: reason } | { files: [...] }
+export function select(changed, all, read, browser = []) {
   if (!changed) return { full: 'changed paths unknown' };
-  const hit = changed.find((f) => FULL_IF.some((re) => re.test(f)));
-  if (hit) return { full: `${hit} changed` };
+  const through = [];
+  for (const f of changed) {
+    if (BROWSER_PY.test(f)) {
+      const names = browserNames(f, browser, all, read);
+      if (!names) return { full: `${f} changed` };
+      through.push(...names);
+    } else if (FULL_IF.some((re) => re.test(f))) return { full: `${f} changed` };
+  }
   const picked = new Set(changed.filter((f) => all.includes(f)));
   // A test covers a file when it names it: ESM imports carry the extension, so `name.js` is precise enough.
-  const needles = changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)).filter((b) => b.length > 3);
+  const needles = [...changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)), ...through].filter((b) => b.length > 3);
   if (needles.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (needles.some((n) => s.includes(n))) picked.add(t); }
   return { files: all.filter((t) => picked.has(t)) };
 }
@@ -71,7 +94,7 @@ async function main() {
   else if (process.env.TEST_SCOPE === 'full') { files = all; why = 'TEST_SCOPE=full'; }
   else {
     const { base, changed } = changedPaths(root);
-    const s = select(changed, all, (t) => readFileSync(path.join(root, t), 'utf8'));
+    const s = select(changed, all, (t) => readFileSync(path.join(root, t), 'utf8'), browserFiles(root));
     if (s.full) { files = all; why = `full: ${s.full}`; }
     else { files = s.files; why = `changed-only vs ${base}; the full suite runs daily on main`; }
   }

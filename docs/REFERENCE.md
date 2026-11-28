@@ -2806,6 +2806,9 @@ are blocked; `c.fake(path, data)` answers a GET; `mute_ws=True` or `status={...}
 sends on them). Do not add a `page.route()` of your own (it runs before the gate), and `page.request` bypasses it. The default URL is
 `$GHOSTY_URL`, else the local dashboard. Tests: `test/live-check.test.js` (what reaches a fixture server is the proof) and
 `test/needs-you-visibility.test.js` (the NEEDS YOU strip per state and width). Both skip only where Python Playwright or its browser is missing.
+Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
+it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
+each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.
 
 ## Found bugs (owner, 2026-10-28)
 

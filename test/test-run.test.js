@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { select, ticket } from '../scripts/test-run.js';
@@ -19,6 +19,46 @@ test('select: changed tests plus the tests that name a changed file', () => {
 test('select: lockfile, package.json, helpers and fixtures, or an unknown diff mean the full suite', () => {
   for (const f of ['package.json', 'package-lock.json', 'test/helpers-git.js', 'test/fixtures/x.json']) assert.ok(select([f], all, read).full, f);
   assert.ok(select(null, all, read).full);
+});
+
+test('select: a browser test file selects the tests that reach it, also through another browser file', () => {
+  const browser = ['test/browser/zz_server.py', 'test/browser/zz_page.py', 'test/browser/zz_gate.py'];
+  const files = {
+    'test/a.test.js': "runBrowser('zz_page.py')", 'test/b.test.js': "runBrowser('zz_gate.py')", 'test/c.test.js': '',
+    'test/browser/zz_server.py': 'def start(): pass', 'test/browser/zz_page.py': 'from zz_server import start', 'test/browser/zz_gate.py': 'import os, zz_server',
+  };
+  const pick = (f, over = {}, list = browser) => select([f].flat(), all, (t) => ({ ...files, ...over })[t], list);
+  assert.deepEqual(pick('test/browser/zz_page.py'), { files: ['test/a.test.js'] });
+  assert.deepEqual(pick('test/browser/zz_server.py'), { files: ['test/a.test.js', 'test/b.test.js'] }, 'named by no test, imported by two scripts');
+  // two steps up: base <- server <- the scripts
+  assert.deepEqual(pick('test/browser/zz_base.py', { 'test/browser/zz_base.py': '', 'test/browser/zz_server.py': 'from zz_base import x' }, [...browser, 'test/browser/zz_base.py']),
+    { files: ['test/a.test.js', 'test/b.test.js'] });
+  assert.deepEqual(pick(['test/browser/zz_gate.py', 'test/c.test.js']), { files: ['test/b.test.js', 'test/c.test.js'] });
+});
+
+test('select: a browser change that cannot be followed means the full suite', () => {
+  const browser = ['test/browser/zz_server.py', 'test/browser/zz_page.py', 'test/browser/zz_orphan.py'];
+  const files = { 'test/a.test.js': "runBrowser('zz_page.py') // and long_orphan.py", 'test/b.test.js': '', 'test/c.test.js': '', 'test/browser/zz_server.py': '', 'test/browser/zz_page.py': 'import zz_server', 'test/browser/zz_orphan.py': 'import zz_server' };
+  const full = (f, list = browser) => select([f], all, (t) => files[t], list).full;
+  assert.ok(full('test/browser/zz_gone.py'), 'deleted or renamed away');
+  assert.ok(full('test/browser/zz_orphan.py'), 'no test reaches it');
+  assert.ok(full('test/browser/zz_server.py'), 'one of its users is reached by no test');
+  assert.ok(full('test/browser/page.html'), 'not Python');
+  assert.ok(full('test/browser/sub/zz_page.py'), 'a sub-folder');
+  assert.ok(full('test/helpers/browser-python.js'), 'the shared JS helper');
+  assert.ok(select(['test/browser/zz_page.py', 'package.json'], all, (t) => files[t], browser).full, 'another change that needs everything');
+  assert.ok(full('test/browser/zz_page.py', []), 'no list of browser files');
+});
+
+test('select: every browser file of this repo is reached by some test, without the full suite', () => {
+  const root = new URL('..', import.meta.url);
+  const real = readdirSync(new URL('test/', root)).filter((f) => f.endsWith('.test.js')).map((f) => `test/${f}`);
+  const browser = readdirSync(new URL('test/browser/', root)).filter((f) => f.endsWith('.py')).map((f) => `test/browser/${f}`);
+  assert.ok(browser.length);
+  for (const f of browser) {
+    const s = select([f], real, (t) => readFileSync(new URL(t, root), 'utf8'), browser);
+    assert.ok(s.files?.length && s.files.length < 10, `${f}: ${s.full || s.files.length}`);
+  }
 });
 
 test('ticket: two slots, a third waits, a dead holder is taken over', async () => {
