@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The manager's questions to the owner are checked by Opus first** — `manager-ask` now runs the same check as a session's needs-owner stop: a lab publish is refused, owner-floor wording is filed at once, anything else goes to Opus (Fable when Opus doubts) and a technical one is refused with "decide it yourself". None of the 11 open questions of 2026-11-28 had been checked. Q310's lab-publish wording is now recognised, and a STATUS line after the model's verdict no longer makes it unreadable · area: manager, owner asks
+
 - **Each cloud session is told its exact branch** — `cloud-start` adds "push to exactly `claude/<label>`" to the task (default label `c-<UTC time>`), logs it as `branch` and prints the hand-off command; a session left to choose named its own branch and codebox missed it · area: cloud
 
 - **A return waiting on an approval says who approves** — instead of "fix it and request again", it names the manager-only command and, when a working session passed `--approved-by` itself, says that claim was ignored; that sent sessions round the queue twice · area: lane

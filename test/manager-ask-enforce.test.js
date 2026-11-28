@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { writeFile } from 'node:fs/promises';
+import { writeFile, readFile } from 'node:fs/promises';
 import { tmp } from './helpers-tmp.js';
 import { dirname, join } from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
@@ -210,4 +210,21 @@ test('ask-scan: the feed tag is a second source; an answered ask is never report
   ].join('\n') + '\n');
   await writeFile(join(dir, 'push-feed.json'), JSON.stringify([{ id: 1, tag: 'ask-Q1' }]));   // Q1 alerted in the feed only
   assert.equal(scan(dir), '!! ask-not-alerted Q2', 'Q1 is alerted, Q3 is answered');
+});
+
+// owner 2026-11-28: the manager's own asks are shown to Opus first when their words show no owner floor
+test('ask: a technical question with a live manager.json is refused after a MANAGER verdict, nothing is written', async (t) => {
+  const dir = await fresh(); const s = await stub(dir); t.after(() => s.close());
+  await writeFile(join(dir, 'manager.json'), '{}');
+  const bin = join(dir, 'fake-claude'); await writeFile(bin, '#!/bin/sh\ncat >/dev/null\necho "MANAGER - a retry choice with evidence"\n', { mode: 0o755 });
+  const tech = ['--session', 'w1', '--question', 'Retry the flaky edge with a 2 s wait or raise its timeout to 20 s?', '--what', 'The edge fails 1 time in 5 on stb3.',
+    '--options', '1 add a 2 s wait|2 raise the timeout to 20 s', '--recommendation', '1', '--floor', 'owner_fact', '--why', 'Only you know which one you prefer.'];
+  const r = await new Promise((res) => execFile(process.execPath, [CLI, ...tech], { env: { ...process.env, GHOSTY_STATE_DIR: dir, GHOSTY_URL: s.url, CLAUDE_BIN: bin } },
+    (e, so, se) => res({ code: e ? e.code ?? 1 : 0, stdout: so.trim(), stderr: se.trim() })));
+  assert.equal(r.code, 2, r.stderr);
+  assert.match(r.stderr, /not the owner's \(opus: a retry choice/);
+  assert.deepEqual(await readOpenAsks(join(dir, 'manager-owner-asks.jsonl')), []);
+  assert.equal(s.alerts.length, 0);
+  const rec = JSON.parse((await readFile(join(dir, 'owner-stop-triage.jsonl'), 'utf8')).trim());
+  assert.deepEqual([rec.point, rec.verdict], ['manager-ask', 'manager']);
 });

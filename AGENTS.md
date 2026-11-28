@@ -237,7 +237,7 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   question (owner 2026-11-28): publish it yourself through the HTTP route with `require_evidence=true`, never the MCP confirm form
   ([CONTRACT](docs/CONTRACT.md#hard-floor) dated exceptions). The server checks every `needs-owner` stop of an
   owner-started session before the owner sees it (`owner-stop-triage.js`; switch `ownerStopTriage: off` in `manager.json`)
-  ([REFERENCE](docs/REFERENCE.md#needs-owner-stops-are-checked-first-owner--manager-2026-11-28)).
+  The manager's own asks (`scripts/manager-ask.js`) get the same check before they are filed. ([REFERENCE](docs/REFERENCE.md#needs-owner-stops-are-checked-first-owner--manager-2026-11-28)).
 
 - The server has no login; Tailscale policy is the only user-access gate. Do not expose it publicly.
   The source defaults to loopback (`127.0.0.1`); follow INSTALL for private Tailscale access.

@@ -892,6 +892,15 @@ While the check runs, the owner alerts of that session are held and the row carr
 text, is a line of `<stateDir>/owner-stop-triage.jsonl`; the daily harness health check counts them (`needs-owner stops checked`) and flags a day
 with more than 3 stops that reached the owner unchecked (error / timeout / unreadable). Switch: `manager.json` `"ownerStopTriage": "off"`.
 
+**The manager's own asks get the same check (owner 2026-11-28).** The owner reviewed the manager's 11 open NEEDS YOU questions: none had been
+shown to Opus, because `scripts/manager-ask.js` only checked the floor the manager declared itself. It now runs `routeAsk` (same file, same
+order) on the question, `--what` and `--why` before the gate: a lab publish is refused at once (Q310's wording, "the navigation map of a
+customer (the operator)", now counts as the lab's tree, not a customer action); owner-floor wording files the ask with no model call; anything
+else goes to Opus, then Fable on a doubt. A `MANAGER` verdict refuses the ask (exit 2, "not the owner's ... decide it yourself"); owner-only
+after all, reword it to name the floor it touches. Errors file the ask (toward the owner). Each verdict is a line of `owner-stop-triage.jsonl`
+with `point: manager-ask`. Off with the same switch, and when the state dir has no `manager.json` (test dirs). A `STATUS:` line a model adds
+after its verdict line is ignored (Opus did this on the Q315 replay).
+
 ### Merge decisions and mixed questions (owner, 2026-10-14)
 
 "If there is no reason not to merge, you should." A merge is no longer a hard forbidden topic: `stall.js` splits the
