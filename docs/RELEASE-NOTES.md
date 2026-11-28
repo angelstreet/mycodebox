@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Approvals stop waiting at the back of the queue** — a request the manager approved at the exact commit it was asked about now goes next, once; docs- and test-only requests (read from the changed files, not a label) go before code, and nothing waits behind them more than three times; an unanswered approval ask is sent again at 5 min, then every 15 min; each ask comes with an Opus summary and risk flags of the diff, which never approve anything · area: integration lane
+
+- **A new session waits while codebox is full** — `cbsession` holds a start while 8 sessions are working or the load is 3 per core or more (from a week of load data), and starts as soon as there is room; no session is ever closed for it, and `CBSESSION_CAP=off` skips the wait · area: sessions
+
 - **Context, session usage and cache under the message box** — for the selected Claude or Codex session: how full the context window is, the tokens the whole conversation used (subagents included) and the share read from the cache. Desktop and tablet; Codex shows no subagent split.
 
 - **A re-sent branch no longer waits a minute for nothing** — the merge queue held a branch sent again within 10 minutes for 60 seconds to avoid a second automated test run; it now holds only where a push can start one (still held: virtualpytest and evolai) · area: integration lane

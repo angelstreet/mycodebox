@@ -161,6 +161,7 @@ export function validateConfig(raw) {
     repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, testTimeoutMin: mins(c.testTimeoutMin, 30),
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
       ...(settle == null ? {} : { settleMs: settle }),
+      ...(c.fastLane === false ? { fastLane: false } : {}),
       ...uiReviewOf(c.uiReview, bad),
       ...(Number.isInteger(c.deployCoalesceMs) && c.deployCoalesceMs >= 0 ? { deployCoalesceMs: c.deployCoalesceMs } : {}) };
   }
@@ -365,6 +366,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
   managerSessions = null,
   uiReviewer = null,   // ui-review-lane.js; null: built from this lane's own git / run
+  // (2026-11-28) async ({ repo, branch, sha, target, reason, diffStat, diff, truncated }) -> { ok, text }: one model read of a diff held
+  // for approval, sent to the manager as advice. It never approves: the gate is the manager's (or the owner's) approval only.
+  advise = null,
   settleQuietMs = DEFAULT_SETTLE_QUIET_MS,   // 0 = every request settles (the first of a branch included)
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
@@ -407,7 +411,76 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // Held for approval: returned as "needs approval" at a known commit, and no later request of the branch replaced it.
   const awaitsApproval = (r) => r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha
     && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
-  const ahead = (r) => [...reqs.values()].filter((x) => x.repo === r.repo && ((x.state === 'running' && !tails.has(x.id)) || (x.state === 'queued' && x.seq < r.seq))).length;
+  const ahead = (r) => {
+    const running = [...reqs.values()].filter((x) => x.repo === r.repo && x.state === 'running' && !tails.has(x.id)).length;
+    if (r.state !== 'queued') return running + [...reqs.values()].filter((x) => x.repo === r.repo && x.state === 'queued' && x.seq < r.seq).length;
+    return running + Math.max(0, queueOrder(r.repo).indexOf(r));
+  };
+  // ---- queue order (manager 2026-11-28; a cloud fix waited 6 min at the back of the queue after its approval) -------------
+  // Merges stay one at a time per repo; only the order of the queued ones changes:
+  //   1. a request approved at the very commit the lane returned it for: once per returned request (r.priority);
+  //   2. a request passed over FAST_PASS_MAX times (a deploy is never starved by a stream of fast ones);
+  //   3. a "fast" request: no deploy asked, and every changed path (read by the lane, never a label of the requester) is a doc or
+  //      a test file. It runs the same tests and floor as any other request;
+  //   4. the rest, first come first served.
+  const FAST_PASS_MAX = 3;
+  const passedOver = new Map();   // id -> how many later requests were picked ahead of it
+  const hasPriority = (x) => !!x.priority && !x.priority.used && !x.priority.stale;
+  const isFast = (x) => !!x.fast && !x.deployScope && !(isCloudRequest(x) && !x.approvedBy);
+  function queueOrder(repo) {
+    const rank = (x) => (hasPriority(x) ? 0 : (passedOver.get(x.id) || 0) >= FAST_PASS_MAX ? 1 : isFast(x) ? 2 : 3);
+    return [...reqs.values()].filter((x) => x.repo === repo && x.state === 'queued').sort((a, b) => rank(a) - rank(b) || a.seq - b.seq);
+  }
+  // ---- approval reminders (manager 2026-11-28: a held cloud fix waited 20 min on a busy manager) ---------------------------
+  // A request returned for approval and not answered yet (no later request of its branch) is asked again after 5 min, then every
+  // 15 min, at most REALERT_MAX times and never for an ask older than a day. Reminders only: nothing is approved by them.
+  const REALERT_FIRST_MS = 5 * 60e3, REALERT_EVERY_MS = 15 * 60e3, REALERT_MAX = 8, REALERT_WITHIN_MS = 24 * 3600e3;
+  const unanswered = (r) => r.state === 'returned' && r.outcome === 'needs_approval' && !!r.branchSha
+    && ![...reqs.values()].some((x) => x.seq > r.seq && x.state !== 'cancelled' && x.repo === r.repo && x.branch === r.branch && x.target === r.target);
+  function realertApprovals() {
+    const t = now();
+    for (const r of [...reqs.values()]) {
+      if (!unanswered(r)) continue;
+      const asked = Date.parse(r.endedAt || r.updatedAt || '') || 0;
+      const n = r.realert?.n || 0;
+      if (!asked || t - asked > REALERT_WITHIN_MS || n >= REALERT_MAX) continue;
+      if (t - (n ? Date.parse(r.realert.at) || 0 : asked) < (n ? REALERT_EVERY_MS : REALERT_FIRST_MS)) continue;
+      r.realert = { n: n + 1, at: iso() };
+      persist(r);
+      const mins = Math.round((t - asked) / 60e3);
+      const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager`;
+      askItem({ key: `lane:approval-wait:${r.id}:${n + 1}`, title: `${r.repo}: ${r.branch} still waits for your approval (${mins} min)`,
+        body: `Reminder ${n + 1} of ${REALERT_MAX}: ${String(r.reason || '').slice(0, 300)}. Asked ${mins} min ago for commit ${r.branchSha.slice(0, 12)}.`
+          + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
+        priority: 'high', url: '/?integration=1', session: r.session || undefined });
+    }
+  }
+  let realertTimer = null;
+  // A picked request: the older queued ones it passed count one more pass; its priority is spent.
+  function picked(r) {
+    for (const x of reqs.values()) if (x.repo === r.repo && x.state === 'queued' && x !== r && x.seq < r.seq) passedOver.set(x.id, (passedOver.get(x.id) || 0) + 1);
+    passedOver.delete(r.id);
+    if (r.priority && !r.priority.used) { r.priority.used = iso(); persist(r); }
+  }
+  // Every changed path is a doc (merge-policy's isDocFile: no runtime doc) or a test file. A repo that deploys itself after every
+  // merge has no "no deploy" request, so no fast one; `fastLane: false` in its config turns it off.
+  const TEST_FILE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)test_[^/]*\.py$|_test\.py$/;
+  const fastPaths = (files) => files.length > 0 && files.every((f) => isDocFile(f) || TEST_FILE.test(f));
+  // The returned request an approval answers: the branch's latest final request, returned for approval at a known commit.
+  const heldReturn = (r) => {
+    const last = [...reqs.values()].filter((x) => x !== r && !(x.early && x.outcome !== 'needs_approval') && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
+      .sort((a, b) => (b.seq || 0) - (a.seq || 0))[0];
+    return last && last.state === 'returned' && last.outcome === 'needs_approval' && last.branchSha ? last : null;
+  };
+  // An approval at the returned commit puts the request first, once per returned request. A caller tip that differs (a new push
+  // since the ask) waits its turn like any request.
+  function prioritise(r, callerSha) {
+    const of = heldReturn(r);
+    if (!r.approvedBy || !of || r.approvedSha !== of.branchSha) return;
+    if (callerSha && !of.branchSha.startsWith(callerSha)) return;
+    if ([...reqs.values()].some((x) => x.priority?.of === of.id)) return;
+    r.priority = { of: of.id, sha: of.branchSha, at: iso() };
+  }
   const wake = (id) => { for (const f of waiters.get(id) || []) f(); };
 
   // ---- settle window (owner 2026-10-20) ------------------------------------------------------
@@ -718,13 +791,34 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
 const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || []), ...(c.regenerate || []).flatMap((g) => g.files)])];
 
   // The three approval asks, one text each for the real evaluation and the early check. -> { reason, tail, extra, item } | null
-  const askItem = (item) => { try { managerItem(item); } catch (err) { log('manager item failed', err?.message); } };
+  const askItem = (item) => { try { managerItem(item); } catch (err) { log('manager item failed', err?.message); } if (item?.kind === 'merge' && item.sha) adviseOn(item).catch((e) => log('approval advice failed', e?.message)); };
+  // One model read of the held diff, after the ask (never delaying it), once per request and commit. Advice only: the text says so.
+  const advised = new Set();
+  const ADVICE_DIFF_MAX = 60000;
+  async function adviseOn(item) {
+    const k = `${item.id}:${item.sha}`;
+    if (!advise || advised.has(k)) return;
+    advised.add(k);
+    const r = reqs.get(item.id), c = repoCfg(item.repo);
+    if (!r || !c) return;
+    const d = await G(r, c, ['diff', `${c.remote}/${c.target}...${item.sha}`], { timeoutMs: 60_000 });
+    if (d.code !== 0) return;
+    const diff = String(d.out || '');
+    let a;
+    try { a = await advise({ repo: item.repo, branch: item.branch, sha: item.sha, target: c.target, reason: String(item.text || '').split('\n')[0], diffStat: item.diffStat || '', diff: diff.slice(0, ADVICE_DIFF_MAX), truncated: diff.length > ADVICE_DIFF_MAX }); } catch (e) { a = { ok: false, error: e?.message }; }
+    if (!a?.ok || !String(a.text || '').trim()) { log('approval advice: no answer', item.id, a?.error || ''); return; }
+    const text = String(a.text).trim().slice(0, 1200);
+    r.advice = { sha: item.sha, text, at: iso() };
+    persist(r);
+    try { managerItem({ key: `lane:approval-advice:${item.id}:${item.sha.slice(0, 12)}`, title: `${item.repo}: ${item.branch}: a model read the held diff (advice, not an approval)`,
+      body: `Advice on commit ${item.sha.slice(0, 12)} (${String(item.text || '').split('\n')[0].slice(0, 160)}). The approval is still yours to give or refuse.\n${text}`, priority: 'default', url: '/?integration=1' }); } catch (e) { log('manager item failed', e?.message); }
+  }
   const diffStat = async (r, c) => { const st = await G(r, c, ['diff', '--stat', `${c.remote}/${c.target}...${r.branchSha}`]); return tailOf(st.out || st.err || ''); };
   async function cloudAsk(r, c) {
     const stat = await diffStat(r, c);
     const reason = `needs manager approval: cloud branch (${r.externalLabel}); read the diff before the lane runs its code on codebox`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', cloud: true },
-      item: { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager` } };
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager` } };
   }
   // Fingerprint algorithm floor (owner 2026-11-22): the virtualpytest repo only; the list is read from the target ref now.
   async function fingerprintAsk(r, c) {
@@ -744,7 +838,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const stat = await diffStat(r, c);
     const reason = `needs manager approval: touches CI/deploy/infra paths: ${paths.join(', ')}`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
-      item: { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager` } };
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager` } };
   }
   const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
   const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
@@ -1373,6 +1467,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const wasApproved = r.approvedBy;
     const ap = applyApproval(r, input, claimantOf(input, input.session));
     r.head = /^[0-9a-f]{7,64}$/.test(String(input.sha || '')) ? String(input.sha) : null;   // the caller's tip; the lane re-reads it from the remote
+    if (!r.priority) prioritise(r, r.head);
     r.settleUntil = settleUntilOf(v.key);
     markBehind(r);
     r.coalesced = (r.coalesced || 0) + 1;
@@ -1438,6 +1533,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!c || r.state !== 'queued' || r.revertOf || TASK_BRANCH_RE.test(r.branch) || !mine()) return;
     const tips = await remoteTips(r, c);
     if (!tips) return;
+    // queue order: an approval's priority holds for its commit only
+    if (hasPriority(r) && r.priority.sha !== tips.branch) { r.priority.stale = iso(); persist(r); }
     // an approval of another commit is the real flow's to answer
     if (r.approvedBy && r.approvedSha && r.approvedSha !== tips.branch) return;
     const have = async (sha) => (await G(r, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
@@ -1449,6 +1546,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     }
     // already merged (nothing to merge), or not answerable
     if ((await G(r, c, ['merge-base', '--is-ancestor', tips.branch, tips.target])).code !== 1) return;
+    // queue order: "fast" is read from the changed paths of this tip
+    if (c.fastLane !== false && c.deploy?.kind !== 'self') {
+      const nm = await G(r, c, ['diff', '--name-only', `${tips.target}...${tips.branch}`]);
+      const fast = nm.code === 0 && fastPaths(String(nm.out || '').split('\n').filter(Boolean));
+      if (fast) r.fast = { sha: tips.branch, at: iso() }; else delete r.fast;
+    }
     const asked = { ...r, branchSha: tips.branch };   // r itself is written only when the request is returned
     // Moved under the check (the session's own fix, an approval): the next check or the real run decides.
     const settledStill = async () => { const again = await remoteTips(r, c); return !!again && again.target === tips.target && again.branch === tips.branch && mine(); };
@@ -1501,9 +1604,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
 
   // The next queued request for a repo whose settle window has ended; null while the head one is still settling.
-  function nextQueued(repo) { return [...reqs.values()].find((x) => x.repo === repo && x.state === 'queued' && settled(x)) || null; }
+  function nextQueued(repo) { return queueOrder(repo).find((x) => settled(x)) || null; }
   // How long until the head queued request for a repo may be picked (0 when one is ready).
-  const settleWait = (repo) => { const head = [...reqs.values()].find((x) => x.repo === repo && x.state === 'queued'); return head ? settleLeft(head) : 0; };
+  const settleWait = (repo) => { const head = queueOrder(repo)[0]; return head ? settleLeft(head) : 0; };
   function kick(repo) {
     if (stopped || !started || workers.has(repo)) return;
     const p = (async () => {
@@ -1512,6 +1615,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         if (stopped) return;
         const r = [...reqs.values()].find((x) => x.repo === repo && x.state === 'running' && !tails.has(x.id)) || nextQueued(repo);
         if (!r) { const wait = settleWait(repo); if (wait > 0) armSettle(repo, wait); return; }   // a queued request is still settling
+        if (r.state === 'queued') picked(r);
         await processRequest(r);
         if (stopped && !FINAL.includes(r.state)) return;
       }
@@ -1523,12 +1627,17 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // Load the log and resume: running requests continue, queued ones start. Safe to call once.
     start() {
       load(); started = true; stopped = false;
+      if (!realertTimer) { realertTimer = setInterval(() => { try { realertApprovals(); } catch (e) { log('approval reminder failed', e?.message); } }, 60e3); realertTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
       for (const repo of new Set([...reqs.values()].filter((x) => x.state === 'queued' || x.state === 'running').map((x) => x.repo))) { kick(repo); precheck(repo); }
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
-    stop() { stopped = true; for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); },
+    stop() { stopped = true; if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); },
+    // The approval reminders, once (the timer calls it every minute; tests call it directly).
+    realertApprovals,
+    // Queue order of a repo's queued requests (ids), as the picker will take them.
+    queueOrder: (repo) => queueOrder(repo).map((x) => x.id),
     // Resolves when every worker has gone idle (tests, graceful shutdown).
     async idle() { while (workers.size || tailJobs.size || cleanups.size || checks.size) await Promise.allSettled([...workers.values(), ...tailJobs, ...cleanups, ...[...checks.values()].map((x) => x.job)]); },
     // (done-check O) the session's merged requests since `sinceMs`: [{ id, repo, branch, files, subjects }] (files of the merge vs the target it joined).
@@ -1599,6 +1708,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const prev = Math.max(0, ...[...reqs.values()].filter((x) => session && x.session === session).map((x) => Date.parse(x.createdAt) || 0));
         const to = now(); r.usage = usage({ stateDir, session, worktree: r.worktree, from: Math.max(prev, to - 864e5), to });
       } catch (e) { log('usage attribution failed', e?.message); }
+      prioritise(r, /^[0-9a-f]{7,64}$/.test(String(input.sha || '')) ? String(input.sha) : null);
       reqs.set(r.id, r); markBehind(r); persist(r);
       if (ap.honoured || owner) { try { journalApproval(r, { key, branch, target: c.target }); } catch (e) { log('journal failed', e?.message); } }
       emit(r, { kind: 'queued', state: 'queued', final: false });

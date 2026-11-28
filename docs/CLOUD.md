@@ -145,7 +145,8 @@ integrate request claude/fix-foo --repo mycodebox --mac cloud-fix-foo      # or 
 The lane first returns it with `needs manager approval: cloud branch (cloud-<label>)` and a manager item: nothing of the
 branch runs on codebox until the manager has read the diff and approved that commit with
 `integrate request claude/fix-foo --repo ... --mac cloud-fix-foo --approved-by manager` from the manager's own session (the same
-flag from any other session is ignored, and the return says so: ask the manager). Then it merges, tests and deploys
+flag from any other session is ignored, and the return says so: ask the manager). The ask comes with an Opus summary and
+risk flags of the diff, which only advise (2026-11-28). Then it merges, tests and deploys
 as for any branch (add `--deploy ...` when needed). The result is written to
 `<state>/integration/external-results/<id>.txt` and raised as the manager event `<id>:external-result`; the manager
 relays it and acks (`integrate ack <id>`), else the owner is pushed after 10 min. A returned request is fixed by a
