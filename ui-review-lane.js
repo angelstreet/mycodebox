@@ -13,6 +13,10 @@ import { fileURLToPath } from 'node:url';
 
 export const EXPORT = ['scripts/review', 'scripts/agent', 'docs', 'frontend/src/i18n', 'scripts/promo/concepts', 'README.md'];
 export const GATE = 'scripts/review/ui_review_gate.py';
+// One lock covers every review on the machine, hand-run ones too, and the reviewer gives up after 10 min (not first come, first
+// served). That judged nothing, so the lane asks again itself instead of returning the request (bug-0d71ebd1).
+export const BUSY_TRIES = 3;
+const BUSY = /^another UI review held this machine/;
 const CLOSURE = fileURLToPath(new URL('./scripts/ui-review-closure.py', import.meta.url));
 const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
@@ -106,15 +110,21 @@ export function createUiReview({ stateDir, git, run, log = () => {} }) {
       home = e.home;
       if (e.missing) return { verdict: 'absent', summary: `the reviewer is not on ${cfg.ref} yet`, table: '', dir };
       const args = [mode, '--out', sq(dir), ...(mode === 'nightly' ? [] : ['--repo', cfg.repo, '--tree', sq(tree), '--base', sq(base), '--head', sq(head || 'HEAD')])];
-      const x = await run(`python3 ${sq(path.join(home, GATE))} ${args.join(' ')}`, { cwd: dir, timeoutMs: cfg.timeoutMin * 60_000, onData });
-      const last = /^ui-review-gate: (\w+) (?:uir-\S+ )?(.*)$/m.exec(x.out.split('\n').reverse().join('\n'));
-      // the exit code alone proves nothing (python exits 2 when it cannot open the script): the reviewer's own last line must agree
-      const said = { 0: 'pass', 1: 'fail', 2: 'skip', 4: 'partial' }[x.code];
-      const verdict = !x.timedOut && said && last?.[1] === said ? said : 'cannot';
-      const summary = x.timedOut ? `no answer in ${cfg.timeoutMin} min` : (last?.[2] || x.out.trim().split('\n').at(-1) || `exit ${x.code}`).slice(0, 400);
-      // broke: no `cannot` of its own, so the reviewer crashed or hung; its own `cannot` may be the branch's doing (no preview)
-      const broke = verdict === 'cannot' && (x.timedOut || last?.[1] !== 'cannot');
-      return { verdict, ...(broke ? { broke } : {}), summary, table: readText(path.join(dir, 'table.md'), 6000), dir };
+      for (let attempt = 1; ; attempt++) {
+        const x = await run(`python3 ${sq(path.join(home, GATE))} ${args.join(' ')}`, { cwd: dir, timeoutMs: cfg.timeoutMin * 60_000, onData });
+        const last = /^ui-review-gate: (\w+) (?:uir-\S+ )?(.*)$/m.exec(x.out.split('\n').reverse().join('\n'));
+        // the exit code alone proves nothing (python exits 2 when it cannot open the script): the reviewer's own last line must agree
+        const said = { 0: 'pass', 1: 'fail', 2: 'skip', 4: 'partial' }[x.code];
+        const verdict = !x.timedOut && said && last?.[1] === said ? said : 'cannot';
+        let summary = x.timedOut ? `no answer in ${cfg.timeoutMin} min` : (last?.[2] || x.out.trim().split('\n').at(-1) || `exit ${x.code}`).slice(0, 400);
+        // broke: no `cannot` of its own, so the reviewer crashed or hung; its own `cannot` may be the branch's doing (no preview)
+        const broke = verdict === 'cannot' && (x.timedOut || last?.[1] !== 'cannot');
+        if (verdict === 'cannot' && !broke && BUSY.test(summary)) {
+          if (attempt < BUSY_TRIES) { log('ui review', id, `the machine's review lock is busy, asking again (${attempt + 1}/${BUSY_TRIES})`); continue; }
+          summary = `${summary} (${BUSY_TRIES} tries)`;
+        }
+        return { verdict, ...(broke ? { broke } : {}), summary, table: readText(path.join(dir, 'table.md'), 6000), dir };
+      }
     } catch (e) {
       log('ui review', id, e.message);
       return { verdict: 'cannot', broke: true, summary: e.message.slice(0, 300), table: '', dir };

@@ -1870,6 +1870,12 @@ waives it and the request records `uiReview.verdict: waived`. Config per repo in
 Journals: `<state>/integration/ui-review/<request id>/` (table, frames, `result.json`), `<state>/ui-review-ask.jsonl`.
 The lane is serial per repo: a review adds about 3 minutes to a graphical request and nothing to any other.
 
+**A busy machine is not a verdict** (2026-11-28, bug-0d71ebd1): every `ui_review_gate.py` mode (also by hand, `--no-model`
+too) and `ui_review.py` share one lock, `~/.local/state/ui-review/gate.lock`, and give up after 10 minutes; waiters are not
+served in order. When the reviewer's own `cannot` says "another UI review held this machine", the lane asks again, 3 tries
+in all (`BUSY_TRIES`), each with its own `timeoutMin`; only then is the request returned. No other `cannot` is retried and a
+retry can never turn into a pass by itself. Test: `test/ui-review-busy.test.js`.
+
 **A restart during a review** (2026-11-28): the service unit is `KillMode=process`, so the running review (its own process
 group) outlives the restart while the resumed request reuses its paths. Its preview saw the tree replaced and left a real
 `frontend/node_modules/.vite` there; the new review then did not link the packages and its preview failed with
