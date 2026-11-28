@@ -663,49 +663,57 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
 // merge floor sees them as resolvable, so a collision on them does not return the request before the merge step runs.
 const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || []), ...(c.regenerate || []).flatMap((g) => g.files)])];
 
+  // The three approval asks, one text each for the real evaluation and the early check. -> { reason, tail, extra, item } | null
+  const askItem = (item) => { try { managerItem(item); } catch (err) { log('manager item failed', err?.message); } };
+  const diffStat = async (r, c) => { const st = await G(r, c, ['diff', '--stat', `${c.remote}/${c.target}...${r.branchSha}`]); return tailOf(st.out || st.err || ''); };
+  async function cloudAsk(r, c) {
+    const stat = await diffStat(r, c);
+    const reason = `needs manager approval: cloud branch (${r.externalLabel}); read the diff before the lane runs its code on codebox`;
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', cloud: true },
+      item: { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager` } };
+  }
+  // Fingerprint algorithm floor (owner 2026-11-22): the virtualpytest repo only; the list is read from the target ref now.
+  async function fingerprintAsk(r, c) {
+    if (!(c.fingerprintGate === true || (c.fingerprintGate !== false && /^virtualpytest$/i.test(String(r.repo || ''))))) return null;
+    const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
+    const lf = await G(r, c, ['show', `${c.remote}/${c.target}:${FINGERPRINT_PATHS_FILE}`]);
+    const list = lf.ok !== false && (lf.code ?? 0) === 0 && lf.out?.trim() ? parseFingerprintPaths(lf.out) : FINGERPRINT_PATHS_PLACEHOLDER;
+    const changed = String(nm.out || '').split('\n').filter(Boolean);
+    const reportVerdicts = {};
+    if (r.approvedBy) for (const f of reportCandidates(changed, r.note)) { const rel = f.slice(f.indexOf('docs/agent/')); const t = await G(r, c, ['show', `${r.branchSha}:${rel}`]); const t2 = (t.code ?? 0) === 0 ? t : await G(r, c, ['show', `${c.remote}/${c.target}:${rel}`]); if ((t2.code ?? 0) === 0) reportVerdicts[rel] = reportVerdict(t2.out); }
+    const fg = fingerprintGate({ files: changed, list, approvedBy: r.approvedBy, note: r.note, reportVerdicts });
+    if (!fg.reasons.length) return null;
+    return { reason: fg.reasons[0], tail: '', extra: { outcome: r.approvedBy ? 'needs_report' : 'needs_approval', fingerprintPaths: fg.touched, reasons: fg.reasons },
+      item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --note <report path>` } };
+  }
+  async function infraAsk(r, c, paths, reasons) {
+    const stat = await diffStat(r, c);
+    const reason = `needs manager approval: touches CI/deploy/infra paths: ${paths.join(', ')}`;
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
+      item: { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager` } };
+  }
+  const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
+  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
+  const recordReview = (r, e) => { r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() }; };
+
   // The merge floor against the current remote target. Re-run whenever the target moved (a re-merge), not only once.
   async function evaluate(r, c) {
     // Cloud branches (owner 2026-11-28, security review): code written on an Anthropic cloud VM or a cloud agent host is
     // untrusted, and the lane runs its install and tests on codebox with the dev user's files and the tailnet in reach. No run
     // before a manager has read the diff of this exact commit (an approval is SHA-bound: a new push needs a new one).
-    if (isCloudRequest(r) && !r.approvedBy) {
-      const st = await G(r, c, ['diff', '--stat', `${c.remote}/${c.target}...${r.branchSha}`]);
-      const stat = tailOf(st.out || st.err || '');
-      const reason = `needs manager approval: cloud branch (${r.externalLabel}); read the diff before the lane runs its code on codebox`;
-      try { managerItem({ kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager` }); } catch (err) { log('manager item failed', err?.message); }
-      throw new Ret(reason, stat, { outcome: 'needs_approval', cloud: true });
-    }
+    if (isCloudRequest(r) && !r.approvedBy) throw askReturn(await cloudAsk(r, c));
     const ev = await step(r, 'evaluate', async () => {
-      const e = await mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
+      const e = await floorOf(r, c);
       const reasons = Array.isArray(e?.reasons) ? e.reasons : [];
       // The evaluation is the lane's review: recorded as evidence (source: floor, or jev/reasoning when mergeEval reports its decision).
-      r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() };
+      recordReview(r, e);
       journalVerdict(r, c, e, reasons);
       if (e?.verdict === 'merge') journalMigration(r, c, e);
       return { ok: e?.verdict === 'merge', tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null } };
     });
-    // Fingerprint algorithm floor (owner 2026-11-22): the virtualpytest repo only; the list is read from the target ref now.
-    if (c.fingerprintGate === true || (c.fingerprintGate !== false && /^virtualpytest$/i.test(String(r.repo || '')))) {
-      const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
-      const lf = await G(r, c, ['show', `${c.remote}/${c.target}:${FINGERPRINT_PATHS_FILE}`]);
-      const list = lf.ok !== false && (lf.code ?? 0) === 0 && lf.out?.trim() ? parseFingerprintPaths(lf.out) : FINGERPRINT_PATHS_PLACEHOLDER;
-      const changed = String(nm.out || '').split('\n').filter(Boolean);
-      const reportVerdicts = {};
-      if (r.approvedBy) for (const f of reportCandidates(changed, r.note)) { const rel = f.slice(f.indexOf('docs/agent/')); const t = await G(r, c, ['show', `${r.branchSha}:${rel}`]); const t2 = (t.code ?? 0) === 0 ? t : await G(r, c, ['show', `${c.remote}/${c.target}:${rel}`]); if ((t2.code ?? 0) === 0) reportVerdicts[rel] = reportVerdict(t2.out); }
-      const fg = fingerprintGate({ files: changed, list, approvedBy: r.approvedBy, note: r.note, reportVerdicts });
-      if (fg.reasons.length) {
-        if (!r.approvedBy) { try { managerItem({ kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --note <report path>` }); } catch (err) { log('manager item failed', err?.message); } }
-        throw new Ret(fg.reasons[0], '', { outcome: r.approvedBy ? 'needs_report' : 'needs_approval', fingerprintPaths: fg.touched, reasons: fg.reasons });
-      }
-    }
-    if (!ev.ok && ev.info.infra) {
-      const paths = ev.info.infra;
-      const st = await G(r, c, ['diff', '--stat', `${c.remote}/${c.target}...${r.branchSha}`]);
-      const stat = tailOf(st.out || st.err || '');
-      const reason = `needs manager approval: touches CI/deploy/infra paths: ${paths.join(', ')}`;
-      try { managerItem({ kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager` }); } catch (err) { log('manager item failed', err?.message); }
-      throw new Ret(reason, stat, { outcome: 'needs_approval', infraPaths: paths, reasons: ev.info.reasons });
-    }
+    const fp = await fingerprintAsk(r, c);
+    if (fp) throw askReturn(fp);
+    if (!ev.ok && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
     if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
   }
 
@@ -1235,7 +1243,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // The commit an approval covers: the tip the lane evaluated when it last returned this branch for approval. null when the
   // branch's latest request was not such a return (an approval given ahead of any evaluation covers the tip the lane resolves).
   const reviewedSha = (r) => {
-    const last = [...reqs.values()].filter((x) => x !== r && !x.early && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
+    const last = [...reqs.values()].filter((x) => x !== r && !(x.early && x.outcome !== 'needs_approval') && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
       .sort((a, b) => (b.seq || 0) - (a.seq || 0))[0];
     return last && last.state === 'returned' && last.outcome === 'needs_approval' && last.branchSha ? last.branchSha : null;
   };
@@ -1361,8 +1369,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!c || r.state !== 'queued' || r.revertOf || TASK_BRANCH_RE.test(r.branch) || !mine()) return;
     const tips = await remoteTips(r, c);
     if (!tips) return;
-    // approval rules stay the real flow's: an unapproved cloud branch, or an approval of another commit, is its to answer
-    if ((isCloudRequest(r) && !r.approvedBy) || (r.approvedBy && r.approvedSha && r.approvedSha !== tips.branch)) return;
+    // an approval of another commit is the real flow's to answer
+    if (r.approvedBy && r.approvedSha && r.approvedSha !== tips.branch) return;
     const have = async (sha) => (await G(r, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
     if (!(await have(tips.target)) || !(await have(tips.branch))) {
       // objects only (empty refmap, no FETCH_HEAD, no gc): the worker's refs and clone state are not touched
@@ -1372,23 +1380,55 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     }
     // already merged (nothing to merge), or not answerable
     if ((await G(r, c, ['merge-base', '--is-ancestor', tips.branch, tips.target])).code !== 1) return;
+    const asked = { ...r, branchSha: tips.branch };   // r itself is written only when the request is returned
+    // Moved under the check (the session's own fix, an approval): the next check or the real run decides.
+    const settledStill = async () => { const again = await remoteTips(r, c); return !!again && again.target === tips.target && again.branch === tips.branch && mine(); };
+    const returnNow = (reason, tail, extra) => {
+      r.early = { targetSha: tips.target, branchSha: tips.branch, at: iso() };
+      transition(r, 'returned', { reason, tail, branchSha: tips.branch, ...extra });
+      kick(r.repo);   // the head of the queue may have changed
+    };
+    if (isCloudRequest(r) && !r.approvedBy) {   // no code of the branch runs: the ask is a diff stat
+      const a = await cloudAsk(asked, c);
+      if (await settledStill()) { if (a.item) askItem(a.item); returnNow(a.reason, a.tail, a.extra); }
+      return;
+    }
+    const files = await conflictFiles(r, c, tips);
+    if (files) {
+      const { other } = classify(c, files.filter((f) => !isConvention(f, c.conventions)));   // only these are the session's to resolve
+      if (other.length) {
+        if (!(await settledStill())) return;
+        const at = `${c.target} ${tips.target.slice(0, 12)}`;
+        returnNow(`merge conflict outside convention files: ${other.join(', ')}`,
+          `found while queued (dry-run merge of ${r.branch} ${tips.branch.slice(0, 12)} into ${at}); merge ${c.remote}/${c.target} into your branch, resolve, push and request again\n${other.join('\n')}`, { conflicts: other });
+        return;
+      }
+    }
+    if (r.approvedBy) return;
+    // The evaluation reads the clone's tracking ref of the target, which this check never moves: behind the remote it would
+    // count the target's own commits as the branch's, so then the real run asks.
+    const tracked = async () => (await G(r, c, ['rev-parse', '--verify', '--quiet', `refs/remotes/${c.remote}/${c.target}`])).out.trim() === tips.target;
+    if (!(await tracked())) return;
+    const e = await floorOf(asked, c);
+    const reasons = Array.isArray(e?.reasons) ? e.reasons : [];
+    const infra = e?.verdict !== 'merge' && e?.infra?.only ? e.infra.files : null;
+    const a = (await fingerprintAsk(asked, c)) || (infra ? await infraAsk(asked, c, infra, reasons) : null);
+    if (!a || !(await tracked()) || !(await settledStill())) return;
+    r.branchSha = tips.branch;
+    recordReview(r, e); journalVerdict(r, c, e, reasons);
+    if (a.item) askItem(a.item);
+    returnNow(a.reason, a.tail, a.extra);
+  }
+  // A paper merge of the two tips. -> the conflicted files | null (clean, or not answerable)
+  async function conflictFiles(r, c, tips) {
     // a merge attribute can make the real merge (in a worktree of the target) differ from this one: leave it to the real merge
     for (const sha of [tips.target, tips.branch]) {
-      if ((await G(r, c, ['grep', '-q', '-E', 'merge|binary', sha, '--', ':(glob)**/.gitattributes'])).code !== 1) return;
+      if ((await G(r, c, ['grep', '-q', '-E', 'merge|binary', sha, '--', ':(glob)**/.gitattributes'])).code !== 1) return null;
     }
     const m = await G(r, c, ['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages', tips.target, tips.branch]);
-    if (m.code !== 1) return;   // 0 = clean; anything else = no answer
+    if (m.code !== 1) return null;   // 0 = clean; anything else = no answer
     const files = [...new Set(m.out.split('\0').slice(1).filter(Boolean))];
-    if (files.some((f) => f.includes('~'))) return;   // a renamed-aside path (file/directory conflict): the names may differ from the real merge's
-    const { other } = classify(c, files.filter((f) => !isConvention(f, c.conventions)));   // only these are the session's to resolve
-    if (!other.length) return;
-    const again = await remoteTips(r, c);   // a push during the check (the session's own fix): the next check or the real merge decides
-    if (!again || again.target !== tips.target || again.branch !== tips.branch || !mine()) return;
-    const at = `${c.target} ${tips.target.slice(0, 12)}`;
-    r.early = { targetSha: tips.target, branchSha: tips.branch, at: iso() };
-    transition(r, 'returned', { reason: `merge conflict outside convention files: ${other.join(', ')}`, branchSha: tips.branch, conflicts: other,
-      tail: `found while queued (dry-run merge of ${r.branch} ${tips.branch.slice(0, 12)} into ${at}); merge ${c.remote}/${c.target} into your branch, resolve, push and request again\n${other.join('\n')}` });
-    kick(r.repo);   // the head of the queue may have changed
+    return files.some((f) => f.includes('~')) ? null : files;   // a renamed-aside path (file/directory conflict): the names may differ from the real merge's
   }
 
   // The next queued request for a repo whose settle window has ended; null while the head one is still settling.
