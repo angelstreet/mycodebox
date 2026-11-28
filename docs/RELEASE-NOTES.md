@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Merge reviews go first, and a restart no longer waits for a queued one** — the lane's reviews before a merge and after a deploy now ask for the review machine ahead of hand-run and nightly reviews (the reviewer side is in VirtualPyTest). The restart guard waits only for a lane review that holds the machine's review lock: one still queued has no work to lose. Tests `test/integration-ui-review.test.js`, `test/safe-restart.test.js` · area: integration lane, restart
+
 - **Agents cannot switch the live dashboard folder to another branch** — a failed `cd` once let a branch switch run there. The session guard now refuses it, also after a failed `cd`; going back to main, file restores and the lane's rollback command (which names the checkout) still run. Claude sessions only (2026-11-28) · area: harness
 
 - **Live browser checks cannot write, and the NEEDS YOU strip has a browser test** — `scripts/live_check.py` answers every write itself unless it is explicitly allowed; `test/needs-you-visibility.test.js` checks in a real browser when the strip is on screen (2026-11-28) · area: tests

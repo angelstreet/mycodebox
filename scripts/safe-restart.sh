@@ -2,7 +2,7 @@
 # A fresh idle snapshot is required twice; this is a guard, not an atomic deploy lease.
 #   scripts/safe-restart.sh            refuse while work can run
 #   scripts/safe-restart.sh --wait 15  wait up to 15 minutes for work to finish
-# A running lane UI review is waited for too, GHOSTY_REVIEW_WAIT_MIN minutes at most (default 10, 0 = do not wait).
+# A running lane UI review (not one still queued for the machine) is waited for too, GHOSTY_REVIEW_WAIT_MIN minutes at most (default 10, 0 = do not wait).
 set -euo pipefail
 WAIT_MIN=0
 if [ "$#" -gt 0 ]; then
@@ -25,18 +25,25 @@ REVIEW_WAIT=$((10#$REVIEW_WAIT))
 REVIEWS="${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/ui-review/"
 
 # A restart throws a running review away and the resumed request starts it over (one review restarted 5 times, 2026-11-28).
-# Read-only look at /proc: the reviewer writing under THIS install's state dir. Cannot tell = no review: never blocks.
+# Read-only look at /proc: the reviewer writing under THIS install's state dir that HOLDS the machine's review lock (one only
+# queued for it has nothing to lose). Cannot tell = no review: never blocks.
 review_running() {
   python3 -c '
 import os, sys
+lane = set()
 for pid in os.listdir("/proc"):
     if not pid.isdigit(): continue
     try: a = open("/proc/" + pid + "/cmdline", "rb").read().decode(errors="replace").split("\0")
     except OSError: continue
     if any(os.path.basename(v) == "ui_review_gate.py" for v in a) and any(v == "--out" and n.startswith(sys.argv[1]) for v, n in zip(a, a[1:])):
-        sys.exit(0)
-sys.exit(1)
-' "$REVIEWS"
+        lane.add(pid)
+try:
+    inode = str(os.stat(sys.argv[2]).st_ino)
+    locks = [l.split() for l in open("/proc/locks")]
+except OSError: sys.exit(1)
+# "1: FLOCK ADVISORY WRITE <pid> <major>:<minor>:<inode> 0 EOF"; a blocked waiter has "->" second and does not match
+sys.exit(0 if any(len(f) > 5 and f[1] == "FLOCK" and f[4] in lane and f[5].split(":")[-1] == inode for f in locks) else 1)
+' "$REVIEWS" "${UI_REVIEW_STATE_DIR:-${HOME:-}/.local/state/ui-review}/gate.lock"
 }
 
 check_idle() {

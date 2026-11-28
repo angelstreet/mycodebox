@@ -68,6 +68,15 @@ test('a graphical change that gets worse is returned with the table; nothing is 
   assert.match(said, /Full table and frames: /);
 });
 
+test('the review a merge waits on asks the reviewer to go first on the machine', async () => {
+  const w = world(`import os, sys
+print('ui-review-gate: pass uir-1 first=' + os.environ.get('UI_REVIEW_FIRST', 'no')); sys.exit(0)
+`);
+  w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
+  const r = await go(mk(w), { branch: 'feat', session: 's1' });
+  assert.equal(r.uiReview.summary, 'first=1', JSON.stringify(r));
+});
+
 test('a pass merges; a backend-only change is never reviewed', async () => {
   const w = world();
   w.branch('good', { 'frontend/src/Page.tsx': 'fine\n' });
