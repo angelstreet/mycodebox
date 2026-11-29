@@ -88,3 +88,14 @@ test('reopen: the task is reopened with its developer (cause tester), the develo
   assert.equal(sent[0][0], 'dev-1');
   assert.match(sent[0][1], /reopened by its tester .* line 1 is not met/);
 });
+
+test('mode per repo: the worker asks the mode with the request repo (liveRepos keeps the others dry)', async () => {
+  const asked = [];
+  const { w, started } = world('dry', { mode: (repo) => { asked.push(repo); return repo === 'mycodebox' ? 'live' : 'dry'; },
+    dirOf: () => '/tmp/checkout' });
+  await w.onLane(req(), FINAL);
+  await w.onLane(req({ id: 'int-vpt', repo: 'virtualpytest' }), FINAL);
+  assert.deepEqual(asked, ['mycodebox', 'virtualpytest']);
+  assert.equal(started.length, 1);
+  assert.deepEqual(w.read().map((x) => x.mode), ['live', 'dry']);
+});
