@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Leases name who holds them and which device (owner 2026-11-29)** — each lease row leads with the holding session (a deploy lease: the session that asked for the deploy) and shows the device's name instead of its id; manager questions start with the session they come from and no longer repeat the recommended option as "My view" · area: dashboard UI
+
 - **The manager's dot is red when it needs you (owner 2026-11-29)** — while questions in the manager's Needs you list are open, its dot, card header, tab and the "needs you" filter show it as needing you, even while it keeps working · area: dashboard UI
 
 - The dashboard no longer re-captures a session's screen when nothing was printed in it since the last capture (tmux window activity, a full capture every 30 s anyway): most of the ~10 tmux processes a second it started for idle sessions. · area: host

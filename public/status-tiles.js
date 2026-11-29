@@ -85,7 +85,7 @@ export function integrationRowsHtml(rows) {
 }
 
 // ---- Leases ----
-// summary: leaseHostSummary(ls) ("mf1 ×2 · pi1"); blocks: a lease is in the way of a pending deploy
+// summary: leaseHolders(ls) (the sessions holding them); blocks: a lease is in the way of a pending deploy
 export function leaseModel(leases = [], { summary = '', blocks = false, error = null } = {}) {
   if (!leases.length) return { count: 0, line: error ? 'Registry unavailable' : 'All hosts free', idle: true };
   return { count: leases.length, line: `${blocks ? '<span class="tblk">blocks a deploy</span> · ' : ''}${esc(summary)}`, idle: false, blocks };

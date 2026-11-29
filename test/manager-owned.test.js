@@ -122,7 +122,7 @@ test('an owner-only item: the manager files it naming the source session, it sta
   assert.equal(filed.ok, true, filed.why);
   const [a] = await readOpenAsks(ledger);
   assert.deepEqual([a.session, a.source], ['manager:w', 'w']);
-  assert.match(askSummary(a).what, /\(from session w\)$/);
+  assert.equal(askSummary(a).from, 'w');
   assert.deepEqual(await resolveMovedOn(ledger, 'w', { status: 'done', now: new Date(Date.now() + 60_000) }), []);
   assert.equal(unattachedAsks([a], { w: { state: 'done', managerStarted: true } }, [{ name: 'w' }]).length, 1);
   // the real CLI, from a state dir where the manager started `w`

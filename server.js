@@ -219,7 +219,9 @@ import { createSendQueue, planSend, MAX_PER_SESSION as SEND_QUEUE_MAX } from './
 import { createManagerEvents, classifyKey, readActions } from './manager-events.js';
 import { createHandoffs } from './handoffs.js';
 import { createFailoverState, standbyNames, standbyFlags, STANDBY_DEFAULT } from './standby-manager.js';
-import { createVptLockStore } from './vpt-locks.js';
+import { createVptLockStore, serverOrigin } from './vpt-locks.js';
+import { createDeviceNameStore } from './vpt-device-names.js';
+import { labelLease } from './lease-labels.js';
 import { appendRegret, readRegrets, effectiveRegrets, regretKey } from './regret.js';
 import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
@@ -821,11 +823,21 @@ const leaseStore = createLeaseStore();
 // VPT take-control locks (read-only) for the Platforms page; they belong to the env whose server JEV_URL points at.
 const vptLockStore = createVptLockStore({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '' });
 const VPT_LOCKS_ENV = process.env.VPT_LOCKS_ENV || 'node1-vpt';
+// Device names for leases: the JEV_URL server plus VPT_DEVICE_SERVERS (comma list of the other VPT servers; each lists only its own hosts).
+const deviceNames = createDeviceNameStore({ origins: [serverOrigin(process.env.JEV_URL || ''), ...String(process.env.VPT_DEVICE_SERVERS || '').split(',')], apiKey: process.env.JEV_API_KEY || '' });
+// Display fields only (holder, deviceName): what the dashboard shows for a lease (lease-labels.js).
+function labelLeases(list) {
+  const ctx = { names: deviceNames.peek(), deploys: deployRunner.snapshot().deploys || [], laneRequests: [] };
+  if ((list || []).some((l) => l.system || String(l.agent || '').startsWith('manager:'))) {
+    try { ctx.laneRequests = integrationLane.list({ limit: 500 }); } catch { /* lane not up: the deploy entry's agent stands in */ }
+  }
+  return (list || []).map((l) => labelLease(l, ctx));
+}
 // Resources this session holds ([{env, resource, ttlLeftMin, purpose, blocksDeploy}]), exact match on `<machine>:<session>`.
 function leaseFor(session, sessionNames) {
   const v = leaseSource.peek();
   if (!v?.ok) return [];
-  return holdingsOf(session, v.leases, deployRunner.snapshot().deploys, sessionNames, MACHINES).map(({ id, agent, ...r }) => r);
+  return holdingsOf(session, labelLeases(v.leases), deployRunner.snapshot().deploys, sessionNames, MACHINES).map(({ id, agent, ...r }) => r);
 }
 function deployWaitFor(session, sessionNames, stall) {
   const v = leaseSource.peek();
@@ -2136,7 +2148,7 @@ function poll() {
 // ---------------------------------------------------------------------------
 
 const getLeases = (force) => leaseSource.get(force);
-const leasesPayload = (v) => (v.ok ? { type: 'leases', leases: v.leases, waiters: v.waiters, hostname: hostname() } : { type: 'leases', error: v.error });
+const leasesPayload = (v) => (v.ok ? { type: 'leases', leases: labelLeases(v.leases), waiters: v.waiters, hostname: hostname() } : { type: 'leases', error: v.error });
 
 // Per-session WebSocket fan-out
 const wsBySession = new Map(); // session -> Set<ws>
@@ -3234,14 +3246,14 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/leases') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    { const v = await getLeases(); res.end(JSON.stringify(v.ok ? { ok: true, leases: v.leases, waiters: v.waiters, hostname: hostname() } : v)); }
+    { const v = await getLeases(); res.end(JSON.stringify(v.ok ? { ok: true, leases: labelLeases(v.leases), waiters: v.waiters, hostname: hostname() } : v)); }
     return;
   }
   if (req.method === 'GET' && p === '/api/leases/view') {   // the Leases view: authority, held leases (mode, holder, ttl, idle), tickets, deploy queue, shadow disagreements
     const v = await leaseSource.view(true);
     const sessionNames = Object.keys(latest?.status || {});
     const t = Date.now();
-    return json(res, 200, v.ok ? { ...v, hostname: hostname(), leases: v.leases.map((l) => {
+    return json(res, 200, v.ok ? { ...v, hostname: hostname(), leases: labelLeases(v.leases).map((l) => {
       const holderSession = agentSession(l.session || l.agent, sessionNames, MACHINES) || agentSession(l.agent, sessionNames, MACHINES) || null;
       // The registry's idle number is the time since the claim for a holder it cannot observe (a script, a bot): the time since
       // its last renewal is the honest one. A holder the dashboard resolves is judged by its own activity.
