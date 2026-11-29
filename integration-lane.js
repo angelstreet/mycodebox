@@ -15,7 +15,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { readRequests, createRequestWriter, compactRequests } from './integration-log.js';
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
@@ -68,6 +69,14 @@ export const DEFAULT_SETTLE_MS = 60_000;
 export const DEFAULT_SETTLE_QUIET_MS = 10 * 60_000;
 const MAX_SETTLE_MS = 3_600_000;
 const MAX_PUSH_TRIES = 3;
+// Pushes rejected because only docs no test opens landed meanwhile (the docs side lane) re-merge without a test: at most this many more.
+const MAX_ABSORBED = 5;
+// The doc-read recorder (scripts/doc-reads.py, inotify): Linux with python3 only; elsewhere every move re-tests as before.
+const DOC_READS_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'scripts', 'doc-reads.py');
+export function defaultDocReads() {
+  if (process.platform !== 'linux' || !fs.existsSync(DOC_READS_SCRIPT)) return null;
+  try { return spawnSync('python3', ['-c', ''], { timeout: 10_000 }).status === 0 ? `python3 ${sq(DOC_READS_SCRIPT)}` : null; } catch { return null; }
+}
 const MIGRATION_REASON = /^touches a migration: /;   // the path-based floor line the effect-based migration reasons replace
 // A request queued for a cloud session (`--mac cloud-<label>`): see evaluate().
 export const isCloudRequest = (r) => r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || ''));
@@ -189,6 +198,7 @@ export function validateConfig(raw) {
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
+      ...(c.docsSide === false ? { docsSide: false } : {}),
       ...(c.testWhileQueued === true ? { testWhileQueued: true } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
@@ -422,7 +432,7 @@ export function sessionUsage({ stateDir, session, worktree = null, from, to }) {
 
 const TASK_BRANCH_RE = /^v2\/task\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
 
-export function createIntegrationLane({ stateDir, config = null, git = createDefaultGit(), groupsDir = stateDir ? path.join(stateDir, 'integration', 'runs') : null, run = createDefaultRun({ groupsDir }), ci = null,
+export function createIntegrationLane({ stateDir, config = null, git = createDefaultGit(), groupsDir = stateDir ? path.join(stateDir, 'integration', 'runs') : null, run: runGiven = null, ci = null,
   taskGrant = null, taskOf = () => null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
   // Approval identity (2026-10-20): only a manager session may pass --approved-by / --migration-applied. `managerSessions` is a
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
@@ -436,7 +446,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
   worktreeCleanup = () => true, liveCwds = async () => [], leaseHeld = async () => false, liveCheckouts = [],
-  pollMs = 15_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), restart = createTmuxRestart(), pidAlive = waiterAlive } = {}) {
+  pollMs = 15_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), restart = createTmuxRestart(), pidAlive = waiterAlive,
+  docReads = undefined } = {}) {   // the recorder's command prefix; null = off (undefined: found once, defaultDocReads)
+  const run = runGiven || createDefaultRun({ groupsDir });
   if (!stateDir) throw coded('E_CONFIG', 'integration lane: stateDir required');
   const dir = path.join(stateDir, 'integration');
   const ui = uiReviewer || createUiReview({ stateDir, git, run, log });
@@ -459,6 +471,15 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
 
   const cfgAll = () => (config ? validateConfig(typeof config === 'function' ? config() : config) : loadConfig(stateDir));
   const repoCfg = (key) => cfgAll().repos[key] || null;
+  // ---- docs side lane (manager 2026-11-29: docs-only VPT requests waited 46 to 91 min behind code turns for 1 min of work) ----
+  // A queued request whose every changed file is a .md doc merges beside a running code turn, in its own clone (no git lock shared
+  // with the turn). Only repos that do not deploy themselves; `docsSide: false` (or `fastLane: false`) turns it off.
+  const sideOn = (c) => !!c && c.docsSide !== false && c.fastLane !== false && c.deploy?.kind !== 'self';
+  const sideCfg = (c) => ({ ...c, clone: `${c.clone}-docs-side` });
+  const cfgOf = (r) => { const c = repoCfg(r.repo); return c && r.side ? sideCfg(c) : c; };
+  // an injected runner (tests) never runs the command line: the recorder stays off unless asked for
+  let docReadsCmd = docReads === undefined && runGiven ? null : docReads;
+  const readsCmd = () => { if (docReadsCmd === undefined) docReadsCmd = defaultDocReads(); return docReadsCmd; };
   // The repo's own settleMs, else the global one, else the default. 0 means "no settle window".
   const settleOf = (key) => { const all = cfgAll(); const r = all.repos[key]; return (r && r.settleMs != null ? r.settleMs : (all.settleMs != null ? all.settleMs : DEFAULT_SETTLE_MS)); };
   const iso = () => new Date(now()).toISOString();
@@ -575,6 +596,11 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const real = files.filter((f) => !isConvention(f, resolvable(c)));
     return real.length > 0 && real.every((f) => isDocFile(f) || TEST_FILE.test(f));
   };
+  // Docs side lane: every changed path (convention files aside) is a .md doc in isDocFile's sense (no runtime skill or prompt file).
+  const sidePaths = (files, c) => {
+    const real = files.filter((f) => !isConvention(f, resolvable(c)));
+    return real.length > 0 && real.every((f) => f.endsWith('.md') && isDocFile(f));
+  };
   // The returned request an approval answers: the branch's latest final request, returned for approval at a known commit.
   const heldReturn = (r) => {
     const last = [...reqs.values()].filter((x) => x !== r && !(x.early && x.outcome !== 'needs_approval') && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
@@ -661,7 +687,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     persist(r);
     emit(r, { kind: final ? 'final' : state === 'running' ? 'running' : 'state', state, final, reason: r.reason ?? null, ...event });
     if (final && !r.pushed) dropQueuedTests(r);
-    if (final) { wake(r.id); const c = repoCfg(r.repo); if (c && !r.early) dropWorktree(r, c).catch(() => {}); }   // a crash or restart mid-merge left <state>/integration/wt/<id> behind (9 trees, 1.7 GB on 2026-11-11); an early return never had one
+    if (final) { wake(r.id); const c = cfgOf(r); if (c && !r.early) dropWorktree(r, c).catch(() => {}); }   // a crash or restart mid-merge left <state>/integration/wt/<id> behind (9 trees, 1.7 GB on 2026-11-11); an early return never had one
     if (state === 'merged' || state === 'deployed') cleanup(r);
   }
 
@@ -1015,10 +1041,38 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     return { ok: false, tail: files.join('\n'), info: { conflicts: files } };
   }
 
+  // ---- doc reads (manager 2026-11-29: a doc reader is a test that really opens the file at run time) ----------------------
+  const readsFile = (id) => { if (!readsCmd()) return null; fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true }); return path.join(dir, 'tmp', `${id}.reads.json`); };
+  const withReads = (cmd, wt, rec) => (rec ? `${readsCmd()} ${sq(wt)} ${sq(rec)} -- sh -c ${sq(cmd)}` : cmd);
+  // -> { files, dirs } when the record is complete, else null; the record file is removed either way
+  function takeReads(rec) {
+    if (!rec) return null;
+    try { const o = JSON.parse(fs.readFileSync(rec, 'utf8')); return o.complete === true && Array.isArray(o.files) && Array.isArray(o.dirs) ? { files: o.files, dirs: o.dirs } : null; }
+    catch { return null; } finally { fs.rmSync(rec, { force: true }); }
+  }
+  // The files between the tested merge and this one, when every one is a doc the test neither opened nor (added or removed) found
+  // by listing its directory; else null. Renames count as a removal and an addition.
+  async function unreadDocs(r, c, wt, tested, sha) {
+    const x = await git(['diff', '--no-renames', '--name-status', '-z', tested.sha, sha], { cwd: wt, timeoutMs: 60_000 });
+    if (x.code !== 0) return null;
+    const parts = x.out.split('\0').filter(Boolean);
+    if (!parts.length || parts.length % 2) return null;
+    const read = new Set(tested.reads.files), listed = new Set(tested.reads.dirs), out = [];
+    for (let i = 0; i < parts.length; i += 2) {
+      const st = parts[i], f = parts[i + 1];
+      if (!f.endsWith('.md') || !isDocFile(f) || read.has(f)) return null;
+      if (st !== 'M' && listed.has(path.posix.dirname(f))) return null;
+      out.push(f);
+    }
+    return out;
+  }
+
   // Merge the branch into the current remote target, test it, push it. Throws Ret to return the request.
   async function mergeAndPush(r, c, branchSha) {
-    for (let attempt = 0; attempt < MAX_PUSH_TRIES; attempt++) {
+    let tested = null;   // { sha, reads }: the last merge whose tests passed, and the docs they opened (doc-reads.py)
+    for (let attempt = 0, full = 0; full < MAX_PUSH_TRIES && attempt < MAX_PUSH_TRIES + MAX_ABSORBED; attempt++) {
       r.attempt = attempt + 1;
+      let absorbed = null;
       if (attempt > 0) { await fetch(r, c); if (!r.revertOf) await evaluate(r, c); }
       const targetSha = await rev(r, c, `${c.remote}/${c.target}`);
       if (!targetSha) throw new Ret(`target ${c.remote}/${c.target} not found`);
@@ -1053,8 +1107,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         }
         const sha = await rev(r, c, 'HEAD', wt);
         r.sha = sha; r.mergeSha = sha; persist(r);
+        // The target moved under a passed test by docs only, none of which the test opened or listed: the same test on this tree
+        // would read the same files, so it is not run again (manager 2026-11-29). Anything else, or no record, tests as before.
+        if (c.test && tested) absorbed = await unreadDocs(r, c, wt, tested, sha);
         // a fresh worktree has no node_modules: install from the lockfile so the test command can be plain `npm test`
-        if (c.test && fs.existsSync(path.join(wt, 'package-lock.json'))) {
+        if (c.test && !absorbed && fs.existsSync(path.join(wt, 'package-lock.json'))) {
           const i = await step(r, 'install', async (setLive) => {
             const res = await run(INSTALL_CMD, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive, env: { CI: '1' } });
             return { ok: res.code === 0 && !res.timedOut, tail: res.out, info: { code: res.code, timedOut: !!res.timedOut } };
@@ -1064,11 +1121,15 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         if (c.test) {
           const pre = c.testWhileQueued && !r.revertOf ? await queuedTest(r, c, wt, targetSha, branchSha) : null;
           const t = await step(r, 'test', async (setLive) => {
-            if (pre) return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } };
-            const res = await loggedRun(r, `${r.id}.log`, c.test, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
+            if (absorbed) return { ok: true, tail: `the target moved by docs no test opens (${absorbed.slice(0, 5).join(', ')}${absorbed.length > 5 ? ', …' : ''}): the test that passed on ${tested.sha.slice(0, 12)} holds, not run again`, info: { code: 0, absorbed } };
+            if (pre) { tested = pre.reads ? { sha, reads: pre.reads } : null; return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } }; }
+            const rec = readsFile(r.id);
+            const res = await loggedRun(r, `${r.id}.log`, withReads(c.test, wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
               env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
             fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
+            const reads = takeReads(rec);
+            tested = ok && reads ? { sha, reads } : null;
             // the merge's own release-note collision (a shipped section differs from its tag): not the branch's doing
             if (!ok && RN_SHIPPED.test(res.out)) return { ok: false, tail: res.out, bounded: true, info: { code: res.code, releaseNote: true, failing: [] } };
             const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
@@ -1105,6 +1166,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         if (!p.info.moved) throw new Ret('push failed', p.tail);
         log('target moved, re-merging', r.id);
       } finally { await dropWorktree(r, c); }
+      if (!absorbed) full++;
+      else tested = { ...tested, sha: r.mergeSha };   // the same reads hold for the tree that only gained unread docs
     }
     throw new Ret('target keeps moving: gave up after 3 attempts');
   }
@@ -1427,7 +1490,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
 
   async function processRequest(r) {
-    const c = repoCfg(r.repo);
+    const c = cfgOf(r);
     if (!c) { transition(r, 'returned', { reason: `repo ${r.repo} is not configured` }); return; }
     if (r.state === 'queued') { r.startedAt = iso(); r.steps = []; r.attempt = 0; transition(r, 'running', {}, {}); }
     else {
@@ -1453,6 +1516,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         });
         if (!branchSha.ok) throw new Ret(branchSha.tail);
         r.branchSha = branchSha.info.sha;
+        // on the docs side lane: a tip that moved since the pick must still be docs only (it merges beside a code turn)
+        if (r.side && r.branchSha !== r.side.sha) {
+          const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
+          if (nm.code !== 0 || !sidePaths(String(nm.out || '').split('\n').filter(Boolean), c)) throw new Ret('the branch gained a non-doc change while on the docs side lane: request it again (it then waits its turn)');
+        }
         // An approval covers the commit that was returned for approval: a different tip is evaluated without it.
         if (r.approvedBy && r.approvedSha && r.approvedSha !== r.branchSha) {
           r.approvalStale = { approvedSha: r.approvedSha, at: iso() };
@@ -1878,11 +1946,13 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const i = await run(low(INSTALL_CMD), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, env: { CI: '1' }, signal: ctl.signal });
         if (i.code !== 0 || i.timedOut || !still()) return;
       }
-      const res = await loggedRun(r, `${r.id}.queued.log`, low(c.test), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, signal: ctl.signal,
+      const rec = readsFile(PT(r.id));
+      const res = await loggedRun(r, `${r.id}.queued.log`, low(withReads(c.test, wt, rec)), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, signal: ctl.signal,
         env: { GHOSTY_STATE_DIR: tmpDir, CI: '1', V2_BASE_SHA: base, TEST_SLOTS: '1' } });
+      const reads = takeReads(rec);
       if (!still()) return;
       if (res.code !== 0 || res.timedOut) { log('test while queued red, the turn tests again', r.id); return; }
-      r.preTest = { ...key, baseTree, tree, ok: true, ms: Date.now() - t0, at: iso() };
+      r.preTest = { ...key, baseTree, tree, ok: true, ms: Date.now() - t0, at: iso(), ...(reads ? { reads } : {}) };
       persist(r);
     } finally {
       await drop().catch(() => {});
@@ -1973,8 +2043,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // queue order: "fast" is read from the changed paths of this tip
     if (c.fastLane !== false && c.deploy?.kind !== 'self') {
       const nm = await G(r, c, ['diff', '--name-only', `${tips.target}...${tips.branch}`]);
-      const fast = nm.code === 0 && fastPaths(String(nm.out || '').split('\n').filter(Boolean), c);
+      const names = String(nm.out || '').split('\n').filter(Boolean);
+      const fast = nm.code === 0 && fastPaths(names, c);
       if (fast) r.fast = { sha: tips.branch, at: iso() }; else delete r.fast;
+      if (fast && sideOn(c) && sidePaths(names, c)) { r.docsSide = { sha: tips.branch, at: iso() }; queueMicrotask(() => kickSide(r.repo)); } else delete r.docsSide;
     }
     const asked = { ...r, branchSha: tips.branch };   // r itself is written only when the request is returned
     // Moved under the check (the session's own fix, an approval): the next check or the real run decides.
@@ -2037,14 +2109,59 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // a resumed running request first, then FIFO
       for (;;) {
         if (stopped) return;
-        const r = [...reqs.values()].find((x) => x.repo === repo && x.state === 'running' && !tails.has(x.id)) || nextQueued(repo);
+        const r = [...reqs.values()].find((x) => x.repo === repo && x.state === 'running' && !x.side && !tails.has(x.id)) || nextQueued(repo);
         if (!r) { const wait = settleWait(repo); if (wait > 0) armSettle(repo, wait); return; }   // a queued request is still settling
-        if (r.state === 'queued') picked(r);
+        if (r.state === 'queued') { picked(r); queueMicrotask(() => kickSide(repo)); }   // a code turn starts: docs behind it may go beside it
         await processRequest(r);
         if (stopped && !FINAL.includes(r.state)) return;
       }
     })().catch((e) => log('worker died', repo, e?.message)).finally(() => { workers.delete(repo); if (!stopped && (settleWait(repo) <= 0 && nextQueued(repo))) kick(repo); });
     workers.set(repo, p);
+  }
+
+  // The docs side worker: one per repo, beside the main one. It takes a queued .md-only request (r.docsSide, read by the paper merge
+  // at its tip) only while a code turn is in service; an idle main worker takes it at once anyway. Its own clone: the turn's git
+  // locks are never shared. A request whose tip moved, or the clone that cannot be made, stays in the normal queue.
+  const sideBroken = new Map();   // repo -> time the side clone failed (retried after 30 min)
+  const sideFit = (x) => x.state === 'queued' && !!x.docsSide?.sha && settled(x) && !x.revertOf && !TASK_BRANCH_RE.test(x.branch) && !(isCloudRequest(x) && !x.approvedBy);
+  const codeTurn = (repo) => [...reqs.values()].some((x) => x.repo === repo && x.state === 'running' && !x.side && !tails.has(x.id));
+  async function ensureSideClone(repo) {
+    const c = repoCfg(repo), sc = sideCfg(c);
+    if (fs.existsSync(path.join(sc.clone, '.git'))) return true;
+    const url = await git(['remote', 'get-url', c.remote], { cwd: c.clone });
+    if (url.code !== 0 || !url.out.trim()) return false;
+    const tmpClone = `${sc.clone}.tmp-${process.pid}`;
+    fs.rmSync(tmpClone, { recursive: true, force: true });
+    // a local clone hardlinks the objects: seconds, and no network
+    const x = await git(['clone', '-q', '--no-checkout', '--origin', c.remote, c.clone, tmpClone], { cwd: path.dirname(c.clone), timeoutMs: 15 * 60_000 });
+    const y = x.code === 0 && await git(['remote', 'set-url', c.remote, url.out.trim()], { cwd: tmpClone });
+    if (!y || y.code !== 0) { fs.rmSync(tmpClone, { recursive: true, force: true }); return false; }
+    fs.renameSync(tmpClone, sc.clone);
+    return true;
+  }
+  function kickSide(repo) {
+    const key = `${repo}:docs`;
+    if (stopped || !started || workers.has(key) || !sideOn(repoCfg(repo)) || now() - (sideBroken.get(repo) || -Infinity) < 30 * 60_000) return;
+    const p = (async () => {
+      for (;;) {
+        if (stopped) return;
+        let r = [...reqs.values()].find((x) => x.repo === repo && x.side && x.state === 'running' && !tails.has(x.id));
+        if (!r) {
+          if (!codeTurn(repo)) return;
+          r = queueOrder(repo).find(sideFit);
+          if (!r) return;
+          const sha = r.docsSide.sha;
+          if (!(await ensureSideClone(repo).catch(() => false))) { sideBroken.set(repo, now()); log('docs side lane: no side clone', repo); return; }
+          const tips = await remoteTips(r, sideCfg(repoCfg(repo)));
+          if (r.state !== 'queued' || stopped) continue;   // the main worker took it meanwhile
+          if (!tips || tips.branch !== sha) { delete r.docsSide; continue; }   // moved: the next paper merge reads it again
+          r.side = { at: iso(), sha }; picked(r);
+        }
+        await processRequest(r);
+        if (stopped && !FINAL.includes(r.state)) return;
+      }
+    })().catch((e) => log('docs side worker died', repo, e?.message)).finally(() => { workers.delete(key); });
+    workers.set(key, p);
   }
 
   // The service restarts with KillMode=process (sessions survive it), so the old server's lane runs keep going in
@@ -2074,7 +2191,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const job = reviewLive(r, c).catch((e) => log('live ui review', r.id, e?.message)).finally(() => tailJobs.delete(job));
         tailJobs.add(job);
       }
-      for (const repo of new Set([...reqs.values()].filter((x) => x.state === 'queued' || x.state === 'running').map((x) => x.repo))) { kick(repo); precheck(repo); }
+      for (const repo of new Set([...reqs.values()].filter((x) => x.state === 'queued' || x.state === 'running').map((x) => x.repo))) { kick(repo); kickSide(repo); precheck(repo); }
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
