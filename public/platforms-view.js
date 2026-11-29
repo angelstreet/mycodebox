@@ -59,7 +59,7 @@ export function effectiveBlockers(d) {
 export const scopeText = (d) => (d.scope === 'host' && d.hosts?.length ? `host (${d.hosts.length})` : d.scope);
 
 export function resourceLabel(l) {
-  return l.resource === '*' ? `${envLabel(l.env)} (all)` : l.resource.split('/').map((x, i) => (i === 0 ? hostLabel(x) : x)).join(' · ');
+  return l.resource === '*' ? `${envLabel(l.env)} (all)` : l.resource.split('/').map((x, i) => (i === 0 ? hostLabel(x) : l.deviceName || x)).join(' · ');
 }
 
 // Per env: 'BLOCKED' (a pending deploy waits on a lease) / 'DEPLOYING' (one runs) / 'FREE'.
@@ -142,7 +142,7 @@ export function platformsBlocks({ leases = [], deploys = [], deployed = {}, sess
         blocked: bl.length > 0, eta: mins == null ? '' : etaText(mins), etaMin: mins };
     });
     const inUse = leases.filter((l) => l.env === env).map((l) => ({
-      id: l.id, resource: l.resource, label: resourceLabel(l), who: who(l.agent), kind: leaseKind(l.kind), kindLabel: kindLabel(l.kind),
+      id: l.id, resource: l.resource, label: resourceLabel(l), who: l.holder || who(l.agent), kind: leaseKind(l.kind), kindLabel: kindLabel(l.kind),
       left: leftText(l.ttlLeftMin), min: l.ttlLeftMin ?? 1e9, blocks: blockIds.has(l.id),
       vptLock: vptLocks && vptLocks.env === env ? vptLockLabel(vptLocks, l.resource) : '',
     })).sort((a, b) => (b.blocks - a.blocks) || (a.min - b.min) || a.resource.localeCompare(b.resource));

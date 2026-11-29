@@ -8,6 +8,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Fewer suggestions wait on the owner, and approved ones are no longer lost** — when Opus hesitates on an item with no owner floor, Fable answers it, and only a Fable doubt reaches the owner (the parked items get one such pass); approved items of a closed session go to the manager, who starts a builder or records why it is dropped. · area: suggestions
 
+- **Leases name who holds them and which device (owner 2026-11-29)** — each lease row leads with the holding session (a deploy lease: the session that asked for the deploy) and shows the device's name instead of its id; manager questions start with the session they come from and no longer repeat the recommended option as "My view" · area: dashboard UI
 - **Each row of the Integration and Leases lists shows how long it has waited** — "4m queued" or "12m processing" on every row, and the Leases list now also shows the claims still in the queue; the time left on a lease moved to the tooltip. · area: dashboard
 
 - **An integration result says whether the running dashboard has loaded the merged code** — read from the running process each time (result message and `integrate status`), so a live check no longer runs on the old code before the restart; also, a deploy-runner test no longer fails at random on a busy host. · area: integration lane

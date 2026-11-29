@@ -94,20 +94,21 @@ export function integrationRowsHtml(rows) {
 }
 
 // ---- Leases ----
-// summary: leaseHostSummary(ls) ("mf1 ×2 · pi1"); blocks: a lease is in the way of a pending deploy
+// summary: leaseHolders(ls) (the sessions holding them); blocks: a lease is in the way of a pending deploy
 export function leaseModel(leases = [], { summary = '', blocks = false, error = null } = {}) {
   if (!leases.length) return { count: 0, line: error ? 'Registry unavailable' : 'All hosts free', idle: true };
   return { count: leases.length, line: `${blocks ? '<span class="tblk">blocks a deploy</span> · ' : ''}${esc(summary)}`, idle: false, blocks };
 }
 // The dropdown: one row per held lease, then one per queued claim, each with its time. leases: GET /api/leases rows; queue: its tickets.
-// short(row) -> "pi1/stb4"; blocks(lease) -> it is in the way of a pending deploy
+// A row leads with the session holding (or waiting for) it, then the resource (owner 2026-11-29).
+// short(row) -> "pi1/Phone A"; blocks(lease) -> it is in the way of a pending deploy
 export function leaseRows(leases = [], queue = [], { now = Date.now(), short = (r) => r.resource, blocks = () => false } = {}) {
   const who = (a) => String(a || '').replace(/^[^:]*:/, '');
-  const row = (r, state, name, sinceMs, blocked) => ({ state, env: r.env, resource: name.resource, name: short({ env: r.env, resource: name.resource }), wait: waitText(sinceMs, state, now), blocked,
-    who: [who(r.agent), r.purpose].filter(Boolean).join(' · '), title: [name.resource, r.agent, r.purpose, Number.isFinite(r.ttlLeftMin) ? `lease ends in ${fmtMin(r.ttlLeftMin)}` : ''].filter(Boolean).join('\n') });
+  const row = (r, state, name, sinceMs, blocked) => ({ state, env: r.env, resource: name.resource, name: r.holder || who(r.agent) || 'unknown', wait: waitText(sinceMs, state, now), blocked,
+    who: [short({ env: r.env, resource: name.resource, deviceName: name.deviceName }), r.purpose].filter(Boolean).join(' · '), title: [name.resource, r.agent, r.purpose, Number.isFinite(r.ttlLeftMin) ? `lease ends in ${fmtMin(r.ttlLeftMin)}` : ''].filter(Boolean).join('\n') });
   return [
     ...leases.map((l) => row(l, 'processing', l, l.sinceMs ?? (Number.isFinite(l.since) ? l.since * 1000 : null), blocks(l))),
-    ...queue.map((t) => row(t, 'queued', { resource: (t.resources || []).join(', ') || '*' }, t.createdMs, false)),
+    ...queue.map((t) => row(t, 'queued', { resource: (t.resourceNames || t.resources || []).join(', ') || '*' }, t.createdMs, false)),
   ];
 }
 export function leaseRowsHtml(rows) {

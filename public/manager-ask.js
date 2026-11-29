@@ -87,18 +87,27 @@ export function recommendationText(ask) {
   return looseRecommendation(ask);
 }
 
-// -> { id, what, why, rec }: the four fields, in the owner's order.
+// The session a question comes from, when it is not the manager's own (owner 2026-11-29: "if manager asks for session x i need to know").
+export function askOrigin(ask) {
+  const s = String(ask?.source || ask?.session || '').replace(/^manager:/, '');
+  return s === 'manager' ? '' : s;
+}
+
+// -> { id, from, what, why, rec, note }. `rec` is for what is only heard or pushed; on screen the recommended option is already
+// outlined, so only `note` (a recommendation that points at no option) is written (owner 2026-11-29: "don't repeat the choice").
 export function askSummary(ask) {
   return {
     id: String(ask?.id || ''),
-    what: `${oneLine(ask?.what) || oneLine(ask?.question)}${ask?.source ? ` (from session ${ask.source})` : ''}`,
+    from: askOrigin(ask),
+    what: oneLine(ask?.what) || oneLine(ask?.question),
     why: oneLine(ask?.why),
     rec: recommendationText(ask),
+    note: looseRecommendation(ask),
   };
 }
 
 // One line for a push, a title or a tooltip: id · what · why you · my view.
 export function askLine(ask) {
   const s = askSummary(ask);
-  return [s.id, s.what, s.why ? `why you: ${s.why}` : '', s.rec ? `my view: ${s.rec}` : ''].filter(Boolean).join(' · ');
+  return [s.from, s.id, s.what, s.why ? `why you: ${s.why}` : '', s.rec ? `my view: ${s.rec}` : ''].filter(Boolean).join(' · ');
 }
