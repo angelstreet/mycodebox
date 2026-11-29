@@ -2,10 +2,11 @@
 import { readRequests } from '../integration-log.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { writeFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createIntegrationLane, validateConfig, normalizeRemoteUrl, buildNumber, restamp, FINAL } from '../integration-lane.js';
+import { createIntegrationLane, createTestLog, validateConfig, normalizeRemoteUrl, buildNumber, restamp, FINAL } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
 import { git, commit } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
@@ -69,6 +70,36 @@ test('red tests: returned with the output tail, target untouched', async () => {
   assert.equal(r.state, 'returned'); assert.match(r.reason, /tests red \(exit 2\)/);
   assert.match(r.tail, /BOOM-line/); assert.match(r.tail, /second/);
   assert.equal(w.main(), before);
+});
+
+test('a test run saves its whole output to a file and the returned request names it', async () => {
+  const w = makeWorld(); w.branch('feat', { 'new.js': 'x\n' });
+  // more than the 200k the step keeps, a first line that no tail holds, and a remote URL with a password
+  const cmd = 'echo FIRST-LINE; echo https://user:fake-pass@example.test/r.git; i=0; while [ $i -lt 6000 ]; do echo filler line $i with some padding text; i=$((i+1)); done; echo LAST-LINE; exit 1';
+  const { lane, stateDir } = mk(w, { cfg: { test: cmd } });
+  const r = await go(lane, { branch: 'feat' });
+  const file = join(stateDir, 'integration', 'test-logs', `${r.id}.log`);
+  assert.equal(r.state, 'returned');
+  assert.equal(r.reason, `tests red (exit 1) · full output: ${file}`);
+  assert.equal(r.testLog, file);
+  const log = readFileSync(file, 'utf8');
+  assert.ok(log.length > 200_000, `${log.length}`);
+  assert.match(log, /^FIRST-LINE\n/); assert.match(log, /LAST-LINE\n\n\[lane: exit 1\]\n$/);
+  assert.doesNotMatch(log, /fake-pass/); assert.match(log, /https:\/\/\*\*\*@example\.test/);
+  assert.doesNotMatch(r.tail, /FIRST-LINE/);
+});
+
+test('test logs: a run that streamed nothing still gets its output, old files are pruned, an unwritable place is not an error', () => {
+  const d = mkdtempSync(join(tmpdir(), 'tlog-'));
+  for (let i = 0; i < 5; i++) { writeFileSync(join(d, `old${i}.log`), 'x'); utimesSync(join(d, `old${i}.log`), 1000 + i, 1000 + i); }
+  const t = createTestLog(join(d, 'new.log'), { keep: 3 });
+  assert.equal(t.end({ out: 'only-in-result', code: 2 }), join(d, 'new.log'));
+  assert.equal(readFileSync(join(d, 'new.log'), 'utf8'), 'only-in-result\n[lane: exit 2]\n');
+  assert.deepEqual(readdirSync(d).sort(), ['new.log', 'old3.log', 'old4.log']);
+  const bad = createTestLog(join(d, 'new.log', 'under-a-file.log'));
+  bad.write('a\n');
+  assert.equal(bad.end({ code: 1 }), null);
+  rmSync(d, { recursive: true, force: true });
 });
 
 test('test timeout is a return, not a hang', async () => {
@@ -612,7 +643,7 @@ test('red node tests: the reason names the failing tests and the tail keeps the 
   const { lane } = mk(w, { cfg: { test: noisy } });
   const r = await go(lane, { branch: 'feat' });
   assert.equal(r.state, 'returned');
-  assert.match(r.reason, /^tests red \(exit 1\): 2 failing: the widget counts; other breaks$/);
+  assert.match(r.reason, /^tests red \(exit 1\): 2 failing: the widget counts; other breaks · full output: \S+\.log$/);
   assert.deepEqual(r.failing, ['the widget counts', 'other breaks']);
   assert.match(r.tail, /^✖ failing tests:/); assert.match(r.tail, /2 !== 3/); assert.match(r.tail, /other-boom/);
   assert.match(r.tail, /ℹ fail 2/); assert.doesNotMatch(r.tail, /node:internal/);

@@ -131,6 +131,16 @@ done
   const mac = await (await fetch(`${url}/api/remote/v1/stops`, { method: 'POST', headers: { authorization: `Bearer ${MAC}`, 'content-type': 'application/json' },
     body: JSON.stringify({ machine: 'mac-test', project: 'demo', session_id: 'sid-wire-mac-1', session_name: 'macrow', text: 'Suggestions:\n1. cache the list\nSTATUS: done — list fixed' }) })).json();
   const path = `/api/send/${encodeURIComponent(mac.session)}`;
+  // an acceptance sent with a message is refused with the call that records it, which then works
+  const macFinal = await post(path, { keys: 'Final, stop here.', by: 'manager-agent', accept_final: true });
+  assert.equal(macFinal.status, 400);
+  assert.ok(macFinal.body.error.includes(`POST /api/manager/accept-final/${mac.session} {"by":"manager-agent"}`), macFinal.body.error);
+  assert.match(macFinal.body.error, /nothing was sent or recorded/);
+  const finals = async () => (await (await fetch(`${url}/api/manager/accept-final`)).json()).accepted;
+  assert.deepEqual(await finals(), {});
+  const recorded = await post(`/api/manager/accept-final/${encodeURIComponent(mac.session)}`, { by: 'manager-agent' });
+  assert.equal(recorded.status, 200, JSON.stringify(recorded.body));
+  assert.equal((await finals())[mac.session].by, 'manager-agent');
   assert.equal((await post(path, { keys: 'no all', by: 'manager-agent' }, dashboard)).status, 409);
   assert.equal((await post(path, { keys: 'no all' })).status, 409, 'not a browser');
   assert.equal((await post(path, { keys: 'please rebase' }, dashboard)).status, 400);

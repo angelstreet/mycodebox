@@ -834,7 +834,7 @@ const NTFY_TOPIC = process.env.NTFY_TOPIC || '';
 const NTFY_URL = (process.env.NTFY_URL || 'https://ntfy.sh').replace(/\/+$/, '');
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const NTFY_DONE = process.env.NTFY_DONE === '1';   // also alert when a turn finishes (off: only 'needs you' + disk)
-const NTFY_DEBOUNCE_MS = 60000;
+const NTFY_DEBOUNCE_MS = /^\d+$/.test(process.env.GHOSTY_ALERT_DEBOUNCE_MS || '') ? Number(process.env.GHOSTY_ALERT_DEBOUNCE_MS) : 60000;   // one alert per key in this window; tests shorten it
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
 const sessionUsage = createSessionUsage({ stateDir: STATE_DIR });
 const push = createPush({ stateDir: STATE_DIR });
@@ -1454,6 +1454,8 @@ function recordChoice(req, session, by, payload) {
 }
 // A Mac row has no pane to type into: the owner's yes / no is recorded here and the manager passes it to the session. Nothing else can be sent.
 function answerRemote(req, session, by, payload) {
+  // Checked first: an acceptance sent with a message got "no such session", or a text about suggestions, and neither named the way in.
+  if (payload.accept_final !== undefined && payload.accept_final !== false) throw httpError(400, `${session} is a Mac session: no message can be typed into it, so nothing was sent or recorded. Record the acceptance without a message (${acceptHint(session)}) and send your words with SendMessage`);
   const open = suggestions.openOf(session).map((i) => i.n);
   if (!open.length) throw httpError(404, 'no such session');
   if (!fromOwnerUi(req, by)) throw httpError(409, `${session} has ${open.length} improvement suggestion(s) only the owner may answer: "${by}" cannot say yes or no for them`);
