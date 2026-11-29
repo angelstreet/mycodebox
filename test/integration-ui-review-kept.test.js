@@ -13,7 +13,7 @@ import { tmp } from './helpers-tmp.js';
 const holdOf = (stateDir) => { try { return JSON.parse(readFileSync(join(stateDir, 'integration', 'restart-hold.json'), 'utf8')); } catch { return null; } };
 // the first review moves the target with `land` (someone pushed meanwhile): the lane's push is refused and it re-merges
 function setup({ land, cfg = {}, verdict = 'pass' }) {
-  const w = makeWorld({ base: { 'src.js': 'a\n', 'VERSION.txt': '1\n', 'docs/a.md': 'a\n', 'frontend/src/App.tsx': 'ok\n' } });
+  const w = makeWorld({ base: { 'src.js': 'a\n', 'VERSION.txt': V1, 'docs/a.md': 'a\n', 'frontend/src/App.tsx': 'ok\n' } });
   w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
   const stateDir = tmp('lane-state-');
   const calls = [], holds = [];
@@ -34,6 +34,8 @@ function setup({ land, cfg = {}, verdict = 'pass' }) {
   const go = async () => { const q = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's1' }); return lane.wait(q.id, 60000); };
   return { w, lane, go, calls, holds, stateDir };
 }
+const V1 = 'current:main-2026.11.29-96950\nprevious:main-2026.11.24-96833-118f53d\n';
+const V2 = 'current:docs/x-2026.11.29-96951\nprevious:main-2026.11.29-96950-28c1280\n';
 const reviewSteps = (r) => r.steps.filter((s) => s.name === 'ui-review');
 
 test('kept: only docs landed on the target after the review: the verdict holds, one review, merged on the new target', async () => {
@@ -48,7 +50,7 @@ test('kept: only docs landed on the target after the review: the verdict holds, 
 });
 
 test('kept: code landed (src.js), a visual file landed, or VERSION.txt landed: reviewed again', async () => {
-  for (const land of [{ 'src.js': 'b\n' }, { 'frontend/src/Other.tsx': 'x\n' }, { 'VERSION.txt': '2\n' }, { 'docs/b.md': 'b\n', 'src.js': 'c\n' }]) {
+  for (const land of [{ 'src.js': 'b\n' }, { 'frontend/src/Other.tsx': 'x\n' }, { 'VERSION.txt': V2 }, { 'docs/b.md': 'b\n', 'src.js': 'c\n' }]) {
     const { go, calls } = setup({ land });
     const r = await go();
     assert.equal(r.state, 'merged', JSON.stringify(land));
@@ -58,8 +60,16 @@ test('kept: code landed (src.js), a visual file landed, or VERSION.txt landed: r
 });
 
 test('kept: uiReviewKeepAlso lets a named path count like a doc; uiReviewKeepOnDocs false turns it off', async () => {
-  const a = setup({ land: { 'VERSION.txt': '2\n', 'docs/b.md': 'b\n' }, cfg: { uiReviewKeepAlso: ['VERSION.txt'] } });
-  assert.equal((await a.go()).state, 'merged'); assert.equal(a.calls.length, 1);
+  const a = setup({ land: { 'VERSION.txt': V2, 'docs/b.md': 'b\n' }, cfg: { uiReviewKeepAlso: ['VERSION.txt'] } });
+  const ra = await a.go();
+  assert.equal(ra.state, 'merged'); assert.equal(a.calls.length, 1);
+  assert.match(reviewSteps(ra)[1].tail, /VERSION\.txt allowed as the ordinary version line change \(uiReviewKeepAlso\)/);
+  assert.deepEqual(ra.uiReview.kept.allowed, ['VERSION.txt']);
+  // anything but the ordinary version lines in VERSION.txt: reviewed again
+  for (const v of [V2 + 'note: hello\n', 'current:a b\n', 'previous:main-1\n', V2 + V2]) {
+    const x = setup({ land: { 'VERSION.txt': v }, cfg: { uiReviewKeepAlso: ['VERSION.txt'] } });
+    assert.equal((await x.go()).state, 'merged', v); assert.equal(x.calls.length, 2, v);
+  }
   const b = setup({ land: { 'docs/b.md': 'b\n' }, cfg: { uiReviewKeepOnDocs: false } });
   assert.equal((await b.go()).state, 'merged'); assert.equal(b.calls.length, 2);
   const v = validateConfig({ repos: { a: { clone: '/tmp/x', uiReviewKeepOnDocs: false, uiReviewKeepAlso: ['VERSION.txt', 'x*', 3] } } });

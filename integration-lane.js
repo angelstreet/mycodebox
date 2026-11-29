@@ -1229,8 +1229,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       }
       const kept = await keptTurnReview(r, c, wt, targetSha, sha).catch((e) => { log('kept ui review', r.id, e.message); return null; });
       if (kept) {
-        u = { ...kept.u, kept: { sha: kept.sha, base: kept.base, at: kept.at, landed: kept.landed } };
-        return { ok: true, tail: `${u.summary} (reviewed in this turn on ${c.target} ${kept.base.slice(0, 12)}; only docs landed on ${c.target} since: ${kept.landed.slice(0, 5).join(', ')}${kept.landed.length > 5 ? ', …' : ''})`, info: { verdict: u.verdict, dir: u.dir, kept: true } };
+        u = { ...kept.u, kept: { sha: kept.sha, base: kept.base, at: kept.at, landed: kept.landed, allowed: kept.allowed } };
+        return { ok: true, tail: `${u.summary} (reviewed in this turn on ${c.target} ${kept.base.slice(0, 12)}; only docs landed on ${c.target} since: ${kept.landed.slice(0, 5).join(', ')}${kept.landed.length > 5 ? ', …' : ''}${kept.allowed.length ? `; ${kept.allowed.join(', ')} allowed as the ordinary version line change (uiReviewKeepAlso)` : ''})`, info: { verdict: u.verdict, dir: u.dir, kept: true } };
       }
       turnReviews.set(r.id, { repo: r.repo, since: iso() }); writeHold();
       try {
@@ -1259,9 +1259,27 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const diff = await changedFiles(r, c, t.sha, sha, wt);
     if (!landed || !diff) return null;
     const also = new Set(Array.isArray(c.uiReviewKeepAlso) ? c.uiReviewKeepAlso : []);
-    if (!landed.every((f) => also.has(f) || (isDocFile(f) && !touchesVisual(c.uiReview, [f])))) return null;
+    const doc = (f) => isDocFile(f) && !touchesVisual(c.uiReview, [f]);
+    if (!landed.every((f) => doc(f) || also.has(f))) return null;
     if (!diff.every((f) => landed.includes(f))) return null;
-    return { ...t, landed };
+    // a uiReviewKeepAlso path (VERSION.txt) passes only as the ordinary version line change: at the four commits it holds
+    // `current:` / `previous:` lines alone (manager 2026-11-29); any other content, a missing file or a git error reviews again
+    const allowed = landed.filter((f) => !doc(f));
+    for (const f of allowed) {
+      for (const at of [t.base, targetSha, t.sha, sha]) {
+        const b = await git(['show', `${at}:${f}`], { cwd: wt, timeoutMs: 60_000 });
+        if (b.code !== 0 || !isVersionLines(b.out)) return null;
+      }
+    }
+    return { ...t, landed, allowed };
+  }
+
+  // VERSION.txt as the lane writes it: `current:<branch>-<date>-<n>` and `previous:<...>`, each at most once, nothing else
+  function isVersionLines(text) {
+    const lines = String(text).split('\n').filter((l) => l.trim());
+    if (!lines.length || lines.length > 2) return false;
+    const keys = lines.map((l) => /^(current|previous):[A-Za-z0-9._\/+-]{1,160}$/.exec(l.trimEnd())?.[1]);
+    return keys.includes('current') && keys.every(Boolean) && new Set(keys).size === keys.length;
   }
 
   // The second net: the deployed pages, once the frontend is live. A fail hands the request back to its session; the merge stays.
