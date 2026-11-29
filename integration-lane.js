@@ -553,7 +553,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     r.realert = { n: n + 1, at: iso() };
     persist(r);
     const mins = Math.round((t - asked) / 60e3);
-    const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager`;
+    const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${r.branchSha.slice(0, 12)}`;
     sendItem({ key: `lane:approval-wait:${r.id}:${n + 1}`, title: `${r.repo}: ${r.branch} still waits for your approval (${mins} min)`,
       body: `Reminder ${n + 1} of ${REALERT_MAX}: ${String(r.reason || '').slice(0, 300)}. Asked ${mins} min ago for commit ${r.branchSha.slice(0, 12)}.`
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
@@ -933,7 +933,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const stat = await diffStat(r, c);
     const reason = `needs manager approval: cloud branch (${r.externalLabel}); read the diff before the lane runs its code on codebox`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', cloud: true },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager` } };
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}` } };
   }
   // Fingerprint algorithm floor (owner 2026-11-22): the virtualpytest repo only; the list is read from the target ref now.
   async function fingerprintAsk(r, c) {
@@ -947,13 +947,13 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const fg = fingerprintGate({ files: changed, list, approvedBy: r.approvedBy, note: r.note, reportVerdicts });
     if (!fg.reasons.length) return null;
     return { reason: fg.reasons[0], tail: '', extra: { outcome: r.approvedBy ? 'needs_report' : 'needs_approval', fingerprintPaths: fg.touched, reasons: fg.reasons },
-      item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --note <report path>` } };
+      item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)} --note <report path>` } };
   }
   async function infraAsk(r, c, paths, reasons) {
     const stat = await diffStat(r, c);
     const reason = `needs manager approval: touches CI/deploy/infra paths: ${paths.join(', ')}`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager` } };
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}` } };
   }
   const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
   const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
@@ -1608,13 +1608,31 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         priority: 'high', url: '/?integration=1' })).catch((e) => log('manager item failed', e?.message));
     } catch (e) { log('manager item failed', e?.message); }
   }
+  // Fail closed (manager 2026-11-29, int-1a227c8adcc07a8a7): a manager approval covers a commit the approver read. --sha pins it
+  // (the CLI checks origin's tip starts with it and sends the full sha as approveSha); with no pin it covers the commit last returned
+  // for approval, or on a queued re-approval the one bound before. When the caller read origin's tip (sha) and it is another commit,
+  // a push came after that read: the request is refused naming both commits, instead of queueing an approval that goes stale.
+  // Nothing returned or bound yet: the tip the caller read. A caller that could not read the tip sends none: the binding stands
+  // and a moved tip is approvalStale at evaluate, as before.
+  // -> the sha to bind (null: none known); throws E_STATE on a mismatch. Only for an approval a manager session makes.
+  function approvalBinding(input, claim, probe, open) {
+    if (!input.approvedBy || !isManagerSession(claim == null ? null : String(claim))) return undefined;
+    const full = (x) => (/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(String(x || '')) ? String(x) : null);
+    const pin = full(input.approveSha), tip = full(input.sha);
+    const bound = pin || reviewedSha(probe) || open?.approvedSha || tip || null;   // nothing returned or bound yet: the tip read
+    if (tip && bound && tip !== bound) {
+      const cmd = `integrate request ${probe.branch} --repo ${probe.repo} --approved-by manager --sha ${tip.slice(0, 12)}`;
+      throw coded('E_STATE', `approval refused: ${probe.branch} on origin is ${tip.slice(0, 12)}, but this approval covers ${bound.slice(0, 12)}${pin ? ' (your --sha)' : ' (the commit returned for approval, or approved before)'}. A push came after it: read git diff ${probe.target}...${tip.slice(0, 12)}, then ${cmd}`);
+    }
+    return bound;
+  }
   // Apply one approval claim (--approved-by / --migration-applied) to a request: honoured -> approvedBy / migrationApplied are
   // written, refused -> they are left unset (so a floor still returns the request) and the attempt is stored as approvalRefused.
   // A request that no longer carries a claim loses the one it had, exactly as before. `claim` is the session making this claim
   // (null when the caller named none): the gate reads it, not the session stored on an earlier request, so a session-less
   // caller cannot ride on the manager's name.
   // -> { honoured: boolean, refused: boolean }
-  function applyApproval(r, input, claim) {
+  function applyApproval(r, input, claim, bound = reviewedSha(r)) {
     const who = claim == null ? null : String(claim);
     let by = input.approvedBy ? String(input.approvedBy).slice(0, 80) : null;
     // "owner" alone is the record of the owner's own tap (ownerApprove): a typed claim may cite the owner, never be them.
@@ -1636,12 +1654,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return { honoured: false, refused: true };
     }
     delete r.approvalRefused;
-    // The approval covers the tip the approver's request names (the CLI sends the origin tip it read), so a re-approval of a
-    // queued request after a push binds to the new commit (manager 2026-11-29: int-1a227c8adcc07a8a7 kept be43d18 and was
-    // returned approvalStale). A caller naming no full sha keeps the old binding: the commit last returned for approval.
-    // Either way a later push without a new approval voids it (approvalStale at evaluate).
-    const named = /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(String(input.sha || '')) ? String(input.sha) : null;
-    if (by) { r.approvedBy = by; r.approvedAt = iso(); const sha = named || reviewedSha(r); if (sha) r.approvedSha = sha; else delete r.approvedSha; } else { delete r.approvedBy; delete r.approvedSha; }
+    // The commit the approval covers was settled by approvalBinding() before any change to the request: the pinned --sha, else
+    // the commit last returned for approval (or the one bound before, on a queued re-approval). null = the tip the lane resolves.
+    if (by) { r.approvedBy = by; r.approvedAt = iso(); if (bound) r.approvedSha = bound; else delete r.approvedSha; } else { delete r.approvedBy; delete r.approvedSha; }
     if (wantsMigration) { r.migrationApplied = true; r.migrationAppliedBy = by; r.migrationAppliedAt = iso(); }
     else delete r.migrationApplied;
     return { honoured: !!by, refused: false };
@@ -1672,7 +1687,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // The owner approved the request as shown: a repeat that changes what it deploys needs a new approval.
     if (r.ownerApproval && r.deployScope !== approvedScope) { delete r.ownerApproval; delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; }
     const wasApproved = r.approvedBy;
-    const ap = applyApproval(r, input, claimantOf(input, input.session));
+    const ap = applyApproval(r, input, claimantOf(input, input.session), v.bound === undefined ? reviewedSha(r) : v.bound);
     r.head = /^[0-9a-f]{7,64}$/.test(String(input.sha || '')) ? String(input.sha) : null;   // the caller's tip; the lane re-reads it from the remote
     if (!r.priority) prioritise(r, r.head);
     r.settleUntil = settleUntilOf(v.key);
@@ -2138,7 +2153,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // second merge of the same branch (one branch merged 3 times in 3 minutes restarted the target CI three times). Same repo +
       // branch + target only, and never a revert (it merges a different commit by construction).
       const open = [...reqs.values()].find((x) => x.state === 'queued' && x.repo === key && x.branch === branch && x.target === c.target && !x.revertOf);
-      if (open) return coalesce(open, input, { key, branch, target: c.target, session, forSession, worktree, deployScope, explicit: !!input.deploy });
+      const bound = approvalBinding(input, claimantOf(input, session), { repo: key, branch, target: c.target }, open);   // throws before any change
+      if (open) return coalesce(open, input, { key, branch, target: c.target, session, forSession, worktree, deployScope, explicit: !!input.deploy, bound });
       const seq = Math.max(0, ...[...reqs.values()].map((x) => x.seq || 0)) + 1;
       const external = typeof input.external === 'string' && input.external.trim() ? input.external.trim().replace(/[^\w.:@ -]/g, '?').slice(0, 60) : null;   // Mac/cloud origin: nobody to wake (external-result.js)
       // Harness v2 step 1: the task id joins this request to the session's goal, deploy and done line (tasks.js); --task for a Mac / cloud request
@@ -2152,7 +2168,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         settleUntil: quietBranch(key, branch, c.target) ? null : settleUntilOf(key), afterId: null };
       // --approved-by / --migration-applied: honoured only when the requesting session is a manager session (2026-10-20); a claim from
       // any other session is ignored and the request is evaluated as if none was given.
-      const ap = applyApproval(r, input, claimantOf(input, session));
+      const ap = applyApproval(r, input, claimantOf(input, session), bound === undefined ? reviewedSha(r) : bound);
       if (owner) {
         r.ownerApproval = { sha: owner.sha, request: owner.request, identity: owner.identity, at: iso() };
         r.approvedBy = 'owner'; r.approvedAt = r.ownerApproval.at; r.approvedSha = owner.sha;

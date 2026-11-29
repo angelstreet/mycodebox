@@ -132,7 +132,7 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
   // what it forwards, so an unmarked one is a process on this box, detached ones included) and not a call from this box to its
   // own LAN or tailnet address (which would hide the pane behind the proxy). A check that cannot run refuses. -> { identity } | { error }
   async function ownerOnly(req) {
-    const no = (why) => ({ error: `only the owner approves, from the dashboard (${why}). A manager uses: integrate request <branch> --approved-by manager` });
+    const no = (why) => ({ error: `only the owner approves, from the dashboard (${why}). A manager uses: integrate request <branch> --approved-by manager --sha <commit>` });
     const h = req.headers, addr = req.socket?.remoteAddress;
     if (h.authorization !== undefined || h['x-ghosty-reporter-token'] !== undefined) return no('a request with a token is not the owner');
     if (!addrAllowed(addr, allow)) return no('source address not allowed');

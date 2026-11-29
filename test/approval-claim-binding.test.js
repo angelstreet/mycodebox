@@ -1,5 +1,5 @@
-// An approval claim counts for the session the request comes from, and covers the commit it names (the CLI sends the origin tip),
-// else the commit that was returned for approval.
+// An approval claim counts for the session the request comes from, and covers the commit the approver pinned (--sha), else the
+// commit that was returned for approval; an approval whose commit is not origin's tip (a push after the read) is refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -124,25 +124,47 @@ test('peerSession: the connection owner is followed up to its tmux pane', async 
 });
 
 // int-1a227c8adcc07a8a7 (2026-11-29): approved while queued at the returned commit, the branch moved, the manager approved again;
-// the coalesced update kept the old commit and the turn was returned approvalStale. A re-approval naming the tip binds to it.
+// the coalesced update kept the old commit and the turn was returned approvalStale. Fail closed (manager 2026-11-29): the approver
+// pins the commit read (--sha, sent as approveSha); an approval whose commit is not origin's tip (sha, read by the CLI) is refused.
 const tipOf = (w, b) => execFileSync('git', ['-C', w.remote, 'rev-parse', `refs/heads/${b}`], { encoding: 'utf8' }).trim();
 const queuedLane = (w, stateDir) => createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg() } }, notify: () => {}, managerItem: () => {}, journal: () => {},
   managerSessions: () => ['manager'], pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
+const mgr = { repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager' };
+// The lane returns the branch for approval at its current tip, then stops: later requests stay queued, as behind a busy lane.
+const returnedAt = async (w, stateDir) => {
+  const lane = queuedLane(w, stateDir); lane.start();
+  const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker' }).id, 30000);
+  lane.stop(); assert.equal(r.outcome, 'needs_approval'); return { held: lane, read: r.branchSha };
+};
 
-test('a re-approval of a queued request binds to the tip it names; a push after it still voids it', async () => {
+test('a push after the manager read the returned commit is not approved, pinned or not', async () => {
   const w = makeWorld(); w.branch('infra', infra);
-  const { lane, stateDir } = mk(w);
-  const first = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker' }).id, 30000);
-  assert.equal(first.outcome, 'needs_approval');
-  lane.stop();
-  const held = queuedLane(w, stateDir);   // not started: requests stay queued, as behind a busy lane
-  const q = held.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager', sha: first.branchSha });
-  assert.equal(held.get(q.id).approvedSha, first.branchSha);
+  const stateDir = tmp('lane-claim-');
+  const { held, read } = await returnedAt(w, stateDir);
+  w.branch('infra', { 'scripts/update_core.sh': 'echo pushed after the read\n' });
+  const tip = tipOf(w, 'infra');
+  const before = held.list().length;
+  assert.throws(() => held.enqueue({ ...mgr, sha: tip }), (e) => e.code === 'E_STATE' && e.message.includes(read.slice(0, 12)) && e.message.includes(`--sha ${tip.slice(0, 12)}`));
+  assert.throws(() => held.enqueue({ ...mgr, sha: tip, approveSha: read }), (e) => e.code === 'E_STATE' && /your --sha/.test(e.message));
+  assert.equal(held.list().length, before, 'nothing queued');
+  const main = w.main();
+  held.start(); await new Promise((r) => setTimeout(r, 200)); held.stop();
+  assert.equal(w.main(), main, 'nothing merged');
+});
+
+test('a queued re-approval with a pin binds the new tip; without a pin it is refused', async () => {
+  const w = makeWorld(); w.branch('infra', infra);
+  const stateDir = tmp('lane-claim-');
+  const { held, read } = await returnedAt(w, stateDir);
+  const q = held.enqueue({ ...mgr, sha: read, approveSha: read });
+  assert.equal(held.get(q.id).approvedSha, read);
   w.branch('infra', { 'scripts/update_core.sh': 'echo changed\n' });
   const tip2 = tipOf(w, 'infra');
-  const again = held.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager', sha: tip2 });
+  assert.throws(() => held.enqueue({ ...mgr, sha: tip2 }), (e) => e.code === 'E_STATE' && e.message.includes(read.slice(0, 12)));
+  assert.equal(held.get(q.id).approvedSha, read, 'a refused re-approval changes nothing');
+  const again = held.enqueue({ ...mgr, sha: tip2, approveSha: tip2 });
   assert.equal(again.id, q.id, 'coalesced');
-  assert.equal(held.get(q.id).approvedSha, tip2, 'the re-approval covers the tip it named');
+  assert.equal(held.get(q.id).approvedSha, tip2, 'the pinned re-approval covers the new tip');
   held.start();
   const r = await held.wait(q.id, 30000);
   assert.equal(r.state, 'merged', JSON.stringify(r));
@@ -150,7 +172,7 @@ test('a re-approval of a queued request binds to the tip it names; a push after 
   held.stop();
 });
 
-test('an approval naming a tip, then a push with no new approval: returned approvalStale', async () => {
+test('an approval at the tip read, then a push with no new approval: returned approvalStale', async () => {
   const w = makeWorld(); w.branch('infra', infra);
   const stateDir = tmp('lane-claim-');
   const held = queuedLane(w, stateDir);
