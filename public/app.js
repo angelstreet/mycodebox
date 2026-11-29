@@ -35,13 +35,15 @@ import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
-import { parkedChipHtml, parkedRowsHtml } from '/parked-view.js';
+import { parkedRowsHtml } from '/parked-view.js';
+import { tileHeadHtml, needsModel, needsRowsHtml, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
 import { linkFilePaths, linkUrls } from '/file-links.js';
 import { TOOL_LINE } from '/tool-lines.js';
 import { createLiveSync, nextWarm } from '/reader-sync.js';
+import { promptBoxOf } from '/reader-prompt.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
 
 const $  = (q) => document.querySelector(q);
@@ -1151,36 +1153,47 @@ function noteDeploys(d) {
 function renderDeployBanner() {
   const el = $('#deployBanner');
   if (!el) return;
-  const list = state.deploys?.deploys || [];
-  const rank = { running: 0, 'awaiting-approval': 1, queued: 2 };
-  const act = list.filter((x) => x.state in rank).sort((p, q) => rank[p.state] - rank[q.state] || p.created - q.created);
-  if (!act.length) {
-    if (el.dataset.key !== 'idle') { el.dataset.key = 'idle'; el.className = 'deployban idle'; el.innerHTML = '<span class="lbl">DEPLOY</span><span class="dnone">\u2014</span>'; }
-    syncAlertRowVisibility();
-    return;
-  }
-  const blockers = [...new Set(act.filter((x) => x.state !== 'running').flatMap((x) => (x.blocking || []).map((b) => String(b.agent || b.purpose || b.id).replace(/^[^:]*:/, ''))))];
-  const key = act.map((x) => x.id + x.state).join('|') + '#' + blockers.join(',');
-  if (el.dataset.key === key) return;
-  el.dataset.key = key;
-  const running = act.some((x) => x.state === 'running');
-  el.className = `deployban${running ? ' run' : ' wait'}`;
-  el.innerHTML = `<span class="lbl">${running ? 'DEPLOYING' : act.some((x) => x.state === 'awaiting-approval') ? 'DEPLOY NEEDS APPROVAL' : 'DEPLOY QUEUED'}</span>` + act.map((x) => {
-    const since = state.depSeen.get(x.id);
-    const what = `<b>${escapeHtml(x.env)}</b> ${escapeHtml(x.scope)} &middot; ${escapeHtml(shortRef(x.ref))}`;
-    const tail = x.state === 'running' ? `${since ? `<i data-since="${since}">${fmtDur((Date.now() - since) / 1000)}</i>` : ''}`
-      : x.state === 'awaiting-approval' ? '<i>approve?</i>' : '<i>queued</i>';
-    return `<button class="dchip ${x.state === 'awaiting-approval' ? 'ask' : x.state}" data-dep-open="${escapeHtml(x.id)}" title="${escapeHtml(`${x.ref || ''}\n${x.agent || ''}${x.purpose ? ' \u2014 ' + x.purpose : ''}`)}">${x.state === 'running' ? icon('refresh', 13, 'spin') : icon('timer', 13)}${what}${tail ? ` ${tail}` : ''}</button>`;
-  }).join('') + (blockers.length ? `<span class="dblk" title="${escapeHtml(blockers.join(', '))}">${icon('lock', 12)}blocked by: <b>${escapeHtml(blockers.join(', '))}</b></span>` : '');
-  for (const b of el.querySelectorAll('[data-dep-open]')) b.onclick = () => openPlatforms({ deploy: b.dataset.depOpen });
+  const m = deployModel(state.deploys?.deploys || [], { since: (id) => state.depSeen.get(id) || null, dur: fmtDur, shortRef });
+  if (el.dataset.key === m.key) return;
+  el.dataset.key = m.key;
+  el.className = `tile dp${m.idle ? ' idle' : m.wait ? ' wait' : ''}`;
+  el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle, spin: m.spin });
+  setTilePop(el, m.idle ? null : () => deployRowsHtml(m.rows), (pop) => {
+    for (const b of pop.querySelectorAll('[data-dep-open]')) b.onclick = () => { closeTilePop(); openPlatforms({ deploy: b.dataset.depOpen }); };
+  });
   syncAlertRowVisibility();
-  markFade(el);
 }
 
-// a section of the alert row that still scrolls sideways fades out at its right edge, so a clipped chip reads as clipped
-function markFade(el) {
-  if (el) el.classList.toggle('ov', el.scrollWidth > el.clientWidth + 2);
+// ---------- status tiles: one dropdown at a time, under its tile; a tile redrawn while open refreshes its list ----------
+function closeTilePop() {
+  const p = document.getElementById('tilePop');
+  if (!p) return;
+  document.querySelector(`#${p.dataset.tile} .th`)?.setAttribute('aria-expanded', 'false');
+  p.remove();
 }
+function openTilePop(tile) {
+  closeTilePop();
+  if (!tile._pop) return;
+  const pop = document.createElement('div');
+  pop.id = 'tilePop'; pop.className = 'tilepop'; pop.dataset.tile = tile.id;
+  pop.innerHTML = tile._pop.html();
+  document.body.appendChild(pop);
+  const r = tile.getBoundingClientRect();
+  pop.style.minWidth = `${Math.min(Math.max(r.width, 260), 440)}px`;
+  pop.style.top = `${r.bottom + 6}px`;
+  pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))}px`;
+  tile.querySelector('.th')?.setAttribute('aria-expanded', 'true');
+  tile._pop.wire(pop);
+}
+// html: () => the dropdown's rows (null = nothing to open); wire(pop) sets the row handlers
+function setTilePop(tile, html, wire) {
+  tile._pop = html ? { html, wire } : null;
+  const head = tile.querySelector('.th');
+  if (head && html) head.onclick = (e) => { e.stopPropagation(); if (document.getElementById('tilePop')?.dataset.tile === tile.id) closeTilePop(); else openTilePop(tile); };
+  if (document.getElementById('tilePop')?.dataset.tile === tile.id) { if (html) openTilePop(tile); else closeTilePop(); }
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#tilePop, .tile .th')) closeTilePop(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTilePop(); });
 
 // ---------- disk banner: the disk-space safety policy (reason code disk_low) ----------
 // Amber while the volume is only warned about, red while new work is refused. Running sessions are never blocked.
@@ -1243,42 +1256,24 @@ function renderLeaseBar() {
   if (!el) return;
   const ls = state.leases?.leases || [];
   const deps = state.deploys?.deploys || [];
-  const key = JSON.stringify(ls.map((l) => [l.id, l.ttlLeftMin, blocksDeploy(l, deps)]));
+  const key = JSON.stringify([state.leases?.error || '', ls.map((l) => [l.id, l.ttlLeftMin, blocksDeploy(l, deps)])]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;
-  el.className = `leasebar${ls.length ? '' : ' idle'}`;
-  const wasOpen = !!document.getElementById('leasePop');   // a TTL tick re-renders; an open popover stays open with the new numbers
-  document.getElementById('leasePop')?.remove();
-  // one summary button (count + hosts); the per-lease detail opens in a popover, so nothing is clipped
   const blocks = ls.some((l) => blocksDeploy(l, deps));
-  el.innerHTML = ls.length
-    ? `<button class="lsum${blocks ? ' blocks' : ''}" type="button" aria-haspopup="true" aria-expanded="false" title="${escapeHtml(ls.map((l) => shortResource(l)).join(', '))}">${icon('lock', 12)}<span class="lbl">LEASES</span><b>${ls.length}</b>${icon('chevron-down', 12)}<span class="lhosts">${escapeHtml(leaseHostSummary(ls))}</span></button>`
-    : '<span class="lbl">LEASES</span><span class="dnone">0</span>';
-  const sum = el.querySelector('.lsum');
-  if (sum) sum.onclick = (e) => { e.stopPropagation(); toggleLeasePop(sum, ls, deps); };
-  if (sum && wasOpen) toggleLeasePop(sum, ls, deps);
-  syncAlertRowVisibility();
-}
-function toggleLeasePop(anchor, ls, deps) {
-  const old = document.getElementById('leasePop');
-  anchor.setAttribute('aria-expanded', old ? 'false' : 'true');
-  if (old) { old.remove(); return; }
-  const pop = document.createElement('div');
-  pop.id = 'leasePop'; pop.className = 'attnpop leasepop';
-  pop.innerHTML = ls.map((l) => {
+  const m = leaseModel(ls, { summary: leaseHostSummary(ls), blocks, error: state.leases?.error || null });
+  el.className = `tile ls${m.idle ? ' idle' : ''}${blocks ? ' blocks' : ''}`;
+  el.innerHTML = tileHeadHtml({ count: m.count, title: 'Leases', line: m.line, idle: m.idle });
+  el.title = ls.map((l) => shortResource(l)).join(', ');
+  // one row per lease (a TTL tick redraws an open list with the new numbers); a row opens Platforms (the [data-plat] handler below)
+  setTilePop(el, m.idle ? null : () => ls.map((l) => {
     const who = String(l.agent || '').replace(/^[^:]*:/, '');
     const t = ttlText(l.ttlLeftMin);
-    return `<button class="lrow${blocksDeploy(l, deps) ? ' blocks' : ''}" data-plat="${escapeHtml(l.env + '|' + l.resource)}" title="${escapeHtml(`${l.resource}\n${l.agent || ''}${l.purpose ? '\n' + l.purpose : ''}`)}">`
-      + `<span class="lr1"><b>${escapeHtml(shortResource(l))}</b>${t ? `<i>${t}</i>` : ''}</span>`
-      + `${who || l.purpose ? `<span class="lr2">${escapeHtml([who, l.purpose].filter(Boolean).join(' \u00b7 '))}</span>` : ''}</button>`;
-  }).join('');
-  document.body.appendChild(pop);
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 4}px`;
-  pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))}px`;
+    return `<button class="trow lrow${blocksDeploy(l, deps) ? ' blocks' : ''}" type="button" data-plat="${escapeHtml(l.env + '|' + l.resource)}" title="${escapeHtml(`${l.resource}\n${l.agent || ''}${l.purpose ? '\n' + l.purpose : ''}`)}">`
+      + `<span class="tdot ${blocksDeploy(l, deps) ? 'hot' : 'lease'}"></span><span class="tw"><b>${escapeHtml(shortResource(l))}${t ? ` <i>${t}</i>` : ''}</b>`
+      + `<span>${escapeHtml([who, l.purpose].filter(Boolean).join(' \u00b7 ') || l.env)}${blocksDeploy(l, deps) ? ' \u00b7 blocks a deploy' : ''}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`;
+  }).join(''), () => {});
+  syncAlertRowVisibility();
 }
-document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#leasePop, .lsum')) document.getElementById('leasePop')?.remove(); });
-if (typeof ResizeObserver !== 'undefined') { const d = document.getElementById('deployBanner'); if (d) new ResizeObserver(() => markFade(d)).observe(d); }
 function onLeases(msg) {
   state.leases = msg;       // {leases, waiters, hostname} or {error}
   renderLeaseBar();
@@ -1619,44 +1614,7 @@ function renderSummary() {
   document.title = counts.waiting ? `(${counts.waiting}) mycodebox` : 'mycodebox';
 }
 
-// NEEDS YOU: when the pills don't fit, the ones that don't are tucked behind a "+N" chip that lists them
-function markAttentionOverflow() {
-  const el = els.attention;
-  if (!el) return;
-  el.querySelector('.anmore')?.remove();
-  document.getElementById('attnPop')?.remove();
-  const pills = [...el.querySelectorAll('button[data-session]')];
-  pills.forEach((p) => p.classList.remove('cut'));
-  el.classList.remove('ov');
-  const over = el.scrollWidth > el.clientWidth + 2;
-  if (pills.length < 2) { el.classList.toggle('ov', over); return; }   // one pill: nothing to tuck away, just show it is clipped
-  if (!over) return;
-  const more = document.createElement('button');
-  more.className = 'anmore'; more.type = 'button';
-  el.appendChild(more);
-  let cut = 0;
-  while (pills.length - cut > 1) {
-    pills[pills.length - 1 - cut].classList.add('cut'); cut++;
-    more.textContent = `+${cut}`;
-    if (el.scrollWidth <= el.clientWidth + 2) break;
-  }
-  const hidden = pills.slice(pills.length - cut);
-  more.title = hidden.map((p) => p.textContent).join(', ');
-  more.onclick = (e) => {
-    e.stopPropagation();
-    const old = document.getElementById('attnPop');
-    if (old) { old.remove(); return; }
-    const pop = document.createElement('div');
-    pop.id = 'attnPop'; pop.className = 'attnpop';
-    pop.innerHTML = hidden.map((p, i) => `<button data-i="${i}" class="${p.classList.contains('qask') ? 'qask' : ''}">${escapeHtml(p.textContent)}</button>`).join('');
-    const r = more.getBoundingClientRect();
-    pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 240))}px`;
-    document.body.appendChild(pop);
-    for (const b of pop.querySelectorAll('button')) b.onclick = () => { pop.remove(); hidden[Number(b.dataset.i)].click(); };
-  };
-}
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#attnPop, .anmore')) document.getElementById('attnPop')?.remove(); if (!e.target.closest('#askListPop, [data-mgr], [data-hasq]')) document.getElementById('askListPop')?.remove(); if (!e.target.closest('#parkPop, [data-parked], [data-parked-chip]')) document.getElementById('parkPop')?.remove(); });
-if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => markAttentionOverflow()).observe(els.attention);
 function renderAttention() {
   // the same predicate as the answer popup and the red rows (ask-model.js)
   const waiting = state.sessions.filter((s) => isOwnersTurn(state.status[s.name]))
@@ -1670,7 +1628,6 @@ function renderAttention() {
   // (`isOwnersTurn`) plus the manager's open questions no waiting session carries (`unattachedAsks`),
   // shown as one "manager" chip. (TASK-70 2026-10-08 hid leftover ledger asks; that also hid the
   // manager's own questions about finished sessions, so the strip said "none" with 5 open.)
-  const entries = names;
   const mgrAsks = unattachedAsks(state.ownerAsks, state.status, state.sessions);
   const parked = state.parked || [];
   // the suggestions chip is quiet (owner 2026-11-27, ask-model.js): drawn in the strip but never counted as "needs you"
@@ -1689,26 +1646,30 @@ function renderAttention() {
     return a && a.proposed_reply ? `${displayName(k)}: AI suggests "${a.proposed_reply}"` : `${displayName(k)} needs your answer.`;
   };
   const key = state.filter.join() + '#' + waiting.map((s) => s.name + displayName(s.name) + prioOf(s.name) + line(s.name)).join('|') + '#' + (state.ownerAsksKey || '') + '#' + (state.parkedKey || '');
-  if (els.attention.dataset.key === key) return;
-  els.attention.dataset.key = key;
-  els.attention.classList.toggle('none', !total);
-  // Strip is one-line overview; audio chip lives on the dialog popup (showOwnerAsks below) —
-  // chat-raised 2026-10-08: 'keep that on the dialogue not the alert top not enough space'.
-  const chip = (k) => `<button data-session="${escapeHtml(k)}"${groups.has(k) ? ' data-hasq="1"' : ''} title="${escapeHtml(groups.has(k) ? groups.get(k).map((q) => `${q.id}: ${q.question}`).join('\n') : line(k))}">${escapeHtml(label(k))}</button>`;
-  els.attention.innerHTML = `<button class="lbl${state.filter.includes('waiting') ? ' on' : ''}" data-needs title="Show only the sessions that need you">NEEDS YOU${total ? ` <b>${total}</b>` : ''}</button>${total ? '' : '<span class="dnone">none</span>'}` + entries.map(chip).join('') + (mgrAsks.length ? `<button data-mgr="1" title="${escapeHtml(mgrAsks.map((q) => askLine(q)).join('\n'))}">manager \u00b7 ${mgrAsks.length} question${mgrAsks.length === 1 ? '' : 's'}</button>` : '') + parkedChipHtml(parked);
-  els.attention.querySelector('[data-needs]').onclick = () => setFilter(toggleIn(state.filter, 'waiting'));
-  for (const b of els.attention.querySelectorAll('button[data-session]')) {
-    b.onclick = (e) => {
-      const k = b.dataset.session;
-      // a task with open questions shows them first (with a button to open the task); otherwise straight to its card
-      if (groups.has(k)) { e.stopPropagation(); showOwnerAsks(b, k, groups.get(k), audioText(k)); } else openCard(k);
-    };
-  }
-  const mb = els.attention.querySelector('button[data-mgr]');
-  if (mb) mb.onclick = (e) => { e.stopPropagation(); showOwnerAsks(mb, 'manager', mgrAsks, `The manager has ${mgrAsks.length} open question${mgrAsks.length === 1 ? '' : 's'} for you. ${mgrAsks.map((q) => { const s = askSummary(q); return `${s.id}: ${s.what}${s.why ? ` Why you: ${s.why}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}`); };
-  const pb = els.attention.querySelector('button[data-parked]');
-  if (pb) pb.onclick = (e) => { e.stopPropagation(); showParked(pb); };
-  markAttentionOverflow();
+  const el = els.attention;
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  // one tile (owner 2026-11-29): the count, the most urgent item on one line, every item in the dropdown
+  const m = needsModel({
+    waiting: waiting.map((s) => ({ name: s.name, label: label(s.name), hasq: groups.has(s.name), sub: groups.has(s.name) ? `${groups.get(s.name).length} question${groups.get(s.name).length === 1 ? '' : 's'}` : line(s.name) })),
+    mgrAsks, parked,
+  });
+  el.className = `tile ny${m.idle ? ' idle' : ''}${m.quiet ? ' quiet' : ''}${state.filter.includes('waiting') ? ' on' : ''}`;
+  el.dataset.count = String(total);
+  el.innerHTML = tileHeadHtml({ count: total, title: 'Needs you', line: m.line, meta: m.meta, idle: m.idle });
+  setTilePop(el, m.idle ? null : () => needsRowsHtml(m.items, { filterOn: state.filter.includes('waiting') }), (pop) => {
+    const head = el.querySelector('.th');
+    for (const b of pop.querySelectorAll('.trow')) {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        closeTilePop();
+        if (b.dataset.mgr) showOwnerAsks(head, 'manager', mgrAsks, `The manager has ${mgrAsks.length} open question${mgrAsks.length === 1 ? '' : 's'} for you. ${mgrAsks.map((q) => { const s = askSummary(q); return `${s.id}: ${s.what}${s.why ? ` Why you: ${s.why}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}`);
+        else if (b.dataset.parked) showParked(head);
+        else { const k = b.dataset.session; if (groups.has(k)) showOwnerAsks(head, k, groups.get(k), audioText(k)); else openCard(k); }
+      };
+    }
+    pop.querySelector('[data-needs]').onclick = () => { closeTilePop(); setFilter(toggleIn(state.filter, 'waiting')); };
+  });
   syncAlertRowVisibility();
 }
 // Suggestions the Opus triage parked with the owner (suggestion-triage.js): a yes / no each, sent to POST /api/suggestions/owner
@@ -1746,17 +1707,40 @@ function showParked(anchor) {
 // Desktop keeps all three rows; the visual signal matters more there.
 function syncAlertRowVisibility() {
   if (!isPhone()) { $('#alertRow')?.classList.remove('alert-empty'); return; }
-  const att = els.attention, lease = $('#leaseBar'), dep = $('#deployBanner');
-  // The previous version had a complex query that returned false-positive when NEEDS YOU was empty
-  // (the 'NEEDS YOU' label button was not the only child because the 'none' span was alongside it),
-  // so the row kept showing even with zero alerts. The real signal is the count of session chips.
-  // the manager's questions and the parked suggestions are chips too (the row was hidden on a phone with only those)
-  const attEmpty = !att || att.querySelectorAll('button[data-session], button[data-mgr], button[data-parked]').length === 0;
-  const leaseEmpty = !lease || lease.classList.contains('idle');
-  // deployBanner gets .hidden when nothing is queued; .run / .wait are active
-  const depEmpty = !dep || dep.classList.contains('hidden') || dep.classList.contains('idle');
-  $('#alertRow')?.classList.toggle('alert-empty', attEmpty && leaseEmpty && depEmpty);
+  // every tile idle (no item, no deploy, no request, no lease): the row would only show four greyed tiles
+  const tiles = [...document.querySelectorAll('#alertRow .tile')];
+  $('#alertRow')?.classList.toggle('alert-empty', tiles.every((t) => t.classList.contains('idle')));
 }
+
+// the lane's dashboard reads need a same-origin signal that plain http (no Sec-Fetch-Site) does not give: integration-routes.js originOf
+const DASH_HDR = { 'x-ghosty-dashboard': '1' };
+// ---------- Integration tile: the lane's running and queued requests (not on the status websocket: a light poll while the page is seen) ----------
+async function fetchIntegration() {
+  if (document.hidden || isPhone()) return;   // a phone never shows the row
+  try {
+    const get = async (st) => { const r = await fetch(`/api/integration/requests?state=${st}&limit=50`, { headers: DASH_HDR }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return (await r.json()).requests || []; };
+    const [run, queue] = await Promise.all([get('running'), get('queued')]);
+    state.integ = { requests: [...run, ...queue], error: null };
+  } catch (err) { state.integ = { requests: [], error: err.message }; }
+  renderIntegBar();
+}
+function renderIntegBar() {
+  const el = $('#integBar');
+  if (!el) return;
+  const m = integrationModel(state.integ?.requests || [], { error: state.integ?.error || null });
+  if (el.dataset.key === m.key) return;
+  el.dataset.key = m.key;
+  el.className = `tile in${m.idle ? ' idle' : ''}`;
+  el.innerHTML = tileHeadHtml({ count: m.count, title: 'Integration', line: m.line, meta: m.meta, idle: m.idle });
+  setTilePop(el, m.idle ? null : () => integrationRowsHtml(m.rows), (pop) => {
+    for (const b of pop.querySelectorAll('[data-iv], [data-iv-all]')) b.onclick = () => { closeTilePop(); openIntegrationView(); };
+  });
+  syncAlertRowVisibility();
+}
+renderIntegBar(); renderDeployBanner(); renderLeaseBar();   // the idle tiles are drawn before the first data
+fetchIntegration();
+setInterval(fetchIntegration, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) fetchIntegration(); });
 
 // a small panel with the manager's open questions for one session: the text, what it recommends, the options to tap.
 // Its own id (not #attnPop): the strip redraws after each answer and must not close it before the next one.
@@ -2845,7 +2829,11 @@ function refreshTranscript(n) {
   return p;
 }
 // New terminal text on a visible reader: its conversation follows at once (owner 2026-11-29), not on a 5 s timer.
-const liveReader = createLiveSync((n) => (visibleReader(n) ? refreshTranscript(n) : null));
+const liveReader = createLiveSync((n) => {
+  if (!visibleReader(n)) return null;
+  if (stateOf(n) === 'waiting') repaintReader(n);   // the open box changes while the session file does not
+  return refreshTranscript(n);
+});
 // The reply (and the owner's summary) of one session, when the one held is stale.
 function refreshReply(n) {
   const st = state.status[n] || {};
@@ -2914,13 +2902,6 @@ function paintReader(cell, n, opts = {}) {
   const el = cell.querySelector('.reader');
   const copyFocus = document.activeElement?.matches('.rd-copy-trigger') && el.contains(document.activeElement);
   let text = c ? c.text : '';
-  // While waiting, the reply alone hides what is being asked: append the
-  // prompt itself (last lines of the pane) as a code block.
-  if (stateOf(n) === 'waiting') {
-    const tail = stripAnsi(state.paneText.get(n) || '').split('\n')
-      .map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() && !RULE_RE.test(l)).slice(-24).join('\n');
-    if (tail) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
-  }
   // A fullscreen (alternate-screen) session has no scrollback: load its whole conversation once, so the reader scrolls locally, with no request per step.
   // A non-fullscreen Claude session too (owner 2026-11-22): its last reply alone, cut from the wrapped pane, read differently from a fullscreen one.
   if (autoFullDue(c) && (state.terms.get(n)?.alt || agentOf(n) === 'claude')) {
@@ -2929,7 +2910,15 @@ function paintReader(cell, n, opts = {}) {
   }
   const full = c && c.full != null;
   if (n === state.active) syncDockModel(n);
-  if (full && c.full) text = c.full;
+  if (full && c.full) text = c.full;   // before the prompt below is added: the conversation must not replace it
+  if (stateOf(n) === 'waiting') {
+    // What is being asked is only on the terminal: add the open box as a code block. The last reply alone, with no box found, gets the last
+    // lines of the screen; the whole conversation already ends with them.
+    const pane = stripAnsi(state.paneText.get(n) || '');
+    const tail = promptBoxOf(pane) || (full ? '' : pane.split('\n')
+      .map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() && !RULE_RE.test(l)).slice(-24).join('\n'));
+    if (tail) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
+  }
   if (!state.toolOpen.has(n)) state.toolOpen.set(n, new Set());
   const body = text && text.trim() ? withFileLinks(renderReply(text, sendersOf(n), state.toolOpen.get(n), n), n) : '<div class="rd-empty">' + (!c || c.busy || c.failed ? (c && c.failed ? 'could not load \u2014 retrying\u2026' : 'loading\u2026') : 'no reply yet \u2014 tap &gt;_ for terminal') + '</div>';
   // The clipboard menu selects reply, full transcript or summary independently of the current reader mode.
@@ -3901,7 +3890,7 @@ function openPlatforms(focus) {
 // chips and purple badges open Platforms at their resource / deploy; the manager panel and the ⋮ menu link to it
 document.addEventListener('click', (e) => {
   const c = e.target.closest('[data-plat]');
-  if (c) { e.stopPropagation(); document.getElementById('leasePop')?.remove(); openPlatforms({ res: c.dataset.plat }); return; }
+  if (c) { e.stopPropagation(); closeTilePop(); openPlatforms({ res: c.dataset.plat }); return; }
   const w = e.target.closest('.state[data-wd]');
   if (w) { e.stopPropagation(); openPlatforms({ deploy: w.dataset.wd }); return; }
   if (e.target.closest('[data-plat-open]')) openPlatforms();
@@ -4792,7 +4781,7 @@ async function openIntegrationView() {
     const v = { data: null, armed: null, timer: null, poll: null };
     const paint = () => { body.innerHTML = v.data ? iv.viewHtml(v.data, { now: Date.now(), armed: v.armed }) : '<div class="sheet-empty">loading…</div>'; };
     const load = async () => {
-      try { const r = await fetch('/api/integration/requests?limit=100'); v.data = r.ok ? await r.json() : { ok: false, error: `integration lane unavailable (HTTP ${r.status})` }; } catch (e) { v.data = { ok: false, error: `integration lane unavailable: ${e.message}` }; }
+      try { const r = await fetch('/api/integration/requests?limit=100', { headers: DASH_HDR }); v.data = r.ok ? await r.json() : { ok: false, error: `integration lane unavailable (HTTP ${r.status})` }; } catch (e) { v.data = { ok: false, error: `integration lane unavailable: ${e.message}` }; }
       if (body.isConnected && !v.armed) paint();
     };
     foot.onclick = (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'close') { clearInterval(v.poll); close(); } else if (a === 'refresh') load(); };

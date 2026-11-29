@@ -1256,6 +1256,16 @@ a ghosty-sessions restart, or after a keypress that started no turn (`stall.js` 
 (`public/ask-model.js` `isOwnersTurn`, the dashboard, the phone app and the desktop app) without waiting for the AI reviewer, unless it is a merge or system wait.
 The NEEDS YOU strip, the top counts, the filters and the tab title use that same predicate as the red rows and the answer popup.
 
+**The status tiles (owner 2026-11-29).** The row under the filters is four tiles, always in the same place: Needs you (red), Deploying
+(violet, amber while only queued or waiting for approval), Integration (blue) and Leases (amber). Each shows a count, its name with the extra facts
+(time, `N queued`, `+N more`) and one line on the most urgent item; a tap opens a dropdown with every item (a row opens what the old chip
+opened: the questions, the parked suggestions, the card, Platforms, the integration view). An idle tile stays, greyed ("Nothing to answer",
+"Nothing running", "Lane empty", "All hosts free"), so the row never moves. Needs you counts sessions and the manager's questions; parked
+suggestions are a row in its dropdown and are never counted (the tile turns amber when they are its only item). Integration reads
+`GET /api/integration/requests?state=running|queued` every 15 s while the page is visible (the lane is not on the status websocket). Phones
+hide the row (2026-11-20). Builders: `public/status-tiles.js`; wiring: `public/app.js` (`setTilePop`); tests: `test/status-tiles.test.js`,
+`test/needs-you-visibility.test.js`. Mockup: `/p/topstrip-mockup/` option A.
+
 The status payload carries a small `reporter` object per live Claude session (`seenAt`, `turnAt`, `backgroundWork`,
 `waiting`, `agents {count, by}`, `agentList`); the session cards show a ⚡ (not the left list rows, owner 2026-11-20) (with the subagent count) whose tooltip lists them.
 `GET /api/reporter/:session` returns everything held for one session (latest turn, prompt, waiting, agents).
@@ -1772,7 +1782,7 @@ for non-GET requests. Store: `$GHOSTY_STATE_DIR/v2`. Writes (create, cancel, app
 only while this process holds the goal-loop controller lease; otherwise 503 `E_NO_CONTROLLER` and nothing is written
 (another live server, or `GHOSTY_V2_WORK_ROOT` unset). Reads always work.
 All bodies are JSON objects, max 64 KB, with unknown fields rejected. Task ids match `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`.
-Writes (POST) need a caller: the dashboard (same-origin `Origin` or `Sec-Fetch-Site`, no token) or a bearer client flagged `manager` may create, cancel, approve and deny; a loopback session with the reporter token may only create and cancel (approve/deny: 403 `E_FORBIDDEN`); anything else is 403. The recorded actor is the real caller (`owner`, `manager:<client>`, `loopback`). A credential-less same-origin request whose loopback connection belongs to a process inside a tmux pane (`peerSession`, the same lookup the lane uses for approval claims) is that session: it may create and cancel but not approve or deny, whatever headers it sends, and its actor is the session name. A browser reaching the server through Tailscale Serve has no pane above its peer process and stays the dashboard; when the lookup is not configured or fails, the dashboard case is unchanged.
+Reads (GET) from the dashboard pass on the same signals, or, where neither is sent (plain http on a tailnet IP is not a secure context, so Chrome sends no `Sec-Fetch-Site` and a GET no `Origin`), on the header `x-ghosty-dashboard: 1`, which a cross-site page cannot send without a CORS preflight the server never grants (2026-11-29). Writes (POST) need a caller: the dashboard (same-origin `Origin` or `Sec-Fetch-Site`, no token) or a bearer client flagged `manager` may create, cancel, approve and deny; a loopback session with the reporter token may only create and cancel (approve/deny: 403 `E_FORBIDDEN`); anything else is 403. The recorded actor is the real caller (`owner`, `manager:<client>`, `loopback`). A credential-less same-origin request whose loopback connection belongs to a process inside a tmux pane (`peerSession`, the same lookup the lane uses for approval claims) is that session: it may create and cancel but not approve or deny, whatever headers it sends, and its actor is the session name. A browser reaching the server through Tailscale Serve has no pane above its peer process and stays the dashboard; when the lookup is not configured or fails, the dashboard case is unchanged.
 Errors are `{ ok:false, error, code }` (400 invalid, 404 not found, 409 conflict or terminal, 413 too large, 503 store failed or no controller).
 
 | Route | Body | Result |
@@ -2674,7 +2684,7 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   (`openOf` excludes them) and the goal check does not push "suggestions open" while the triage runs (`triaging`).
 - **Owner rows:** manager event `suggestions-owner:<s>`, a 4-column table `Session | Suggestion | Why you | Opus proposes`;
   `GET /api/suggestions/owner` lists every parked item. Only the owner's answer (dashboard / typed) closes one; the manager's does not.
-- **On the dashboard** (`public/parked-view.js`): a `suggestions · N` chip in the NEEDS YOU strip (desktop) and a note chip in the summary bar
+- **On the dashboard** (`public/parked-view.js`): a `suggestions` row in the Needs you tile's dropdown (desktop) and a note chip in the summary bar
   (phone, where the strip is hidden) open a popup with `Yes, build it` / `No` per item, why it is the owner's (floor or Opus's doubt) and
   Opus's proposal. It posts `POST /api/suggestions/owner {session, n, answer}`: owner browser only (403 for `by` other than the owner or a
   request with no browser origin), recorded `by: owner, via: dashboard`. A yes starts a new round in the session and tells it; with no pane
@@ -2862,6 +2872,18 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   did nothing 299 -> 87 (48%; before this change 109 of 202, 54%). The 25% target is not reached by filtering: what is left is real stops the manager reads
   and leaves (blocked 10, stops with no STATUS word 15, blocking bug filings 13), the owner's messages (9), sweeps (6) and the urgent-policy notices (13).
   Test: `test/manager-event-filter.test.js` "one stop is one event".
+- **A new request is never swallowed because it reads like an earlier one (owner 2026-11-29: "when they need you they should be able to trigger you")**: on
+  2026-11-29, 8 of 77 needs-manager events never woke the manager. All 8 had the filter key `stop|<session>|nm|<first 40 characters>` of an earlier event within
+  6 h: each came from a later stop than the one it matched (one asked a different question, one matched a stop 5 h 37 min old); none was waiting for a wake slot, and the manager was not
+  down. `manager-events.js` now stamps every `needs-manager` event with `stopTurn` (the time of the session's last finished turn from the reporter; without a
+  reporter, the last send to the session). The feed's own 6 h text dedupe and the filter key both include it: re-sends of one stop (re-cut, second code path,
+  server restart) share the turn and wake once; the same words from a later turn wake again. A Mac session has no turn identity and keeps the text rule.
+  Stop keys also drop quotes and backslashes: awk read a key up to the first quote, so `approve "a"` and `approve "b"` were one key.
+  The re-wake (`stop-answer.js`, once, after 10 min; on 11-28/29 all 16 reminders got a manager record within 15 min, so there is no second one) had its own
+  hole: a manager record up to 2 min before a stop counted as its answer, also when it answered the previous stop of that session seconds earlier. That lead now
+  applies only when no earlier stop of the session (another turn) lies inside it. Replay of the day: dropped by the filter 8 before, 0 after; reminders due 3
+  before, 7 after (against the records the manager wrote that day, when it had not been woken). Not changed: `final-accepted` quiet stops (final-accept.js).
+  Test: `test/manager-wake-reliability.test.js`.
 - **A machine message is never a goal (2026-11-12)**: the goal store kept `Stop hook feedback:`, `<task-notification>` or `[Image: source: ...` as the goal of 4 of 9 Mac
   sessions (the first user line of the transcript), so the goal question quoted nothing real and a done line about a side request passed while the task was open.
   `goalOf` returns no goal for such text (`MACHINE_TEXT_RE`), `createGoalStore.capture` replaces a stored one with the first real prompt, and
@@ -2954,7 +2976,7 @@ answers every request that is not GET / HEAD / OPTIONS itself and lists it in `c
 are blocked; `c.fake(path, data)` answers a GET; `mute_ws=True` or `status={...}` replaces the websockets (the server ignores what a browser
 sends on them). Do not add a `page.route()` of your own (it runs before the gate), and `page.request` bypasses it. The default URL is
 `$GHOSTY_URL`, else the local dashboard. Tests: `test/live-check.test.js` (what reaches a fixture server is the proof) and
-`test/needs-you-visibility.test.js` (the NEEDS YOU strip per state and width). Both skip only where Python Playwright or its browser is missing.
+`test/needs-you-visibility.test.js` (the Needs you tile per state and width). Both skip only where Python Playwright or its browser is missing.
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
 each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.
@@ -3026,6 +3048,9 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   `GET /api/transcript/<s>?since=<hash>` answers `{ unchanged: true }` when nothing is new; the server reads a session file again
   only when its size or time changed (`pane-cache.js` `createFileCache`) and no longer waits for a poll to find a known session's
   file. Limit: the session file gets a block of text when it is complete, so text still being streamed shows in the terminal first.
+- A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
+  end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
+  whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.
 - The reader clipboard icon (`public/reader-copy.js`) opens three choices: latest reply, full session, or summary lines.
   Reply uses `/api/reply` independently of reader mode; full session fetches `/api/transcript/<s>` without a `max` limit when
   the menu opens, and refuses a partial result. It becomes available when loaded so the clipboard write remains in a user

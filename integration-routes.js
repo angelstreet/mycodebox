@@ -71,6 +71,9 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
     const o = req.headers.origin, sf = req.headers['sec-fetch-site'];
     if (o) { try { return new URL(o).host === req.headers.host ? 'same' : 'cross'; } catch { return 'cross'; } }
     if (sf) return sf === 'same-origin' ? 'same' : 'cross';
+    // plain http on a tailnet IP is not a secure context: Chrome sends no Sec-Fetch-Site and a GET no Origin. A custom header cannot be
+    // sent cross-site without a CORS preflight this server never grants, so it marks the dashboard's own fetch (owner 2026-11-29)
+    if (req.headers['x-ghosty-dashboard'] === '1') return 'same';
     return null;
   };
   function authorize(req, res, fmt, sub = '') {

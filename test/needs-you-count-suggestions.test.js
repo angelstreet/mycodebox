@@ -12,11 +12,11 @@ test('renderAttention total does not count the suggestions chip', () => {
   const m = app.match(/const total = ([^;\n]+);/g).find((l) => l.includes('mgrAsks'));
   assert.ok(m, 'total line found');
   assert.doesNotMatch(m, /parked/);
-  assert.match(app, /parkedChipHtml\(parked\)/);   // the chip itself is still drawn
+  assert.match(app, /needsModel\(\{[\s\S]{0,400}mgrAsks, parked,/);   // the suggestions are still a row in the Needs you tile (status-tiles.js)
 });
 
-test('a count of 0 does not hide the strip that holds the suggestions chip (desktop)', () => {
-  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'style.css'), 'utf8');
-  assert.match(css, /\.alertrow \.attention\.none:not\(:has\(\[data-parked\]\)\)\{ display:none; \}/);
-  assert.doesNotMatch(css, /\.alertrow \.attention\.none\{ display:none; \}/);
+test('a count of 0 with suggestions keeps the Needs you tile active (quiet), not idle (desktop)', async () => {
+  const { needsModel } = await import('../public/status-tiles.js');
+  const m = needsModel({ parked: [{ session: 's', n: 1 }] });
+  assert.deepEqual([m.count, m.idle, m.quiet], [0, false, true]);
 });

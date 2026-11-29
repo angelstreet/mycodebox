@@ -7,6 +7,7 @@
 export const GRACE_MS = 10 * 60 * 1000;      // the manager gets this long, a wake and a few turns, before it is reminded
 export const MAX_AGE_MS = 6 * 3600 * 1000;   // older stops are history, not a reminder
 export const MAX_PER_PUSH = 5;
+export const LEAD_MS = 2 * 60 * 1000;
 
 const STOP_KIND = /(^|:)(asks|needs-manager)$/;
 
@@ -36,7 +37,11 @@ export function findUnanswered({ events = [], sends = [], actions = [], now = Da
     const key = String(e.key || `${session}:stop`) + '@' + e.at;
     if (done.has(key)) continue;
     const mine = sends.some((s) => s && s.type === 'send' && s.by === 'manager-agent' && Date.parse(s.at) >= at && names(s.session, session));
-    const recorded = actions.some((a) => a && Date.parse(a.at) >= at - 120000 && (names(a.session, session) || (a.item && String(a.item).includes(bare(session)))));
+    // The lead covers a decision written just before the feed line. It never reaches back over an earlier stop of this session: that record answered
+    // the earlier one (2026-11-29: three stops made seconds after an answer looked answered and were not reminded for 20 to 60 minutes).
+    const again = events.some((p) => { const t = Date.parse(p?.at); return t < at && t >= at - LEAD_MS && stopSession(p) === session && !(p.stopTurn && p.stopTurn === e.stopTurn); });
+    const from = again ? at : at - LEAD_MS;
+    const recorded = actions.some((a) => a && Date.parse(a.at) >= from && (names(a.session, session) || (a.item && String(a.item).includes(bare(session)))));
     if (!mine && !recorded) out.push({ key, session, at: e.at, title: String(e.title || '').slice(0, 100) });
   }
   return out;
