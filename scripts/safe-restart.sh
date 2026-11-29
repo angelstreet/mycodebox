@@ -26,7 +26,7 @@ REVIEWS="${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/ui-revie
 
 # A restart throws a running review away and the resumed request starts it over (one review restarted 5 times, 2026-11-28).
 # Read-only look at /proc: the reviewer writing under THIS install's state dir that HOLDS the machine's review lock (one only
-# queued for it has nothing to lose). Cannot tell = no review: never blocks.
+# queued for it, or reviewing a still-queued request, has nothing to lose: every restart waited 10 min on those, 2026-11-29). Cannot tell = no review: never blocks.
 review_running() {
   python3 -c '
 import os, sys
@@ -35,7 +35,8 @@ for pid in os.listdir("/proc"):
     if not pid.isdigit(): continue
     try: a = open("/proc/" + pid + "/cmdline", "rb").read().decode(errors="replace").split("\0")
     except OSError: continue
-    if any(os.path.basename(v) == "ui_review_gate.py" for v in a) and any(v == "--out" and n.startswith(sys.argv[1]) for v, n in zip(a, a[1:])):
+    # a review of a still-queued request (<id>-q) is redone at its turn: nothing to lose, never waited for
+    if any(os.path.basename(v) == "ui_review_gate.py" for v in a) and any(v == "--out" and n.startswith(sys.argv[1]) and not n[len(sys.argv[1]):].split("/")[0].endswith("-q") for v, n in zip(a, a[1:])):
         lane.add(pid)
 try:
     inode = str(os.stat(sys.argv[2]).st_ino)

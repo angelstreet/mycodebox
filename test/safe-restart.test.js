@@ -380,6 +380,16 @@ test('the UI review wait never gets past the deploy guard, and does not use up t
   assert.equal(restarts(ok).length, 1);
 });
 
+test('a review of a still-queued request (<id>-q) does not delay the restart: it is redone at its turn', async (t) => {
+  const dir = tempDir(t);
+  await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x-q', 'pre-merge'), reviewLock(dir));
+  const r = invoke(t, [response()], [], 0, { dir, env: { GHOSTY_REVIEW_WAIT_MIN: '2', FAKE_FRESH: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(sleeps(r), 0);
+  assert.doesNotMatch(r.stderr, /UI review/);
+  assert.equal(restarts(r).length, 1);
+});
+
 test('a review of another state dir, or GHOSTY_REVIEW_WAIT_MIN=0, does not delay the restart', async (t) => {
   const dir = tempDir(t);
   await fakeReview(t, join(tempDir(t), 'integration', 'ui-review', 'int-x', 'live'), reviewLock(dir));
