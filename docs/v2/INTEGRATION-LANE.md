@@ -127,6 +127,50 @@ is `running` is queued as a second entry and marked `afterId`; the lane is seria
 A queued request is picked once it has sat unchanged for `settleMs` (top level in `integration.json`, or per repo; default 60 s,
 0 disables). The request records `settleUntil` (ISO); a coalesce pushes it back. With no `settleMs` configured the window is cleared at once where a push to the target starts no workflow and the lane waits for no CI (2026-11-28, [REFERENCE](../REFERENCE.md)).
 
+## Target: five stages (owner 2026-11-29)
+
+Owner: "we are mixing integrating, deploying and testing"; "we cannot block 40 min before the next"; "the testers must not be
+the one delivering code nor code review nor integrating". Measured on 2026-11-29 (virtualpytest, `scripts/lane-time.mjs`):
+232 merges, lane time (turn start to push) median 0.7 min, but the 52 with a UI review had a median of 6.3 min and up to
+85 min (`int-1a2292ba3566daaa1`: 8 restarts, 55 min in the turn, the review re-run each time main moved).
+
+Main is the dev environment. Nothing slow waits in front of the merge. A break is detected, has a named owner, and is fixed
+forward or reverted.
+
+| # | Stage | Who | Blocks | On failure | Live today |
+|---|---|---|---|---|---|
+| 1 | Dev: code, own unit tests, push | the session that owns the task | nobody | - | **live** (`integrate request`) |
+| 2 | Review of the branch commit: code review by a different model; UI check of a changed page on a preview of the branch | a separate reviewer worker, starts at the push / request | at most its own branch, never the lane | back to the developer; a new commit gets a new review | UI: **live** for a queued request (`uiReviewWhileQueued`), but the turn still waits for it or runs it. Code review: **not built** |
+| 3 | Integrate: merge onto main, the fast required tests, push | the lane (program, no AI) | the lane, about 1 minute | returned to the developer; main moved = only this step reruns | **live**, but the UI review still runs inside the turn and re-runs when main moved by code |
+| 4 | Deploy what changed; close merges share one restart | the deploy runner (program, no AI) | nobody | returned to the developer, with rollback | **live** (deploy queue, coalesced deploys, self-deploy restart waiter) |
+| 5 | End-to-end test on the live dev version, one check per "Done when" line, with proof, plus any early check that had not finished | a separate tester worker, started after the deploy | nobody | "Done when" line not met: reopen the task with the same developer. Something else broken: `found-bug`. Live dev badly broken: ask for a revert, shipped by the developer or manager through the lane | partly: `ui-review-live` returns the request after a frontend deploy (`returned_after_deploy`, which reopens the task); no tester worker |
+
+Role separation is a hard rule: the tester never fixes code, reviews, merges or deploys; the developer never does the final
+test of its own task; the reviewer never edits the code. A task is "done" only after the tester's pass.
+
+Where each check runs:
+- Runs on the branch alone and takes seconds (rule check, floor, touched tests): before the merge, in the lane; the merge waits.
+- Runs on the branch alone but takes minutes (UI review on a preview): starts at the push, beside the branch. If the verdict
+  is there when the request's turn comes, it counts. If not, the merge goes ahead and the result arrives after; a fail then
+  reopens the task. The lane turn never waits for it.
+- Needs the integrated version (a real flow across backend, host, device): after the deploy, by the tester.
+- Code review by a second model: starts at the push. The merge waits for it only on risky paths (database migrations, auth,
+  infra, deploy scripts); elsewhere it reports after the merge. Started as a measured trial, not a gate.
+
+**Reused from the V2 task engine** (`orchestration/roles.js`): the role profiles `developer` (edit + test in its worktree,
+never merges), `tester` (read, inspect, test, review; never edits) and `integration` (the only role that merges and pushes);
+`mayPerform(role, action)` is the check a worker prompt and the routes use. `orchestration/integration-controller.js` is not
+reused: the lane (`integration-lane.js`) already does its job for every session. **Missing** in the engine and built here:
+a reviewer worker bound to a branch commit (stage 2), the hand-back of a late verdict to the task (`tasks.reopen`, step 3 of
+[HARNESS-V2-PLAN](../HARNESS-V2-PLAN.md)), and a tester worker started by a deploy (stage 5).
+
+Build order (one small branch each): the UI verdict keyed on the branch commit; the UI review out of the lane turn
+(`uiReviewInTurn`); the tester worker after the deploy; the code review trial; a faster UI review. Each part updates the
+"Live today" column when it ships.
+
+Later (suggestion only, not built): temporary frontend / server environments per branch, on our Proxmox first and in the
+cloud when reviews or tests queue for a machine.
+
 ## UI review before the merge (2026-11-25)
 
 A repo with `uiReview` gets a step `ui-review` between the tests and the push for every visual diff, and `ui-review-live`

@@ -30,6 +30,11 @@ Failed check: before merge, the request returns to its session (`integration-not
 `returned_after_deploy` leaves the change live with no named repairer **live** → target: the task reopens with its owner and
 ends `repaired` or `rolled back` **proposed**. Owner question: Opus check, `manager-owner-asks.jsonl`, push **live**.
 
+**Target pipeline: five stages (owner 2026-11-29).** Dev (the session) → review of the branch commit (separate reviewer worker,
+never blocks the lane) → integrate (the lane: merge, fast tests, push, about 1 min) → deploy (deploy runner) → end-to-end test on
+the live dev version by a separate tester worker that reopens the task on a missed "Done when" line. Table, rules, what is live
+and the switches: [INTEGRATION-LANE "Target: five stages"](v2/INTEGRATION-LANE.md#target-five-stages-owner-2026-11-29). **target**
+
 ## 2. Several agents
 
 - Overlap: `overlap-guard.js`, path level, every minute, never blocks **live**. Manager rule: older or wider task owns the area.
