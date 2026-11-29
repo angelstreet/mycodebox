@@ -312,7 +312,7 @@ function stateText(name) {
 function stateBadgeHtml(name) {
   const s = vstateOf(name);
   const tip = s === 'deploy' ? ` data-wd="${escapeHtml(state.status[name].deployWait.id || '')}" title="${escapeHtml(deployWaitTip(name))}"` : '';
-  return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span></span>`;
+  return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span>${s === 'waiting' ? '<span class="ny">need you</span>' : ''}</span>`;
 }
 function agentBadgeHtml(name, { model = true } = {}) {
   const a = agentOf(name);
@@ -663,9 +663,9 @@ function setFit(on) {
 const MEDIUM_FONT = matchMedia('(max-width: 720px)').matches ? 11 : 12;
 const sizeLetter = () => state.font > MEDIUM_FONT ? 'L' : state.font < MEDIUM_FONT ? 'S' : 'M';
 function cycleSize() { const l = sizeLetter(); setFont(MEDIUM_FONT + (l === 'M' ? 2 : l === 'L' ? -2 : 0)); }
-function syncSizeBtn(root) {
+function syncSizeBtn() {
   const l = sizeLetter(), name = { S: 'small', M: 'medium', L: 'large' }[l];
-  for (const b of (root || document).querySelectorAll('.fsz')) { b.textContent = l; b.setAttribute('aria-label', `Text size: ${name}`); }
+  for (const b of document.querySelectorAll('.fsz')) { b.textContent = l; b.setAttribute('aria-label', `Text size: ${name}`); }
 }
 function syncFontUi() {
   syncSizeBtn();
@@ -2403,7 +2403,6 @@ function buildCell(s) {
       <button class="td hidden" aria-label="Task document" title="Task document (.md)">MD</button>
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
-      <button class="fsz" aria-label="Text size: medium" title="Text size: S / M / L">M</button>
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
@@ -2425,8 +2424,6 @@ function buildCell(s) {
   for (const b of cell.querySelectorAll('.jump button')) {
     b.onclick = (e) => { e.stopPropagation(); jumpTo(cell, s.name, b.dataset.j); };
   }
-  cell.querySelector('.fsz').onclick = (e) => { e.stopPropagation(); cycleSize(); };
-  syncSizeBtn(cell);
   cell.querySelector('.rn').onclick = (e) => { e.stopPropagation(); beginInlineRename(cell.querySelector('.name'), s.name); };
   // one tap = select the card and put the cursor in the message box; two taps = open it as a full card.
   // The cursor waits out the double-tap window so the keyboard doesn't open under the second tap.
@@ -6048,6 +6045,10 @@ async function voiceDone() {
   } catch (err) { toast(`transcription failed: ${err.message}`, 5000); }
   finally { voice.busy = false; voiceUi(); }
 }
+// one S / M / L button in the dock sizes every card's text (owner 2026-11-29; it was in each card header)
+$('#sizeBtn').onpointerdown = (e) => e.preventDefault();
+$('#sizeBtn').onclick = cycleSize;
+syncSizeBtn();
 els.micBtn.onpointerdown = (e) => e.preventDefault();
 els.micBtn.onclick = () => {
   if (voice.busy) return;

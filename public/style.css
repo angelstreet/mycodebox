@@ -2239,6 +2239,12 @@ body.res-hidden .topbar .summary{ margin-left:auto; }
 .dock .mic{ background:var(--bg-3); color:var(--ink-2); border:1px solid var(--line-2); border-radius:10px; width:42px; height:42px; flex:0 0 42px; display:flex; align-items:center; justify-content:center; }
 .dock .mic.rec{ background:var(--waiting); border-color:var(--waiting); color:#fff; animation:blink 1s infinite; }
 .dock .mic.busy{ opacity:.5; cursor:progress; }
+.dock .mic.fsz{ color:var(--accent); font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+/* owner 2026-11-29: a card header says "need you" in words, not with a dot */
+.state .ny{ display:none; }
+.cell .h .state.waiting .dot{ display:none; }
+.cell .h .state.waiting .ny{ display:inline; white-space:nowrap; }
+.cell .h .state.waiting{ padding:2px 8px; }
 /* Attach button: while a /api/upload is in flight, dim the button and swap the paperclip
    for the loader spinner so the owner sees the upload is happening. Removes the 'click and
    nothing happens' silence. */
@@ -2390,16 +2396,17 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 #askPopup .ap-name{ flex:1 1 auto; }
 
 /* phones: the send target gets its own wide slot (full session name) — QF-14 layout:
-   row 1 = [toggle] [tchip(200 px)] (forced wrap because tchip is fixed-width)
-   row 2 = [mic] [attach (immediately right of mic)] [sendInput] [send] */
+   row 1 = [toggle] [tchip, fills the row, which forces the wrap]
+   row 2 = [S/M/L] [sendInput] [send] [mic] [attach] (owner 2026-11-29) */
 @media (max-width: 600px){
   .dock .row{ flex-wrap:wrap; align-items:center; }
   .dock .row > #dockToggle{ order:0; }
-  .dock .row > .tchip{ order:1; flex:0 0 200px; width:200px; max-width:none; min-width:0; }
-  .dock .row > #micBtn{ order:2; }
-  .dock .row > #attachBtn{ order:3; }
-  .dock .row > #sendInput{ order:4; flex:1 1 0; min-width:120px; }
-  .dock .row > #sendBtn{ order:5; }
+  .dock .row > .tchip{ order:1; flex:1 0 calc(100% - 64px); width:auto; max-width:none; min-width:0; }
+  .dock .row > #sizeBtn{ order:2; }
+  .dock .row > #sendInput{ order:3; flex:1 1 0; min-width:60px; }
+  .dock .row > #sendBtn{ order:4; }
+  .dock .row > #micBtn{ order:5; }
+  .dock .row > #attachBtn{ order:6; }
   .tchip .tn{ flex:1; }
 }
 
@@ -2973,9 +2980,7 @@ body.fv-page{ margin:0; background:var(--bg); }
   .sheet.platforms .pf-row:not([data-res]) .pf-w{ flex:0 1 auto; overflow-wrap:normal; white-space:nowrap; }
 }
 
-/* owner 2026-11-24: card header = text size S/M/L + fullscreen, no "n / N" counter */
-.cell .h .fsz{ flex-shrink:0; min-width:36px; height:30px; padding:0 8px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
-.grid-pane .cell .h .fsz{ display:none; }
+/* owner 2026-11-24: fullscreen button in the card header, no "n / N" counter */
 .card-pane .cell .h .open{ display:inline-flex; width:36px; height:30px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; align-items:center; justify-content:center; }
 
 /* owner 2026-11-25: compact Parked list - time since the last message on every row, Resume only on hover (always shown where there is no hover), a search box */

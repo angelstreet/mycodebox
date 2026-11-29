@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Bottom bar and card headers (owner 2026-11-29)** — the voice button sits between Send and Attach; one S / M / L button left of the message box sizes the text of every card and is gone from the card headers; a card that needs you says "need you" in its header instead of showing a dot. · area: dashboard
+
 - **Suggestions have their own tile, empty tiles are hidden, and one button folds the rows** — the suggestions left to you are a Suggestions tile in the top row (a click opens the yes / no list); a tile with nothing in it is hidden so the others get the room; the chevron next to the bell hides or shows both rows under the bar, the filter chips and the tiles, at once. In plain words: more room for the sessions, and the suggestions are seen at a glance · area: dashboard
 
 - **One task id per goal** — a session's goal now gets an id (`T-<date>-<6 hex>`) that the integration lane stamps on each of the session's requests (`integrate request --task` for a Mac or cloud session), and every lane state, merge, deploy version and the done line lands in `<state>/tasks.jsonl`; `node scripts/task.js <id>` prints it. In plain words: one id shows what was asked, what merged, what deployed and what the session said at the end · area: harness-v2
