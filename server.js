@@ -912,6 +912,15 @@ const loadFocusConfig = () => {   // asked for every session of every poll: pars
     return focusCache.config;
   } catch { return FOCUS_OFF; }
 };
+// Switches read live (dry -> live without a restart; the manager's own config is read once at start): parsed again when the file changed.
+const liveCfgCache = { key: '', json: {} };
+const liveManagerKey = (k) => {
+  try {
+    const st = statSync(managerConfigFile), key = `${st.mtimeMs}:${st.size}`;
+    if (key !== liveCfgCache.key) { liveCfgCache.json = JSON.parse(readFileSync(managerConfigFile, 'utf8')) || {}; liveCfgCache.key = key; }
+    return liveCfgCache.json[k];
+  } catch { return managerConfig()[k]; }
+};
 const askSessions = { mtime: 0, by: new Map() };
 const askSessionOf = (id) => {   // sync: a push is judged where it is recorded
   try {
@@ -1331,7 +1340,7 @@ function reopenFinal(session, by, why) {
 const tasks = createTasks({ stateDir: STATE_DIR });
 // Stage 5 (owner 2026-11-29, tester-worker.js): after a deploy a tester that is not the developer checks the task's "Done when" lines on
 // live dev; a reopen verdict reopens the task with its developer. manager.json `testerWorker`: { mode: dry (default) | live | off, dirs }.
-const testerCfg = () => { const t = managerConfig().testerWorker; return typeof t === 'string' ? { mode: t } : (t && typeof t === 'object' ? t : {}); };
+const testerCfg = () => { const t = liveManagerKey('testerWorker'); return typeof t === 'string' ? { mode: t } : (t && typeof t === 'object' ? t : {}); };
 const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   mode: (repo) => { const c = testerCfg(); if (c.mode === 'off') return 'off'; if (c.mode !== 'live') return 'dry'; return !Array.isArray(c.liveRepos) || c.liveRepos.includes(repo) ? 'live' : 'dry'; },
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
@@ -1346,7 +1355,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   log: { error: (...a) => console.error(...a) } });
 // Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.
 // manager.json `codeReviewTrial`: { mode: off (default) | dry | report, repos, model (fable), maxPerDay (40), risky }.
-const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => managerConfig().codeReviewTrial,
+const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => liveManagerKey('codeReviewTrial'),
   diffOf: async (r) => {
     const clone = loadIntegrationConfig(STATE_DIR).repos[r.repo]?.clone;
     if (!clone) return { error: `no clone for ${r.repo}` };

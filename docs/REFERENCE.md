@@ -1923,7 +1923,7 @@ per request (`runs.jsonl` row `kind: run`). The developer's own done no longer c
 `tested` (the last verdict), and a task is closed only by a `pass` after its last reopen; the developer is free after its done
 (nobody waits on the tester), and a later `reopen` brings it back. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
 "dirs": { "<repo>": "<main checkout>" }, "model": "sonnet", "liveRepos": ["<repo>"] }`; with `liveRepos`, `live` applies to those
-repos only and the others stay `dry`. Default `dry`: one row per due request with `wouldStart`, nothing
+repos only and the others stay `dry`. Read live (no restart: the file is parsed again when it changes). Default `dry`: one row per due request with `wouldStart`, nothing
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
@@ -1938,7 +1938,7 @@ other than the developer's (`fable` by default) with a reviewer prompt that asks
 secrets, deploy / infra / systemd / nginx dirs, deploy scripts, `safe-restart`, `.github/workflows/`), `wouldBlock` (a medium or high
 finding on a risky path: what would block in the target), and the cost proxy (`promptChars`, `replyChars`, `ms`; the CLI gives no
 token count). manager.json `codeReviewTrial`: `{ "mode": "off" | "dry" | "report", "repos": [...], "model": "fable", "maxPerDay": 40,
-"risky": [regex] }`; default `off`; `dry` writes rows only; `report` also sends the findings to the developer session, marked
+"risky": [regex] }`, read live (no restart); default `off`; `dry` writes rows only; `report` also sends the findings to the developer session, marked
 report only. The week's measure: reads, findings per read, findings confirmed by hand, `wouldBlock` count, median `ms`.
 
 ## UI review gate (owner, 2026-11-25)
