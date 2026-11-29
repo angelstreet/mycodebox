@@ -497,9 +497,14 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (r.priority && !r.priority.used) { r.priority.used = iso(); persist(r); }
   }
   // Every changed path is a doc (merge-policy's isDocFile: no runtime doc) or a test file. A repo that deploys itself after every
-  // merge has no "no deploy" request, so no fast one; `fastLane: false` in its config turns it off.
+  // merge has no "no deploy" request, so no fast one; `fastLane: false` in its config turns it off. Convention files (VERSION.txt,
+  // which every VirtualPyTest branch bumps) are left out as in docsOnlyRange: no VPT request was ever fast before (2026-11-29).
+  // Queue order only: a fast request still runs every step.
   const TEST_FILE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)test_[^/]*\.py$|_test\.py$/;
-  const fastPaths = (files) => files.length > 0 && files.every((f) => isDocFile(f) || TEST_FILE.test(f));
+  const fastPaths = (files, c) => {
+    const real = files.filter((f) => !isConvention(f, resolvable(c)));
+    return real.length > 0 && real.every((f) => isDocFile(f) || TEST_FILE.test(f));
+  };
   // The returned request an approval answers: the branch's latest final request, returned for approval at a known commit.
   const heldReturn = (r) => {
     const last = [...reqs.values()].filter((x) => x !== r && !(x.early && x.outcome !== 'needs_approval') && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
@@ -1895,7 +1900,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // queue order: "fast" is read from the changed paths of this tip
     if (c.fastLane !== false && c.deploy?.kind !== 'self') {
       const nm = await G(r, c, ['diff', '--name-only', `${tips.target}...${tips.branch}`]);
-      const fast = nm.code === 0 && fastPaths(String(nm.out || '').split('\n').filter(Boolean));
+      const fast = nm.code === 0 && fastPaths(String(nm.out || '').split('\n').filter(Boolean), c);
       if (fast) r.fast = { sha: tips.branch, at: iso() }; else delete r.fast;
     }
     const asked = { ...r, branchSha: tips.branch };   // r itself is written only when the request is returned

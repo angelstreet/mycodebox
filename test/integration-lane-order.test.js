@@ -55,12 +55,15 @@ test('fast: requests whose changed paths are only docs or tests go before code, 
   w.branch('docs', { 'docs/guide.md': 'hello\n', 'README.md': 'x\n' });
   w.branch('tests', { 'tests/test_x.py': 'def test_x(): pass\n', 'test/y.test.js': 'x\n' });
   w.branch('mixed', { 'docs/a.md': 'x\n', 'src2.js': 'x\n' });
+  w.branch('docsver', { 'docs/b.md': 'x\n', 'VERSION.txt': '2\n' });   // a convention file (VERSION.txt) does not make it code
+  w.branch('veronly', { 'VERSION.txt': '3\n' });                       // nothing but a convention file: not fast
   const { lane } = mk(w);
-  const ids = ['code', 'docs', 'mixed', 'tests'].map((b) => add(lane, b, { note: 'docs only, no deploy' })); await lane.idle();
-  const [code, docs, mixed, tests] = ids;
-  assert.deepEqual(lane.queueOrder('env-a'), [docs, tests, code, mixed]);
+  const ids = ['code', 'docs', 'mixed', 'tests', 'docsver', 'veronly'].map((b) => add(lane, b, { note: 'docs only, no deploy' })); await lane.idle();
+  const [code, docs, mixed, tests, docsver, veronly] = ids;
+  assert.deepEqual(lane.queueOrder('env-a'), [docs, tests, docsver, code, mixed, veronly]);
+  assert.ok(lane.get(docsver).fast); assert.equal(lane.get(veronly).fast, undefined);
   assert.ok(lane.get(docs).fast); assert.equal(lane.get(code).fast, undefined); assert.equal(lane.get(mixed).fast, undefined);
-  assert.equal(lane.get(code).position, 3);
+  assert.equal(lane.get(code).position, 4);
   const off = mk(w, {}, { fastLane: false });
   const ids2 = ['code', 'docs'].map((b) => add(off.lane, b)); await off.lane.idle();
   assert.deepEqual(off.lane.queueOrder('env-a'), ids2);
