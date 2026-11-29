@@ -29,7 +29,7 @@ export function summarize(task, events) {
     task, session: ev.find((e) => e.session)?.session || null, goal: by('goal')[0]?.goal || null, requests: reqs,
     merged: lane.filter((e) => e.state === 'merged' || e.mergeSha).map((e) => ({ request: e.request, sha: e.mergeSha || null, at: e.at })).filter((x, i, a) => a.findIndex((y) => y.request === x.request) === i),
     deployed: lane.filter((e) => e.state === 'deployed').map((e) => ({ request: e.request, deploy: e.deploy || null, version: e.version || null, at: e.at })),
-    live: last(by('live')), reopened: by('reopened').length, done: last(by('done')), events: ev.length,
+    live: last(by('live')), tested: last(by('tested')), reopened: by('reopened').length, done: last(by('done')), events: ev.length,
   };
 }
 
@@ -70,7 +70,7 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
       for (const e of read()) {
         if (e.task !== task) continue;
         if (e.kind === 'reopened') open = e;
-        else if (open && ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed' && e.request !== open.request))) open = null;
+        else if (open && ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'tested' && e.verdict === 'pass') || (e.kind === 'lane' && e.state === 'deployed' && e.request !== open.request))) open = null;
       }
       return open;
     },

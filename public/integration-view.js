@@ -183,7 +183,8 @@ export function storyOf(raw, now = Date.now()) {
     case 'merged_ci_superseded': return `Done: merged into ${r.target || 'main'} ${fmtAgo(end, now)}; a newer merge replaced its GitHub check.${timing}`;
     case 'merged_ci_red': return `Merged into ${r.target || 'main'}, but the GitHub checks failed afterwards. The session must fix it.`;
     case 'deploy_failed': return `Merged into ${r.target || 'main'}, but the deploy to ${where || 'its server'} failed.`;
-    case 'returned': case 'returned_after_deploy': return `Sent back to ${r.session || 'its author'}, nothing merged: it failed at "${stepText((r.steps || []).filter((s) => s.ok === false).at(-1)?.name || r.step)}". The session fixes it and asks again.`;
+    case 'returned_after_deploy': return `Merged, then sent back to ${r.session || 'its author'}: its UI review failed after the ${r.deployed || r.selfDeploy ? 'deploy' : 'merge'}. The merge stays; the task is reopened with its developer.`;
+    case 'returned': return `Sent back to ${r.session || 'its author'}, nothing merged: it failed at "${stepText((r.steps || []).filter((s) => s.ok === false).at(-1)?.name || r.step)}". The session fixes it and asks again.`;
     case 'cancelled': return `Cancelled ${fmtAgo(end, now)}; nothing was merged.`;
     default: return `${LABEL[r.state] || r.state}.`;
   }

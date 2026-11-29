@@ -1,0 +1,114 @@
+// Stage 5 of the five stages (owner 2026-11-29): after a deploy (final `deployed`, or `merged` when nothing deploys) a tester that is
+// not the developer checks the task's "Done when" lines on the live dev version, keeps proof, and ends with a verdict:
+//   pass       the task's lines hold on live dev (recorded `tested` on the task; it clears an open reopen)
+//   reopen     a "Done when" line is not met: the task is reopened with the same developer (tasks.reopen, cause `tester`) and woken
+//   found-bug  something else is broken (the tester filed it): recorded, the task is not reopened
+// The tester posts it with scripts/tester-verdict (POST /api/tester/verdict, loopback). It must not be the developer session.
+// Mode in manager.json `testerWorker.mode` (or a bare string): 'dry' (default: one row per due request in <state>/tester/runs.jsonl,
+// nothing started), 'live' (starts the tester session with cbsession), 'off'. `testerWorker.dirs` { repo: main checkout } names
+// where a tester of that repo starts (cbsession makes its own worktree); a repo without one is skipped with a row that says so.
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { isTaskId as isTask } from './tasks.js';
+
+export const VERDICTS = ['pass', 'reopen', 'found-bug'];
+export const TESTER_PREFIX = 'tester-';
+
+// Pure: the final lane notice -> why no tester is due ('' = due)
+export function notDue(r, e) {
+  if (!e?.final) return 'not final';
+  if (!(r.state === 'deployed' || (r.state === 'merged' && !r.deployScope))) return `state ${r.state}`;
+  if (r.docsOnly) return 'docs only';
+  if (!isTask(r.task)) return 'no task';
+  const dev = r.forSession || r.session;
+  if (!dev) return 'no developer session';
+  if (String(dev).startsWith(TESTER_PREFIX)) return 'the developer is a tester';
+  return '';
+}
+
+export const testerName = (r) => `${TESTER_PREFIX}${String(r.id).replace(/^int-/, '').slice(-10)}`;
+
+// Pure: the tester's brief
+export function testerBrief(r, { goal = '', parts = [], url = '' } = {}) {
+  const dev = r.forSession || r.session;
+  const lines = parts.length ? parts.map((p, i) => `${i + 1}. ${p}`).join('\n') : '(none recorded: test the goal itself, as one line)';
+  return `You are the TESTER of task ${r.task}, not its developer (${dev}). Do not edit, commit or push code; do not message ${dev}.
+
+Goal of the task: ${goal || '(not recorded)'}
+Done when:
+${lines}
+
+What landed: integration ${r.id}, ${r.repo} ${r.branch} merged as ${String(r.mergeSha || '').slice(0, 12)}${r.state === 'deployed' ? `, deployed (${r.deployScope || 'deploy'})` : ', merged (no deploy)'}.
+
+Do this:
+1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
+   per the vpt-headless-verify skill for a web page). Keep the proof: a screenshot path, a command and its output, a run id.
+   A line you cannot check from here: say why, it is not a pass.
+2. End with exactly one verdict, posted once:
+   scripts/tester-verdict --request ${r.id} --verdict pass --proof "<per line: n. evidence>"
+   scripts/tester-verdict --request ${r.id} --verdict reopen --line <n> --proof "<what failed, with the evidence>"
+   scripts/tester-verdict --request ${r.id} --verdict found-bug --bug <found-bug id> --proof "<evidence>"
+   reopen = a "Done when" line is not met (the developer gets the task back); found-bug = something else broke (file it first).
+3. Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
+}
+
+export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, now = Date.now, log = console } = {}) {
+  const dir = join(stateDir, 'tester');
+  const file = join(dir, 'runs.jsonl');
+  const iso = () => new Date(now()).toISOString();
+  const read = () => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+  const write = (row) => { try { mkdirSync(dir, { recursive: true }); appendFileSync(file, JSON.stringify({ at: iso(), ...row }) + '\n'); } catch (e) { log.error?.('[tester]', e.message); } return row; };
+  const runOf = (request) => read().filter((x) => x.request === request && x.kind === 'run').at(-1) || null;
+
+  // the lane's final notice -> a row (dry / skipped) or a started tester (live); once per request
+  async function onLane(r, e) {
+    const m = mode();
+    if (m === 'off' || !e?.final) return null;
+    const why = notDue(r, e);
+    if (why) return null;
+    if (runOf(r.id)) return null;
+    const dev = r.forSession || r.session, name = testerName(r);
+    const base = { kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: dev, tester: name, state: r.state, mergeSha: r.mergeSha || null };
+    const cwd = dirOf(r.repo);
+    if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
+    let g = { goal: '', parts: [] };
+    try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
+    const brief = testerBrief(r, g);
+    if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
+    const promptFile = join(dir, 'briefs', `${name}.md`);
+    try {
+      mkdirSync(join(dir, 'briefs'), { recursive: true });
+      writeFileSync(promptFile, brief);
+      await startSession({ name, cwd, promptFile });
+    } catch (err) { return write({ ...base, mode: 'live', started: false, error: String(err?.message || err).slice(0, 300) }); }
+    return write({ ...base, mode: 'live', started: true, parts: (g.parts || []).length, promptFile });
+  }
+
+  // POST /api/tester/verdict -> { status, body }
+  async function verdict(b = {}) {
+    const { request, verdict: v, line = null, bug = null, by = '' } = b;
+    const proof = String(b.proof || '').trim();
+    if (!VERDICTS.includes(v)) return { status: 400, body: { ok: false, error: `verdict must be one of ${VERDICTS.join(', ')}` } };
+    const run = runOf(request);
+    if (!run) return { status: 404, body: { ok: false, error: `no tester run for ${request}` } };
+    if (!by || by === run.developer) return { status: 403, body: { ok: false, error: 'the verdict comes from the tester, never from the developer session' } };
+    if (proof.length < 10) return { status: 400, body: { ok: false, error: 'proof is required (per line: what you ran or looked at, and what it showed)' } };
+    if (v === 'reopen' && !line) return { status: 400, body: { ok: false, error: 'reopen names the "Done when" line that is not met (--line <n>)' } };
+    if (v === 'found-bug' && !bug) return { status: 400, body: { ok: false, error: 'found-bug names the bug id (--bug <id>)' } };
+    if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
+    const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), proof: proof.slice(0, 2000), mode: run.mode });
+    record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), proof: proof.slice(0, 300) });
+    let reopened = null;
+    if (v === 'reopen') {
+      reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', detail: `Done when line ${line}: ${proof}` });
+      if (reopened) {
+        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\nProof: ${proof.slice(0, 1200)}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
+        catch (e) { log.error?.('[tester] wake', e.message); }
+      }
+    }
+    return { status: 200, body: { ok: true, verdict: row, reopened: !!reopened } };
+  }
+
+  return { file, read, onLane, verdict, runOf };
+}

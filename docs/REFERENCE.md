@@ -1904,6 +1904,42 @@ Optional `"fixWindow": {"from": 1, "to": 6, "tz": "Europe/Zurich"}` (owner, 2026
 "fixer waits for 01:00"; the red gets its dispatch on the first tick inside the window. A running fixer keeps working past the end. Missing or `null` = always on.
 `GET /api/ci-watch` shows the last verdict, the action and the red streak.
 
+## Tester after the deploy (owner 2026-11-29)
+
+Stage 5 of the five stages (`docs/v2/INTEGRATION-LANE.md`). On a final lane notice `deployed`, or `merged` when the request has no
+deploy scope, of a request that carries a task id and is not docs-only, `tester-worker.js` briefs a tester that is never the
+developer session: the task's Goal and its "Done when" lines (goal store, the developer's first prompt), the integration id, branch
+and merge commit. The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
+with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows):
+
+| Verdict | Needs | What happens |
+|---|---|---|
+| `pass` | proof | task event `tested` (verdict pass); it clears an open reopen like a live match |
+| `reopen` | `--line <n>`, proof | `tasks.reopen(task, cause: tester)`, the developer is woken once with the line and the proof; its done line is refused while the reopen is open (goal gate `reopenedOf`) |
+| `found-bug` | `--bug <id>` (filed first), proof | task event `tested` (found-bug); the task is not reopened |
+
+Refused: a verdict from the developer session (403), without proof (400), a second verdict for the same request (409). One tester
+per request (`runs.jsonl` row `kind: run`). The developer's own done no longer closes the task: the task's summary carries
+`tested` (the last verdict), and a task is closed only by a `pass` after its last reopen; the developer is free after its done
+(nobody waits on the tester), and a later `reopen` brings it back. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
+"dirs": { "<repo>": "<main checkout>" }, "model": "sonnet" }`. Default `dry`: one row per due request with `wouldStart`, nothing
+started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the
+no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
+other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
+
+## Code review trial (owner 2026-11-29)
+
+Stage 2 of the five stages, as a trial. On the final lane notice of a pushed request (not docs-only, not a revert),
+`code-review-trial.js` gives the merged diff (`<mergeSha>^1..<mergeSha>` in the lane clone, cut at 60 000 characters) to a model
+other than the developer's (`fable` by default) with a reviewer prompt that asks for real defects only, one `FINDING <high|medium|low>
+<file>[:<line>] <text>` line each, or `NO FINDINGS`. It never blocks. One row per request in `<state>/code-review/rows.jsonl`
+(`GET /api/code-review/rows`): findings, the files matching the risky paths (migrations, `.sql`, auth / login / permissions, sudoers /
+secrets, deploy / infra / systemd / nginx dirs, deploy scripts, `safe-restart`, `.github/workflows/`), `wouldBlock` (a medium or high
+finding on a risky path: what would block in the target), and the cost proxy (`promptChars`, `replyChars`, `ms`; the CLI gives no
+token count). manager.json `codeReviewTrial`: `{ "mode": "off" | "dry" | "report", "repos": [...], "model": "fable", "maxPerDay": 40,
+"risky": [regex] }`; default `off`; `dry` writes rows only; `report` also sends the findings to the developer session, marked
+report only. The week's measure: reads, findings per read, findings confirmed by hand, `wouldBlock` count, median `ms`.
+
 ## UI review gate (owner, 2026-11-25)
 
 The reviewer itself is in the product repo (`scripts/review/ui_review*.py`, page map `ui_pages.jsonl`, rules and measured
@@ -1923,6 +1959,17 @@ target's visual files move. At its turn the gate reuses that verdict (step `ui-r
 only when `git diff` between the queued merge commit and the real one shows no visual file: the verdict still covers exactly
 what is pushed. Otherwise, or after a `cannot`, the slot reviews as before; before it does, any queued review of another
 request is stopped so the slot never waits for the machine lock behind it. A queued `fail` returns the request at its turn.
+
+**The turn never waits for the UI review** (2026-11-29, five stages, repo switch `uiReviewInTurn: 'never'`; `wait` or absent: as
+above). A verdict belongs to the branch commit: a queued verdict of the same `branchSha` (`uiPre.head`), an earlier turn's
+(`uiTurn`) or an earlier late one (`uiBranch`) counts at the turn whatever moved on the target since (step `ui-review`,
+`info.branch`; the queued review is not run again because main moved). None ready: the step records `pending`, the merge goes
+ahead, and after the push `lateReview` takes the queued review still running for this request, or reviews the pushed merge in
+`wt/<id>-l` at the queued machine priority. Its verdict is kept as `uiBranch` { branchSha, u, at, from }. A late `fail` turns
+the final request into `returned_after_deploy` (`lateCause: ui_review_late`, the merge stays), which reopens the task with its
+developer (`tasks.reopen`, server notify); a late `cannot` is a `liveUnchecked` notice. A restart leaves `uiLate: 'pending'`
+and start() runs it again within 2 h of the push. In this mode the turn stops no queued review of another request and nothing
+of it holds `restart-hold.json` (no review runs in the turn).
 
 **Tested while queued** (2026-11-29, repo switch `testWhileQueued: true`, set for virtualpytest): a busy lane (19 requests/h)
 made each request wait for every test ahead of it. A queued request is merged in `<state>/integration/wt/<id>-t` on the
@@ -1954,6 +2001,7 @@ reviewer (crash, timeout, failed export; `broke`) reads "not your branch"; its o
 | Where | What | A fail |
 |---|---|---|
 | lane, after tests, before the push | request diff touches `uiReview.paths` (tests and `.md` do not count) | `returned`, `outcome: ui_review`; the table goes to the session; digest only, the owner is not told |
+| lane, after the push (`uiReviewInTurn: 'never'`, no verdict of the branch commit ready at the turn) | the pushed merge, or the queued review still running | final state becomes `returned_after_deploy` (`lateCause: ui_review_late`, the merge stays); the task is reopened with its developer |
 | lane, after a deploy whose scope is in `liveScopes` | same paths; runs after the request is already final `deployed` (the requester and `integrate wait` are told at the deploy) | state `returned_after_deploy` (the merge stays), a second final line to the session |
 | nightly, first tick after 03:00 UTC | key pages, new findings only | manager event `ui-review:nightly:<day>` |
 | a `needs-owner` stop on something visual (`ui-review-ask.js`; the manager's `asks` alert of a finished turn) | the `.html` / `.svg` files the text names, else the session's branch (pictures are evidence, never the deliverable; a mockup shown only as a picture or artifact is asked for its HTML) | owner push held, table sent to the session; after 2 rounds the owner is pushed with "STILL FAILING"; a review that cannot run never swallows the ask |

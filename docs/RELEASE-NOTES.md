@@ -8,6 +8,14 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Focus projects: you can limit “Needs you” to chosen projects** — while it is on, sessions and suggestions of other projects do not show as needing you, are not pushed or read aloud, and do not wake the manager. Nothing is removed or answered, and switching it off brings them back. Off by default (`manager.json` `focusProjects`) · area: needs-you
 
+- **Code review trial: a second model reads each merged diff, never blocking (five stages, stage 2)** — nothing read a change's code but its author. After the push, a different model (Fable by default) now lists real defects in the diff, one row per request with its cost and the risky paths it touches (migrations, auth, infra, deploy scripts). It measures cost and catches for a week before anything blocks. `codeReviewTrial.mode`: off (default), dry (rows only) or report (findings to the developer) · area: integration lane
+
+- **A tester after the deploy, dry first (five stages, stage 5)** — the developer used to be the only one to say its task worked. After a deploy (or a merge with nothing to deploy) a tester that is not the developer now checks the task's "Done when" lines on live dev and posts pass, reopen or found-bug with proof (`scripts/tester-verdict`). A reopen gives the task back to its developer and holds its done line. Ships as `dry` (rows in `tester/runs.jsonl`, nothing started); `testerWorker.mode: live` starts the testers · area: harness
+
+- **The phone session list shows every session again** — phones applied a hidden "tasks only" filter by default, so with one TASK session the list showed only that one, with no button to turn it off. The filter is now off by default and never applies on phones · area: dashboard
+
+- **The lane turn no longer waits for the UI review (`uiReviewInTurn: 'never'`, five stages)** — on 11-29 a request with a visual diff spent a median 6.3 min in the turn (max 85 min), mostly its UI review, re-run each time main moved. The verdict now belongs to the branch commit: one made while queued counts whatever landed since; with none ready the merge goes ahead and the pushed merge is reviewed after. A late fail reopens the task with its developer (`returned_after_deploy`, the merge stays). Default `wait` keeps the old behaviour · area: integration lane
+
 - **A suggestion approved by the later second review now reaches its session** — it was only recorded: no message and no new round, so approved work was missed. A yes now starts the round and tells the session; a no wakes nobody. A summary reminder also waits 2 minutes after another message to that session, then goes out later · area: suggestions
 
 - **The manager answers a duplicated suggestion once** — the manager's list merges two sessions' copies of the same action, as the owner's list already did, and one answer covers both; on 2026-11-29 it had said yes to one copy and no to the other · area: suggestions

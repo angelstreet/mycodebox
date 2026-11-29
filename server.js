@@ -135,6 +135,8 @@ import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
+import { createTesterWorker } from './tester-worker.js';
+import { createCodeReviewTrial } from './code-review-trial.js';
 import { liveFromLog, readCommit } from './live-version.js';
 import { createDashboardLoad } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
@@ -1327,6 +1329,34 @@ function reopenFinal(session, by, why) {
 // <state>/goals.json; the gate asks the owner's "did you reach the goal?" once per done and bounces a reply without the goal or evidence.
 // Harness v2 step 1 (tasks.js): a new goal is a new task id; the lane stamps it on the session's requests, the done check adds the done line.
 const tasks = createTasks({ stateDir: STATE_DIR });
+// Stage 5 (owner 2026-11-29, tester-worker.js): after a deploy a tester that is not the developer checks the task's "Done when" lines on
+// live dev; a reopen verdict reopens the task with its developer. manager.json `testerWorker`: { mode: dry (default) | live | off, dirs }.
+const testerCfg = () => { const t = managerConfig().testerWorker; return typeof t === 'string' ? { mode: t } : (t && typeof t === 'object' ? t : {}); };
+const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
+  mode: () => (['live', 'off'].includes(testerCfg().mode) ? testerCfg().mode : 'dry'),
+  dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
+  goalOf: async (dev) => { const g = goals.get(dev); return { goal: g?.goal || '', parts: g?.parts || [] }; },
+  startSession: async ({ name, cwd, promptFile }) => {
+    if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
+    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: 180000 });
+  },
+  sendToSession: (name, text) => harnessSend(name, text),
+  reopen: (task, o) => tasks.reopen(task, o),
+  record: (task, kind, data) => tasks.record(task, kind, data),
+  log: { error: (...a) => console.error(...a) } });
+// Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.
+// manager.json `codeReviewTrial`: { mode: off (default) | dry | report, repos, model (fable), maxPerDay (40), risky }.
+const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => managerConfig().codeReviewTrial,
+  diffOf: async (r) => {
+    const clone = loadIntegrationConfig(STATE_DIR).repos[r.repo]?.clone;
+    if (!clone) return { error: `no clone for ${r.repo}` };
+    const g = async (args) => (await exec('git', ['-C', clone, ...args], { maxBuffer: 64 * 1024 * 1024, timeout: 60000 })).stdout;
+    const range = [`${r.mergeSha}^1`, r.mergeSha];
+    return { files: (await g(['diff', '--name-only', ...range])).split('\n').filter(Boolean), stat: await g(['diff', '--stat', ...range]), diff: await g(['diff', ...range]) };
+  },
+  ask: (prompt, { model, system }) => askOpusOnAccounts(prompt, { model, system, accounts: () => usableAccounts(STATE_DIR),
+    onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'code-review-trial'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the code review trial' }).catch(() => {}); } }),
+  send: (name, text) => harnessSend(name, text), log: { error: (...a) => console.error(...a) } });
 const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
   onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), source: e.source }) });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
@@ -3855,6 +3885,16 @@ async function handleHttp(req, res) {
     try { return json(res, 200, closeSuggestion(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }   // every suggestion and the owner's yes / no (suggestions.js)
+  if (req.method === 'GET' && p === '/api/code-review/rows') return json(res, 200, { ok: true, rows: codeReviewTrial.read().slice(-200) });   // code review trial rows (code-review-trial.js)
+  if (p === '/api/tester/verdict' || p === '/api/tester/runs') {   // stage 5 tester (tester-worker.js): loopback only (scripts/tester-verdict)
+    if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: 'loopback only' });
+    if (req.method === 'GET' && p === '/api/tester/runs') return json(res, 200, { ok: true, rows: testerWorker.read().slice(-200) });
+    if (req.method === 'POST' && p === '/api/tester/verdict') {
+      try { const r = await testerWorker.verdict(await readJsonBody(req)); return json(res, r.status, r.body); }
+      catch (err) { return json(res, err instanceof SyntaxError ? 400 : 500, { ok: false, error: err.message }); }
+    }
+    return json(res, 405, { ok: false, error: 'GET /api/tester/runs or POST /api/tester/verdict' });
+  }
   if (req.method === 'GET' && p === '/api/goal-check') return json(res, 200, await goalGate.snapshot());   // bounced dones per session today (goal-check.js)
   if (req.method === 'GET' && p === '/api/done-check') return json(res, 200, doneCheck.snapshot());   // sessions whose STATUS done disagrees with git
   if (p === '/api/bugs' || p.startsWith('/api/bugs/')) {   // found-bug channel: loopback only (scripts/found-bug)
@@ -4060,6 +4100,8 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
       tasks.lane(r, e);
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
       if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) tasks.reopen(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
+      if (e?.final) testerWorker.onLane(r, e).catch((err) => console.error('[tester]', err.message));
+      if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
     return integrationHooks.notify(r, e);
   }, taskOf: (s) => (s ? goals.taskOf(s) : null), log: (...a) => console.error('[integration]', ...a),

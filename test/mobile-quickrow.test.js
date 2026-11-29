@@ -7,14 +7,14 @@ import { runInNewContext } from 'node:vm';
 const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 
-function shownSessions(names, { hidden = [], status = [], task = true } = {}) {
+function shownSessions(names, { hidden = [], status = [], task = true, phone = false } = {}) {
   const state = {
     sessions: names.map((name) => ({ name })), layout: { hidden },
     fTask: task, filter: status, fProject: [], fAgent: [],
   };
   const logic = app.slice(app.indexOf('function isTaskSession('), app.indexOf('// ---------- data ----------'));
   return [...runInNewContext(`${logic}\nvisibleSessions().map(({ name }) => name)`, {
-    state, displayName: (name) => name, filterStateOf: () => 'working',
+    state, phoneView: { matches: phone }, displayName: (name) => name, filterStateOf: () => 'working',
   })];
 }
 
@@ -25,6 +25,12 @@ test('the Tasks preference applies only when an unhidden task is available', () 
   assert.deepEqual(shownSessions(names), ['TASK-demo']);
   assert.deepEqual(shownSessions(names, { task: false }), names);
   assert.deepEqual(shownSessions(['example'], { status: ['done'] }), []);
+});
+
+test('a phone never cuts the list to the task sessions: it has no control to undo it, even with a saved choice', () => {
+  const names = ['example', 'TASK-demo'];
+  assert.deepEqual(shownSessions(names, { phone: true }), names);
+  assert.match(app, /\n  fTask:      false,/, 'off by default');
 });
 
 test('the quick filter row shows on the web and is display:none on phones', () => {
