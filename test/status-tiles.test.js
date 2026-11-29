@@ -8,10 +8,10 @@ import { tileHeadHtml, needsModel, needsRowsHtml, deployModel, deployRowsHtml, i
 
 const pub = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
-test('index.html holds the four tiles in order, app.js imports the builders, the service worker caches them', () => {
+test('index.html holds the five tiles in order, app.js imports the builders, the service worker caches them', () => {
   const html = readFileSync(join(pub, 'index.html'), 'utf8');
   const ids = [...html.matchAll(/class="tile [a-z]+ idle" id="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ['attention', 'deployBanner', 'integBar', 'leaseBar']);
+  assert.deepEqual(ids, ['attention', 'suggBar', 'deployBanner', 'integBar', 'leaseBar']);
   assert.match(readFileSync(join(pub, 'app.js'), 'utf8'), /from '\/status-tiles\.js'/);
   assert.match(readFileSync(join(pub, 'sw.js'), 'utf8'), /'\/status-tiles\.js'/);
 });
@@ -25,15 +25,15 @@ test('tile head: count, name, one line; an idle tile is a disabled button withou
   assert.match(idle, /disabled/); assert.match(idle, /<span class="tn">0<\/span>/);
 });
 
-test('Needs you: manager first, then sessions, suggestions last and never counted', () => {
+test('Needs you: manager first, then sessions; suggestions are not in it', () => {
   const m = needsModel({ waiting: [{ name: 's1', label: 'ui-audit', sub: '' }], mgrAsks: [{}, {}], parked: [{}, {}, {}] });
   assert.equal(m.count, 3);
-  assert.equal(m.line, '<b>manager</b> · 2 questions'); assert.equal(m.meta, '+2 more');
-  assert.deepEqual(m.items.map((i) => i.kind), ['mgr', 'session', 'parked']);
+  assert.equal(m.line, '<b>manager</b> · 2 questions'); assert.equal(m.meta, '+1 more');
+  assert.deepEqual(m.items.map((i) => i.kind), ['mgr', 'session']);   // the suggestions have their own tile
   const rows = needsRowsHtml(m.items);
-  assert.match(rows, /data-mgr="1"/); assert.match(rows, /data-session="s1"/); assert.match(rows, /data-parked="1"/); assert.match(rows, /data-needs/);
+  assert.match(rows, /data-mgr="1"/); assert.match(rows, /data-session="s1"/); assert.doesNotMatch(rows, /data-parked/); assert.match(rows, /data-needs/);
   const only = needsModel({ parked: [{}] });
-  assert.equal(only.count, 0); assert.equal(only.quiet, true); assert.equal(only.idle, false);
+  assert.equal(only.count, 0); assert.equal(only.idle, true);
   const none = needsModel({});
   assert.equal(none.idle, true); assert.equal(none.line, 'Nothing to answer');
   assert.match(needsModel({ waiting: [{ name: 'x', label: '<x>' }] }).line, /&lt;x&gt;/);
@@ -72,4 +72,14 @@ test('Leases: count and hosts; a lease in the way of a deploy says so', () => {
   assert.match(leaseModel([{}], { summary: 'pi1', blocks: true }).line, /blocks a deploy/);
   assert.equal(leaseModel([]).line, 'All hosts free');
   assert.equal(leaseModel([], { error: 'down' }).line, 'Registry unavailable');
+});
+
+test('Suggestions: its own tile, the first one on the line, idle when none', async () => {
+  const { suggestionsModel } = await import('../public/status-tiles.js');
+  const m = suggestionsModel([{ session: 'zz-a', n: 1, text: 'Show <it> once' }, { session: 'zz-a', n: 2, text: 'x' }, { session: 'zz-b', n: 1, text: 'y' }], { name: (s) => s.toUpperCase() });
+  assert.equal(m.count, 3); assert.equal(m.idle, false);
+  assert.equal(m.line, '<b>ZZ-A</b> · Show &lt;it&gt; once'); assert.equal(m.meta, '2 sessions');
+  assert.equal(suggestionsModel([{ session: 'a', n: 1, text: 't' }]).meta, '');
+  const none = suggestionsModel([]);
+  assert.equal(none.idle, true); assert.equal(none.count, 0);
 });
