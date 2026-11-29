@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester after the deploy, dry first (five stages, stage 5)** — the developer used to be the only one to say its task worked. After a deploy (or a merge with nothing to deploy) a tester that is not the developer now checks the task's "Done when" lines on live dev and posts pass, reopen or found-bug with proof (`scripts/tester-verdict`). A reopen gives the task back to its developer and holds its done line. Ships as `dry` (rows in `tester/runs.jsonl`, nothing started); `testerWorker.mode: live` starts the testers · area: harness
+
 - **The phone session list shows every session again** — phones applied a hidden "tasks only" filter by default, so with one TASK session the list showed only that one, with no button to turn it off. The filter is now off by default and never applies on phones · area: dashboard
 
 - **The lane turn no longer waits for the UI review (`uiReviewInTurn: 'never'`, five stages)** — on 11-29 a request with a visual diff spent a median 6.3 min in the turn (max 85 min), mostly its UI review, re-run each time main moved. The verdict now belongs to the branch commit: one made while queued counts whatever landed since; with none ready the merge goes ahead and the pushed merge is reviewed after. A late fail reopens the task with its developer (`returned_after_deploy`, the merge stays). Default `wait` keeps the old behaviour · area: integration lane
