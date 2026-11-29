@@ -4239,6 +4239,7 @@ server.listen(PORT, HOST, async () => {
     startedAt: Date.now() - process.uptime() * 1000,
     retry: (id) => integrationLane.retryRestart(id),
     runningCommit: () => RUNNING_COMMIT,
+    hasFile: async (live, sha, file) => { try { await exec('git', ['-C', live, 'cat-file', '-e', `${sha}:${file}`], { timeout: 10000 }); return true; } catch { return false; } },
     contains: async (live, newer, older) => { try { await exec('git', ['-C', live, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } },
     onResult: (r, v) => {
       tasks.live(r, { verdict: v.ok ? 'match' : v.live?.contains === false ? 'mismatch' : 'failed', running: v.live?.running || null, reason: v.reason || null });

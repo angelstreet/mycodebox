@@ -170,3 +170,18 @@ test('tick (Harness v2 step 2): restarted but running a commit without the merge
     assert.deepEqual(seen, [['int-1', false, false]]);
   } finally { h.cleanup(); }
 });
+
+test('tick: LIVE_CHECK_DRILL added by the merged commit fails this one check on purpose; a deploy that does not touch it passes', async () => {
+  for (const [changed, has, ok] of [[['LIVE_CHECK_DRILL', 'server.js'], true, false], [['server.js'], true, true], [['LIVE_CHECK_DRILL'], false, true]]) {
+    const reqs = [{ id: 'int-1', task: 'T-261129-abcdef', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-1.exit' }) }];
+    const seen = [];
+    const h = harness({ reqs, exits: { '/r/int-1.exit': 0 }, starts: { 'ghosty-sessions': T0 + 30e3 },
+      extra: { changedPaths: async () => changed, hasFile: async () => has, onResult: (r, v) => seen.push(v.ok) } });
+    try {
+      const out = await h.rc.tick();
+      assert.equal(out[0].ok, ok, JSON.stringify({ changed, has }));
+      if (!ok) { assert.equal(out[0].drill, true); assert.match(out[0].reason, /^drill: LIVE_CHECK_DRILL/); }
+      assert.deepEqual(seen, [ok]);
+    } finally { h.cleanup(); }
+  }
+});

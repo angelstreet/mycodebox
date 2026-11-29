@@ -2828,6 +2828,9 @@ A deploy counts only when the restarted process runs the merged commit (`live-ve
   session one message when the event is new. The same failure never wakes twice (the record is read back after a restart).
 - **No done meanwhile.** The goal gate (`reopenedOf`) sends a done line of a reopened task back once per line, with the cause, until a
   later request is deployed with no mismatch or a self-deploy is proven live (`tasks.openReopen`).
+- **Drill.** A `LIVE_CHECK_DRILL` file at the repo root, added by the merged commit, fails that one post-deploy check on purpose
+  (mycodebox `restart-check.js`, VirtualPyTest `setup/proxmox/node/lib/live_version.sh`): it proves the reopen and the wake end to end.
+  Only the deploy whose own diff adds it fails, so another session's later merge never does; removing the file is the fix.
 
 ### Goal check (owner, 2026-11-11)
 
