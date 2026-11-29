@@ -1933,7 +1933,8 @@ with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/t
 Refused: a verdict from the developer session (403), without proof (400), a second verdict for the same request (409). One tester
 per request (`runs.jsonl` row `kind: run`). The developer's own done no longer closes the task: the task's summary carries
 `tested` (the last verdict), and a task is closed only by a `pass` after its last reopen; the developer is free after its done
-(nobody waits on the tester), and a later `reopen` brings it back. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
+(nobody waits on the tester), and a later `reopen` brings it back. A tester's reopen is closed only by a later tester `pass`
+(the next deploy of the task starts a new tester), never by a deploy or a live match alone. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
 "dirs": { "<repo>": "<main checkout>" }, "model": "sonnet", "liveRepos": ["<repo>"] }`; with `liveRepos`, `live` applies to those
 repos only and the others stay `dry`. Read live (no restart: the file is parsed again when it changes). Default `dry`: one row per due request with `wouldStart`, nothing
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the

@@ -46,3 +46,16 @@ test('goal gate: a done line on a reopened task is sent back once per line, with
   const next = await gate.evaluate({ name: 's1', text: 'fixed again\nSTATUS: done — fixed and live · goal: achieved' });
   assert.notEqual(next?.kind, 'task-reopened');
 });
+
+test('a tester reopen is closed by a tester pass only, not by a later deploy or a live match', () => {
+  const t = createTasks({ stateDir: tmp('tasks-reopen-tester-') });
+  const r1 = { id: 'int-1', task: T, session: 's1', repo: 'mycodebox', branch: 'b' };
+  assert.ok(t.reopen(T, { session: 's1', request: 'int-1', cause: 'tester', detail: 'line 3 not met' }));
+  t.lane({ ...r1, id: 'int-2', state: 'deployed' }, { kind: 'state', state: 'deployed', final: true });
+  t.live({ id: 'int-2', task: T, repo: 'mycodebox' }, { verdict: 'match', running: 'a'.repeat(40) });
+  assert.equal(t.openReopen(T).cause, 'tester');
+  t.record(T, 'tested', { session: 'tester-x', request: 'int-2', verdict: 'reopen', line: '3' });
+  assert.ok(t.openReopen(T));
+  t.record(T, 'tested', { session: 'tester-y', request: 'int-2', verdict: 'pass' });
+  assert.equal(t.openReopen(T), null);
+});

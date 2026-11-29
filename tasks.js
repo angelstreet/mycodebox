@@ -70,7 +70,9 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
       for (const e of read()) {
         if (e.task !== task) continue;
         if (e.kind === 'reopened') open = e;
-        else if (open && ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'tested' && e.verdict === 'pass') || (e.kind === 'lane' && e.state === 'deployed' && e.request !== open.request))) open = null;
+        else if (open && e.kind === 'tested' && e.verdict === 'pass') open = null;
+        // a tester's reopen is closed by a tester pass only (the next deploy starts a new tester); the others also by a good deploy
+        else if (open && open.cause !== 'tester' && ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed' && e.request !== open.request))) open = null;
       }
       return open;
     },
