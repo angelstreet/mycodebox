@@ -2972,6 +2972,14 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   done-check reads), else the reply (a Mac session's last stop).
 - The reader's play button reads the summary only (owner 2026-11-28: "has to be the summary only"); never the STATUS line, the reply
   or the conversation. No summary in the turn: the play button is shown disabled (`.audio-chip.off`, the reason in its tooltip), with no text (owner, 2026-11-29).
+- The reader follows the terminal (owner 2026-11-29; `public/reader-sync.js`). Visible reader: every new terminal text on the
+  session socket, and a click on the session, refreshes the conversation (at most once a second, one request at a time, one more
+  1.5 s after the screen goes quiet; the 5 s timer is only a safety net). Other sessions: while the reader view is on and the tab
+  is visible, their reply and conversation (the newest 40 000 characters) are loaded in the background one at a time, so a click
+  shows them at once (a printing session again every 15 s, a quiet one every 90 s; off when the browser asks to save data).
+  `GET /api/transcript/<s>?since=<hash>` answers `{ unchanged: true }` when nothing is new; the server reads a session file again
+  only when its size or time changed (`pane-cache.js` `createFileCache`) and no longer waits for a poll to find a known session's
+  file. Limit: the session file gets a block of text when it is complete, so text still being streamed shows in the terminal first.
 - The reader clipboard icon (`public/reader-copy.js`) opens three choices: latest reply, full session, or summary lines.
   Reply uses `/api/reply` independently of reader mode; full session fetches `/api/transcript/<s>` without a `max` limit when
   the menu opens, and refuses a partial result. It becomes available when loaded so the clipboard write remains in a user

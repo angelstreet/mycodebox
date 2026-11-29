@@ -170,7 +170,7 @@ import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
-import { createLimiter, createCoalescer } from './pane-cache.js';
+import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
@@ -441,7 +441,7 @@ async function capturePane(session, lines = PANE_LINES) {
 // What a click on a session asks for (its reply, a transcript fallback, a snapshot): ten clicks make one capture, and a send forgets it .
 const paneShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) || 1500 });
 const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${session}|${lines}`, () => capturePane(session, lines));
-const transcriptShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) || 1500 });
+const transcriptShared = createFileCache({ stat });
 
 const lastSendAt = new Map();    // session -> ms epoch
 const lastSendText = new Map();  // session -> what was sent (for the manager's outcome log)
@@ -457,7 +457,7 @@ async function sendKey(session, key) {
   } else {
     const e = new Error('key not allowed'); e.status = 400; throw e;
   }
-  lastSendAt.set(session, Date.now()); paneShared.invalidate(session); transcriptShared.invalidate(session);
+  lastSendAt.set(session, Date.now()); paneShared.invalidate(session);
   lastSendText.set(session, key);
   return { ok: true, key };
 }
@@ -505,7 +505,7 @@ async function typeKeys(session, text, enter, keys) {
       void verifyDelivered({ text, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) }).catch(() => {});
     }
   }
-  lastSendAt.set(session, Date.now()); paneShared.invalidate(session); transcriptShared.invalidate(session);
+  lastSendAt.set(session, Date.now()); paneShared.invalidate(session);
   lastSendText.set(session, keys);
   if (submitted === false) { logEvent({ type: 'send-unsubmitted', session }); return { ok: true, sent: true, submitted: false }; }
   return submitted === true ? { ok: true, sent: lines.length, submitted: true } : { ok: true, sent: lines.length };
@@ -2080,11 +2080,12 @@ async function pollOnce() {
 
 // Shared in-flight poll so HTTP callers don't trigger extra work.
 let latest = null; // { at, sessions, status }
+let lastPolled = null; // the last poll's status, kept when `latest` is cleared: enough to find a session's file without waiting on a new poll
 let inflight = null;
 function poll() {
   if (inflight) return inflight;
   inflight = pollOnce().then((r) => { for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
-    latest = { at: Date.now(), ...r }; return latest; })
+    latest = lastPolled = { at: Date.now(), ...r }; return latest; })
     .finally(() => { inflight = null; });
   return inflight;
 }
@@ -3057,15 +3058,17 @@ async function handleHttp(req, res) {
     const session = decodeURIComponent(p.slice('/api/transcript/'.length));
     try {
       // A Claude session: its own session file holds the whole conversation (the pane of a fullscreen session holds one screen).
-      // `latest` is cleared after many actions: without a poll first the id is missing and the reader got the wrapped pane text (boxed lines, raw tables)
-      const sid = (latest || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
+      // `latest` is cleared after many actions: without an id the reader got the wrapped pane text (boxed lines, raw tables). The last poll
+      // still knows it; only a session it never saw waits for a poll (several seconds on a loaded box).
+      const sid = ((latest || lastPolled)?.status?.[session] || (await poll().catch(() => null))?.status?.[session])?.claudeSessionId;
       const file = sid ? await findSessionFile(sid).catch(() => null) : null;
       // ?max=N: only about the newest N characters (the reader's first load); `partial` says older text exists
       const max = tailChars(url.searchParams.get('max'));
-      if (file) { const text = await transcriptShared.get(`${session}|${max || 0}`, () => readConversation(file, max ? { maxChars: max } : {})); if (text) return json(res, 200, { session, text, hash: shortHash(text), source: 'session-file', ...(max ? { partial: text.length >= max } : {}) }); }
+      // ?since=<hash>: the reader already holds that text, so the answer is only "unchanged"
+      const send = (text, source, extra = {}) => { const hash = shortHash(text); return json(res, 200, url.searchParams.get('since') === hash ? { session, unchanged: true, hash, source } : { session, text, hash, source, ...extra }); };
+      if (file) { const text = await transcriptShared.get(`${session}|${max || 0}`, file, () => readConversation(file, max ? { maxChars: max } : {})); if (text) return send(text, 'session-file', max ? { partial: text.length >= max } : {}); }
       const lines = plainLines(await capturePaneShared(session));
-      const text = transcriptOf(lines, bodyEnd(lines));
-      return json(res, 200, { session, text, hash: shortHash(text), source: 'pane' });
+      return send(transcriptOf(lines, bodyEnd(lines)), 'pane');
     } catch {
       return json(res, 404, { ok: false, error: 'no such session' });
     }
@@ -3144,7 +3147,7 @@ async function handleHttp(req, res) {
     // text (the same text the done-check reads), else the reply (a Mac session's last stop).
     let src = '';
     if (!remote.owns(session)) {
-      const sid = latest?.status?.[session]?.claudeSessionId;
+      const sid = (latest || lastPolled)?.status?.[session]?.claudeSessionId;
       const file = sid ? await findSessionFile(sid).catch(() => null) : null;
       if (file) src = await lastReplyText(file);
       if (!src) src = closingTextOf(latest?.status?.[session]?.stall);

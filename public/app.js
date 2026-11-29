@@ -41,6 +41,7 @@ import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js
 import * as hv from '/history-view.js';
 import { linkFilePaths, linkUrls } from '/file-links.js';
 import { TOOL_LINE } from '/tool-lines.js';
+import { createLiveSync, nextWarm } from '/reader-sync.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
 
 const $  = (q) => document.querySelector(q);
@@ -993,8 +994,10 @@ function writeToTerm(session, pane, dims) {
     if (entry.lastPane === pane && !relaid) {
       // identical text and same grid: nothing to do
     } else {
+      const first = entry.lastPane == null;
       entry.lastPane = pane;
       paintTerm(session);
+      if (!first && visibleReader(session)) liveReader.poke(session);
     }
   }
   onPane(session, pane);
@@ -1039,7 +1042,7 @@ function connectSession(session) {
           entry.preloaded = true;
           const c = state.replies.get(msg.session) || { hash: null, at: 0, text: '' };
           state.replies.set(msg.session, c);
-          if (autoFullDue(c)) { c.autoFull = true; c.wantFull = true; loadTranscript(msg.session, c).then((ok) => { autoFullDone(c, ok); const cur = cardCell(msg.session); if (cur && state.smoothScroll) paintReader(cur, msg.session); }); }   // painted while hidden: the first scroll shows it at once
+          if (autoFullDue(c) || (c.fullPartial && !c.wantFull)) { c.autoFull = true; c.wantFull = true; loadTranscript(msg.session, c, { full: true }).then((ok) => { autoFullDone(c, ok); const cur = cardCell(msg.session); if (cur && state.smoothScroll) paintReader(cur, msg.session); }); }   // painted while hidden: the first scroll shows it at once
         }   // alternate screen, no scrollback: the wheel goes to the app (altScroll)
         if (entry?.historyLines > 1000) {
           fetch(`/api/pane/${encodeURIComponent(msg.session)}?lines=${entry.historyLines}`)
@@ -1131,6 +1134,7 @@ function onStatus() {
     syncAll();
   }
   alertTransitions();
+  warmReaders();
   if (popupApi) popupApi.tick();
 }
 
@@ -2806,8 +2810,10 @@ function getJson(url, ms, signal = null) {
 function loadTranscript(n, c, opts) {
   const tail = opts?.full ? false : c.full == null ? !(c.wantFull || state.terms.get(n)?.alt) : !!c.fullPartial;
   const seq = c.tseq = (c.tseq || 0) + 1;   // answers apply in the order asked: a tail refresh still on its way must not replace the older text that was loaded after it
-  return getJson(`/api/transcript/${encodeURIComponent(n)}${tail ? `?max=${TAIL_CHARS}` : ''}`, 30000)
-    .then((d) => { if (seq < (c.tseqDone || 0)) return true; c.tseqDone = seq; c.full = d.text || ''; c.fullSource = d.source || ''; c.fullPartial = !!d.partial; c.fullAt = Date.now(); c.fullPane = state.terms.get(n)?.lastPane; return true; }).catch(() => false);   // true once loaded: the automatic load re-arms on false (autoFullDone)
+  const q = new URLSearchParams(tail ? { max: TAIL_CHARS } : {});
+  if (c.full != null && c.fullHash && !!c.fullPartial === tail) q.set('since', c.fullHash);   // nothing new: the answer is a few bytes
+  return getJson(`/api/transcript/${encodeURIComponent(n)}${q.size ? `?${q}` : ''}`, 30000)
+    .then((d) => { if (seq < (c.tseqDone || 0)) return true; c.tseqDone = seq; if (d.unchanged) { c.fullAt = Date.now(); c.fullPane = state.terms.get(n)?.lastPane; return true; } c.fullHash = d.hash || ''; c.full = d.text || ''; c.fullSource = d.source || ''; c.fullPartial = !!d.partial; c.fullAt = Date.now(); c.fullPane = state.terms.get(n)?.lastPane; return true; }).catch(() => false);   // true once loaded: the automatic load re-arms on false (autoFullDone)
 }
 // the rest of the conversation, prepended; the reader keeps showing what it showed (scroll position held at the old top)
 async function loadOlderConversation(n) {
@@ -2822,38 +2828,72 @@ async function loadOlderConversation(n) {
     if (el && cell.isConnected) { paintReader(cell, n, { keepTop: true }); el.scrollTop = t0 + (el.scrollHeight - h0); }   // keepTop swaps the text at once (a plain paint defers while the reader is not at the bottom)
   } finally { c.olderBusy = false; }
 }
-function syncReader(cell, n) {
+// the reader card on screen for a session, or null (another tab, another card, terminal view)
+function visibleReader(n) {
+  const cell = els.cardPane.querySelector(`[data-session="${cssEscape(n)}"]`);
+  return cell && readerOn(n) && cell.querySelector('.reader')?.getClientRects().length ? cell : null;
+}
+function repaintReader(n) { const cell = els.cardPane.querySelector(`[data-session="${cssEscape(n)}"]`); if (cell) paintReader(cell, n); }
+// The conversation again, then a repaint. One at a time per session.
+function refreshTranscript(n) {
+  const c = state.replies.get(n);
+  if (!c || c.full == null) return Promise.resolve();
+  if (c.fullBusy) return c.fullBusy === true ? Promise.resolve() : c.fullBusy;
+  const before = c.full;
+  const p = loadTranscript(n, c).finally(() => { c.fullBusy = false; c.fullAt = Date.now(); if (c.full !== before) repaintReader(n); });
+  c.fullBusy = p;
+  return p;
+}
+// New terminal text on a visible reader: its conversation follows at once (owner 2026-11-29), not on a 5 s timer.
+const liveReader = createLiveSync((n) => (visibleReader(n) ? refreshTranscript(n) : null));
+// The reply (and the owner's summary) of one session, when the one held is stale.
+function refreshReply(n) {
   const st = state.status[n] || {};
-  // The whole conversation is shown (a fullscreen session, or "earlier conversation"): keep it in step with the terminal while the agent
-  // writes. The reply hash only moves at the end of a reply, so without this the reader lagged a working turn behind the screen.
-  { const c0 = state.replies.get(n);
-    if (c0 && c0.full != null && !c0.fullBusy && Date.now() - (c0.fullAt || 0) > 5000) {
-      c0.fullBusy = true;
-      loadTranscript(n, c0).finally(() => { c0.fullBusy = false; c0.fullAt = Date.now(); const cur = els.cardPane.querySelector(`[data-session="${cssEscape(n)}"]`); if (cur) paintReader(cur, n); });
-    } }
   const hash = st.replyHash ?? '';
   let c = state.replies.get(n);
   const now = Date.now();
   const stale = !c || (c.failed ? now - c.at > 3000 : (c.hash !== hash || (hash === '' && now - c.at > 5000)));
-  if (stale && !(c && c.busy)) {
-    c = c || { hash: null, at: 0, text: '' };
-    c.busy = true; state.replies.set(n, c);
-    getJson(`/api/reply/${encodeURIComponent(n)}`, 8000)
-      .then((d) => {
-        // keep the last good reply when the server has none right now (tool line is last)
-        if (d.reply) c.text = String(d.reply);
-        if ('summary' in d) { c.summary = Array.isArray(d.summary) ? d.summary : null; c.status = d.status || null; }   // docs/READER-SUMMARY.md: the play button reads these
-        const prevHash = c.hash;
-        c.failed = false; c.hash = hash;
-        if (c.full != null && (hash !== prevHash || hash !== '')) return loadTranscript(n, c);   // not every 5 s on a session with no reply hash: the file can be MBs
-      })
-      .catch(() => { c.failed = true; })
-      .finally(() => {
-        c.busy = false; c.at = Date.now();
-        const cur = els.cardPane.querySelector(`[data-session="${cssEscape(n)}"]`);
-        if (cur) paintReader(cur, n);
-      });
-  }
+  if (!stale || c?.busy) return Promise.resolve();
+  c = c || { hash: null, at: 0, text: '' };
+  c.busy = true; state.replies.set(n, c);
+  return getJson(`/api/reply/${encodeURIComponent(n)}`, 8000)
+    .then((d) => {
+      // keep the last good reply when the server has none right now (tool line is last)
+      if (d.reply) c.text = String(d.reply);
+      if ('summary' in d) { c.summary = Array.isArray(d.summary) ? d.summary : null; c.status = d.status || null; }   // docs/READER-SUMMARY.md: the play button reads these
+      const prevHash = c.hash;
+      c.failed = false; c.hash = hash;
+      if (c.full != null && hash !== prevHash) return loadTranscript(n, c);
+    })
+    .catch(() => { c.failed = true; })
+    .finally(() => { c.busy = false; c.at = Date.now(); repaintReader(n); });
+}
+// Every other session's reader is loaded ahead of the click, one at a time, while the reader view is on and the tab is looked at.
+const warmed = new Map();   // session -> { at, hash, failed }
+let warming = false;
+async function warmReaders() {
+  if (warming || !state.reader || document.hidden || navigator.connection?.saveData) return;
+  const n = nextWarm(state.status, warmed, { skip: (x) => !!visibleReader(x) });
+  if (!n) return;
+  warming = true;
+  const w = { at: Date.now(), hash: state.status[n]?.replyHash ?? '', failed: false };
+  try {
+    await refreshReply(n);
+    const c = state.replies.get(n);
+    if (!c || c.failed) w.failed = true;
+    else if (!n.startsWith('mac:') && agentOf(n) === 'claude' || c.full != null) {   // the sessions whose reader shows the conversation
+      if (c.full != null) await refreshTranscript(n);
+      else if (await loadTranscript(n, c)) c.autoFull = true;
+      else w.failed = true;
+    }
+  } catch { w.failed = true; }
+  finally { warmed.set(n, w); warming = false; setTimeout(warmReaders, 50); }
+}
+function syncReader(cell, n) {
+  // The whole conversation is shown: a safety net for what no new terminal text announces (a dropped socket, a Mac session).
+  { const c0 = state.replies.get(n);
+    if (c0 && c0.full != null && Date.now() - (c0.fullAt || 0) > 5000) refreshTranscript(n); }
+  refreshReply(n);
   paintReader(cell, n);
 }
 // "last reply only" / "earlier conversation" / "older conversation": from the reader's own button and from the one under the composer
@@ -3389,6 +3429,7 @@ function focusSession(name) {
   syncTitle();
   connectSession(name);
   if (state.mode === 'card') renderCard();
+  liveReader.poke(name);   // the copy held is on screen at once; this brings it up to the terminal
   if (state.mode === 'grid' && !els.gridPane.querySelector(`[data-session="${cssEscape(name)}"]`)) renderGrid();
   const tab = els.tabs.querySelector(`[data-session="${cssEscape(name)}"]`);
   if (tab) tab.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
