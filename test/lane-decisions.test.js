@@ -2,16 +2,18 @@
 // own evaluation, the lane revert, no redeploy of an already-merged branch, the self deploy pinned to the tested merge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createIntegrationLane, createDefaultGit } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
 import { git } from './helpers-git.js';
+import { tmp as tmpDir } from './helpers-tmp.js';
 
 const until = async (fn) => { const end = Date.now() + 30000; while (Date.now() < end) { if (fn()) return; await tick(); } throw new Error('timed out'); };
 const tick = () => new Promise((r) => setTimeout(r, 1));
-const tmp = () => mkdtempSync(join(homedir(), 'tmp-lane-dec-'));
+// The system temp dir, removed after the file (helpers-tmp): these were made in home and never removed (6,985 of them by
+// 2026-11-29, each one more directory for the dashboard's task-doc scan of home to list).
+const tmp = () => tmpDir('tmp-lane-dec-');
 const BASE = { 'server.js': 'export const up = 1;\n', 'VERSION.txt': '1\n', 'package.json': '{"type":"module"}\n' };
 function mk(w, { key = 'env-a', cfg = {}, lane = {} } = {}) {
   const journal = [], launches = [];

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { parseTaskDoc, splitRows, scanTaskDocs, computeUnfinished, docLeftoversFor, createUnfinished } from '../unfinished.js';
@@ -146,4 +147,28 @@ test('withHomeDirs: adds home subdirectories missing from the dirs list, skips d
   const r = await withHomeDirs([{ path: join(home, 'proj-a') }], home);
   assert.deepEqual(r.map((d) => d.path).sort(), [join(home, 'proj-a'), join(home, 'proj-b')]);
   assert.deepEqual(await withHomeDirs(null, '/nonexistent-home'), []);
+});
+
+test('scanTaskDocs reads only the newest copy, and an unchanged doc not again on the next scan', async () => {
+  const a = tmp('uf-ra-'), b = tmp('uf-rb-'), c = tmp('uf-rc-');
+  const { utimesSync } = await import('node:fs');
+  for (const [d, doc, t] of [[a, DONE_DOC, 1000], [b, DOC, 3000], [c, DONE_DOC, 2000]]) {
+    mkdirSync(join(d, 'docs', 'tasks'), { recursive: true });
+    const f = join(d, 'docs', 'tasks', 'TASK-178-xtel.md'); writeFileSync(f, doc); utimesSync(f, t, t);
+  }
+  const reads = [];
+  const fs = { readdir, stat, readFile: (f, e) => { reads.push(f); return readFile(f, e); } };
+  const cache = new Map();
+  const dirs = [{ path: a }, { path: b }, { path: c }];
+  const one = await scanTaskDocs(dirs, { fs, cache });
+  assert.equal(one.length, 1); assert.equal(one[0].dir, b); assert.equal(one[0].rows.length, 8);
+  assert.deepEqual(reads, [join(b, 'docs', 'tasks', 'TASK-178-xtel.md')], 'only the newest copy is read');
+  const two = await scanTaskDocs(dirs, { fs, cache });
+  assert.deepEqual(two, one); assert.equal(reads.length, 1, 'unchanged: not read again');
+  const f = join(b, 'docs', 'tasks', 'TASK-178-xtel.md'); writeFileSync(f, DONE_DOC); utimesSync(f, 4000, 4000);
+  const three = await scanTaskDocs(dirs, { fs, cache });
+  assert.equal(reads.length, 2, 'changed: read again'); assert.equal(three[0].rows.length, parseTaskDoc(DONE_DOC).rows.length);
+  rmSync(b, { recursive: true, force: true });
+  const four = await scanTaskDocs(dirs, { fs, cache });
+  assert.equal(four[0].dir, c, 'the next newest copy wins once the newest is gone'); assert.equal(cache.size, 1, 'the cache keeps only winners');
 });

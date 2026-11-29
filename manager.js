@@ -17,7 +17,7 @@
 //
 // It never starts, kills or renames sessions.
 
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -763,8 +763,7 @@ export async function logOwnerChoice({ id, session, kind, owner, ownerText, ai, 
 }
 
 async function requireKnown(id) {
-  let known = false;
-  try { known = (await readFile(LOG_FILE, 'utf8')).includes(`"id":"${id.replace(/[^\w-]/g, '')}"`); } catch {}
+  const known = (await stallRecs()).some((r) => r.id === id);
   if (!known) throw Object.assign(new Error('unknown stall id'), { status: 404 });
 }
 
@@ -789,7 +788,29 @@ export async function decisionsView(f = {}) {
   return decisionsPage({ client: decisions, recs: await readRecs(), f, usageNow: await jevUsageNow() });
 }
 
-const readRecs = async () => { try { return (await readFile(LOG_FILE, 'utf8')).split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } }); } catch { return []; } };
+// stalls.jsonl only grows (65 MB, 133k records on 2026-11-29) and was read and parsed whole about 15 times a minute: 570 ms of
+// blocked event loop and 239 MB each time, most of the dashboard's CPU. One parsed copy fed by the appended bytes only; a file
+// that shrank or was replaced is read whole again. Calls run one after another, so a record appended before a call is in its
+// result. The records are shared: callers read them and never change them.
+const stallLog = { ino: -1, size: 0, rest: Buffer.alloc(0), recs: [] };
+async function loadStallRecs() {
+  let st;
+  try { st = await stat(LOG_FILE); } catch { Object.assign(stallLog, { ino: -1, size: 0, rest: Buffer.alloc(0), recs: [] }); return stallLog.recs; }
+  if (st.ino !== stallLog.ino || st.size < stallLog.size) Object.assign(stallLog, { ino: st.ino, size: 0, rest: Buffer.alloc(0), recs: [] });
+  if (st.size === stallLog.size) return stallLog.recs;
+  const fh = await open(LOG_FILE, 'r');
+  let got;
+  try { const buf = Buffer.alloc(st.size - stallLog.size); got = buf.subarray(0, (await fh.read(buf, 0, buf.length, stallLog.size)).bytesRead); } finally { await fh.close(); }
+  stallLog.size += got.length;
+  const data = stallLog.rest.length ? Buffer.concat([stallLog.rest, got]) : got;
+  const end = data.lastIndexOf(0x0a);   // a line still being written waits for its newline (UTF-8 never has 0x0a inside a character)
+  stallLog.rest = Buffer.from(data.subarray(end + 1));
+  if (end >= 0) for (const l of data.subarray(0, end).toString('utf8').split('\n')) { if (!l) continue; try { stallLog.recs.push(JSON.parse(l)); } catch {} }
+  return stallLog.recs;
+}
+let stallChain = Promise.resolve();
+export function stallRecs() { const p = stallChain.then(loadStallRecs, loadStallRecs); stallChain = p.catch(() => {}); return p; }
+const readRecs = () => stallRecs().catch(() => []);
 
 // For the manager panel and the report: how the AI reviewer is doing.
 export async function aiSummary() {
@@ -806,8 +827,7 @@ export async function aiSummary() {
 
 // The swipe page's deck: unlabelled stops, newest first, with what the owner replied (outcome) and the counts.
 export async function reviewDeck(limit = 50) {
-  let recs = [];
-  try { recs = (await readFile(LOG_FILE, 'utf8')).split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } }); } catch {}
+  const recs = await readRecs();
   const labels = effectiveLabels(recs);
   const outcomes = new Map(recs.filter((r) => r.type === 'outcome').map((r) => [r.id, r]));
   const triaged = new Map(recs.filter((r) => r.type === 'triage' && r.ai).map((r) => [r.id, r.ai]));
@@ -845,14 +865,10 @@ export async function reviewDeck(limit = 50) {
 export async function todayCounts() {
   const since = new Date().setHours(0, 0, 0, 0);
   const c = { answered: 0, cancelled: 0, escalated: 0 };
-  try {
-    for (const l of (await readFile(LOG_FILE, 'utf8')).split('\n')) {
-      if (!l) continue;
-      let r; try { r = JSON.parse(l); } catch { continue; }
-      if (!r.at || Date.parse(r.at) < since) continue;
-      if (r.type === 'answer') c.answered++; else if (r.type === 'answer_cancelled') c.cancelled++; else if (r.type === 'escalated') c.escalated++;
-    }
-  } catch {}
+  for (const r of await readRecs()) {
+    if (!r.at || Date.parse(r.at) < since) continue;
+    if (r.type === 'answer') c.answered++; else if (r.type === 'answer_cancelled') c.cancelled++; else if (r.type === 'escalated') c.escalated++;
+  }
   return c;
 }
 
@@ -1050,7 +1066,7 @@ export async function wakeOutcomeTick({ now = Date.now() } = {}) {
   const readLines = async (f) => { try { return (await readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
   const events = await readLines(join(STATE_DIR, EVENTS_FILE));
   if (!events.length) return 0;
-  const recs = await readLines(LOG_FILE);
+  const recs = await readRecs();
   const due = dueOutcomes({ events, recs, classify: classifyKey, now });
   for (const { event, key, label } of due) {
     await appendFile(LOG_FILE, JSON.stringify({ type: 'wake_outcome', at: new Date(now).toISOString(), event_key: key, kind: event.kind, session: event.session || null, label }) + '\n');
