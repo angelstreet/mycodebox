@@ -42,6 +42,7 @@ import * as hv from '/history-view.js';
 import { linkFilePaths, linkUrls } from '/file-links.js';
 import { TOOL_LINE } from '/tool-lines.js';
 import { createLiveSync, nextWarm } from '/reader-sync.js';
+import { promptBoxOf } from '/reader-prompt.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
 
 const $  = (q) => document.querySelector(q);
@@ -2845,7 +2846,11 @@ function refreshTranscript(n) {
   return p;
 }
 // New terminal text on a visible reader: its conversation follows at once (owner 2026-11-29), not on a 5 s timer.
-const liveReader = createLiveSync((n) => (visibleReader(n) ? refreshTranscript(n) : null));
+const liveReader = createLiveSync((n) => {
+  if (!visibleReader(n)) return null;
+  if (stateOf(n) === 'waiting') repaintReader(n);   // the open box changes while the session file does not
+  return refreshTranscript(n);
+});
 // The reply (and the owner's summary) of one session, when the one held is stale.
 function refreshReply(n) {
   const st = state.status[n] || {};
@@ -2914,13 +2919,6 @@ function paintReader(cell, n, opts = {}) {
   const el = cell.querySelector('.reader');
   const copyFocus = document.activeElement?.matches('.rd-copy-trigger') && el.contains(document.activeElement);
   let text = c ? c.text : '';
-  // While waiting, the reply alone hides what is being asked: append the
-  // prompt itself (last lines of the pane) as a code block.
-  if (stateOf(n) === 'waiting') {
-    const tail = stripAnsi(state.paneText.get(n) || '').split('\n')
-      .map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() && !RULE_RE.test(l)).slice(-24).join('\n');
-    if (tail) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
-  }
   // A fullscreen (alternate-screen) session has no scrollback: load its whole conversation once, so the reader scrolls locally, with no request per step.
   // A non-fullscreen Claude session too (owner 2026-11-22): its last reply alone, cut from the wrapped pane, read differently from a fullscreen one.
   if (autoFullDue(c) && (state.terms.get(n)?.alt || agentOf(n) === 'claude')) {
@@ -2929,7 +2927,15 @@ function paintReader(cell, n, opts = {}) {
   }
   const full = c && c.full != null;
   if (n === state.active) syncDockModel(n);
-  if (full && c.full) text = c.full;
+  if (full && c.full) text = c.full;   // before the prompt below is added: the conversation must not replace it
+  if (stateOf(n) === 'waiting') {
+    // What is being asked is only on the terminal: add the open box as a code block. The last reply alone, with no box found, gets the last
+    // lines of the screen; the whole conversation already ends with them.
+    const pane = stripAnsi(state.paneText.get(n) || '');
+    const tail = promptBoxOf(pane) || (full ? '' : pane.split('\n')
+      .map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() && !RULE_RE.test(l)).slice(-24).join('\n'));
+    if (tail) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
+  }
   if (!state.toolOpen.has(n)) state.toolOpen.set(n, new Set());
   const body = text && text.trim() ? withFileLinks(renderReply(text, sendersOf(n), state.toolOpen.get(n), n), n) : '<div class="rd-empty">' + (!c || c.busy || c.failed ? (c && c.failed ? 'could not load \u2014 retrying\u2026' : 'loading\u2026') : 'no reply yet \u2014 tap &gt;_ for terminal') + '</div>';
   // The clipboard menu selects reply, full transcript or summary independently of the current reader mode.

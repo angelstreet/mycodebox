@@ -3000,6 +3000,9 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   `GET /api/transcript/<s>?since=<hash>` answers `{ unchanged: true }` when nothing is new; the server reads a session file again
   only when its size or time changed (`pane-cache.js` `createFileCache`) and no longer waits for a poll to find a known session's
   file. Limit: the session file gets a block of text when it is complete, so text still being streamed shows in the terminal first.
+- A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
+  end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
+  whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.
 - The reader clipboard icon (`public/reader-copy.js`) opens three choices: latest reply, full session, or summary lines.
   Reply uses `/api/reply` independently of reader mode; full session fetches `/api/transcript/<s>` without a `max` limit when
   the menu opens, and refuses a partial result. It becomes available when loaded so the clipboard write remains in a user
