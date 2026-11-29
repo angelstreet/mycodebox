@@ -203,6 +203,7 @@ export function validateConfig(raw) {
       ...(['stacked', 'target', 'off'].includes(c.uiReviewWhileQueued) ? { uiReviewWhileQueued: c.uiReviewWhileQueued } : {}),
       ...(['priority', 'off'].includes(c.uiReviewLockOrder) ? { uiReviewLockOrder: c.uiReviewLockOrder } : {}),
       ...(c.uiReviewKeepOnDocs === false ? { uiReviewKeepOnDocs: false } : {}),
+      ...(['wait', 'never'].includes(c.uiReviewInTurn) ? { uiReviewInTurn: c.uiReviewInTurn } : {}),
       ...(Array.isArray(c.uiReviewKeepAlso) ? { uiReviewKeepAlso: c.uiReviewKeepAlso.filter((x) => typeof x === 'string' && x && !x.includes('*')) } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
@@ -718,6 +719,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     Object.assign(r, patch, { state, updatedAt: iso() });
     const final = FINAL.includes(state);
     if (final) { r.endedAt = iso(); live.delete(r.id); if (state === 'returned') stamp(r, 'returnedAt'); if (state === 'deployed') stamp(r, 'deployedAt'); }
+    if (final && r.uiLateFail) queueMicrotask(() => lateFail(r));   // a late UI fail that came while the deploy ran
     persist(r);
     emit(r, { kind: final ? 'final' : state === 'running' ? 'running' : 'state', state, final, reason: r.reason ?? null, ...event });
     if (final && !r.pushed) { dropQueuedTests(r); dropQueuedReviews(r); }
@@ -1198,7 +1200,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           const now = await rev(r, c, `${c.remote}/${c.target}`);
           return { ok: false, tail: x.err || x.out, info: { moved: now !== targetSha } };   // lease rejected / target changed: re-merge onto it
         });
-        if (p.ok) { markPushed(r); persist(r); return; }
+        if (p.ok) { markPushed(r); persist(r); if (r.uiLate === 'pending') startLate(r, c); return; }
         if (!p.info.moved) throw new Ret('push failed', p.tail);
         log('target moved, re-merging', r.id);
       } finally { await dropWorktree(r, c); }
@@ -1220,6 +1222,22 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // The owner's dashboard approval answers the "needs approval" ask only: it waives no UI review.
     if (r.approvedBy && !r.ownerApproval) { r.uiReview = { verdict: 'waived', summary: `waived by ${r.approvedBy}` }; persist(r); return; }
     let u;
+    // Five stages (owner 2026-11-29, `uiReviewInTurn: 'never'`): the verdict belongs to the branch commit and the turn never waits
+    // for it. A verdict of this commit that is ready counts (a fail returns the request); none ready: the merge goes ahead and the
+    // review runs after the push (lateReview); a late fail reopens the task with its developer.
+    if (inTurnNever(c)) {
+      const had = branchVerdict(r);
+      await step(r, 'ui-review', async () => {
+        if (had) { u = { ...had.u, reused: { branchSha: r.branchSha, at: had.at, from: had.from } }; return { ok: u.verdict !== 'fail', tail: `${u.summary} (verdict of ${r.branch} ${String(r.branchSha).slice(0, 12)}, reviewed ${had.from === 'queued' ? 'while queued' : 'earlier'} at ${had.at}: main moving does not review it again)`, info: { verdict: u.verdict, dir: u.dir, reused: true, branch: true } }; }
+        u = { verdict: 'pending', summary: 'not ready at this turn: the merge goes ahead and the review runs after the push; a fail reopens the task' };
+        return { ok: true, tail: u.summary, info: { verdict: 'pending' } };
+      });
+      r.uiReview = u;
+      if (u.verdict === 'pending') r.uiLate = 'pending';
+      persist(r);
+      if (u.verdict === 'fail') throw new Ret(`UI review before the merge: ${u.summary}`, uiReviewLines(u), { outcome: 'ui_review' });
+      return;
+    }
     await step(r, 'ui-review', async (setLive) => {
       const pre = await queuedReview(r, c, sha).catch(() => null);
       if (pre) {
@@ -1244,6 +1262,65 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     persist(r);
     if (u.verdict === 'fail') throw new Ret(`UI review before the merge: ${u.summary}`, uiReviewLines(u), { outcome: 'ui_review' });
     if (u.verdict === 'cannot') throw new Ret(`UI review could not run, so nothing was merged: ${u.summary}`, uiReviewLines(u), { outcome: 'ui_review' });
+  }
+
+  const inTurnNever = (c) => c?.uiReviewInTurn === 'never';
+  // The verdict of this request's branch commit, wherever it was made: while queued (any target: main moving does not void it), in
+  // an earlier turn, or after an earlier merge. pass, partial, skip and fail are verdicts; cannot / absent judged nothing.
+  // -> { u, at, from } | null
+  function branchVerdict(r) {
+    const ok = (u) => u && ['pass', 'partial', 'skip', 'fail'].includes(u.verdict);
+    const strip = ({ head, base, sha, at, stackBase, ahead, aheadVisual, ...u }) => u;
+    if (r.uiPre?.head && r.uiPre.head === r.branchSha && ok(r.uiPre)) return { u: strip(r.uiPre), at: r.uiPre.at, from: 'queued' };
+    if (r.uiTurn?.branchSha && r.uiTurn.branchSha === r.branchSha && ok(r.uiTurn.u)) return { u: r.uiTurn.u, at: r.uiTurn.at, from: 'turn' };
+    if (r.uiBranch?.branchSha && r.uiBranch.branchSha === r.branchSha && ok(r.uiBranch.u)) return { u: r.uiBranch.u, at: r.uiBranch.at, from: r.uiBranch.from || 'late' };
+    return null;
+  }
+  // After the push, the review the turn did not wait for. It takes the queued review still running for this request if there is one,
+  // else reviews the pushed merge itself, at the queued priority (a turn's review goes first). Its verdict is kept on the request
+  // (`uiBranch`, keyed on the branch commit); a fail reopens the task (lateFail) once the request is final. Survives a restart
+  // (`uiLate: 'pending'`, start()).
+  async function lateReview(r, c) {
+    const q = preUiNow.get(r.id);
+    if (q) await q.catch(() => {});
+    let had = branchVerdict(r), res = null;
+    if (!had && c?.uiReview && r.mergeSha && !stopped) {
+      const id = `${r.id}-l`;
+      const wt = path.join(dir, 'wt', id);
+      const drop = async () => { await G(r, c, ['worktree', 'remove', '--force', wt]); fs.rmSync(wt, { recursive: true, force: true }); await G(r, c, ['worktree', 'prune']); };
+      await ui.stopLeftover?.(id);
+      await drop();
+      try {
+        if ((await G(r, c, ['worktree', 'add', '--detach', wt, r.mergeSha])).code !== 0) res = { verdict: 'cannot', summary: 'no worktree for the pushed merge' };
+        else res = await ui.review(c.uiReview, { id, mode: 'pre-merge', tree: wt, base: r.targetBase || `${r.mergeSha}^1`, head: r.mergeSha, ...lockOrder(c, 'queued', () => !stopped) });
+      } finally { await drop(); }
+      if (res && ['pass', 'partial', 'skip', 'fail'].includes(res.verdict)) had = { u: res, at: iso(), from: 'late' };
+    }
+    if (stopped && !had) return;   // a restart: start() runs it again
+    delete r.uiLate;
+    if (!had) {
+      r.uiReview = { ...(res || {}), verdict: 'cannot', summary: `UI review after the merge judged nothing: ${res?.summary || 'no result'}` };
+      persist(r);
+      liveUnchecked(r, r.uiReview.summary);
+      return;
+    }
+    r.uiBranch = { branchSha: r.branchSha, u: had.u, at: had.at, from: had.from };
+    r.uiReview = { ...had.u, late: true };
+    if (had.u.verdict === 'fail') r.uiLateFail = true;
+    r.updatedAt = iso(); persist(r);
+    lateFail(r);
+  }
+  // A late fail hands the request back once it is final (a deploy in flight finishes first): returned_after_deploy, which reopens
+  // the task with its developer (server.js tasks.reopen).
+  const LATE_FROM = ['merged', 'deployed', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed'];
+  function lateFail(r) {
+    if (!r.uiLateFail || !LATE_FROM.includes(r.state)) return;
+    delete r.uiLateFail;
+    transition(r, 'returned_after_deploy', { reason: `UI review after the merge (the turn did not wait for it): ${r.uiReview?.summary || 'fail'}`, tail: uiReviewLines(r.uiReview), outcome: 'ui_review', lateCause: 'ui_review_late' });
+  }
+  function startLate(r, c) {
+    const job = lateReview(r, c).catch((e) => { log('late ui review', r.id, e?.message); }).finally(() => tailJobs.delete(job));
+    tailJobs.add(job);
   }
 
   // A refused push (the target moved) re-merges and used to pay a full second review (~6 min). The verdict this turn already got
@@ -1931,6 +2008,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!tips.target || !tips.branch || plan.some(([, sha]) => !sha)) return;
     // still good: same branch commit and the same plan ahead (stacked), or the target's visual files did not move (nothing ahead)
     const had = r.uiPre;
+    // uiReviewInTurn 'never': the verdict belongs to the branch commit; main moving never reviews it again
+    if (inTurnNever(c) && had?.head === tips.branch && ['pass', 'partial', 'skip', 'fail'].includes(had.verdict)) return;
     if (had?.head === tips.branch && had.base) {
       if (plan.length || had.ahead?.length) { if (stillPlanned({ head: had.head, base: had.base, ahead: had.ahead || [] }, { head: tips.branch, base: tips.target, ahead: plan })) return; }
       else {
@@ -1979,9 +2058,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (!sha || (r.state !== 'queued' && r.state !== 'running') || stopped) return;
       // waits its turn for the machine only while still queued: a request that started, left or was dropped stops waiting
       const res = await ui.review(c.uiReview, { id: PRE(r.id), mode: 'pre-merge', tree: wt, base: stackBase, head: sha,
-        ...lockOrder(c, 'queued', () => r.state === 'queued' && reqs.get(r.id) === r && !stopped) });
+        ...lockOrder(c, 'queued', () => (r.state === 'queued' || (inTurnNever(c) && (r.state === 'running' || r.uiLate === 'pending'))) && reqs.get(r.id) === r && !stopped) });
       // a review that could not run or was stopped judged nothing: the slot reviews again
-      if (res.verdict === 'cannot' || res.verdict === 'absent' || reqs.get(r.id) !== r || (r.state !== 'queued' && r.state !== 'running')) return;   // running: its gate waits for this answer
+      // (uiReviewInTurn 'never': a request already merged still takes it, its lateReview waits for this answer)
+      if (res.verdict === 'cannot' || res.verdict === 'absent' || reqs.get(r.id) !== r || (r.state !== 'queued' && r.state !== 'running' && !(inTurnNever(c) && r.uiLate === 'pending'))) return;   // running: its gate waits for this answer
       r.uiPre = { head: tips.branch, base: tips.target, sha, at: iso(), ...(mode === 'stacked' ? { stackBase, ahead: plan, aheadVisual } : {}), ...res };
       persist(r);
       // Early fail (stacked only): the reviewed tree differs from target + this branch in no visual file, so the fail is this
@@ -2000,6 +2080,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // -> the queued review to reuse for this merge, or null. Waits for one in flight for this request; stops one for another
   // request so the slot's own review never waits for the machine lock behind it.
   async function queuedReview(r, c, sha) {
+    if (inTurnNever(c)) return null;   // uiGate reads branchVerdict and never waits
     const mineNow = preUiNow.get(r.id);
     // 'target' mode stops another request's queued review so the turn never waits for the machine lock behind it; 'stacked'
     // lets it finish (it lost 3 of 5 verdicts on 11-29 to this stop): the turn waits at most for that one review
@@ -2359,6 +2440,13 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         if (!c || now() - (Date.parse(r.endedAt) || 0) > 2 * 3600e3) { delete r.uiLive; persist(r); liveUnchecked(r, !c ? 'its repo is no longer in integration.json, so the review cut by a restart was not run again' : 'a restart cut the review more than 2 h after the deploy, so it was not run again'); continue; }
         const job = reviewLive(r, c).catch((e) => log('live ui review', r.id, e?.message)).finally(() => tailJobs.delete(job));
         tailJobs.add(job);
+      }
+      // a review after the merge cut by a restart: run it again (within two hours of the push)
+      for (const r of reqs.values()) {
+        if (r.uiLate !== 'pending' || !r.pushed) continue;
+        const c = repoCfg(r.repo);
+        if (!c?.uiReview || now() - (Date.parse(r.times?.mergedAt || r.endedAt) || 0) > 2 * 3600e3) { delete r.uiLate; persist(r); liveUnchecked(r, 'a restart cut the UI review after the merge and it was not run again'); continue; }
+        startLate(r, c);
       }
       for (const repo of new Set([...reqs.values()].filter((x) => x.state === 'queued' || x.state === 'running').map((x) => x.repo))) { kick(repo); kickSide(repo); precheck(repo); }
       return this;

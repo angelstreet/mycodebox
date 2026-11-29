@@ -82,6 +82,7 @@ const liveSuffix = (n, id) => (n.liveTruth?.state === 'pending'
 // a merge or a deploy whose UI review left something out says so: it is not a reviewed pass
 const notReviewed = (n) => {
   const u = [n.uiReviewLive, n.uiReview].find((x) => x?.verdict === 'partial');
+  if (!u && n.uiReview?.verdict === 'pending') return ' UI review: not ready at the merge, it runs now on the pushed merge; a fail reopens your task (you are told).';
   return u ? ` UI review: NOT fully reviewed, not a pass: ${one(u.summary)}.` : '';
 };
 
@@ -144,7 +145,7 @@ function stateText(r) {
       if (none) return `Integration ${id}: ${none}; redeployed ${one(n.target) || 'the target'} as ${one(n.version) || 'the same version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}, with no new code of yours.${sup}`;
       return `Integration ${id}: merged ${where(n)}, deployed ${one(n.version) || 'the new version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}${liveSuffix(n, id)}.${sup}`;
     case 'returned_after_deploy':
-      return `Integration ${id}: merged ${where(n)} and deployed, then returned to you: ${reason.replace(/[.\s]+$/, '')}. The merge stays live: fix it on a new commit and run integrate request again.\n${tailLines(n.tail, UI_LINES)}`;
+      return `Integration ${id}: merged ${where(n)}${n.state === 'returned_after_deploy' && (n.deployed || n.selfDeploy) ? ' and deployed' : ''}, then returned to you: ${reason.replace(/[.\s]+$/, '')}. The merge stays live: fix it on a new commit and run integrate request again.\n${tailLines(n.tail, UI_LINES)}`;
     case 'returned': {
       const t = tailLines(n.tail, n.outcome === 'ui_review' ? UI_LINES : undefined);
       const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : n.outcome === 'needs_approval' ? approvalNext(n) : 'Fix it on your branch and run integrate request again.';
@@ -165,7 +166,7 @@ export function integrationNotice(r) {
   const title = {
     merged: `Integration ${id} merged: ${what}`, deployed: `Integration ${id} deployed${n.liveTruth?.state === 'pending' ? ', NOT live yet' : ''}: ${what}`, returned: `Integration ${id} returned: ${what}`,
     merged_ci_red: `Integration ${id} merged, CI red: ${what}`, merged_ci_superseded: `Integration ${id} merged, CI superseded: ${what}`, deploy_failed: `Integration ${id} merged, deploy failed: ${what}`, cancelled: `Integration ${id} cancelled: ${what}`,
-    returned_after_deploy: `Integration ${id} returned after deploy (UI review): ${what}`,
+    returned_after_deploy: `Integration ${id} returned after ${n.deployed || n.selfDeploy ? 'deploy' : 'merge'} (UI review): ${what}`,
   }[n.state] || `Integration ${id}: ${n.state}`;
   const t = n.state === 'returned' ? tailLines(n.tail, { lines: 3, chars: 240 }) : '';
   const body = [integrationText(r)?.split('\n')[0], t].filter(Boolean).join('\n').slice(0, 600);

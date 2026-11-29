@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The lane turn no longer waits for the UI review (`uiReviewInTurn: 'never'`, five stages)** — on 11-29 a request with a visual diff spent a median 6.3 min in the turn (max 85 min), mostly its UI review, re-run each time main moved. The verdict now belongs to the branch commit: one made while queued counts whatever landed since; with none ready the merge goes ahead and the pushed merge is reviewed after. A late fail reopens the task with its developer (`returned_after_deploy`, the merge stays). Default `wait` keeps the old behaviour · area: integration lane
+
 - **The whole UI review now runs under the processor limit** — only its browser and build tools were capped; the review program and what it starts still ran beside the dashboard. The CPU placer now moves them with the tests (4-core cap, lane weight 400). Loads after a restart of the placer service. · area: codebox cpu
 
 - **A refused push keeps its UI verdict when VERSION.txt only got its ordinary version line (virtualpytest)** — every VirtualPyTest merge changes VERSION.txt, so the docs-only rule never applied there. A path in `uiReviewKeepAlso` now passes only if, at all four commits, it holds nothing but the `current:` / `previous:` version lines. The step names that file as the reason the verdict was kept. Any other content means it is reviewed again; fail and cannot are never kept · area: integration lane
