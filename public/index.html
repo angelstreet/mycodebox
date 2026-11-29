@@ -154,10 +154,12 @@
   <button class="diskan hidden" id="diskBanner" aria-label="Disk space low"></button>
 
   <!-- attention banner: sessions waiting on you -->
-  <div class="alertrow" id="alertRow">
-    <div class="attention" id="attention"></div>
-    <div class="deployban" id="deployBanner" role="status" aria-live="polite"></div>
-    <div class="leasebar" id="leaseBar"></div>
+  <!-- four status tiles (owner 2026-11-29, option A of /p/topstrip-mockup/): count, name, one line; the detail opens in a dropdown -->
+  <div class="alertrow tiles" id="alertRow">
+    <div class="tile ny idle" id="attention"></div>
+    <div class="tile dp idle" id="deployBanner" role="status" aria-live="polite"></div>
+    <div class="tile in idle" id="integBar"></div>
+    <div class="tile ls idle" id="leaseBar"></div>
   </div>
 
   <nav id="tabs" class="tabs" aria-label="Sessions"></nav>

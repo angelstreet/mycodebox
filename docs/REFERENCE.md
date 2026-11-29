@@ -1256,6 +1256,16 @@ a ghosty-sessions restart, or after a keypress that started no turn (`stall.js` 
 (`public/ask-model.js` `isOwnersTurn`, the dashboard, the phone app and the desktop app) without waiting for the AI reviewer, unless it is a merge or system wait.
 The NEEDS YOU strip, the top counts, the filters and the tab title use that same predicate as the red rows and the answer popup.
 
+**The status tiles (owner 2026-11-29).** The row under the filters is four tiles, always in the same place: Needs you (red), Deploying
+(violet, amber while only queued or waiting for approval), Integration (blue) and Leases (amber). Each shows a count, its name with the extra facts
+(time, `N queued`, `+N more`) and one line on the most urgent item; a tap opens a dropdown with every item (a row opens what the old chip
+opened: the questions, the parked suggestions, the card, Platforms, the integration view). An idle tile stays, greyed ("Nothing to answer",
+"Nothing running", "Lane empty", "All hosts free"), so the row never moves. Needs you counts sessions and the manager's questions; parked
+suggestions are a row in its dropdown and are never counted (the tile turns amber when they are its only item). Integration reads
+`GET /api/integration/requests?state=running|queued` every 15 s while the page is visible (the lane is not on the status websocket). Phones
+hide the row (2026-11-20). Builders: `public/status-tiles.js`; wiring: `public/app.js` (`setTilePop`); tests: `test/status-tiles.test.js`,
+`test/needs-you-visibility.test.js`. Mockup: `/p/topstrip-mockup/` option A.
+
 The status payload carries a small `reporter` object per live Claude session (`seenAt`, `turnAt`, `backgroundWork`,
 `waiting`, `agents {count, by}`, `agentList`); the session cards show a ⚡ (not the left list rows, owner 2026-11-20) (with the subagent count) whose tooltip lists them.
 `GET /api/reporter/:session` returns everything held for one session (latest turn, prompt, waiting, agents).
@@ -2657,7 +2667,7 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   (`openOf` excludes them) and the goal check does not push "suggestions open" while the triage runs (`triaging`).
 - **Owner rows:** manager event `suggestions-owner:<s>`, a 4-column table `Session | Suggestion | Why you | Opus proposes`;
   `GET /api/suggestions/owner` lists every parked item. Only the owner's answer (dashboard / typed) closes one; the manager's does not.
-- **On the dashboard** (`public/parked-view.js`): a `suggestions · N` chip in the NEEDS YOU strip (desktop) and a note chip in the summary bar
+- **On the dashboard** (`public/parked-view.js`): a `suggestions` row in the Needs you tile's dropdown (desktop) and a note chip in the summary bar
   (phone, where the strip is hidden) open a popup with `Yes, build it` / `No` per item, why it is the owner's (floor or Opus's doubt) and
   Opus's proposal. It posts `POST /api/suggestions/owner {session, n, answer}`: owner browser only (403 for `by` other than the owner or a
   request with no browser origin), recorded `by: owner, via: dashboard`. A yes starts a new round in the session and tells it; with no pane
@@ -2930,7 +2940,7 @@ answers every request that is not GET / HEAD / OPTIONS itself and lists it in `c
 are blocked; `c.fake(path, data)` answers a GET; `mute_ws=True` or `status={...}` replaces the websockets (the server ignores what a browser
 sends on them). Do not add a `page.route()` of your own (it runs before the gate), and `page.request` bypasses it. The default URL is
 `$GHOSTY_URL`, else the local dashboard. Tests: `test/live-check.test.js` (what reaches a fixture server is the proof) and
-`test/needs-you-visibility.test.js` (the NEEDS YOU strip per state and width). Both skip only where Python Playwright or its browser is missing.
+`test/needs-you-visibility.test.js` (the Needs you tile per state and width). Both skip only where Python Playwright or its browser is missing.
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
 each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.
