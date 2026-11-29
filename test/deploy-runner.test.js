@@ -277,6 +277,11 @@ test('full and host deploys always pass --skip-leased; frontend and server do no
   assert.deepEqual(extraFlagsFor({ scope: 'host' }), ['--skip-leased']);
   assert.deepEqual(extraFlagsFor({ scope: 'host', hosts: ['a', 'b'] }), ['--skip-leased', '--hosts', 'a,b']);
   assert.deepEqual(extraFlagsFor({ scope: 'frontend' }), []);
+  // a VirtualPyTest host deploy reaches the Windows host too (a named catch-up as well); other envs and scopes are unchanged
+  assert.deepEqual(extraFlagsFor({ env: 'node1-vpt', scope: 'host' }), ['--host-windows', '--skip-leased']);
+  assert.deepEqual(extraFlagsFor({ env: 'node1-vpt', scope: 'host', hosts: ['a'] }), ['--host-windows', '--skip-leased', '--hosts', 'a']);
+  assert.deepEqual(extraFlagsFor({ env: 'node3-qualiai', scope: 'host' }), ['--skip-leased']);
+  assert.deepEqual(extraFlagsFor({ env: 'node1-vpt', scope: 'full' }), ['--skip-leased']);
   assert.deepEqual(extraFlagsFor({ scope: 'server' }), ['--skip-leased']);
 });
 
@@ -394,7 +399,7 @@ test('the catch-up runs with --hosts, only when its hosts are free', async () =>
   const reg = fakeRegistry({ deploys: [dep('5', { scope: 'host', ref: 'main', agent: 'manager:deploy', hosts: ['labox-dongle'] })] });
   const { runner, ran } = make(reg);
   await runner.tick(); await until(() => ran.length === 1);
-  assert.equal(ran[0].remoteCmd, 'VPT_LEASE_AGENT=manager:deploy VPT_DEPLOY_ID=5 bash update_core.sh main --host --skip-leased --hosts labox-dongle');
+  assert.equal(ran[0].remoteCmd, 'VPT_LEASE_AGENT=manager:deploy VPT_DEPLOY_ID=5 bash update_core.sh main --host --host-windows --skip-leased --hosts labox-dongle');
   assert.ok(reg.calls.includes('deploy start 5 --skip-leased'));
 });
 

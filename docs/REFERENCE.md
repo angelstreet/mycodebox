@@ -656,7 +656,9 @@ error leaves `sessions: null`, never a fabricated 0). A missing or malformed sou
 report as "not found" — a silent zero would read as a healthy day. Findings are only real regressions: ONE session's
 owner asks > 3 (the limit is a per-session budget, so parallel topic sessions each get their own; the fleet total stays
 in the summary line and the table row), lane returned > 5, CI red > 120 min, disk > 90 %, MemAvailable < 2 GB, any
-`approvalRefused`. `summary` is one plain line,
+`approvalRefused`. Dated reminders
+(`scripts/reminders.json`: `id`, `due`, `leadDays`, `title`, `body`) become the finding `harness-health:reminder-<id>` from `leadDays` before
+the date until the entry is changed or removed (put a future expiry there, not only in a doc). `summary` is one plain line,
 `report` a markdown table today vs previous. The pure parts (`askStats`, `laneStats`, `ciStats`, `summarize`, `prevLine`)
 are tested in `test/harness-health-check.test.js` with fixture files in a temp state dir and an injected sessions fetch.
 `hidden-agent-work` (owner 2026-11-24): the check also scans the manager's transcripts (`~/.claude/projects/<manager worktree>/*.jsonl`, override `GHOSTY_MANAGER_TRANSCRIPTS`) for Agent-tool calls whose result matches recommend / propose / fix with no `cbsession` Bash call later in the same turn; the count is a table row and, above 0, one finding `harness-health:hidden-agent-work` naming the subagents.
@@ -3274,6 +3276,8 @@ Two sessions changing the same file cost hours on 2026-10-28 (script-naming, mig
 A session started by the owner or the dashboard does all the work itself; it starts no workers (cbsession, other sessions, V2 tasks) and hands nothing to peers unless its brief or the owner says `workers: allowed`. The manager and the workers it starts for the owner are exempt. `scripts/cbsession` writes the rule into every prompt (`**No workers**`, or `**Workers**` with `-K`), exports `CBSESSION_PARENT=<name>` (and `CBSESSION_WORKERS_OK=1` with `-K`) in the launch file, and refuses (exit 2) a start whose caller has `CBSESSION_PARENT` without `CBSESSION_WORKERS_OK`; `-A` automation (lane, bug-drain, ci-watch) and callers outside cbsession sessions are not checked. Light enforcement: a session can still bypass it by editing its env, the rule text is the primary control.
 
 ## Live truth of a deploy (owner, 2026-11-25)
+
+A `host` deploy of the VirtualPyTest env also passes `--host-windows` (`extraFlagsFor`, 2026-11-29): update_core's `--host` alone leaves the Windows host on its old build.
 
 "Deployed" is not "live": a host deploy run with `--skip-leased` syncs a leased host's code and defers its vpt-host restart to a catch-up deploy, so that host
 runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended `SKIPPED: RUNNING OLD CODE`). `deploy-live.js` (header has the rules):
