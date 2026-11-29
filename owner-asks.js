@@ -480,6 +480,38 @@ export async function recordOwnerAnswer(file, { session = '', by = 'owner', text
   });
 }
 
+// ---- an answer typed on the session card (manager 2026-11-29) ----
+// Q334: the owner typed a bare "1" on the session's card; only the popup wording above closes a line, so the ask stayed open.
+// A bare option number closes an ask only when nothing is guessed: the send is the owner's, exactly one open ask belongs to
+// that session (filed by it, or by the manager for it: "manager:<s>" / source), the number is one of its options, and the
+// session's stop at the send still points at that ask (its text names the Q id, or it is the needs-owner / needs-manager stop
+// the ask was filed during). Anything else closes nothing and returns `unmatched` for the manager. -> null | { id, option, label }
+// | { unmatched, ids }. `stop`: { status, excerpt, at } of the session at the send (manager.js stallOf), or null.
+const BARE_OPTION = /^\s*(?:option\s*)?(\d{1,2})\s*[.)]?\s*$/i;
+export async function recordOwnerTyped(file, { session = '', by = 'owner', text, stop = null, now = new Date() } = {}) {
+  if (by !== 'owner' || !session) return null;
+  const m = BARE_OPTION.exec(String(text ?? ''));
+  if (!m) return null;
+  const k = Number(m[1]);
+  return withFileLock(file, async () => {
+    const { records } = await readLedger(file);
+    const mine = openAsksFromRecords(records).filter((a) => a.session === session || a.session === `manager:${session}` || a.source === session);
+    if (!mine.length) return null;   // a bare number for the session's own question, not an owner ask
+    const ids = mine.map((a) => a.id);
+    if (mine.length > 1) return { unmatched: `${mine.length} open asks for this session: which one "${k}" answers is not known`, ids };
+    const a = mine[0];
+    const opts = Array.isArray(a.options) ? a.options : [];
+    if (k < 1 || k > opts.length) return { unmatched: `"${k}" is not one of the ${opts.length} options of ${a.id}`, ids };
+    const words = String(stop?.excerpt || '');
+    const names = new RegExp(`\\b${a.id}\\b`).test(words);
+    const filedDuring = /^needs-(?:owner|manager)$/i.test(String(stop?.status || '').trim()) && Number.isFinite(Date.parse(stop?.at)) && Date.parse(a.at) >= Date.parse(stop.at);
+    if (!names && !filedDuring) return { unmatched: `the session's stop at the send does not point at ${a.id} (it asked something else since, or no stop is known)`, ids };
+    const label = String(opts[k - 1]).trim().slice(0, 300);
+    await appendFile(file, JSON.stringify({ at: now.toISOString(), id: a.id, state: 'answered', answer: `option ${k}: ${label}`, via: 'owner-typed', session: String(session) }) + '\n');
+    return { id: a.id, option: k, label };
+  });
+}
+
 // ---- stale asks (owner, 2026-10-31) ----
 // Q245 and Q246 stayed "open" for 4 days while the world moved on (the login was done, the routes were moved back). An open
 // ask older than `hours` is listed for the manager's sweep to re-verify: still true -> keep or narrow (--supersedes), gone ->
@@ -500,7 +532,11 @@ export function staleAsks(records, { now = Date.now(), hours = STALE_ASK_HOURS }
 // owner: its open asks, written before that turn, are resolved with the reason. A `waiting` that names the ask id (or says it
 // waits for the owner) is the ask itself, so it keeps the ask open.
 const MOVED_ON = /^(?:done|ok|complete|completed|finished|running|waiting|merged)$/i;   // `merged`: the session's integration request reached the target (integration-notify onMerged)
-export async function resolveMovedOn(file, session, { status = '', text = '', now = new Date(), minAgeMs = 30_000 } = {}) {
+// A permission (every floor but owner_fact: money, credentials, publishing, deletion, host units, ...) is given in words, never
+// inferred: Q335 (a driver restart on the owner's PC, 2026-11-29) was closed because the Mac session's next turn said
+// `running`. Such an ask stays open, gets one `moved-on-unconfirmed` line, and onHeld tells the manager to check it.
+const APPROVAL_FLOORS = new Set(FLOORS.filter((f) => f !== 'owner_fact'));
+export async function resolveMovedOn(file, session, { status = '', text = '', now = new Date(), minAgeMs = 30_000, onHeld = () => {} } = {}) {
   if (!session || !MOVED_ON.test(String(status).trim())) return [];
   const t = now instanceof Date ? now.getTime() : Number(now);
   return withFileLock(file, async () => {
@@ -511,6 +547,13 @@ export async function resolveMovedOn(file, session, { status = '', text = '', no
       const at = Date.parse(a.at);
       if (!Number.isFinite(at) || t - at < minAgeMs) continue;   // the turn that raised the ask is not a later turn
       if (/^waiting$/i.test(String(status).trim()) && (String(text).includes(a.id) || /\b(?:owner|answer|jev)\b/i.test(String(text)))) continue;
+      if (APPROVAL_FLOORS.has(floorOf(a))) {
+        if (records.some((r) => r && r.id === a.id && r.state === 'moved-on-unconfirmed')) continue;   // told once
+        const reason = `session ${session} moved on (${String(status).toLowerCase()}) without an owner answer on record: a ${floorOf(a)} ask is never closed by inference`;
+        await appendFile(file, JSON.stringify({ at: new Date(t).toISOString(), id: a.id, state: 'moved-on-unconfirmed', session, reason }) + '\n');
+        try { onHeld({ id: a.id, session, floor: floorOf(a), status: String(status).toLowerCase(), reason }); } catch {}
+        continue;
+      }
       await appendFile(file, JSON.stringify({ at: new Date(t).toISOString(), id: a.id, state: 'resolved', via: 'session-moved-on', session,
         reason: /^merged$/i.test(status) ? `session ${session} acted on it: its branch ${String(text).slice(0, 80) || '?'} was merged` : `session ${session} moved past it: a later turn's STATUS is ${String(status).toLowerCase()}` }) + '\n');
       out.push(a.id);
