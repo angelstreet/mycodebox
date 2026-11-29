@@ -1393,6 +1393,9 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   15 s for at most `GHOSTY_REVIEW_WAIT_MIN` minutes (default 10, 0-60, 0 = do not wait), then restarts anyway. The limit
   counts from the first wait, so back-to-back reviews cannot hold a restart forever. It applies with and without `--wait`,
   does not use up the `--wait` minutes, and the deploy guard is read again after every poll and twice before the restart.
+  **A running lane merge or test is waited for the same way** (2026-11-29, same limit and variable): a process whose cwd is a
+  request's own tree `integration/wt/int-<hex>` (the `-q` and `-live` review trees are the UI review's; a deleted tree is not
+  counted). A self-deploy restart had killed a VirtualPyTest test, which started over (~3 min lost).
 
 ## Platforms page, lease ownership, waiting for a deploy (TASK-44)
 

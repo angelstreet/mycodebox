@@ -2,7 +2,7 @@
 # A fresh idle snapshot is required twice; this is a guard, not an atomic deploy lease.
 #   scripts/safe-restart.sh            refuse while work can run
 #   scripts/safe-restart.sh --wait 15  wait up to 15 minutes for work to finish
-# A running lane UI review (not one still queued for the machine) is waited for too, GHOSTY_REVIEW_WAIT_MIN minutes at most (default 10, 0 = do not wait).
+# A running lane UI review (not one still queued for the machine) or lane merge/test is waited for too, GHOSTY_REVIEW_WAIT_MIN minutes at most (default 10, 0 = do not wait).
 set -euo pipefail
 WAIT_MIN=0
 if [ "$#" -gt 0 ]; then
@@ -45,6 +45,25 @@ except OSError: sys.exit(1)
 sys.exit(0 if any(len(f) > 5 and f[1] == "FLOCK" and f[4] in lane and f[5].split(":")[-1] == inode for f in locks) else 1)
 ' "$REVIEWS" "${UI_REVIEW_STATE_DIR:-${HOME:-}/.local/state/ui-review}/gate.lock"
 }
+
+# A restart also kills a lane merge or test running in <state>/integration/wt/<id> (another repo's: the resumed request starts the
+# test over; a VirtualPyTest test lost ~3 min to a self-deploy restart, 2026-11-29). Read-only /proc look: a process whose cwd is
+# a request's own tree (wt/int-<hex>, not the -q / -live review trees: the UI review check above covers those). Cannot tell = none.
+lane_test_running() {
+  python3 -c '
+import os, re, sys
+wt = os.path.realpath(sys.argv[1])
+for pid in os.listdir("/proc"):
+    if not pid.isdigit(): continue
+    try: cwd = os.readlink("/proc/" + pid + "/cwd")
+    except OSError: continue
+    rel = os.path.relpath(cwd, wt)
+    if not rel.startswith(".") and re.fullmatch(r"int-[0-9a-f]+", rel.split(os.sep)[0]): sys.exit(0)
+sys.exit(1)
+' "${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/wt"
+}
+# -> the lane work a restart would throw away ("" = none)
+work_running() { if review_running; then echo 'a UI review'; elif lane_test_running; then echo 'a lane merge or test'; fi; }
 
 check_idle() {
   local response now
@@ -104,18 +123,19 @@ deadline=$(( $(date +%s) + WAIT_MIN * 60 ))
 review_deadline=''
 while :; do
   if check_idle; then
-    if [ "$REVIEW_WAIT" -gt 0 ] && review_running; then
+    work=''; [ "$REVIEW_WAIT" -gt 0 ] && work=$(work_running)
+    if [ -n "$work" ]; then
       now=$(date +%s)
       if [ -z "$review_deadline" ]; then
         review_deadline=$(( now + REVIEW_WAIT * 60 ))
-        echo "a UI review is running, waiting up to $REVIEW_WAIT min for it..." >&2
+        echo "$work is running, waiting up to $REVIEW_WAIT min for it..." >&2
       fi
       if [ "$now" -lt "$review_deadline" ]; then
         sleep 15
         deadline=$(( deadline + 15 ))   # time spent on a review does not use up the deploy wait
         continue                        # the deploy guard is read again from the start
       fi
-      echo "a UI review is still running after $REVIEW_WAIT min: going ahead (the resumed request reviews again)" >&2
+      echo "$work is still running after $REVIEW_WAIT min: going ahead (the resumed request runs it again)" >&2
       REVIEW_WAIT=0
     fi
     # Recheck immediately before the operation; a subsequent deploy race still requires a lease to prevent.
