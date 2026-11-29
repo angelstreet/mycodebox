@@ -3125,7 +3125,10 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   shows them at once (a printing session again every 15 s, a quiet one every 90 s; off when the browser asks to save data).
   `GET /api/transcript/<s>?since=<hash>` answers `{ unchanged: true }` when nothing is new; the server reads a session file again
   only when its size or time changed (`pane-cache.js` `createFileCache`) and no longer waits for a poll to find a known session's
-  file. Limit: the session file gets a block of text when it is complete, so text still being streamed shows in the terminal first.
+  file. Claude Code writes a reply's text to the session file only once the whole message is done, the tool call after it included (measured
+  0.6 to 2.9 s after the screen): while the session is working, the reader repaints on every screen change and adds the reply text of the
+  current turn that is on screen but not yet in the file (`public/reader-live.js` `liveTailOf`: compared on letters and digits only, tool
+  calls and task notices left out); the file's copy replaces it when it arrives (owner 2026-11-29).
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
   end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
   whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.
