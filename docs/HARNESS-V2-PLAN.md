@@ -45,26 +45,29 @@ ends `repaired` or `rolled back` **proposed**. Owner question: Opus check, `mana
 
 | Kind | Worker first | Integrates first | Yields to a deploy? |
 |---|---|---|---|
-| Urgent bug | 1 (one slot above the cap) | 1 | never to background work |
-| Required check | 2 | 2 | holds its device; deploy waits ≤ 10 min **proposed** (today: server deploy only) |
-| Normal bug | 3 | 3 | as a feature |
-| Feature | 4 | 4 (docs/tests fast lane before it, **live**) | its deploy makes background work yield |
-| Periodic background | scheduled | – | always: stop now, record, rerun once after the deploy or at next turn **proposed** |
+| Urgent bug | 1 (one slot above the cap) | 1 | never; interrupts all that is not priority |
+| Required check | 2 | 2 | interrupted unless on a P0 lease; then ≤ 10 min **proposed** |
+| Normal bug | 3 | 3 | interrupts all that is not priority |
+| Feature | 4 | 4 (docs/tests fast lane before it, **live**) | interrupts all that is not priority, at once |
+| Periodic background | scheduled | – | always interrupted at once, note on its lease; no relaunch logic **proposed** |
 | Stream walls | – | – | lowest: no lease, any request takes the device (merged 2026-11-29, live after its migration) |
 
 All rows **proposed** except where marked. Priority: set by the manager at task start from kind and the owner's words;
 the owner may change it; a session cannot raise its own; ties FIFO; one level up per hour waited; `passedOver` persisted
 (today in memory, reset on a lane restart).
 
-Owner rule (background never delays a fix or feature), today vs target:
+Owner rule (2026-11-29, "interrupt, do not wait"): a merge, push, deploy or restart for a fix or feature never waits on
+anything that is not priority (a wall, a scheduled run, a script). Priority = a person's Take Control or a P0 lease (≤ 10 min,
+then go ahead). Everything else is aborted at once with a note on its lease ("interrupted by deploy <id> for <task>"), so its
+holder sees the impact; no stop/relaunch orchestration. Today vs target:
 - Server/full deploy waits ≤ 10 min for `vpt-lease run` leases, never for `deployment:*` (`deploy-runner.js`) **live**.
 - Host deploy: `skip_leased` sync, restart deferred to a catch-up; P3 yields outside 21:00–03:00 UTC, waits inside it
-  (catch-up on a lab host waited 119.5 min, 2026-11-28/29) **live** → no time window for a fix or feature deploy **proposed**.
-- Yielded run: `skipped`, retried every 5 min up to 3 h (`deployment_scheduler.py`) **live** → one rerun after the
-  interrupting deploy or the next turn, recorded with the deploy id **proposed**.
+  (catch-up on a lab host waited 119.5 min, 2026-11-28/29) **live** → no time window, no catch-up: abort, restart, lease note **proposed**.
+- Yielded run: `skipped`, retried every 5 min up to 3 h (`deployment_scheduler.py`) **live** → the lease note is the record;
+  the holder relaunches if it cares, a scheduled run runs at its next turn, a script is just aborted **proposed**.
 - Take Control: in-memory `manual_control` lock, not read by `update_core.sh`, lost on restart → **not protected**.
-  Proposed: Take Control holds a lease.
-- Non-repeatable proof run: no such class; proposed 10-min bound, then the deploy goes ahead and the run is marked interrupted.
+  Proposed: Take Control holds a priority lease (≤ 10 min wait, warning shown).
+- Non-repeatable proof run: protected only on a P0 lease (≤ 10 min, then the deploy goes ahead and the lease says so) **proposed**.
 - Required lane tests: kept.
 
 Scope from changed files (proposed; explicit `--deploy` may only widen):
@@ -86,7 +89,7 @@ Lane free: VirtualPyTest at the push (`afterPush` tail: CI, deploy, live UI revi
 
 Acceptance scenario (VirtualPyTest; feature A frontend+server, urgent bug B in `backend_host/` for one lab host, nightly run on that host):
 B integrates first (today: FIFO); A integrates right after B's push; A restarts frontend + server, B restarts vpt-host + aux on that
-host; the nightly run stops at once, is recorded and reruns once; proof = the host reports the merged commit, then B's failure
+host; the nightly run is aborted at once with a lease note and runs at its next turn; proof = the host reports the merged commit, then B's failure
 replayed passes. Same function: overlap note within a minute, B first, A rebases or is returned early. Unrelated host: untouched.
 Records: `requests.jsonl` (seq, priority, steps), `deploys/<id>.log`, lease journal (`yield`, `reason`),
 `deployment_executions.skip_reason`, `overlap-guard.jsonl`, task record (proposed).
@@ -99,7 +102,7 @@ Records: `requests.jsonl` (seq, priority, steps), `deploys/<id>.log`, lease jour
 | 1 | Task id | `goals.json` → task records, `cbsession`, `integrate`, `found-bug`, `done-check.js` | 0 | one id across session, request, proof | switch off |
 | 2 | Live version check | VPT health routes, `update_core.sh`, `restart-check.js`, `deploy-live.js` | 1 | deploy left on old code returns itself | record-only switch |
 | 3 | Failed fix stays owned; bug `reopened` state | `integration-lane.js`, found-bugs | 1 | forced live failure reopens the task, wakes owner once | switch |
-| 4 | Background yields at any hour; one rerun; Take Control lease | `lease-service.js`, `deployment_scheduler.py`, device control | 2 | scenario on a test host: 0 min waited, one rerun | restore window by setting |
+| 4 | Interrupt, do not wait: abort non-priority at any hour, lease note; Take Control priority lease | `lease-service.js`, `deployment_scheduler.py`, device control | 2 | scenario on a test host: 0 min waited, lease shows the interruption | restore today's yield rules by setting |
 | 5 | Priority, ageing, `--after`, scope from files | `integration-lane.js` `queueOrder`, `session-cap.js` | 1 | replay last week: urgent first, none waits > 2 h; scope matches 50 merges | FIFO by setting |
 | 6 | Owner answer delivered once; phone summary | `owner-asks.js`, `pending-wakes.js`, `push.js` | 1 | next real question: one push, one delivery | old path |
 | 7 | Trials: code review, handoff, weekly review | lane review step, `cbsession` | 1–6 | section 7 | record-only |
@@ -121,14 +124,15 @@ default while AGENTS.md says it sends back once; reconcile when step 6 ships.
 
 codebox: Claude, Codex, MiniMax **live**. Own VM: MiniMax set up, never ran (login missing). Anthropic cloud: Claude
 **probe-only**. Mac: Claude **live** (owner-started). Limits: Claude account swap and resume in the same conversation **live**;
-MiniMax Enter after reset **live**; Codex alert only; cloud unknown. Handoff trial: worker 2 gets task id, branch, passed checks,
+MiniMax Enter after reset **live**; Codex alert only; cloud unknown. No cost rule (owner 2026-11-29): a place is used only if it adds no charge
+beyond the subscriptions already paid; one that costs extra is dropped, not trialled. Handoff trial: worker 2 gets task id, branch, passed checks,
 next action; pass = lands without rerunning passed checks, under a third of worker 1's tokens.
 
 ## 7. Measurement
 
 Baseline 22–28 Nov in the addendum page. Unknown today, with the missing event: request to verified (task created / verified),
 deploy wait by cause (deploy waited + cause), minutes a ready deploy waited on background work, target 0 (same), interrupted
-runs rerun (interrupted by deploy id / rerun done), bugs reopened (bug reopened / verified), tokens per verified task (task verified).
+runs (lease interrupted by deploy id for task), bugs reopened (bug reopened / verified), tokens per verified task (task verified).
 Weekly: the manager compares similar tasks, gives sample sizes, records keep / undo / continue per trial, names a worker for an
 approved fix and checks it at the next review. Gaps today: no weekly report, manager daily reports stop 2026-11-19, and
 `ghosty-daily-checks.service` timed out on 2026-11-29.
@@ -136,5 +140,5 @@ approved fix and checks it at the next review. Gaps today: no weekly report, man
 ## Decisions reserved for the owner
 
 1. Go for steps 0–3, then the two demonstrations.
-2. Background runs stop at any hour for a fix or feature deploy (removes the 21:00–03:00 UTC window).
-3. Cloud handoff trials (spend), after the codebox handoff passes.
+2. Answered 2026-11-29: interrupt, do not wait (section 3).
+3. Answered 2026-11-29: nothing may cost money; free places only (section 6).
