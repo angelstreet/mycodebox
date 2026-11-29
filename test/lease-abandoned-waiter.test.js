@@ -131,6 +131,24 @@ for (const [label, env] of [['central', central], ['forwarded', viaSsh]]) {
     assert.deepEqual(await mine(`codebox:${name}`), { leases: [], tickets: [] });
   });
 
+  test(`${label}: a session named with a date gets its pane pid, never the date; a -<pid> agent keeps its pid (bug-c7e5b53a)`, async () => {
+    const dated = `dated-${label}-20261129`;
+    const claimOf = async (agent, res) => {
+      const r = await vl(['claim', 'env-a', res, '--agent', agent, '--kind', 'host'], env);
+      assert.equal(r.status, 0, r.stderr);
+      const [l] = (await mine(agent)).leases;
+      await release(l.id, agent);
+      return l;
+    };
+    fs.writeFileSync(path.join(alive, dated), `${process.pid}\n`);
+    assert.equal((await claimOf(`codebox:${dated}`, `dev-d1-${label}`)).holder_pid, process.pid);
+    fs.rmSync(path.join(alive, dated));
+    assert.equal((await claimOf(`codebox:${dated}`, `dev-d2-${label}`)).holder_pid, null, 'no session: the date is still not a pid');
+    const real = await claimOf(`codebox:disp-${label}-${process.pid}`, `dev-d3-${label}`);
+    assert.equal(real.holder_pid, process.pid);
+    assert.equal(real.holder_src, 'agent-name');
+  });
+
   test(`${label}: a codebox claim records its session's pane as holder pid (exclusive only), so closing the session frees it`, async () => {
     const name = `own-${label}`;
     fs.writeFileSync(path.join(alive, name), `${process.pid}\n`);

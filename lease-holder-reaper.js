@@ -15,6 +15,7 @@
 // agent), nor a lease with a holder pid, a pin, a system / deploy lease. Mode: manager.json `leaseIdleRelease` "dry" (default: journal only, dryRun:true) | "live" | "off".
 import fs from 'node:fs';
 import os from 'node:os';
+import { namePid } from './lease-service.js';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -48,8 +49,8 @@ export function watchable(rows, { host = os.hostname(), sessionNames = [] } = {}
     const guessed = l.holder_src === 'agent-name';
     if (l.holder_pid > 1 && l.holder_host === host && !guessed) { out.push({ id: l.id, agent: l.agent, pid: l.holder_pid, src: 'claim', since: l.since }); continue; }
     if (l.holder_pid != null && !(guessed && l.holder_host === host)) continue;   // a pid on another host
-    const m = /^codebox:(.+)-(\d{2,9})$/.exec(l.agent || '');
-    if (m && Number(m[2]) > 1 && !sessionNames.includes(`${m[1]}-${m[2]}`)) out.push({ id: l.id, agent: l.agent, pid: Number(m[2]), src: 'agent-name', since: l.since });
+    const pid = namePid(l.agent);
+    if (pid && !sessionNames.includes(l.agent.slice('codebox:'.length))) out.push({ id: l.id, agent: l.agent, pid, src: 'agent-name', since: l.since });
   }
   return out;
 }

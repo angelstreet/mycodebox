@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session named with a date keeps its device lease (bug-c7e5b53a)** — `-20261129` at the end of an agent name was read as a process id, and such sessions recorded no real holder; now only a number up to 4194304 can be a pid, and any live tmux session of that name records its pane pid, so closing it frees its leases · area: leases
+
 - **An owner answer typed on a session card closes its question** — a bare "1" on the card now closes the owner question that session is stopped on (Q334 stayed open after the owner answered), only when exactly one question is open for it and its stop still points at it; otherwise the manager is told and nothing closes. A session that moves on no longer closes a permission question by itself (Q335 was closed that way), and the manager hears of every question closed without a tap. In plain words: answered questions leave your list, and no permission is ever assumed · area: manager
 
 - **The reader shows a reply as soon as the terminal does (owner 2026-11-29)** — Claude saves a reply to its session file only after the tool call that follows it, up to 3 s later; while a session works, the reader now adds the reply text already on screen and swaps in the saved copy when it arrives. In plain words: no more waiting in the reader for what the terminal already shows · area: dashboard

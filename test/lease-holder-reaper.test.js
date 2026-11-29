@@ -40,6 +40,11 @@ test('a pid the service guessed from a dated agent name is not trusted either (b
   assert.equal(h.releases().length, 0);
 });
 
+test('a dated agent name is not watched as a pid at all; a -<pid> name is (bug-c7e5b53a)', () => {
+  assert.deepEqual(watchable([row({ agent: 'codebox:fix-20261129' })]), []);
+  assert.equal(watchable([row({ agent: 'codebox:job-4242' })])[0].pid, 4242);
+});
+
 test('a name pid never seen alive is not trusted (free-form number in a name)', async () => {
   const h = harness({ cur: [row({ agent: 'codebox:job-77' })] }, {});
   for (let i = 0; i < 4; i++) await h.r.poll();
