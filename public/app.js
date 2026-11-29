@@ -28,15 +28,15 @@ import { renderMd } from '/md.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
-import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, ttlText, shortRef, leaseHostSummary } from '/platforms.js';
+import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName } from '/platforms.js';
 import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
-import { isOwnersTurn, unattachedAsks } from '/ask-model.js';
+import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml } from '/parked-view.js';
-import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, suggestionsModel } from '/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
@@ -256,7 +256,7 @@ const prioBadgeHtml = (n) => `<button class="prio ${prioOf(n)}" data-prio="${esc
 // Pure helper lives in /state.js so the top-bar summary and the status filter can reuse it.
 const vstateOf = (name) => displayStateOf(name, state.status);
 // what the lists show: a session whose stop needs the owner (the NEEDS YOU strip / answer popup) reads as 'waiting' everywhere, so the lists and the strip agree
-const listStateOf = (name) => (isOwnersTurn(state.status[name]) ? 'waiting' : displayStateOf(name, state.status));
+const listStateOf = (name) => (needsOwnerNow(name, state.status, state.sessions, state.ownerAsks) ? 'waiting' : displayStateOf(name, state.status));
 const deployWaitTip = (name) => state.status[name]?.deployWait?.text || '';
 const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
 // filter bar: open by default on desktop, hidden by default on phones; the first tap on the funnel makes it your choice
@@ -320,7 +320,7 @@ function stateText(name) {
 }
 
 function stateBadgeHtml(name) {
-  const s = vstateOf(name);
+  const s = listStateOf(name);
   const tip = s === 'deploy' ? ` data-wd="${escapeHtml(state.status[name].deployWait.id || '')}" title="${escapeHtml(deployWaitTip(name))}"` : '';
   return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span>${s === 'waiting' ? '<span class="ny">need you</span>' : ''}</span>`;
 }
@@ -1268,22 +1268,17 @@ function renderLeaseBar() {
   if (!el) return;
   const ls = state.leases?.leases || [];
   const deps = state.deploys?.deploys || [];
-  const key = JSON.stringify([state.leases?.error || '', ls.map((l) => [l.id, l.ttlLeftMin, blocksDeploy(l, deps)])]);
+  const rows = leaseRows(ls, state.leases?.queue || [], { short: shortResource, blocks: (l) => blocksDeploy(l, deps) });
+  const key = JSON.stringify([state.leases?.error || '', rows.map((r) => [r.env, r.resource, r.state, r.wait, r.name, r.who, r.blocked])]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   const blocks = ls.some((l) => blocksDeploy(l, deps));
-  const m = leaseModel(ls, { summary: leaseHostSummary(ls), blocks, error: state.leases?.error || null });
+  const m = leaseModel(ls, { summary: leaseHolders(ls), blocks, error: state.leases?.error || null });
   el.className = `tile ls${m.idle ? ' idle' : ''}${blocks ? ' blocks' : ''}`;
   el.innerHTML = tileHeadHtml({ count: m.count, title: 'Leases', line: m.line, idle: m.idle });
-  el.title = ls.map((l) => shortResource(l)).join(', ');
-  // one row per lease (a TTL tick redraws an open list with the new numbers); a row opens Platforms (the [data-plat] handler below)
-  setTilePop(el, m.idle ? null : () => ls.map((l) => {
-    const who = String(l.agent || '').replace(/^[^:]*:/, '');
-    const t = ttlText(l.ttlLeftMin);
-    return `<button class="trow lrow${blocksDeploy(l, deps) ? ' blocks' : ''}" type="button" data-plat="${escapeHtml(l.env + '|' + l.resource)}" title="${escapeHtml(`${l.resource}\n${l.agent || ''}${l.purpose ? '\n' + l.purpose : ''}`)}">`
-      + `<span class="tdot ${blocksDeploy(l, deps) ? 'hot' : 'lease'}"></span><span class="tw"><b>${escapeHtml(shortResource(l))}${t ? ` <i>${t}</i>` : ''}</b>`
-      + `<span>${escapeHtml([who, l.purpose].filter(Boolean).join(' \u00b7 ') || l.env)}${blocksDeploy(l, deps) ? ' \u00b7 blocks a deploy' : ''}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`;
-  }).join(''), () => {});
+  el.title = ls.map((l) => `${holderName(l)}: ${shortResource(l)}`).join('\n');
+  // held leases, then queued claims (the open list is redrawn as the minutes tick); a row opens Platforms (the [data-plat] handler below)
+  setTilePop(el, m.idle ? null : () => leaseRowsHtml(rows), () => {});
   syncAlertRowVisibility();
 }
 function onLeases(msg) {
@@ -1764,10 +1759,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) fetc
 // Its own id (not #attnPop): the strip redraws after each answer and must not close it before the next one.
 const askSent = new Map();   // ask id -> option number sent from this page
 // What the copy icon of a question copies: the full question, numbered options and recommendation as plain text (public/copy-prompt.js)
-const askCopyText = (q) => [q.id, q.question, q.what, q.why, q.options?.length ? q.options.map((o, i) => `${i + 1}. ${o}`).join('\n') : null, q.recommendation ? `Recommends: ${q.recommendation}` : null].filter(Boolean).join('\n');
+const askCopyText = (q) => [[askSummary(q).from, q.id].filter(Boolean).join(' \u00b7 '), q.question, q.what, q.why, q.options?.length ? q.options.map((o, i) => `${i + 1}. ${o}`).join('\n') : null, q.recommendation ? `Recommends: ${q.recommendation}` : null].filter(Boolean).join('\n');
 // The question rows the owner reads and answers (owner order 2026-10-25: id, what, why him, the recommendation, then the options)
 function askRowsHtml(qs, { copy = true } = {}) {
-  return qs.map((q) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${copy ? copyPromptButtonHtml({ text: askCopyText(q), label: `Copy question ${escapeHtml(q.id)}` }) : ''}<b>${escapeHtml(q.id)}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.rec ? `<div class="qrec">My view: ${escapeHtml(s.rec)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('');
+  return qs.map((q) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${copy ? copyPromptButtonHtml({ text: askCopyText(q), label: `Copy question ${escapeHtml(q.id)}` }) : ''}<b>${escapeHtml([s.from, q.id].filter(Boolean).join(' \u00b7 '))}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.note ? `<div class="qrec">My view: ${escapeHtml(s.note)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('');
 }
 // The Needs you list (owner 2026-11-29): everything that needs the owner in one popup, opened straight from the tile: the manager's
 // questions, then each waiting session with its questions (or its one line and Open when it stopped without one). Each answer goes to
@@ -1778,7 +1773,7 @@ function showNeedsList(anchor) {
   const secs = [...(n.mgrAsks.length ? [{ sess: 'manager', title: 'manager', qs: n.mgrAsks, sub: '' }] : []),
     ...n.waiting.map((w) => ({ sess: w.name, title: w.label, qs: n.groups.get(w.name) || [], sub: w.sub }))];
   const all = secs.flatMap((x) => x.qs);
-  const audio = secs.map((x) => (x.qs.length ? `${x.title} asks: ${x.qs.map((q) => { const s = askSummary(q); return `${s.id}: ${s.what}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}` : `${x.title} needs your answer.`)).join(' ');
+  const audio = secs.map((x) => (x.qs.length ? `${x.title} asks: ${x.qs.map((q) => { const s = askSummary(q); return `${s.from ? `From ${s.from}, ` : ''}${s.id}: ${s.what}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}` : `${x.title} needs your answer.`)).join(' ');
   const has = (k) => state.sessions.some((s) => s.name === k);
   const pop = document.createElement('div');
   pop.id = 'askListPop'; pop.className = 'attnpop qpop needslist'; pop.dataset.needs = '1';
@@ -1805,7 +1800,7 @@ function showOwnerAsks(anchor, sess, qs, presetAudioText) {
   // visually; the audio just says the question + the recommendation so the owner can decide
   // without staring at the phone. presetAudioText comes from the strip (if any) and uses the
   // AI-pick wording; fall back to the dialog-local Q+A text otherwise.
-  const audioText = presetAudioText || `${displayName(sess)} needs you. ${qs.map((q) => { const s = askSummary(q); return `${s.id}: ${s.what}${s.why ? ` Why you: ${s.why}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join(' ')}`;
+  const audioText = presetAudioText || `${displayName(sess)} needs you. ${qs.map((q) => { const s = askSummary(q); return `${s.from ? `From ${s.from}, ` : ''}${s.id}: ${s.what}${s.why ? ` Why you: ${s.why}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join(' ')}`;
   // Each question row carries a copy icon (see public/copy-prompt.js): tap it to copy the
   // full question + numbered options + recommendation as plain text. The source is
   // computed here so the visual HTML (md-rendered) and the copied text stay in sync.
@@ -5399,7 +5394,7 @@ function openPicker() {
         const rb = repoBranch(n);
         return `<button class="prow-s${on ? ' on' : ''}" data-n="${escapeHtml(n)}">${agentDotHtml(n)}
           <span class="pn"><b>${escapeHtml(displayName(n))}</b>${rb ? `<small>${escapeHtml(rb)}</small>` : ''}</span>
-          <span class="state ${vstateOf(n)}"><i class="dot ${vstateOf(n)}"></i>${escapeHtml(stateText(n).split(' ')[0])}</span>
+          <span class="state ${listStateOf(n)}"><i class="dot ${listStateOf(n)}"></i>${escapeHtml(listStateOf(n) === 'waiting' ? STATE_LABEL.waiting : stateText(n).split(' ')[0])}</span>
           ${dock.multi ? `<span class="chk">${on ? '✓' : ''}</span>` : ''}</button>`;
       }).join('') || `<div class="sheet-empty">${q ? 'no sessions match.' : 'no sessions'}</div>`;
     };
@@ -5707,7 +5702,8 @@ async function pollOwnerAsks() {
     if (key === state.ownerAsksKey) return;
     state.ownerAsksKey = key; state.ownerAsks = j.asks || [];
     els.attention.dataset.key = '';   // force the strip to redraw
-    renderAttention();
+    renderAll();   // the manager's dot and the filter counts follow its open questions
+    renderAttention(); renderSummary();
   } catch { /* offline: keep what we had */ }
 }
 setInterval(pollOwnerAsks, 15000);

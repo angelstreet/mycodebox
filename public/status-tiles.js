@@ -2,9 +2,17 @@
 // Each tile: a big count, a normal-case name, ONE line on the most urgent item; the full list is in a dropdown. Idle tiles stay (greyed)
 // so the row never jumps. Pure HTML builders (no DOM, no fetch: unit tested in test/status-tiles.test.js); app.js renders and wires them.
 import { icon } from './icons.js';
+import { fmtMin } from './leases-view.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+// "12m processing" / "<1m queued": how long a row has been waiting or running (owner 2026-11-29). '' without a start time
+export function waitText(sinceMs, state, now = Date.now()) {
+  const t = typeof sinceMs === 'string' ? Date.parse(sinceMs) : sinceMs;
+  return Number.isFinite(t) && t > 0 ? `${fmtMin(Math.floor(Math.max(0, now - t) / 60000))} ${state}` : '';
+}
+const waitHtml = (text) => (text ? ` <i>${esc(text)}</i>` : '');
 
 // the tile's head: one button that opens the dropdown. line is HTML (callers escape their parts).
 // meta: the extra facts (time, "+2 more", "1 queued") go on the name line, which has room, so the main line keeps the item itself
@@ -66,7 +74,7 @@ export function deployRowsHtml(rows) {
 
 // ---- Integration ----
 // requests: the lane's running + queued requests (GET /api/integration/requests?state=...); error: the lane did not answer
-export function integrationModel(requests = [], { error = null } = {}) {
+export function integrationModel(requests = [], { error = null, now = Date.now() } = {}) {
   const running = requests.filter((r) => r.state === 'running');
   const queued = requests.filter((r) => r.state === 'queued').sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9));
   if (error) return { count: 0, line: 'Lane unavailable', idle: true, rows: [], key: 'err' };
@@ -76,17 +84,35 @@ export function integrationModel(requests = [], { error = null } = {}) {
   const step = (r) => (r.state === 'running' ? (r.live?.step || r.step?.name || r.step || 'running') : `queued${r.position ? ` #${r.position}` : ''}`);
   const line = `<b>${esc(lead.branch)}</b> · ${esc(step(lead))}`;
   const meta = queued.length && lead.state === 'running' ? `${queued.length} queued` : more(all.length - 1);
-  const rows = all.map((r) => ({ id: r.id, state: r.state, branch: r.branch, sub: [r.repo, step(r), r.session || r.external].filter(Boolean).join(' · ') }));
-  return { count: all.length, line, meta, idle: false, rows, key: all.map((r) => `${r.id}${r.state}${step(r)}`).join('|') };
+  const wait = (r) => (r.state === 'running' ? waitText(r.startedAt || r.createdAt, 'processing', now) : waitText(r.createdAt, 'queued', now));
+  const rows = all.map((r) => ({ id: r.id, state: r.state, branch: r.branch, wait: wait(r), sub: [r.repo, step(r), r.session || r.external].filter(Boolean).join(' · ') }));
+  return { count: all.length, line, meta, idle: false, rows, key: rows.map((r) => `${r.id}${r.state}${r.sub}${r.wait}`).join('|') };
 }
 export function integrationRowsHtml(rows) {
-  return rows.map((r) => `<button class="trow" type="button" data-iv="${esc(r.id)}"><span class="tdot ${r.state === 'running' ? 'int' : 'wait'}"></span><span class="tw"><b>${esc(r.branch)}</b><span>${esc(r.sub)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`).join('')
+  return rows.map((r) => `<button class="trow" type="button" data-iv="${esc(r.id)}"><span class="tdot ${r.state === 'running' ? 'int' : 'wait'}"></span><span class="tw"><b>${esc(r.branch)}${waitHtml(r.wait)}</b><span>${esc(r.sub)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`).join('')
     + '<button class="tfoot" type="button" data-iv-all>Open the integration lane</button>';
 }
 
 // ---- Leases ----
-// summary: leaseHostSummary(ls) ("mf1 ×2 · pi1"); blocks: a lease is in the way of a pending deploy
+// summary: leaseHolders(ls) (the sessions holding them); blocks: a lease is in the way of a pending deploy
 export function leaseModel(leases = [], { summary = '', blocks = false, error = null } = {}) {
   if (!leases.length) return { count: 0, line: error ? 'Registry unavailable' : 'All hosts free', idle: true };
   return { count: leases.length, line: `${blocks ? '<span class="tblk">blocks a deploy</span> · ' : ''}${esc(summary)}`, idle: false, blocks };
+}
+// The dropdown: one row per held lease, then one per queued claim, each with its time. leases: GET /api/leases rows; queue: its tickets.
+// A row leads with the session holding (or waiting for) it, then the resource (owner 2026-11-29).
+// short(row) -> "pi1/Phone A"; blocks(lease) -> it is in the way of a pending deploy
+export function leaseRows(leases = [], queue = [], { now = Date.now(), short = (r) => r.resource, blocks = () => false } = {}) {
+  const who = (a) => String(a || '').replace(/^[^:]*:/, '');
+  const row = (r, state, name, sinceMs, blocked) => ({ state, env: r.env, resource: name.resource, name: r.holder || who(r.agent) || 'unknown', wait: waitText(sinceMs, state, now), blocked,
+    who: [short({ env: r.env, resource: name.resource, deviceName: name.deviceName }), r.purpose].filter(Boolean).join(' · '), title: [name.resource, r.agent, r.purpose, Number.isFinite(r.ttlLeftMin) ? `lease ends in ${fmtMin(r.ttlLeftMin)}` : ''].filter(Boolean).join('\n') });
+  return [
+    ...leases.map((l) => row(l, 'processing', l, l.sinceMs ?? (Number.isFinite(l.since) ? l.since * 1000 : null), blocks(l))),
+    ...queue.map((t) => row(t, 'queued', { resource: (t.resourceNames || t.resources || []).join(', ') || '*' }, t.createdMs, false)),
+  ];
+}
+export function leaseRowsHtml(rows) {
+  return rows.map((r) => `<button class="trow lrow${r.blocked ? ' blocks' : ''}" type="button" data-plat="${esc(`${r.env}|${r.resource}`)}" title="${esc(r.title)}">`
+    + `<span class="tdot ${r.state === 'queued' ? 'wait' : r.blocked ? 'hot' : 'lease'}"></span><span class="tw"><b>${esc(r.name)}${waitHtml(r.wait)}</b>`
+    + `<span>${esc(r.who || r.env)}${r.blocked ? ' · blocks a deploy' : ''}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`).join('');
 }

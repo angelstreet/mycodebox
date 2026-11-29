@@ -49,7 +49,7 @@ const one = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ');
 const externalKv = (r) => (r?.origin === 'external' ? { external: r.externalLabel || 'external' } : {});
 export const kv = (o, tail = '') => `${Object.entries(o).map(([k, v]) => `${k}=${one(v)}`).join('\n')}\n${tail ? `---\n${tail}\n` : ''}`;
 
-export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses } = {}) {
+export function createIntegrationRoutes({ deployLive = null, dashboardLoad = async () => null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses } = {}) {
   const allow = parseCidrs([...DEFAULT_CIDRS, ...String(cidrs || '').split(',')].join(','));
   const clientsFile = join(stateDir, 'leases', 'clients.json');
   let cache = { key: '', clients: [] };
@@ -228,7 +228,10 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
         if (!r) { fail('E_NOT_FOUND', 'no such request'); return true; }
         const lt = deployLive ? await deployLive.forRequest(r).catch(() => null) : null;   // live truth: a deferred host restart is not live
         const live = lt ? { live: lt.state, ...(lt.state === 'pending' ? { notLiveText: pendingText(lt), pendingHosts: lt.hosts.map((h) => h.host).join(',') } : {}) } : {};
-        send(res, 200, { ok: true, request: r, ...(lt ? { liveTruth: lt } : {}), ...summary(r), ...live, flat: { ...(({ times: _t, ...f }) => f)(summary(r)), ...externalKv(r), ...live }, tail: r.tail || '' }, fmt);
+        const dash = await dashboardLoad(r).catch(() => null);
+        const sum = summary(dash ? { ...r, dashboard: dash } : r);
+        const loaded = dash ? { dashboardLoaded: dash.loaded === null ? 'unknown' : dash.loaded ? 'yes' : 'no' } : {};
+        send(res, 200, { ok: true, request: r, ...(lt ? { liveTruth: lt } : {}), ...sum, ...live, ...loaded, flat: { ...(({ times: _t, ...f }) => f)(sum), ...externalKv(r), ...live, ...loaded }, tail: r.tail || '' }, fmt);
       } else if (req.method === 'POST' && (m = /^\/requests\/([\w-]{1,64})\/cancel$/.exec(sub))) {
         const r = lane.cancel(m[1], { by: who.by });
         send(res, 200, { ok: true, request: r, ...summary(r), flat: summary(r) }, fmt);

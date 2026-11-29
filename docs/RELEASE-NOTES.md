@@ -7,6 +7,12 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - The Integration view explains each request in plain words: one sentence per row (who asked, where it stands, what comes next, how long it took), and a tap on a request (in the list or the Integration tile) opens it alone with its steps as a plain checklist and why it stopped; on top, integration time per repo for 24 h and 7 days (min, median, average, 90%, max of queue wait, lane work and total) so a slow lane shows at a glance · area: integration view
+- **Leases name who holds them and which device (owner 2026-11-29)** — each lease row leads with the holding session (a deploy lease: the session that asked for the deploy) and shows the device's name instead of its id; manager questions start with the session they come from and no longer repeat the recommended option as "My view" · area: dashboard UI
+- **Each row of the Integration and Leases lists shows how long it has waited** — "4m queued" or "12m processing" on every row, and the Leases list now also shows the claims still in the queue; the time left on a lease moved to the tooltip. · area: dashboard
+
+- **An integration result says whether the running dashboard has loaded the merged code** — read from the running process each time (result message and `integrate status`), so a live check no longer runs on the old code before the restart; also, a deploy-runner test no longer fails at random on a busy host. · area: integration lane
+
+- **The manager's dot is red when it needs you (owner 2026-11-29)** — while questions in the manager's Needs you list are open, its dot, card header, tab and the "needs you" filter show it as needing you, even while it keeps working · area: dashboard UI
 
 - The dashboard no longer re-captures a session's screen when nothing was printed in it since the last capture (tmux window activity, a full capture every 30 s anyway): most of the ~10 tmux processes a second it started for idle sessions. · area: host
 

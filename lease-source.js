@@ -70,7 +70,7 @@ export function normTicket(t, now) {
 }
 // legacy-shaped rows of the exclusive leases (one per resource): what leaseFor / leasesOfSession / park / triage read
 export function legacyRows(leases) {
-  return leases.filter((l) => l.mode === 'exclusive').flatMap((l) => l.resources.map((resource) => ({ id: l.id, env: l.env, resource, agent: l.agent, purpose: l.purpose, kind: l.kind, ttlLeftMin: l.ttlLeftMin })));
+  return leases.filter((l) => l.mode === 'exclusive').flatMap((l) => l.resources.map((resource) => ({ id: l.id, env: l.env, resource, agent: l.agent, purpose: l.purpose, kind: l.kind, ttlLeftMin: l.ttlLeftMin, sinceMs: l.sinceMs ?? null })));
 }
 // `vpt-lease list --json` rows (legacy store) -> the same rich records, grouped by lease id
 export function fromLegacyRows(rows) {
@@ -194,19 +194,20 @@ export function createLeaseSource({ authority = 'legacy', legacy = {}, getServic
     return shadowLast;
   }
   const tickets = (v) => (v.tickets || []).map((x) => normTicket(x, now()));   // the registry client's `tickets` (live mode)
-  const asLegacyShape = (v) => (v.ok ? { ok: true, leases: legacyRows(v.leases), waiters: v.waiters || [] } : { ok: false, error: v.error });
+  // queue: the claims waiting for a lease, with their start time (the Leases tile shows how long each has waited)
+  const asLegacyShape = (v) => (v.ok ? { ok: true, leases: legacyRows(v.leases), waiters: v.waiters || [], queue: v.tickets || [] } : { ok: false, error: v.error });
 
   return {
     authority: auth,
     label,
     // what GET /api/leases, the 15 s WebSocket payload, leaseFor / leasesOfSession, triage and park read: {ok, leases: legacy rows, waiters} | {ok:false, error}
     async get(force = false) {
-      if (auth() === 'legacy') return legacy.store.get(force);
+      if (auth() === 'legacy') { const v = await legacy.store.get(force); return v.ok ? { ...v, queue: tickets(v) } : v; }
       last = await central();
       return asLegacyShape(last);
     },
     peek() {
-      if (auth() === 'legacy') return legacy.store.peek();
+      if (auth() === 'legacy') { const v = legacy.store.peek(); return v?.ok ? { ...v, queue: tickets(v) } : v; }
       return last ? asLegacyShape(last) : null;
     },
     // the rich view for the Leases view, the manager's lease answers and the voice line
