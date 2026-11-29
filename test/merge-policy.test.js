@@ -821,3 +821,26 @@ test('prose docs named after credentials/sudoers are no floor; deleting 700 of t
   const r2 = makeRepo({ files: { 'docs/bugs/BUG-1-credentials.md': `key ${fake}\n` } });
   assert.deepEqual((await gitFacts({ cwd: r2, branch: 'feat' })).sensitive.map((s) => s.why), ['secret-content']);
 });
+
+test('lane-control / guard-auth floor (manager 2026-11-29): each listed file floors in mycodebox only, a manager approval clears it', async () => {
+  const { laneControlPath, mergeFloor, gitFacts } = await import('../merge-policy.js');
+  const lane = ['merge-policy.js', 'scripts/merge-eval.js', 'scripts/integrate', 'manager-owned.js'];
+  const guard = ['scripts/session-guard-hook.js', 'scripts/lease-guard-hook.js', 'scripts/install-guard-hooks.js', 'scripts/live-checkout-guard.js',
+    'shared-checkout-guard.js', 'session-delete-guard.js', 'lease-routes.js', 'scripts/lease-token.js', 'client-scripts.js', 'routine-restart.js', 'deploy-live.js'];
+  for (const names of [['mycodebox'], ['ghosty-sessions', 'lane']]) {
+    for (const f of lane) assert.equal(laneControlPath(f, names), 'lane-control', f);
+    for (const f of guard) assert.equal(laneControlPath(f, names), 'guard-auth', f);
+    for (const f of ['integration-lane.js', 'integration-routes.js', 'leases.js', 'test/merge-policy.test.js', 'docs/v2/INTEGRATION-LANE.md', 'x/merge-policy.js']) assert.equal(laneControlPath(f, names), null, f);
+  }
+  // another repo with the same file names is ordinary code
+  for (const names of [['virtualpytest'], ['virtualpytest-x', 'virtualpytest'], []]) for (const f of [...lane, ...guard]) assert.equal(laneControlPath(f, names), null, `${names} ${f}`);
+  const files = { 'scripts/integrate': '#!/bin/sh\n', 'lease-routes.js': 'export {};\n' };
+  const f = await gitFacts({ cwd: makeRepo({ name: 'mycodebox', files }), branch: 'feat' });
+  assert.deepEqual(f.sensitive.map((x) => `${x.why}:${x.file}`).sort(), ['guard-auth:lease-routes.js', 'lane-control:scripts/integrate']);
+  const r = mergeFloor(f, testEvidence(GREEN), {});
+  assert.ok(r.some((x) => /^touches a lane-control file .*: scripts\/integrate$/.test(x)), r.join('\n'));
+  assert.ok(r.some((x) => /^touches a session guard or auth file: lease-routes\.js$/.test(x)), r.join('\n'));
+  assert.deepEqual(mergeFloor(f, testEvidence(GREEN), { approveInfra: true }), []);
+  const v = await gitFacts({ cwd: makeRepo({ name: 'virtualpytest', files }), branch: 'feat' });
+  assert.deepEqual(v.sensitive, []); assert.deepEqual(mergeFloor(v, testEvidence(GREEN), {}), []);
+});

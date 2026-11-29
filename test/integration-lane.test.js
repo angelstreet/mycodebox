@@ -740,3 +740,18 @@ test('a v2/task/<id> branch merges only with the owner grant for its exact SHA (
   const granted = mk(w, { lane: { taskGrant: (id, sha) => id === 't-1' && sha === asked[0][1] } });
   assert.equal((await go(granted.lane, { branch: 'v2/task/t-1' })).state, 'merged');
 });
+
+test('floor: a lane-control file in mycodebox returns needs_approval with its own ask text; approved it merges; virtualpytest is not floored', async () => {
+  const w = makeWorld({ name: 'mycodebox' }); w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
+  const items = [];
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: (i) => items.push(i) } });
+  const r = await go(lane, { branch: 'lc' });
+  assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'needs_approval');
+  assert.deepEqual(r.infraPaths, ['scripts/integrate']);
+  assert.match(r.reason, /^needs manager approval: touches CI\/deploy\/infra, lane-control or guard\/auth paths: scripts\/integrate$/);
+  assert.equal(items.length, 1);
+  w.branch('lc2', { 'scripts/integrate': '#!/bin/sh\necho\n' });
+  assert.equal((await go(lane, { branch: 'lc2', approvedBy: 'manager' })).state, 'merged');
+  const v = makeWorld({ name: 'virtualpytest' }); v.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
+  assert.equal((await go(mk(v, { lane: { mergeEval: undefined } }).lane, { branch: 'lc' })).state, 'merged');
+});
