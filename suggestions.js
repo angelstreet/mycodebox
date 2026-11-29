@@ -181,6 +181,8 @@ const openOf = (r) => (r?.items || []).filter((i) => !i.answer);
 // An owner-parked item whose proposed answer Opus gave as 'no' is not shown: 'no clear answer' (no verdict line) stays visible.
 const hiddenNo = (i) => i.proposed === 'no' && !i.unclear && i.why !== 'Opus gave no verdict for this item' && i.why !== 'no verdict';
 const ownerOf = (r) => (r?.items || []).filter((i) => i.answer === 'owner');
+// approved, not built, not dropped
+const unbuiltYes = (i) => i.answer === 'yes' && !i.built && !i.dropped;
 
 // ---- the record ----
 // <state>/suggestions.json { since, s: { "<session>": { asked?: { at, sig }, clear?: { at, how }, items: [{ n, tier, text, at, answer?, by?, answeredAt?, via? }], missing? } } }
@@ -218,7 +220,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
       });
       // after the built / duplicate pass: parked with the owner but Opus proposed 'no' (owner 2026-11-27: "i dont want to see the ones Opus said no"): answered no, the record stays
       for (const it of items) if (it.answer === 'owner' && hiddenNo(it)) { Object.assign(it, { answer: 'no', by: 'opus', via: 'hide-no', answeredAt: now() }); changed++; note({ session: name, reconciled: it.n, answer: 'no', via: 'hide-no' }); }
-      if (changed && !items.some((i) => !i.answer) && !r.clear && r.asked && !items.some((i) => i.answer === 'yes' && !i.built)) r.clear = { at: now(), how: 'reconciled' };
+      if (changed && !items.some((i) => !i.answer) && !r.clear && r.asked && !items.some(unbuiltYes)) r.clear = { at: now(), how: 'reconciled' };
     }
     if (changed) save();
     return changed;
@@ -279,7 +281,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     if (Object.keys(shown).length) { const r = ensure(name); if (JSON.stringify(r.shown) !== JSON.stringify(shown)) { r.shown = shown; if (!added.length) save(); } }
     const r = rec(name);
     // the last open items were reported built: nothing is left to answer
-    if (marked && r && !added.length && !openOf(r).length && !r.clear && !r.items.some((i) => i.answer === 'yes' && !i.built)) {
+    if (marked && r && !added.length && !openOf(r).length && !r.clear && !r.items.some(unbuiltYes)) {
       r.clear = { at: now(), how: 'built' }; save(); resolved(name, 'built', { done: DONE_WORDS.has(ls.kind) });
     } else if (marked && !added.length) save();
     if (added.length) delete r.closeTold;   // a new list: not ready to close again until it is answered
@@ -313,7 +315,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     if (!answered.length) return { answered, open: openOf(r).length, approved: [] };
     note({ session: name, answered: answered.map((i) => ({ n: i.n, answer: i.answer })), by, via });
     // a new yes starts its work at once, together with the approved items not finished yet (so none drops out of the Done-when list)
-    const unbuilt = r.items.filter((i) => i.answer === 'yes' && !i.built);
+    const unbuilt = r.items.filter(unbuiltYes);
     const approved = answered.some((i) => i.answer === 'yes') ? unbuilt : [];
     if (!openOf(r).length) { if (unbuilt.length) delete r.clear; else r.clear = { at: now(), how: 'answered' }; }
     save();
@@ -329,18 +331,36 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     for (const d of decisions) {
       const i = open.get(d.n);
       if (!i || !['yes', 'no', 'owner'].includes(d.decision)) continue;
-      Object.assign(i, { answer: d.decision, by: 'opus', via: 'triage', answeredAt: now(), ...(d.decision === 'owner' ? { proposed: d.proposed, why: d.why, ...(d.unclear ? { unclear: true } : {}), ...(d.floor ? { floor: d.floor } : {}) } : { why: d.why }) });
+      Object.assign(i, { answer: d.decision, by: d.fable && d.decision !== 'owner' ? 'fable' : 'opus', via: 'triage', answeredAt: now(), ...(d.fable ? { fable: d.fable } : {}), ...(d.decision === 'owner' ? { proposed: d.proposed, why: d.why, ...(d.unclear ? { unclear: true } : {}), ...(d.floor ? { floor: d.floor } : {}) } : { why: d.why }) });
       answered.push(i);
     }
     if (!answered.length) return { answered, open: openOf(r).length, approved: [] };
     note({ session: name, answered: answered.map((i) => ({ n: i.n, answer: i.answer })), by: 'opus', via: 'triage' });
-    const unbuilt = r.items.filter((i) => i.answer === 'yes' && !i.built);
+    const unbuilt = r.items.filter(unbuiltYes);
     const approved = answered.some((i) => i.answer === 'yes') ? unbuilt : [];
     if (!openOf(r).length) { if (unbuilt.length) delete r.clear; else r.clear = { at: now(), how: 'triaged' }; }
     save();
     if (r.clear) resolved(name, 'triaged', { done: true });
     return { answered, open: openOf(r).length, approved };
   }
+  // Items parked with the owner before the Fable step (2026-11-29): Fable's YES / NO answers them; a doubt is marked so it is asked once only.
+  // decisions: [{ n, decision: 'yes'|'no'|'owner', why, fable }] -> { answered: [items] } (only items still parked, never a floor item)
+  function reconsidered(name, decisions = []) {
+    const r = rec(name);
+    const parked = new Map(ownerOf(r).filter((i) => !i.floor).map((i) => [i.n, i]));
+    const answered = [];
+    for (const d of decisions) {
+      const i = parked.get(d.n);
+      if (!i) continue;
+      if (d.decision === 'yes' || d.decision === 'no') { Object.assign(i, { answer: d.decision, by: 'fable', via: 'second-opinion', answeredAt: now(), fable: d.decision, opusWhy: i.why, why: d.why || i.why }); answered.push(i); }
+      else i.fable = d.fable || 'doubt';
+    }
+    note({ session: name, reconsidered: decisions.map((d) => `${d.n}:${d.decision}`), by: 'fable' });
+    save();
+    return { answered };
+  }
+  // the parked items Fable has not read yet (no floor): [{ session, items }]
+  const toReconsider = () => Object.entries(st.s).map(([session, r]) => ({ session, items: ownerOf(r).filter((i) => !i.floor && !i.fable) })).filter((x) => x.items.length);
   // A message that reached the session and was typed by the owner: records it when it reads as an answer. -> answer() result or null
   // opts.question: the session's closing question; bare numbers count as an answer only when it is not a numbered menu
   // The numbers can be the item numbers (the dashboard lists those) or the ones the session showed in its latest list: a reply that reads only one way
@@ -372,7 +392,42 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // true once per round: the done was accepted (the question was asked) and nothing is left to answer or build -> the session is really done
   function claimReadyToClose(name) { const r = rec(name); if (!r?.asked || !r.clear || r.closeTold) return false; r.closeTold = now(); save(); return true; }
   // a new session took the name: its predecessor's record is journalled and dropped
-  function drop(name) { const r = rec(name); seen.delete(name); if (!r) return; note({ session: name, dropped: true, open: openOf(r).map((i) => i.text.slice(0, 120)) }); delete st.s[name]; save(); }
+  // the approved work it never built moves to the backlog (owner 2026-11-29: approved items were lost with their session)
+  function drop(name) {
+    const r = rec(name); seen.delete(name); if (!r) return;
+    const unbuilt = (r.items || []).filter(unbuiltYes);
+    note({ session: name, dropped: true, open: openOf(r).map((i) => i.text.slice(0, 120)), backlog: unbuilt.map((i) => i.n) });
+    (st.backlog ||= []).push(...unbuilt.map((i) => ({ session: name, n: i.n, text: i.text, tier: i.tier, by: i.by, answeredAt: i.answeredAt })));
+    delete st.s[name]; save();
+  }
+  // ----- Backlog (owner 2026-11-29: "we create tons of suggestions but we don't do the ones that make sense") -----
+  // An approved item nobody builds: its session is gone (closed, or the name was taken again). Each gets a builder (the manager starts one,
+  // then closes it 'built') or a recorded reason ('dropped'). live(name) -> true while the session runs. -> [{ session, n, text, at, told? }]
+  function backlog(live = () => true) {
+    const fromLedger = Object.entries(st.s).filter(([name]) => !live(name)).flatMap(([session, r]) => (r.items || []).filter(unbuiltYes)
+      .map((i) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt, told: i.backlogTold || null })));
+    return fromLedger.concat((st.backlog || []).filter((b) => !b.closed).map((b) => ({ session: b.session, n: b.n, text: b.text, by: b.by, at: b.answeredAt, told: b.told || null, gone: true })));
+  }
+  // marks the listed items as told to the manager (once each)
+  function backlogTold(items) {
+    for (const x of items) {
+      const i = rec(x.session)?.items?.find((y) => y.n === x.n);
+      if (i && !x.gone) i.backlogTold = now();
+      const b = (st.backlog || []).find((y) => y.session === x.session && y.n === x.n && !y.closed);
+      if (b && x.gone) b.told = now();
+    }
+    save();
+  }
+  // close an approved item: outcome 'built' (a builder finished it) or 'dropped' (why required). -> the item or null
+  function closeItem(session, n, { outcome, why = '', by = 'manager' } = {}) {
+    if (!['built', 'dropped'].includes(outcome) || (outcome === 'dropped' && !String(why).trim())) return null;
+    const stamp = { closedAt: now(), closedBy: by, outcome, ...(why ? { closeWhy: String(why).slice(0, 300) } : {}) };
+    const i = rec(session)?.items?.find((y) => y.n === Number(n) && unbuiltYes(y));
+    if (i) { Object.assign(i, stamp, outcome === 'built' ? { built: true } : { dropped: true }); note({ session, n: i.n, closed: outcome, by, why }); save(); return i; }
+    const b = (st.backlog || []).find((y) => y.session === session && y.n === Number(n) && !y.closed);
+    if (b) { Object.assign(b, stamp, { closed: true }); note({ session, n: b.n, closed: outcome, by, why, gone: true }); save(); return b; }
+    return null;
+  }
   // the one nudge for a reply that answers neither way
   function claimMissing(name, text) { const r = rec(name); if (!r?.asked || r.clear || openOf(r).length || r.missing || textSig(text) === r.asked.sig) return false; r.missing = now(); save(); return true; }
 
@@ -381,5 +436,5 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // the quiet chip lists the parked items and the ones Opus has not answered yet; built, duplicate and answered items never show
   const chipItems = () => Object.entries(st.s).flatMap(([session, r]) => openOf(r).map((i) => ({ session, n: i.n, text: i.text, open: true, at: i.at })))
     .concat(ownerItems());
-  return { file, chipItems, reconcile, observe, asked, answer, triaged, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, chipItems, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }

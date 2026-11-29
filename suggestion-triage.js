@@ -4,7 +4,9 @@
 // deleting data), goes to the owner, as one short table row with Opus's proposed answer; the session never waits on it: the item is parked with
 // the owner (answer 'owner' in the ledger), recorded once and never asked again. An item Opus proposes 'no' (NO, or DOUBT proposed no, a floor item too) is answered no and only
 // recorded, never listed for the owner (owner 2026-11-27); the owner sees only proposed-yes items and doubts with no stated proposal. Every verdict is recorded in manager-asks.jsonl (point
-// 'suggestion-triage') and the actions log. Switch: manager.json `suggestionTriage` live (default) | off; off, or an Opus error, leaves the old
+// 'suggestion-triage') and the actions log. An Opus DOUBT on an item with no floor gets ONE Fable call (askSecond, owner / manager
+// 2026-11-28: "if opus hesitates ask fable, only then it comes to me"; 2026-11-29: 48 parked items, 29 of them technical): Fable YES / NO
+// answers it, a Fable doubt or error leaves it with the owner. reconsider() gives the items parked before that rule the same one Fable pass. Switch: manager.json `suggestionTriage` live (default) | off; off, or an Opus error, leaves the old
 // flow (owner / manager answers). Rule text: AGENTS.md "Reflection after an accepted done".
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -164,12 +166,29 @@ export const askOpusOnAccounts = (prompt, { accounts, onLimit, ...opts } = {}) =
 
 // ledger: suggestions.js; ask(prompt) -> { ok, text } (Opus); send(name, text) -> Promise (to the session); apply(name, decisions) records yes / no
 // in the ledger (the server's path, with approvedRound); ownerItems(name, rows, decisions) tells the manager the owner rows; mode() 'live' | 'off'.
-export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, send, apply, ownerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
+export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, send, apply, ownerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
   const running = new Map();   // session -> promise (one triage at a time per session)
   const record = (e) => {
     try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, 'manager-asks.jsonl'), JSON.stringify({ at: new Date(now()).toISOString(), point: 'suggestion-triage', ...e }) + '\n'); }
     catch (err) { log.error?.('[triage] record', err.message); }
   };
+  // Opus doubts with no floor -> one Fable call; its YES / NO replaces the 'owner' decision (a floor item never goes to Fable: only the owner answers it)
+  const secondable = (d) => d.decision === 'owner' && !d.floor;
+  async function second(name, decisions) {
+    const doubts = decisions.filter(secondable);
+    if (!doubts.length || !askSecond) return decisions;
+    const tierOf = new Map((ledger.get?.(name)?.items || []).map((i) => [i.n, i.tier]));
+    let f;
+    try { f = await askSecond(promptOf(doubts.map((d) => ({ ...d, tier: tierOf.get(d.n) })), { session: name, goal: await goalOf(name), context: ledger.get?.(name)?.context || '' })); } catch (e) { f = { ok: false, error: e.message }; }
+    const fv = f?.ok ? parseVerdicts(f.text, doubts) : {};
+    return decisions.map((d) => {
+      if (!secondable(d)) return d;
+      const v = fv[d.n];
+      if (!f?.ok) return { ...d, fable: 'error', fableWhy: String(f?.error || 'no reply').slice(0, 200) };
+      if (v?.verdict === 'yes' || v?.verdict === 'no') return { ...d, decision: v.verdict, proposed: v.verdict, why: v.why || d.why, opusWhy: d.why, fable: v.verdict };
+      return { ...d, fable: 'doubt', ...(v?.why ? { fableWhy: v.why } : {}) };
+    });
+  }
   async function run(name) {
     const items = ledger.openOf(name);
     if (!items.length || mode() !== 'live') return { skipped: true };
@@ -181,9 +200,9 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, sen
     }
     // the items may have been answered meanwhile (the owner was faster): only those still open are decided
     const still = new Set(ledger.openOf(name).map((i) => i.n));
-    const decisions = decide(items.filter((i) => still.has(i.n)), parseVerdicts(r.text, items));
+    const decisions = await second(name, decide(items.filter((i) => still.has(i.n)), parseVerdicts(r.text, items)));
     if (!decisions.length) return { skipped: true };
-    for (const d of decisions) record({ session: name, n: d.n, text: d.text.slice(0, 200), verdict: d.decision, opus: d.opus, proposed: d.proposed, why: d.why, ...(d.floor ? { floor: d.floor, floorRule: d.floorRule, floorWords: d.floorWords } : {}), source: 'opus', ...(r.account ? { account: r.account } : {}) });
+    for (const d of decisions) record({ session: name, n: d.n, text: d.text.slice(0, 200), verdict: d.decision, opus: d.opus, proposed: d.proposed, why: d.why, ...(d.fable ? { fable: d.fable, ...(d.opusWhy ? { opusWhy: d.opusWhy } : {}), ...(d.fableWhy ? { fableWhy: d.fableWhy } : {}) } : {}), ...(d.floor ? { floor: d.floor, floorRule: d.floorRule, floorWords: d.floorWords } : {}), source: 'opus', ...(r.account ? { account: r.account } : {}) });
     logEvent({ type: 'suggestion-triage', session: name, decisions: decisions.map((d) => `${d.n}:${d.decision}`) });
     await apply(name, decisions);
     const owner = decisions.filter((d) => d.decision === 'owner');
@@ -223,5 +242,25 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, sen
     }
     return started;
   }
-  return { triage, pending, sweep, running: (n) => running.has(n) };
+  // The items parked before the Fable step: one Fable call per session, at most `max` sessions per call (the sweep spreads them).
+  // -> [{ session, decisions }]
+  async function reconsider({ max = 3 } = {}) {
+    if (!askSecond || mode() !== 'live' || !ledger.toReconsider) return [];
+    const out = [];
+    for (const { session, items } of ledger.toReconsider().slice(0, max)) {
+      if (running.has(session)) continue;
+      const p = second(session, items.map((i) => ({ n: i.n, text: i.text, decision: 'owner', proposed: i.proposed, why: i.why })));
+      running.set(session, p);
+      let decisions;
+      try { decisions = await p; } finally { running.delete(session); }
+      for (const d of decisions) record({ session, n: d.n, text: d.text.slice(0, 200), verdict: d.decision, via: 'second-opinion', fable: d.fable, why: d.why, ...(d.opusWhy ? { opusWhy: d.opusWhy } : {}), ...(d.fableWhy ? { fableWhy: d.fableWhy } : {}) });
+      if (decisions.every((d) => d.fable === 'error')) { out.push({ session, decisions, error: true }); continue; }   // asked again on the next sweep
+      const r = ledger.reconsidered(session, decisions);
+      logEvent({ type: 'suggestion-second-opinion', session, decisions: decisions.map((d) => `${d.n}:${d.decision}`) });
+      try { await onReconsidered(session, r.answered, decisions); } catch (e) { log.error?.('[triage] reconsidered', e.message); }
+      out.push({ session, decisions });
+    }
+    return out;
+  }
+  return { triage, pending, sweep, reconsider, running: (n) => running.has(n) };
 }

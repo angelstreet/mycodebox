@@ -1325,6 +1325,13 @@ function suggestionHold(name, text, doneAt = null) {
 // owner floor goes to the owner, as a table row, and the session does not wait on it. manager.json `suggestionTriage` live (default) | off.
 const suggestionTriageMode = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).suggestionTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
+  // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
+  askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
+  onReconsidered: (name, answered) => {
+    if (!answered.length) return;
+    fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
+      why: 'An Opus doubt with no owner floor gets one Fable read; only a Fable doubt reaches the owner (owner 2026-11-29).', undo: `Answer the item on the dashboard, or tell the manager.` }).catch((e) => console.error('[triage] decision', e.message));
+  },
   // on a Claude account with headroom (claude-accounts.js usableAccounts: active first, used-up ones skipped), the next one once on a limit error; the binary is found outside the service's PATH (claudeBin)
   ask: (prompt) => askOpusOnAccounts(prompt, { accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage' }).catch(() => {}); } }),
   mode: () => (suggestionTriageMode() === 'live' && reflectionMode() === 'live' ? 'live' : 'off'),
@@ -1382,6 +1389,33 @@ const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: owner
       : `Answer ${session} yourself, and tell the manager if this kind of question is yours.` }).catch((e) => console.error('[owner-stop-triage] decision', e.message)) });
 // The owner's yes / no to an item the Opus triage parked with the owner (dashboard NEEDS YOU "suggestions" chip). Only the owner's browser answers it.
 // A yes becomes a new round for the session (told at once; a Mac row or a closed session: the manager is told instead).
+// ----- Approved suggestions nobody builds (owner 2026-11-29): the session is gone, so the manager starts a builder or records why not -----
+async function suggestionBacklog() {
+  let live;
+  try { live = new Set((await listSessions()).map((x) => x.name)); } catch { return []; }
+  return suggestions.backlog((name) => live.has(name));
+}
+async function tellBacklog() {
+  const fresh = (await suggestionBacklog()).filter((b) => !b.told);
+  if (!fresh.length) return;
+  for (const b of fresh.slice(0, 10)) {
+    await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
+      body: `Approved (${b.by || '?'}), never built: ${b.text.slice(0, 300)}\nStart a builder for it, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
+      url: '/', priority: 'low' }).catch(() => {});
+  }
+  suggestions.backlogTold(fresh.slice(0, 10));
+}
+function closeSuggestion(req, body = {}) {
+  const by = actorOf(body);
+  if (by !== 'manager-agent' && !fromOwnerUi(req, by)) throw httpError(403, 'only the manager agent or the owner closes an approved suggestion');
+  const session = String(body.session || ''), n = Number(body.n), outcome = body.outcome, why = String(body.why || '');
+  if (!session || !Number.isInteger(n) || !['built', 'dropped'].includes(outcome)) throw httpError(400, 'body: { session, n, outcome: "built" | "dropped", why (required for dropped), by }');
+  if (outcome === 'dropped' && !why.trim()) throw httpError(400, 'a dropped suggestion needs its why');
+  const it = suggestions.closeItem(session, n, { outcome, why, by });
+  if (!it) throw httpError(404, `no approved, unbuilt suggestion ${n} for ${session}`);
+  logEvent({ type: 'suggestion-closed', session, n, outcome, by, why: why.slice(0, 200) });
+  return { ok: true, session, n, outcome };
+}
 async function answerParked(req, body = {}) {
   const by = actorOf(body), session = String(body.session || ''), n = Number(body.n), a = body.answer;
   if (!fromOwnerUi(req, by)) throw httpError(403, 'only the owner answers a suggestion parked with the owner (dashboard)');
@@ -3695,7 +3729,11 @@ async function handleHttp(req, res) {
     try { return json(res, 200, await answerParked(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
-  if (req.method === 'GET' && p === '/api/suggestions') return json(res, 200, suggestions.list());   // every suggestion and the owner's yes / no (suggestions.js)
+  if (req.method === 'GET' && p === '/api/suggestions') return json(res, 200, { ...suggestions.list(), backlog: await suggestionBacklog() });
+  if (req.method === 'POST' && p === '/api/suggestions/close') {
+    try { return json(res, 200, closeSuggestion(req, await readJsonBody(req))); }
+    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }   // every suggestion and the owner's yes / no (suggestions.js)
   if (req.method === 'GET' && p === '/api/goal-check') return json(res, 200, await goalGate.snapshot());   // bounced dones per session today (goal-check.js)
   if (req.method === 'GET' && p === '/api/done-check') return json(res, 200, doneCheck.snapshot());   // sessions whose STATUS done disagrees with git
   if (p === '/api/bugs' || p.startsWith('/api/bugs/')) {   // found-bug channel: loopback only (scripts/found-bug)
@@ -4333,7 +4371,9 @@ server.listen(PORT, HOST, async () => {
   startWakesLogger({ stateDir: STATE_DIR });   // keeps manager-wakes.jsonl current (it silently stopped 2026-10-04)
   setInterval(() => stopAnswerTick().catch((e) => console.error('[stop-answer]', e.message)), 60000).unref?.();   // a stop the manager left unanswered is sent back once (stop-answer.js)
   setInterval(() => wakeOutcomeTick().catch((e) => console.error('[wake-outcome]', e.message)), 60000).unref?.();
-  setInterval(() => { try { suggestionTriage.sweep(); } catch (e) { console.error('[triage] sweep', e.message); } }, 5 * 60000).unref?.();   // a triage that errored is retried, not left unanswered
+  setInterval(() => { try { suggestionTriage.sweep(); } catch (e) { console.error('[triage] sweep', e.message); } }, 5 * 60000).unref?.();
+  // parked items from before the Fable step get one Fable read, three sessions per sweep; approved items whose session is gone go to the manager once each
+  setInterval(() => { suggestionTriage.reconsider().catch((e) => console.error('[triage] reconsider', e.message)); tellBacklog().catch((e) => console.error('[suggestions] backlog', e.message)); }, 5 * 60000).unref?.();   // a triage that errored is retried, not left unanswered
   setInterval(quotaTick, 60000);
   setInterval(() => {   // tell the owner before the window is gone: one session past sharePct of the window's calls
     try {

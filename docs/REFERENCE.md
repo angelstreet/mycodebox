@@ -2746,6 +2746,15 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   actions log (`suggestion-triage`, `suggestions-answered` by `opus`), `suggestions.jsonl`, and "Decided for you" for the yes / no.
 - **Fallback:** an Opus error is recorded (`verdict: error`) and leaves the items open for the old flow below; the same items are tried
   again after 30 min. Switch `manager.json` `suggestionTriage`: `live` (default) | `off` (also off with `reflection` not `live`).
+- **Fable second opinion (owner, 2026-11-29):** an item Opus doubts that has no floor gets one Fable call (`askSecond`, same prompt).
+  A Fable YES or NO answers it (`by: fable`, the ledger keeps Opus's reason as `opusWhy`). A Fable doubt or error leaves it with the
+  owner, marked `fable: doubt` or `fable: error`. A floor item never goes to Fable. Items parked before this rule get the same single
+  pass from the 5-minute sweep (`reconsider()`, three sessions per sweep, `via: second-opinion`), and each one is read only once.
+- **Approved items nobody builds (owner, 2026-11-29):** an approved, unbuilt item whose session is gone (closed, or its name reused:
+  `drop()` moves it to `backlog` in `suggestions.json`) is in `GET /api/suggestions` `backlog`. The sweep raises one manager event per
+  item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
+  `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
+  manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
 
 #### No done while a suggestion has no yes / no (owner, 2026-11-26, `suggestions.js`)
 
