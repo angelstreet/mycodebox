@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A server restart that gave up is tried again** — when the server stayed busy too long, merged changes waited for some later merge to restart it. The restart is now retried up to 3 times before the manager is told · area: integration lane
+
+- **Quoting another agent's request no longer counts as waiting** — a finished session that named someone else's queued merge as evidence was told it was not done. A done line now waits only on its own requests · area: done check
+
 - **UI changes no longer hold up the integration queue** — the UI check before a merge took about 4 minutes in the one-at-a-time slot while every request behind it waited. A queued UI request is now checked while it waits, and its turn reuses that result when the merged UI files are exactly the ones checked. The check of the live pages after a deploy no longer keeps the requester waiting either: it is told "deployed" at once and handed back afterwards only if that check fails · area: integration lane
 
 - **"full until …" on one line** — the tooltip of a used-up account says "full until" and the time on one line (tooltips can now be up to 520 px wide), and the bar says "until" instead of "to" · area: dashboard

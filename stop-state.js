@@ -22,6 +22,14 @@ export function computeStopState({ said = '', facts = {}, now = Date.now() } = {
   const computed = reasons.length && overrulable ? (own ? 'running' : 'waiting') : said0;
   return { said: said0, computed, reasons, mismatch: computed !== said0 };
 }
+// Pure: does an open lane request the STATUS line NAMES count as the stopper's wait? A done line quotes ids as evidence, so there it counts only
+// when it may be the stopper's own (2026-11-29: a session was told it waited on two requests of others that its done line quoted). Any other line
+// names what it depends on, whoever queued it. A Mac / cloud session (`mac:...`) is not stored by name on its requests: any external one may be its own.
+export function namedRequestCounts(r, name, said = '') {
+  if (!r || (r.state !== 'queued' && r.state !== 'running')) return false;
+  if (String(said).toLowerCase() !== 'done') return true;
+  return r.session === name || r.forSession === name || (String(name).includes(':') && r.origin === 'external');
+}
 // the dependency text a parked wake reads (own-jobs.js parkedDeps): integration ids, ticket ids, the time
 export function waitingText(reasons) {
   return `waiting: ${reasons.map((r) => (r.kind === 'integration' ? `integration ${r.id}` : r.kind === 'lease ticket' ? `lease ticket ${r.id}` : r.kind === 'time' ? `until ${r.id}` : r.kind === 'worker session' ? `worker ${r.id}` : 'background job')).join(', ')}`;

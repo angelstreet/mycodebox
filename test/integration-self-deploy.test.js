@@ -201,6 +201,43 @@ test('the pending waiter survives a lane restart (read from the persisted reques
   const id2 = b.lane.enqueue({ repo: 'me', branch: 'feat2' }).id; const r2 = await b.lane.wait(id2, 120000); await tick();
   assert.equal(b.launches.length, 0); assert.equal(r2.selfDeploy.restartWaiter, id1);
 });
+test('retryRestart: a waiter that gave up is launched again with new files, a joined request follows it, and the chain is capped', async () => {
+  const w = world(); w.branch('feat', { 'new.js': 'x\n' });
+  let alive = true;
+  const a = mk(w, { restart: waiterRestart(), lane: { pidAlive: () => alive } });
+  const { id1, id2 } = await deployTwo(a, w);
+  alive = false; writeFileSync(a.launches[0].exit, '1\n');
+  assert.deepEqual(await a.lane.retryRestart(id1), { retried: true, attempt: 1 });
+  assert.equal(a.launches.length, 2); assert.match(a.launches[1].exit, new RegExp(`${id1}\\.retry1\\.exit$`));
+  assert.equal(a.launches[1].cwd, w.live);
+  assert.equal(a.lane.get(id2).selfDeploy.restartWaiter, id1, 'the joined request follows the new waiter');
+  // asked in either order, with or without the other one in between: one count for the chain
+  for (const [n, id] of [[2, id2], [3, id1]]) {
+    alive = false; writeFileSync(a.launches.at(-1).exit, '1\n');
+    assert.deepEqual(await a.lane.retryRestart(id), { retried: true, attempt: n }, 'the count follows the chain');
+    alive = true;
+    const other = id === id1 ? id2 : id1;
+    assert.equal(a.lane.get(other).selfDeploy.restartWaiter, id);
+    assert.deepEqual(await a.lane.retryRestart(other), { retried: true, coalesced: id }, 'one waiter at a time');
+  }
+  alive = false; writeFileSync(a.launches.at(-1).exit, '1\n');
+  for (const id of [id2, id1]) assert.deepEqual(await a.lane.retryRestart(id), { retried: false, reason: 'gave up after 3 retries' });
+  assert.equal(a.launches.length, 4);
+  assert.equal(lastRecord(a.stateDir, id1).selfDeploy.restartRetries, 3);
+});
+test('retryRestart: never restarts into a live checkout that failed its syntax check', async () => {
+  const w = world(); w.branch('feat', { 'new.js': 'x\n' });
+  let broken = false;
+  const a = mk(w, { restart: waiterRestart(), lane: { pidAlive: () => false }, run: async (cmd, o) => ({ code: broken && o?.cwd === w.live && cmd.includes('--check server.js') ? 1 : 0, out: '', timedOut: false }) });
+  const id1 = a.lane.enqueue({ repo: 'me', branch: 'feat' }).id; await a.lane.wait(id1, 120000); await until(() => a.launches.length);
+  broken = true;
+  w.branch('feat2', { 'two.js': 'y\n' });
+  const id2 = a.lane.enqueue({ repo: 'me', branch: 'feat2' }).id; const r2 = await a.lane.wait(id2, 120000);
+  writeFileSync(a.launches[0].exit, '1\n');
+  const out = await a.lane.retryRestart(id1);
+  assert.equal(r2.selfDeploy.outcome, 'check_failed');
+  assert.equal(out.retried, false); assert.match(out.reason, /failed its install or syntax check/); assert.equal(a.launches.length, 1);
+});
 test('the restart command records the waiter pid', () => {
   const root = tmp('lane-restart-'); const live = join(root, 'live'); mkdirSync(join(live, 'scripts'), { recursive: true });
   writeFileSync(join(live, 'scripts', 'safe-restart.sh'), '#!/bin/sh\nexit 0\n'); chmodSync(join(live, 'scripts', 'safe-restart.sh'), 0o755);
