@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { validateDecision } from '../orchestration/task-contract.js';
-import { MERGE_DEFAULTS, parseMergeAsk, testEvidence, gitFacts, mergeFloor, reasoningDecision, evaluateMerge, journalRecord, composeReply, migrationAdditive, migrationReasons, schemaReasons } from '../merge-policy.js';
+import { MERGE_DEFAULTS, parseMergeAsk, testEvidence, gitFacts, mergeFloor, reasoningDecision, evaluateMerge, journalRecord, composeReply, migrationAdditive, migrationReasons, schemaReasons, schemaTables, schemaTreeCache } from '../merge-policy.js';
 import { hardMatch } from '../stall.js';
 import { makeRepo, commit, git } from './helpers-git.js';
 
@@ -594,6 +595,21 @@ test('gitFacts: a migration or view that creates the table clears the reason', a
   const other = await reasonsOf(schemaRepo({ 'src.js': "const d = await sb.from('seeded').select('*');\n", 'setup/db/schema/x.sql': 'CREATE VIEW other AS SELECT 1;\n' }));
   assert.deepEqual(other, []);   // 'seeded' comes from the seed migration, so nothing is missing here
   assert.deepEqual(await reasonsOf(schemaRepo({ 'src.js': "const d = await sb.from('not_in_the_repo').select('*');\n" })), ['uses table "not_in_the_repo" that no schema or migration creates']);
+});
+test('schemaTables: one read per schema tree; a changed schema is read again', async () => {
+  const repo = schemaRepo({ 'src.js': USE_JS });
+  const sha = execFileSync('git', ['-C', repo, 'rev-parse', 'feat'], { encoding: 'utf8' }).trim();
+  const tree = execFileSync('git', ['-C', repo, 'rev-parse', `${sha}:setup/db/migrations`], { encoding: 'utf8' }).trim();
+  schemaTreeCache.delete(tree);
+  const a = await schemaTables(repo, sha, ['setup/db/migrations']);
+  assert.ok(schemaTreeCache.has(tree));
+  schemaTreeCache.set(tree, { sql: true, tables: ['from_cache'], bytes: 1 });   // the second call must come from the cache
+  assert.deepEqual((await schemaTables(repo, sha, ['setup/db/migrations'])).tables, ['from_cache']);
+  assert.deepEqual(a.tables, ['seeded']);
+  const other = schemaRepo({ 'src.js': USE_JS, 'setup/db/migrations/002_thing.sql': MIG });   // other content, other tree id
+  const osha = execFileSync('git', ['-C', other, 'rev-parse', 'feat'], { encoding: 'utf8' }).trim();
+  assert.deepEqual((await schemaTables(other, osha, ['setup/db/migrations'])).tables.sort(), ['public.new_thing', 'seeded']);
+  schemaTreeCache.delete(tree);
 });
 test('gitFacts: a repo without a schema path skips the check', async () => {
   const facts = await gitFacts({ cwd: makeRepo({ files: { 'src.js': USE_JS } }), branch: 'feat' });
