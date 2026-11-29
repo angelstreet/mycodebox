@@ -3856,7 +3856,7 @@ async function handleHttp(req, res) {
     // planBudget.claudeWeeklyPct pro-rated to the elapsed fraction of the plan-week. The plan-week ends at the
     // Claude seven_day resets_at (read from claude-rate-limits.json by the loader), else the rolling last 7 days.
     const days = Math.max(1, Math.min(30, Number(url.searchParams.get('days')) || 7));
-    const sc = await cachedScorecard({ days, deployList: () => deployRunner.snapshot().deploys });
+    const sc = await cachedScorecard({ days, stalls: stallRecs, deployList: () => deployRunner.snapshot().deploys });   // stalls.jsonl: appended bytes only
     return json(res, 200, { ...sc, bugs: await foundBugs.week(days) });   // fix-first (owner, 2026-11-11): filed vs fixed by the finder vs by a worker
   }
   if (req.method === 'GET' && p === '/api/vm') {

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The manager's wake list stops re-reading hundreds of megabytes every minute** — each refresh of the wake list read the whole usage ledger and every manager transcript again (up to 191 MB each); it now reads only what was added since, and the scorecard takes the decision log from the same shared reader. The numbers are unchanged (checked against a full read on the live files). · area: dashboard
+
 - **Resolving a deployed fix closes its bug record** — `found-bug --resolve`, run where the record lives, marks it Closed and fills in the fixing change once the integration queue confirms the deploy; otherwise it says why and leaves the record alone · area: found-bug
 
 - **A bug number for a fix made on the spot** — `--why-not-fixed fixing-now` sends no "you filed this" follow-up and starts no second worker while the filing session is live, for 4 hours at most; after that the bug is handled like any other · area: found-bug
