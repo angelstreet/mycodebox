@@ -62,3 +62,35 @@ test('a runtime skill .md owes a release note like code', async () => {
   const g = evidenceGapOf('STATUS: done — x · closing review: docs none needed · bugs: none', [{ id: 'i1', repo: 'virtualpytest', files: ['backend_server/src/agent/skills/definitions/system-ops/SKILL.md'] }]);
   assert.deepEqual(g.releaseNote, ['virtualpytest']);
 });
+
+// ---- the bug record looks at this round only (suggestion 15, 2026-11-29) ----
+const START = '2026-11-13T07:00:00.000Z';
+const earlier = (over = {}) => fixInt({ id: 'int-old', mergedAt: '2026-11-13T06:00:00Z', files: ['backend/a.py', RN], ...over });
+const mine = (over = {}) => fixInt({ id: 'int-new', mergedAt: '2026-11-13T07:30:00Z', files: ['backend/b.py', RN], ...over });
+const bare = line('release note updated', 'none');
+
+test('bug record by round: an earlier round\'s fix asks nothing; this round\'s does, and names only its own; no start keeps the wider check', () => {
+  assert.equal(evidenceGapOf(bare, [earlier()], '', { since: START }), null);
+  assert.equal(evidenceGapOf(bare, [earlier(), mine({ branch: 'feat/x', subjects: ['feat: x'] })], '', { since: START }), null, 'this round fixed nothing');
+  assert.deepEqual(evidenceGapOf(bare, [earlier(), mine()], '', { since: START }).bug, { ids: ['int-new'] });
+  assert.deepEqual(evidenceGapOf(bare, [earlier(), mine({ mergedAt: null })], '', { since: START }).bug, { ids: ['int-new'] }, 'unreadable merge time: kept');
+  for (const since of [null, undefined, 'not a date']) assert.deepEqual(evidenceGapOf(bare, [earlier()], '', { since }).bug, { ids: ['int-old'] }, `start ${since}`);
+  assert.equal(evidenceGapOf(bare, [earlier()], 'fix the menu', { since: START }), null, 'a fix goal with nothing merged this round');
+});
+
+test('bug record by round: the release note is judged as before', () => {
+  assert.deepEqual(evidenceGapOf(line('REFERENCE.md', 'none'), [earlier({ files: ['backend/a.py'] })], '', { since: START }), { releaseNote: ['virtualpytest'], bug: null });
+});
+
+test('done-check (O) by round: the stored goal\'s start is used', async () => {
+  for (const [ints, entry, pushes, why] of [
+    [[earlier()], { since: START }, 0, 'earlier round only'],
+    [[earlier(), mine()], { since: START }, 1, 'this round fixed something and says nothing'],
+    [[earlier()], { source: 'handover', at: START }, 1, 'no round start'],
+    [[earlier()], null, 1, 'no stored goal'],
+  ]) {
+    const h = harness(bare, ints, { goalEntryOf: () => entry });
+    await h.w.tick();
+    assert.equal(h.sent.length, pushes, why);
+  }
+});

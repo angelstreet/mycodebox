@@ -132,7 +132,8 @@ const doneLineOf = (text) => {
   return /^\W*STATUS:[*_`]*\s*done\b/i.test(line) ? line.replace(/[*_`]+/g, '') : '';
 };
 // -> { releaseNote: [repo...], bug: { fixIds, why } | null } (both empty = nothing to ask)
-export function evidenceGapOf(text, integrations, goal = '') {
+// since: the stored goal's round start (proof-risk.js ofThisRound). It limits the bug record only: a fix merged in an earlier round was recorded there.
+export function evidenceGapOf(text, integrations, goal = '', { since = null } = {}) {
   const line = doneLineOf(text);
   const ints = (integrations || []).filter((i) => i && Array.isArray(i.files));
   if (!line || !ints.length) return null;
@@ -145,15 +146,16 @@ export function evidenceGapOf(text, integrations, goal = '') {
     if (reasoned || mine.some((i) => i.files.some((f) => RELEASE_NOTE_FILES[repo].test(f)))) continue;   // the merged diff carries an entry, or a stated reason
     releaseNote.push(repo);
   }
-  const fixes = ints.filter((i) => i.files.some((f) => isCode(f)) && FIX_RE.test([i.branch, ...(i.subjects || [])].join(' ')));
+  const round = ofThisRound(ints, since);
+  const fixes = round.filter((i) => i.files.some((f) => isCode(f)) && FIX_RE.test([i.branch, ...(i.subjects || [])].join(' ')));
   let bug = null;
-  if (fixes.length || (ints.some((i) => i.files.some((f) => isCode(f))) && (BUG_ID.test(goal) || /\bfix\b/i.test(goal)))) {
+  if (fixes.length || (round.some((i) => i.files.some((f) => isCode(f))) && (BUG_ID.test(goal) || /\bfix\b/i.test(goal)))) {
     const seg = /\bbugs\s*[:=]\s*(.*)$/i.exec(line)?.[1] || '';
     const named = BUG_ID.test(seg);
     const none = /^none\b[\s:;,(—-]*(.{8,})/i.exec(seg);   // `bugs: none` needs a reason after a fix
     // a bug inside the session's own task is never filed (found-bug, owner 2026-11-25): `bugs: fixed — <what>` in words is the record (manager 2026-11-26)
     const said = /^fixed\b[\s:;,(—-]*(.{8,})/i.exec(seg);
-    if (!named && !none && !said) bug = { ids: (fixes.length ? fixes : ints).map((i) => i.id).slice(0, 3) };
+    if (!named && !none && !said) bug = { ids: (fixes.length ? fixes : round).map((i) => i.id).slice(0, 3) };
   }
   return releaseNote.length || bug ? { releaseNote, bug } : null;
 }
@@ -679,7 +681,7 @@ export function createDoneCheck({
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
         if (leftoverItemsOf(s.text).length || doneButFailedOf(s.text) || proofWithoutEvidenceOf(s.text)) continue;
         let g = null;
-        try { g = evidenceGapOf(s.text, await integrationsOf(s.name), await goalOf(s.name).catch(() => '')); } catch (e) { log.error?.('[done-check] evidence', s.name, e.message); }
+        try { g = evidenceGapOf(s.text, await integrationsOf(s.name), await goalOf(s.name).catch(() => ''), { since: (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since }); } catch (e) { log.error?.('[done-check] evidence', s.name, e.message); }
         if (!g) continue;
         evidenceOpen.add(s.name);
         const sig = createHash('sha1').update(JSON.stringify(g)).digest('hex').slice(0, 12);   // once per gap, not per rewritten line

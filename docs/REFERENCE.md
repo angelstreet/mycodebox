@@ -3208,6 +3208,7 @@ id, repo, branch, files of the merge, commit subjects; last 12 h) and sends a do
   `release note none needed: <reason>`. The words "release note updated" without a diff do not pass.
 - **Bug record**: an integration's branch or commit subject says fix / bug / hotfix / regression (or the task goal does), and the `bugs:` field names no `bug-<hex>` id,
   is not `fixed — <what was broken>` (a bug inside the session's own task, which `found-bug` never files; manager 2026-11-26) and is not `none` with a reason after it.
+  Only this round's merges are read for this (2026-11-29, the stored goal's `since`, as in [Proof by risk](#proof-by-risk-owner-2026-11-25)); with no `since`, all of them. The release-note part still reads all of them.
   The push asks for those words, or for a filed bug's `found-bug --resolve <id> --commit <integration id>`; it never asks to file an in-task bug.
 - Same gates as (N): idle, no draft, done turn under 6 h, after the git / leftovers / closing-review / honesty pushes; dry mode journals `evidenceGap` only;
   journal `done-check.jsonl` `evidenceGap`. The goal question waits for it.
