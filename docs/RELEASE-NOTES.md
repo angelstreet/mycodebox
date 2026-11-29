@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Mac app builds again** — GitHub no longer starts the macos-14 build machine, so the desktop app is now built on macos-15 · area: desktop app
+
 - The integration lane's request log is compacted to one line per request when the lane starts (453 MB down to 40 MB), so a restart reads less and the disk stops filling. In plain words: the lane's history file no longer grows forever. · area: integration lane
 
 - **Desktop app: links open in your normal browser** — a shared page, a file or any other web link clicked in the Mac app now opens in the computer's browser, even when it is on your own mycodebox server; the dashboard itself stays in the app. Needs the new app build (0.1.1), a server deploy does not change it · area: desktop app
