@@ -81,15 +81,15 @@ export function cancelHtml(r, armed) {
 
 export function queueRowHtml(r, { armed = null } = {}) {
   const n = normRequest(r);
-  return `<div class="lv-row ticket" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>#${esc(n.position ?? '?')} ${icon('git-branch', 13)} ${esc(n.branch)}</b><span class="lv-badge">${esc(n.id)}</span></span>`
-    + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '') + cancelHtml(n, armed) + '</div>';
+  return `<div class="lv-row ticket" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>#${esc(n.position ?? '?')} ${icon('git-branch', 13)} ${esc(n.branch)}</b><span class="lv-badge">${esc(n.id)}</span></span>`
+    + `<span class="lv-c iv-story">${esc(storyOf(n))}</span>` + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '') + cancelHtml(n, armed) + '</div>';
 }
 
 export function runningRowHtml(r, now = Date.now()) {
   const n = normRequest(r);
   const step = stepOf(n), tail = tailOf(n);
-  return `<div class="lv-row" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge central">${esc(LABEL.running)}</span></span>`
-    + kv('step', `<b>${esc(step || 'starting')}</b>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
+  return `<div class="lv-row" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge central">${esc(LABEL.running)}</span></span>`
+    + `<span class="lv-c iv-story">${esc(storyOf(n, now))}</span>` + kv('step', `<b>${esc(step || 'starting')}</b>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
     + kv('started', esc(fmtAgo(n.startedAt ?? n.createdAt, now)))
     + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '') + '</div>';
 }
@@ -97,8 +97,8 @@ export function runningRowHtml(r, now = Date.now()) {
 export function resultRowHtml(r, now = Date.now()) {
   const n = normRequest(r);
   const bad = BAD.includes(n.state);
-  return `<div class="lv-row${bad ? ' idle' : ''} iv-${esc(n.state)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)}</b><span class="lv-badge ${bad ? 'legacy' : 'central'}">${esc(LABEL[n.state] || n.state)}</span></span>`
-    + kv('id', esc(n.id)) + kv('session', sessionHtml(n.session))
+  return `<div class="lv-row${bad ? ' idle' : ''} iv-${esc(n.state)}" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)}</b><span class="lv-badge ${bad ? 'legacy' : 'central'}">${esc(LABEL[n.state] || n.state)}</span></span>`
+    + `<span class="lv-c iv-story">${esc(storyOf(n, now))}</span>` + kv('id', esc(n.id)) + kv('session', sessionHtml(n.session))
     + (n.sha ? kv('sha', shaHtml(n)) : '')
     + (n.version ? kv('deployed', `<a href="/?deploys=1">${esc(n.version)}</a>${n.env ? ` to ${esc(n.env)}` : ''}`) : '')
     + kv('when', esc(fmtAgo(n.finishedAt ?? n.updatedAt, now)))
@@ -111,15 +111,17 @@ export function heldRowHtml(r, { armed = null } = {}) {
   const n = normRequest(r);
   const on = armed === `approve:${n.id}`;
   const tail = String(n.tail || '').split('\n').slice(-TAIL_LINES).join('\n').slice(-1500);
-  return `<div class="lv-row idle iv-held" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">needs approval</span></span>`
-    + kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
+  return `<div class="lv-row idle iv-held" data-iv-focus="${esc(n.id)}" data-iv-id="${esc(n.id)}"><span class="lv-c lv-res"><b>${icon('git-branch', 13)} ${esc(n.branch)} -> ${esc(n.target || '?')}</b><span class="lv-badge legacy">needs approval</span></span>`
+    + `<span class="lv-c iv-story">${esc(storyOf(n))}</span>` + kv('id', esc(n.id)) + kv('commit', `<code>${esc(sha12(n.branchSha))}</code>`) + kv('session', sessionHtml(n.session)) + (deployScope(n) ? kv('deploy', esc(deployScope(n))) : '')
     + (n.reason ? `<span class="lv-c lv-over">${icon('alert', 11)} ${esc(n.reason)}</span>` : '')
     + (tail ? `<pre class="iv-tail">${esc(tail)}</pre>` : '')
     + `<span class="lv-acts"><button class="sbtn${on ? ' danger' : ''}" data-iv-approve="${esc(n.id)}" data-iv-sha="${esc(n.branchSha)}">${icon('check', 12)} ${on ? `tap again to approve ${esc(sha12(n.branchSha))}` : 'approve'}</button></span></div>`;
 }
 
-export function viewHtml(data, { now = Date.now(), armed = null, limit = 8 } = {}) {
+export function viewHtml(data, { now = Date.now(), armed = null, limit = 8, focus = null } = {}) {
   if (data && data.ok === false) return `<div class="sheet-empty" role="alert">${esc(data.error || 'integration lane unavailable')}</div>`;
+  const picked = focus ? rowsOf(data).find((r) => r?.id === focus) : null;
+  if (picked) return focusHtml(picked, now);
   const groups = groupByRepo(rowsOf(data));
   if (!groups.length) return '<div class="sheet-empty">No integration requests yet. A session hands off with <code>integrate request &lt;branch&gt;</code>.</div>';
   return groups.map((g) => `<section class="lv-env"><h3 class="lv-h">${icon('git-branch', 13)} ${esc(g.repo)}</h3>`
@@ -137,4 +139,82 @@ export function approveRequest(id, sha) {
 }
 export function actionRequest(id) {
   return /^[\w.-]{1,64}$/.test(String(id || '')) ? { url: `/api/integration/requests/${encodeURIComponent(id)}/cancel`, body: {} } : null;
+}
+
+// ----- Readable view (owner 2026-11-29: "if I select a particular integration I am not able to understand what it is doing") -----
+// One plain sentence per request (what it is, where it stands, what happens next) and its steps as a checklist in plain words.
+export const STEP_TEXT = {
+  fetch: 'get the branch', resolve: 'find the commit to merge', worktree: 'prepare a clean copy', precheck: 'quick safety checks',
+  install: 'install packages', merge: 'merge it with main', test: 'run the tests', evaluate: 'check the change is safe to merge',
+  'ui-review': 'review the screens it changes', push: 'publish it on main', 'ci-tip': 'wait for the GitHub checks',
+  deploy: 'deploy it', 'deploy-pull': 'download it on the server', 'deploy-install': 'install it on the server',
+  'deploy-syntax': 'check the server code starts', 'deploy-check': 'check the live version is the new one',
+  'registry-install': 'install the lease files', 'ui-review-live': 'look at the live screens',
+};
+const stepText = (name) => STEP_TEXT[name] || String(name || 'starting').replace(/-/g, ' ');
+const WHERE = { frontend: 'the web pages', server: 'the server', host: 'the lab hosts', full: 'everything (pages, server, hosts)', self: 'the dashboard' };
+const span = (a, b) => (a != null && b != null && b >= a ? fmtMin((b - a) / 60000) : null);
+// A restarted request (the lane restarted mid-step) keeps the steps of its earlier tries: a try starts again at a "get the branch"
+// that follows a step which never ended. -> { steps (the last try), tries (the earlier ones, oldest first) }
+export function lastTry(steps = []) {
+  const tries = [[]];
+  steps.forEach((x, i) => {
+    const prev = steps[i - 1];
+    if (x?.name === 'fetch' && prev && (prev.endedAt ?? prev.end) == null) tries.push([]);
+    tries.at(-1).push(x);
+  });
+  return { steps: tries.at(-1), tries: tries.slice(0, -1) };
+}
+const firstLine = (s, n = 160) => { const t = String(s || '').split('\n').map((x) => x.trim()).find(Boolean) || ''; return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+
+export function storyOf(raw, now = Date.now()) {
+  const r = normRequest(raw);
+  const who = r.session ? `from the session ${r.session}` : 'with no session';
+  const where = WHERE[deployScope(r)] || (r.env === 'live' ? WHERE.self : r.env) || null;
+  const end = r.finishedAt ?? r.updatedAt;
+  const took = span(r.createdAt, end), waited = span(r.createdAt, r.startedAt), worked = span(r.startedAt, end);
+  const timing = took ? ` It took ${took}${waited && worked ? ` (${waited} waiting in line, ${worked} of checks)` : ''}.` : '';
+  if (r.ownerApprovable) return `A change ${who} waits for your approval before it can merge.`;
+  switch (r.state) {
+    case 'queued': return `A change ${who}, waiting in line (number ${r.position ?? '?'}). When its turn comes it is tested and merged into ${r.target || 'main'}${where ? `, then deployed to ${where}` : ''}.`;
+    case 'running': return `A change ${who}, being checked now: ${stepText(stepOf(r))} (step ${lastTry(r.steps).steps.length || 1}). Started ${fmtAgo(r.startedAt ?? r.createdAt, now)}${waited ? ` after ${waited} in line` : ''}.${where ? ` If everything passes it goes live on ${where}.` : ' If everything passes it is merged into main.'}`;
+    case 'deployed': return `Done: merged into ${r.target || 'main'} and live on ${where || r.env || 'its server'} ${fmtAgo(end, now)}.${timing}`;
+    case 'merged': return `Done: merged into ${r.target || 'main'} ${fmtAgo(end, now)}${where ? '' : '; nothing to deploy'}.${timing}`;
+    case 'merged_ci_superseded': return `Done: merged into ${r.target || 'main'} ${fmtAgo(end, now)}; a newer merge replaced its GitHub check.${timing}`;
+    case 'merged_ci_red': return `Merged into ${r.target || 'main'}, but the GitHub checks failed afterwards. The session must fix it.`;
+    case 'deploy_failed': return `Merged into ${r.target || 'main'}, but the deploy to ${where || 'its server'} failed.`;
+    case 'returned': case 'returned_after_deploy': return `Sent back to ${r.session || 'its author'}, nothing merged: it failed at "${stepText((r.steps || []).filter((s) => s.ok === false).at(-1)?.name || r.step)}". The session fixes it and asks again.`;
+    case 'cancelled': return `Cancelled ${fmtAgo(end, now)}; nothing was merged.`;
+    default: return `${LABEL[r.state] || r.state}.`;
+  }
+}
+
+// the steps the lane ran, in order: done / failed / running now, each with its time
+export function stepsHtml(raw, now = Date.now()) {
+  const r = normRequest(raw);
+  const { steps, tries } = lastTry(r.steps || []);
+  if (!steps.length) return r.state === 'queued' ? '<div class="sheet-empty">no step yet: it waits in line</div>' : '';
+  const list = (ss, last) => `<ol class="iv-steps">${ss.map((x) => {
+    const a = toMs(x.startedAt ?? x.start), b = toMs(x.endedAt ?? x.end);
+    const st = b == null ? (last && r.state === 'running' ? 'now' : 'stopped') : x.ok === false ? 'fail' : 'ok';
+    const mark = st === 'ok' ? icon('check', 12) : st === 'fail' ? icon('x', 12) : icon('timer', 12);
+    const time = b != null ? span(a, b) || '' : st === 'now' ? `running ${fmtAgo(a, now).replace(' ago', '')}` : 'stopped';
+    return `<li class="is-${st}">${mark} <span>${esc(stepText(x.name))}</span><span class="dim">${esc(time)}</span></li>`;
+  }).join('')}</ol>`;
+  return list(steps, true) + (tries.length ? `<details class="iv-earlier"><summary class="dim">restarted ${tries.length === 1 ? 'once' : `${tries.length} times`} (the lane restarted during a step): the earlier ${tries.length === 1 ? 'try' : 'tries'}</summary>`
+    + tries.map((t) => list(t, false)).join('') + '</details>' : '');
+}
+
+// the request picked in the tile or the list: sentence, steps, then the technical facts in small print
+export function focusHtml(raw, now = Date.now()) {
+  const r = normRequest(raw);
+  const tail = r.state === 'running' || BAD.includes(r.state) ? tailOf(r) : '';
+  return `<section class="lv-env iv-focus" data-iv-id="${esc(r.id)}"><div class="iv-focus-top"><button class="sbtn" data-iv-focus="">${icon('chevron-left', 12)} all requests</button>`
+    + `<span class="lv-badge ${BAD.includes(r.state) ? 'legacy' : 'central'}">${esc(r.ownerApprovable ? 'needs approval' : LABEL[r.state] || r.state)}</span></div>`
+    + `<h3 class="lv-h">${icon('git-branch', 13)} ${esc(r.branch)} <span class="dim">${esc(r.repo)}</span></h3>`
+    + `<p class="iv-story">${esc(storyOf(r, now))}</p>`
+    + (r.reason ? `<p class="iv-why lv-over">${icon('alert', 12)} ${esc(firstLine(r.reason, 400))}</p>` : '')
+    + `<h4 class="lv-h">what the lane did</h4>${stepsHtml(r, now)}`
+    + (tail ? `<h4 class="lv-h">last output</h4><pre class="iv-tail">${esc(tail)}</pre>` : '')
+    + `<div class="lv-row iv-facts">${kv('session', sessionHtml(r.session))}${kv('id', esc(r.id))}${r.task ? kv('task', esc(r.task)) : ''}${r.sha ? kv('commit', shaHtml(r)) : ''}${r.version ? kv('version', esc(r.version)) : ''}</div></section>`;
 }

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- The Integration view explains each request in plain words: one sentence per row (who asked, where it stands, what comes next, how long it took), and a tap on a request (in the list or the Integration tile) opens it alone with its steps as a plain checklist and why it stopped; on top, integration time per repo for 24 h and 7 days (min, median, average, 90%, max of queue wait, lane work and total) so a slow lane shows at a glance · area: integration view
+
 - The dashboard no longer re-captures a session's screen when nothing was printed in it since the last capture (tmux window activity, a full capture every 30 s anyway): most of the ~10 tmux processes a second it started for idle sessions. · area: host
 
 - New command `codebox-spawns` (`scripts/codebox-spawns.js`): which short-lived processes load the box and who starts them, by group and command, over a few seconds. `top` and `ps` never show them and codebox has no tracing tools. · area: host

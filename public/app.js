@@ -1751,7 +1751,7 @@ function renderIntegBar() {
   el.className = `tile in${m.idle ? ' idle' : ''}`;
   el.innerHTML = tileHeadHtml({ count: m.count, title: 'Integration', line: m.line, meta: m.meta, idle: m.idle });
   setTilePop(el, m.idle ? null : () => integrationRowsHtml(m.rows), (pop) => {
-    for (const b of pop.querySelectorAll('[data-iv], [data-iv-all]')) b.onclick = () => { closeTilePop(); openIntegrationView(); };
+    for (const b of pop.querySelectorAll('[data-iv], [data-iv-all]')) b.onclick = () => { closeTilePop(); openIntegrationView(b.dataset.iv || null); };
   });
   syncAlertRowVisibility();
 }
@@ -4836,15 +4836,15 @@ async function openCloudView() {
 }
 $('#cloudBtn').onclick = openCloudView;
 // ----- Integration (⋮ menu, /?integration=1): GET /api/integration/requests; public/integration-view.js is loaded on first use. Cancel of a queued request needs a second tap -----
-async function openIntegrationView() {
+async function openIntegrationView(focus = null) {
   let iv;
   try { iv = await import('/integration-view.js'); } catch { toast('integration view unavailable', 2500); return; }
   openSheet('Integration', ({ body, foot, close }) => {
     body.closest('.sheet').classList.add('history');
     foot.classList.remove('hidden');
     foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
-    const v = { data: null, armed: null, timer: null, poll: null, stats: null, statsAt: 0, sv: null };
-    const paint = () => { body.innerHTML = v.data ? (v.stats && v.sv ? v.sv.statsHtml(v.stats) : '') + iv.viewHtml(v.data, { now: Date.now(), armed: v.armed }) : '<div class="sheet-empty">loading…</div>'; };
+    const v = { data: null, armed: null, timer: null, poll: null, stats: null, statsAt: 0, sv: null, focus: typeof focus === 'string' ? focus : null };
+    const paint = () => { body.innerHTML = v.data ? (v.stats && v.sv && !v.focus ? v.sv.statsHtml(v.stats) : '') + iv.viewHtml(v.data, { now: Date.now(), armed: v.armed, focus: v.focus }) : '<div class="sheet-empty">loading…</div>'; };
     // integration time (owner 2026-11-29): fetched once a minute, not on every 4 s poll
     const loadStats = async () => {
       if (Date.now() - v.statsAt < 60_000) return;
@@ -4861,6 +4861,9 @@ async function openIntegrationView() {
       const o = e.target.closest('[data-iv-open]');
       if (o) { e.preventDefault(); clearInterval(v.poll); close(); openCard(o.dataset.ivOpen); return; }
       const b = e.target.closest('[data-iv-cancel], [data-iv-approve]');
+      // a row (outside its buttons and links) opens that request in plain words; "all requests" goes back
+      const f = !b && !e.target.closest('a') && e.target.closest('[data-iv-focus]');
+      if (f) { v.focus = f.dataset.ivFocus || null; paint(); body.scrollTop = 0; return; }
       if (!b) return;
       const approve = b.dataset.ivApprove, sha = b.dataset.ivSha;   // the commit on screen at this tap
       const t = iv.tap(v.armed, approve ? `approve:${approve}` : b.dataset.ivCancel);

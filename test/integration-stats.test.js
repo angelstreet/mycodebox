@@ -58,3 +58,48 @@ test('GET /api/integration/stats: through the lane routes; the real lane exposes
   const real = createIntegrationLane({ stateDir: tmp('int-stats-lane-'), config: { repos: {} }, notify: () => {} });
   assert.deepEqual(real.records(), []);
 });
+
+// ----- readable view (owner 2026-11-29: "if I select a particular integration I am not able to understand what it is doing") -----
+test('storyOf: one plain sentence per state, no id or hash', async () => {
+  const { storyOf } = await import('../public/integration-view.js');
+  const base = { id: 'int-1', repo: 'r', branch: 'fix/a', target: 'main', session: 'sess-a', createdAt: at(30), startedAt: at(20) };
+  const steps = [{ name: 'fetch', startedAt: at(20), endedAt: at(19), ok: true }, { name: 'test', startedAt: at(19), endedAt: at(12), ok: false }];
+  const s = (o) => storyOf({ ...base, ...o }, NOW);
+  assert.match(s({ state: 'queued', position: 2, deployScope: 'frontend', startedAt: null }), /^A change from the session sess-a, waiting in line \(number 2\)\. .*deployed to the web pages\.$/);
+  assert.match(s({ state: 'running', step: 'test', steps }), /being checked now: run the tests \(step 2\)\. Started 20m ago after 10m in line\./);
+  assert.match(s({ state: 'deployed', deployScope: 'server', endedAt: at(5) }), /^Done: merged into main and live on the server 5m ago\. It took 25m \(10m waiting in line, 15m of checks\)\.$/);
+  assert.match(s({ state: 'merged', endedAt: at(5) }), /merged into main 5m ago; nothing to deploy\./);
+  assert.match(s({ state: 'returned', steps, reason: 'tests red (exit 1): 1 failing\nmore', endedAt: at(12) }), /^Sent back to sess-a, nothing merged: it failed at "run the tests"\. The session fixes it and asks again\.$/);
+  assert.match(s({ state: 'returned', ownerApprovable: true, reason: 'held' }), /waits for your approval before it can merge\./);
+  for (const st of ['queued', 'running', 'deployed', 'returned', 'cancelled', 'merged_ci_red', 'deploy_failed']) assert.doesNotMatch(s({ state: st, sha: 'abcdef1234567890' }), /int-1|abcdef/);
+});
+
+test('focus: the picked request alone, with its steps in plain words; rows open it; an unknown id shows the list', async () => {
+  const { viewHtml, stepsHtml, storyOf } = await import('../public/integration-view.js');
+  const run = { id: 'int-2', repo: 'r', branch: 'feat/b', state: 'running', session: 's', createdAt: at(10), startedAt: at(8),
+    steps: [{ name: 'merge', startedAt: at(8), endedAt: at(7), ok: true }, { name: 'test', startedAt: at(7) }], live: { tail: 'line <1>' } };
+  const done = { id: 'int-3', repo: 'r', branch: 'fix/c', state: 'merged', createdAt: at(50), startedAt: at(40), endedAt: at(30), steps: [] };
+  const data = { ok: true, requests: [run, done] };
+  const all = viewHtml(data, { now: NOW });
+  assert.match(all, /data-iv-focus="int-2"/); assert.match(all, /data-iv-focus="int-3"/);
+  assert.match(all, /class="lv-c iv-story">A change from the session s, being checked now: run the tests/);
+  const one = viewHtml(data, { now: NOW, focus: 'int-2' });
+  assert.doesNotMatch(one, /fix\/c/);
+  assert.match(one, /data-iv-focus="">.* all requests/);
+  assert.match(one, /<li class="is-ok">.*merge it with main<\/span><span class="dim">1m<\/span><\/li><li class="is-now">.*run the tests<\/span><span class="dim">running 7m<\/span>/);
+  assert.match(one, /line &lt;1&gt;/);
+  assert.match(viewHtml(data, { now: NOW, focus: 'int-404' }), /fix\/c/);
+  assert.match(stepsHtml({ state: 'queued' }), /waits in line/);
+  // a restarted request: only its last try, and how many came before; the picked view says why it stopped
+  const retried = { ...done, state: 'returned', reason: 'tests red\nmore', steps: [{ name: 'fetch', startedAt: at(40), endedAt: at(39), ok: true }, { name: 'push', startedAt: at(39) },
+    { name: 'fetch', startedAt: at(35), endedAt: at(34), ok: true }, { name: 'test', startedAt: at(34), endedAt: at(31), ok: false }] };
+  const h = stepsHtml(retried, NOW);
+  const [cur, old] = h.split('<details');
+  assert.equal((cur.match(/<li /g) || []).length, 2); assert.doesNotMatch(cur, /publish it on main/);
+  assert.match(old, /restarted once .*publish it on main<\/span><span class="dim">stopped/);
+  // the lane's own second "get the branch" right after a finished one is the same try
+  const twice = stepsHtml({ state: 'merged', steps: [{ name: 'fetch', startedAt: at(9), endedAt: at(8) }, { name: 'fetch', startedAt: at(8), endedAt: at(7) }, { name: 'test', startedAt: at(7), endedAt: at(6) }] }, NOW);
+  assert.doesNotMatch(twice, /restarted/); assert.equal((twice.match(/<li /g) || []).length, 3);
+  assert.match(viewHtml({ ok: true, requests: [retried] }, { now: NOW, focus: 'int-3' }), /class="iv-why lv-over">.* tests red<\/p>/);
+  assert.match(storyOf({ ...done, state: 'deployed', env: 'live' }, NOW), /live on the dashboard/);
+});

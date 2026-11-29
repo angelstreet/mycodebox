@@ -3106,3 +3106,14 @@ body.rows-folded .rows-toggle{ width:24px; height:22px; margin:2px 8px; }
 .needslist .nlstop{ color:var(--ink-2); }
 .needslist .nlfilter{ margin-top:6px; padding:7px 4px; background:none; border:0; border-top:1px solid var(--line); color:var(--ink-2); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
 .needslist .nlfilter:hover{ color:var(--ink); }
+/* Integration view, readable (owner 2026-11-29): a sentence per request, the picked request with its steps */
+.iv-story{ flex-basis:100%; color:var(--ink); font-size:12.5px; line-height:1.45; }
+p.iv-story{ margin:4px 0 10px; font-size:14px; }
+.lv-row[data-iv-focus]{ cursor:pointer; }
+.iv-focus-top{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.iv-steps{ list-style:none; margin:0 0 10px; padding:0; display:grid; gap:4px; font-size:13px; }
+.iv-steps li{ display:flex; align-items:center; gap:8px; }
+.iv-steps li > span:first-of-type{ flex:1; min-width:0; }
+.iv-steps li.is-ok svg{ color:var(--working); } .iv-steps li.is-fail{ color:var(--waiting); } .iv-steps li.is-now{ font-weight:600; }
+.iv-steps li.is-stopped{ opacity:.6; }
+p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; margin:0 0 10px; } .iv-earlier summary{ cursor:pointer; margin-bottom:6px; }
