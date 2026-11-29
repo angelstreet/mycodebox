@@ -130,7 +130,8 @@ import { createSessionNotes, carryNotes, hookDelivers } from './session-notes.js
 import { createOverlapGuard, DEFAULT_IGNORE } from './overlap-guard.js';
 import { createProgressWatch } from './progress-watch.js';
 import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.js';
-import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf } from './found-bugs.js';
+import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed } from './found-bugs.js';
+import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
@@ -1018,6 +1019,23 @@ const foundBugs = createFoundBugs({ stateDir: STATE_DIR, proof: bugProof, commit
     }
   } catch (e) { console.error('[found-bugs] send-back', e.message); }
 } });
+// a `fixing-now` report that outlived its hold gets the send-back it was spared (found-bugs.js followUpLapsed)
+setInterval(async () => {
+  try {
+    const told = await followUpLapsed(foundBugs, { live: (await listPanes()).keys(), wake: (w) => pendingWakes.add({ ...w, by: 'found-bugs' }) });
+    for (const id of told) logEvent({ type: 'bug-send-back', id, why: 'fixing-now' });
+  } catch (e) { console.error('[found-bugs] fixing-now follow-up', e.message); }
+}, 10 * 60_000).unref?.();
+// found-bug --resolve: is that commit deployed, so the CLI may close the repo's bug record? (fix-deployed.js; reads the lane's clone)
+async function fixDeployment(repo, commit) {
+  const clone = loadIntegrationConfig(STATE_DIR).repos[repo]?.clone;
+  if (!clone) return { closable: false, why: `the integration queue does not handle ${repo || 'this repository'}` };
+  const git = async (args) => { try { return (await exec('git', ['-C', clone, ...args], { timeout: 15000 })).stdout.trim(); } catch { return null; } };
+  return confirmDeployed({ commit, requests: integrationLane.list({ repo, limit: 500 }),
+    fullSha: async (ref) => (await git(['rev-parse', '--verify', '-q', `${ref}^{commit}`])) || '',
+    isAncestor: async (a, b) => (await git(['merge-base', '--is-ancestor', a, b])) !== null,
+    liveOf: (r) => deployLive.forRequest(r).catch(() => null) });
+}
 const alertApi = createAlertApi({ alert, tokenOk: (t) => reporter.tokenOk(t) });
 // safety net for manager questions that were typed in chat but never filed (ask-guard.js)
 const askGuard = createAskGuard({
@@ -3776,7 +3794,10 @@ async function handleHttp(req, res) {
       const km = p.match(/^\/api\/bugs\/([^/]+)\/checked$/);   // possibly-fixed bug checked against main: it still reproduces, a worker may take it
       if (km && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.checked(decodeURIComponent(km[1]), b?.by); return json(res, r.ok ? 200 : 404, r); }
       const rm = p.match(/^\/api\/bugs\/([^/]+)\/resolve$/);
-      if (rm && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.resolve(decodeURIComponent(rm[1]), b); return json(res, r.ok ? 200 : r.error === 'no such bug' ? 404 : 400, r); }
+      if (rm && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.resolve(decodeURIComponent(rm[1]), b);
+        // only when the caller sits in a repository that has a record for this bug: never blocks or fails the resolve
+        const deploy = r.ok && b?.recordRepo ? await fixDeployment(String(b.recordRepo), b.commit).catch((e) => ({ closable: false, why: `could not check the deploy: ${e.message}` })) : null;
+        return json(res, r.ok ? 200 : r.error === 'no such bug' ? 404 : 400, { ...r, ...(deploy ? { closable: deploy.closable, fixSha: deploy.sha || '', fixIn: deploy.id || '', fixVersion: deploy.version || '', notDeployed: String(deploy.why || '').replace(/["\\]/g, '') } : {}) }); }
       if (req.method === 'DELETE' && p.startsWith('/api/bugs/')) { const r = await foundBugs.remove(decodeURIComponent(p.slice('/api/bugs/'.length))); return json(res, r.ok ? 200 : 404, r); }
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }

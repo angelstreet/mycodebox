@@ -29,7 +29,11 @@ export function redact(s) {
 }
 
 // Why a bug was filed instead of fixed (owner, 2026-11-11: fix-first). Missing = an old client that does not send it.
-export const WHY = ['large', 'other-area', 'host-or-device', 'credentials', 'owner-floor', 'live-session-task'];
+export const WHY = ['large', 'other-area', 'host-or-device', 'credentials', 'owner-floor', 'live-session-task', 'fixing-now'];
+// `fixing-now` (2026-11-29): a number for a fix the filer is making on the spot. While the filer is live it gets no send-back and no
+// drain worker, for this long at most; after it, or once the filer's session has ended, it is handled like any filed bug.
+export const FIXING_NOW_MS = 4 * 3600 * 1000;
+export const fixingNow = (b, now = Date.now()) => b?.why === 'fixing-now' && !b.resolved && now - Date.parse(b.at) < FIXING_NOW_MS;
 const FIELDS = { title: 200, endpoint: 300, repro: 1200, error: 1200, workaround: 600 };
 const yes = (v) => v === true || /^(?:y|yes|true|1|blocking)$/i.test(String(v ?? ''));
 
@@ -50,7 +54,7 @@ export function proofMissing(r) {
   if (IDEA.test(r.title)) return '';
   if (!r.checkedMain) return `--checked-main <sha> is missing or not a git sha. ${proofRule}`;
   if (r.error.length < 5) return `--error with the exact error text is required. ${proofRule}`;
-  if (r.tried.length < 10) return `--tried "one line: what you tried" is required. ${proofRule}`;
+  if (r.why !== 'fixing-now' && r.tried.length < 10) return `--tried "one line: what you tried" is required. ${proofRule}`;
   return '';
 }
 // Effort / time wording is no reason to file (owner, 2026-11-16): sent back once to a live filer.
@@ -191,6 +195,10 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
     await appendFile(file, JSON.stringify({ id, checked: true, by: redact(by).slice(0, 80) || 'unknown', at: new Date(now()).toISOString() }) + '\n');
     return { ok: true };
   }
+  // followedUp(id): the one send-back of a lapsed `fixing-now` report was queued (a marker line, so a restart does not repeat it).
+  async function followedUp(id) {
+    await appendFile(file, JSON.stringify({ id, followedUp: true, at: new Date(now()).toISOString() }) + '\n');
+  }
   // claim(id, { session, release }) -> { ok, claim } | { ok: false, error, claimedBy?, until? }. Marker lines; the last claim / release wins.
   // The same session may renew its own claim (a new 2 h window). A resolved bug cannot be claimed.
   function claim(id, { session = '', release = false } = {}) {
@@ -227,6 +235,7 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
   async function list({ limit = 100, unresolved = false, state = '', offset = 0 } = {}) {
     const rows = await all(), gone = new Set(rows.filter((r) => r.removed).map((r) => r.id));
     const claims = claimsOf(rows), seen = new Set(rows.filter((r) => r.checked).map((r) => r.id));
+    const sent = new Set(rows.filter((r) => r.followedUp).map((r) => r.id));
     let recent = {}; try { recent = {}; if (commits) for (const rp of REPOS) recent[rp] = await commits(rp); } catch { /* no git: nothing is marked */ }
     const done = new Map(rows.filter((r) => r.fixed).map((r) => [r.id, r])), res = new Map(rows.filter((r) => r.resolved).map((r) => [r.id, r]));
     const out = rows.filter((r) => r.title && !r.removed && !gone.has(r.id)).map((r) => {
@@ -234,7 +243,7 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
       if (v) return { ...r, state: v.state, resolved: true, ...(v.state === 'fixed' ? { fixed: true } : {}), commit: v.commit, resolvedNote: v.note, resolvedBy: v.by, resolvedAt: v.at };
       if (f) return { ...r, state: 'fixed', resolved: true, fixed: true, fixedNote: f.note, fixedAt: f.at };
       const pf = !seen.has(r.id) && !r.test ? possiblyFixedOf(r, recent[r.repo || 'mycodebox']) : null;
-      return { ...r, state: 'open', ...(claims.has(r.id) ? { claim: claims.get(r.id) } : {}), ...(pf ? { possiblyFixed: pf } : {}) };
+      return { ...r, state: 'open', ...(sent.has(r.id) ? { followedUp: true } : {}), ...(claims.has(r.id) ? { claim: claims.get(r.id) } : {}), ...(pf ? { possiblyFixed: pf } : {}) };
     });
     // newest `limit` of the (filtered) rows; offset skips that many of the newest first, so a client pages back through 340+ reports
     const rows2 = state ? out.filter((r) => r.state === state) : unresolved ? out.filter((r) => !r.resolved) : out;
@@ -263,7 +272,7 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
   async function recentBy(session, ms = REPORTED_MS) {
     return (await list({ limit: 5000 })).some((b) => b.session === session && now() - Date.parse(b.at) < ms);
   }
-  return { add, remove, fixed, resolve, checked, claim, claimsNow, list, counts, week, recentBy, file };
+  return { add, remove, fixed, resolve, checked, followedUp, claim, claimsNow, list, counts, week, recentBy, file };
 }
 
 // Detector: closing text that mentions a failure, an unrelated/pre-existing problem or a workaround but never filed it.
@@ -287,13 +296,26 @@ export function unreportedBugOf(text) {
 const FLOOR = /\b(?:credentials?|secrets?|tokens?|passwords?|api[- ]?keys?|sudoers?|delet(?:e|ion)s? of data|data loss|force-?push|money|payment|invoice|billing|customers?|production|prod host|migration)\b/i;
 // opts.equivalent: a claimable equivalent device id (equivalentFreeOf) for a host-or-device report. Effort / time wording and a claimable equivalent
 // send a live filer's bug back even when it is blocking or has no repro (owner, 2026-11-16): the reason given is not a blocker.
-export function sendBackOf(b, { equivalent = '' } = {}) {
-  if (!b || b.test || FLOOR.test([b.title, b.repro, b.error, b.reason].join(' '))) return false;
+export function sendBackOf(b, { equivalent = '', now = Date.now() } = {}) {
+  if (!b || b.test || fixingNow(b, now) || FLOOR.test([b.title, b.repro, b.error, b.reason].join(' '))) return false;
   if (effortOf(b) || (b.why === 'host-or-device' && equivalent)) return true;
   if (b.blocking || !String(b.repro || '').trim()) return false;
-  return ['missing', 'large', 'other-area'].includes(b.why || 'missing');   // a report stored before the field existed has no why: missing
+  return ['missing', 'large', 'other-area', 'fixing-now'].includes(b.why || 'missing');   // a report stored before the field existed has no why: missing
 }
 export const sendBackText = (b, { equivalent = '' } = {}) => `You filed ${b.id}.${equivalent ? ` A free equivalent device exists (${equivalent}): claim it (vpt-lease claim <env> --any <group> --wait) and fix it yourself.` : effortOf(b) ? ' Effort or time is not a reason to file: do the fix.' : ''} If it is small, claim it (found-bug --claim ${b.id}), fix it now in your own worktree and resolve it (found-bug --resolve ${b.id} --commit <sha|integration id>); otherwise reply with the reason (found-bug --why-not-fixed large|other-area|host-or-device|credentials|owner-floor|live-session-task).`;
+
+// The follow-up a `fixing-now` report was spared comes once its time is over, if it is still open and its filer is still live.
+// store: createFoundBugs(); live: session names; wake({ session, key, text }) queues one message. -> the ids told
+export async function followUpLapsed(store, { live, wake, now = Date.now() }) {
+  const names = new Set(live), told = [];
+  for (const b of await store.list({ limit: 5000, unresolved: true })) {
+    if (b.why !== 'fixing-now' || b.followedUp || !names.has(b.session) || !sendBackOf(b, { now })) continue;
+    wake({ session: b.session, key: `bugback:${b.id}`, text: `${b.id} was filed as a fix you were making on the spot and is still open after ${FIXING_NOW_MS / 3600000} h. ${sendBackText(b)}` });
+    await store.followedUp(b.id);
+    told.push(b.id);
+  }
+  return told;
+}
 
 // Sweep (owner, 2026-11-11): open reports from sessions that are still live, grouped per session: one kept wake each listing the ids. Pure.
 export function sweepGroups(bugs, liveSessions, { perSession = 8 } = {}) {

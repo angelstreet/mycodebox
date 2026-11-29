@@ -1,3 +1,15 @@
+test('--why-not-fixed fixing-now files without --tried and says how long it is held', async () => {
+  const home = tmp('fb-home-'), s = await stub(tmp('fb-srv-'));
+  try {
+    const env = { HOME: home, GHOSTY_URL: s.url, GHOSTY_STATE_DIR: tmp('fb-state-'), MYCODEBOX_CONFIG_DIR: join(home, 'none'), FOUND_BUG_SESSION: 's' };
+    const r = await run(['--title', 'spot fix', '--why-not-fixed', 'fixing-now', '--reason', 'fixing the card now', '--checked-main', 'abc1234', '--error', 'boom at x'], env);
+    assert.equal(r.code, 0, r.stderr); assert.match(r.stdout, /^filed bug-[0-9a-f]{8} for the fix you are making now\..*still open after 4 h/);
+    assert.equal((await s.bugs.list())[0].why, 'fixing-now');
+    const no = await run(['--title', 'no reason', '--why-not-fixed', 'fixing-now', '--checked-main', 'abc1234', '--error', 'boom at x'], env);
+    assert.equal(no.code, 2); assert.match(no.stderr, /--reason/);
+  } finally { await s.close(); }
+});
+
 // scripts/found-bug (POSIX sh + curl) against a stub /api/bugs on the real store: GHOSTY_URL, bearer token, offline queue + flush; bugClient auth.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
