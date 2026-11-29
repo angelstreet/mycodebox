@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Notifications at the top right (owner 2026-11-29)** — the short notices ("name – Done", "needs you", confirmations) show under the top-right card's buttons instead of centred over the card text; "sent / delivered" shows right of the Attach button, next to Send (above it on a phone) · area: dashboard UI
+
 - **Dialogs open in the middle; readable links (owner 2026-11-29)** — every dialog, the answer card included, is centred on desktop and phone instead of sitting at the bottom, and links use the dashboard accent colour instead of the browser blue · area: dashboard UI
 
 - The CPU placer no longer takes the dashboard's own service for the sessions' tmux unit: a lane test run's private tmux server there (a lower pid after a wrap) made it move the dashboard server and the lane's UI review into the uncapped orphans scope, where they stayed. In plain words: the dashboard keeps its CPU priority and the lane's browser checks stay under the test cap · area: host
