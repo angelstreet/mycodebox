@@ -69,6 +69,13 @@ holder sees the impact; no stop/relaunch orchestration. Today vs target:
   Proposed: Take Control holds a priority lease (≤ 10 min wait, warning shown).
 - Non-repeatable proof run: protected only on a P0 lease (≤ 10 min, then the deploy goes ahead and the lease says so) **proposed**.
 - Required lane tests: kept.
+- Lease what you touch (owner example 2026-11-29): a full deploy held `vpt-windows/*` (≤ 38 min) while an agent waited to restart
+  the display adapter and run GPU capture tests; the deploy touches that host for about 30 s (rsync + `vpt-host` task restart).
+  Today a lease names a purpose, a kind, a mode and `--shared` **live**; a rolling host deploy releases each host when it is done
+  (`release-hosts`) **live**; a full deploy holds every host until it ends **live**. Proposed: (a) a full deploy takes a host only
+  for its own step and releases it when done, like a rolling one; (b) a lease names what it touches (units it restarts, devices,
+  drivers), and two leases on one host share it when those sets do not overlap (deploy: `vpt-host` + changed units; adapter
+  restart: the GPU driver), else the second waits as today; unknown = exclusive.
 
 Owner example (2026-11-29): a one-line VirtualPyTest frontend fix (no server/host impact) queued 9th, about 5 min of UI review
 then behind 8 serial merges, about 8 min in all. Today one FIFO queue for all kinds **live**. Proposed: frontend-only changes batch
