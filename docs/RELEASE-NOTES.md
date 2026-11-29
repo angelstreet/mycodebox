@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Usage page shows its Quality section again** — the page read the whole scorecard reply instead of today's scorecard, so the manager score, its three parts and the Claude plan line never appeared · area: usage
 - **Summary reminders skip sessions on another machine** — the dashboard cannot type into them, so every send failed; they are now only listed as missing a summary. · area: harness
 
 - **API keys are masked in ghosty's own logs, the scorecard shows Opus use, and `mm-manager-session.service` has a fixed boot order** — `stalls.jsonl` and `reporter-sessions.json` keep only the prefix of a known key or token shape (`mask-keys.js`; older lines are not rewritten). The Usage sheet's Manager block gained an Opus row (doubts shown, times asked, verdicts). A drop-in orders `mm-manager-session.service` after `ghosty-base-session.service`. · area: manager
