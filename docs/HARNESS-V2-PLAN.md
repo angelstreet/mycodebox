@@ -70,6 +70,10 @@ holder sees the impact; no stop/relaunch orchestration. Today vs target:
 - Non-repeatable proof run: protected only on a P0 lease (≤ 10 min, then the deploy goes ahead and the lease says so) **proposed**.
 - Required lane tests: kept.
 
+Owner example (2026-11-29): a one-line VirtualPyTest frontend fix (no server/host impact) queued 9th, about 5 min of UI review
+then behind 8 serial merges, about 8 min in all. Today one FIFO queue for all kinds **live**. Proposed: frontend-only changes batch
+with the docs/tests fast lane, UI review runs while queued, never behind a server or host deploy; target request to live < 5 min.
+
 Scope from changed files (proposed; explicit `--deploy` may only widen):
 
 | Paths | Scope | Restarts |
@@ -123,7 +127,8 @@ default while AGENTS.md says it sends back once; reconcile when step 6 ships.
 ## 6. Providers and machines
 
 codebox: Claude, Codex, MiniMax **live**. Own VM: MiniMax set up, never ran (login missing). Anthropic cloud: Claude
-**probe-only**. Mac: Claude **live** (owner-started). Limits: Claude account swap and resume in the same conversation **live**;
+**probe-only**; per its docs it counts toward the plan's usage limits with no separate VM charge, about 4 vCPU,
+16 GB RAM, 30 GB disk per session, no duration or concurrency limit documented (code-only: no tailnet, lab or device). Mac: Claude **live** (owner-started). Limits: Claude account swap and resume in the same conversation **live**;
 MiniMax Enter after reset **live**; Codex alert only; cloud unknown. No cost rule (owner 2026-11-29): a place is used only if it adds no charge
 beyond the subscriptions already paid; one that costs extra is dropped, not trialled. Handoff trial: worker 2 gets task id, branch, passed checks,
 next action; pass = lands without rerunning passed checks, under a third of worker 1's tokens.
