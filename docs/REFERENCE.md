@@ -763,7 +763,7 @@ action is turned into `owner`. The record that Opus answered is the `{point:"opu
 line in `<state dir>/manager-asks.jsonl`. The floor check reads words, so it can send a harmless question to the owner; it
 never replaces the manager's own reading of the hard floor.
 
-**Answer popup (TASK-44 phase 11).** One bottom-right popup shows every session that needs you
+**Answer popup (TASK-44 phase 11).** One centred popup (owner 2026-11-29: no dialog sits at the bottom) shows every session that needs you
 (the same set the NEEDS YOU strip does, `isOwnersTurn`: `waiting`, a `done` stop on `STATUS: needs-owner`, or another `done` question with a non-pending triage). Each item: the
 question (max 220 chars), the answer buttons from `public/buttons.js` (`yesno` → Yes / No + Reply…,
 `menu` / `either` → one numbered row per option + Reply…, `open` → Reply…), the AI reviewer's pick

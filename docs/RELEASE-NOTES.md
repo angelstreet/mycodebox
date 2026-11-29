@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Dialogs open in the middle; readable links (owner 2026-11-29)** — every dialog, the answer card included, is centred on desktop and phone instead of sitting at the bottom, and links use the dashboard accent colour instead of the browser blue · area: dashboard UI
+
 - The CPU placer no longer takes the dashboard's own service for the sessions' tmux unit: a lane test run's private tmux server there (a lower pid after a wrap) made it move the dashboard server and the lane's UI review into the uncapped orphans scope, where they stayed. In plain words: the dashboard keeps its CPU priority and the lane's browser checks stay under the test cap · area: host
 
 - **A deploy counts only when the new code runs** — VirtualPyTest deploys now check, after each server and host restart, that the process reports the commit just pushed, and fail when the old one still runs; the lane keeps the answer on the request, and mycodebox's restart check also requires the running commit to contain the merge. A failed check after a deploy reopens the task: the session is told once and its done line is sent back until a later deploy is proven. In plain words: "deployed" now means "running", and a fix that did not land stays with whoever made it · area: harness-v2
