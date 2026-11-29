@@ -643,3 +643,11 @@ test('a STATUS line wrapped over 8 rows, one cut short before a long URL, is sti
   // a short row that is a paragraph end (the next word would have fit) still stops the walk
   assert.equal(statusLine(['STATUS: done — old verdict of an earlier turn, quoted at full pane width for this test', 'Short end.', 'Then a new paragraph that is not a status line at all, written at the full pane width,', 'and its second row, also long enough to look like a wrapped row of it.', 'Last row.']), null);
 });
+
+test('mergeWaitOf: "the X branch is merged" names X, never "is" (bug-9d0ba0cb)', async () => {
+  const { mergeWaitOf } = await import('../stall.js');
+  assert.deepEqual(mergeWaitOf('needs-owner: start a refactor once the virtual-device branch is merged? [yes / no / later]'), { pr: null, branch: 'virtual-device' });
+  assert.deepEqual(mergeWaitOf('waiting: merge of branch fix/x-y'), { pr: null, branch: 'fix/x-y' });
+  assert.deepEqual(mergeWaitOf('blocked: the branch is merged but not deployed'), { pr: null, branch: null });
+  assert.deepEqual(mergeWaitOf('needs-manager: merge feat/a-b into main?'), { pr: null, branch: 'feat/a-b' });
+});

@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A merge wait no longer queues a branch named "is"** — "once the virtual-device branch is merged" was read as a request for the branch "is"; plain words after "branch" are skipped and the name before it is used (bug-9d0ba0cb) · area: integration
 - **The cbsession MCP test no longer depends on the host's load** — it asked the live dashboard's session cap, so on a loaded host the start waited until the test timed out; the test now switches the cap off and never calls the live dashboard.
 
 - **The one who asked for a session closes it** — a session the owner asked an agent to start (`cbsession -O`) is now marked as the owner's: the manager is no longer told to close it and cannot delete it; sessions an agent starts on its own stay that agent's to close. In plain words: what you ask for stays until you archive it · area: sessions
