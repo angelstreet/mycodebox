@@ -126,3 +126,26 @@ test('the same action asked by two sessions is one row with both names; differen
   assert.match(html, /<b>a · 1<\/b> <b>\+ b · 1<\/b>/);
   assert.equal(suggestionsModel(rows).count, 3); assert.equal(suggestionsModel(rows).meta, '2 sessions');
 });
+
+// 2026-11-29: a parked item the second review approved was only recorded; the session heard nothing and the work was missed
+test('an approval from the later second review starts a round and tells the session; a no wakes nobody', async () => {
+  const run = async (reply) => {
+    const dir = tmp('sugg-late-'), ledger = createSuggestions({ stateDir: dir });
+    const sent = [], rounds = [];
+    const common = { stateDir: dir, ledger, mode: () => 'live', ask: async () => ({ ok: true, text: OPUS }), apply: async (n, ds) => { ledger.triaged(n, ds); },
+      send: async (n, text) => { sent.push([n, text]); }, onApproved: async (n, list) => { rounds.push([n, list.map((i) => i.n)]); } };
+    ledger.observe('s1', LIST);
+    await createSuggestionTriage(common).triage('s1');   // no second review yet: the doubts are parked with the owner
+    sent.length = 0;
+    await createSuggestionTriage({ ...common, askSecond: async () => ({ ok: true, text: reply }) }).reconsider();
+    return { sent, rounds };
+  };
+  const yes = await run('1: YES - safe\n2: NO - needs a game\n4: NO - many imports');
+  assert.deepEqual(yes.rounds, [['s1', [1]]]);
+  assert.equal(yes.sent.length, 1);
+  assert.equal(yes.sent[0][0], 's1');
+  assert.match(yes.sent[0][1], /YES, build now: 1\. run the merge queue/);
+  assert.doesNotMatch(yes.sent[0][1], /latency|rename/);
+  const no = await run('1: NO - x\n2: NO - y\n4: NO - z');
+  assert.deepEqual([no.sent, no.rounds], [[], []]);
+});

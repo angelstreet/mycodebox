@@ -257,6 +257,7 @@ export function uncommittedOf(porcelain) {
 // `Summary:` and 1 to 10 short lines before `Verification:` and the STATUS. The reader shows it and the play button reads it. Pure.
 export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-owner']);
 export const SUMMARY_PUSHES_PER_DAY = 2;
+export const SUMMARY_HOLD_MS = 2 * 60000;   // no reminder right after another message: the two compete for the agent (2026-11-29)
 // -> null (nothing to ask: no closing STATUS of those kinds, or a good summary) | { kind, missing, tooLong, lineCount }
 export function summaryGapOf(text) {
   const st = lastStatusOf(text || '');
@@ -288,6 +289,7 @@ export function createDoneCheck({
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
+  lastMessageAt = () => null,   // (R) when the dashboard last sent this session anything (ms), null when it has not
 } = {}) {
   const unaccepted = (list) => async () => (await list()).filter((s) => !finalAccepted(s.name));
   const listDone = unaccepted(listDoneAll), listBlocked = unaccepted(listBlockedAll), listSessions = unaccepted(listSessionsAll);
@@ -764,6 +766,8 @@ export function createDoneCheck({
           if (s.remote) continue;   // another machine's session: listed, but there is no pane to type into, so a send would fail on every tick
           const used = t?.day === day ? t.n : 0;
           if (used >= SUMMARY_PUSHES_PER_DAY) continue;
+          const heard = lastMessageAt(s.name);
+          if (heard != null && now() - heard < SUMMARY_HOLD_MS) continue;   // not recorded as told: a later tick asks
           if (sm === 'dry') { st.toldSummary[s.name] = { sig, day, n: used, dry: true }; await note({ dry: true, session: s.name, summary: gap }); continue; }
           if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
           try { await send(s.name, summaryMessage()); st.toldSummary[s.name] = { sig, day, n: used + 1 }; nudged++; await note({ session: s.name, summary: gap }); }

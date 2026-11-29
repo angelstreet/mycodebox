@@ -153,6 +153,12 @@ export function sessionMessage(decisions) {
   ].filter(Boolean).join(' ');
 }
 
+// Pure. A parked item the second opinion later approves: only the yes items, as a new round.
+export function reconsideredMessage(yes) {
+  return `A second review approved your parked improvement suggestion(s). YES, build now: ${yes.map((x) => `${x.n}. ${String(x.text).slice(0, 200)}`).join(' | ')}. `
+    + 'Build them as a new round (your goal check follows), then end with your done line, Verification block and closing review.';
+}
+
 // Pure. One 4-column row per owner item: Session | Suggestion | Why you | Opus proposes.
 export const ownerRow = (session, d) => `| ${session} | ${d.n}. ${d.text.replace(/\|/g, '/').slice(0, 90)} | ${d.floor ? `floor: ${d.floor}` : `Opus in doubt: ${d.why.replace(/\|/g, '/').slice(0, 60)}`} | ${d.proposed} |`;
 
@@ -187,7 +193,7 @@ export const askOpusOnAccounts = (prompt, { accounts, onLimit, ...opts } = {}) =
 
 // ledger: suggestions.js; ask(prompt) -> { ok, text } (Opus); send(name, text) -> Promise (to the session); apply(name, decisions) records yes / no
 // in the ledger (the server's path, with approvedRound); ownerItems(name, rows, decisions) tells the manager the owner rows; mode() 'live' | 'off'.
-export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
+export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, onApproved = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
   const running = new Map();   // session -> promise (one triage at a time per session)
   const record = (e) => {
     try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, 'manager-asks.jsonl'), JSON.stringify({ at: new Date(now()).toISOString(), point: 'suggestion-triage', ...e }) + '\n'); }
@@ -282,6 +288,12 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
       const r = ledger.reconsidered(session, decisions);
       logEvent({ type: 'suggestion-second-opinion', session, decisions: decisions.map((d) => `${d.n}:${d.decision}`) });
       try { await onReconsidered(session, r.answered, decisions); } catch (e) { log.error?.('[triage] reconsidered', e.message); }
+      // an approval here must reach the session like any other (2026-11-29: it was only recorded, and the work was missed); a no wakes nobody
+      const yes = r.answered.filter((i) => i.answer === 'yes');
+      if (yes.length) {
+        try { await onApproved(session, yes); } catch (e) { log.error?.('[triage] new round', e.message); }
+        try { await send(session, reconsideredMessage(yes)); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session, error: e.message }); }
+      }
       if (r.toManager?.length) { try { managerItems(session, r.toManager); } catch (e) { log.error?.('[triage] manager items', e.message); } }
       out.push({ session, decisions });
     }

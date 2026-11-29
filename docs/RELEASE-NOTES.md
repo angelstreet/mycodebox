@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A suggestion approved by the later second review now reaches its session** — it was only recorded: no message and no new round, so approved work was missed. A yes now starts the round and tells the session; a no wakes nobody. A summary reminder also waits 2 minutes after another message to that session, then goes out later · area: suggestions
+
 - **The whole UI review now runs under the processor limit** — only its browser and build tools were capped; the review program and what it starts still ran beside the dashboard. The CPU placer now moves them with the tests (4-core cap, lane weight 400). Loads after a restart of the placer service. · area: codebox cpu
 
 - **A refused push keeps its UI verdict when VERSION.txt only got its ordinary version line (virtualpytest)** — every VirtualPyTest merge changes VERSION.txt, so the docs-only rule never applied there. A path in `uiReviewKeepAlso` now passes only if, at all four commits, it holds nothing but the `current:` / `previous:` version lines. The step names that file as the reason the verdict was kept. Any other content means it is reviewed again; fail and cannot are never kept · area: integration lane
