@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Desktop app: links open in your normal browser** — a shared page, a file or any other web link clicked in the Mac app now opens in the computer's browser, even when it is on your own mycodebox server; the dashboard itself stays in the app. Needs the new app build (0.1.1), a server deploy does not change it · area: desktop app
+
 - **UI changes no longer hold up the integration queue** — the UI check before a merge took about 4 minutes in the one-at-a-time slot while every request behind it waited. A queued UI request is now checked while it waits, and its turn reuses that result when the merged UI files are exactly the ones checked. The check of the live pages after a deploy no longer keeps the requester waiting either: it is told "deployed" at once and handed back afterwards only if that check fails · area: integration lane
 
 - **"full until …" on one line** — the tooltip of a used-up account says "full until" and the time on one line (tooltips can now be up to 520 px wide), and the bar says "until" instead of "to" · area: dashboard
