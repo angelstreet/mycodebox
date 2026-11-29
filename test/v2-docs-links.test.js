@@ -23,6 +23,8 @@ function anchors(file) {
   let fence = false;
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     if (/^\s*```/.test(line)) { fence = !fence; continue; }
+    // explicit HTML anchors (<a id="x"></a>) are valid link targets on GitHub too
+    if (!fence) for (const a of line.matchAll(/<a\s+(?:id|name)="([^"]+)"/g)) set.add(a[1].toLowerCase());
     const m = !fence && /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(line);
     if (!m) continue;
     const base = slug(m[1].replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'));

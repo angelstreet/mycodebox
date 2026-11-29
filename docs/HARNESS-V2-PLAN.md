@@ -1,0 +1,140 @@
+# Harness v2: final plan (2026-11-29)
+
+The owner-readable version is the shared page `/p/harness-v2/` (v11). This file keeps the technical record behind it.
+**Status: plan only. Nothing here is built, no setting is changed and nothing is deployed until the owner says "go".**
+
+Labels: **live** = runs today and the records show it · **record-only** = runs, writes what it would do · **probe-only** = tried
+on test runs only · **proposed** = this plan, not built. Inputs: [HARNESS.md](HARNESS.md) (as-is map, 2026-11-28), code at
+`3b457ae` (mycodebox) and `f281ee9010` (VirtualPyTest), state records read on 2026-11-29.
+
+## 0. Two things called "v2"
+
+- **Task engine V2** (October, `orchestration/`): task contract, goal loop, shadow router; loaded only behind `GHOSTY_V2`
+  (`server.js` `V2_ON`). Idle since 2026-10-14 (3 tasks). **record-only**. Proposed: mark "retired, code kept".
+  Two parts of that programme now run on their own: the integration lane (round 13) and the central lease service (round 10). **live**
+- **Harness v2** (this file): a redesign of how sessions, the manager and the lane work together. It does not restart the engine.
+
+## 1. Pipeline: today and target
+
+| Step | Today | Target |
+|---|---|---|
+| Request | dashboard or manager **live** | gets a task id (request, Done-when, owner, deployed version, proof) **proposed** |
+| Owner | the session; `started_by` unknown for 1,705 of 2,825 starts; fallback `manager-children.jsonl` **live** | one owner per task id; owner changes written on the task **proposed** |
+| Implementation | one agent, one worktree, one branch (`cbsession`, `shared-checkout-guard.js`) **live** | unchanged |
+| Checks | rule check, diff-selected tests, UI review **live**; no model reads the code | required lane tests kept; code review as a measured trial on risky paths **proposed** |
+| Integration | one request per repo; `queueOrder`: approved commit, passed over 3 times, fast/inTarget, FIFO **live** | priority + ageing, `--after` dependencies **proposed** |
+| Deployment | only from explicit `--deploy` (bare = `full` for VirtualPyTest) **live** | scope from changed files **proposed** |
+| Proof | done-check, goal-check, health URL, unit start times, `deploy-live.js` pending/live **live**; running sha not compared | live version = merged commit, then the cheapest check that proves the goal; proof kept under the task id **proposed** |
+
+Failed check: before merge, the request returns to its session (`integration-notify.js`) **live**; after deploy,
+`returned_after_deploy` leaves the change live with no named repairer **live** → target: the task reopens with its owner and
+ends `repaired` or `rolled back` **proposed**. Owner question: Opus check, `manager-owner-asks.jsonl`, push **live**.
+
+## 2. Several agents
+
+- Overlap: `overlap-guard.js`, path level, every minute, never blocks **live**. Manager rule: older or wider task owns the area.
+  Function-level detection only if the weekly review shows path-level misses real clashes **proposed**.
+- Dependencies: none today (only `afterId`, same branch). Proposed `integrate request --after <task|branch>`.
+- Conflicts: early `git merge-tree` return **live**; the requesting session fixes its branch; the other keeps working.
+  A returned request with no session (example: `session:null`) goes to the manager **proposed**.
+- GitHub PRs: the lane never opens or reads them. VirtualPyTest: 3 owner-merged PRs in 30 days, the rest dependabot.
+  mycodebox: none since 2026-10-18. Cloud `claude/*` branches: `needs_approval` at the exact commit **live**, unused since.
+  Proposed: PRs only for outside contributors and dependency bumps; review is a lane step, not a second queue.
+
+## 3. Priority, deploy, restart
+
+| Kind | Worker first | Integrates first | Yields to a deploy? |
+|---|---|---|---|
+| Urgent bug | 1 (one slot above the cap) | 1 | never to background work |
+| Required check | 2 | 2 | holds its device; deploy waits ≤ 10 min **proposed** (today: server deploy only) |
+| Normal bug | 3 | 3 | as a feature |
+| Feature | 4 | 4 (docs/tests fast lane before it, **live**) | its deploy makes background work yield |
+| Periodic background | scheduled | – | always: stop now, record, rerun once after the deploy or at next turn **proposed** |
+| Stream walls | – | – | lowest: no lease, any request takes the device (merged 2026-11-29, live after its migration) |
+
+All rows **proposed** except where marked. Priority: set by the manager at task start from kind and the owner's words;
+the owner may change it; a session cannot raise its own; ties FIFO; one level up per hour waited; `passedOver` persisted
+(today in memory, reset on a lane restart).
+
+Owner rule (background never delays a fix or feature), today vs target:
+- Server/full deploy waits ≤ 10 min for `vpt-lease run` leases, never for `deployment:*` (`deploy-runner.js`) **live**.
+- Host deploy: `skip_leased` sync, restart deferred to a catch-up; P3 yields outside 21:00–03:00 UTC, waits inside it
+  (catch-up on a lab host waited 119.5 min, 2026-11-28/29) **live** → no time window for a fix or feature deploy **proposed**.
+- Yielded run: `skipped`, retried every 5 min up to 3 h (`deployment_scheduler.py`) **live** → one rerun after the
+  interrupting deploy or the next turn, recorded with the deploy id **proposed**.
+- Take Control: in-memory `manual_control` lock, not read by `update_core.sh`, lost on restart → **not protected**.
+  Proposed: Take Control holds a lease.
+- Non-repeatable proof run: no such class; proposed 10-min bound, then the deploy goes ahead and the run is marked interrupted.
+- Required lane tests: kept.
+
+Scope from changed files (proposed; explicit `--deploy` may only widen):
+
+| Paths | Scope | Restarts |
+|---|---|---|
+| docs, tests only | none | nothing (fast lane, **live**) |
+| VirtualPyTest `frontend/` | frontend | `vpt-frontend-prod` |
+| VirtualPyTest `backend_server/` | server | `vpt-server` (+ heatmap, discard units if active) |
+| VirtualPyTest `backend_host/` | host | `vpt-host` + aux units where `HOST_CODE_PATHS` hash changed |
+| VirtualPyTest `shared/` | server + host | both |
+| mixed | union (not `full`) | only those |
+| mycodebox `public/` only | none | nothing (served from disk per request) |
+| mycodebox server code | dashboard | `ghosty-sessions`, then `ghosty-usage` via `safe-restart.sh` (coalesced, **live**) |
+
+Healthy: today `/server/health` 200 + fresh unit start times (`verify_host_units_fresh`) **live**; `restart-check.js`
+114 entries, 14 failed, no retry recorded. Proposed: health returns the running commit; deploy done only when it matches.
+Lane free: VirtualPyTest at the push (`afterPush` tail: CI, deploy, live UI review) **live**; mycodebox after the restart is launched **live**.
+
+Acceptance scenario (VirtualPyTest; feature A frontend+server, urgent bug B in `backend_host/` for one lab host, nightly run on that host):
+B integrates first (today: FIFO); A integrates right after B's push; A restarts frontend + server, B restarts vpt-host + aux on that
+host; the nightly run stops at once, is recorded and reruns once; proof = the host reports the merged commit, then B's failure
+replayed passes. Same function: overlap note within a minute, B first, A rebases or is returned early. Unrelated host: untouched.
+Records: `requests.jsonl` (seq, priority, steps), `deploys/<id>.log`, lease journal (`yield`, `reason`),
+`deployment_executions.skip_reason`, `overlap-guard.jsonl`, task record (proposed).
+
+## 4. Rollout order (after the owner's go)
+
+| # | Step | Files | Needs | Acceptance | Way back |
+|---|---|---|---|---|---|
+| 0 | Baseline per repo | `scripts/harness-health-check.js` | – | one saved file per repo | – |
+| 1 | Task id | `goals.json` → task records, `cbsession`, `integrate`, `found-bug`, `done-check.js` | 0 | one id across session, request, proof | switch off |
+| 2 | Live version check | VPT health routes, `update_core.sh`, `restart-check.js`, `deploy-live.js` | 1 | deploy left on old code returns itself | record-only switch |
+| 3 | Failed fix stays owned; bug `reopened` state | `integration-lane.js`, found-bugs | 1 | forced live failure reopens the task, wakes owner once | switch |
+| 4 | Background yields at any hour; one rerun; Take Control lease | `lease-service.js`, `deployment_scheduler.py`, device control | 2 | scenario on a test host: 0 min waited, one rerun | restore window by setting |
+| 5 | Priority, ageing, `--after`, scope from files | `integration-lane.js` `queueOrder`, `session-cap.js` | 1 | replay last week: urgent first, none waits > 2 h; scope matches 50 merges | FIFO by setting |
+| 6 | Owner answer delivered once; phone summary | `owner-asks.js`, `pending-wakes.js`, `push.js` | 1 | next real question: one push, one delivery | old path |
+| 7 | Trials: code review, handoff, weekly review | lane review step, `cbsession` | 1–6 | section 7 | record-only |
+
+First demonstration (after step 3): one real small bug per repo, with one task id end to end and one deliberately failing
+post-deploy check returned to the same owner, fixed and verified on the live version.
+
+## 5. Checks, bugs, phone
+
+Cheapest proving check: docs = read + links; backend = replay the original failure on the live version; browser UI = headless
+on the live page; device = the result on the device (not "Sent"); deploy = live version = merged commit + health.
+Independent reviewer: trial on lane, auth, deploy and money paths. In-scope bug stays with its finder to live verification.
+Unrelated urgent bug while the bug drain is dry (120/120 dry runs): the manager names a session. Failed fix already live:
+the task reopens with its owner (repair or `revertOf`, never used yet). Owner answers: today `send-verify.js` retries Enter,
+no exactly-once; proposed: keyed delivery like `pending-wakes.js`. Summary check: `done-check.js` `summaryCheck` is dry by
+default while AGENTS.md says it sends back once; reconcile when step 6 ships.
+
+## 6. Providers and machines
+
+codebox: Claude, Codex, MiniMax **live**. Own VM: MiniMax set up, never ran (login missing). Anthropic cloud: Claude
+**probe-only**. Mac: Claude **live** (owner-started). Limits: Claude account swap and resume in the same conversation **live**;
+MiniMax Enter after reset **live**; Codex alert only; cloud unknown. Handoff trial: worker 2 gets task id, branch, passed checks,
+next action; pass = lands without rerunning passed checks, under a third of worker 1's tokens.
+
+## 7. Measurement
+
+Baseline 22–28 Nov in the addendum page. Unknown today, with the missing event: request to verified (task created / verified),
+deploy wait by cause (deploy waited + cause), minutes a ready deploy waited on background work, target 0 (same), interrupted
+runs rerun (interrupted by deploy id / rerun done), bugs reopened (bug reopened / verified), tokens per verified task (task verified).
+Weekly: the manager compares similar tasks, gives sample sizes, records keep / undo / continue per trial, names a worker for an
+approved fix and checks it at the next review. Gaps today: no weekly report, manager daily reports stop 2026-11-19, and
+`ghosty-daily-checks.service` timed out on 2026-11-29.
+
+## Decisions reserved for the owner
+
+1. Go for steps 0–3, then the two demonstrations.
+2. Background runs stop at any hour for a fix or feature deploy (removes the 21:00–03:00 UTC window).
+3. Cloud handoff trials (spend), after the codebox handoff passes.
