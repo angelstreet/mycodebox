@@ -36,7 +36,12 @@ Menu **mycodebox > Change server address…** (Cmd+,). If the server cannot be r
 ## Behaviour
 
 - **Certificates:** a self-signed or tailnet certificate is accepted only for the stored server's origin (scheme, host, port). Any other host with a bad certificate is refused.
-- **Links** to other sites open in the default browser; the window stays on the dashboard.
+- **Links:** every clicked web link opens in the Mac's default browser (since 0.1.1), the window stays on the dashboard.
+  That includes the server's own shared pages (`/p/<slug>/`, and the Pages list), files and pictures, "Open in a new
+  tab", and links printed in a terminal card: anything that asks for a new window. The dashboard's own navigation, any
+  other page of the server (a sign-in page) and the setup page stay in the app. Only `http` and `https` are handed to
+  the system. The browser must also be on the tailnet. The rule is in the app, not on the server: an installed app gets
+  it only from a new build (quit it, replace it in Applications; the server address is kept). Not yet tried on a real Mac.
 - **Reload:** Cmd+R; Cmd+Shift+R ignores the cache.
 - **Notifications:** the notification permission is granted for the stored origin only. The dashboard's in-page
   notifications use the web Notification API, which Electron supports. Web Push (the phone path) does not work in
@@ -46,5 +51,6 @@ Menu **mycodebox > Change server address…** (Cmd+,). If the server cannot be r
 ## Code
 
 `desktop/main.cjs` (window, menu, certificate and permission scoping), `desktop/lib/config.cjs` (address validation,
-config file; tested by `test/desktop-config.test.js` without Electron), `desktop/pages/setup.html` (first-run page),
+config file; tested by `test/desktop-config.test.js` without Electron),
+`desktop/lib/links.cjs` (where a link goes; `test/desktop-links.test.js` runs `main.cjs` against a stand-in Electron), `desktop/pages/setup.html` (first-run page),
 `desktop/scripts/make-icns.mjs` (icon). The server keeps its single runtime dependency; Electron lives only in `desktop/package.json`.
