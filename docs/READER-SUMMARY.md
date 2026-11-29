@@ -57,7 +57,7 @@ to reach it. It is now sticky at the top of the reader (`public/style.css`, merg
 Is one button enough? No: a toggle whose label names the *other* mode does not show which mode you are in. **Placement
 (owner decision, 2026-11-28, shipped 8cd3988):** on desktop the switch sits left of the model label under the composer
 (`switchReaderMode`, `syncDockModel` in `public/app.js`), always visible whatever the scroll; phones keep the sticky
-in-reader button. Step 2 builds on that spot instead of a header-only control: it turns the switch there into a two-way
+in-reader button, which is hidden above phone width (owner 2026-11-29). Step 2 builds on that spot instead of a header-only control: it turns the switch there into a two-way
 **Reply | Conversation** control (scope: the last turn, or every loaded turn) with the active segment filled, and the
 Brief / All / `>_` view choice sits beside it on the same line. Scope and view are separate choices: Brief +
 Conversation is the question-and-summary list of older turns, All + Reply is today's default. "↑ older conversation"
