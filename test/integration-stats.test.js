@@ -55,6 +55,13 @@ test('GET /api/integration/stats: through the lane routes; the real lane exposes
   await routes.handle({ method: 'GET', url: '/api/integration/stats', headers: { 'x-ghosty-reporter-token': 'x' }, socket: { remoteAddress: '127.0.0.1' }, on() {} }, res, new URL('http://x/api/integration/stats'));
   assert.equal(code, 200); assert.equal(out.ok, true);
   assert.deepEqual(out.windows.map((w) => [w.days, w.repos[0].repo, w.repos[0].total.median]), [[1, 'r', 20], [7, 'r', 20]]);
+  // the dashboard's own fetch (no reporter token, same-origin signal) may read it too; it answered "bad token" live (2026-11-29)
+  code = 0; out = null;
+  await routes.handle({ method: 'GET', url: '/api/integration/stats', headers: { 'sec-fetch-site': 'same-origin' }, socket: { remoteAddress: '100.64.0.9' }, on() {} }, res, new URL('http://x/api/integration/stats'));
+  assert.equal(code, 200); assert.equal(out.ok, true);
+  code = 0;
+  await routes.handle({ method: 'GET', url: '/api/integration/stats', headers: { 'sec-fetch-site': 'cross-site' }, socket: { remoteAddress: '100.64.0.9' }, on() {} }, res, new URL('http://x/api/integration/stats'));
+  assert.equal(code, 403);
   const real = createIntegrationLane({ stateDir: tmp('int-stats-lane-'), config: { repos: {} }, notify: () => {} });
   assert.deepEqual(real.records(), []);
 });
