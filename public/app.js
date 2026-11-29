@@ -4505,7 +4505,7 @@ async function openUsagePage() {
       v.loaded = true;
       // the scorecard and the Jev tab feed the tiles and the quality row; either may be missing, so neither blocks the page
       await Promise.all([
-        fetch('/api/manager/scorecard?days=14').then((r) => (r.ok ? r.json() : null)).then((j) => { v.score = j; }).catch(() => {}),
+        fetch('/api/manager/scorecard?days=14').then((r) => (r.ok ? r.json() : null)).then((j) => { v.score = uv.pageScore(j); }).catch(() => {}),
         fetch('/api/jev-ai').then((r) => (r.ok ? r.json() : null)).then((j) => { v.jev = j; }).catch(() => {}),
       ]);
       v.quota = state.quota;

@@ -128,6 +128,9 @@ export function tilesHtml(u, tab, score, rows = []) {
 
 // ---------- quality: promoted out of the cramped /100 block into its own row ----------
 
+// The API answers { today, days, bugs }; the tiles and the quality row read one scorecard with the days on it.
+export const pageScore = (j) => (j?.today ? { ...j.today, days: j.days } : null);
+
 export function qualityHtml(score) {
   const c = score?.components;
   if (!c) return '';

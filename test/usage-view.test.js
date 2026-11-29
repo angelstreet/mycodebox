@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, quotaHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent } from '../public/usage-view.js';
+import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, quotaHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore } from '../public/usage-view.js';
 
 // The page renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
 const NOW = Date.now();
@@ -199,4 +199,9 @@ test('empty and stale states are explained rather than showing zeroes', () => {
   assert.match(pageHtml({ usage: stale, tab: 'today' }), /no usage today yet/);
   const noToday = usage({ today: null });
   assert.match(pageHtml({ usage: noToday, tab: 'today' }), /tailer/);
+});
+test('the quality row renders from the API reply shape { today, days }', () => {
+  const s = pageScore({ today: score, days: [score], bugs: {} });
+  assert.match(qualityHtml(s), /manager score/);
+  assert.equal(pageScore(null), null);
 });
