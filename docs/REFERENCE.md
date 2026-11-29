@@ -2892,7 +2892,9 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   6 h: each came from a later stop than the one it matched (one asked a different question, one matched a stop 5 h 37 min old); none was waiting for a wake slot, and the manager was not
   down. `manager-events.js` now stamps every `needs-manager` event with `stopTurn` (the time of the session's last finished turn from the reporter; without a
   reporter, the last send to the session). The feed's own 6 h text dedupe and the filter key both include it: re-sends of one stop (re-cut, second code path,
-  server restart) share the turn and wake once; the same words from a later turn wake again. A Mac session has no turn identity and keeps the text rule.
+  server restart) share the turn and wake once; the same words from a later turn wake again. A Mac session's turn is the stop its hook last posted
+  (`remote-stops.js` `turnAt`; looked up by the full `mac:<name>`, from the event key). With no turn known (a session restored or restarted and not yet through a
+  turn or a send, a Mac row after a server restart) the text rule stays.
   Stop keys also drop quotes and backslashes: awk read a key up to the first quote, so `approve "a"` and `approve "b"` were one key.
   The re-wake (`stop-answer.js`, once, after 10 min; on 11-28/29 all 16 reminders got a manager record within 15 min, so there is no second one) had its own
   hole: a manager record up to 2 min before a stop counted as its answer, also when it answered the previous stop of that session seconds earlier. That lead now

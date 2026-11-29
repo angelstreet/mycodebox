@@ -422,5 +422,6 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
   }
   // rows for archive-sync.js: a row is removed when the Claude app archived its session
   const archiveRows = () => [...sessions.values()].map((s) => ({ name: s.name, titleKey: s.titleKey || null, rcUrl: s.rcUrl || null, lastSeen: s.lastSeen }));
-  return { drop, archiveRows, handle, deliver, deliverKey, resolveFor, paneText, lastText, owns: (n) => String(n).startsWith(manager.REMOTE_PREFIX) && sessions.has(n), names, statusRows, config, _sessions: sessions };
+  const turnAt = (n) => sessions.get(n)?.last?.postedAt || null;   // which posted turn a Mac session's request belongs to (manager-events.js turnOf)
+  return { turnAt, drop, archiveRows, handle, deliver, deliverKey, resolveFor, paneText, lastText, owns: (n) => String(n).startsWith(manager.REMOTE_PREFIX) && sessions.has(n), names, statusRows, config, _sessions: sessions };
 }
