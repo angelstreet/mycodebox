@@ -6,8 +6,11 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- **The reader keeps up with the terminal** — a click on a session shows its conversation at once (it is loaded in the background) and new terminal output reaches it in about a second, not 5 s or more; also adds a missing temp-folder prefix the daily clean-up test asked for · area: reader
+- **The reader keeps up with the terminal** — a click on a session shows its conversation at once (it is loaded in the background) and new terminal output reaches it in about a second, not 5 s or more · area: reader
 
+- **A server restart that gave up is tried again** — when the server stayed busy too long, merged changes waited for some later merge to restart it. The restart is now retried up to 3 times before the manager is told · area: integration lane
+
+- **Quoting another agent's request no longer counts as waiting** — a finished session that named someone else's queued merge as evidence was told it was not done. A done line now waits only on its own requests · area: done check
 - **The Mac app builds again** — GitHub no longer starts the macos-14 build machine, so the desktop app is now built on macos-15 · area: desktop app
 
 - The integration lane's request log is compacted to one line per request when the lane starts (453 MB down to 40 MB), so a restart reads less and the disk stops filling. In plain words: the lane's history file no longer grows forever. · area: integration lane

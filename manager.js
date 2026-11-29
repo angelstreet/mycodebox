@@ -1525,8 +1525,9 @@ export function observe(s) {
     if (stopFacts && config.stopState !== 'off' && !isManagerSession(s.name) && !isRemoteSession(s.name)) {
       try {
         const stx = lastStatus(stall.excerpt)?.text || String(final.question || '');
-        const facts = await stopFacts(s.name, { text: stx, backgroundWork: Number(final.backgroundWork || stall.backgroundWork || 0) });
-        sstate = computeStopState({ said: final.status || (final.case === 'done' ? 'done' : ''), facts });
+        const said = final.status || (final.case === 'done' ? 'done' : '');
+        const facts = await stopFacts(s.name, { text: stx, said, backgroundWork: Number(final.backgroundWork || stall.backgroundWork || 0) });
+        sstate = computeStopState({ said, facts });
         if (sstate.mismatch && config.stopState === 'live') {
           final = { ...final, case: 'background_wait', answer: null, autoCase: undefined, forbidden: null, no_status: false, source: 'state', stateWait: sstate.reasons, question: waitingText(sstate.reasons) };
         }

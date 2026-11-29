@@ -2845,7 +2845,9 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   Replay: `node scripts/done-honest-replay.js --blocked`.
 - **Stop state from facts (owner, 2026-11-11 evening: "how do we fix it")**: `stop-state.js` `computeStopState`, called by `manager.js` at every codebox stop
   with the facts `server.js` `stopFacts` gathers: a live background job (turn count, own-jobs live child, reporter), an open lane request of the session
-  (queued / running), a lease ticket of the session, a worker session it started that is still working, a named `until HH:MM UTC` not yet passed. Any one
+  (queued / running), a lease ticket of the session, a worker session it started that is still working, a named `until HH:MM UTC` not yet passed. An open
+  request the status line only NAMES counts too, except in a done line, which quotes ids as evidence: there it counts only when it may be the session's own
+  (queued by it or `--for` it; for a `mac:` session any external one, since those carry no session name: `namedRequestCounts`, 2026-11-29). Any one
   makes a blocked / failed / done / no-status stop WAITING; needs-owner / needs-manager / waiting stay as written. The stall row carries `said`,
   `computed`, `stateReasons` (and `stateWould: "waiting"` in dry), so the mismatch is a number. `manager.json` `stopState`: `dry` (default: journal only),
   `live` (a computed wait becomes `background_wait`: not escalated as a block, parked through the parked wake when it names an integration / ticket /

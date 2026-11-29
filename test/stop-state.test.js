@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { tmp } from './helpers-tmp.js';
-import { computeStopState, waitingText } from '../stop-state.js';
+import { computeStopState, waitingText, namedRequestCounts } from '../stop-state.js';
 
 const dir = tmp('stopstate-');
 Object.assign(process.env, { GHOSTY_STATE_DIR: dir, STALL_SETTLE_MS: '1000', JEV_URL: '', JEV_API_KEY: '' });
@@ -53,3 +53,18 @@ test('computeStopState: a fact makes blocked / failed / done / no status RUNNING
   assert.match(waitingText([{ kind: 'integration', id: 'int-1a1c' }, { kind: 'time', id: '04:50 UTC' }]), /^waiting: integration int-1a1c, until 04:50 UTC$/);
 });
 
+
+test('namedRequestCounts: a done line that quotes the request of another session is not waiting on it; its own, and what a wait line names, count', () => {
+  const open = (o) => ({ state: 'queued', session: null, forSession: null, origin: null, ...o });
+  const theirs = open({ session: 'app-266-firetv' }), mac = open({ origin: 'external' });
+  for (const r of [theirs, mac]) {
+    assert.equal(namedRequestCounts(r, 'lane-hint', 'done'), false);
+    for (const said of ['blocked', 'failed', 'waiting', '']) assert.equal(namedRequestCounts(r, 'lane-hint', said), true, said);
+  }
+  assert.equal(namedRequestCounts(open({ session: 'lane-hint', state: 'running' }), 'lane-hint', 'done'), true);
+  assert.equal(namedRequestCounts(open({ forSession: 'lane-hint', origin: 'external' }), 'lane-hint', 'done'), true);
+  assert.equal(namedRequestCounts(mac, 'mac:Some-session-1a2b3c', 'done'), true, 'a Mac session own request has no session name');
+  assert.equal(namedRequestCounts(theirs, 'mac:Some-session-1a2b3c', 'done'), false);
+  assert.equal(namedRequestCounts(open({ session: 'lane-hint', state: 'deployed' }), 'lane-hint', 'done'), false);
+  assert.equal(namedRequestCounts(null, 'lane-hint', 'done'), false);
+});

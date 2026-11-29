@@ -588,7 +588,7 @@ export function createDoneCheck({
         st.toldState ||= {};
         for (const s of sessions) {
           if (lastStatusOf(s.text)?.kind !== 'done') continue;
-          let c = null; try { c = computeStopState({ said: 'done', facts: await stopFacts(s.name, { text: lastStatusOf(s.text)?.text || '' }) }); } catch { continue; }
+          let c = null; try { c = computeStopState({ said: 'done', facts: await stopFacts(s.name, { said: 'done', text: lastStatusOf(s.text)?.text || '' }) }); } catch { continue; }
           if (!c.mismatch) continue;
           const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
           if (stateMode() === 'live') stateWait.add(s.name);
