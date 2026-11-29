@@ -17,7 +17,7 @@ const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catc
 const cleanups = [];
 after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 
-test('server: accept_final on the manager send keeps the session quiet, a later task message reopens it', { timeout: 150_000, skip: !hasTmux && 'no tmux' }, async () => {
+test('server: accept_final on the manager send keeps the session quiet, a later task message reopens it', { timeout: 280_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('final-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', routerShadow: false, wakeShadow: false }));
@@ -34,7 +34,10 @@ while read -r line; do
   clear
   for i in 1 2 3 4 5 6 7 8; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done
   clear
-  printf '● Turn %s is over.\\n\\n  STATUS: needs-owner: turn-%s needs a credential; 1 = give it / 2 = leave\\n\\n✻ Crunched for 4s\\n\\n' $n $n
+  case "$line" in
+    *open-done*) printf '● Turn %s is over.\\n\\n  STATUS: done — x · closing review: docs none needed · leftovers none · unverified desktop app · bugs: none\\n\\n✻ Crunched for 4s\\n\\n' $n ;;
+    *) printf '● Turn %s is over.\\n\\n  STATUS: needs-owner: turn-%s needs a credential; 1 = give it / 2 = leave\\n\\n✻ Crunched for 4s\\n\\n' $n $n ;;
+  esac
   box
 done
 `);
@@ -83,4 +86,16 @@ done
   assert.equal((await post('/api/manager/accept-final/partial-session', { by: 'manager-agent', note: 'recorded without a message' })).status, 200);
   assert.equal((await fetch(`${url}/api/manager/accept-final/partial-session?by=manager-agent`, { method: 'DELETE' })).status, 200);
   assert.deepEqual(await accepted(), {});
+
+  // 2026-11-29: a done line with open items. The manager's event names the call, and its typed answer must say whether it accepts.
+  await sleep(6000);
+  assert.equal((await post('/api/send/partial-session', { keys: 'open-done' })).status, 200);
+  const openAsk = () => lines('manager-events.jsonl').find((e) => e.key === 'partial-session:needs-manager' && /unverified desktop app/.test(e.body));
+  await until(() => openAsk(), 'the done-with-open stop is a manager item');
+  assert.match(openAsk().body, /accept-final\/partial-session \{"by":"manager-agent"\}/);
+  const refused = await post('/api/send/partial-session', { keys: 'Accepted, stop here.', by: 'manager-agent' });
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /accept_final/);
+  assert.equal((await post('/api/send/partial-session', { keys: 'Accepted, stop here.', by: 'manager-agent', accept_final: true })).status, 200);
+  assert.equal((await accepted())['partial-session'].by, 'manager-agent');
 });

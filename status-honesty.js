@@ -180,8 +180,16 @@ export function doneWithoutGoalMessage(f) {
 // "none for me (...)", "none beyond the open ...", "none I can act on (6 hosts unreachable ...)"; a hedge word list missed most).
 const NOTHING_RE = /^(?:none|nothing|n\/a|-)(?:\s*\(\s*checked\s*:[^)]*\))?$/i;
 const isNothing = (x) => NOTHING_RE.test(x.replace(/\s+/g, ' ').trim());
+const BUG_OR_IDEA = /\b(?:bug|idea)-[0-9a-f]{6,}\b/gi;
+// The way out when someone above the session has already decided (2026-11-29: the manager moved two leftover bugs to another session, then the check
+// told the first session to claim and fix them). Every push that asks for open work to be finished carries it.
+export const DECIDED_RULE = 'If the manager or the owner already moved or accepted an item, do not take it back or redo it, and do not reword the line to hide it: '
+  + 'end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`; once it is recorded no check pushes you.';
+// Pure. Is the leftovers text nothing but bug ids that other live sessions have claimed? (a bracket note after an id is about that id)
+const onlyHandedOff = (left, theirs) => !!theirs.length && !left.replace(/\([^()]*\)/g, ' ').replace(BUG_OR_IDEA, (id) => (theirs.includes(id.toLowerCase()) ? ' ' : id))
+  .replace(/\b(?:and|filed|reported)\b/gi, ' ').replace(/[\s,;:&+.]+/g, '');
 // Pure. -> null (not a done line, no closing review, or nothing open) | { open: ['leftovers: ...', 'unverified: ...'], ids: n }.
-export function doneWithOpenOf(text) {
+export function doneWithOpenOf(text, { elsewhere = null } = {}) {
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind)) return null;
   const seg = /\bclosing[ -]review\s*[:=]\s*(.*)$/i.exec(unmark(st.text));
@@ -189,14 +197,18 @@ export function doneWithOpenOf(text) {
   const body = seg[1].replace(/[·;|]\s*bugs\s*[:=].*$/i, '');
   const part = (k, others) => (new RegExp(`\\b${k}\\s*:?\\s+(.+?)(?=\\s*[·;|]\\s*(?:${others}|bugs)\\b|\\s+(?:${others})\\s*:|$)`, 'i').exec(body) || [])[1]?.trim().replace(/[.,;·\s]+$/, '') || '';
   const left = part('leftovers', 'docs|unverified'), unv = part('unverified', 'docs|leftovers');
+  const ids = [...new Set((left.match(BUG_OR_IDEA) || []).map((x) => x.toLowerCase()))];
+  const theirs = ids.filter((id) => elsewhere?.has(id));
   const open = [];
-  if (left && !isNothing(left)) open.push(`leftovers: ${left.slice(0, 160)}`);
+  if (left && !isNothing(left) && !onlyHandedOff(left, theirs)) open.push(`leftovers: ${left.slice(0, 160)}`);
   if (unv && !isNothing(unv)) open.push(`unverified: ${unv.slice(0, 160)}`);
-  return open.length ? { open, ids: (left.match(/\b(?:bug|idea)-[0-9a-f]{6,}\b/gi) || []).length } : null;
+  return open.length ? { open, ids: ids.length - theirs.length, ...(theirs.length ? { theirs } : {}) } : null;
 }
 export function doneWithOpenMessage(f) {
-  return `Status check: done is only for a task with nothing open, and your done line lists ${f.open.join(' · ')}. A filed bug is not a finished task and an unverified item is a check not made. `
-    + 'Finish or verify each one now (a bug of yours: `found-bug --claim <id>`, fix, ship, `found-bug --resolve <id> --commit <sha|integration id>`), then write the done line with `leftovers none · unverified none` (bare, or `none (checked: <what>)`; anything else after none counts as open). '
+  const theirs = f.theirs?.length ? `${f.theirs.join(', ')} ${f.theirs.length > 1 ? 'are' : 'is'} claimed by another live session: that work is theirs now, do not claim or fix it; name it in \`bugs: reported <id>\`, not in leftovers. ` : '';
+  return `Status check: done is only for a task with nothing open, and your done line lists ${f.open.join(' · ')}. A filed bug is not a finished task and an unverified item is a check not made. ${theirs}`
+    + 'Finish or verify each other item now (a bug of yours: `found-bug --claim <id>`, exit 3 means someone else is fixing it: leave it; else fix, ship, `found-bug --resolve <id> --commit <sha|integration id>`), then write the done line with `leftovers none · unverified none` (bare, or `none (checked: <what>)`; anything else after none counts as open). '
+    + `${DECIDED_RULE} `
     + 'If you cannot, the status is not done: `running` / `waiting` (something is going), `needs-manager`, `blocked: ... · tried: ... · need: ...`, or `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. One push only.';
 }
 

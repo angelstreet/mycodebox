@@ -2006,6 +2006,13 @@ guesses it from message text: "accepted as final" written in a message or in a S
 | List | `GET /api/manager/accept-final` |
 | Reopen without a message | `DELETE /api/manager/accept-final/<session>?by=manager-agent` |
 
+**What shows** (2026-11-29, a POST with no message left the card on "needs-manager: record your acceptance"). The status row carries
+`acceptedFinal {at, by}` while the session is not working: it no longer reads as the manager's turn (`needs-manager` stop, or the
+`needs-owner` stop of a manager-started session; a live prompt and open suggestions still do), and the card line reads "accepted as
+final by the manager (the result is not marked passed)" instead of its last STATUS line. A manager-started session with no open
+suggestion also raises `<s>:ready-to-close`, once per acceptance (with open ones: when the last is answered). Nothing closes it.
+The pane and the reader transcript keep the session's own words. A reopen restores the normal state.
+
 **While the record stands** the harness sends the session nothing of the checks below and raises no ask for it:
 
 - done-check, all of it: status-format check, closing review, Verification block, leftovers, goal question, time-box wake and
@@ -2024,6 +2031,16 @@ dashboard's default), `owner-*` or `manager-agent`, without `accept_final: true`
 manager follow-up that is **not** a new task carries `accept_final: true` again. Menu key taps, TUI commands (`/exit`,
 `/compact`, ...) and harness actors (`integration`, `lease-nudge`, ...) do not reopen. A new session started under the same name
 starts without the record. Text typed outside ghosty (`tmux attach`, Claude Remote Control, a Mac) is not seen: use `DELETE`.
+
+**Not recording it is hard to do by accident (2026-11-29).** A session was told "accepted" in words, without `accept_final`; the next
+done-check told it to take back bugs the manager had moved to another session. So:
+
+- a `manager-agent` text to a session stopped on a done line with open items must carry `"accept_final": true` (it accepts) or `false` (the
+  session still has work); without it `/api/send` and `/api/send-many` answer 409 and type nothing (`unrecordedAnswerOf`). Menu keys, the
+  owner and other senders, accepted sessions and sessions with an open suggestion are not asked. `send-many` takes no `accept_final: true`:
+  accept with `/api/send`;
+- the manager's `needs-manager` event and ask for a stop name the call (`acceptHint`);
+- every done-check send-back tells the session not to take back moved or accepted work, but to end `needs-manager` asking for the record.
 
 State: `<state>/accepted-final.json`; journal `accepted-final.jsonl`. Tests: `test/final-accept.test.js`,
 `test/final-accept-wire.test.js`.
@@ -2602,7 +2619,7 @@ Goal first, verification last (owner 2026-11-11; `docs/GOAL-RULE.md`, kept equal
 - **Last**: the final message ends with `Verification:` and one row per `Done when` line, in the same order and numbering: `<n>. pass | fail | not checked — <evidence that resolves, or why>`, then the STATUS line. All `pass` = `done`. Any `fail` or `not checked` = not `done` (`running`, `waiting` or `failed`). Never change the `Done when` list at the end to fit what you did; a line the owner dropped is marked "dropped by owner", not deleted.
 - **Failing is not an ending** (owner 2026-11-12): before a `failed` line, investigate until you can name what broke (logs, frames, ledgers, code), or say what you checked and ruled out, and write the next approach. The line carries both: `STATUS: failed — goal not achieved: <why> · tried: <list> · cause: <what the investigation found> · plan: <next approach, who does it>`. A plan that is yours to do inside your time box is done, not written. A `failed` line without `cause:` and `plan:` is sent back once.
 - **Done is about the task's goal, not the last request** (owner 2026-11-12): the `Goal` and the `Done when` list are the ones the task opened with. A side request given on the way (pause these deployments, check this, answer that) is reported in one sentence, and the turn ends on the task's true state: `running`, `waiting` or `needs-...` while a `Done when` line is open, never `done — goal: achieved (<the side request>)`. Only the owner or the manager replaces the goal, in words.
-- **Done only with nothing open** (owner 2026-11-12): `done` needs `leftovers none` and `unverified none` in its closing review, bare (or `none (checked: <what>)`): anything else after none, like "none for me (...)" or "none beyond ...", counts as open (2026-11-28). A filed bug is not a finished task and an unverified item is a check not made: finish it, verify it, or end on the word that is true (`running`, `waiting`, `needs-manager`, `blocked`, `failed` with cause and plan). A bug outside the task goes in `bugs: reported <id>` and does not hold the line. A `done` line with anything open is sent back.
+- **Done only with nothing open** (owner 2026-11-12): `done` needs `leftovers none` and `unverified none` in its closing review, bare (or `none (checked: <what>)`): anything else after none, like "none for me (...)" or "none beyond ...", counts as open (2026-11-28). A filed bug is not a finished task and an unverified item is a check not made: finish it, verify it, or end on the word that is true (`running`, `waiting`, `needs-manager`, `blocked`, `failed` with cause and plan). A bug outside the task, or one whose found-bug claim another live session holds (that work is theirs: do not claim or fix it), goes in `bugs: reported <id>` and does not hold the line. A `done` line with anything open is sent back. **The manager or the owner already moved or accepted an open item** (2026-11-29): do not take it back, redo it or reword the line; end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`. Only the record ends the pushes (REFERENCE "Accepted final result"), never a typed "accepted".
 
 - **`waiting`** on the dashboard (`public/state.js` `isSystemWait`, owner 2026-11-28): a finished turn whose closing line is `STATUS: waiting` reads as working (green), never the blue done, whatever it waits for outside itself; a queued deploy stays violet, and a line that asks the owner for something is not covered.
 - **`failed`** (`stall.js`): case `needs_manager` with `failed: true` and `managerAsk: goal not achieved: ...`: a manager event and the manager
@@ -2769,7 +2786,7 @@ started answer to the manager". Owner-started sessions behave as before.
   session's later turns do not close it; the owner reads "(from session <s>)". `--session <s>` of such a session is treated the same. Run from such a
   session itself (`CBSESSION_PARENT`), both commands refuse.
 - **Ready to close:** when the reflection is cleared (`no suggestions` on a done line, or every item answered with nothing approved left to build) the
-  manager gets `<s>:ready-to-close` once per round. The manager checks the done line, then closes with `DELETE /api/sessions/<s>?confirm=<s>`; the delete
+  manager gets `<s>:ready-to-close` once per round (an accepted-final result gets it at the acceptance: "Accepted final result"). The manager checks the done line, then closes with `DELETE /api/sessions/<s>?confirm=<s>`; the delete
   guard is unchanged and nothing closes by itself. With `reflection` or `goalCheck` off there is no such event.
 - **Limits:** `by` is declared by the caller (no login), as for every manager send. Mac sessions are never the manager's.
 
@@ -2876,6 +2893,13 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   done-check (N) sends it back once per line on codebox and `remote-stops.js` refuses the Mac stop (`done-with-open`), before the goal question. Two or
   more filed ids alone stay with the fix-first push, which names each bug's reason. A bug outside the task goes in `bugs: reported <id>` and does not hold
   the line. Live with `doneCheck` (journal `doneWithOpen`). Tests: `test/status-honesty.test.js`, `test/goal-check-remote.test.js`.
+- **Handed-off bugs (2026-11-29)**: a leftover bug whose found-bug claim is held by **another live pane** on this host (`handoff.js`
+  `claimedElsewhere`, claims from the found-bugs store, 2 h) is that session's work. Done-check (N), the Mac refusal, `stall.js` and the
+  fix-first push skip it, and a push that is still due for other items says not to claim or fix it. Only the harness record counts: "now owned
+  by X" in a done line changes nothing, and a claim held by a dead pane or a Mac client does not count (it cannot be shown to be live). A line
+  accepted this way is not woken again when the claim later ends. Every send-back says what to do when the manager or the owner already moved or
+  accepted an item: end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`, do not take it back
+  ([Accepted final result](#accepted-final-result-2026-11-26)). Test: `test/done-handoff.test.js`.
 - **Blocked is not a wait (owner, 2026-11-11 evening)**: `blocked: <what stops you> · tried: <list> · need: <what the manager must do>` is for an agent that
   cannot work; a wait on something running or queued is `waiting: <integration / deploy id, lease ticket, own background job, worker names, a time>`.
   `status-honesty.js` `blockedHonestyOf` (deterministic, no AI) flags a blocked line that names something running or queued (background job id,
@@ -2982,7 +3006,8 @@ carries it; the send-back text asks the filer to claim). `CLIENT_SCRIPTS_VERSION
 The owner kept typing "any leftover, suggestion of improvement or doc to update before we close?" after a clean `STATUS: done`
 (evolai-next, stb-orchtnet-fix, cockpit-identity on 2026-11-09), and each time the answer showed the work was not done. The
 leftovers push only fired on leftovers the closing text already admitted. Now a literal `STATUS: done` line carries
-`closing review: docs <updated list|none needed> · leftovers <none|filed ids> · unverified <none|list>` (AGENTS.md "Closing review").
+`closing review: docs <updated list|none needed> · leftovers none · unverified none` (AGENTS.md "Closing review"; with anything open the
+status is not `done`, see "Done only with nothing open").
 
 - `done-check.js` `closingReviewOf` (pure) reads the last STATUS line (pane-wrapped continuation included): null when it is not a
   literal done, `{ missing, parts }` without the segment or with a part absent, else `{ docs, leftovers, unverified, openLeftovers }`.
@@ -2992,8 +3017,9 @@ leftovers push only fired on leftovers the closing text already admitted. Now a 
   field when that is missing too, so one push covers both): once per session turn (signature of the done line), at most
   `REVIEW_PUSHES_PER_DAY` (3) per session per day, only for a done turn younger than 6 h (`REVIEW_MAX_AGE_MS`: the rollout does not wake old idle sessions), not while working, with a draft in the input box, paused or a manager session,
   not when the host is busy, and not when a git finding or a leftovers push for the same session comes first. Dry mode journals only.
-- `leftovers` that is neither `none` nor filed ids (`bug-...`) is an open leftover: `leftoverItemsOf` adds it, so the session is sent
-  back to finish (same cap as "Done with leftovers").
+- Parser detail: `leftovers` that is neither `none` nor filed ids (`bug-...`) is also added by `leftoverItemsOf` (same cap as "Done with
+  leftovers"). Filed ids pass this parser only; "Done only with nothing open" still sends the line back unless another live session has
+  claimed them.
 - `GET /api/done-check` lists `missingClosingReview`; `done-check.jsonl` journals `closingReview: missing`;
   `scripts/manager-status-scan.sh` prints `<session>: done-without-closing-review`.
 - Reach: AGENTS.md of this repo and of VirtualPyTest, and `scripts/cbsession` prompts (`-H`, `-f`, `-t`).

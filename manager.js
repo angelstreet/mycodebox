@@ -135,12 +135,14 @@ const hash = (s) => createHash('sha1').update(s).digest('hex').slice(0, 10);
 
 // the manager / owner accepted this session's result as final (final-accept.js): its stops are logged, then nothing is sent, parked or escalated
 let finalAccepted = () => false;
+let handedOff = () => new Set();   // injected: (session) -> bug ids another live session has claimed (handoff.js)
 let ownerChoice = () => false;   // (suggestions.js) the session has suggestions only the owner may answer, or the question is open
 const OWNER_CHOICE = 'the owner has suggestions to answer';
 let managerStarted = () => false;   // (manager-owned.js)
-export async function initManager({ managerStarted: managerStartedDep, onJudgeDown, managerSessions, credits, onOwnerNeeded, sendKey, sendKeys, paused, policy, heldStore, onHold, context, onHandoff = () => {}, onMergeDecision: mergeHook, onMergeCancelled: cancelHook, mergeJev: mergeJevFn, decideContext: decideCtx, onDigest: digestHook, onNotice, leaseView, onStatus, onManagerItem, hasOpenAsk, onAskMovedOn, ownJobs: ownJobsDep, integration: integrationDep, readyStore, stopFacts: stopFactsDep, finalAccepted: finalAcceptedDep, ownerChoice: ownerChoiceDep } = {}) {
+export async function initManager({ managerStarted: managerStartedDep, onJudgeDown, managerSessions, credits, onOwnerNeeded, sendKey, sendKeys, paused, policy, heldStore, onHold, context, onHandoff = () => {}, onMergeDecision: mergeHook, onMergeCancelled: cancelHook, mergeJev: mergeJevFn, decideContext: decideCtx, onDigest: digestHook, onNotice, leaseView, onStatus, onManagerItem, hasOpenAsk, onAskMovedOn, ownJobs: ownJobsDep, integration: integrationDep, readyStore, stopFacts: stopFactsDep, finalAccepted: finalAcceptedDep, ownerChoice: ownerChoiceDep, handedOff: handedOffDep } = {}) {
   finalAccepted = finalAcceptedDep || (() => false);
   ownerChoice = ownerChoiceDep || (() => false);
+  handedOff = handedOffDep || (() => new Set());
   managerStarted = managerStartedDep || (() => false);
   await mkdir(STATE_DIR, { recursive: true });
   try {
@@ -1480,7 +1482,7 @@ export function observe(s) {
   // Classify only when the pane changed (or the state did, or a report arrived); a still pane gives the same answer.
   const key = `${s.state}|${useReport ? turn.at : ''}|${bgWait}`;
   if (s.changed || !w.cls || w.clsKey !== key) {
-    w.cls = classifyStall({ plain: useReport ? turn.text.split('\n') : s.plain, raw: s.raw, state: s.state, fromReport: useReport, scriptBusy: s.scriptBusy });
+    w.cls = classifyStall({ plain: useReport ? turn.text.split('\n') : s.plain, raw: s.raw, state: s.state, fromReport: useReport, scriptBusy: s.scriptBusy, elsewhere: handedOff(s.name) });
     w.cls.textSource = useReport ? 'reporter' : 'pane';
     if (useReport) w.cls.fullText = turn.text;   // the whole reported turn: the menu decision reads every line of it
     if (bgWait && !HANDOVER_STATUSES.has(w.cls.status)) Object.assign(w.cls, { case: 'background_wait', answer: null, autoCase: undefined, forbidden: null, no_status: false, source: 'rule', backgroundWork: turn.backgroundWork });
@@ -1647,7 +1649,8 @@ export function stallOf(name) {
     id: w.pending && w.pending.key === stopKey(st.excerpt) ? w.pending.id : null,   // the previous stop's id never rides on a new stop's content
     options: st.options || null, suggestion: st.suggestion || null, suggestionForbidden: st.suggestion ? forbiddenMatch(st.suggestion) : null,
     forbidden: st.forbidden || w.cls?.forbidden || null, escalated: escalatedStops.has(w.pending && w.pending.key === stopKey(st.excerpt) ? w.pending.id : null), escalatedTo: escalatedTargetOf(w.pending && w.pending.key === stopKey(st.excerpt) ? w.pending.id : null), queued: st.queued === true, draft: !!(w.cls?.draft), jev: st.jev || null,
-    managerAsk: st.case === 'needs_manager' && st.managerAsk ? String(st.managerAsk).slice(0, 600) : null };   // why it needs the manager, for the card (2026-11-28)
+    managerAsk: st.case === 'needs_manager' && st.managerAsk ? String(st.managerAsk).slice(0, 600) : null,   // why it needs the manager, for the card (2026-11-28)
+    doneWithOpen: st.doneWithOpen || null };   // a done line with open items: the manager's typed answer must say whether it accepts (final-accept.js)
 }
 
 // The AI reviewer's view for the UI: { id, state: pending|done|skipped|error, ai?, skipped?, error?, ... } for the current stop, or null.

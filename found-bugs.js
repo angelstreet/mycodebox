@@ -1,6 +1,7 @@
 // Found-bugs channel (owner, 2026-10-28): a session that hits a bug outside its scope fixes it or files it here; the
 // manager sends a worker. Store: <stateDir>/found-bugs.jsonl (untracked). Pure helpers (redact, detector) + a small store.
 import { appendFile, readFile, mkdir } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -127,10 +128,13 @@ export function normalize(input, { now = Date.now() } = {}) {
 // proof(sha, repo) -> '' | error: when given, the proof gate is on (the server passes it; sha must be a recent commit of origin/main). commits(repo) -> recent main commits of that repo.
 export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.now, proof = null, commits = null } = {}) {
   const file = join(stateDir, FILE_NAME);
+  const parse = (text) => text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   async function all() {
-    let text = '';
-    try { text = await readFile(file, 'utf8'); } catch { return []; }
-    return text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    try { return parse(await readFile(file, 'utf8')); } catch { return []; }
+  }
+  // The live claims, read now: for the checks that cannot wait (a stop is classified synchronously; handoff.js).
+  function claimsNow() {
+    try { return claimsOf(parse(readFileSync(file, 'utf8'))); } catch { return new Map(); }
   }
   let chain = Promise.resolve();
   // add(input) -> { ok, duplicate?, bug } | { ok: false, error }. Same title + session inside 24 h is a duplicate (not stored again).
@@ -259,7 +263,7 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
   async function recentBy(session, ms = REPORTED_MS) {
     return (await list({ limit: 5000 })).some((b) => b.session === session && now() - Date.parse(b.at) < ms);
   }
-  return { add, remove, fixed, resolve, checked, claim, list, counts, week, recentBy, file };
+  return { add, remove, fixed, resolve, checked, claim, claimsNow, list, counts, week, recentBy, file };
 }
 
 // Detector: closing text that mentions a failure, an unrelated/pre-existing problem or a workaround but never filed it.

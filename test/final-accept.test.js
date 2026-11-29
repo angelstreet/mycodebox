@@ -7,7 +7,8 @@ import http from 'node:http';
 import { hashToken } from '../lease-routes.js';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createFinalAccept, isTaskMessage } from '../final-accept.js';
+import { createFinalAccept, isTaskMessage, acceptedLine } from '../final-accept.js';
+import { displayState } from '../public/state.js';
 import { createDoneCheck } from '../done-check.js';
 
 const stateDir = tmp('ghosty-final-');
@@ -133,4 +134,21 @@ test('Mac stop hook: no check answers the stop of an accepted session', async (t
   assert.match(String((await answerTo(1)).answer), /lacks tried: and need:/, 'control: an open session is answered');
   accepted = true;
   assert.equal((await answerTo(2)).answer, undefined);
+});
+
+test('the shown state of an accepted result is not the manager\'s turn; ready-to-close is claimed once per acceptance', () => {
+  const asking = { state: 'done', stall: { case: 'needs_manager', status: 'needs-manager', no_status: false, source: 'rule' } };
+  assert.equal(displayState(asking), 'manager', 'control');
+  assert.equal(displayState({ ...asking, acceptedFinal: { by: 'manager-agent' } }), 'done');
+  const owned = { state: 'done', managerStarted: true, stall: { case: 'owner_decision', status: 'needs-owner', no_status: false } };
+  assert.equal(displayState(owned), 'manager', 'control');
+  assert.equal(displayState({ ...owned, acceptedFinal: { by: 'manager-agent' } }), 'done');
+  assert.equal(displayState({ ...asking, state: 'waiting', acceptedFinal: { by: 'owner' } }), 'waiting', 'a live prompt still wins');
+  assert.doesNotMatch(acceptedLine({ by: 'owner' }), /manager|STATUS: done/);
+  const s = createFinalAccept({ stateDir: tmp('ghosty-final-ready-') });
+  assert.equal(s.claimReadyToClose('w'), false, 'nothing accepted');
+  s.accept('w', { by: 'manager-agent' });
+  assert.deepEqual([s.claimReadyToClose('w'), s.claimReadyToClose('w')], [true, false]);
+  s.reopen('w', { by: 'owner' }); s.accept('w', { by: 'manager-agent' });
+  assert.equal(s.claimReadyToClose('w'), true);
 });

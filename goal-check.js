@@ -17,7 +17,7 @@ import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { createHash } from 'node:crypto';
-import { lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFailedOf, proofWithoutEvidenceOf, doneWithOpenOf, verificationOf } from './status-honesty.js';
+import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFailedOf, proofWithoutEvidenceOf, doneWithOpenOf, verificationOf } from './status-honesty.js';
 import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
 import { createSuggestions, answersOf } from './suggestions.js';
@@ -40,11 +40,12 @@ export function leftoverIdsOf(text) {
 // Pure. bugs: found-bug records (found-bugs.js list), touched: paths the session changed, name: the session -> the leftover ids that count:
 // unresolved, not explained by a hard reason (host/device, credentials, owner floor), and in the touched area (filed by the session or naming
 // a touched file / module). An id the store does not know counts: the session named it as its own leftover.
-export function touchedLeftovers(ids, { bugs = [], touched = [], name = '' } = {}) {
+export function touchedLeftovers(ids, { bugs = [], touched = [], name = '', elsewhere = null } = {}) {
   const byId = new Map(bugs.filter((b) => b && b.id).map((b) => [String(b.id).toLowerCase(), b]));
   const keys = [...new Set(touched.flatMap((p) => { const b = basename(String(p)).replace(/\.[^.]+$/, ''); return b.length >= 4 ? [b.toLowerCase()] : []; }))];
   const out = [];
   for (const id of ids) {
+    if (elsewhere?.has(id)) continue;   // another live session's claim: that work is theirs (handoff.js)
     const b = byId.get(id);
     if (!b) { out.push({ id, why: 'not in the bug store', reason: '' }); continue; }
     if (b.resolved || b.fixed || b.state === 'fixed' || b.removed) continue;
@@ -143,10 +144,10 @@ export function goalReplyOf(text, goal = '', parts = []) {
 
 // Pure. Goal met, nothing in the line says otherwise: the only dones the reflection question follows. (The callers also hold back a done that
 // any of their own checks bounced.)
-export function reflectionEligible(text, { goal = '', parts = [] } = {}) {
+export function reflectionEligible(text, { goal = '', parts = [], elsewhere = null } = {}) {
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind)) return false;
-  if (doneButFailedOf(text, goal) || doneWithOpenOf(text) || leftoverItemsOf(text).length || proofWithoutEvidenceOf(text)) return false;
+  if (doneButFailedOf(text, goal) || doneWithOpenOf(text, { elsewhere }) || leftoverItemsOf(text).length || proofWithoutEvidenceOf(text)) return false;
   const v = verificationOf(text, parts);
   return !v || v.ok;
 }
@@ -165,7 +166,8 @@ export function fixFirstMessage(items) {
   const list = items.slice(0, 6).map((b) => `${b.id} (why-not-fixed: ${b.why}${b.reason ? ` — "${b.reason}"` : ''}${b.title ? `; ${b.title}` : ''})`).join('; ');
   return `Goal check: your done line lists ${items.length} filed leftovers in the area you touched: ${list}. Fix-first rule (AGENTS.md): a bug you found in your own area `
     + 'is fixed now when it is small and you have the repro; run `found-bug --claim <id>`, fix it in your worktree, ship it with `integrate request`, then `found-bug --resolve <id> --commit <sha|integration id>`. '
-    + 'Keep a bug filed only when its --why-not-fixed reason really holds (large, another host / device / credentials, owner floor, a live session\'s task): say why per bug. Then rewrite the done line.';
+    + 'Keep a bug filed only when its --why-not-fixed reason really holds (large, another host / device / credentials, owner floor, a live session\'s task): say why per bug. Then rewrite the done line. '
+    + DECIDED_RULE;
 }
 
 // Suggestions were approved (by the owner, or the manager for its own session): they are a new task with its own goal and Done-when lines, so its done gets a goal check and a reflection of its own.
@@ -217,7 +219,7 @@ export function createGoalStore({ stateDir, now = Date.now } = {}) {
 // evaluate() -> null (nothing to say) | { kind: 'ask'|'fix-first'|'reply-rejected'|'accepted'|'reflect'|'capped', message?, reflect?, goal, ... }
 // (`reflect: true`: the message is the reflection question, alone or with the acceptance of the goal reply). It never sends:
 // the caller sends `message` and then calls sent(name, decision) so the state counts it (a failed send is not counted).
-export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, now = Date.now, mode = () => 'live', log = console } = {}) {
+export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), now = Date.now, mode = () => 'live', log = console } = {}) {
   const stFile = join(stateDir, 'goal-check.json');
   const journal = join(stateDir, 'goal-check.jsonl');
   let st = null;
@@ -234,7 +236,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   // The reflection decision for a done accepted with the goal met, or null (asked already, line not eligible, a turn from before the rollout).
   async function reflection(s, e, { goal, parts, sig }) {
     if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
-    if (!reflectionEligible(s.text, { goal, parts })) return null;
+    if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name) })) return null;
     return { kind: 'reflect', reflect: true, message: reflectionQuestion({ manager: managerStarted(s.name) }), goal, sig, textSig: textSigOf(s.text), turn: s.text };
   }
   const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig }; delete e.reflectDue; ledger.asked(name, d.turn); };
@@ -307,7 +309,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
       let bugs = [], touched = [];
       try { bugs = (await bugsOf()) || []; } catch {}
       try { touched = (await touchedOf(s)) || []; } catch {}
-      left = touchedLeftovers(ids, { bugs, touched, name: s.name });
+      left = touchedLeftovers(ids, { bugs, touched, name: s.name, elsewhere: elsewhereOf(s.name) });
     }
     let d = null;
     if (left.length >= 2) d = { kind: 'fix-first', bounce: true, message: fixFirstMessage(left), leftovers: left.map((x) => x.id) };
