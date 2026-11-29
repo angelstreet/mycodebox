@@ -84,6 +84,20 @@ test('pin and observe modes are untouched', async () => {
   assert.equal(await held(h), 1);
 });
 
+test('a date suffix is never a holder pid, even if a process lookup would answer for it, here or on another host (bug-c7e5b53a)', async () => {
+  const h = harness();
+  h.procs.set(20261129, '1000');
+  for (const [i, host] of [os.hostname(), 'codebox-elsewhere'].entries()) {
+    const r = await h.claim(`codebox:fix-${i}-20261129`, `device:host-1/device${i + 1}`, { holder_host: host });
+    assert.equal(r.lease.holder_pid, null, host);
+  }
+  const real = await h.claim('codebox:TASK-168-4242', 'device:host-1/device3', { holder_host: 'codebox-elsewhere' });
+  assert.equal(real.lease.holder_pid, 4242);
+  h.procs.delete(20261129);
+  await h.advance(31 * SEC); await h.advance(31 * SEC);
+  assert.equal(await held(h), 3);
+});
+
 test('invalid holder_pid is refused', async () => {
   const h = harness();
   assert.equal((await h.claim('codebox:a', 'device:host-1/device1', { holder_pid: 1 })).ok, false);

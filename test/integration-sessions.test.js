@@ -409,3 +409,31 @@ test('texts: a return waiting on an approval says only a manager session approve
   // any other return still asks for a fix
   assert.match(integrationText(req({ state: 'returned', outcome: 'tests_red', reason: 'tests red' })), /Fix it on your branch and run integrate request again\.$/);
 });
+
+test('own-jobs: a watch survives a server restart (store) and still wakes the session once (2026-11-29: the wake was lost on a restart)', async () => {
+  const iso = (t) => new Date(t).toISOString();
+  let saved = null;
+  const store = { load: () => saved && JSON.parse(saved), save: (o) => { saved = JSON.stringify(o); } };
+  let current = { id: 'int-9b1c', repo: 'demo', branch: 'fix/y', target: 'main', session: 'beta', state: 'running', step: 'test', steps: [],
+    createdAt: iso(1_000), updatedAt: iso(1_000), startedAt: iso(1_000), endedAt: null, sha: 'b'.repeat(40), reason: null };
+  const a = createOwnJobs({ now: () => 2_000, store, integrationState: async () => current, send: async () => { throw new Error('first instance must not send'); } });
+  await a.watch('beta', { text: 'integration int-9b1c', stopAt: 'stop-1', key: 'k-1' });
+  assert.equal(JSON.parse(saved).beta.stopAt, 'stop-1', 'saved at watch time');
+  // the restart: a new instance reads the store; the stop is re-attached only for the same stop key
+  const sent = [];
+  let stopId = null;
+  const b = createOwnJobs({ now: () => 3_000, store, integrationState: async () => current, stillWaiting: (s, id) => id === stopId, send: async (s, t) => { sent.push([s, t]); } });
+  assert.equal(b.restored('beta', 'other-key'), null);
+  stopId = b.restored('beta', 'k-1');
+  assert.equal(stopId, 'stop-1');
+  current = { ...current, state: 'merged', endedAt: iso(2_500), updatedAt: iso(2_500) };
+  assert.equal((await b.tick()).length, 1);
+  assert.equal(sent[0][0], 'beta');
+  assert.deepEqual(await b.tick(), [], 'woken once');
+  assert.deepEqual(JSON.parse(saved), {}, 'the store forgets it after the wake');
+  // a restored watch whose stop the manager never re-attaches (the session moved on) is dropped, not sent
+  await b.watch('gamma', { text: 'integration int-9b1c', stopAt: 'stop-2', key: 'k-2' });
+  const c = createOwnJobs({ now: () => 4_000, store, integrationState: async () => current, stillWaiting: () => false, send: async () => { throw new Error('must not send'); } });
+  assert.deepEqual(await c.tick(), []);
+  assert.deepEqual(JSON.parse(saved), {});
+});

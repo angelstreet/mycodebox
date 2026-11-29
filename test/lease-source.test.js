@@ -43,7 +43,7 @@ test('shapes: typed resources map to the legacy spelling; rows are exclusive-onl
   assert.equal(l.ttlLeftMin, 60); assert.equal(l.idleMin, 12);
   const r = legacyRows([l, normLease(pinLease, NOW)]);
   assert.equal(r.length, 2); assert.ok(r.every((x) => x.id === 'L1'));
-  assert.deepEqual(Object.keys(r[0]).sort(), ['agent', 'env', 'id', 'kind', 'purpose', 'resource', 'ttlLeftMin']);
+  assert.deepEqual(Object.keys(r[0]).sort(), ['agent', 'env', 'id', 'kind', 'purpose', 'resource', 'sinceMs', 'ttlLeftMin']);
   assert.equal(fromLegacyRows(rows)[0].mode, 'exclusive');
   assert.equal(normTicket({ id: 't', env: 'e', resources: ['e/frontend'], eta: 2 }, NOW).etaMs, NOW + 120000);
 });
@@ -57,8 +57,8 @@ test('renewalIdleMin: the honest idle of a holder the dashboard cannot observe',
 
 test('legacy authority: everything is the store, nothing touches a service', async () => {
   const src = createLeaseSource({ authority: 'legacy', legacy: { store: legacyStore, registry: 'REG' }, getService: () => { throw new Error('no service in legacy'); }, now: () => NOW });
-  assert.deepEqual(await src.get(), { ok: true, leases: rows, waiters: [{ agent: 'x' }] });
-  assert.deepEqual(src.peek(), { ok: true, leases: rows, waiters: [] });
+  assert.deepEqual(await src.get(), { ok: true, leases: rows, waiters: [{ agent: 'x' }], queue: [] });
+  assert.deepEqual(src.peek(), { ok: true, leases: rows, waiters: [], queue: [] });
   assert.equal(src.deployRegistry(), 'REG');
   assert.equal(src.acts(), true);
   const v = await src.view();

@@ -33,12 +33,13 @@ export function answerTarget(ask, statuses) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // The options of one row in the strip's question list, as buttons (owner, 2026-11-28: "i should be able to click to select a
-// decision"). `picked` is the number already sent: it stays marked and the row takes no second answer.
+// decision"). `picked` is the number already sent: it stays marked and the row takes no second answer. Its colour says so, with
+// no "Sent" line under it (owner 2026-11-29); .qsent holds only "Sending…" and a failure.
 export function askOptionButtonsHtml(ask, picked = null) {
   const opts = askOptions(ask);
   if (!opts.length) return '';
   const done = picked !== null;
-  return `<div class="qopts" data-ask="${esc(ask.id)}">${opts.map((o, i) => `<button type="button" class="qopt${o.rec ? ' rec' : ''}${done && o.n === picked ? ' picked' : ''}" data-opt="${i}" aria-pressed="${done && o.n === picked}"${done ? ' disabled' : ''}>${esc(o.n)}. ${esc(o.label)}</button>`).join('')}<div class="qsent" role="status">${done ? `Sent: option ${esc(picked)}` : ''}</div></div>`;
+  return `<div class="qopts" data-ask="${esc(ask.id)}">${opts.map((o, i) => `<button type="button" class="qopt${o.rec ? ' rec' : ''}${done && o.n === picked ? ' picked' : ''}" data-opt="${i}" aria-pressed="${done && o.n === picked}"${done ? ' disabled' : ''}>${esc(o.n)}. ${esc(o.label)}</button>`).join('')}<div class="qsent" role="status"></div></div>`;
 }
 
 // Wire those buttons. `send(target, text)` must reject when the answer was not delivered: the row then says so and takes
@@ -60,7 +61,7 @@ export function wireAskOptions(root, asks, { statuses, send, sent, onSent }) {
       note.textContent = 'Sending\u2026'; note.className = 'qsent';
       try {
         await send(target, answerText(ask, opt));
-        note.textContent = `Sent: option ${opt.n}`;
+        note.textContent = '';
         onSent?.(target, ask, opt);
       } catch (err) {
         sent.delete(String(ask.id));
@@ -87,18 +88,27 @@ export function recommendationText(ask) {
   return looseRecommendation(ask);
 }
 
-// -> { id, what, why, rec }: the four fields, in the owner's order.
+// The session a question comes from, when it is not the manager's own (owner 2026-11-29: "if manager asks for session x i need to know").
+export function askOrigin(ask) {
+  const s = String(ask?.source || ask?.session || '').replace(/^manager:/, '');
+  return s === 'manager' ? '' : s;
+}
+
+// -> { id, from, what, why, rec, note }. `rec` is for what is only heard or pushed; on screen the recommended option is already
+// outlined, so only `note` (a recommendation that points at no option) is written (owner 2026-11-29: "don't repeat the choice").
 export function askSummary(ask) {
   return {
     id: String(ask?.id || ''),
-    what: `${oneLine(ask?.what) || oneLine(ask?.question)}${ask?.source ? ` (from session ${ask.source})` : ''}`,
+    from: askOrigin(ask),
+    what: oneLine(ask?.what) || oneLine(ask?.question),
     why: oneLine(ask?.why),
     rec: recommendationText(ask),
+    note: looseRecommendation(ask),
   };
 }
 
 // One line for a push, a title or a tooltip: id · what · why you · my view.
 export function askLine(ask) {
   const s = askSummary(ask);
-  return [s.id, s.what, s.why ? `why you: ${s.why}` : '', s.rec ? `my view: ${s.rec}` : ''].filter(Boolean).join(' · ');
+  return [s.from, s.id, s.what, s.why ? `why you: ${s.why}` : '', s.rec ? `my view: ${s.rec}` : ''].filter(Boolean).join(' · ');
 }

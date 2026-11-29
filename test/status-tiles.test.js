@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel } from '../public/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, waitText, leaseRows, leaseRowsHtml } from '../public/status-tiles.js';
 
 const pub = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -60,7 +60,8 @@ test('Integration: the running request and its step lead, queued ones are counte
   assert.equal(m.count, 2);
   assert.equal(m.line, '<b>fix/a</b> · tests'); assert.equal(m.meta, '1 queued');
   const rows = integrationRowsHtml(m.rows);
-  assert.match(rows, /data-iv="i1"[\s\S]*mycodebox · tests · s/); assert.match(rows, /data-iv-all/);
+  assert.match(rows, /data-iv="i1"[\s\S]*mycodebox · tests · s<\/span><span class="tiid">i1</); assert.match(rows, /data-iv-all/);
+  assert.match(rows, /mycodebox · #1<\/span><span class="tiid">i2</); assert.doesNotMatch(rows, /queued/, 'a row says #1, not "queued"');
   assert.equal(integrationModel([]).line, 'Lane empty');
   assert.equal(integrationModel([], { error: 'HTTP 500' }).line, 'Lane unavailable');
 });
@@ -80,4 +81,27 @@ test('Suggestions: its own tile, the first one on the line, idle when none', asy
   assert.equal(suggestionsModel([{ session: 'a', n: 1, text: 't' }]).meta, '');
   const none = suggestionsModel([]);
   assert.equal(none.idle, true); assert.equal(none.count, 0);
+});
+
+test('each integration and lease row says how long it has been queued or processing', () => {
+  const now = Date.parse('2026-11-29T16:40:00Z');
+  assert.equal(waitText(now - 30000, 'queued', now), '<1m queued');
+  assert.equal(waitText(now - 65 * 60000, 'processing', now), '1h05 processing');
+  assert.equal(waitText(null, 'queued', now), '');
+  const m = integrationModel([
+    { id: 'a', state: 'running', branch: 'feat/a', repo: 'r', step: 'deploy', createdAt: '2026-11-29T16:00:00Z', startedAt: '2026-11-29T16:37:50Z' },
+    { id: 'b', state: 'queued', position: 2, branch: 'fix/b', repo: 'r', createdAt: '2026-11-29T16:28:00Z' },
+  ], { now });
+  assert.deepEqual(m.rows.map((r) => r.wait), ['2m processing', '12m']);
+  assert.match(integrationRowsHtml(m.rows), /<b>fix\/b <i>12m<\/i><\/b>/);
+  assert.notEqual(integrationModel([{ id: 'b', state: 'queued', branch: 'fix/b', createdAt: '2026-11-29T16:28:00Z' }], { now: now + 60000 }).key,
+    integrationModel([{ id: 'b', state: 'queued', branch: 'fix/b', createdAt: '2026-11-29T16:28:00Z' }], { now }).key, 'the open list is redrawn as the minutes tick');
+  // held leases carry sinceMs (central) or since in seconds (the registry client); a queued claim its ticket's creation
+  const rows = leaseRows([{ env: 'e', resource: 'vpt-pi1/stb4', agent: 'codebox:a', purpose: '<run>', ttlLeftMin: 40, sinceMs: now - 7 * 60000 }, { env: 'e', resource: 'vpt-mf1', agent: 'codebox:b', since: (now - 3 * 60000) / 1000 }],
+    [{ env: 'e', resources: ['vpt-pi3'], agent: 'codebox:c', createdMs: now - 4 * 60000 }], { now });
+  assert.deepEqual(rows.map((r) => r.wait), ['7m processing', '3m processing', '4m queued']);
+  const h = leaseRowsHtml(rows);
+  assert.match(h, /<b>a <i>7m processing<\/i><\/b><span>vpt-pi1\/stb4 · &lt;run&gt;<\/span>/);
+  assert.match(h, /lease ends in 40m/);
+  assert.doesNotMatch(h, /<i>40m<\/i>/);
 });

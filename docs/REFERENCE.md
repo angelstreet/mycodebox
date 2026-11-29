@@ -133,6 +133,7 @@ PUBLIC_URL=https://<machine>.<tailnet>.ts.net     # notification tap opens /?s=<
 | `HEALTH_WARN_PCT` / `HEALTH_CRIT_PCT` | `85` / `95` | amber / red thresholds for CPU, RAM and disk; disk at critical pushes to ntfy. Load is amber at 1x cores, red at 2x |
 | `GHOSTY_DISK_GUARD` / `GHOSTY_DISK_HOLD_PCT` / `GHOSTY_DISK_WARN_PCT` / `GHOSTY_DISK_OVERRIDE` / `GHOSTY_DISK_PATHS` | on / `90` / `85` / off / the state dir and the V2 work root | the disk-space safety policy: from 85 % a banner shows, at 90 % new work is refused with the reason code `disk_low`. See [Disk-space safety policy](#disk-space-safety-policy) |
 | `JEV_URL` / `JEV_API_KEY` | unset | AI manager: the VPT server's `POST /server/ai/decide` and its `API_KEY` (Jev for ambiguous stalls). Unset = rules only |
+| `VPT_DEVICE_SERVERS` | unset | Other VPT server origins (comma list) asked for device names with `JEV_API_KEY` (`GET /server/system/getAllHosts`, with the `JEV_URL` server; cached 10 min), so a lease shows the device name instead of `deviceN` (`vpt-device-names.js`, `lease-labels.js`, which also names the session holding it) |
 | `VPT_TEAM_ID` | unset | team of the VPT server's decision log (`<team-uuid>`, shown by the server's `/server/health`). With it the manager's Jev calls are written to the product's decision log (`log:true`, `team_id`, `refs`), outcomes are written back, and the Jev & AI tab / decisions page can read the server. Unset = Jev calls are not logged, those pages use ghosty's own log |
 | `JEV_DAILY_USD` / `JEV_DAILY_CALLS` | `0.25` / `2000` | Jev budget per UTC day; over it, ambiguous stalls stay with the owner |
 | `STALL_SETTLE_MS` | `5000` | a stopped pane must stay unchanged this long before it counts as a stall |
@@ -1262,7 +1263,9 @@ The NEEDS YOU strip, the top counts, the filters and the tab title use that same
 chip opened: the questions, the card, Platforms, the integration view; the Suggestions tile opens the yes / no list, where the button Opus proposes has the green border and no header or proposal line is shown). The Needs you tile opens the questions themselves (`showNeedsList`, owner 2026-11-29): one header per session (the manager first), each question with its answer buttons, a session stopped without a question as its one line, Open per session and the needs-you filter at the foot. A tile with nothing in it is
 hidden and the others share its room; with nothing anywhere the row is gone. Needs you counts sessions and the manager's questions; the parked
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
-while the page is visible (the lane is not on the status websocket). One chevron at the right end of the filter row (`#rowsToggle` in `#rowsBar`) folds both
+while the page is visible (the lane is not on the status websocket). Each row of the Integration and Leases dropdowns carries one time (owner 2026-11-29),
+`12m processing` or `4m queued` (`waitText`; a waiting Integration row shows the bare `4m`, its place `#2` and, on its own line, its integration id): a request since it started or was queued, a lease since it was granted; the Leases dropdown also lists the queued claims
+(`queue` in `GET /api/leases` and the websocket payload) with the time since their ticket. The time left on a lease is in the row's tooltip. The counts still count held leases only. One chevron at the right end of the filter row (`#rowsToggle` in `#rowsBar`) folds both
 rows, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`); folded, a thin line keeps the chevron and the tile counts (`#rowsSum`, a click opens). Phones hide both rows (2026-11-20). Builders:
 `public/status-tiles.js`; wiring: `public/app.js` (`setTilePop`, `renderSuggBar`, `applyRows`); tests: `test/status-tiles.test.js`,
 `test/needs-you-visibility.test.js`. Mockup: `/p/topstrip-mockup/` option A.
@@ -2134,6 +2137,13 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   that ask if it is still open, whatever session it was typed into, and refreshes the alert fold. A manager relay
   ("Owner answer to Q21 (relayed by the manager)") or any other actor writes nothing. Before this, Q245 (answered 10-29) and Q262
   (answered 10-31) stayed open until the manager noticed by hand, and kept folding their session's alerts.
+- **An answer typed on the session card** (`recordOwnerTyped`, manager 2026-11-29, Q334): when the send is not the popup wording, a bare
+  option from the owner (`1`, `1.`, `option 1`) closes an ask (`via:"owner-typed"`, the option's label in `answer`) only when nothing is
+  guessed: exactly one open ask belongs to that session (`session` = it or `manager:<it>`, or `source` = it), the number is one of its
+  options, and the session's stop at the send still points at it (the stop text names the Q id, or it is the `needs-owner` stop
+  the ask was filed during; `stallOf` carries the stop's start `at`). A `needs-manager` stop counts only when it names the id: it shows
+  the session's own options, which may differ from those of an ask the manager filed during it. Otherwise nothing closes and the manager gets
+  `<s>:owner-typed-unmatched` with the reason: a floor answer is never guessed.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
   than `GHOSTY_ASK_STALE_H` (default 48 h) prints `!! ask-stale <id> <session> <age>h "<question>"`. The sweep re-verifies it today:
   gone -> `manager-ask --resolve <id> --answer "<evidence>"`, still true -> keep it, or narrow it with `--supersedes` (Q245 and Q246
@@ -2323,6 +2333,10 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   next stop: a logged stop whose STATUS is `done` / `running` / `waiting` (not `needs-*`, `blocked`, `failed`, not a wait that names the ask id or the owner)
   and is later than the ask (30 s) appends `{state:"resolved", via:"session-moved-on", reason, at}` (`resolveMovedOn` in `owner-asks.js`, called from `manager.js`
   through `onAskMovedOn`). **Second trigger, the item acted on**: the session's own integration request reaching `merged` / `deployed` (a real merge, not `alreadyMerged`) calls `onMerged` in `integration-notify.js`, which resolves the session's older open asks with the branch in the reason; the open view, `manager-ask-scan.sh`, the stale list and the ask fold read the ledger, so the item is gone from all of them.
+  **Never a permission by inference (manager 2026-11-29, Q335)**: an ask on any floor but `owner_fact` (money, credentials, customers,
+  deleting data, host units, production migration, history rewrite / publishing) is not closed by either trigger: it stays open, gets one
+  `{state:"moved-on-unconfirmed"}` line, and the manager gets `<s>:owner-ask-unconfirmed:<id>` to check whether the owner answered.
+  Every ask closed without a popup tap (typed, moved on, merged) raises `<s>:owner-ask-closed:<id>` for the manager.
 - **Cloud sessions** (`cloud-sessions.js`, `public/cloud-view.js`, owner 2026-11-28; runbook [CLOUD](CLOUD.md)): `scripts/cloud-start` logs each
   Claude Code cloud session to `<state>/cloud-sessions.jsonl` (`at, id, url, repo, base, label, branch, by, task`; `branch` = `claude/<label>`, the name the session is told to push). `GET /api/cloud-sessions[?limit=n]` returns
   them newest first (`{ sessions }`; a torn line is skipped; `url` kept only when it is a `https://claude.ai/code/session_…` link) with `handoff`:
@@ -2362,6 +2376,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   (`t-...`) or lease id is read from the lease view (never `ticket()`, which would collect the reservation) and wakes on granted / dropped / released.
   Staleness sweep: a session whose STATUS waiting is unresolved (no job identified, or the id is not found), whose pane was quiet for 20 min, with
   no live child, gets "nothing you wait on is still running: check the result and continue" once, at most every 30 min; logged as `own_job_stale_nudge`.
+  Restarts (2026-11-29): the watches are saved in `<state>/own-jobs-watched.json`; after a restart the manager re-attaches a saved watch on its
+  first sight of the same stop (same stop key, logged `own_job_restored`), so the wake still comes. A saved watch whose stop changed is dropped.
 - **Parked-session wake** (`own-jobs.js` `park()`; harness review 2026-11-11 Q5 item 5; `manager.json` `parkedWake`: `"off"` (default) | `"dry"` | `"live"`).
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
@@ -2461,6 +2477,11 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Hold only where it saves a run (2026-11-28).** A re-sent branch is held only when the lane waits for CI (`ci: github`), a `settleMs` is configured (repo or top level), or a workflow on the target (read from the clone's `origin/<target>`) has a `push` trigger. Only two workflows count as not starting on a push: no `push` event, or a tag filter with no branch filter. Branch and path filters are not evaluated; an unreadable file or any git error keeps the hold. The check runs beside the worker after each enqueue and coalesce and clears `settleUntil`. On 2026-11-28 this keeps the hold for virtualpytest and evolai and drops it for mycodebox, website and evolai_app (48 h before: a re-send was folded into a held request 2 times in 56 for mycodebox). A queued request still takes a re-send. Since 2026-11-29 virtualpytest has `settleMs: 0` in `integration.json`: the lane waits for no CI there and `regression.yml` throttles push runs itself, so the 60 s hold only cost time (5 re-sends that morning).
 - **Docs-only fast path (owner 2026-11-14).** A merge whose files are all docs (`isDocFile` in `merge-policy.js`: `*.md`, `docs/` non-code, convention files such as `VERSION.txt` ignored; markdown read at run time is **not** a doc, `isRuntimeDoc`: VirtualPyTest `backend_server/src/agent/skills/{definitions,templates}/`, `features/<name>/skills/` and `features/<name>/lib/knowledge.md`, `README.md` excepted, so a skill-only merge deploys and owes a release note, owner/manager 2026-11-28; `docs/**`, which `read_doc` serves, stays on the fast path) ends `merged` right after the push: no CI wait and no registry deploy, even with `--deploy` (reason `docs-only: deploy <scope> skipped (the next code deploy carries it)`). A self deploy (mycodebox) pulls the live checkout and skips the syntax check and the restart when the pulled range is docs-only (`selfDeploy.restart: 'skipped'`). Measured on int-1a1d97e6aef011feb (VirtualPyTest, `--deploy host`, docs plus one code file): queue 0 s, merge+test+push 27 s, host deploy 3 min 44 s; a docs-only request now ends at the push (~30 s). `scripts/cbsession` gives a docs* name / docs/ branch a 30 min box and a "no lease, no deploy" line.
 - **Deploy starts at once (2026-11-03).** The lane's deploy adapter calls `deployRunner.tick()` right after `deploy request` (`onRequested`), so the runner approves and starts the deploy without waiting for its 30 s poll (`DEPLOY_POLL_MS`, kept as the fallback; the tick is overlap-guarded).
+- **Has the running dashboard loaded the merge? (2026-11-29)** A merged mycodebox request says it in the result message, the own-job wake and `integrate status <id>` / `wait`
+  (`dashboard-load.js`): `Running dashboard: has loaded the merged code (runs <sha>, started HH:MM:SS UTC).`, `... has NOT loaded the merged code <sha> (runs <sha>, ...; restart
+  pending, do not check it live yet). Read again: integrate status <id>.`, or `unknown`. It is read each time from the commit the process started on (does it contain the merge?),
+  not from the restart plan or `times.liveAt`, which only a passing `restart-check.js` sets. JSON / kv: `dashboardLoaded=yes|no|unknown`. The message sent before the restart
+  says NOT loaded: read the status again before a live check. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
 - **Self-deploy restart (one waiter).** For `deploy.kind: 'self'` the lane launches one `safe-restart` waiter (files `<state>/integration/restart/<id>.{log,exit,pid}`). While it is alive (no `.exit`, pid file names a live safe-restart shell; a dead or recycled pid does not count) a later self-deploy pulls and checks as usual but launches no second waiter: `selfDeploy.restart: 'coalesced'`, `restartWaiter: <id>`, notice "restart pending (coalesced with <id>)". The pending waiter restarts into whatever the live checkout holds then, so the latest pulled sha goes live. Read from the persisted requests, so it survives a lane restart. **A waiter that gives up is retried (2026-11-29).** When it exits non-zero with a unit still on old code, `restart-check.js` (every 2 min) calls the lane's `retryRestart` before raising anything: a new guarded waiter, 3 per chain at most. The high manager item `integration:<id>:not-live` is raised when a retry is refused or all are used up. Detail: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md).
 
 - **Config** `<state>/integration.json`: `{ repos: { <key>: { clone, remote: 'origin', target: 'main', test: '<cmd>'|null, testTimeoutMin: 30,
@@ -2591,6 +2612,13 @@ repository, run by the server in its own clone, one request at a time per repo (
   from the lane and types the same text when it reaches a final state.
 - **View**: More menu "Integration" (`/?integration=1`, `public/integration-view.js`): per repo the queue (position, branch, session, requested deploy), the
   running request with its step and live output tail, recent results; a queued request is cancelled with a second tap.
+- **Readable view (owner 2026-11-29: "if I select a particular integration I am not able to understand what it is doing").** Every row
+  starts with one plain sentence (`storyOf`: who asked, where it stands, what happens next, how long it took). A tap on a row, or on a
+  request in the Integration tile, opens that request alone (`focus`): the sentence, why it stopped, "what the lane did" as a checklist of
+  plain step names with their times (`STEP_TEXT`; only the last try, earlier tries of a lane restart folded), the last output, then the ids.
+- **Integration time (owner 2026-11-29).** `GET /api/integration/stats` (`public/integration-stats.js`, from the lane's in-memory
+  records): per repo, last 24 h and 7 days, the count, the merged share and queue wait / lane work / total as min, median, average,
+  90% and max (minutes; requests counted by end time, cancelled ones left out). Shown at the top of the Integration view, fetched once a minute.
 
 ### Anthropic money chips (owner, 2026-10-27)
 
@@ -2817,6 +2845,10 @@ started answer to the manager". Owner-started sessions behave as before.
 - **Ready to close:** when the reflection is cleared (`no suggestions` on a done line, or every item answered with nothing approved left to build) the
   manager gets `<s>:ready-to-close` once per round (an accepted-final result gets it at the acceptance: "Accepted final result"). The manager checks the done line, then closes with `DELETE /api/sessions/<s>?confirm=<s>`; the delete
   guard is unchanged and nothing closes by itself. With `reflection` or `goalCheck` off there is no such event.
+- **The requester closes (owner 2026-11-29):** `cbsession -O` (the owner explicitly asked for this session) sends `requested_by: owner` with the start;
+  `sessions.json` keeps `requestedBy: "owner"` (`session-meta.js`). Such a session gets no `ready-to-close` (`starterCloses`, `manager-owned.js`) and
+  `deleteVerdict` refuses every caller but `by=owner`, its starter included. Questions still go to the manager. No record (every session started
+  before, and every start without `-O`) keeps the rules above: nothing is decided on a guess.
 - **Limits:** `by` is declared by the caller (no login), as for every manager send. Mac sessions are never the manager's.
 
 ### Task id (Harness v2 step 1, 2026-11-29)
@@ -3125,7 +3157,10 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   shows them at once (a printing session again every 15 s, a quiet one every 90 s; off when the browser asks to save data).
   `GET /api/transcript/<s>?since=<hash>` answers `{ unchanged: true }` when nothing is new; the server reads a session file again
   only when its size or time changed (`pane-cache.js` `createFileCache`) and no longer waits for a poll to find a known session's
-  file. Limit: the session file gets a block of text when it is complete, so text still being streamed shows in the terminal first.
+  file. Claude Code writes a reply's text to the session file only once the whole message is done, the tool call after it included (measured
+  0.6 to 2.9 s after the screen): while the session is working, the reader repaints on every screen change and adds the reply text of the
+  current turn that is on screen but not yet in the file (`public/reader-live.js` `liveTailOf`: compared on letters and digits only, tool
+  calls and task notices left out); the file's copy replaces it when it arrives (owner 2026-11-29).
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
   end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
   whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.

@@ -6,6 +6,41 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session waiting on its own job is still woken after a dashboard restart** — the watch lived only in memory, so a restart between the wait and the end of the job (for example a host restart deferred behind a lease) left the session waiting for ever. Watches are saved in the state directory and re-attached to the same stop after a restart.
+- **The cbsession MCP test no longer depends on the host's load** — it asked the live dashboard's session cap, so on a loaded host the start waited until the test timed out; the test now switches the cap off and never calls the live dashboard.
+
+- **The one who asked for a session closes it** — a session the owner asked an agent to start (`cbsession -O`) is now marked as the owner's: the manager is no longer told to close it and cannot delete it; sessions an agent starts on its own stay that agent's to close. In plain words: what you ask for stays until you archive it · area: sessions
+
+- **Integration rows show the integration id (owner 2026-11-29)** — so "integration int-…" in a session's text can be matched to a row; a waiting row reads "#2" and "12m", without the word "queued". · area: dashboard
+
+- **The integration time table shows on the dashboard** — the browser's request for it was refused ("bad token"), so the Integration view showed no times; the dashboard may now read it like the request list. · area: integration view
+
+- **No "Sent: option N" line under an answered question (owner 2026-11-29)** — the picked option's colour already says it; sending and failure messages stay. · area: dashboard
+
+- **The question pop-up shows the whole "session · Qid" title on a phone** — it was cut before the number; it now wraps. · area: dashboard
+
+- **A text file an agent saved in /tmp opens in the file panel (owner 2026-11-29)** — it said "outside the home folder and the scratchpads", while pictures and pages from /tmp already opened; owner-only (0600) files, secret-looking names and hidden folders stay closed. · area: files
+
+- The Integration view explains each request in plain words: one sentence per row (who asked, where it stands, what comes next, how long it took), and a tap on a request (in the list or the Integration tile) opens it alone with its steps as a plain checklist and why it stopped; on top, integration time per repo for 24 h and 7 days (min, median, average, 90%, max of queue wait, lane work and total) so a slow lane shows at a glance · area: integration view
+- **Leases name who holds them and which device (owner 2026-11-29)** — each lease row leads with the holding session (a deploy lease: the session that asked for the deploy) and shows the device's name instead of its id; manager questions start with the session they come from and no longer repeat the recommended option as "My view" · area: dashboard UI
+- **Each row of the Integration and Leases lists shows how long it has waited** — "4m queued" or "12m processing" on every row, and the Leases list now also shows the claims still in the queue; the time left on a lease moved to the tooltip. · area: dashboard
+
+- **An integration result says whether the running dashboard has loaded the merged code** — read from the running process each time (result message and `integrate status`), so a live check no longer runs on the old code before the restart; also, a deploy-runner test no longer fails at random on a busy host. · area: integration lane
+
+- **The manager's dot is red when it needs you (owner 2026-11-29)** — while questions in the manager's Needs you list are open, its dot, card header, tab and the "needs you" filter show it as needing you, even while it keeps working · area: dashboard UI
+
+- The dashboard no longer re-captures a session's screen when nothing was printed in it since the last capture (tmux window activity, a full capture every 30 s anyway): most of the ~10 tmux processes a second it started for idle sessions. · area: host
+
+- New command `codebox-spawns` (`scripts/codebox-spawns.js`): which short-lived processes load the box and who starts them, by group and command, over a few seconds. `top` and `ps` never show them and codebox has no tracing tools. · area: host
+
+- A self-deploy's result says the change is not live until the restart, and `integrate status <id>` shows "live HH:MM:SS" once the restart check saw ghosty-sessions start on it. · area: integration
+
+- **A session named with a date keeps its device lease (bug-c7e5b53a)** — `-20261129` at the end of an agent name was read as a process id, and such sessions recorded no real holder; now only a number up to 4194304 can be a pid, and any live tmux session of that name records its pane pid, so closing it frees its leases · area: leases
+
+- **An owner answer typed on a session card closes its question** — a bare "1" on the card now closes the owner question that session is stopped on (Q334 stayed open after the owner answered), only when exactly one question is open for it and its stop still points at it; otherwise the manager is told and nothing closes. A session that moves on no longer closes a permission question by itself (Q335 was closed that way), and the manager hears of every question closed without a tap. In plain words: answered questions leave your list, and no permission is ever assumed · area: manager
+
+- **The reader shows a reply as soon as the terminal does (owner 2026-11-29)** — Claude saves a reply to its session file only after the tool call that follows it, up to 3 s later; while a session works, the reader now adds the reply text already on screen and swaps in the saved copy when it arrives; the reader's own jump to the bottom no longer holds the next update back 1.2 s. In plain words: no more waiting in the reader for what the terminal already shows · area: dashboard
+
 - **Installed `integrate` copies learn about new options again** — the client scripts' version goes to 12: four changes to `integrate` today (the task id option, the approval pins) kept version 11, so no installed copy was told to update and `integrate request --task` failed as an unknown option. A test now fails when a client script changes without a new version. In plain words: the lane's command line on every machine stays current · area: integration
 
 - **Docs no longer wait behind a code merge (owner / manager 2026-11-29)** — in VirtualPyTest a docs-only request merges beside a running test, in a second copy of the repo; the lane records which docs each test really opens, and a code merge beaten by docs its test never opened goes out without testing again. In plain words: a doc fix lands in about a minute instead of waiting 45 to 90 minutes, and big merges are still tested alone · area: integration

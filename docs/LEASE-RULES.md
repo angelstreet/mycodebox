@@ -121,7 +121,8 @@ Hours were lost waiting on one web host while the other was free. When the work 
   server restarted`) when the server answers again and no longer knows the task, so `run` releases the lease.
 - **Holder death (owner 2026-10-27):** a dead holder never blocks a device. The service records a local holder pid with its start time: the
   claim's `holder_pid` (`vpt-lease claim ... --holder-pid <pid>` or `$VPT_HOLDER_PID`; pass the pid of the long-lived dispatcher/script, never
-  of a shell that exits after the claim) or the `-<pid>` of an agent named `codebox:<name>-<pid>`. If that process is gone, or the pid now has
+  of a shell that exits after the claim) or the `-<pid>` of an agent named `codebox:<name>-<pid>` (at most 4194304, Linux's largest pid: a
+  date suffix such as `-20261129` is part of the name, never a pid, bug-c7e5b53a). If that process is gone, or the pid now has
   another start time (reuse), on 2 consecutive checks 30 s apart, the lease is released with reason `holder-gone`, journaled in the lease events
   and the owner feed ("released stale lease X: holder pid N is gone"). Only exclusive, non-system, non-deploy leases; a pid that was not alive at
   claim time, a pid from another host, `pin`/`observe` leases and leases without a pid keep TTL behaviour. `mac:*` agents are on another
@@ -131,7 +132,7 @@ Hours were lost waiting on one web host while the other was free. When the work 
   seen alive once and never while a dashboard session of that name exists; this also covers a pid the service guessed from the name,
   `holder_src: agent-name`, so a date suffix such as `-20261129` is never taken for a dead holder) and releases with `--by lease-holder-reaper --reason "holder-gone: ..."`.
   **A codebox claim always has a holder (owner 2026-11-11):** an exclusive `claim` / `run` by `codebox:<session>` made on codebox records that
-  tmux session's pane pid as `holder_pid` (unless `--holder-pid` / `$VPT_HOLDER_PID` names one; `VPT_LEASE_AUTO_HOLDER=off` opts out), so
+  tmux session's pane pid as `holder_pid`, whatever the session name ends in (unless `--holder-pid` / `$VPT_HOLDER_PID` names one; `VPT_LEASE_AUTO_HOLDER=off` opts out), so
   closing the session frees its leases within a minute. **Unused grant:** a lease of a `codebox:<session>` agent that another agent waits for,
   granted while that session sat idle, with no heartbeat or renewal and no turn of the session since the grant, is released by the same reaper
   after 10 minutes (`--reason "unused-grant: ..."`; `GHOSTY_UNUSED_GRANT_MIN`, `0` = off). Using a grant means a turn or `vpt-lease heartbeat

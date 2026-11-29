@@ -992,10 +992,10 @@ test('a server deploy names the runs it would cut, waits while one progresses, t
 
 test('a run that ends during the wait lets the restart go with no second warning; a host deploy is never delayed', async () => {
   const reg = fakeRegistry({ leases: [runLease()], deploys: [dep('1', { scope: 'server' })] });
-  setTimeout(() => { reg.leases.length = 0; }, 60);
+  // the run ends because the first warning went out, not after a delay: on a loaded host a timer fired before the runner had looked
   const alerts = [];
   const runner = createDeployRunner({ stateDir: mkTmp('ghosty-dep-'), registry: reg.fn, isEnabled: () => true, restartWaitMs: 5000, restartPollMs: 30, log: { error() {} },
-    alert: (k, p) => alerts.push([k, p.title]), run: async (env, o) => { o.onLine('deploying'); return { code: 0 }; } });
+    alert: (k, p) => { alerts.push([k, p.title]); if (k === 'deploy:1:warning') reg.leases.length = 0; }, run: async (env, o) => { o.onLine('deploying'); return { code: 0 }; } });
   await runner.tick(); await until(() => reg.deploys[0].state === 'done');
   assert.equal(alerts.filter(([k]) => k === 'deploy:1:warning').length, 1);
   const reg2 = fakeRegistry({ leases: [runLease()], deploys: [dep('2', { scope: 'host' })] });

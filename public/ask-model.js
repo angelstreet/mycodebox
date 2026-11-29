@@ -59,6 +59,14 @@ export function unattachedAsks(asks, statuses, sessions) {
   return (asks || []).filter((a) => a && !waiting.has(a.session));
 }
 
+// What a session's dot and filters show as "needs you": its own stop is the owner's turn, or it is the manager and questions of its own
+// list are open (they sit in the ledger while it keeps working, so its stop alone never turned it red, owner 2026-11-29). Display only:
+// isOwnersTurn stays the stop predicate, since unattachedAsks is built on it.
+export function needsOwnerNow(name, statuses, sessions, asks = []) {
+  if (isOwnersTurn((statuses || {})[name])) return true;
+  return name === 'manager' && unattachedAsks(asks, statuses, sessions).length > 0;
+}
+
 // The live queue: every session that needs the owner now, P0 first (the strip's order), then the
 // manager's unattached open questions (one item each; answered by telling the manager).
 export function buildQueue(statuses, prios, sessions, asks = []) {

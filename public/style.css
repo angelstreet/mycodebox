@@ -1772,6 +1772,8 @@ svg.spin{ animation:spin 1.3s linear infinite; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 #askPopup .ap-name:hover { text-decoration: underline; }
+/* a manager question's "session · Qid" wraps: on a phone a cut name hid the question number */
+#askPopup .ap-name.ap-from { white-space: normal; overflow-wrap: anywhere; }
 #askPopup .ap-prio { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); }
 #askPopup .ap-prio.P0 { color: var(--waiting); border-color: var(--waiting); }
 #askPopup .ap-prio.P1 { color: var(--accent); border-color: var(--accent); }
@@ -2687,6 +2689,9 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .vv-hint{ min-height:22px; font-size:16px; color:var(--ink-2); text-align:center; }
 
 /* Leases view (leases-view.js) */
+.iv-stats-wrap{ overflow-x:auto; } .iv-stats{ width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.iv-stats th,.iv-stats td{ padding:3px 6px; text-align:right; white-space:nowrap; } .iv-stats th:first-child,.iv-stats td:first-child,.iv-stats td:nth-child(2){ text-align:left; }
+.iv-stats tr.is-first td{ border-top:1px solid var(--line-2); } .iv-stats .dim{ opacity:.65; font-size:11px; }
 .lv-env{ margin-bottom:14px; } .lv-h{ display:flex; align-items:center; gap:6px; margin:10px 0 6px; font-size:13px; }
 .lv-row{ display:flex; flex-wrap:wrap; gap:3px 12px; background:var(--bg-3); border:1px solid var(--line-2); border-left:4px solid var(--working); border-radius:10px; padding:9px 11px; margin-bottom:6px; font-size:12px; min-width:0; }
 .lv-row.pin, .lv-row.observe{ border-left-color:var(--idle); } .lv-row.ticket{ border-left-color:var(--waiting); } .lv-row.idle{ border-left-color:var(--waiting); }
@@ -3074,6 +3079,7 @@ body.fv-page{ margin:0; background:var(--bg); }
 .tilepop .tw b{ font-weight:600; overflow-wrap:anywhere; }
 .tilepop .tw b i{ font-style:normal; font-weight:400; color:var(--ink-3); font-variant-numeric:tabular-nums; }
 .tilepop .tw span{ color:var(--ink-3); font-size:11.5px; overflow-wrap:anywhere; }
+.tilepop .tw .tiid{ font-family:var(--mono, monospace); font-size:11px; font-variant-numeric:tabular-nums; }
 .tilepop .tgo{ flex:0 0 auto; color:var(--ink-3); }
 .tilepop .tdot{ flex:0 0 auto; width:8px; height:8px; border-radius:50%; background:var(--ink-3); }
 .tilepop .tdot.hot{ background:var(--waiting); } .tilepop .tdot.quiet, .tilepop .tdot.wait, .tilepop .tdot.lease{ background:var(--accent); }
@@ -3103,3 +3109,14 @@ body.rows-folded .rows-toggle{ width:24px; height:22px; margin:2px 8px; }
 .needslist .nlstop{ color:var(--ink-2); }
 .needslist .nlfilter{ margin-top:6px; padding:7px 4px; background:none; border:0; border-top:1px solid var(--line); color:var(--ink-2); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
 .needslist .nlfilter:hover{ color:var(--ink); }
+/* Integration view, readable (owner 2026-11-29): a sentence per request, the picked request with its steps */
+.iv-story{ flex-basis:100%; color:var(--ink); font-size:12.5px; line-height:1.45; }
+p.iv-story{ margin:4px 0 10px; font-size:14px; }
+.lv-row[data-iv-focus]{ cursor:pointer; }
+.iv-focus-top{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.iv-steps{ list-style:none; margin:0 0 10px; padding:0; display:grid; gap:4px; font-size:13px; }
+.iv-steps li{ display:flex; align-items:center; gap:8px; }
+.iv-steps li > span:first-of-type{ flex:1; min-width:0; }
+.iv-steps li.is-ok svg{ color:var(--working); } .iv-steps li.is-fail{ color:var(--waiting); } .iv-steps li.is-now{ font-weight:600; }
+.iv-steps li.is-stopped{ opacity:.6; }
+p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; margin:0 0 10px; } .iv-earlier summary{ cursor:pointer; margin-bottom:6px; }

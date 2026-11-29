@@ -22,7 +22,7 @@ test('options render as buttons; the recommended and the sent one are marked, an
   assert.doesNotMatch(h, /disabled/);
   const sent = askOptionButtonsHtml(Q(1), '2');
   assert.match(sent, /class="qopt picked"[^>]*aria-pressed="true" disabled>2\. Not now/);
-  assert.match(sent, /Sent: option 2/);
+  assert.doesNotMatch(sent, /Sent/, 'the picked colour says it was sent');
   assert.equal(askOptionButtonsHtml({ id: 'Q2' }), '');
 });
 
@@ -39,7 +39,7 @@ test('each row sends its own answer once, in the wording that closes the ask', a
   await tap(root.rows[1].buttons[0]);   // the row already has its answer
   await tap(root.rows[0].buttons[0]);
   assert.deepEqual(calls.map(([n, t]) => [n, ownerAnswerOf(t)]), [['manager', { id: 'Q2', option: '2', label: 'Not now' }], ['manager', { id: 'Q1', option: '1', label: 'Done' }]]);
-  assert.equal(root.rows[1].note.textContent, 'Sent: option 2');
+  assert.equal(root.rows[1].note.textContent, '');
   assert.ok(root.rows[1].buttons[1].classes.has('picked'));
   assert.ok(root.rows[1].buttons.every((b) => b.disabled));
   assert.deepEqual([...sent], [['Q2', '2'], ['Q1', '1']]);
@@ -58,7 +58,8 @@ test('a failed send says so and takes another tap; no running manager sends noth
   assert.equal(calls, 1);
   statuses = { manager: {} }; fail = false;
   await tap(row.buttons[0]);
-  assert.equal(row.note.textContent, 'Sent: option 1');
+  assert.equal(row.note.textContent, '');
+  assert.ok(row.buttons[0].classes.has('picked'));
 });
 
 test('static: the strip list uses the buttons and has its own popup id', () => {

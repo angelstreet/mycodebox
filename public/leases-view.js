@@ -17,7 +17,7 @@ export function fmtMin(min) {
 }
 export const fmtAgo = (ms, now) => (ms == null || !Number.isFinite(ms) ? '—' : `${fmtMin(Math.max(0, (now - ms) / 60000))} ago`);
 export const fmtEta = (ms, now) => (ms == null || !Number.isFinite(ms) ? 'unknown' : ms <= now ? 'now' : `in ${fmtMin((ms - now) / 60000)}`);
-export const resText = (l) => (l.resources || []).map((r) => (r === '*' ? `${l.env}/*` : r)).join(', ') || '*';
+export const resText = (l) => (l.resourceNames || l.resources || []).map((r) => (r === '*' ? `${l.env}/*` : r)).join(', ') || '*';
 
 // two resource lists overlap when one equals, contains (host contains its devices) or is the env-wide `*` of the other
 const overlap = (a, b) => (a || []).some((x) => (b || []).some((y) => x === '*' || y === '*' || x === y || x.startsWith(`${y}/`) || y.startsWith(`${x}/`)));
@@ -40,8 +40,8 @@ export function groupByEnv(data) {
 }
 
 const holderHtml = (l) => (l.holderSession
-  ? `<a href="/?s=${encodeURIComponent(l.holderSession)}" data-lv-open="${esc(l.holderSession)}">${esc(l.agent)}</a>`
-  : esc(l.agent || '?'));
+  ? `<a href="/?s=${encodeURIComponent(l.holderSession)}" data-lv-open="${esc(l.holderSession)}">${esc(l.holder || l.agent)}</a>`
+  : esc(l.holder || l.agent || '?'));
 
 // armed: "release:<id>" | "pin:<id>" | null. First tap arms (button text turns to "tap again"), the second tap sends.
 export function actionsHtml(l, armed, central) {

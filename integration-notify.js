@@ -58,8 +58,8 @@ export function normRequest(r) {
 // state changes). -> { events: [{ key, label, at (ISO) }], durations: [{ label, ms }], text } ; text is one line for `integrate status`.
 const EVENTS = [['queued', 'queued', (r) => r.createdAt], ['started', 'started', (r) => r.startedAt], ['merged', 'merged', (r) => r.times?.mergedAt],
   ['ci', 'CI done', (r) => r.times?.ciDoneAt], ['deploy_requested', 'deploy requested', (r) => r.times?.deployRequestedAt], ['deployed', 'deployed', (r) => r.times?.deployDoneAt || r.times?.deployedAt],
-  ['returned', 'returned', (r) => r.times?.returnedAt], ['ended', 'ended', (r) => r.endedAt]];
-const DURATIONS = [['queue wait', 'queued', 'started'], ['merge', 'started', 'merged'], ['CI', 'merged', 'ci'], ['deploy', 'deploy_requested', 'deployed'], ['total', 'queued', 'ended']];
+  ['live', 'live', (r) => r.times?.liveAt], ['returned', 'returned', (r) => r.times?.returnedAt], ['ended', 'ended', (r) => r.endedAt]];
+const DURATIONS = [['queue wait', 'queued', 'started'], ['merge', 'started', 'merged'], ['CI', 'merged', 'ci'], ['deploy', 'deploy_requested', 'deployed'], ['to live', 'deployed', 'live'], ['total', 'queued', 'ended']];
 export const fmtMs = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`; };
 export function timeline(r) {
   const raw = r || {};
@@ -110,7 +110,21 @@ function approvalNext(n) {
   const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
   return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration).`;
 }
+// The restart of a self-deploy comes after this line is sent: say when it happened once known, else where to read it, so a session
+// does not measure the old code (2026-11-29).
+function restartWhen(n, sd, id) {
+  if (n.dashboard) return ` ${n.dashboard.text}`;   // dashboard-load.js: read from the running process, not from the restart's plan
+  if (n.times?.liveAt) return ` Live since ${String(n.times.liveAt).slice(11, 19)} UTC (ghosty-sessions restarted).`;
+  if (sd.restart !== 'scheduled' && sd.restart !== 'coalesced') return '';
+  return ` Not live until the restart: integrate status ${id} shows "live" with its time.`;
+}
 export function integrationText(r) {
+  const t = stateText(r);
+  if (!t || !r.dashboard || t.includes(r.dashboard.text)) return t;
+  const [first, ...rest] = t.split('\n');   // the first line is all that `integrate status` and the feed show
+  return [`${first} ${r.dashboard.text}`, ...rest].join('\n');
+}
+function stateText(r) {
   if (!r || !isFinal(r.state)) return null;
   const n = normRequest(r);
   const id = one(n.id);
@@ -126,7 +140,7 @@ export function integrationText(r) {
   switch (n.state) {
     case 'merged': if (none) return `Integration ${id}: ${none}.${sup}`;
       return `Integration ${id}: merged ${where(n)}.${sup}`;
-    case 'deployed': if (sd) return `Integration ${id}: merged ${where(n)}, deployed live ghosty at ${sha12(sd.newSha)} (was ${sha12(sd.prevSha)})${sd.note ? `, ${one(sd.note)}` : ''}.${rollback}${sup}`;
+    case 'deployed': if (sd) return `Integration ${id}: merged ${where(n)}, deployed live ghosty at ${sha12(sd.newSha)} (was ${sha12(sd.prevSha)})${sd.note ? `, ${one(sd.note)}` : ''}.${restartWhen(n, sd, id)}${rollback}${sup}`;
       if (none) return `Integration ${id}: ${none}; redeployed ${one(n.target) || 'the target'} as ${one(n.version) || 'the same version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}, with no new code of yours.${sup}`;
       return `Integration ${id}: merged ${where(n)}, deployed ${one(n.version) || 'the new version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}${liveSuffix(n, id)}.${sup}`;
     case 'returned_after_deploy':
@@ -169,12 +183,13 @@ export const SESSION_OWNED_STATES = ['returned', 'returned_after_deploy', 'merge
 // defer: (session, request, text) => bool; keeps the wake for the next stop of a session that is not stopped / not listed now (pending-wakes.js).
 //   When it takes the wake, afterSend runs at once (the own-job watch is not needed: the pending wake owns the delivery).
 // quiet: the server decides which states are quiet (manager.json integrationDigest, default on).
-export function createIntegrationNotify({ liveTruth = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
+export function createIntegrationNotify({ liveTruth = async () => null, dashboardLoad = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
   const done = new Set();   // `${id}:${state}`: a transition is told once per process
   return async function notify(request, event = {}) {
     try {
       if (!request || !isFinal(request.state)) return { told: false };
       if (request.state === 'deployed') { try { const t = await liveTruth(request); if (t) request = { ...request, liveTruth: t }; } catch { /* no statement: the plain text */ } }
+      try { const d = await dashboardLoad(request); if (d) request = { ...request, dashboard: d }; } catch { /* no statement */ }
       const key = `${request.id}:${request.state}`;
       if (done.has(key)) return { told: false, dup: true };
       done.add(key);

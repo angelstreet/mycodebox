@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync } from 'n
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createIntegrationLane, createDefaultRun, validateConfig, restartCommand } from '../integration-lane.js';
-import { integrationText } from '../integration-notify.js';
+import { integrationText, timeline } from '../integration-notify.js';
 import { makeWorld } from './helpers-lane.js';
 import { git, commit } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
@@ -53,6 +53,15 @@ test('merge, pull, check: the request is done, persisted and told BEFORE the res
   assert.match(text, new RegExp(`deployed live ghosty at ${w.main().slice(0, 12)} \\(was ${prev.slice(0, 12)}\\), restart scheduled via safe-restart\\.`));
   assert.match(text, new RegExp(`Rollback: git -C ${w.live} checkout --detach ${prev.slice(0, 12)} && cd ${w.live} && scripts/safe-restart.sh; then revert on main through the lane: git revert -m 1 [0-9a-f]{12}`));
   assert.doesNotMatch(text, /reset --hard/);
+  // the restart comes later: the line says where to read when it went live, then the live time once the restart check saw it
+  assert.match(text, new RegExp(`Not live until the restart: integrate status ${id} shows "live" with its time\\.`));
+  const up = Date.parse('2026-11-29T15:19:16Z');
+  assert.equal(a.lane.markLive(id, up), true); assert.equal(a.lane.markLive(id, up + 5000), false, 'set once');
+  assert.equal(a.lane.get(id).times.liveAt, '2026-11-29T15:19:16.000Z');
+  assert.equal(lastRecord(a.stateDir, id).times.liveAt, '2026-11-29T15:19:16.000Z', 'persisted');
+  assert.match(integrationText(a.lane.get(id)), /Live since 15:19:16 UTC \(ghosty-sessions restarted\)\./);
+  assert.match(timeline(a.lane.get(id)).text, /live 15:19:16/);
+  assert.equal(a.lane.markLive('int-nope', up), false);
 });
 
 test('a restart after done never re-runs the request: a new boot leaves a deployed request alone', async () => {

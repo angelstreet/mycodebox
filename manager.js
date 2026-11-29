@@ -1492,8 +1492,14 @@ export function observe(s) {
   if (w.auto && stall.draft) cancelAuto(s.name, 'draft in the input box');
   const h = hash(`${stall.case}|${stopKey(stall.excerpt)}`);
   if (h !== w.hash) { if (w.auto) cancelAuto(s.name, 'pane changed'); w.hash = h; w.since = s.now; w.logged = false; w.stall = stall; }
-  // First sight after a restart: don't log stalls that were already sitting there.
-  if (!w.seen) { w.logged = true; w.seen = true; return w.stall; }
+  // First sight after a restart: don't log stalls that were already sitting there. A job watch restored for this very stop (own-jobs store)
+  // gets its stop id back, so the watch still wakes the session when its job ends (2026-11-29: the wake was lost on a restart).
+  if (!w.seen) {
+    w.logged = true; w.seen = true;
+    const sid = ownJobs?.restored?.(s.name, stopKey(stall.excerpt));
+    if (sid && !w.pending) { w.pending = { id: sid, at: s.now, key: stopKey(stall.excerpt) }; logLater({ type: 'own_job_restored', id: sid, session: s.name, job: ownJobs.jobOf?.(s.name)?.label || null }); }
+    return w.stall;
+  }
   if (w.logged || (!s.remote && s.now - w.since < SETTLE_MS) || !sessionOn(s.name)) return w.stall;
   w.logged = true;
   // The very same stop as the last one logged, with no real work or send in between: not a new stop.
@@ -1558,7 +1564,7 @@ export function observe(s) {
       try { if (await ownJobs.hasLiveChild(s.name, { text: String(final.question || ''), turnStart: s.rep?.turnStart?.() ?? null })) final = { ...final, case: 'own_job_wait', answer: null, autoCase: undefined, ownJob: {} }; } catch (e) { console.error('[manager] live child', e.message); }
     }
     if (ownJobs && !isManagerSession(s.name) && !isRemoteSession(s.name) && (final.case === 'own_job_wait' || (final.case === 'waiting_deploy' && final.deployHint?.id && /^waiting$/i.test(final.status || '')))) {
-      try { const r = await ownJobs.watch(s.name, { text: final.case === 'waiting_deploy' ? `deploy ${final.deployHint.id}` : String(final.question || ''), cwd: s.cwd || null, stopAt: id, paneText: stall.excerpt || '' }); logLater({ type: 'own_job', id, session: s.name, job: r.kind || 'unknown', label: r.label || null, detached: !!r.detached });
+      try { const r = await ownJobs.watch(s.name, { text: final.case === 'waiting_deploy' ? `deploy ${final.deployHint.id}` : String(final.question || ''), cwd: s.cwd || null, stopAt: id, key: stopKey(stall.excerpt), paneText: stall.excerpt || '' }); logLater({ type: 'own_job', id, session: s.name, job: r.kind || 'unknown', label: r.label || null, detached: !!r.detached });
         // a pid that is not running on this host cannot be watched: the owner hears about it instead of the session waiting for ever
         if (r.unseen && final.case === 'own_job_wait') { final = { ...final, case: 'owner_decision' }; escalate(s.name, s.state, final, id, `pid ${r.pid} is not running on this host`); return; } } catch (e) { console.error('[manager] own job', e.message); }
     }
@@ -1647,6 +1653,7 @@ export function stallOf(name) {
   const st = w.stall;
   return { case: st.case, status: st.status || null, systemWait: st.systemWait || null, no_status: !!st.no_status, source: st.source, would: st.would || null, question: st.question, excerpt: st.excerpt || st.question || null, closing: st.closing && st.closing !== st.excerpt ? st.closing : null,
     id: w.pending && w.pending.key === stopKey(st.excerpt) ? w.pending.id : null,   // the previous stop's id never rides on a new stop's content
+    at: w.pending && w.pending.key === stopKey(st.excerpt) && !Number.isNaN(new Date(w.pending.at).getTime()) ? new Date(w.pending.at).toISOString() : null,   // when this stop began (owner-asks recordOwnerTyped)
     options: st.options || null, suggestion: st.suggestion || null, suggestionForbidden: st.suggestion ? forbiddenMatch(st.suggestion) : null,
     forbidden: st.forbidden || w.cls?.forbidden || null, escalated: escalatedStops.has(w.pending && w.pending.key === stopKey(st.excerpt) ? w.pending.id : null), escalatedTo: escalatedTargetOf(w.pending && w.pending.key === stopKey(st.excerpt) ? w.pending.id : null), queued: st.queued === true, draft: !!(w.cls?.draft), jev: st.jev || null,
     managerAsk: st.case === 'needs_manager' && st.managerAsk ? String(st.managerAsk).slice(0, 600) : null,   // why it needs the manager, for the card (2026-11-28)

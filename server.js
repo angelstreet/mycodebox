@@ -102,12 +102,13 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
+import { paneReusable } from './pane-reuse.js';
 import http from 'node:http';
 import https from 'node:https';
 import { WebSocketServer } from 'ws';
 import { spawn, execFile } from 'node:child_process';
 import { readFile, writeFile, stat, readdir, mkdir, open as openFile } from 'node:fs/promises';
-import { appendFile, existsSync, readFileSync, statSync, createReadStream } from 'node:fs';
+import { appendFile, existsSync, readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
 import { homedir, hostname, loadavg, cpus, tmpdir } from 'node:os';
 import { createLeaseStore, sshRun as leaseRun } from './leases.js';
 import { createLeaseWatch } from './lease-watch.js';
@@ -134,13 +135,16 @@ import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf 
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { liveFromLog, readCommit } from './live-version.js';
+import { createDashboardLoad } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
 const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
+const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
+const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk } from './suggestions.js';
-import { createManagerOwned, forManagerSession, MANAGER_ACTOR } from './manager-owned.js';
+import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus } from './done-check.js';
@@ -218,12 +222,14 @@ import { createSendQueue, planSend, MAX_PER_SESSION as SEND_QUEUE_MAX } from './
 import { createManagerEvents, classifyKey, readActions } from './manager-events.js';
 import { createHandoffs } from './handoffs.js';
 import { createFailoverState, standbyNames, standbyFlags, STANDBY_DEFAULT } from './standby-manager.js';
-import { createVptLockStore } from './vpt-locks.js';
+import { createVptLockStore, serverOrigin } from './vpt-locks.js';
+import { createDeviceNameStore } from './vpt-device-names.js';
+import { labelLease } from './lease-labels.js';
 import { appendRegret, readRegrets, effectiveRegrets, regretKey } from './regret.js';
 import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
-import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, resolveMovedOn, fileDecision } from './owner-asks.js';
+import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision } from './owner-asks.js';
 import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
@@ -299,15 +305,15 @@ async function listSessions() {
 
 // session -> { pid, cmd, cols, rows, dead }  (active pane of the active window)
 async function listPanes() {
-  const fmt = '#{session_name}|#{pane_pid}|#{pane_current_command}|#{pane_width}|#{pane_height}|#{pane_dead}|#{window_active}|#{pane_active}|#{alternate_on}|#{history_size}|#{pane_current_path}';
+  const fmt = '#{session_name}|#{pane_pid}|#{pane_current_command}|#{pane_width}|#{pane_height}|#{pane_dead}|#{window_active}|#{pane_active}|#{alternate_on}|#{history_size}|#{window_activity}|#{pane_current_path}';
   const out = new Map();
   try {
     const { stdout } = await exec(TMUX, ['list-panes', '-a', '-F', fmt]);
     for (const line of stdout.split('\n').filter(Boolean)) {
-      const [name, pid, cmd, cols, rows, dead, wa, pa, alt, hist, ...cwdParts] = line.split('|');
+      const [name, pid, cmd, cols, rows, dead, wa, pa, alt, hist, winAct, ...cwdParts] = line.split('|');
       const active = wa === '1' && pa === '1';
       if (out.has(name) && !active) continue;
-      out.set(name, { pid: Number(pid), cmd, cols: Number(cols), rows: Number(rows), dead: dead === '1', alt: altScrollApplies({ alt: alt === '1', history: Number(hist) }), cwd: cwdParts.join('|') });
+      out.set(name, { pid: Number(pid), cmd, cols: Number(cols), rows: Number(rows), dead: dead === '1', alt: altScrollApplies({ alt: alt === '1', history: Number(hist) }), winAct: Number(winAct) || 0, cwd: cwdParts.join('|') });
     }
   } catch {}
   return out;
@@ -820,11 +826,21 @@ const leaseStore = createLeaseStore();
 // VPT take-control locks (read-only) for the Platforms page; they belong to the env whose server JEV_URL points at.
 const vptLockStore = createVptLockStore({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '' });
 const VPT_LOCKS_ENV = process.env.VPT_LOCKS_ENV || 'node1-vpt';
+// Device names for leases: the JEV_URL server plus VPT_DEVICE_SERVERS (comma list of the other VPT servers; each lists only its own hosts).
+const deviceNames = createDeviceNameStore({ origins: [serverOrigin(process.env.JEV_URL || ''), ...String(process.env.VPT_DEVICE_SERVERS || '').split(',')], apiKey: process.env.JEV_API_KEY || '' });
+// Display fields only (holder, deviceName): what the dashboard shows for a lease (lease-labels.js).
+function labelLeases(list) {
+  const ctx = { names: deviceNames.peek(), deploys: deployRunner.snapshot().deploys || [], laneRequests: [] };
+  if ((list || []).some((l) => l.system || String(l.agent || '').startsWith('manager:'))) {
+    try { ctx.laneRequests = integrationLane.list({ limit: 500 }); } catch { /* lane not up: the deploy entry's agent stands in */ }
+  }
+  return (list || []).map((l) => labelLease(l, ctx));
+}
 // Resources this session holds ([{env, resource, ttlLeftMin, purpose, blocksDeploy}]), exact match on `<machine>:<session>`.
 function leaseFor(session, sessionNames) {
   const v = leaseSource.peek();
   if (!v?.ok) return [];
-  return holdingsOf(session, v.leases, deployRunner.snapshot().deploys, sessionNames, MACHINES).map(({ id, agent, ...r }) => r);
+  return holdingsOf(session, labelLeases(v.leases), deployRunner.snapshot().deploys, sessionNames, MACHINES).map(({ id, agent, ...r }) => r);
 }
 function deployWaitFor(session, sessionNames, stall) {
   const v = leaseSource.peek();
@@ -1303,7 +1319,7 @@ function askManager(name, text) {
 // A manager-started session that is really done (done accepted, no suggestion open): the manager closes it. Told once; nothing closes by itself.
 // An accepted-final result never takes the done path (no reflection question), so its record is what makes it ready (2026-11-29).
 function noteReadyToClose(name) {
-  if (!managerOwned(name)) return;
+  if (!starterCloses({ owned: managerOwned(name), requestedBy: sessionMeta.requestedBy(name) })) return;   // owner-requested: the owner closes it
   const accepted = finalAccept.has(name);
   if (accepted ? suggestions.openOf(name).length || !finalAccept.claimReadyToClose(name) : !suggestions.claimReadyToClose(name)) return;
   managerEvents.record({ key: `${name}:ready-to-close`, title: `${name}: ${accepted ? 'accepted as final' : 'done'}, ready to close (you started it)`,
@@ -1896,6 +1912,10 @@ function activityText(pane) {
   return pane.replace(/ {2,}(?:\x1b\[[0-9;]*m)*Tip: [^\n]*/g, '');
 }
 
+// An idle pane is not captured again (pane-reuse.js); session -> { at, winAct } of the last real capture.
+const captureMeta = new Map();
+const paneUnchanged = (name, snap, p, now) => paneReusable(captureMeta.get(name), snap, p, now);
+
 async function pollOnce() {
   const [sessions, panes, table] = await Promise.all([listSessions(), listPanes(), processTable()]);
   const now = Date.now();
@@ -1910,8 +1930,12 @@ async function pollOnce() {
     // Full scrollback only for sessions with an open card/cell (a WebSocket viewer); the rest
     // get the tail, which is all the state, reply and manager parsing need. Saves tmux CPU.
     const depth = wsBySession.has(s.name) ? PANE_LINES : PANE_LINES_BG;
-    if (!p.dead) {
+    const prevSnap = lastSnapshots.get(s.name);
+    if (!p.dead && paneUnchanged(s.name, prevSnap, { ...p, depth }, now)) pane = prevSnap.pane;
+    else if (!p.dead) {
+      const at = now;
       try { pane = await capturePane(s.name, depth); } catch { failed = true; }
+      if (!failed) captureMeta.set(s.name, { at, winAct: p.winAct });
     }
     const offline = p.dead || failed;
     const prev = lastSnapshots.get(s.name);
@@ -2076,7 +2100,7 @@ async function pollOnce() {
     const crashState = crashResumeStates.get(s.name);
     if (crashState) { crashState.scriptBusy = scriptBusy; crashState.input = status[s.name].stall?.draft || ''; crashState.model = t.model; }
   });
-  for (const k of [...lastSnapshots.keys()]) if (!status[k]) lastSnapshots.delete(k);
+  for (const k of [...lastSnapshots.keys()]) if (!status[k]) { lastSnapshots.delete(k); captureMeta.delete(k); }
   for (const k of [...track.keys()]) if (!status[k]) track.delete(k);
   for (const k of [...metaCache.keys()]) if (!status[k]) metaCache.delete(k);
   for (const k of [...crashResumeStates.keys()]) if (!status[k]) crashResumeStates.delete(k);
@@ -2127,7 +2151,7 @@ function poll() {
 // ---------------------------------------------------------------------------
 
 const getLeases = (force) => leaseSource.get(force);
-const leasesPayload = (v) => (v.ok ? { type: 'leases', leases: v.leases, waiters: v.waiters, hostname: hostname() } : { type: 'leases', error: v.error });
+const leasesPayload = (v) => (v.ok ? { type: 'leases', leases: labelLeases(v.leases), waiters: v.waiters, queue: labelLeases(v.queue), hostname: hostname() } : { type: 'leases', error: v.error });
 
 // Per-session WebSocket fan-out
 const wsBySession = new Map(); // session -> Set<ws>
@@ -2373,7 +2397,7 @@ async function killSession(name, confirm, { by = 'unknown', guard = true, meta =
     try { facts.openAsk = (await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'))).some((a) => a.session === name); } catch { /* unreadable: not a fact */ }
     try { facts.leases = ((await leaseSource.view(false)).leases || []).filter((l) => l.agent === `codebox:${name}`).map((l) => l.id); } catch { /* lease view down: not a fact */ }
     try { const cwd = (await listPanes()).get(name)?.cwd; if (cwd) facts.unmerged = !(await gitCleanOf(cwd, { exec })); } catch { /* unknown: never blocks */ }
-    verdict = deleteVerdict({ name, by, startedBy: sessionMeta.startedBy(name), facts });
+    verdict = deleteVerdict({ name, by, startedBy: sessionMeta.startedBy(name), requestedBy: sessionMeta.requestedBy(name), facts });
   }
   try { appendJsonLine(join(STATE_DIR, 'session-deletes.jsonl'), { at: new Date().toISOString(), name, by, allowed: verdict.allow, reasons: verdict.reasons, ...meta }); } catch (e) { console.error('[killSession] ledger', e.message); }
   if (!verdict.allow) throw httpError(409, `refused: ${verdict.reasons.join('; ')}. Only the owner (by=owner) or the agent that spawned ${name} may delete it now.`);
@@ -2669,9 +2693,35 @@ function logSend(session, by, payload) {
   noteAnswerer(session, by);   // round 9: who answered, for owner-roundtrips.jsonl
   logEvent({ type: 'send', session, by, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
   // an owner tap on a NEEDS YOU option closes its ledger line (Q245/Q262 stayed open after the owner answered)
-  if (payload.key === undefined) recordOwnerAnswer(join(STATE_DIR, 'manager-owner-asks.jsonl'), { session, by, text: payload.keys })
-    .then((id) => { if (id) { logEvent({ type: 'owner-ask-answered', session, id }); askFold.refresh(); } })
-    .catch((e) => console.error(`[owner-asks] owner answer not recorded: ${e.message}`));
+  // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
+  if (payload.key === undefined) {
+    const ledger = join(STATE_DIR, 'manager-owner-asks.jsonl'), stop = stallOf(session);
+    recordOwnerAnswer(ledger, { session, by, text: payload.keys })
+      .then(async (id) => {
+        if (id) { logEvent({ type: 'owner-ask-answered', session, id }); askFold.refresh(); return; }
+        const r = await recordOwnerTyped(ledger, { session, by, text: payload.keys, stop });
+        if (r?.id) {
+          logEvent({ type: 'owner-ask-answered', session, id: r.id, via: 'owner-typed' }); askFold.refresh();
+          ownerAskClosedEvent(session, { id: r.id, via: 'owner-typed', reason: `the owner typed "${String(payload.keys).trim()}" on the card: option ${r.option}: ${r.label}` });
+        } else if (r?.unmatched) {
+          managerEvents.record({ key: `${session}:owner-typed-unmatched`, title: `${session}: the owner typed "${String(payload.keys).trim().slice(0, 20)}", no ask closed`,
+            body: `Open ask(s) ${r.ids.join(', ')} stay open: ${r.unmatched}. Check with the owner's words what it answers, then manager-ask --resolve.`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default' })
+            .catch((e) => console.error('[owner-asks] event', e.message));
+        }
+      })
+      .catch((e) => console.error(`[owner-asks] owner answer not recorded: ${e.message}`));
+  }
+}
+// Every ask closed without an owner tap (typed on the card, session moved on, branch merged) tells the manager once: Q335 closed
+// as session-moved-on and the manager was never told (2026-11-29).
+function ownerAskClosedEvent(session, { id, via, reason }) {
+  managerEvents.record({ key: `${session}:owner-ask-closed:${id}`, title: `${session}: owner ask ${id} closed (${via})`, body: reason, url: `/?s=${encodeURIComponent(session)}`, priority: 'low' })
+    .catch((e) => console.error('[owner-asks] event', e.message));
+}
+function ownerAskHeldEvent(h) {
+  managerEvents.record({ key: `${h.session}:owner-ask-unconfirmed:${h.id}`, title: `${h.session}: moved on with owner ask ${h.id} unanswered`,
+    body: `${h.reason}. Check with the session whether the owner answered; then manager-ask --resolve ${h.id} with the evidence, or leave it open.`, url: `/?s=${encodeURIComponent(h.session)}`, priority: 'default' })
+    .catch((e) => console.error('[owner-asks] event', e.message));
 }
 
 // The message is already typed: a record that cannot be saved (disk full) must not report the send as failed, a retry would type it twice.
@@ -2986,6 +3036,8 @@ async function handleHttp(req, res) {
       if (typeof b.name === 'string' && b.name) { reopenFinal(b.name, sb, 'a new session took the name'); goalGate.drop(b.name).catch(() => {}); suggestions.drop(b.name); goals.forget(b.name); captureGoal(b.name, b.prompt_ref || b.handover_ref, 'cbsession'); }   // goal check: the goal as given at start
       if (typeof b.name === 'string' && b.name) {
         try { sessionMeta.setStartedBy(b.name, sb); } catch (e) { console.error('[history] setStartedBy', e.message); }
+        // the owner explicitly asked for it (cbsession -O): the owner closes it, not the starter (owner 2026-11-29)
+        try { sessionMeta.setRequestedBy(b.name, b.requested_by === 'owner' ? 'owner' : null); } catch (e) { console.error('[history] setRequestedBy', e.message); }   // a reused name without -O clears the old mark
       }
       return json(res, 200, { ok: true, record: r });
     } catch (err) { return json(res, err instanceof SyntaxError || err instanceof TypeError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
@@ -3199,14 +3251,14 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/leases') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    { const v = await getLeases(); res.end(JSON.stringify(v.ok ? { ok: true, leases: v.leases, waiters: v.waiters, hostname: hostname() } : v)); }
+    { const v = await getLeases(); res.end(JSON.stringify(v.ok ? { ok: true, leases: labelLeases(v.leases), waiters: v.waiters, queue: labelLeases(v.queue), hostname: hostname() } : v)); }
     return;
   }
   if (req.method === 'GET' && p === '/api/leases/view') {   // the Leases view: authority, held leases (mode, holder, ttl, idle), tickets, deploy queue, shadow disagreements
     const v = await leaseSource.view(true);
     const sessionNames = Object.keys(latest?.status || {});
     const t = Date.now();
-    return json(res, 200, v.ok ? { ...v, hostname: hostname(), leases: v.leases.map((l) => {
+    return json(res, 200, v.ok ? { ...v, hostname: hostname(), leases: labelLeases(v.leases).map((l) => {
       const holderSession = agentSession(l.session || l.agent, sessionNames, MACHINES) || agentSession(l.agent, sessionNames, MACHINES) || null;
       // The registry's idle number is the time since the claim for a holder it cannot observe (a script, a bot): the time since
       // its last renewal is the honest one. A holder the dashboard resolves is judged by its own activity.
@@ -3878,7 +3930,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
 const nightlyUiReview = createNightlyUiReview({ stateDir: STATE_DIR, config: () => loadIntegrationConfig(STATE_DIR), review: uiReviewer.review,
   event: (ev) => Promise.resolve(managerEvents.record(ev)), log: (...a) => console.error('[ui-review]', ...a) });
 if (!process.env.GHOSTY_NO_UI_REVIEW_NIGHTLY) nightlyUiReview.start();
-const integrationRoutes = createIntegrationRoutes({ deployLive, lane: integrationLane, stateDir: STATE_DIR, isLoopback, reporterOk: (t) => reporter.tokenOk(t),
+const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, lane: integrationLane, stateDir: STATE_DIR, isLoopback, reporterOk: (t) => reporter.tokenOk(t),
   sessionCwd: async (name) => (await listPanes()).get(name)?.cwd || null,
   sessionKnown: async (name) => (await listPanes()).has(name),   // --for <session>: a live tmux session
   remoteResolve: (name, client) => remote.resolveFor(name, client),
@@ -3898,6 +3950,7 @@ const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'le
 // deploys: request + wait through the same deploy registry as the runner. integrationOwnJobs is set when own-jobs starts (it forgets a session we just told).
 let integrationOwnJobs = null;
 const integrationNotify = createIntegrationNotify({
+  dashboardLoad: (r) => dashboardLoad(r),
   liveTruth: (r) => deployLive.forRequest(r),   // a deployed request whose host restart is deferred is told as NOT live
   status: (session) => latest?.status?.[session],
   isRemote: (session) => remote.owns(session),
@@ -3910,8 +3963,8 @@ const integrationNotify = createIntegrationNotify({
   digest: (item) => queueDigest(`integration:${item.requestId}:${item.state}`, { title: item.title, body: item.body, url: item.url, meta: { session: item.session || 'lane', case: item.state, question: `${item.branch} -> ${item.target}` } }),
   quiet: (state) => integrationDigestOn() && isQuietState(state),
   managerEvent: (e) => managerEvents.record(e),
-  onMerged: (session, r) => resolveMovedOn(join(STATE_DIR, 'manager-owner-asks.jsonl'), session, { status: 'merged', text: String(r.branch || ''), now: new Date() })
-    .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids, merged: r.id }); askFold.refresh(); } }).catch((e) => console.error(`[owner-asks] merged: ${e.message}`)),
+  onMerged: (session, r) => resolveMovedOn(join(STATE_DIR, 'manager-owner-asks.jsonl'), session, { status: 'merged', text: String(r.branch || ''), now: new Date(), onHeld: ownerAskHeldEvent })
+    .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids, merged: r.id }); askFold.refresh(); for (const id of ids) ownerAskClosedEvent(session, { id, via: 'merged', reason: `its branch ${r.branch || '?'} was merged (${r.id})` }); } }).catch((e) => console.error(`[owner-asks] merged: ${e.message}`)),
   afterSend: (session, r) => { if (integrationOwnJobs?.jobOf(session)?.id === r.id && r.liveTruth?.state !== 'pending') integrationOwnJobs.forget(session); },   // pending: keep the watch, the flip to live wakes it
   defer: (session, r, text) => !!pendingWakes.add({ session, key: `integration:${r.id}:${r.state}:${session}`, text, by: 'integration' }).queued,   // not stopped / not listed now: kept for the next stop
   log: (r) => logEvent(r),
@@ -4103,13 +4156,16 @@ server.listen(PORT, HOST, async () => {
   const guardSendKeys = async (session, keys, enter, stopId) => { if (stopId === undefined) noteAnswerer(session, 'own-job'); /* the manager's answers pass their stop id; a send without one is a harness wake (own-jobs): the manager, not the owner */ if (remote.owns(session)) return remote.deliver(session, keys, stopId); await assertAgentPane(session, 'manager'); return sendKeys(session, keys, enter); };
   // Sessions waiting on a job of their own (STATUS blocked / waiting on a pid, log, run id or deploy id) are woken when it ends. The send goes through
   // the same guarded sendKeys: it pastes the text, waits, then sends Enter as a second tmux call.
+  const ownJobsFile = join(STATE_DIR, 'own-jobs-watched.json');
   const ownJobs = createOwnJobs({
+    store: { load: () => { try { return JSON.parse(readFileSync(ownJobsFile, 'utf8')); } catch { return null; } },
+      save: (o) => { const t = `${ownJobsFile}.tmp`; writeFileSync(t, JSON.stringify(o)); renameSync(t, ownJobsFile); } },
     table: processTable,
     agentPid: async (name) => { const p = (await listPanes()).get(name); return p?.pid ? agentPidFromTree(p.pid, await processTable()) : null; },
     startedAt: async (pids) => { const m = new Map(); try { for (const l of (await exec('ps', ['-o', 'pid=,etimes=', '-p', pids.join(',')])).stdout.split('\n')) { const x = l.trim().split(/\s+/); if (x.length === 2) m.set(Number(x[0]), Date.now() - Number(x[1]) * 1000); } } catch {} return m; },
     liveTruth: ({ request, deployId }) => (request ? deployLive.forRequest(request) : deployLive.forDeploy(deployId)),   // deployed but not live yet = still waiting
     deployState: (id) => { const d = (deployRunner.snapshot().deploys || []).find((x) => String(x.id) === String(id)); return d ? { state: d.state, finished: d.finished ? d.finished * (d.finished < 1e12 ? 1000 : 1) : null } : null; },
-    integrationState: async (id) => integrationLane.get(id),   // the lane's request (GET /api/integration/requests/:id)
+    integrationState: async (id) => { const r = integrationLane.get(id), d = r && await dashboardLoad(r); return d ? { ...r, dashboard: d } : r; },   // the lane's request (GET /api/integration/requests/:id)
     scriptRun: createScriptRunSource({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '', teamId: process.env.VPT_TEAM_ID || '' }),   // platform run rows, read-only GET (same key as Jev)
     leaseState: async (id, kind) => {   // read-only view: leaseService.ticket() would refresh the poll clock and collect the reservation
       const v = await leaseSource.view(false);
@@ -4184,8 +4240,8 @@ server.listen(PORT, HOST, async () => {
     readyStore,   // ready windows: the manager answers a hardware-step ask while one covers the session
     leaseView: () => leaseSource.view(true),   // the manager answers a lease question from this (lease-ask.js), never escalates it
     onStatus: onStopStatus,
-    onAskMovedOn: (session, status, text) => resolveMovedOn(join(STATE_DIR, 'manager-owner-asks.jsonl'), session, { status, text })
-      .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids }); askFold.refresh(); } }).catch((e) => console.error(`[owner-asks] moved-on: ${e.message}`)),
+    onAskMovedOn: (session, status, text) => resolveMovedOn(join(STATE_DIR, 'manager-owner-asks.jsonl'), session, { status, text, onHeld: ownerAskHeldEvent })
+      .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids }); askFold.refresh(); for (const id of ids) ownerAskClosedEvent(session, { id, via: 'session-moved-on', reason: `a later turn's STATUS is ${String(status).toLowerCase()}` }); } }).catch((e) => console.error(`[owner-asks] moved-on: ${e.message}`)),
     hasOpenAsk: (session) => !!askFold.openAskOf(session),   // a stop blocked on an owner answer already in the ledger is a system wait
     // a lease, deploy or needs-manager stop is a manager item: one feed event for the manager agent, no owner push (ops-ask.js)
     onManagerItem: (it) => {
@@ -4249,9 +4305,11 @@ server.listen(PORT, HOST, async () => {
     retry: (id) => integrationLane.retryRestart(id),
     runningCommit: () => RUNNING_COMMIT,
     hasFile: async (live, sha, file) => { try { await exec('git', ['-C', live, 'cat-file', '-e', `${sha}:${file}`], { timeout: 10000 }); return true; } catch { return false; } },
-    contains: async (live, newer, older) => { try { await exec('git', ['-C', live, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } },
+    contains: gitContains,
     onResult: (r, v) => {
       tasks.live(r, { verdict: v.ok ? 'match' : v.live?.contains === false ? 'mismatch' : 'failed', running: v.live?.running || null, reason: v.reason || null });
+      const up = v.ok && Date.parse(v.units?.find((u) => u.unit === 'ghosty-sessions')?.startedAt || '');
+      if (up) integrationLane.markLive(r.id, up);   // integrate status then shows the live time
       // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
       const who = r.forSession || r.session;
       const ro = v.ok ? null : tasks.reopen(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });

@@ -13,6 +13,7 @@
 //   GET  /client-scripts/:name           the script itself (text/plain)
 //   GET  /live                          integrations deployed but NOT live (host restart deferred): { ok, pending: [{ id, deployId, branch, text, hosts }] } (deploy-live.js)
 //   GET  /repos                          configured repositories + queue depth                  -> { ok, repos: [...] }
+//   GET  /stats                          integration time per repo, last 24 h and 7 days (min, median, avg, 90%, max) -> { ok, at, windows }
 // `?format=kv` answers key=value lines (+ `---` and the output tail) for the POSIX-sh CLI, which has no JSON parser.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,6 +22,7 @@ import { DEFAULT_CIDRS, parseCidrs, addrAllowed, readClients, clientOf, readBody
 import { FINAL } from './integration-lane.js';
 import { integrationText, timeline } from './integration-notify.js';
 import { pendingText } from './deploy-live.js';
+import { integrationStats } from './public/integration-stats.js';
 import { requestIdentity } from './lease-source.js';
 import * as clientScripts from './client-scripts.js';
 
@@ -47,7 +49,7 @@ const one = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ');
 const externalKv = (r) => (r?.origin === 'external' ? { external: r.externalLabel || 'external' } : {});
 export const kv = (o, tail = '') => `${Object.entries(o).map(([k, v]) => `${k}=${one(v)}`).join('\n')}\n${tail ? `---\n${tail}\n` : ''}`;
 
-export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses } = {}) {
+export function createIntegrationRoutes({ deployLive = null, dashboardLoad = async () => null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses } = {}) {
   const allow = parseCidrs([...DEFAULT_CIDRS, ...String(cidrs || '').split(',')].join(','));
   const clientsFile = join(stateDir, 'leases', 'clients.json');
   let cache = { key: '', clients: [] };
@@ -86,7 +88,7 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
       if (!c.integrate) { send(res, 403, { ok: false, error: 'this client may not use the integration lane (lease-token.js add <name> --integrate)' }, fmt); return null; }
       return { by: `client:${c.name}`, client: c.name, manager: c.manager === true, loopback: isLoopback(addr) };
     }
-    const dashOp = (req.method === 'GET' && /^\/(requests|repos|live)/.test(sub)) || (req.method === 'POST' && /^\/requests\/[\w-]{1,64}\/cancel$/.test(sub));
+    const dashOp = (req.method === 'GET' && /^\/(requests|repos|live|stats)/.test(sub)) || (req.method === 'POST' && /^\/requests\/[\w-]{1,64}\/cancel$/.test(sub));
     if (!req.headers['x-ghosty-reporter-token'] && dashOp) {
       const o = originOf(req);
       if (o === 'cross') { send(res, 403, { ok: false, error: 'cross-origin request refused' }, fmt); return null; }
@@ -226,7 +228,10 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
         if (!r) { fail('E_NOT_FOUND', 'no such request'); return true; }
         const lt = deployLive ? await deployLive.forRequest(r).catch(() => null) : null;   // live truth: a deferred host restart is not live
         const live = lt ? { live: lt.state, ...(lt.state === 'pending' ? { notLiveText: pendingText(lt), pendingHosts: lt.hosts.map((h) => h.host).join(',') } : {}) } : {};
-        send(res, 200, { ok: true, request: r, ...(lt ? { liveTruth: lt } : {}), ...summary(r), ...live, flat: { ...(({ times: _t, ...f }) => f)(summary(r)), ...externalKv(r), ...live }, tail: r.tail || '' }, fmt);
+        const dash = await dashboardLoad(r).catch(() => null);
+        const sum = summary(dash ? { ...r, dashboard: dash } : r);
+        const loaded = dash ? { dashboardLoaded: dash.loaded === null ? 'unknown' : dash.loaded ? 'yes' : 'no' } : {};
+        send(res, 200, { ok: true, request: r, ...(lt ? { liveTruth: lt } : {}), ...sum, ...live, ...loaded, flat: { ...(({ times: _t, ...f }) => f)(sum), ...externalKv(r), ...live, ...loaded }, tail: r.tail || '' }, fmt);
       } else if (req.method === 'POST' && (m = /^\/requests\/([\w-]{1,64})\/cancel$/.exec(sub))) {
         const r = lane.cancel(m[1], { by: who.by });
         send(res, 200, { ok: true, request: r, ...summary(r), flat: summary(r) }, fmt);
@@ -238,6 +243,10 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
       } else if (req.method === 'GET' && sub === '/live') {
         const pending = deployLive ? await deployLive.pendingOf(lane.list({ state: 'deployed', limit: 60 })).catch(() => []) : [];
         send(res, 200, { ok: true, pending: pending.map((p) => ({ id: p.id, deployId: p.deployId, branch: p.branch, text: pendingText(p.truth), hosts: p.truth.hosts })), flat: { count: pending.length }, tail: pending.map((p) => `${p.id} ${pendingText(p.truth)}`).join('\n') }, fmt);
+      } else if (req.method === 'GET' && sub === '/stats') {
+        // owner 2026-11-29: min / median / average / 90% / max integration time per repo, last 24 h and 7 days
+        const stats = integrationStats(lane.records ? lane.records() : [], { now: Date.now() });
+        send(res, 200, { ok: true, ...stats, tail: stats.windows.flatMap((w) => w.repos.map((g) => `${w.days}d ${g.repo} n=${g.n} total median ${g.total?.median ?? '-'}m avg ${g.total?.avg ?? '-'}m p90 ${g.total?.p90 ?? '-'}m max ${g.total?.max ?? '-'}m`)).join('\n') }, fmt);
       } else if (req.method === 'GET' && sub === '/repos') {
         const repos = lane.repoKeys().map((key) => ({ key, queued: lane.list({ repo: key, state: 'queued', limit: 500 }).length, running: lane.list({ repo: key, state: 'running' }).length }));
         send(res, 200, { ok: true, repos }, fmt);
