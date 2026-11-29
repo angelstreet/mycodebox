@@ -6,7 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- **Missing-summary reminders are on (owner 2026-11-29)** — a finished turn without a usable `Summary:` now gets one reminder, at most 2 a day per session; the full reply decides, so a summary the screen read missed is no longer flagged. `summaryCheck: dry` or `off` switches back. · area: harness
+- **Missing-summary reminders are on (owner 2026-11-29)** — a finished turn without a usable `Summary:` now gets one reminder, at most 2 a day per session; the full reply decides, so a summary the screen read missed is no longer flagged. `summaryCheck: dry` or `off` switches back. Sessions on another machine are listed only, because the dashboard cannot type into them. · area: harness
 
 - **Technical suggestion doubts go to the manager, and duplicates are asked once** — of the 34 suggestions waiting on the owner, 13 were design or risk calls and 2 were asked twice. Fable now tags each doubt for the manager or the owner. Only a stated, purely technical one with no floor or in-person sign goes to the manager; anything unclear stays with the owner. The same action from two sessions is now one row with both names · area: suggestions
 
