@@ -149,7 +149,7 @@ import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAn
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
-import { createDoneCheck, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus } from './done-check.js';
+import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
@@ -632,6 +632,13 @@ function doneClockMs(lines, end, now) {
     return ms;
   }
   return null;
+}
+
+// A Claude session's full last reply, from its conversation file ('' for another agent or when the file is not found).
+async function transcriptReplyOf(session) {
+  const sid = (latest || lastPolled)?.status?.[session]?.claudeSessionId;
+  const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+  return file ? lastReplyText(file) : '';
 }
 
 // The agent's last reply block as plain text for a mobile reader.
@@ -1628,7 +1635,8 @@ const doneCheck = createDoneCheck({
     }
     return out;
   },
-  summaryMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).summaryCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },   // (R) the owner's summary: dry first (docs/READER-SUMMARY.md)
+  summaryMode: () => { try { return summaryModeOf(JSON.parse(readFileSync(managerConfigFile, 'utf8')).summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
+  replyTextOf: (name) => transcriptReplyOf(name),
   blockedMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },   // dry first: it types into sessions
   // (D) the session's own waiting ticket and its healthy free equivalents (lease service `equivalents_free`, health-filtered)
   equivalentOf: async (name) => {
@@ -3308,12 +3316,7 @@ async function handleHttp(req, res) {
     // The owner's summary and the STATUS of the last turn (docs/READER-SUMMARY.md): a Claude session's own file, else the pane's closing
     // text (the same text the done-check reads), else the reply (a Mac session's last stop).
     let src = '';
-    if (!remote.owns(session)) {
-      const sid = (latest || lastPolled)?.status?.[session]?.claudeSessionId;
-      const file = sid ? await findSessionFile(sid).catch(() => null) : null;
-      if (file) src = await lastReplyText(file);
-      if (!src) src = closingTextOf(latest?.status?.[session]?.stall);
-    }
+    if (!remote.owns(session)) src = await transcriptReplyOf(session) || closingTextOf(latest?.status?.[session]?.stall);
     if (!src) src = reply || '';
     const sum = summaryOf(src), st = lastStatus(src);
     return json(res, 200, { session, reply, replyHash: reply ? shortHash(reply) : null, summary: sum?.lines.length ? sum.lines : null, status: st ? { kind: st.kind, headline: headlineOf(st.text) } : null });
