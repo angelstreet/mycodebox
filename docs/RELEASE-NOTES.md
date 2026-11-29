@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The cbsession MCP test no longer depends on the host's load** — it asked the live dashboard's session cap, so on a loaded host the start waited until the test timed out; the test now switches the cap off and never calls the live dashboard.
 - **The one who asked for a session closes it** — a session the owner asked an agent to start (`cbsession -O`) is now marked as the owner's: the manager is no longer told to close it and cannot delete it; sessions an agent starts on its own stay that agent's to close. In plain words: what you ask for stays until you archive it · area: sessions
 
 - **A session named with a date keeps its device lease (bug-c7e5b53a)** — `-20261129` at the end of an agent name was read as a process id, and such sessions recorded no real holder; now only a number up to 4194304 can be a pid, and any live tmux session of that name records its pane pid, so closing it frees its leases · area: leases

@@ -101,7 +101,10 @@ test('cbsession: a server down at start = a warning and a note in the prompt; a 
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects: { [work]: { mcpServers: { virtualpytest: http_(`http://127.0.0.1:${port}/server/mcp`) } } } }));
   const start = (name) => new Promise((res) => {
     const c = spawn('bash', [CB, '-n', name, '-d', work, '-N', '-t', 'do it'], { env: {
-      PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state'), CBSESSION_MCP_WAIT: '0.3', MCP_READY_EVERY_MS: '100' } });
+      PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state'), CBSESSION_MCP_WAIT: '0.3', MCP_READY_EVERY_MS: '100',
+      // never the live dashboard: its session cap held this start while the host was loaded, and the stubbed sleep made it spin to the 300 s
+      // test timeout (lane int-1a2285f49e4cc459a, 2026-11-29, load5 17.8 on 6 cores)
+      CBSESSION_CAP: 'off', GHOSTY_PORT: '1' } });
     let err = ''; c.stderr.on('data', (d) => { err += d; }); c.stdout.resume();
     c.on('close', (code) => res({ code, err, prompt: fs.readFileSync(path.join(home, 'handovers', `${name}.prompt.md`), 'utf8') }));
   });
