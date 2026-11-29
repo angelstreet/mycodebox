@@ -42,6 +42,8 @@ test('sourceOf: the cgroup of the tmux server, an override wins, a fallback when
   assert.equal(sourceOf([10], (p) => cg[p] || ''), 'system.slice/ghosty-base-session.service');
   assert.equal(sourceOf([11, 10], (p) => cg[p] || ''), 'system.slice/ghosty-base-session.service', 'a tmux pid already inside a codebox slice is not the source');
   assert.equal(sourceOf([], () => ''), DEFAULT_SOURCE);
+  const lane = { 5: '/system.slice/ghosty-sessions.service', 10: cg[10] };
+  assert.equal(sourceOf([5, 10], (p) => lane[p] || ''), 'system.slice/ghosty-base-session.service', 'a lane test tmux server in the dashboard service (lower pid after a wrap) is never the source');
   process.env.CGROUP_SOURCE = 'system.slice/forced.service';
   try { assert.equal(sourceOf([10], (p) => cg[p] || ''), 'system.slice/forced.service'); } finally { delete process.env.CGROUP_SOURCE; }
 });

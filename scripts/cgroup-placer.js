@@ -19,7 +19,9 @@ const CG = '/sys/fs/cgroup';
 export const DEFAULT_SOURCE = 'system.slice/mm-manager-session.service';
 export function sourceOf(tmuxPids, readCgOf = (pid) => { try { return readFileSync(`/proc/${pid}/cgroup`, 'utf8').trim().split('::')[1] || ''; } catch { return ''; } }) {
   if (process.env.CGROUP_SOURCE) return process.env.CGROUP_SOURCE;
-  for (const pid of tmuxPids) { const cg = readCgOf(pid).replace(/^\//, ''); if (cg && !cg.startsWith('codebox.slice') && cg !== 'init.scope') return cg; }
+  // Never the dashboard's own service: the lane's test runs start private tmux servers there, and after a pid wrap they come first; taking that
+  // unit as the source dropped the lane mark, so the dashboard server (ppid 1) and its UI review went to cb-orphans and stayed (2026-11-29).
+  for (const pid of tmuxPids) { const cg = readCgOf(pid).replace(/^\//, ''); if (cg && !cg.startsWith('codebox.slice') && cg !== 'init.scope' && cg !== LANE_SOURCE) return cg; }
   return DEFAULT_SOURCE;
 }
 // The service that runs the dashboard and the integration lane's test runs: only its test-shaped processes move (cb-lane.scope, a heavier weight than session tests: every session waits on the lane).
@@ -110,7 +112,7 @@ function collect(source, laneSource = LANE_SOURCE) {
   for (const pid of lanePids) { const s = stat(pid); const cg = readCg(pid); if (s && cg != null) procs.set(pid, { ...s, cg: cg.replace(/^\/codebox\.slice/, ''), lane: true }); }
   for (const d of dirs) {
     let pids = []; try { pids = readFileSync(`${d}/cgroup.procs`, 'utf8').split('\n').filter(Boolean).map(Number); } catch {}
-    for (const pid of pids) { const s = stat(pid); const cg = readCg(pid); if (s && cg != null) procs.set(pid, { ...s, cg: cg.replace(/^\/codebox\.slice/, ''), ...(d.endsWith(`/${LANE_SCOPE}`) ? { lane: true } : {}) }); }
+    for (const pid of pids) { const s = stat(pid); const cg = readCg(pid); if (s && cg != null) procs.set(pid, { ...s, cg: cg.replace(/^\/codebox\.slice/, ''), ...(d.endsWith(`/${LANE_SCOPE}`) || procs.get(pid)?.lane ? { lane: true } : {}) }); }
   }
   // Ancestors outside these cgroups still decide ownership (a pane's claude may have been placed already).
   for (const [, e] of [...procs]) for (let p = e.ppid, i = 0; p > 1 && !procs.has(p) && i < 64; i++) {
