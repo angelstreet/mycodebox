@@ -42,6 +42,7 @@ import { actorOf } from './api-extras.js';
 import { jevAgreesOwner } from './public/ask-model.js';
 import { AI_MODES, AI_NEVER_CASES, REVIEWER_SYSTEM, createBudget, callReviewer, reviewerUrl } from './triage.js';
 import { createPromptSource } from './prompts.js';
+import { maskedJson } from './mask-keys.js';
 import { reviewerOptions } from './public/buttons.js';
 import { runShadow } from './router-shadow.js';
 import { createJevBreaker } from './jev-breaker.js';
@@ -312,7 +313,7 @@ export async function setManagerConfig(b = {}) {
 export const sessionOn = (name) => config.enabled && !config.disabledSessions.includes(name);
 
 async function log(rec) {
-  try { await appendFile(LOG_FILE, JSON.stringify(rec) + '\n'); } catch (e) { console.error('[manager] log', e.message); }
+  try { await appendFile(LOG_FILE, maskedJson(rec) + '\n'); } catch (e) { console.error('[manager] log', e.message); }
 }
 
 const logLater = (rec) => log({ at: new Date().toISOString(), ...rec });
@@ -696,7 +697,7 @@ export async function labelStall({ id, label, note, correctCase, aiVerdict, by }
   if (correctCase != null && !CASES.includes(correctCase)) throw bad(`correctCase must be one of: ${CASES.join(', ')}`);
   await requireKnown(id);
   const rec = { type: 'label', id, by: actor, ...(label != null ? { label, note: note || null, correctCase: correctCase || null } : {}), ...(aiVerdict ? { aiVerdict } : {}), at: new Date().toISOString() };
-  await appendFile(LOG_FILE, JSON.stringify(rec) + '\n');
+  await appendFile(LOG_FILE, maskedJson(rec) + '\n');
   if (label != null) {
     const stall = (await readRecs()).find((r) => r.type === 'stall' && r.id === id);
     writeBack(id, outcomeFromLabel({ label, correctCase }), 'owner', stall?.jev?.decision_id || decisionByStop.get(id));
@@ -709,7 +710,7 @@ export async function unlabelStall({ id } = {}) {
   if (typeof id !== 'string' || !id) throw bad('id required');
   await requireKnown(id);
   const rec = { type: 'unlabel', id, at: new Date().toISOString() };
-  await appendFile(LOG_FILE, JSON.stringify(rec) + '\n');
+  await appendFile(LOG_FILE, maskedJson(rec) + '\n');
   return rec;
 }
 
@@ -758,7 +759,7 @@ export async function logOwnerChoice({ id, session, kind, owner, ownerText, ai, 
   if (owner === 'reply' && ownerText) rec.ownerText = String(ownerText).slice(0, 200);
   if (Number.isFinite(aiConfidence)) rec.aiConfidence = aiConfidence;
   if (jevProbabilities && typeof jevProbabilities === 'object') rec.jevProbabilities = jevProbabilities;
-  await appendFile(LOG_FILE, JSON.stringify(rec) + '\n');
+  await appendFile(LOG_FILE, maskedJson(rec) + '\n');
   return rec;
 }
 
@@ -1069,7 +1070,7 @@ export async function wakeOutcomeTick({ now = Date.now() } = {}) {
   const recs = await readRecs();
   const due = dueOutcomes({ events, recs, classify: classifyKey, now });
   for (const { event, key, label } of due) {
-    await appendFile(LOG_FILE, JSON.stringify({ type: 'wake_outcome', at: new Date(now).toISOString(), event_key: key, kind: event.kind, session: event.session || null, label }) + '\n');
+    await appendFile(LOG_FILE, maskedJson({ type: 'wake_outcome', at: new Date(now).toISOString(), event_key: key, kind: event.kind, session: event.session || null, label }) + '\n');
     const id = event.jev?.decision_id;
     if (id && decisions.configured) outcomeQueue.add(id, { label, by: OUTCOME_BY, event_key: key }).catch((e) => console.error('[manager] wake outcome', e.message));
   }
@@ -1693,7 +1694,7 @@ export async function triageAction({ id, action, session } = {}) {
   await requireKnown(id);
   if (action === 'dismissed') { dismissed.add(id); if (dismissed.size > 300) dismissed.delete(dismissed.values().next().value); }
   const rec = { type: 'triage_action', id, session: session || null, action, at: new Date().toISOString() };
-  await appendFile(LOG_FILE, JSON.stringify(rec) + '\n');
+  await appendFile(LOG_FILE, maskedJson(rec) + '\n');
   return rec;
 }
 

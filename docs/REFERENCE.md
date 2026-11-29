@@ -766,6 +766,12 @@ action is turned into `owner`. The record that Opus answered is the `{point:"opu
 line in `<state dir>/manager-asks.jsonl`. The floor check reads words, so it can send a harmless question to the owner; it
 never replaces the manager's own reading of the hard floor.
 
+**On the scorecard (2026-11-29):** `GET /api/manager/scorecard` carries `opus` per day (`scorecard.js opusSection`): `doubts.stops` (`in_doubt`
+rows of `manager-asks.jsonl`), `doubts.events` (feed lines with `askOpus`), `asked` (`point: opus` calls that reached the model), `floored` (stopped
+by the owner floor before the model) and `verdicts` (`answer` / `owner` / `error`). The Usage sheet's Manager block sums the days shown in its Opus
+row. One stop can show both kinds of doubt and a call is not tied to one, so there is no "hint followed" percentage; the server's own Opus checks
+(suggestion triage, owner stops) are not counted.
+
 **Answer popup (TASK-44 phase 11).** One centred popup (owner 2026-11-29: no dialog sits at the bottom) shows every session that needs you
 (the same set the NEEDS YOU strip does, `isOwnersTurn`: `waiting`, a `done` stop on `STATUS: needs-owner`, or another `done` question with a non-pending triage). Each item: the
 question (max 220 chars), the answer buttons from `public/buttons.js` (`yesno` → Yes / No + Reply…,
@@ -1311,6 +1317,10 @@ removes the guard. After applying it, run one turn and check that the pane shows
 seen time are written to `<state>/reporter-sessions.json` (0600, written 500 ms after an event and on shutdown) and restored before the server
 listens. Pending permission prompts and the subagent list are not restored. A saved session unseen for 24 h, or whose tmux session is gone, is
 dropped; a damaged file starts empty. An event sent while the server is down is still lost.
+
+**Keys are masked in this file and in `stalls.jsonl`** (2026-11-29, `mask-keys.js`): every string is written with known API key and token shapes
+(`sk-ant-`, `sk-proj-` and other `sk-` keys, GitHub, Slack, AWS key ids, Google, JWTs) cut to their prefix plus `***`. After a restart the restored
+texts are the masked ones. Known shapes only: other secrets, a key split over two terminal lines, other state files and lines written before are not covered.
 
 **Background count for readers:** `reporter.activityOf()` returns `backgroundWork` (own-jobs parked wake, stop facts), and it is 0 for a turn
 that ended on a hand-over STATUS line, so it cannot overrule that line. `summary()` keeps the raw count (the lease reaper's live-job check and
