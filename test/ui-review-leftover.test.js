@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDefaultRun, createIntegrationLane } from '../integration-lane.js';
-import { leftoverGroups } from '../ui-review-lane.js';
+import { createUiReview, leftoverGroups } from '../ui-review-lane.js';
 import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -36,7 +36,7 @@ test('a resumed request stops the review its restart left behind, then reviews o
   w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
   const stateDir = tmp('lane-state-');
   const opts = { stateDir, config: { repos: { 'env-a': w.cfg({ uiReview: { paths: ['^frontend/src/'], from: w.lane } }) } }, pollMs: 1 };
-  const real = createDefaultRun();
+  const real = createDefaultRun({ groupsDir: join(stateDir, 'integration', 'runs') });   // as the lane builds its own run
   // the first service "dies" during the review: its child keeps running and the service never hears of it again
   const dying = (cmd, o) => { const p = real(cmd, o); return cmd.includes('ui_review_gate.py') ? new Promise(() => {}) : p; };
   const first = createIntegrationLane({ ...opts, run: dying });
@@ -64,4 +64,27 @@ test('only a review of the same request is a leftover, and never this process', 
     await until(() => leftoverGroups([mine]).length > 0);
     assert.deepEqual(leftoverGroups([mine]), [a.pid]);
   } finally { a.kill('SIGKILL'); b.kill('SIGKILL'); }
+});
+
+test('stopLeftover stops only a group a lane run recorded: a vite or gate started by hand on the same paths survives', async () => {
+  const stateDir = tmp('lane-state-'), id = 'int-1';
+  const wt = join(stateDir, 'integration', 'wt', id), out = join(stateDir, 'integration', 'ui-review', id, 'pre-merge');
+  mkdirSync(join(wt, 'frontend'), { recursive: true }); mkdirSync(out, { recursive: true });
+  const hold = (args) => `exec node -e 'setTimeout(() => {}, 30000)' -- ${args}`;
+  // the lane's own review: started through the recorded run
+  const run = createDefaultRun({ groupsDir: join(stateDir, 'integration', 'runs') });
+  run(hold(`--out ${out}`), { cwd: wt, timeoutMs: 60_000 });
+  // an agent's shell: same command lines, own groups, never started by the lane
+  const byHand = [hold(`--config ${join(wt, 'frontend', 'vite.config.ts')}`), hold(`--out ${out}`)]
+    .map((c) => spawn('sh', ['-c', c], { cwd: wt, detached: true, stdio: 'ignore' }));
+  const alive = (g) => { try { process.kill(-g, 0); return true; } catch { return false; } };
+  try {
+    await until(() => leftoverGroups([join(stateDir, 'integration', 'ui-review', id) + '/', wt + '/']).length === 3);
+    const ui = createUiReview({ stateDir, git: async () => ({ code: 0, out: '', err: '' }), run });
+    const stopped = await ui.stopLeftover(id);
+    assert.equal(stopped.length, 1, 'only the recorded lane review');
+    assert.ok(!stopped.some((g) => byHand.some((c) => c.pid === g)));
+    await until(() => !alive(stopped[0]));
+    for (const c of byHand) assert.ok(alive(c.pid), 'a process started outside the lane keeps running');
+  } finally { for (const g of leftoverGroups([join(stateDir, 'integration', 'ui-review', id) + '/', wt + '/'])) try { process.kill(-g, 'SIGKILL'); } catch {} }
 });

@@ -1768,7 +1768,8 @@ function voiceItemOf(session, kind, stateHint = null) {
 // Debounced per session and kind, so a "done" never swallows a "needs you" that follows it.
 // one open ask per session (owner, 2026-10-31): an open ledger ask of the session absorbs its further asks / waiting alerts
 // The UI reviewer (ui-review-lane.js) and the hold on needs-owner asks about something visual (ui-review-ask.js).
-const uiReviewRun = createDefaultRun();
+// its groups are recorded so a review's stopLeftover may stop them; a separate dir the lane's stop at start never reads
+const uiReviewRun = createDefaultRun({ groupsDir: join(STATE_DIR, 'integration', 'runs-ui') });
 const uiReviewer = createUiReview({ stateDir: STATE_DIR, git: createDefaultGit(), run: uiReviewRun, log: (...a) => console.error('[ui-review]', ...a) });
 const uiReviewConfig = () => Object.values(loadIntegrationConfig(STATE_DIR).repos).find((r) => r.uiReview?.repo === 'virtualpytest')?.uiReview || null;
 const askReviewOn = () => { try { if (JSON.parse(readFileSync(managerConfigFile, 'utf8')).uiReviewAsk === 'off') return false; } catch { /* default on */ } return !!uiReviewConfig(); };
