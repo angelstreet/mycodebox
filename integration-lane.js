@@ -1249,11 +1249,22 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     transition(r, 'deployed', { reason: null });
     if (due) await reviewLive(r, c);
   }
+  // A deployed change left with no live verdict is told to the manager (manager 2026-11-29: never unchecked in silence). Notice
+  // only: nothing is retried, and the request keeps its state. pass, fail, partial and skip are answers; anything else is not.
+  function liveUnchecked(r, why) {
+    try {
+      Promise.resolve(managerItem({ key: `integration:${r.id}:live-review-unchecked`, title: `${r.repo}: ${r.branch} is deployed but its live UI review did not check it`,
+        priority: 'default', session: r.session || undefined, url: '/?integration=1',
+        body: `Integration ${r.id} (${r.branch}, ${String(r.sha || '').slice(0, 12)}) is deployed; the post-deploy UI review gave no verdict: ${redact(String(why || '')).slice(0, 600)}` })).catch((e) => log('manager item failed', e?.message));
+    } catch (e) { log('manager item failed', e?.message); }
+  }
   async function reviewLive(r, c) {
-    let failed = false;
-    try { failed = await liveUiReview(r, c); } catch (e) { log('live ui review', r.id, e.message); }
+    let failed = false, crash = null;
+    try { failed = await liveUiReview(r, c); } catch (e) { crash = e; log('live ui review', r.id, e.message); }
     live.delete(r.id);
     delete r.uiLive;
+    const v = r.uiReviewLive?.verdict;
+    if (!stopped && !['pass', 'fail', 'partial', 'skip'].includes(v)) liveUnchecked(r, crash ? `the review crashed: ${crash.message}` : v ? `${v}: ${r.uiReviewLive.summary || ''}` : 'no result recorded');
     if (failed && r.state === 'deployed') transition(r, 'returned_after_deploy', { reason: `UI review after the deploy: ${r.uiReviewLive.summary}`, tail: uiReviewLines(r.uiReviewLive), outcome: 'ui_review' });
     else { r.updatedAt = iso(); persist(r); }
   }
@@ -2276,7 +2287,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       for (const r of reqs.values()) {
         if (r.state !== 'deployed' || r.uiLive !== 'pending') continue;
         const c = repoCfg(r.repo);
-        if (!c || now() - (Date.parse(r.endedAt) || 0) > 2 * 3600e3) { delete r.uiLive; persist(r); continue; }
+        if (!c || now() - (Date.parse(r.endedAt) || 0) > 2 * 3600e3) { delete r.uiLive; persist(r); liveUnchecked(r, !c ? 'its repo is no longer in integration.json, so the review cut by a restart was not run again' : 'a restart cut the review more than 2 h after the deploy, so it was not run again'); continue; }
         const job = reviewLive(r, c).catch((e) => log('live ui review', r.id, e?.message)).finally(() => tailJobs.delete(job));
         tailJobs.add(job);
       }

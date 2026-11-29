@@ -1,7 +1,7 @@
 // The UI review gate of the lane: real throwaway git repos, a stand-in reviewer script committed on main, fake deploys.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createIntegrationLane, validateConfig } from '../integration-lane.js';
 import { createNightlyUiReview, parseUiReview, touchesVisual, addTimings } from '../ui-review-lane.js';
@@ -300,4 +300,45 @@ test('the requester is told deployed before the live pages are reviewed; a fail 
   await lane.idle();
   assert.deepEqual(seen.map((x) => x[0]), ['deployed', 'returned_after_deploy']);
   assert.equal(seen[0][1], false, 'deployed was told before the live review ran');
+});
+
+// A deployed change whose live review gave no verdict is told to the manager, per request (manager 2026-11-29); notice only
+test('a live review that gives no verdict tells the manager which deployed request is unchecked; a verdict tells nothing', async () => {
+  const gate = GATE.replace("if 'CANNOT' in text:", "if 'CANNOT' in text or (mode == 'live' and 'LIVENOANSWER' in text):");
+  for (const [page, unchecked] of [['LIVENOANSWER\n', true], ['fine\n', false], ['LIVEONLY\n', false]]) {
+    const w = world(gate); w.branch('feat', { 'frontend/src/Page.tsx': page });
+    const items = [];
+    const deploys = { request: async () => ({ id: 'd1' }), wait: async () => ({ ok: true, version: 'v1' }) };
+    const lane = mk(w, { ui: { liveScopes: ['frontend'] }, cfg: { deploy: { env: 'env-a', defaultScope: 'frontend' } }, lane: { deploys, journal: () => {}, managerItem: (it) => items.push(it) } });
+    const told = await go(lane, { branch: 'feat', session: 's1', deploy: 'frontend' });
+    await lane.idle();
+    const r = await lane.wait(told.id);
+    const notice = items.filter((x) => /live-review-unchecked/.test(x.key));
+    if (unchecked) {
+      assert.equal(r.state, 'deployed', 'notice only: the request keeps its state');
+      assert.equal(notice.length, 1, JSON.stringify(items));
+      assert.equal(notice[0].key, `integration:${r.id}:live-review-unchecked`);
+      assert.match(notice[0].body, new RegExp(`${r.id}[\\s\\S]*cannot: the preview did not start`));
+    } else assert.equal(notice.length, 0, `${page}: ${JSON.stringify(items)}`);
+    lane.stop(); await lane.idle();
+  }
+});
+
+test('a live review cut by a restart more than 2 h after the deploy is dropped with a notice to the manager', async () => {
+  const w = world();
+  const stateDir = tmp('lane-state-');
+  mkdirSync(join(stateDir, 'integration'), { recursive: true });
+  const old = new Date(Date.now() - 3 * 3600e3).toISOString();
+  const rec = { id: 'int-old1', repo: 'env-a', branch: 'feat', session: 's1', state: 'deployed', uiLive: 'pending', sha: 'a'.repeat(40), createdAt: old, updatedAt: old, endedAt: old, steps: [] };
+  writeFileSync(join(stateDir, 'integration', 'requests.jsonl'), JSON.stringify(rec) + '\n');
+  const items = [];
+  const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg({ uiReview: uiCfg(w, { liveScopes: ['frontend'] }) }) } },
+    managerItem: (it) => items.push(it), pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
+  lane.start(); await lane.idle();
+  assert.equal(lane.get('int-old1').uiLive, undefined);
+  assert.equal(lane.get('int-old1').state, 'deployed');
+  const notice = items.filter((x) => x.key === 'integration:int-old1:live-review-unchecked');
+  assert.equal(notice.length, 1, JSON.stringify(items));
+  assert.match(notice[0].body, /more than 2 h after the deploy/);
+  lane.stop(); await lane.idle();
 });
