@@ -1,7 +1,7 @@
 #!/bin/sh
 # integrate: hand a pushed branch to the mycodebox integration lane (docs/v2/INTEGRATION-LANE.md). POSIX sh + curl; codebox and Mac.
-#   integrate request [<branch>] [--repo KEY] [--deploy SCOPE] [--note TEXT] [--approved-by WHO] [--migration-applied] [--wait]   queue the branch (default: the current branch)
-#                                                                                        --approved-by: manager session only; skips ONLY the infra-path floor reason (image/video files need no approval) (another session's claim is ignored)
+#   integrate request [<branch>] [--repo KEY] [--deploy SCOPE] [--note TEXT] [--approved-by WHO [--sha COMMIT]] [--migration-applied] [--wait]   queue the branch (default: the current branch)
+#                                                                                        --approved-by: manager session only, with --sha <commit you read> (must be origin's tip); skips ONLY the infra-path floor reason (image/video files need no approval) (another session's claim is ignored)
 #                                                                                        --migration-applied: accepted and ignored since 2026-10-21 (additive migrations need no flag); it used to attest an ADDITIVE migration's objects already exist in the target DB (Q199)
 #                                                                                        --for SESSION: the wake message, the own-job watch and the pending-wake queue go to that session (a worker you
 #                                                                                        queue for); the requester is told the final state too. An unknown name falls back to the requester and says so.
@@ -120,7 +120,7 @@ report() {
   case "$_state" in
     returned|returned_after_deploy|merged_ci_red|deploy_failed)
       _t=$(tail_of); [ -n "$_t" ] && printf '%s\n' "$_t"
-      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
+      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
   esac
   [ -n "$_exit" ] || exit 1
   exit "$_exit"
@@ -146,10 +146,10 @@ do_wait() {   # do_wait ID MINUTES
 cmd=$1; [ $# -gt 0 ] && shift
 case "$cmd" in
   request)
-    BRANCH=""; REPO=""; DEPLOY=""; NOTE=""; APPROVER=""; MIGAPPLIED=0; WAIT=0; FOR=""; MAC=""; TASK=""; PUSHCHECK=${INTEGRATE_NO_PUSH_CHECK:+0}; PUSHCHECK=${PUSHCHECK:-1}
+    BRANCH=""; REPO=""; DEPLOY=""; NOTE=""; APPROVER=""; PIN=""; MIGAPPLIED=0; WAIT=0; FOR=""; MAC=""; TASK=""; PUSHCHECK=${INTEGRATE_NO_PUSH_CHECK:+0}; PUSHCHECK=${PUSHCHECK:-1}
     while [ $# -gt 0 ]; do
       case "$1" in
-        --repo) REPO=$2; shift 2 ;; --deploy) DEPLOY=$2; shift 2 ;; --note) NOTE=$2; shift 2 ;; --approved-by) APPROVER=$2; shift 2 ;; --migration-applied) MIGAPPLIED=1; shift ;; --wait) WAIT=1; shift ;; --for) FOR=$2; shift 2 ;; --mac) MAC=$2; shift 2 ;; --task) TASK=$2; shift 2 ;; --no-push-check) PUSHCHECK=0; shift ;;
+        --repo) REPO=$2; shift 2 ;; --deploy) DEPLOY=$2; shift 2 ;; --note) NOTE=$2; shift 2 ;; --approved-by) APPROVER=$2; shift 2 ;; --sha) PIN=$2; shift 2 ;; --migration-applied) MIGAPPLIED=1; shift ;; --wait) WAIT=1; shift ;; --for) FOR=$2; shift 2 ;; --mac) MAC=$2; shift 2 ;; --task) TASK=$2; shift 2 ;; --no-push-check) PUSHCHECK=0; shift ;;
         -*) die "unknown option $1" ;; *) BRANCH=$1; shift ;;
       esac
     done
@@ -157,7 +157,7 @@ case "$cmd" in
     case "$BRANCH" in ""|HEAD) die "name the branch: integrate request <branch>" ;; esac
     # The lane merges what origin has. A request sent before its commit was pushed merges nothing new, and the lane still deploys:
     # twice in one hour on 2026-11-13 (docs/reviews/2026-11-13-stb3-variant-hour.md). Refuse it here, before it costs a lane cycle.
-    _loc=$(git rev-parse --verify -q "refs/heads/$BRANCH" 2>/dev/null)
+    _loc=$(git rev-parse --verify -q "refs/heads/$BRANCH" 2>/dev/null); _rem=
     if [ "$PUSHCHECK" = 1 ] && [ -n "$_loc" ]; then
       if _ls=$(git ls-remote origin "refs/heads/$BRANCH" 2>/dev/null); then
         _rem=$(printf '%s\n' "$_ls" | sed -n '1s/[[:space:]].*//p')
@@ -171,6 +171,20 @@ case "$cmd" in
       fi
       [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$BRANCH" ] && ! git diff --quiet HEAD -- 2>/dev/null && printf 'integrate: note: uncommitted changes in this worktree are not part of the request\n' >&2
     fi
+    # An approval reads origin's tip even with no local copy of the branch (the manager approves from its own session), if this
+    # checkout's origin is the requested repo. The lane refuses an approval whose commit is not that tip (a push after the read).
+    if [ -n "$APPROVER" ] && [ -z "$_rem" ]; then
+      case "$(basename "$(git remote get-url origin 2>/dev/null)" .git)" in *"$REPO"*)
+        _rem=$(git ls-remote origin "refs/heads/$BRANCH" 2>/dev/null | sed -n '1s/[[:space:]].*//p') ;; esac
+    fi
+    # --sha <commit>: the commit the approver read. It must be origin's tip; the full sha goes to the lane as approveSha.
+    if [ -n "$PIN" ]; then
+      [ -n "$APPROVER" ] || die "--sha goes with --approved-by"
+      case "$PIN" in *[!0-9a-f]*) die "--sha: a hex commit id, 7 to 40 characters" ;; esac
+      [ ${#PIN} -ge 7 ] || die "--sha: a hex commit id, 7 to 40 characters"
+      [ ${#_rem} -ge 40 ] || die "--sha: cannot read origin's tip of $BRANCH from here; run it from a checkout of the ${REPO:-requested} repo"
+      case "$_rem" in "$PIN"*) ;; *) die "approval refused: $BRANCH on origin is $(printf %.12s "$_rem"), not $PIN. A push came after your read: read the diff of $(printf %.12s "$_rem"), then integrate request $BRANCH${REPO:+ --repo $REPO} --approved-by $APPROVER --sha $(printf %.12s "$_rem")" ;; esac
+    fi
     SESSION=${MYCODEBOX_SESSION:-}
     [ -n "$SESSION" ] || { [ -n "$TMUX" ] && SESSION=$(tmux display-message -p '#S' 2>/dev/null); }
     # on the Mac the tmux name is a Mac session: the server only accepts `mac:`-prefixed names from a remote client
@@ -179,6 +193,9 @@ case "$cmd" in
     [ -n "$MAC" ] || { [ "$(uname -s)" = Darwin ] && MAC=${SESSION:-mac}; }
     ORIGIN=$(git remote get-url origin 2>/dev/null)
     BODY="{\"branch\":\"$(json_esc "$BRANCH")\",\"cwd\":\"$(json_esc "$PWD")\""
+    # origin's tip read above: the lane refuses an approval that covers another commit (a push after the approver read it)
+    case "$_rem" in [0-9a-f]*) [ ${#_rem} -ge 40 ] && BODY="$BODY,\"sha\":\"$_rem\"" ;; esac
+    if [ -n "$PIN" ]; then BODY="$BODY,\"approveSha\":\"$_rem\""; fi
     WT=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$WT" ] && BODY="$BODY,\"worktree\":\"$(json_esc "$WT")\""
     [ -n "$REPO" ] && BODY="$BODY,\"repo\":\"$(json_esc "$REPO")\""
     [ -n "$DEPLOY" ] && BODY="$BODY,\"deploy\":\"$(json_esc "$DEPLOY")\""
@@ -250,5 +267,5 @@ case "$cmd" in
     [ -n "$1" ] || die "usage: integrate ack <id>   (manager: the external result was relayed)"
     api POST "/api/integration/external-results/$(urlenc "$1")/ack?format=kv" "{}"; [ "$CODE" = 200 ] || fail_http
     printf 'Integration %s external result acknowledged.\n' "$1" ;;
-  *) printf 'usage: integrate request [<branch>] [--repo KEY] [--deploy SCOPE] [--note TEXT] [--approved-by WHO] [--migration-applied] [--wait] [--for SESSION] [--mac LABEL] [--task T-ID] [--no-push-check] | ack <id> | status [<id>] | wait <id> [--timeout MIN] (one, in the background; never poll status) | cancel <id> | self-update\n' >&2; exit 1 ;;
+  *) printf 'usage: integrate request [<branch>] [--repo KEY] [--deploy SCOPE] [--note TEXT] [--approved-by WHO [--sha COMMIT]] [--migration-applied] [--wait] [--for SESSION] [--mac LABEL] [--task T-ID] [--no-push-check] | ack <id> | status [<id>] | wait <id> [--timeout MIN] (one, in the background; never poll status) | cancel <id> | self-update\n' >&2; exit 1 ;;
 esac

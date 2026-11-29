@@ -106,7 +106,7 @@ export function reviewCannotEvent(r) {
 // passed --approved-by itself was ignored (approvalRefused) and, told "run integrate request again", went round the queue a second
 // time for the same return (2026-11-28): say who approves and what to do instead.
 function approvalNext(n) {
-  const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager`;
+  const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager${n.branchSha ? ` --sha ${sha12(n.branchSha)}` : ''}`;
   const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
   return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration).`;
 }
