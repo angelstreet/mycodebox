@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A host deploy now updates the Windows host too, and a dated reminder fires before something expires** — a "host" deploy left the Windows PC on a 5-day-old build; the daily health check now warns 45 days before the Tizen signing certificates run out. · area: deploy
+
 - **The dashboard stops re-reading its whole decision log** — the manager log (65 MB) was read and parsed in full about 15 times a minute, about half a second of frozen dashboard each time; it is now read once, then only the new lines. The task scan reads only the newest copy of each task doc, and only when it changed. A test no longer leaves a folder in the home directory on every run. · area: dashboard
 
 - **A merge wait no longer queues a branch named "is"** — "once the virtual-device branch is merged" was read as a request for the branch "is"; plain words after "branch" are skipped and the name before it is used (bug-9d0ba0cb) · area: integration
