@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The integration time table shows on the dashboard** — the browser's request for it was refused ("bad token"), so the Integration view showed no times; the dashboard may now read it like the request list. · area: integration view
+
 - **No "Sent: option N" line under an answered question (owner 2026-11-29)** — the picked option's colour already says it; sending and failure messages stay. · area: dashboard
 
 - **The question pop-up shows the whole "session · Qid" title on a phone** — it was cut before the number; it now wraps. · area: dashboard

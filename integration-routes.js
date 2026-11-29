@@ -88,7 +88,7 @@ export function createIntegrationRoutes({ deployLive = null, dashboardLoad = asy
       if (!c.integrate) { send(res, 403, { ok: false, error: 'this client may not use the integration lane (lease-token.js add <name> --integrate)' }, fmt); return null; }
       return { by: `client:${c.name}`, client: c.name, manager: c.manager === true, loopback: isLoopback(addr) };
     }
-    const dashOp = (req.method === 'GET' && /^\/(requests|repos|live)/.test(sub)) || (req.method === 'POST' && /^\/requests\/[\w-]{1,64}\/cancel$/.test(sub));
+    const dashOp = (req.method === 'GET' && /^\/(requests|repos|live|stats)/.test(sub)) || (req.method === 'POST' && /^\/requests\/[\w-]{1,64}\/cancel$/.test(sub));
     if (!req.headers['x-ghosty-reporter-token'] && dashOp) {
       const o = originOf(req);
       if (o === 'cross') { send(res, 403, { ok: false, error: 'cross-origin request refused' }, fmt); return null; }
