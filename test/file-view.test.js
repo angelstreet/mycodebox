@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readViewFile } from '../file-view.js';
@@ -61,6 +61,20 @@ test('readViewFile: text under home, relative in the session folder, never a dot
     assert.equal(readViewFile('nope.md', o).status, 404);
     assert.equal(readViewFile('docs/sub/GAPS.md', { home }).status, 404, 'relative without a session');
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('readViewFile: a file this user owns in /tmp opens; private, secret-named, hidden or someone else\'s ones do not', () => {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-tmp-')));
+  try {
+    const put = (rel, mode = 0o644) => { const f = join(tmp, rel); writeFileSync(f, 'hello'); chmodSync(f, mode); return f; };
+    mkdirSync(join(tmp, '.cache'));
+    const o = { home: join(tmp, 'nohome'), tmpDir: tmp };
+    assert.equal(readViewFile(put('prompt.md'), o).text, 'hello');
+    assert.equal(readViewFile(put('private.md', 0o600), o).status, 403, 'owner-only: a private copy');
+    assert.equal(readViewFile(put('api-token.txt'), o).status, 403);
+    assert.equal(readViewFile(put('.cache/a.md'), o).status, 403, 'a dot folder');
+    assert.equal(readViewFile(put('other.md'), { ...o, uid: 99999 }).status, 403, 'not this user\'s file');
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('fileBodyHtml: markdown rendered, code with line numbers and the asked lines marked', () => {

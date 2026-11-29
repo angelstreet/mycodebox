@@ -1264,7 +1264,7 @@ chip opened: the questions, the card, Platforms, the integration view; the Sugge
 hidden and the others share its room; with nothing anywhere the row is gone. Needs you counts sessions and the manager's questions; the parked
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
 while the page is visible (the lane is not on the status websocket). Each row of the Integration and Leases dropdowns carries one time (owner 2026-11-29),
-`12m processing` or `4m queued` (`waitText`): a request since it started or was queued, a lease since it was granted; the Leases dropdown also lists the queued claims
+`12m processing` or `4m queued` (`waitText`; a waiting Integration row shows the bare `4m`, its place `#2` and, on its own line, its integration id): a request since it started or was queued, a lease since it was granted; the Leases dropdown also lists the queued claims
 (`queue` in `GET /api/leases` and the websocket payload) with the time since their ticket. The time left on a lease is in the row's tooltip. The counts still count held leases only. One chevron at the right end of the filter row (`#rowsToggle` in `#rowsBar`) folds both
 rows, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`); folded, a thin line keeps the chevron and the tile counts (`#rowsSum`, a click opens). Phones hide both rows (2026-11-20). Builders:
 `public/status-tiles.js`; wiring: `public/app.js` (`setTilePop`, `renderSuggBar`, `applyRows`); tests: `test/status-tiles.test.js`,
@@ -2610,6 +2610,13 @@ repository, run by the server in its own clone, one request at a time per repo (
   from the lane and types the same text when it reaches a final state.
 - **View**: More menu "Integration" (`/?integration=1`, `public/integration-view.js`): per repo the queue (position, branch, session, requested deploy), the
   running request with its step and live output tail, recent results; a queued request is cancelled with a second tap.
+- **Readable view (owner 2026-11-29: "if I select a particular integration I am not able to understand what it is doing").** Every row
+  starts with one plain sentence (`storyOf`: who asked, where it stands, what happens next, how long it took). A tap on a row, or on a
+  request in the Integration tile, opens that request alone (`focus`): the sentence, why it stopped, "what the lane did" as a checklist of
+  plain step names with their times (`STEP_TEXT`; only the last try, earlier tries of a lane restart folded), the last output, then the ids.
+- **Integration time (owner 2026-11-29).** `GET /api/integration/stats` (`public/integration-stats.js`, from the lane's in-memory
+  records): per repo, last 24 h and 7 days, the count, the merged share and queue wait / lane work / total as min, median, average,
+  90% and max (minutes; requests counted by end time, cancelled ones left out). Shown at the top of the Integration view, fetched once a minute.
 
 ### Anthropic money chips (owner, 2026-10-27)
 
@@ -2845,6 +2852,10 @@ started answer to the manager". Owner-started sessions behave as before.
 - **Ready to close:** when the reflection is cleared (`no suggestions` on a done line, or every item answered with nothing approved left to build) the
   manager gets `<s>:ready-to-close` once per round (an accepted-final result gets it at the acceptance: "Accepted final result"). The manager checks the done line, then closes with `DELETE /api/sessions/<s>?confirm=<s>`; the delete
   guard is unchanged and nothing closes by itself. With `reflection` or `goalCheck` off there is no such event.
+- **The requester closes (owner 2026-11-29):** `cbsession -O` (the owner explicitly asked for this session) sends `requested_by: owner` with the start;
+  `sessions.json` keeps `requestedBy: "owner"` (`session-meta.js`). Such a session gets no `ready-to-close` (`starterCloses`, `manager-owned.js`) and
+  `deleteVerdict` refuses every caller but `by=owner`, its starter included. Questions still go to the manager. No record (every session started
+  before, and every start without `-O`) keeps the rules above: nothing is decided on a guess.
 - **Limits:** `by` is declared by the caller (no login), as for every manager send. Mac sessions are never the manager's.
 
 ### Task id (Harness v2 step 1, 2026-11-29)

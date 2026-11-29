@@ -24,6 +24,10 @@ export function placeError(file, { home, uid = process.getuid?.() ?? 0 }) {
   return null;
 }
 
+// A file this user owns under /tmp, outside every dot folder (agents save what they hand over there)
+export const isOwnTmpFile = (file, st, { uid, tmpDir = '/tmp' }) => file.startsWith(`${tmpDir}${sep}`) && st.uid === uid
+  && !file.slice(tmpDir.length).split(sep).some((s) => s.startsWith('.'));
+
 // urlPath: the part after /files (decoded or not) -> { file, type, sandbox, size } or { status, error }
 export function resolveServedFile(urlPath, { home, uid = process.getuid?.() ?? 0, real = realpathSync, stat = statSync, tmpDir = '/tmp' } = {}) {
   let p; try { p = decodeURIComponent(String(urlPath || '')); } catch { return { status: 400, error: 'bad path' }; }
@@ -34,7 +38,7 @@ export function resolveServedFile(urlPath, { home, uid = process.getuid?.() ?? 0
   let file; try { file = real(resolve(p)); } catch { return { status: 404, error: 'no such file' }; }
   let st; try { st = stat(file); } catch { return { status: 404, error: 'no such file' }; }
   // a picture an agent saved in /tmp (a screenshot folder such as /tmp/vpt-shots) is served when this user owns it (owner 2026-11-26: the reader link was a 403)
-  const tmpOwned = file.startsWith(`${tmpDir}${sep}`) && st.uid === uid && !file.slice(tmpDir.length).split(sep).some((s) => s.startsWith('.'));
+  const tmpOwned = isOwnTmpFile(file, st, { uid, tmpDir });
   const bad = tmpOwned ? null : placeError(file, { home, uid }); if (bad) return bad;
   if (!st.isFile()) return { status: 404, error: 'not a file' };
   return { file, type: FILE_TYPES[ext], sandbox: SANDBOXED.has(ext), size: st.size };

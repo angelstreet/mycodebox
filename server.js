@@ -145,7 +145,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
-import { createManagerOwned, forManagerSession, MANAGER_ACTOR } from './manager-owned.js';
+import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus } from './done-check.js';
@@ -1320,7 +1320,7 @@ function askManager(name, text) {
 // A manager-started session that is really done (done accepted, no suggestion open): the manager closes it. Told once; nothing closes by itself.
 // An accepted-final result never takes the done path (no reflection question), so its record is what makes it ready (2026-11-29).
 function noteReadyToClose(name) {
-  if (!managerOwned(name)) return;
+  if (!starterCloses({ owned: managerOwned(name), requestedBy: sessionMeta.requestedBy(name) })) return;   // owner-requested: the owner closes it
   const accepted = finalAccept.has(name);
   if (accepted ? suggestions.openOf(name).length || !finalAccept.claimReadyToClose(name) : !suggestions.claimReadyToClose(name)) return;
   managerEvents.record({ key: `${name}:ready-to-close`, title: `${name}: ${accepted ? 'accepted as final' : 'done'}, ready to close (you started it)`,
@@ -2432,7 +2432,7 @@ async function killSession(name, confirm, { by = 'unknown', guard = true, meta =
     try { facts.openAsk = (await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'))).some((a) => a.session === name); } catch { /* unreadable: not a fact */ }
     try { facts.leases = ((await leaseSource.view(false)).leases || []).filter((l) => l.agent === `codebox:${name}`).map((l) => l.id); } catch { /* lease view down: not a fact */ }
     try { const cwd = (await listPanes()).get(name)?.cwd; if (cwd) facts.unmerged = !(await gitCleanOf(cwd, { exec })); } catch { /* unknown: never blocks */ }
-    verdict = deleteVerdict({ name, by, startedBy: sessionMeta.startedBy(name), facts });
+    verdict = deleteVerdict({ name, by, startedBy: sessionMeta.startedBy(name), requestedBy: sessionMeta.requestedBy(name), facts });
   }
   try { appendJsonLine(join(STATE_DIR, 'session-deletes.jsonl'), { at: new Date().toISOString(), name, by, allowed: verdict.allow, reasons: verdict.reasons, ...meta }); } catch (e) { console.error('[killSession] ledger', e.message); }
   if (!verdict.allow) throw httpError(409, `refused: ${verdict.reasons.join('; ')}. Only the owner (by=owner) or the agent that spawned ${name} may delete it now.`);
@@ -3071,6 +3071,8 @@ async function handleHttp(req, res) {
       if (typeof b.name === 'string' && b.name) { reopenFinal(b.name, sb, 'a new session took the name'); goalGate.drop(b.name).catch(() => {}); suggestions.drop(b.name); goals.forget(b.name); captureGoal(b.name, b.prompt_ref || b.handover_ref, 'cbsession'); }   // goal check: the goal as given at start
       if (typeof b.name === 'string' && b.name) {
         try { sessionMeta.setStartedBy(b.name, sb); } catch (e) { console.error('[history] setStartedBy', e.message); }
+        // the owner explicitly asked for it (cbsession -O): the owner closes it, not the starter (owner 2026-11-29)
+        try { sessionMeta.setRequestedBy(b.name, b.requested_by === 'owner' ? 'owner' : null); } catch (e) { console.error('[history] setRequestedBy', e.message); }   // a reused name without -O clears the old mark
       }
       return json(res, 200, { ok: true, record: r });
     } catch (err) { return json(res, err instanceof SyntaxError || err instanceof TypeError ? 400 : (err.status || 500), { ok: false, error: err.message }); }

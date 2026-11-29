@@ -9,6 +9,21 @@ what changed and why it matters, ending with `· area: <area>`.
 - **Suggestion questions in plain words** — when the owner is asked about improvement suggestions, the notification lists each item's own words instead of "should I do 8, 9?". A suggestion that only says a device is already plugged in no longer counts as a physical action for the owner.
 - **Fewer suggestions wait on the owner, and approved ones are no longer lost** — when Opus hesitates on an item with no owner floor, Fable answers it, and only a Fable doubt reaches the owner (the parked items get one such pass); approved items of a closed session go to the manager, who starts a builder or records why it is dropped. · area: suggestions
 
+- **The cbsession MCP test no longer depends on the host's load** — it asked the live dashboard's session cap, so on a loaded host the start waited until the test timed out; the test now switches the cap off and never calls the live dashboard.
+
+- **The one who asked for a session closes it** — a session the owner asked an agent to start (`cbsession -O`) is now marked as the owner's: the manager is no longer told to close it and cannot delete it; sessions an agent starts on its own stay that agent's to close. In plain words: what you ask for stays until you archive it · area: sessions
+
+- **Integration rows show the integration id (owner 2026-11-29)** — so "integration int-…" in a session's text can be matched to a row; a waiting row reads "#2" and "12m", without the word "queued". · area: dashboard
+
+- **The integration time table shows on the dashboard** — the browser's request for it was refused ("bad token"), so the Integration view showed no times; the dashboard may now read it like the request list. · area: integration view
+
+- **No "Sent: option N" line under an answered question (owner 2026-11-29)** — the picked option's colour already says it; sending and failure messages stay. · area: dashboard
+
+- **The question pop-up shows the whole "session · Qid" title on a phone** — it was cut before the number; it now wraps. · area: dashboard
+
+- **A text file an agent saved in /tmp opens in the file panel (owner 2026-11-29)** — it said "outside the home folder and the scratchpads", while pictures and pages from /tmp already opened; owner-only (0600) files, secret-looking names and hidden folders stay closed. · area: files
+
+- The Integration view explains each request in plain words: one sentence per row (who asked, where it stands, what comes next, how long it took), and a tap on a request (in the list or the Integration tile) opens it alone with its steps as a plain checklist and why it stopped; on top, integration time per repo for 24 h and 7 days (min, median, average, 90%, max of queue wait, lane work and total) so a slow lane shows at a glance · area: integration view
 - **Leases name who holds them and which device (owner 2026-11-29)** — each lease row leads with the holding session (a deploy lease: the session that asked for the deploy) and shows the device's name instead of its id; manager questions start with the session they come from and no longer repeat the recommended option as "My view" · area: dashboard UI
 - **Each row of the Integration and Leases lists shows how long it has waited** — "4m queued" or "12m processing" on every row, and the Leases list now also shows the claims still in the queue; the time left on a lease moved to the tooltip. · area: dashboard
 
