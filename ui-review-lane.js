@@ -17,6 +17,45 @@ export const GATE = 'scripts/review/ui_review_gate.py';
 // served). That judged nothing, so the lane asks again itself instead of returning the request (bug-0d71ebd1).
 export const BUSY_TRIES = 3;
 const BUSY = /^another UI review held this machine/;
+// The lane's own order for the machine (manager 2026-11-29, `uiReviewLockOrder: 'priority'` per repo): the lane's reviews go
+// one at a time through this queue before they ask the machine lock, so they no longer race each other for it. In-turn pre-merge
+// first (a merge waits on it), then queued pre-merge (a merge will), then the post-deploy live review; a live review that waited
+// LIVE_WAIT_MAX goes next whatever waits. A review that holds the slot is never interrupted. A queued review is no longer given
+// up after BUSY_TRIES: it asks again while its request still wants it (`wanted`), and stops cleanly once it does not.
+export const KIND_ORDER = { turn: 0, queued: 1, live: 2 };
+export const LIVE_WAIT_MAX = 20 * 60_000;
+export function createReviewOrder({ now = () => Date.now(), liveWaitMax = LIVE_WAIT_MAX, pollMs = 5_000 } = {}) {
+  const waiting = [];   // { kind, since, seq, go, wanted }
+  let holder = null, seq = 0;
+  const next = () => {
+    if (holder) return;
+    for (let i = waiting.length - 1; i >= 0; i--) if (!waiting[i].wanted()) waiting.splice(i, 1)[0].go(false);
+    if (!waiting.length) return;
+    const t = now();
+    const late = waiting.filter((w) => w.kind === 'live' && t - w.since >= liveWaitMax).sort((a, b) => a.seq - b.seq)[0];
+    const pick = late || [...waiting].sort((a, b) => (KIND_ORDER[a.kind] - KIND_ORDER[b.kind]) || (a.seq - b.seq))[0];
+    waiting.splice(waiting.indexOf(pick), 1);
+    holder = pick;
+    pick.go(true);
+  };
+  // -> a release function, or null when `wanted()` turned false while it waited (nothing was taken)
+  async function take(kind, wanted = () => true) {
+    const w = { kind: kind in KIND_ORDER ? kind : 'live', since: now(), seq: seq++, wanted };
+    const got = await new Promise((resolve) => {
+      w.go = resolve;
+      waiting.push(w);
+      next();
+      // a request that left the queue while it waits is dropped without the slot ever freeing
+      const timer = setInterval(() => { if (!waiting.includes(w)) clearInterval(timer); else if (!w.wanted()) { waiting.splice(waiting.indexOf(w), 1); clearInterval(timer); resolve(false); } }, pollMs);
+      timer.unref?.();
+    });
+    if (!got) return null;
+    let done = false;
+    return () => { if (done) return; done = true; holder = null; next(); };
+  }
+  const state = () => ({ holder: holder?.kind || null, waiting: waiting.map((w) => ({ kind: w.kind, waitedMs: now() - w.since })) });
+  return { take, state };
+}
 const CLOSURE = fileURLToPath(new URL('./scripts/ui-review-closure.py', import.meta.url));
 // The reviewer's own clock (`ui-review-gate-timings: {...}`), added up over the lock-busy retries. An older reviewer prints none.
 export function addTimings(sum, out) {
@@ -83,7 +122,7 @@ export function recordedGroups(dirs, proc = '/proc') {
 // groupsDirs: where the runs that start reviews record their groups: the lane's (integration/runs) and the server's own
 // reviewer (integration/runs-ui, never read by the lane's stop at start).
 export function createUiReview({ stateDir, git, run, log = () => {},
-  groupsDirs = [path.join(stateDir, 'integration', 'runs'), path.join(stateDir, 'integration', 'runs-ui')] }) {
+  groupsDirs = [path.join(stateDir, 'integration', 'runs'), path.join(stateDir, 'integration', 'runs-ui')], order = createReviewOrder() }) {
   const root = path.join(stateDir, 'integration', 'ui-review');
 
   // A service restart (KillMode=process, so deploys survive it) leaves a running review behind, and the resumed request reuses
@@ -131,7 +170,33 @@ export function createUiReview({ stateDir, git, run, log = () => {},
   // mode 'pre-merge' | 'live' | 'nightly'. -> { verdict: pass|fail|partial|skip|cannot|absent, summary, table, dir }
   // partial: nothing got worse, but part was NOT reviewed (a sign-in the review cannot fix): the request goes on and says so
   // first: a merge waits on this answer, so the reviewer lets it take the machine ahead of hand-run and nightly runs (UI_REVIEW_FIRST).
-  async function review(cfg, { id, mode, tree = null, base = null, head = null, onData, first = false }) {
+  // kind ('turn' | 'queued' | 'live'): the lane's order for the machine (createReviewOrder); none = as before, straight to the lock.
+  // wanted: false once the caller no longer needs the answer (a queued request that left the queue): a review that waits stops
+  // before it ran, one that runs is never stopped by it.
+  async function review(cfg, { id, mode, tree = null, base = null, head = null, onData, first = false, kind = null, wanted = () => true }) {
+    if (!kind) return reviewNow(cfg, { id, mode, tree, base, head, onData, first });
+    const gone = { verdict: 'cannot', stopped: true, summary: 'not reviewed: the request no longer waits for this review', table: '', dir: path.join(root, id, mode) };
+    let orderWaitS = 0, timings = null;
+    for (let busyTries = 1; ; busyTries++) {
+      const asked = Date.now();
+      const release = await order.take(kind, wanted);
+      orderWaitS += Math.round((Date.now() - asked) / 1000);
+      if (!release) return { ...gone, orderWaitS };
+      let res;
+      try { res = await reviewNow(cfg, { id, mode, tree, base, head, onData, first, kind }); } finally { release(); }
+      // the reviewer's own clock, added up over the busy tries as before
+      if (res.timings) { const t = res.timings; res.timings = timings = timings ? { lockWaitS: timings.lockWaitS + t.lockWaitS, lookS: timings.lookS + t.lookS, totalS: timings.totalS + t.totalS, runs: timings.runs + t.runs } : t; } else if (timings) res.timings = timings;
+      // the lock was held outside the lane (a hand-run or nightly review): the slot is given back first, so a turn's review that
+      // came meanwhile goes ahead; a queued review asks again while its request waits for it, the others BUSY_TRIES times as before
+      if (res.busy) {
+        if (kind === 'queued' ? wanted() : busyTries < BUSY_TRIES) { log('ui review', id, `the machine's review lock is held outside the lane, asking again (${busyTries + 1})`); continue; }
+        if (kind === 'queued') return { ...gone, orderWaitS };
+        delete res.busy; res.summary = `${res.summary} (${BUSY_TRIES} tries)`;
+      }
+      return { ...res, orderWaitS };
+    }
+  }
+  async function reviewNow(cfg, { id, mode, tree, base, head, onData, first, kind, wanted }) {
     const dir = path.join(root, id, mode);
     await stopLeftover(id);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -154,6 +219,7 @@ export function createUiReview({ stateDir, git, run, log = () => {},
         // broke: no `cannot` of its own, so the reviewer crashed or hung; its own `cannot` may be the branch's doing (no preview)
         const broke = verdict === 'cannot' && (x.timedOut || last?.[1] !== 'cannot');
         if (verdict === 'cannot' && !broke && BUSY.test(summary)) {
+          if (kind) return { verdict, busy: true, ...(timings ? { timings } : {}), summary, table: '', dir };   // review() asks again
           if (attempt < BUSY_TRIES) { log('ui review', id, `the machine's review lock is busy, asking again (${attempt + 1}/${BUSY_TRIES})`); continue; }
           summary = `${summary} (${BUSY_TRIES} tries)`;
         }
@@ -164,7 +230,7 @@ export function createUiReview({ stateDir, git, run, log = () => {},
       return { verdict: 'cannot', broke: true, summary: e.message.slice(0, 300), table: '', dir };
     } finally { if (home) fs.rmSync(home, { recursive: true, force: true }); }
   }
-  return { review, exportReviewer, stopLeftover };
+  return { review, exportReviewer, stopLeftover, order };
 }
 
 // What the session reads: the verdict, where the full table and frames are, and the failing rows.
