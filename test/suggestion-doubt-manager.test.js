@@ -126,3 +126,13 @@ test('the same action asked by two sessions is one row with both names; differen
   assert.match(html, /<b>a · 1<\/b> <b>\+ b · 1<\/b>/);
   assert.equal(suggestionsModel(rows).count, 3); assert.equal(suggestionsModel(rows).meta, '2 sessions');
 });
+
+test('the manager list merges twins too, so the same action is never answered twice', () => {
+  const ledger = createSuggestions({ stateDir: tmp('sugg-mtw-') });
+  const park = (s, t) => { ledger.observe(s, ['Suggestions:', `1. ${t}`, `STATUS: needs-manager: ${ASK_WORDS} — should I do 1?`].join('\n'));
+    ledger.triaged(s, [{ n: 1, decision: 'manager', proposed: 'yes', why: 'technical' }]); };
+  park('a', 'Do the frame conversion on the GPU instead of the CPU. This is the next step toward 50 ms, and likely fixes the 7 % skipped captures.');
+  park('b', 'Convert frames to NV12 on the GPU instead of the CPU (the known next step toward the 50 ms target). It removes the CPU copy, which is the likely cause of the 7 % skipped captures.');
+  const rows = ledger.managerItems();
+  assert.equal(rows.length, 1); assert.deepEqual(rows[0].also.map((t) => `${t.session}:${t.n}`), ['b:1']);
+});
