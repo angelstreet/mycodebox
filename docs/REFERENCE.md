@@ -2855,6 +2855,18 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   did nothing 299 -> 87 (48%; before this change 109 of 202, 54%). The 25% target is not reached by filtering: what is left is real stops the manager reads
   and leaves (blocked 10, stops with no STATUS word 15, blocking bug filings 13), the owner's messages (9), sweeps (6) and the urgent-policy notices (13).
   Test: `test/manager-event-filter.test.js` "one stop is one event".
+- **A new request is never swallowed because it reads like an earlier one (owner 2026-11-29: "when they need you they should be able to trigger you")**: on
+  2026-11-29, 8 of 77 needs-manager events never woke the manager. All 8 had the filter key `stop|<session>|nm|<first 40 characters>` of an earlier event within
+  6 h: each came from a later stop than the one it matched (one asked a different question, one matched a stop 5 h 37 min old); none was waiting for a wake slot, and the manager was not
+  down. `manager-events.js` now stamps every `needs-manager` event with `stopTurn` (the time of the session's last finished turn from the reporter; without a
+  reporter, the last send to the session). The feed's own 6 h text dedupe and the filter key both include it: re-sends of one stop (re-cut, second code path,
+  server restart) share the turn and wake once; the same words from a later turn wake again. A Mac session has no turn identity and keeps the text rule.
+  Stop keys also drop quotes and backslashes: awk read a key up to the first quote, so `approve "a"` and `approve "b"` were one key.
+  The re-wake (`stop-answer.js`, once, after 10 min; on 11-28/29 all 16 reminders got a manager record within 15 min, so there is no second one) had its own
+  hole: a manager record up to 2 min before a stop counted as its answer, also when it answered the previous stop of that session seconds earlier. That lead now
+  applies only when no earlier stop of the session (another turn) lies inside it. Replay of the day: dropped by the filter 8 before, 0 after; reminders due 3
+  before, 7 after (against the records the manager wrote that day, when it had not been woken). Not changed: `final-accepted` quiet stops (final-accept.js).
+  Test: `test/manager-wake-reliability.test.js`.
 - **A machine message is never a goal (2026-11-12)**: the goal store kept `Stop hook feedback:`, `<task-notification>` or `[Image: source: ...` as the goal of 4 of 9 Mac
   sessions (the first user line of the transcript), so the goal question quoted nothing real and a done line about a side request passed while the task was open.
   `goalOf` returns no goal for such text (`MACHINE_TEXT_RE`), `createGoalStore.capture` replaces a stored one with the first real prompt, and

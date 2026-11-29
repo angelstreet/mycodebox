@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session that asks the manager again is heard** — a new request that started like an earlier one was silently dropped for 6 hours, and the 10-minute reminder could take the answer to the previous request as its own. On 29 Nov, 8 requests never woke the manager; replayed with this change, none is dropped. Plain repeats of one unanswered request still wake only once · area: manager
+
 - **The Integration tile and the integration view work on the plain http address too** — on `http://<tailscale-ip>:7777` the browser sends no same-origin signal, so the lane refused the dashboard's reads and the tile said "Lane unavailable"; the dashboard now marks its reads with a header no other site can send. In plain words: the lane shows on every address you open the dashboard on · area: dashboard
 
 - **The top strip is four status tiles** — Needs you, Deploying, Integration and Leases each have a fixed tile with a count and one readable line; the full list opens under the tile, and a quiet tile stays greyed instead of vanishing. The integration lane shows on the dashboard for the first time. In plain words: the red pills that were cut off and hard to read are gone · area: dashboard
