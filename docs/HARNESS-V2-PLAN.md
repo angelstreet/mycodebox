@@ -76,6 +76,15 @@ with the docs/tests fast lane, UI review runs while queued, never behind a serve
 Second owner example (2026-11-29): a docs-only VirtualPyTest branch from the Mac waited 20+ min behind one request whose
 merge tests ran 26 min (one request at a time per repo; 14 queued). Proposed: docs/tests-only branches merge between runs,
 within 1 min, never behind a running test.
+Deploy once (owner 2026-11-29: "5 fixes: merge them one after another, then deploy once"). Today merges stay serial (each fix is
+tested on main with the previous ones in; a failing one is returned alone) **live**; each push asks for its own deploy, and queued
+deploys combine only at the same commit; a host deploy whose hosts a newer queued host deploy covers is cancelled **live**.
+Proposed: the same rule for server and frontend deploys (a queued deploy whose commit a newer queued one of a covering scope
+contains is cancelled, its integration says "deployed with <newer id>"), so N merges in a row deploy once at the newest commit.
+Cost: one failed live check then covers N merges, so it reopens every task in the batch (step 3) and a rollback undoes all of
+them. Measured 2026-11-29 (node1-vpt): 24 server/frontend/full requests, 23 ran, 81 min in all (median 2.3 min, queue wait 19 min
+in all, max 7); none had a newer covering request queued when it started, so the rule would have saved 0 min that day. Worth it
+only once frontend batching (above) makes merges outrun deploys; not built.
 
 Scope from changed files (proposed; explicit `--deploy` may only widen):
 
