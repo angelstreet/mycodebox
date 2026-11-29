@@ -3013,7 +3013,7 @@ async function handleHttp(req, res) {
       if (typeof b.name === 'string' && b.name) {
         try { sessionMeta.setStartedBy(b.name, sb); } catch (e) { console.error('[history] setStartedBy', e.message); }
         // the owner explicitly asked for it (cbsession -O): the owner closes it, not the starter (owner 2026-11-29)
-        if (b.requested_by === 'owner') try { sessionMeta.setRequestedBy(b.name, 'owner'); } catch (e) { console.error('[history] setRequestedBy', e.message); }
+        try { sessionMeta.setRequestedBy(b.name, b.requested_by === 'owner' ? 'owner' : null); } catch (e) { console.error('[history] setRequestedBy', e.message); }   // a reused name without -O clears the old mark
       }
       return json(res, 200, { ok: true, record: r });
     } catch (err) { return json(res, err instanceof SyntaxError || err instanceof TypeError ? 400 : (err.status || 500), { ok: false, error: err.message }); }

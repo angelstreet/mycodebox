@@ -377,6 +377,9 @@ test('session history: dashboard create/kill, unknown tick start, v2 runs, cbses
     assert.equal((await post({ 'x-ghosty-reporter-token': token }, { ...body, name: 'cb-mine', started_by: 'mm-manager', requested_by: 'someone' })).status, 200);
     await until(() => JSON.parse(fs.readFileSync(path.join(w.state, 'sessions.json'), 'utf8'))['cb-own']?.requestedBy === 'owner', 5_000, () => fs.readFileSync(path.join(w.state, 'sessions.json'), 'utf8'));
     assert.equal(JSON.parse(fs.readFileSync(path.join(w.state, 'sessions.json'), 'utf8'))['cb-mine']?.requestedBy, undefined);
+    // the name reused by a start without -O: the old mark goes
+    assert.equal((await post({ 'x-ghosty-reporter-token': token }, { ...body, name: 'cb-own', started_by: 'mm-manager' })).status, 200);
+    await until(() => JSON.parse(fs.readFileSync(path.join(w.state, 'sessions.json'), 'utf8'))['cb-own']?.requestedBy === undefined, 5_000, () => fs.readFileSync(path.join(w.state, 'sessions.json'), 'utf8'));
     // V2 runs: one started/ended pair per developer and reviewer run, named by run id.
     const id = await create(s, w);
     await inState(s, id, ['accepted', 'failed_unrecoverable'], 30_000);
