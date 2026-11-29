@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **"full until …" on one line** — the tooltip of a used-up account says "full until" and the time on one line (tooltips can now be up to 520 px wide), and the bar says "until" instead of "to" · area: dashboard
+
 - **The usage line stays on one line with a fourth status counter** — below 1600 px the counters and system readings sit closer, so an extra "idle" counter no longer wraps the figures at 1440 or 1512 px · area: dashboard
 
 - **Merged changes deploy without a 5-minute pause** — a merged request waited up to 5 minutes for a later request's deploy to carry it, mostly for nothing. It now asks for its own deploy at once, and the deploy queue still combines waiting ones. A merge covered by another deploy is reported deployed only when that deploy's commit contains it; otherwise it is deployed again · area: integration lane
