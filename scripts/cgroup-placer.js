@@ -11,8 +11,7 @@
 //   scripts/cgroup-placer.js            (systemd/ghosty-cgroup-placer.service, as root, polls every 2 s)
 //   scripts/cgroup-placer.js --dry-run  (print one pass of decisions, move nothing)
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 
 const CG = '/sys/fs/cgroup';
 // The cgroup of the tmux server's unit (every pane lives in it). Read from the tmux server's own cgroup, so a unit rename or a boot race between
@@ -198,9 +197,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv.includes('--dry-run')) { pass(true); process.exit(0); }
   console.log(`[placer] core=${[...CORE].join(',')} source=${sourceOf(tmuxServers())} lane=${LANE_SOURCE}`);
   const tick = () => { try { const n = pass(); if (n) console.log(`[placer] placed ${n}`); } catch (e) { console.error(`[placer] ${e.message}`); } };
-  // A deploy updates this file but never restarted the root service (each placer fix needed a sudo restart): exit when the file
-  // changes and let Restart=always start the new code.
-  const self = fileURLToPath(import.meta.url), mtime = () => { try { return statSync(self).mtimeMs; } catch { return 0; } };
-  const born = mtime();
-  tick(); setInterval(() => { if (mtime() !== born) { console.log('[placer] code changed: exiting for the restart'); process.exit(0); } tick(); }, Number(process.env.CGROUP_INTERVAL_MS) || 2000);
+  tick(); setInterval(tick, Number(process.env.CGROUP_INTERVAL_MS) || 2000);
 }
