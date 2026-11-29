@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **UI changes no longer hold up the integration queue** — the UI check before a merge took about 4 minutes in the one-at-a-time slot while every request behind it waited. A queued UI request is now checked while it waits, and its turn reuses that result when the merged UI files are exactly the ones checked. The check of the live pages after a deploy no longer keeps the requester waiting either: it is told "deployed" at once and handed back afterwards only if that check fails · area: integration lane
+
 - **Merged changes deploy without a 5-minute pause** — a merged request waited up to 5 minutes for a later request's deploy to carry it, mostly for nothing. It now asks for its own deploy at once, and the deploy queue still combines waiting ones. A merge covered by another deploy is reported deployed only when that deploy's commit contains it; otherwise it is deployed again · area: integration lane
 
 - **A greyed-out play button replaces "no summary yet"** — a reply with nothing to read aloud shows the play button disabled, with the reason in its tooltip · area: dashboard

@@ -1030,6 +1030,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (r.approvedBy && !r.ownerApproval) { r.uiReview = { verdict: 'waived', summary: `waived by ${r.approvedBy}` }; persist(r); return; }
     let u;
     await step(r, 'ui-review', async (setLive) => {
+      const pre = await queuedReview(r, c, sha).catch(() => null);
+      if (pre) {
+        const { head, base, sha: at, at: when, ...kept } = pre;
+        u = { ...kept, reused: { sha: at, base, at: when } };
+        return { ok: u.verdict !== 'fail', tail: `${u.summary} (reviewed while queued on ${c.target} ${base.slice(0, 12)}; this merge's visual files are the same)`, info: { verdict: u.verdict, dir: u.dir, reused: true } };
+      }
       u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true });
       return { ok: u.verdict !== 'fail' && u.verdict !== 'cannot', tail: u.summary, info: { verdict: u.verdict, dir: u.dir } };
     });
@@ -1039,11 +1045,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
 
   // The second net: the deployed pages, once the frontend is live. A fail hands the request back to its session; the merge stays.
-  async function liveUiReview(r, c) {
+  async function liveReviewDue(r, c) {
     const u = c.uiReview;
     if (!u || r.revertOf || r.uiReview?.verdict === 'waived' || !u.liveScopes.includes(r.deployScope || '')) return false;
     const files = await changedFiles(r, c, r.targetBase, r.sha);
-    if (!files || !touchesVisual(u, files)) return false;
+    return !!files && touchesVisual(u, files);
+  }
+  async function liveUiReview(r, c) {
+    const u = c.uiReview;
     const wt = path.join(dir, 'wt', `${r.id}-live`);
     // a restart in the middle of this review leaves its tree behind: a resumed request must not be refused by its own leftover
     const drop = async () => { await G(r, c, ['worktree', 'remove', '--force', wt]); fs.rmSync(wt, { recursive: true, force: true }); await G(r, c, ['worktree', 'prune']); };
@@ -1060,12 +1069,24 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return res.verdict === 'fail';
     } finally { await drop(); }
   }
+  // The requester is told "deployed" first; the live pages are reviewed after (2026-11-29: it waited ~3 min for that review on
+  // every UI deploy). A fail still hands the request back: returned_after_deploy is a second final line. `uiLive: 'pending'`
+  // marks a review not finished yet, so a restart resumes it (start()).
   async function finishDeployed(r, c, patch = {}) {
     Object.assign(r, patch);
+    let due = false;
+    try { due = await liveReviewDue(r, c); } catch (e) { log('live ui review', r.id, e.message); }
+    if (due) r.uiLive = 'pending';
+    transition(r, 'deployed', { reason: null });
+    if (due) await reviewLive(r, c);
+  }
+  async function reviewLive(r, c) {
     let failed = false;
     try { failed = await liveUiReview(r, c); } catch (e) { log('live ui review', r.id, e.message); }
-    if (failed) transition(r, 'returned_after_deploy', { reason: `UI review after the deploy: ${r.uiReviewLive.summary}`, tail: uiReviewLines(r.uiReviewLive), outcome: 'ui_review' });
-    else transition(r, 'deployed', { reason: null });
+    live.delete(r.id);
+    delete r.uiLive;
+    if (failed && r.state === 'deployed') transition(r, 'returned_after_deploy', { reason: `UI review after the deploy: ${r.uiReviewLive.summary}`, tail: uiReviewLines(r.uiReviewLive), outcome: 'ui_review' });
+    else { r.updatedAt = iso(); persist(r); }
   }
 
   // Wait for the CI of one commit. The merge commit by default; the deploy gate also watches a newer tip (see processRequest).
@@ -1534,6 +1555,94 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       request: r.id, repo: v.key, branch: v.branch, target: v.target });
   }
 
+  // ---- UI review while queued (2026-11-29) -------------------------------------------------------------------------------
+  // The pre-merge UI review took ~4 min inside the serial slot and every request behind it waited (owner: "waiting 15 min to
+  // integrate is wild"). A queued request that touches visual paths is merged on the current target in its own tree and
+  // reviewed there, beside the worker, one at a time per repo, at the reviewer's normal priority (the slot's own reviews go
+  // first). At its turn uiGate reuses that verdict only when the real merge's visual files are byte for byte the reviewed ones
+  // (git diff between the two merge commits, visual paths only): the gate still judges exactly what is pushed.
+  const preUi = new Map();      // repo -> { again, job }
+  const preUiNow = new Map();   // request id -> the promise of its review in flight
+  const PRE = (id) => `${id}-q`;
+  function preReview(repo) {
+    if (stopped || !started || !repoCfg(repo)?.uiReview) return;
+    const open = preUi.get(repo);
+    if (open) { open.again = true; return; }
+    const slot = { again: false, job: null };
+    preUi.set(repo, slot);
+    slot.job = (async () => {
+      await null;
+      do {
+        slot.again = false;
+        for (const r of queueOrder(repo)) {
+          if (stopped) return;
+          const p = preReviewOne(r).catch((e) => log('queued ui review failed', r.id, e?.message));
+          preUiNow.set(r.id, p);
+          try { await p; } finally { preUiNow.delete(r.id); }
+        }
+      } while (slot.again && !stopped);
+    })().finally(() => preUi.delete(repo));
+  }
+  const visualOnly = (cfg, files) => files.filter((f) => touchesVisual(cfg, [f]));
+  async function preReviewOne(r) {
+    const c = repoCfg(r.repo);
+    if (!c?.uiReview || r.state !== 'queued' || r.revertOf || (r.approvedBy && !r.ownerApproval)) return;
+    const tips = await remoteTips(r, c);
+    if (!tips) return;
+    // still good: same branch commit, and the target's visual files did not move since it was reviewed
+    const had = r.uiPre;
+    if (had?.head === tips.branch && had.base) {
+      if (had.base === tips.target) return;
+      const moved = await changedFiles(r, c, had.base, tips.target);
+      if (moved && !visualOnly(c.uiReview, moved).length) return;
+    }
+    const have = async (sha) => (await G(r, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
+    if (!(await have(tips.target)) || !(await have(tips.branch))) {
+      const f = await G(r, c, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=',
+        c.remote, `refs/heads/${c.target}`, `refs/heads/${r.branch}`]);
+      if (f.code !== 0 || !(await have(tips.target)) || !(await have(tips.branch))) return;
+    }
+    const diff = await G(r, c, ['diff', '--name-only', '-z', `${tips.target}...${tips.branch}`]);
+    const touched = diff.code === 0 ? diff.out.split('\0').filter(Boolean) : null;
+    if (!touched || !touchesVisual(c.uiReview, touched)) return;
+    const wt = path.join(dir, 'wt', PRE(r.id));
+    const drop = async () => { await G(r, c, ['worktree', 'remove', '--force', wt]); fs.rmSync(wt, { recursive: true, force: true }); await G(r, c, ['worktree', 'prune']); };
+    await ui.stopLeftover?.(PRE(r.id));
+    await drop();
+    try {
+      if ((await G(r, c, ['worktree', 'add', '--detach', wt, tips.target])).code !== 0) return;
+      const m = await git([...ident, 'merge', '--no-ff', '--no-edit', '-m', `queued UI review of ${r.branch}`, tips.branch], { cwd: wt, timeoutMs: 120_000 });
+      if (m.code !== 0) {
+        // conflicts outside the visual paths (VERSION.txt, notes) take the target's side: only the visual files are compared later
+        const u = await git(['diff', '--name-only', '--diff-filter=U', '-z'], { cwd: wt });
+        const cf = u.code === 0 ? u.out.split('\0').filter(Boolean) : [];
+        if (!cf.length || visualOnly(c.uiReview, cf).length) return;
+        if ((await git(['checkout', '--ours', '--', ...cf], { cwd: wt })).code !== 0) return;
+        if ((await git(['add', '--', ...cf], { cwd: wt })).code !== 0) return;
+        if ((await git([...ident, 'commit', '--no-edit'], { cwd: wt })).code !== 0) return;
+      }
+      const sha = await rev(r, c, 'HEAD', wt);
+      if (!sha || (r.state !== 'queued' && r.state !== 'running') || stopped) return;
+      const res = await ui.review(c.uiReview, { id: PRE(r.id), mode: 'pre-merge', tree: wt, base: tips.target, head: sha });
+      // a review that could not run or was stopped judged nothing: the slot reviews again
+      if (res.verdict === 'cannot' || res.verdict === 'absent' || reqs.get(r.id) !== r || (r.state !== 'queued' && r.state !== 'running')) return;   // running: its gate waits for this answer
+      r.uiPre = { head: tips.branch, base: tips.target, sha, at: iso(), ...res };
+      persist(r);
+    } finally { await drop(); }
+  }
+  // -> the queued review to reuse for this merge, or null. Waits for one in flight for this request; stops one for another
+  // request so the slot's own review never waits for the machine lock behind it.
+  async function queuedReview(r, c, sha) {
+    const mineNow = preUiNow.get(r.id);
+    for (const [id] of preUiNow) if (id !== r.id) await ui.stopLeftover?.(PRE(id));
+    if (mineNow) await mineNow;
+    const pre = r.uiPre;
+    if (!pre?.sha || pre.head !== r.branchSha) return null;
+    const d = await changedFiles(r, c, pre.sha, sha);
+    if (!d || visualOnly(c.uiReview, d).length) return null;
+    return pre;
+  }
+
   // ---- early conflict return (2026-11-28: 113 of 169 queue minutes went on requests that could never merge) ----------------
   // At enqueue and after each push to the target, every QUEUED request is merged on paper (git merge-tree: no checkout, no ref
   // moved) and its conflicts are sorted by the real merge's own rules. Only a file outside the conventions / union / regenerate
@@ -1541,6 +1650,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   const checks = new Map();   // repo -> { again, job }
   function precheck(repo) {
     if (stopped || !started) return;
+    preReview(repo);
     const open = checks.get(repo);
     if (open) { open.again = true; return; }
     const slot = { again: false, job: null };
@@ -1671,6 +1781,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       load(); started = true; stopped = false;
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
+      // a live-page review cut by a restart: run it again (within two hours of the deploy; older ones are dropped)
+      for (const r of reqs.values()) {
+        if (r.state !== 'deployed' || r.uiLive !== 'pending') continue;
+        const c = repoCfg(r.repo);
+        if (!c || now() - (Date.parse(r.endedAt) || 0) > 2 * 3600e3) { delete r.uiLive; persist(r); continue; }
+        const job = reviewLive(r, c).catch((e) => log('live ui review', r.id, e?.message)).finally(() => tailJobs.delete(job));
+        tailJobs.add(job);
+      }
       for (const repo of new Set([...reqs.values()].filter((x) => x.state === 'queued' || x.state === 'running').map((x) => x.repo))) { kick(repo); precheck(repo); }
       return this;
     },
@@ -1681,7 +1799,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // Queue order of a repo's queued requests (ids), as the picker will take them.
     queueOrder: (repo) => queueOrder(repo).map((x) => x.id),
     // Resolves when every worker has gone idle (tests, graceful shutdown).
-    async idle() { while (workers.size || tailJobs.size || cleanups.size || checks.size) await Promise.allSettled([...workers.values(), ...tailJobs, ...cleanups, ...[...checks.values()].map((x) => x.job)]); },
+    async idle() { while (workers.size || tailJobs.size || cleanups.size || checks.size || preUi.size) await Promise.allSettled([...workers.values(), ...tailJobs, ...cleanups, ...[...checks.values()].map((x) => x.job), ...[...preUi.values()].map((x) => x.job)]); },
     // (done-check O) the session's merged requests since `sinceMs`: [{ id, repo, branch, files, subjects }] (files of the merge vs the target it joined).
     async mergedFor(session, sinceMs = 12 * 3600e3) {
       const out = [];

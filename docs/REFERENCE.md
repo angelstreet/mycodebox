@@ -1886,6 +1886,15 @@ out of the way (`absent`). The export is a short fixed list (`EXPORT`: data and 
 `importlib` / subprocess by path (such a file must be under `EXPORT`). Third-party packages come from the service's
 `python3`. `test/ui-review-closure.test.js` also imports the real exported reviewer where a product clone exists.
 
+**Reviewed while queued** (2026-11-29): the pre-merge review used to run inside the serial slot (~4 min) while every request
+behind it waited. A queued request whose diff touches `uiReview.paths` is now merged on the current target in
+`<state>/integration/wt/<id>-q` (conflicts outside the visual paths take the target's side) and reviewed there, beside the
+worker, one at a time per repo, without `UI_REVIEW_FIRST` (review id `<id>-q`). It runs again when the branch moves or the
+target's visual files move. At its turn the gate reuses that verdict (step `ui-review`, `info.reused`, `uiReview.reused`)
+only when `git diff` between the queued merge commit and the real one shows no visual file: the verdict still covers exactly
+what is pushed. Otherwise, or after a `cannot`, the slot reviews as before; before it does, any queued review of another
+request is stopped so the slot never waits for the machine lock behind it. A queued `fail` returns the request at its turn.
+
 **A review that did not run** (`cannot`) returns the request without "Fix it on your branch". No `cannot` line from the
 reviewer (crash, timeout, failed export; `broke`) reads "not your branch"; its own `cannot` (no preview, no data) reads
 "fix your code only if the reason names it". Either one, before the merge or on the live pages, records the manager event
@@ -1894,7 +1903,7 @@ reviewer (crash, timeout, failed export; `broke`) reads "not your branch"; its o
 | Where | What | A fail |
 |---|---|---|
 | lane, after tests, before the push | request diff touches `uiReview.paths` (tests and `.md` do not count) | `returned`, `outcome: ui_review`; the table goes to the session; digest only, the owner is not told |
-| lane, after a deploy whose scope is in `liveScopes` | same paths | state `returned_after_deploy` (the merge stays) |
+| lane, after a deploy whose scope is in `liveScopes` | same paths; runs after the request is already final `deployed` (the requester and `integrate wait` are told at the deploy) | state `returned_after_deploy` (the merge stays), a second final line to the session |
 | nightly, first tick after 03:00 UTC | key pages, new findings only | manager event `ui-review:nightly:<day>` |
 | a `needs-owner` stop on something visual (`ui-review-ask.js`; the manager's `asks` alert of a finished turn) | the `.html` / `.svg` files the text names, else the session's branch (pictures are evidence, never the deliverable; a mockup shown only as a picture or artifact is asked for its HTML) | owner push held, table sent to the session; after 2 rounds the owner is pushed with "STILL FAILING"; a review that cannot run never swallows the ask |
 
