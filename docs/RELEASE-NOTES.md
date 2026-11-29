@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The reader keeps up with the terminal (owner 2026-11-29)** — the server watches the session file of each open card and tells the reader the moment it is written, and the reader may ask again after 250 ms instead of 1 s. In plain words: a reply shows in the reader within a fraction of a second of the terminal, not 2 s and more later · area: dashboard
+
 - **Notifications at the top right (owner 2026-11-29)** — the short notices ("name – Done", "needs you", confirmations) show under the top-right card's buttons instead of centred over the card text; "sent / delivered" shows right of the Attach button, next to Send (above it on a phone) · area: dashboard UI
 
 - **A failed lane test run can be read** — each test run saves its whole output to a file, and a returned request names it. The test runner no longer loses the list of failures and the totals when its output is read slowly. An acceptance sent with a message to a Mac session is refused with the call that records it, and the acceptance server test no longer waits a minute of real time. In plain words: when tests fail in the lane, the full record is there to say why. · area: integration

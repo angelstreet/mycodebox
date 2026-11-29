@@ -1059,6 +1059,8 @@ function connectSession(session) {
           fetch(`/api/pane/${encodeURIComponent(msg.session)}?lines=${entry.historyLines}`)
             .then((r) => r.ok ? r.json() : null).then((d) => { if (d) writeToTerm(msg.session, d.pane, { cols: msg.cols, rows: msg.rows }); }).catch(() => {});
         } else writeToTerm(msg.session, msg.pane, { cols: msg.cols, rows: msg.rows });
+      } else if (msg.type === 'transcript') {   // the session file was just written: the reader follows it now (transcript-watch.js)
+        if (visibleReader(msg.session)) liveReader.poke(msg.session);
       }
     } catch {}
   };

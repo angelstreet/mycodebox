@@ -176,6 +176,7 @@ import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversatio
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
+import { createTranscriptWatch } from './transcript-watch.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
@@ -2141,6 +2142,9 @@ function broadcast(session, payload) {
   }
 }
 
+// A viewed session's file changed: its reader asks for the conversation now, not on the next pane change (transcript-watch.js)
+const transcriptWatch = createTranscriptWatch({ findFile: (sid) => findSessionFile(sid), onChange: (session) => broadcast(session, { type: 'transcript', session }) });
+
 function broadcastStatus(payload) {
   const msg = JSON.stringify(payload);
   for (const ws of statusSubs) {
@@ -4032,6 +4036,7 @@ async function tick() {
       const c = lastSnapshots.get(name);
       if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
     }
+    transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.
     broadcastStatus({ type: 'status', status });
   } catch (err) {

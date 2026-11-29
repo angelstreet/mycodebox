@@ -3102,8 +3102,10 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
 - The reader's play button reads the summary only (owner 2026-11-28: "has to be the summary only"); never the STATUS line, the reply
   or the conversation. No summary in the turn: the play button is shown disabled (`.audio-chip.off`, the reason in its tooltip), with no text (owner, 2026-11-29).
 - The reader follows the terminal (owner 2026-11-29; `public/reader-sync.js`). Visible reader: every new terminal text on the
-  session socket, and a click on the session, refreshes the conversation (at most once a second, one request at a time, one more
-  1.5 s after the screen goes quiet; the 5 s timer is only a safety net). Other sessions: while the reader view is on and the tab
+  session socket, every write of its session file, and a click on the session, refresh the conversation (at most every 250 ms, one
+  request at a time, one more 1.5 s after the screen goes quiet; the 5 s timer is only a safety net). The server watches the session
+  file of each session with an open socket (`transcript-watch.js`, inotify) and sends `{ type: 'transcript' }` on that socket the moment
+  Claude writes it: the file is written ~0.8 s after the screen shows the text, so a refresh on the pane change alone lagged 2 s+ (owner 2026-11-29). Other sessions: while the reader view is on and the tab
   is visible, their reply and conversation (the newest 40 000 characters) are loaded in the background one at a time, so a click
   shows them at once (a printing session again every 15 s, a quiet one every 90 s; off when the browser asks to save data).
   `GET /api/transcript/<s>?since=<hash>` answers `{ unchanged: true }` when nothing is new; the server reads a session file again
