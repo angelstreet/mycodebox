@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The reader keeps up with the terminal (owner 2026-11-29)** — the server watches the session file of each open card and tells the reader the moment it is written, and the reader may ask again after 250 ms instead of 1 s. In plain words: a reply shows in the reader within a fraction of a second of the terminal, not 2 s and more later · area: dashboard
+
 - The merge check reads a repo's schema and migration files once per version of that folder instead of on every evaluation: on VirtualPyTest it spawned up to 300 git processes per check, about 140 a second on a busy lane. · area: host
 
 - **Notifications at the top right (owner 2026-11-29)** — the short notices ("name – Done", "needs you", confirmations) show under the top-right card's buttons instead of centred over the card text; "sent / delivered" shows right of the Attach button, next to Send (above it on a phone) · area: dashboard UI

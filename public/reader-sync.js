@@ -3,7 +3,7 @@
 //  - the visible reader: every new terminal text asks for the conversation again (createLiveSync);
 //  - the other sessions: their conversation is loaded ahead of the click (nextWarm picks which one is due).
 
-export const LIVE_GAP_MS = 1000;     // at most one refresh a second per visible reader
+export const LIVE_GAP_MS = 250;      // between two refreshes of a visible reader (was 1 s: with the file written ~0.8 s after the screen, the reader lagged 2 s)
 export const SETTLE_MS = 1500;       // one more after the screen went quiet: the session file can be written just after the screen showed the text
 
 // poke(key): something new is on screen. One run at a time per key, `gapMs` between starts; a poke during a run or a gap gives one more run.
