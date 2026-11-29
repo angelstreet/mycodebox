@@ -2528,6 +2528,21 @@ repository, run by the server in its own clone, one request at a time per repo (
      when the branch moves), a deploy scope included: it merges nothing and its deploy runs after the lane (int-1a226c8087e4d22cb, a
      full deploy of merged code, waited 15 min behind 5 merges).
   4. The rest, oldest first. `position` in the view follows this order.
+- **Docs side lane and doc-read absorb (owner / manager 2026-11-29, `integration-lane.js`, `scripts/doc-reads.py`).** A doc reader is a
+  test that really opens the file at run time, not one that copies it or names its path. Every lane test run (and test while queued)
+  runs under `scripts/doc-reads.py` (Linux inotify, no root): it records the `.md` files the test opened and the doc folders it listed
+  (`<state>/integration/tmp/<id>.reads.json`; `complete: false` when a watch fails = unknown). Two uses:
+  1. **Absorb**: a code turn whose push is beaten because the target moved re-merges; when everything the target gained since the
+     tested merge is `.md` (`isDocFile`) that the test never opened, no doc was deleted or renamed, and no added doc sits in a
+     folder it listed, the turn pushes without testing again (test step tail `moved by docs no test opens`). Anything else, or unknown, tests again. At most
+     5 absorbs on top of the 3 push tries.
+  2. **Side lane** (repos that do not deploy themselves: VirtualPyTest; mycodebox stays in the queue): a queued request whose changed
+     files are all `.md` docs merges beside a running code turn, in its own clone `<clone>-docs-side`, with the repo's own test
+     command (doc check and leak gate included). The code turn then absorbs it as above. Per-repo `docsSide: false` turns it off; a
+     branch that gains a non-doc commit while on the side lane is returned ("request it again").
+  Recorder limits: an exists / stat check (`test -f`, a link check) and a read from git objects (`git show`, `git cat-file`) are
+  not seen as opens; so a deleted or renamed doc always tests again, and a doc read only from git objects is not protected.
+  The recorder stays off when a test injects its own runner, or when python3 is missing (`defaultDocReads()`).
 
   **Reminders**: an approval ask (`needs_approval`) with no later request of its branch is sent again to the manager at 5 min, then every
   15 min, at most 8 times and not for an ask older than a day (`realertApprovals`, a 60 s timer; key `lane:approval-wait:<id>:<n>`, high
