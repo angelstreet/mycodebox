@@ -233,14 +233,20 @@ export function buildNumber(text) {
 // (take-target used to copy main's number into the merge, so the merge deployed as its parent's build). The rest
 // of the file (the label, the repo's own history line) stays the target's: the repo's own stamp tool owns that.
 // -> the new content | null   (no build number: the caller keeps the file as it is)
-export function restamp(target, sides = []) {
+// branch: the target branch. A `current:<label>-<YYYY.MM.DD>-<n>` line whose label is not the branch gets the branch
+// as its label: a merge made outside the lane (a GitHub pull request, 2026-11-29 virtualpytest #101) left main
+// labelled with a feature branch, and take-target then copied that label into every later merge (bug-06b27913).
+export function restamp(target, sides = [], branch = null) {
   const mine = buildNumber(target);
   if (!mine) return null;
   let next = mine.value;
   for (const s of sides) { const b = buildNumber(s); if (b && b.value > next) next = b.value; }
   next += 1;
   const t = String(target);
-  return t.slice(0, mine.index) + String(next) + t.slice(mine.index + mine.len);
+  const out = t.slice(0, mine.index) + String(next) + t.slice(mine.index + mine.len);
+  if (!branch) return out;
+  return out.replace(/^(current\s*[:=]\s*)(\S+)-(\d{4}\.\d{2}\.\d{2}-\d+)[ \t]*$/m,
+    (line, head, label, tail) => (label === branch ? line : `${head}${branch}-${tail}`));
 }
 
 // Normalized remote identity so https/ssh/credentialed spellings of one repository compare equal.
@@ -762,7 +768,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       } else {
         // take-target: the target's side, restamped with a build number above both sides' (the merge must not
         // reuse the target's build number). A file without a build number keeps the target's version as it is.
-        const next = ours.code === 0 ? restamp(ours.out, [theirs.out]) : null;
+        const next = ours.code === 0 ? restamp(ours.out, [theirs.out], c.target) : null;
         if (next != null) { fs.writeFileSync(path.join(wt, f), next); ok = true; }
         else ok = (await git(['checkout', '--ours', '--', f], { cwd: wt })).code === 0;
       }
@@ -853,7 +859,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       // file as it is made the merge reuse the target's build number, so the merge deployed as its parent's
       // build (two merges on 2026-10-23, virtualpytest). The two sides only: the merged file's number is one of
       // them, so the second pass (a conflict the merge step already resolved) lands on the same number.
-      const next = restamp(atTarget.out, [atBranch.code === 0 ? atBranch.out : '']);
+      const next = restamp(atTarget.out, [atBranch.code === 0 ? atBranch.out : ''], c.target);
       if (next != null) fs.writeFileSync(path.join(wt, f), next);
       if ((await git(['add', '--', f], { cwd: wt })).code !== 0) continue;
       files.push(f);

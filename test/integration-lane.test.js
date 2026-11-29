@@ -37,6 +37,13 @@ test('restamp: the target label with a build number above every side, the rest o
   assert.equal(restamp('# Changelog\n', ['1\n']), null);   // no build number: the caller keeps the file as it is
 });
 
+test('restamp with the target branch: a feature label on the target is put back to the target (bug-06b27913)', () => {
+  assert.equal(restamp('current:claude/x-9460ec-2026.11.29-96860\nprevious:main-2026.11.24-96833-118f53d\n', ['current:feat/y-2026.11.29-96861\n'], 'main'),
+    'current:main-2026.11.29-96862\nprevious:main-2026.11.24-96833-118f53d\n');
+  assert.equal(restamp('current:main-2026.10.23-89724\n', ['current:feat-2026.10.23-89730\n'], 'main'), 'current:main-2026.10.23-89731\n');
+  assert.equal(restamp('version: 1.2.3\n', [], 'main'), 'version: 1.2.4\n');   // no label: only the number moves
+});
+
 test('clean merge: merged, pushed to the bare remote, every transition notified', async () => {
   const w = makeWorld(); w.branch('feat', { 'new.js': 'x\n' });
   const { lane, events } = mk(w);
