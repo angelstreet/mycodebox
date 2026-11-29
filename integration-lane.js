@@ -285,7 +285,7 @@ export const scrubEnv = (env = process.env) => Object.fromEntries(Object.entries
 export function procIdentity(pid) {
   try {
     const f = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^[^]*\) /, '').split(' ');
-    return { pgid: Number(f[2]), start: f[19] };
+    return { ppid: Number(f[1]), pgid: Number(f[2]), start: f[19] };
   } catch { return null; }
 }
 // run(cmd, { cwd, timeoutMs, env, onData }) -> { code, out, timedOut }. `sh -c`, own process group so a timeout kills the tree.
@@ -343,12 +343,16 @@ export function createGithubCi({ exec = (argv, o) => new Promise((resolve) => {
 export function stopOwnLeftRuns(groupsDir, { log = () => {}, self = process.pid, kill = (g, s) => process.kill(-g, s) } = {}) {
   let names; try { names = fs.readdirSync(groupsDir).filter((n) => /^\d+\.json$/.test(n)); } catch { return 0; }
   let n = 0;
+  // never this server, its own group or any ancestor (a parent that leads its own group, e.g. the tmux server or `node --test`),
+  // whatever a record says: the pgid+start check alone let a record naming the parent through when the parent leads a group
+  const spare = new Set([self]);
+  for (let p = self, i = 0; p > 1 && i < 64; i += 1) { const id = procIdentity(p); if (!id) break; if (i === 0) spare.add(id.pgid); spare.add(id.ppid); p = id.ppid; }
   for (const name of names) {
     const pid = Number(name.slice(0, -5)), file = path.join(groupsDir, name);
     let rec; try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec = null; }
     if (rec && rec.server === self) continue;   // this server's own run
     const id = procIdentity(pid);
-    if (rec && id && pid > 1 && id.pgid === pid && String(id.start) === String(rec.start)) {
+    if (rec && id && pid > 1 && !spare.has(pid) && id.pgid === pid && String(id.start) === String(rec.start)) {
       try { kill(pid, 'SIGTERM'); n += 1; log('stopped a lane run left by the previous server', pid); } catch { /* already gone */ }
     }
     try { fs.rmSync(file, { force: true }); } catch { /* gone */ }
