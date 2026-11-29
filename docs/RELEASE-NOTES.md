@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- A restart of the dashboard now waits (10 min at most) for a lane merge or test that is running, as it already did for a UI review, instead of killing it and making the request test again. In plain words: a dashboard update no longer costs a queued branch its test run. · area: integration lane
 - A deploy of code already on main no longer waits behind the merges queued before it: the lane takes it with the quick requests, as it needs no merge or test. In plain words: "deploy what is merged" starts in seconds, not after the whole queue. · area: integration lane
 
 - **The reader keeps up with the terminal** — a click on a session shows its conversation at once (it is loaded in the background) and new terminal output reaches it in about a second, not 5 s or more · area: reader

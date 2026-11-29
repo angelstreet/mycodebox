@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -414,3 +414,38 @@ for (const bad of ['-1', '61', 'abc', '1.5']) {
     assert.equal(r.calls.length, 0);
   });
 }
+
+// A restart also throws away a lane merge or test of another repo (2026-11-29: a VirtualPyTest test started over, ~3 min lost).
+async function fakeLaneWork(t, dir, tree) {
+  const cwd = join(dir, 'integration', 'wt', tree); mkdirSync(cwd, { recursive: true });
+  const p = spawn('python3', ['-c', 'import time; print(1, flush=True); time.sleep(90)'], { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => p.kill('SIGKILL'));
+  await new Promise((r) => p.stdout.once('data', r));
+  return p;
+}
+
+test('a running lane merge or test is waited for, then the restart goes ahead after a fresh idle check', async (t) => {
+  const dir = tempDir(t);
+  const p = await fakeLaneWork(t, dir, 'int-1a226c8087e4d22cb');
+  const r = invoke(t, [response()], [], 0, { dir, env: { FAKE_REVIEW_PID: String(p.pid), FAKE_REVIEW_ENDS_S: '30' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /a lane merge or test is running, waiting up to 10 min/);
+  assert.equal(sleeps(r), 2);
+  assert.equal(restarts(r).length, 1);
+});
+
+test('lane work: a review tree (-q, -live), another state dir or GHOSTY_REVIEW_WAIT_MIN=0 does not delay the restart', async (t) => {
+  const dir = tempDir(t);
+  await fakeLaneWork(t, dir, 'int-abc-q'); await fakeLaneWork(t, dir, 'int-abc-live'); await fakeLaneWork(t, tempDir(t), 'int-abc');
+  const free = invoke(t, [response()], [], 0, { dir });
+  assert.equal(free.status, 0, free.stderr);
+  assert.equal(sleeps(free), 0);
+  const dir2 = tempDir(t);
+  await fakeLaneWork(t, dir2, 'int-abc');
+  const off = invoke(t, [response()], [], 0, { dir: dir2, env: { GHOSTY_REVIEW_WAIT_MIN: '0' } });
+  assert.equal(off.status, 0, off.stderr);
+  assert.equal(sleeps(off), 0);
+  const capped = invoke(t, [response()], [], 0, { dir: dir2, env: { GHOSTY_REVIEW_WAIT_MIN: '1', FAKE_FRESH: '1' } });
+  assert.match(capped.stderr, /a lane merge or test is still running after 1 min: going ahead/);
+  assert.equal(restarts(capped).length, 2, 'the call log holds both runs');
+});
