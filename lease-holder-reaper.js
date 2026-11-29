@@ -44,8 +44,10 @@ export function watchable(rows, { host = os.hostname(), sessionNames = [] } = {}
   const out = [];
   for (const l of rows || []) {
     if (l.mode !== 'exclusive' || l.system || l.deploy_id || SYSTEM_RE.test(l.agent || '')) continue;
-    if (l.holder_pid > 1 && l.holder_host === host) { out.push({ id: l.id, agent: l.agent, pid: l.holder_pid, src: 'claim', since: l.since }); continue; }
-    if (l.holder_pid != null) continue;                                  // a pid on another host
+    // holder_src 'agent-name' = the service only guessed the pid from the name (a date suffix is not a pid, bug-c7e5b53a): same rules as a name pid below
+    const guessed = l.holder_src === 'agent-name';
+    if (l.holder_pid > 1 && l.holder_host === host && !guessed) { out.push({ id: l.id, agent: l.agent, pid: l.holder_pid, src: 'claim', since: l.since }); continue; }
+    if (l.holder_pid != null && !(guessed && l.holder_host === host)) continue;   // a pid on another host
     const m = /^codebox:(.+)-(\d{2,9})$/.exec(l.agent || '');
     if (m && Number(m[2]) > 1 && !sessionNames.includes(`${m[1]}-${m[2]}`)) out.push({ id: l.id, agent: l.agent, pid: Number(m[2]), src: 'agent-name', since: l.since });
   }
