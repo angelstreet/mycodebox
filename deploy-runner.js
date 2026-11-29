@@ -32,7 +32,12 @@ export const flagsFor = (scope) => SCOPE_FLAGS[scope] || null;
 // SKIPPED_HOSTS=a,b, which becomes a catch-up request. A request with `hosts` (the catch-up) deploys only those.
 const skipsLeased = (d) => d.scope === 'full' || d.scope === 'host' || d.scope === 'server';   // server: a Pi's own server is skipped when that Pi is leased (TASK-129)
 const HOST_NAME = /^[A-Za-z0-9_.-]+$/;
+// update_core.sh's --host is the Linux hosts only: without --host-windows a host deploy left the Windows host on an old build for
+// days (2026-11-29). Only the VirtualPyTest env: other envs' update_core need not know the flag. --hosts and --skip-leased
+// filter the Windows list too, and an unreachable PC is dropped by the script's own probe.
+const WINDOWS_HOST_ENVS = new Set(['node1-vpt']);
 export const extraFlagsFor = (d) => [
+  ...(d.scope === 'host' && WINDOWS_HOST_ENVS.has(d.env) ? ['--host-windows'] : []),
   ...(skipsLeased(d) ? ['--skip-leased'] : []),
   ...(d.scope === 'host' && d.hosts?.length ? ['--hosts', d.hosts.join(',')] : []),
 ];

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import {
   askStats, laneStats, ciStats, loadAvgs, memAvailableMb, diskPct, inWindow,
   fetchSessions, collect, summarize, prevLine, run, FINAL_STATES, MEM_MIN_MB, hiddenAgentWork, hiddenAgentStats,
-  unitState, FAILOVER_UNIT, ownerStopStats, OWNER_STOP_UNCHECKED_MAX,
+  unitState, FAILOVER_UNIT, ownerStopStats, OWNER_STOP_UNCHECKED_MAX, loadReminders, dueReminders,
 } from '../scripts/harness-health-check.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -513,4 +513,16 @@ test('collect reads owner-stop-triage.jsonl; a missing file is no stop, not a mi
   assert.ok(!c0.notFound.includes('owner-stop-triage.jsonl'));
   writeFileSync(join(dir, 'owner-stop-triage.jsonl'), line({ at: ago(60e3), session: 'a', question: 'q', verdict: 'manager', source: 'opus' }) + '\n');
   assert.equal(collect({ stateDir: dir, now: NOW, box: {}, transcriptDir: join(dir, 'none'), failover: null }).ownerStops.toManager, 1);
+});
+
+test('dated reminders: silent before the lead time, a finding inside it and after the date; the tracked file parses', () => {
+  const list = [{ id: 'cert', due: '2027-11-28', leadDays: 45, title: 'Certificates expire', body: 'Renew.' }, { id: 'bad', due: 'soon' }];
+  assert.deepEqual(dueReminders(list, Date.UTC(2027, 9, 1)), []);
+  assert.deepEqual(dueReminders(list, Date.UTC(2027, 10, 1)).map((r) => [r.id, r.daysLeft]), [['cert', 27]]);
+  const { findings } = summarize({ ...collect({ stateDir: tmp('reminders-'), now: Date.UTC(2027, 11, 1), box: {} }), reminders: dueReminders(list, Date.UTC(2027, 11, 1)) }, null);
+  const f = findings.find((x) => x.key === 'harness-health:reminder-cert');
+  assert.match(f.title, /overdue since 2027-11-28/);
+  const tracked = loadReminders();
+  assert.ok(tracked.some((r) => r.id === 'tizen-certificates'));
+  assert.equal(dueReminders(tracked, Date.UTC(2027, 10, 1)).length, 1);
 });

@@ -1,0 +1,9 @@
+[
+  {
+    "id": "tizen-certificates",
+    "due": "2027-11-28",
+    "leadDays": 45,
+    "title": "Tizen signing certificates expire",
+    "body": "Renew them before this date or the TV app can no longer be signed (VirtualPyTest docs/agent/devices/SAMSUNG_TIZEN.md)."
+  }
+]

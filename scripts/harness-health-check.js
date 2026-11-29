@@ -43,6 +43,20 @@ export const MEM_MIN_MB = 2048;
 export const OWNER_STOP_UNCHECKED_MAX = 3;
 export const FINAL_STATES = ['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled'];
 
+// Dated reminders (scripts/reminders.json, tracked): a finding from `leadDays` before `due`, every day until the entry
+// is removed. A date written only in a doc fires nothing (approved suggestion, 2026-11-29: Tizen certificates).
+export const REMINDERS_FILE = new URL('./reminders.json', import.meta.url);
+export function loadReminders(file = REMINDERS_FILE) {
+  try { const l = JSON.parse(readFileSync(file, 'utf8')); return Array.isArray(l) ? l : []; } catch { return []; }
+}
+export function dueReminders(list, now) {
+  return list.flatMap((r) => {
+    const due = Date.parse(`${r?.due}T00:00:00Z`);
+    if (!r?.id || !Number.isFinite(due)) return [];
+    const daysLeft = Math.ceil((due - now) / 86400000);
+    return daysLeft <= (r.leadDays ?? 30) ? [{ ...r, daysLeft }] : [];
+  });
+}
 export const stateDir = () => process.env.GHOSTY_STATE_DIR || join(homedir(), '.local/state/ghosty');
 export const sessionsUrl = () => `${process.env.GHOSTY_URL || 'http://127.0.0.1:7777'}/api/sessions`;
 
@@ -328,7 +342,7 @@ export function collect({ stateDir: dir = stateDir(), now = Date.now(), hours = 
   const ownerStops = ownerStopStats(readLines(join(dir, 'owner-stop-triage.jsonl')).lines, win);   // no file = no stop checked yet, not a missing source
   const unit = failoverUnit();
   const fo = failover !== undefined ? failover : (unit ? { unit, state: unitState(unit) } : null);
-  return { date: new Date(now).toISOString().slice(0, 10), ...asks, decisions, ...lane, ci, box, hiddenAgentWork: h.count, hiddenAgentNames: h.names, failover: fo, ownerStops, notFound };
+  return { date: new Date(now).toISOString().slice(0, 10), ...asks, decisions, ...lane, ci, box, hiddenAgentWork: h.count, hiddenAgentNames: h.names, failover: fo, ownerStops, reminders: dueReminders(loadReminders(), now), notFound };
 }
 
 // ---- summarize (pure) -----------------------------------------------------------------------------------------------
@@ -365,6 +379,8 @@ export function summarize(today, prev) {
   const fo = today.failover;
   if (fo?.unit && fo.state && !FAILOVER_OK.includes(fo.state)) add('manager-failover', `${fo.unit} is ${fo.state}`, `With every Claude account used up, the MiniMax standby (mm-manager) cannot take over: the manager waits for the reset. Fix: sudo systemctl enable --now ${fo.unit} (REFERENCE "Manager failover").`);
   if ((today.approvalRefused || 0) > 0) add('approval-refused', `${today.approvalRefused} lane approval(s) refused`, `${today.approvalRefused} integration request(s) carried approvalRefused: the lane was asked to push or deploy and stopped. A refusal is a floor stop, not a bug — but a day with several means the autonomy switches disagree with the requesters.`);
+
+  for (const r of today.reminders || []) add(`reminder-${r.id}`, `${r.title}: ${r.daysLeft < 0 ? `overdue since ${r.due}` : `due ${r.due} (${r.daysLeft} days)`}`, `${r.body || ''} Once handled, change or remove the entry in scripts/reminders.json.`);
 
   const p = prev || null;
   const rows = [
