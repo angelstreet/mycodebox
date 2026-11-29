@@ -2,7 +2,8 @@
 // The id is handed out with the session's goal (goal-check.js createGoalStore: a new goal = a new task), the integration lane
 // stamps it on every request of that session (`task` on the request, `--task` for a Mac / cloud request), and each step lands
 // as one line of <stateDir>/tasks.jsonl: { at, task, kind, session?, ... }. Kinds: goal, request, lane (a lane state: merged,
-// deployed, returned, ...), live (the running version after a deploy, step 2), reopened (step 3), done (the session's done line).
+// deployed, returned, ...), live (the running version after a deploy, step 2), reopened (step 3: a failed post-deploy check; the task
+// stays open until a later deploy is proven, and the goal gate refuses a done line meanwhile), done (the session's done line).
 // `node scripts/task.js <id>` prints a task's record; it is the durable proof the done check and the owner can read.
 // Append-only: a line is ~300 bytes, a few hundred a day. Switch: manager.json `taskIds: false` stops new ids (server.js).
 import { appendFileSync, readFileSync, mkdirSync } from 'node:fs';
@@ -55,10 +56,35 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
       if (read().some((e) => e.task === task && e.kind === 'done' && e.line === String(line || '').slice(0, 400))) return null;
       return record(task, 'done', { session, status: kind, line: String(line || '').slice(0, 400) });
     },
+    // step 3: a failed post-deploy check reopens the task. Once per task + request + cause: returns the event when it is new (the
+    // caller wakes the session then), null when it was already recorded.
+    reopen(task, { session = null, request = null, cause, detail = '' } = {}) {
+      if (!isTaskId(task) || !cause) return null;
+      if (read().some((e) => e.task === task && e.kind === 'reopened' && e.request === request && e.cause === cause)) return null;
+      return record(task, 'reopened', { session, request, cause, detail: String(detail || '').slice(0, 300) });
+    },
+    // the reopen still open: the last one with no later proof (a live match, or a deploy whose live answer is not a mismatch)
+    openReopen(task) {
+      if (!isTaskId(task)) return null;
+      let open = null;
+      for (const e of read()) {
+        if (e.task !== task) continue;
+        if (e.kind === 'reopened') open = e;
+        else if (open && ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed' && e.request !== open.request))) open = null;
+      }
+      return open;
+    },
+    // the running version after a deploy (step 2): verdict match | mismatch | unknown | failed (a self-deploy restart that failed)
+    live(r, { verdict, running = null, reason = null, hosts = null } = {}) {
+      if (!isTaskId(r?.task) || !verdict) return null;
+      return record(r.task, 'live', { session: r.forSession || r.session || null, request: r.id, repo: r.repo, verdict, sha: r.deployed?.sha || r.selfDeploy?.newSha || r.mergeSha || null,
+        ...(running ? { running } : {}), ...(hosts ? { hosts } : {}), ...(reason ? { reason: String(reason).slice(0, 200) } : {}) });
+    },
     // a lane notice -> one line (the request and what it proves)
     lane(r, event) {
       if (!isTaskId(r?.task) || !event?.state) return null;
       const d = r.deployed || {};
+      if (event.state === 'deployed' && d.live?.verdict) this.live(r, { verdict: d.live.verdict, hosts: { match: d.live.match.length, mismatch: d.live.mismatch.map((h) => `${h.host}/${h.service}`), unknown: d.live.unknown.map((h) => `${h.host}/${h.service}`) } });
       return record(r.task, 'lane', { session: r.forSession || r.session || null, request: r.id, repo: r.repo, branch: r.branch, state: event.state,
         ...(r.mergeSha ? { mergeSha: r.mergeSha } : {}), ...(event.state === 'deployed' ? { deploy: d.id || r.deployId || null, version: d.version || r.deployVersion || null, scope: r.deployScope || null } : {}),
         ...(r.reason && event.final ? { reason: String(r.reason).slice(0, 200) } : {}) });

@@ -133,6 +133,9 @@ import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBac
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
+import { liveFromLog, readCommit } from './live-version.js';
+// Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
+const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
@@ -1470,6 +1473,7 @@ function answerRemote(req, session, by, payload) {
 const handedOff = (name) => claimedElsewhere(foundBugs.claimsNow(), Object.entries(latest?.status || {}).filter(([, st]) => st?.state !== 'dead').map(([n]) => n), name);
 const goalGate = createGoalGate({
   stateDir: STATE_DIR,
+  reopenedOf: (name) => { const t = goals.get(name)?.task; return t ? tasks.openReopen(t) : null; },
   onDone: (name, ls) => { const t = goals.get(name)?.task; if (t) tasks.done(t, { session: name, line: ls.line, kind: ls.kind }); },
   suggestions,
   elsewhereOf: handedOff,
@@ -3746,7 +3750,7 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, sessions: lastSnapshots.size, port: PORT, eventLoop: lagMonitor.snapshot(), claudeAccounts: (({ total, usable, allUsedUp }) => ({ total, usable: usable.length, allUsedUp }))(accountsHealth(STATE_DIR)) }));
+    res.end(JSON.stringify({ ok: true, runningCommit: RUNNING_COMMIT, sessions: lastSnapshots.size, port: PORT, eventLoop: lagMonitor.snapshot(), claudeAccounts: (({ total, usable, allUsedUp }) => ({ total, usable: usable.length, allUsedUp }))(accountsHealth(STATE_DIR)) }));
     return;
   }
 
@@ -3836,8 +3840,17 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
     return effectiveGrants(await v2.store.events(id)).some((e) => e.payload.grants?.request_kind === 'integration' && (e.payload.grants.keys || []).some((k) => k.startsWith('integration:merge:') && k.endsWith(`:${sha}`))); },
   deploys: { request: (o) => (integrationHooks.deploys ? integrationHooks.deploys.request(o) : Promise.reject(new Error('deploy adapter not wired'))),
     wait: (id) => integrationHooks.deploys.wait(id),
-    find: (o) => (integrationHooks.deploys ? integrationHooks.deploys.find(o) : Promise.resolve(null)) },
-  notify: (r, e) => { if (e?.kind !== 'step') tasks.lane(r, e); return integrationHooks.notify(r, e); }, taskOf: (s) => (s ? goals.taskOf(s) : null), log: (...a) => console.error('[integration]', ...a),
+    find: (o) => (integrationHooks.deploys ? integrationHooks.deploys.find(o) : Promise.resolve(null)),
+    // the live version check of a VPT deploy: its `live` progress lines (live-version.js)
+    live: async (id) => { const lv = liveFromLog(await deployRunner.logTail(id, 20000)); return lv.verdict === 'none' ? null : lv; } },
+  notify: (r, e) => {
+    if (e?.kind !== 'step') {
+      tasks.lane(r, e);
+      // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
+      if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) tasks.reopen(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
+    }
+    return integrationHooks.notify(r, e);
+  }, taskOf: (s) => (s ? goals.taskOf(s) : null), log: (...a) => console.error('[integration]', ...a),
   // deploy.kind 'self': safe-restart.sh is launched via the tmux server (outside this unit) as the last step, after the request is done
   restart: createTmuxRestart({ tmux: TMUX }),
   // a merge item (infra paths, no owner push) is mapped to a manager event; other items (self-deploy refusals, restart errors) arrive as ready events
@@ -4225,6 +4238,15 @@ server.listen(PORT, HOST, async () => {
     readExit: async (f) => { try { const n = parseInt(await readFile(f, 'utf8'), 10); return Number.isInteger(n) ? { code: n, at: (await stat(f)).mtimeMs } : null; } catch { return null; } },
     startedAt: Date.now() - process.uptime() * 1000,
     retry: (id) => integrationLane.retryRestart(id),
+    runningCommit: () => RUNNING_COMMIT,
+    contains: async (live, newer, older) => { try { await exec('git', ['-C', live, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } },
+    onResult: (r, v) => {
+      tasks.live(r, { verdict: v.ok ? 'match' : v.live?.contains === false ? 'mismatch' : 'failed', running: v.live?.running || null, reason: v.reason || null });
+      // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
+      const who = r.forSession || r.session;
+      const ro = v.ok ? null : tasks.reopen(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });
+      if (ro && who) harnessSend(who, `Integration ${r.id} merged but is not live: ${v.reason}. Task ${r.task} is reopened: fix it and integrate request again (node scripts/task.js ${r.task}).`).catch((e) => console.error('[restart-check] reopen wake', e.message));
+    },
     managerItem: (e) => managerEvents.record(e) });
   setTimeout(() => restartCheck.tick(), 60000).unref?.();
   setInterval(() => restartCheck.tick(), 120000).unref?.();

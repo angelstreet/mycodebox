@@ -21,12 +21,16 @@ export function unitsFor(changed) {
 
 // Pure: exitCode = the waiter's exit (number) ; starts = { unit: ms | null (not installed) } ; restartAt = ms.
 // -> { ok, units: [{ unit, startedAt, ok }], reason }
-export function verdict({ exitCode, starts, restartAt }) {
+// live = { running, expected, contains: true | false | null } (Harness v2 step 2): the commit this process started on must contain the
+// merged one; null = not known (never a failure). A later merge running is fine: it contains this one.
+export function verdict({ exitCode, starts, restartAt, live = null }) {
   const units = Object.entries(starts).map(([unit, t]) => ({ unit, startedAt: Number.isFinite(t) ? new Date(t).toISOString() : null, ok: Number.isFinite(t) ? t > restartAt : null }));
   const stale = units.filter((u) => u.ok === false).map((u) => u.unit);
+  const notLive = live?.contains === false ? `runs ${String(live.running || 'unknown').slice(0, 12)}, which does not contain the merged ${String(live.expected || '').slice(0, 12)}` : '';
   if (exitCode !== 0) return { ok: false, units, reason: `safe-restart exited ${exitCode}${stale.length ? `; still on old code: ${stale.join(', ')}` : ''}` };
-  if (stale.length) return { ok: false, units, reason: `still on old code: ${stale.join(', ')} (started before the restart was scheduled)` };
-  return { ok: true, units, reason: '' };
+  if (stale.length) return { ok: false, units, ...(live ? { live } : {}), reason: `still on old code: ${stale.join(', ')} (started before the restart was scheduled)` };
+  if (notLive) return { ok: false, units, live, reason: notLive };
+  return { ok: true, units, ...(live ? { live } : {}), reason: '' };
 }
 
 // listDeployed() -> lane.list({ state: 'deployed' }) ; getReq(id) -> lane.get(id) ; changedPaths(live, from, to) -> [paths] ;
@@ -34,7 +38,7 @@ export function verdict({ exitCode, starts, restartAt }) {
 // exit file's mtime). startedAt = this process start (ms): a waiter that exited before it ran its restart unwatched, so the
 // request is recorded `ok: null, unwatched: true` (no item, never logged live) instead of being judged after the fact.
 export function createRestartCheck({ stateDir, listDeployed, getReq = () => null, changedPaths, unitStartMs, readExit, managerItem = () => {},
-  startedAt = null, retry = null, now = Date.now, fs = fsp, log = console } = {}) {
+  startedAt = null, retry = null, runningCommit = () => null, contains = async () => null, onResult = () => {}, now = Date.now, fs = fsp, log = console } = {}) {
   const file = join(stateDir, 'integration', FILE_NAME);
   let done = null, busy = false;
   async function load() { try { const j = JSON.parse(await fs.readFile(file, 'utf8')); done = j && typeof j === 'object' ? j : {}; } catch { done = {}; } }
@@ -62,7 +66,10 @@ export function createRestartCheck({ stateDir, listDeployed, getReq = () => null
         try { changed = await changedPaths(sd.live, sd.prevSha, sd.expectedSha || sd.newSha); } catch { /* unknown: the base units only */ }
         const starts = {};
         for (const u of unitsFor(changed)) { try { starts[u] = await unitStartMs(u); } catch { starts[u] = null; } }
-        const v = verdict({ exitCode, starts, restartAt: at });
+        const expected = sd.expectedSha || sd.newSha || null, running = runningCommit();
+        let live = null;
+        if (expected && running) { let c = null; try { c = running === expected ? true : await contains(sd.live, running, expected); } catch { c = null; } live = { running, expected, contains: c }; }
+        const v = verdict({ exitCode, starts, restartAt: at, live });
         // a waiter that gave up and left a unit on old code is launched again (lane retryRestart: guarded, capped); judged again when it exits
         if (retry && exitCode !== 0 && v.units.some((u) => u.ok === false)) {
           let again; try { again = await retry(r.id); } catch (e) { again = { retried: false, reason: `retry failed: ${e.message}` }; }
@@ -76,6 +83,7 @@ export function createRestartCheck({ stateDir, listDeployed, getReq = () => null
         }
         done[r.id] = { at: t, ok: v.ok };
         out.push({ id: r.id, ...v });
+        try { onResult(r, v); } catch (e) { log.error?.('[restart-check] onResult', e.message); }
         if (!v.ok) {
           try {
             await managerItem({ key: `integration:${r.id}:not-live`, priority: 'high', url: '/?integration=1',

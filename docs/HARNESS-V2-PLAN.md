@@ -107,8 +107,8 @@ Records: `requests.jsonl` (seq, priority, steps), `deploys/<id>.log`, lease jour
 |---|---|---|---|---|---|
 | 0 | Baseline per repo (**live** 2026-11-29) | `scripts/harness-baseline.js` → `<state>/harness-v2/baseline-<repo>-<date>.json` | – | one saved file per repo | – |
 | 1 | Task id (**live** 2026-11-29: `tasks.js`, `<state>/tasks.jsonl`, `scripts/task.js`; found-bug link comes with step 3) | `goals.json` → task records, `integrate`, lane, goal gate | 0 | one id across session, request, proof | switch off |
-| 2 | Live version check | VPT health routes, `update_core.sh`, `restart-check.js`, `deploy-live.js` | 1 | deploy left on old code returns itself | record-only switch |
-| 3 | Failed fix stays owned; bug `reopened` state | `integration-lane.js`, found-bugs | 1 | forced live failure reopens the task, wakes owner once | switch |
+| 2 | Live version check (**built** 2026-11-29: `REVISION` + `running_commit`, `live-version.js`, restart-check commit rule) | VPT health routes, `update_core.sh`, `restart-check.js`, `deploy-live.js` | 1 | deploy left on old code returns itself | record-only switch |
+| 3 | Failed fix stays owned (**built** 2026-11-29: `tasks.reopen`, goal gate `reopenedOf`; the found-bug `reopened` state is not built yet) | `integration-lane.js`, found-bugs | 1 | forced live failure reopens the task, wakes owner once | switch |
 | 4 | Interrupt, do not wait: abort non-priority at any hour, lease note; Take Control priority lease | `lease-service.js`, `deployment_scheduler.py`, device control | 2 | scenario on a test host: 0 min waited, lease shows the interruption | restore today's yield rules by setting |
 | 5 | Priority, ageing, `--after`, scope from files | `integration-lane.js` `queueOrder`, `session-cap.js` | 1 | replay last week: urgent first, none waits > 2 h; scope matches 50 merges | FIFO by setting |
 | 6 | Owner answer delivered once; phone summary | `owner-asks.js`, `pending-wakes.js`, `push.js` | 1 | next real question: one push, one delivery | old path |

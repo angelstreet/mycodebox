@@ -2799,10 +2799,35 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
 - **Recorded.** Each step is one line of `<state>/tasks.jsonl`: `goal`, `lane` (every lane state of its requests, with the merge
-  sha and the deploy id and version), `done` (the session's done line, once per distinct line, from the goal gate). Steps 2 and 3
-  add `live` and `reopened`.
+  sha and the deploy id and version), `done` (the session's done line, once per distinct line, from the goal gate), `live` (step 2)
+  and `reopened` (step 3).
 - **Read.** `node scripts/task.js <id>` or `--session <name>` (`--json` for the full history).
 - **Switch.** `manager.json` `taskIds: false` stops new ids; requests then carry none (today's behavior).
+
+### Live version check (Harness v2 step 2, 2026-11-29)
+
+A deploy counts only when the restarted process runs the merged commit (`live-version.js`).
+
+- **VirtualPyTest.** `update_core.sh` writes `REVISION` (the commit it pushes; untracked, outside every code id) into the tree
+  before the push. The server and each host read it once at start (`shared/src/lib/utils/running_version.py`) and report it as
+  `running_commit` in `/server/health`, `/host/system/health`, host registration and ping. After each server or host restart the
+  script compares it with the pushed commit and prints `VPT_PROGRESS {"phase":"live","state":"ok|skipped|failed"}`; a mismatch
+  fails that target's health gate, so the deploy fails. A process that reports none (or a bundle with no `REVISION`) is `skipped`,
+  never a failure. Switch: `VPT_LIVE_VERSION_CHECK=0`.
+- **The lane** reads those lines from the deploy log (`deploys.live`, `liveFromLog`) and keeps them on the request as
+  `deployed.live` `{ verdict: match|mismatch|unknown, match[], mismatch[], unknown[] }`; a task gets a `live` event.
+- **mycodebox.** The server reads its commit once at start (`runningCommit` in `/api/health`). `restart-check.js` requires it to
+  contain the merged commit (`git merge-base --is-ancestor`; a later merge running is fine); otherwise the request is "merged but not
+  live" (the usual high manager item) and the task gets a `live` event `mismatch`.
+
+### Failed fix stays with its owner (Harness v2 step 3, 2026-11-29)
+
+- A post-deploy check that fails reopens the task: a lane request that ends `deploy_failed` or `returned_after_deploy`, or a
+  self-deploy that restart-check finds not live. `tasks.reopen` records one `reopened` event per task + request + cause.
+- **One wake.** For a lane failure the lane's own result message is the wake; for a self-deploy not live, the server sends the
+  session one message when the event is new. The same failure never wakes twice (the record is read back after a restart).
+- **No done meanwhile.** The goal gate (`reopenedOf`) sends a done line of a reopened task back once per line, with the cause, until a
+  later request is deployed with no mismatch or a self-deploy is proven live (`tasks.openReopen`).
 
 ### Goal check (owner, 2026-11-11)
 
