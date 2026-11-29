@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Dialogs open in the middle; readable links (owner 2026-11-29)** — every dialog, the answer card included, is centred on desktop and phone instead of sitting at the bottom, and links use the dashboard accent colour instead of the browser blue · area: dashboard UI
+
 - **A deploy counts only when the new code runs** — VirtualPyTest deploys now check, after each server and host restart, that the process reports the commit just pushed, and fail when the old one still runs; the lane keeps the answer on the request, and mycodebox's restart check also requires the running commit to contain the merge. A failed check after a deploy reopens the task: the session is told once and its done line is sent back until a later deploy is proven. In plain words: "deployed" now means "running", and a fix that did not land stays with whoever made it · area: harness-v2
 
 - Server tests that start a server against a private tmux socket now pass `TMUX_TMPDIR` to it, so they also run with a private tmux directory (`env -u TMUX TMUX_TMPDIR=$(mktemp -d) npm test`), the safe way after the 2026-11-29 tmux loss. In plain words: the tests can be run fully apart from the live sessions · area: tests
