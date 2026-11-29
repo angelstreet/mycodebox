@@ -42,6 +42,11 @@ if (command === 'sleep') {
     const gone = () => { try { return !fs.readFileSync('/proc/' + process.env.FAKE_REVIEW_PID + '/cmdline').length; } catch { return true; } };
     while (!gone()) {}
   }
+  // the lane's hold ends after N s of waiting (the in-turn review finished, or the queued self deploy was done)
+  if (process.env.FAKE_HOLD_CLEAR_S && Number(read('elapsed', 0)) >= Number(process.env.FAKE_HOLD_CLEAR_S) * 1000) {
+    const f = path.join(dir, 'integration', 'restart-hold.json');
+    const h = JSON.parse(fs.readFileSync(f, 'utf8')); fs.writeFileSync(f, JSON.stringify({ ...h, turnReviews: [], selfAhead: [] }));
+  }
 }
 if (command === 'sudo') { const n = Number(read('sudos', 0)); write('sudos', n + 1); process.exit(Array.isArray(input.sudoCode) ? input.sudoCode[Math.min(n, input.sudoCode.length - 1)] : input.sudoCode); }
 if (command === 'systemctl') console.log('0');
@@ -497,3 +502,82 @@ for (const bad of ['-1', '121', 'abc']) {
     assert.equal(r.calls.length, 0);
   });
 }
+
+// ---- lane hold (manager 2026-11-29): in-turn UI reviews and self deploys queued close behind --------------------------------
+// The hold file names the running server's pid; a fake "server.js" process stands in for it.
+async function fakeServer(t) {
+  const p = spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)', 'server.js'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => p.kill('SIGKILL'));
+  await new Promise((r) => p.stdout.once('data', r));
+  return p;
+}
+function writeHold(dir, pid, h) {
+  mkdirSync(join(dir, 'integration'), { recursive: true });
+  writeFileSync(join(dir, 'integration', 'restart-hold.json'), JSON.stringify({ pid, at: NOW, turnReviews: [], selfAhead: [], ...h }));
+}
+
+test('hold: an in-turn UI review (even one waiting for the machine) holds the restart until it ends', async (t) => {
+  const dir = tempDir(t); const srv = await fakeServer(t);
+  writeHold(dir, srv.pid, { turnReviews: [{ id: 'int-1a2292ba3566daaa1', repo: 'virtualpytest', since: 'x' }] });
+  const r = invoke(t, [response()], ['--wait', '10'], 0, { dir, env: { FAKE_HOLD_CLEAR_S: '60' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /the in-turn UI review of int-1a2292ba3566daaa1 is running, waiting up to 8 min for it \(restart pending, not live yet\)/);
+  assert.doesNotMatch(r.stderr, /CUT A TURN/);
+  assert.equal(sleeps(r), 4);
+  assert.equal(restarts(r).length, 1);
+});
+
+test('hold: the in-turn wait has a limit (8 min): then it restarts, says it cut a turn and logs it', async (t) => {
+  const dir = tempDir(t); const srv = await fakeServer(t);
+  writeHold(dir, srv.pid, { turnReviews: [{ id: 'int-aaa', repo: 'virtualpytest' }] });
+  const r = invoke(t, [response()], [], 0, { dir, env: { FAKE_FRESH: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /CUT A TURN: the in-turn UI review of int-aaa is still running after 8 min/);
+  assert.equal(sleeps(r), 32);
+  assert.equal(restarts(r).length, 1);
+  const cut = readFileSync(join(dir, 'integration', 'restart-cuts.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual([cut.length, cut[0].kind, cut[0].ids, cut[0].waitedMin], [1, 'turn-review-cut', 'int-aaa', 8]);
+});
+
+test('hold: self deploys queued close behind share the restart, at most restartGatherMin', async (t) => {
+  const dir = tempDir(t); const srv = await fakeServer(t);
+  writeHold(dir, srv.pid, { selfAhead: ['int-next'] });
+  const a = invoke(t, [response()], [], 0, { dir, env: { FAKE_HOLD_CLEAR_S: '30' } });
+  assert.equal(a.status, 0, a.stderr);
+  assert.match(a.stderr, /the self deploy of int-next \(queued close behind: one restart for both\) is running, waiting up to 10 min/);
+  assert.equal(sleeps(a), 2);
+  const dir2 = tempDir(t);
+  writeFileSync(join(dir2, 'integration.json'), JSON.stringify({ restartGatherMin: 1, repos: {} }));
+  writeHold(dir2, srv.pid, { selfAhead: ['int-stuck'] });
+  const b = invoke(t, [response()], [], 0, { dir: dir2, env: { FAKE_FRESH: '1' } });
+  assert.equal(b.status, 0, b.stderr);
+  assert.match(b.stderr, /int-stuck .* still not deployed after 1 min: restarting without it/);
+  assert.equal(sleeps(b), 4);
+  assert.equal(restarts(b).length, 1);
+});
+
+test('hold: switches and staleness. GHOSTY_REVIEW_WAIT_MIN=0 (restart at once), restartTurnReviewWaitMin 0, a dead pid: no wait', async (t) => {
+  const srv = await fakeServer(t);
+  const hold = { turnReviews: [{ id: 'int-aaa' }], selfAhead: ['int-b'] };
+  const d1 = tempDir(t); writeHold(d1, srv.pid, hold);
+  const now = invoke(t, [response()], [], 0, { dir: d1, env: { GHOSTY_REVIEW_WAIT_MIN: '0' } });
+  assert.deepEqual([now.status, sleeps(now), restarts(now).length], [0, 0, 1], now.stderr);
+  const d2 = tempDir(t); writeHold(d2, srv.pid, hold);
+  writeFileSync(join(d2, 'integration.json'), JSON.stringify({ restartTurnReviewWaitMin: 0, restartGatherMin: 0, repos: {} }));
+  const off = invoke(t, [response()], [], 0, { dir: d2 });
+  assert.deepEqual([off.status, sleeps(off), restarts(off).length], [0, 0, 1], off.stderr);
+  const d3 = tempDir(t); writeHold(d3, 999999999, hold);
+  const dead = invoke(t, [response()], [], 0, { dir: d3 });
+  assert.deepEqual([dead.status, sleeps(dead), restarts(dead).length], [0, 0, 1], dead.stderr);
+  const d4 = tempDir(t); writeHold(d4, process.pid, hold);   // a live pid that is not a server.js process
+  const other = invoke(t, [response()], [], 0, { dir: d4 });
+  assert.deepEqual([other.status, sleeps(other)], [0, 0], other.stderr);
+});
+
+test('hold: the deploy guard still decides; a busy deploy is never bypassed by the hold ending', async (t) => {
+  const dir = tempDir(t); const srv = await fakeServer(t);
+  writeHold(dir, srv.pid, { turnReviews: [{ id: 'int-aaa' }] });
+  const r = invoke(t, [response(snapshot({ running: { test: 'test-deploy' } }))], [], 0, { dir });
+  assert.notEqual(r.status, 0);
+  assert.equal(restarts(r).length, 0);
+});

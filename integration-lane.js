@@ -202,6 +202,8 @@ export function validateConfig(raw) {
       ...(c.testWhileQueued === true ? { testWhileQueued: true } : {}),
       ...(['stacked', 'target', 'off'].includes(c.uiReviewWhileQueued) ? { uiReviewWhileQueued: c.uiReviewWhileQueued } : {}),
       ...(['priority', 'off'].includes(c.uiReviewLockOrder) ? { uiReviewLockOrder: c.uiReviewLockOrder } : {}),
+      ...(c.uiReviewKeepOnDocs === false ? { uiReviewKeepOnDocs: false } : {}),
+      ...(Array.isArray(c.uiReviewKeepAlso) ? { uiReviewKeepAlso: c.uiReviewKeepAlso.filter((x) => typeof x === 'string' && x && !x.includes('*')) } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
   return { repos, settleMs: globalSettle, errors };
@@ -499,7 +501,27 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
   const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); };   // the target moved: queued ones may conflict now
   const writeRequest = createRequestWriter(file);
-  const persist = (r) => { try { writeRequest(r); } catch (e) { log('persist failed', e.message); } };
+  const persist = (r) => { try { writeRequest(r); } catch (e) { log('persist failed', e.message); } writeHold(); };
+  // ---- restart hold (manager 2026-11-29: five self-deploy restarts in 23 min cut one VirtualPyTest turn's UI review each time) ----
+  // scripts/safe-restart.sh reads <state>/integration/restart-hold.json: the in-turn UI reviews running now (also while they wait
+  // for the machine lock, which its /proc look cannot see) and the self-deploy requests still queued or running, so close deploys
+  // share one restart. Written by this process only (pid): a file whose pid is gone is ignored there. Best effort, never blocks.
+  const HOLD_FILE = path.join(dir, 'restart-hold.json');
+  const turnReviews = new Map();   // request id -> { repo, since }
+  let holdDue = false;
+  function writeHold() {
+    if (holdDue) return;
+    holdDue = true;
+    setImmediate(() => {
+      holdDue = false;
+      try {
+        const selfAhead = [...reqs.values()].filter((x) => (x.state === 'queued' || x.state === 'running') && repoCfg(x.repo)?.deploy?.kind === 'self').map((x) => x.id);
+        if (!fs.existsSync(dir)) return;   // never recreate a removed state dir
+        fs.writeFileSync(`${HOLD_FILE}.tmp`, JSON.stringify({ pid: process.pid, at: now(), turnReviews: [...turnReviews].map(([id, v]) => ({ id, ...v })), selfAhead }));
+        fs.renameSync(`${HOLD_FILE}.tmp`, HOLD_FILE);
+      } catch (e) { log('restart hold', e.message); }
+    });
+  }
   let lastTold = Promise.resolve();   // the latest notify call, so a self deploy can let the notice out before its restart
   const emit = (r, event) => {
     try { lastTold = Promise.resolve(notify(view(r), { at: iso(), ...event })).catch((e) => log('notify failed', e?.message)); } catch (e) { log('notify failed', e?.message); lastTold = Promise.resolve(); }
@@ -1205,12 +1227,41 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         u = { ...kept, reused: { sha: at, base, at: when } };
         return { ok: u.verdict !== 'fail', tail: `${u.summary} (reviewed while queued on ${c.target} ${base.slice(0, 12)}; this merge's visual files are the same)`, info: { verdict: u.verdict, dir: u.dir, reused: true } };
       }
-      u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true, ...lockOrder(c, 'turn') });
+      const kept = await keptTurnReview(r, c, wt, targetSha, sha).catch((e) => { log('kept ui review', r.id, e.message); return null; });
+      if (kept) {
+        u = { ...kept.u, kept: { sha: kept.sha, base: kept.base, at: kept.at, landed: kept.landed } };
+        return { ok: true, tail: `${u.summary} (reviewed in this turn on ${c.target} ${kept.base.slice(0, 12)}; only docs landed on ${c.target} since: ${kept.landed.slice(0, 5).join(', ')}${kept.landed.length > 5 ? ', …' : ''})`, info: { verdict: u.verdict, dir: u.dir, kept: true } };
+      }
+      turnReviews.set(r.id, { repo: r.repo, since: iso() }); writeHold();
+      try {
+        u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true, ...lockOrder(c, 'turn') });
+      } finally { turnReviews.delete(r.id); writeHold(); }
       return { ok: u.verdict !== 'fail' && u.verdict !== 'cannot', tail: u.summary, info: { verdict: u.verdict, dir: u.dir } };
     });
-    r.uiReview = u; persist(r);
+    r.uiReview = u;
+    // a verdict that lets the merge on is kept for this turn: a refused push re-merges, and keptTurnReview decides whether it still holds
+    if (['pass', 'partial', 'skip'].includes(u.verdict) && !u.kept) r.uiTurn = { u, sha, base: targetSha, branchSha: r.branchSha, at: iso() };
+    persist(r);
     if (u.verdict === 'fail') throw new Ret(`UI review before the merge: ${u.summary}`, uiReviewLines(u), { outcome: 'ui_review' });
     if (u.verdict === 'cannot') throw new Ret(`UI review could not run, so nothing was merged: ${u.summary}`, uiReviewLines(u), { outcome: 'ui_review' });
+  }
+
+  // A refused push (the target moved) re-merges and used to pay a full second review (~6 min). The verdict this turn already got
+  // holds only when (manager 2026-11-29): the branch is the same commit, the old target is an ancestor of the new one, every file
+  // that landed on the target since is a doc (isDocFile) that no review path matches, or one of the repo's `uiReviewKeepAlso`
+  // paths (default none), and the new merge differs from the reviewed one in those files only. Anything else, or any git error:
+  // reviewed again. `uiReviewKeepOnDocs: false` turns it off. -> { u, sha, base, at, landed } | null
+  async function keptTurnReview(r, c, wt, targetSha, sha) {
+    const t = r.uiTurn;
+    if (c.uiReviewKeepOnDocs === false || !t?.u || !t.sha || !t.base || t.branchSha !== r.branchSha) return null;
+    if (t.base !== targetSha && (await git(['merge-base', '--is-ancestor', t.base, targetSha], { cwd: wt, timeoutMs: 60_000 })).code !== 0) return null;
+    const landed = t.base === targetSha ? [] : await changedFiles(r, c, t.base, targetSha, wt);
+    const diff = await changedFiles(r, c, t.sha, sha, wt);
+    if (!landed || !diff) return null;
+    const also = new Set(Array.isArray(c.uiReviewKeepAlso) ? c.uiReviewKeepAlso : []);
+    if (!landed.every((f) => also.has(f) || (isDocFile(f) && !touchesVisual(c.uiReview, [f])))) return null;
+    if (!diff.every((f) => landed.includes(f))) return null;
+    return { ...t, landed };
   }
 
   // The second net: the deployed pages, once the frontend is live. A fail hands the request back to its session; the merge stays.
@@ -2273,7 +2324,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   return {
     // Load the log and resume: running requests continue, queued ones start. Safe to call once.
     start() {
-      load(); started = true; stopped = false;
+      load(); started = true; stopped = false; writeHold();
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
       stopOrphanRuns();

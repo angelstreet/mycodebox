@@ -45,6 +45,48 @@ if ! [[ "$LANE_WAIT" =~ ^[0-9]{1,3}$ ]] || [ "$((10#$LANE_WAIT))" -gt 120 ]; the
 fi
 LANE_WAIT=$((10#$LANE_WAIT))
 REVIEWS="${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/ui-review/"
+STATE="${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}"
+# Lane hold (manager 2026-11-29: five self-deploy restarts in 23 min each cut one VirtualPyTest turn's UI review). The lane writes
+# <state>/integration/restart-hold.json: the in-turn UI reviews running now, also while they still wait for the machine lock
+# (review_running below sees only the holder), and the self-deploy requests still queued or running. Two more waits, each bounded:
+#   turn:   an in-turn lane UI review, GHOSTY_TURN_REVIEW_WAIT_MIN (else integration.json restartTurnReviewWaitMin, default 8)
+#   gather: more self deploys queued close behind, GHOSTY_RESTART_GATHER_MIN (else restartGatherMin, default 10): they share one restart
+# 0 turns either off. GHOSTY_REVIEW_WAIT_MIN=0 turns every lane wait off: the way to restart at once (a broken dashboard); the deploy
+# guard below still applies to every restart.
+hold_cfg() {
+  python3 -c '
+import json, sys
+try: v = json.load(open(sys.argv[1])).get(sys.argv[2])
+except Exception: v = None
+print(v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 60 else sys.argv[3])
+' "$STATE/integration.json" "$1" "$2" 2>/dev/null || echo "$2"
+}
+if [ "$REVIEW_WAIT" -eq 0 ]; then TURN_WAIT=0; GATHER_WAIT=0; else
+  TURN_WAIT="${GHOSTY_TURN_REVIEW_WAIT_MIN-$(hold_cfg restartTurnReviewWaitMin 8)}"
+  GATHER_WAIT="${GHOSTY_RESTART_GATHER_MIN-$(hold_cfg restartGatherMin 10)}"
+fi
+for v in "$TURN_WAIT" "$GATHER_WAIT"; do
+  if ! [[ "$v" =~ ^[0-9]{1,2}$ ]] || [ "$((10#$v))" -gt 60 ]; then echo 'GHOSTY_TURN_REVIEW_WAIT_MIN / GHOSTY_RESTART_GATHER_MIN must be an integer from 0 to 60' >&2; exit 2; fi
+done
+TURN_WAIT=$((10#$TURN_WAIT)); GATHER_WAIT=$((10#$GATHER_WAIT))
+# -> "turn <ids>" | "gather <ids>" | "" from the lane hold file of the RUNNING server (its pid alive and a server.js process). Cannot
+# tell = nothing to wait for: never blocks. $1 = which kinds to look at (turn, gather or both).
+lane_hold() {
+  python3 -c '
+import json, os, sys, time
+try:
+    h = json.load(open(sys.argv[1]))
+    pid = int(h["pid"])
+    if "server.js" not in open("/proc/%d/cmdline" % pid, "rb").read().decode(errors="replace"): sys.exit(0)
+except Exception: sys.exit(0)
+kinds = sys.argv[2].split(",")
+fresh = lambda x: isinstance(x, dict) and isinstance(x.get("id"), str)
+turn = [x["id"] for x in h.get("turnReviews") or [] if fresh(x)]
+ahead = [x for x in h.get("selfAhead") or [] if isinstance(x, str)]
+if "turn" in kinds and turn: print("turn " + " ".join(turn[:5]))
+elif "gather" in kinds and ahead: print("gather " + " ".join(ahead[:5]))
+' "$STATE/integration/restart-hold.json" "$1" 2>/dev/null || true
+}
 
 # A restart throws a running review away and the resumed request starts it over (one review restarted 5 times, 2026-11-28).
 # Read-only look at /proc: the reviewer writing under THIS install's state dir that HOLDS the machine's review lock (one only
@@ -87,7 +129,15 @@ sys.exit(1)
 }
 # -> the lane work a restart would throw away and that is still waited for ("" = none); each kind has its own limit
 work_running() {
-  if [ "$REVIEW_WAIT" -gt 0 ] && review_running; then echo 'review'; elif [ "$LANE_WAIT" -gt 0 ] && lane_test_running; then echo 'lane'; fi
+  local kinds='' h
+  if [ "$REVIEW_WAIT" -gt 0 ] && review_running; then echo 'review'; return; fi
+  if [ "$LANE_WAIT" -gt 0 ] && lane_test_running; then echo 'lane'; return; fi
+  [ "$TURN_WAIT" -gt 0 ] && kinds='turn'
+  [ "$GATHER_WAIT" -gt 0 ] && kinds="${kinds:+$kinds,}gather"
+  [ -n "$kinds" ] || return 0
+  h=$(lane_hold "$kinds")
+  [ -n "$h" ] && echo "${h%% *}"
+  return 0
 }
 
 check_idle() {
@@ -145,23 +195,36 @@ sys.exit(1 if busy else 0)
 }
 
 deadline=$(( $(date +%s) + WAIT_MIN * 60 ))
-review_deadline=''; lane_deadline=''
+review_deadline=''; lane_deadline=''; turn_deadline=''; gather_deadline=''
 while :; do
   if check_idle; then
+    HOLD_IDS=''
     kind=$(work_running)
+    [ "$kind" = turn ] || [ "$kind" = gather ] && HOLD_IDS=$(lane_hold "$kind" | cut -d' ' -f2-)
     if [ -n "$kind" ]; then
       now=$(date +%s)
-      if [ "$kind" = review ]; then work='a UI review'; cap=$REVIEW_WAIT; else work='a lane merge or test'; cap=$LANE_WAIT; fi
-      if [ "$kind" = review ] && [ -z "$review_deadline" ]; then review_deadline=$(( now + cap * 60 )); echo "$work is running, waiting up to $cap min for it..." >&2; fi
-      if [ "$kind" = lane ] && [ -z "$lane_deadline" ]; then lane_deadline=$(( now + cap * 60 )); echo "$work is running, waiting up to $cap min for it..." >&2; fi
-      if [ "$kind" = review ]; then until_s=$review_deadline; else until_s=$lane_deadline; fi
-      if [ "$now" -lt "$until_s" ]; then
+      case "$kind" in
+        review) work='a UI review'; cap=$REVIEW_WAIT ;;
+        lane) work='a lane merge or test'; cap=$LANE_WAIT ;;
+        turn) work="the in-turn UI review of $HOLD_IDS"; cap=$TURN_WAIT ;;
+        gather) work="the self deploy of $HOLD_IDS (queued close behind: one restart for both)"; cap=$GATHER_WAIT ;;
+      esac
+      dl_var="${kind}_deadline"
+      if [ -z "${!dl_var}" ]; then printf -v "$dl_var" '%s' $(( now + cap * 60 )); echo "$(date -u +%H:%M:%SZ) $work is running, waiting up to $cap min for it (restart pending, not live yet)..." >&2; fi
+      if [ "$now" -lt "${!dl_var}" ]; then
         sleep 15
         deadline=$(( deadline + 15 ))   # time spent on lane work does not use up the deploy wait
         continue                        # the deploy guard is read again from the start
       fi
-      echo "$work is still running after $cap min: going ahead (the resumed request runs it again)" >&2
-      if [ "$kind" = review ]; then REVIEW_WAIT=0; [ -n "$(work_running)" ] && continue; else LANE_WAIT=0; fi   # a lane test keeps its own limit
+      case "$kind" in
+        review) echo "$work is still running after $cap min: going ahead (the resumed request runs it again)" >&2
+          REVIEW_WAIT=0; [ -n "$(work_running)" ] && continue ;;
+        lane) echo "$work is still running after $cap min: going ahead (the resumed request runs it again)" >&2; LANE_WAIT=0 ;;   # a lane test keeps its own limit
+        turn) echo "$(date -u +%H:%M:%SZ) CUT A TURN: $work is still running after $cap min: restarting (the resumed request reviews again)" >&2
+          printf '{"at":"%s","kind":"turn-review-cut","ids":"%s","waitedMin":%s}\n' "$(date -u +%FT%TZ)" "$HOLD_IDS" "$cap" >>"$STATE/integration/restart-cuts.jsonl" 2>/dev/null || true
+          TURN_WAIT=0; continue ;;
+        gather) echo "$(date -u +%H:%M:%SZ) $work still not deployed after $cap min: restarting without it" >&2; GATHER_WAIT=0; continue ;;
+      esac
     fi
     # Recheck immediately before the operation; a subsequent deploy race still requires a lease to prevent.
     if check_idle; then break; else status=$?; fi
