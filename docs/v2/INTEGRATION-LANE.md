@@ -134,6 +134,12 @@ after a frontend deploy (state `returned_after_deploy` on a fail). Since 2026-11
 it waits and its turn reuses that verdict when the merge's visual files are the reviewed ones; `ui-review-live` runs after
 the request is already final `deployed`. Rules: [REFERENCE](../REFERENCE.md#ui-review-gate-owner-2026-11-25).
 
+## Tests while queued (2026-11-29)
+
+With `testWhileQueued: true` (virtualpytest) a queued request is merged on the target plus the requests ahead of it and its
+tests run there at low priority; its turn reuses a green result only when the merged tree is exactly the tested one, else it
+tests again. A request ahead that is returned drops the results built on it. Rules: [REFERENCE](../REFERENCE.md) "Tested while queued".
+
 ## Infra paths and manager approval
 
 The merge floor treats an explicit list as CI/deploy/infra paths (CI configs, Dockerfiles, terraform/ansible/helm/k8s, `scripts/*deploy*`,

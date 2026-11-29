@@ -160,6 +160,7 @@ export function validateConfig(raw) {
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
+      ...(c.testWhileQueued === true ? { testWhileQueued: true } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
   return { repos, settleMs: globalSettle, errors };
@@ -246,7 +247,7 @@ const ENV_KEEP = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'L
 export const scrubEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([k, v]) => v != null && k !== 'NODE_TEST_CONTEXT' && (ENV_KEEP.has(k) || /^(LC_|NODE_)/.test(k))));
 // run(cmd, { cwd, timeoutMs, env, onData }) -> { code, out, timedOut }. `sh -c`, own process group so a timeout kills the tree.
 export function createDefaultRun() {
-  return (cmd, { cwd, timeoutMs = 30 * 60_000, env, onData } = {}) => new Promise((resolve) => {
+  return (cmd, { cwd, timeoutMs = 30 * 60_000, env, onData, signal } = {}) => new Promise((resolve) => {
     const child = spawn('sh', ['-c', cmd], { cwd, env: { ...scrubEnv(), ...(env || {}) }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     let out = '', timedOut = false;
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
@@ -254,6 +255,7 @@ export function createDefaultRun() {
     child.stdout.on('data', take); child.stderr.on('data', take);
     const kill = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } } };
     const t = setTimeout(() => { timedOut = true; kill(); }, timeoutMs);
+    if (signal) { if (signal.aborted) kill(); else signal.addEventListener('abort', kill, { once: true }); }   // a test run while queued that is no longer wanted
     child.on('error', (e) => { clearTimeout(t); resolve({ code: -1, out: `${out}\n${e.message}`, timedOut }); });
     child.on('close', (code) => { clearTimeout(t); resolve({ code: code ?? -1, out, timedOut }); });
   });
@@ -583,6 +585,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (final) { r.endedAt = iso(); live.delete(r.id); if (state === 'returned') stamp(r, 'returnedAt'); if (state === 'deployed') stamp(r, 'deployedAt'); }
     persist(r);
     emit(r, { kind: final ? 'final' : state === 'running' ? 'running' : 'state', state, final, reason: r.reason ?? null, ...event });
+    if (final && !r.pushed) dropQueuedTests(r);
     if (final) { wake(r.id); const c = repoCfg(r.repo); if (c && !r.early) dropWorktree(r, c).catch(() => {}); }   // a crash or restart mid-merge left <state>/integration/wt/<id> behind (9 trees, 1.7 GB on 2026-11-11); an early return never had one
     if (state === 'merged' || state === 'deployed') cleanup(r);
   }
@@ -902,6 +905,41 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
   }
 
+  // The lane's merge of branchSha onto the target checked out in wt (convention, union and regenerate files resolved).
+  // -> the merge step's { ok, tail, info }. Shared by the real merge and the test run while queued (same rules, same tree).
+  async function mergeOnto(r, c, wt, branchSha, targetSha, msg) {
+    const x = await git([...ident, 'merge', '--no-ff', '--no-edit', '-m', msg, branchSha], { cwd: wt, timeoutMs: 120_000 });
+    if (x.code === 0) {
+      const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });
+      if (!e.ok) return { ok: false, tail: e.tail, info: { error: true, convention: e.files } };
+      return { ok: true, info: { conflicts: [], fixed: e.files, resolved: e.files.length ? c.conventionResolver : null } };
+    }
+    const u = await git(['diff', '--name-only', '--diff-filter=U', '-z'], { cwd: wt });
+    const files = u.out.split('\0').filter(Boolean);
+    if (!files.length) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: x.err || x.out, info: { error: true } }; }
+    // Shared files the repo configures resolve here; a conflict in anything else still returns the request.
+    const conv = files.filter((f) => isConvention(f, c.conventions));
+    const groups = classify(c, files.filter((f) => !conv.includes(f)));
+    if (!groups.other.length) {
+      let fine = conv.length ? await resolveConventions(r, c, wt, conv) : true;
+      let un = { ok: true };
+      if (fine && groups.union.length) { un = await resolveUnion(wt, groups.union); fine = un.ok; }
+      const reg = fine && groups.regenerate.length ? await resolveRegenerate(c, wt, groups.regenerate) : { ok: true };
+      fine = fine && reg.ok;
+      const labels = [conv.length && `${conv.join(', ')} (${c.conventionResolver})`, groups.union.length && `${groups.union.join(', ')} (union)`,
+        groups.regenerate.length && `${groups.regenerate.flatMap((g) => g.files).join(', ')} (regenerate)`].filter(Boolean);
+      if (fine && (await git([...ident, 'commit', '--no-edit', '-m', `${msg}; resolved ${labels.join(', ')}`], { cwd: wt })).code === 0) {
+        const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });   // a second convention file may have merged cleanly
+        if (!e.ok) return { ok: false, tail: e.tail, info: { error: true, convention: e.files } };
+        return { ok: true, info: { conflicts: files, resolved: labels.join(', '), fixed: e.files } };
+      }
+      if (!un.ok && un.tail) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: un.tail, info: { releaseNote: un.tail, conflicts: groups.union } }; }
+      if (!reg.ok) return { ok: false, tail: reg.tail, info: { error: true, regenerate: groups.regenerate.flatMap((g) => g.files) } };
+    }
+    await git(['merge', '--abort'], { cwd: wt });
+    return { ok: false, tail: files.join('\n'), info: { conflicts: files } };
+  }
+
   // Merge the branch into the current remote target, test it, push it. Throws Ret to return the request.
   async function mergeAndPush(r, c, branchSha) {
     for (let attempt = 0; attempt < MAX_PUSH_TRIES; attempt++) {
@@ -928,36 +966,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
             if (y.code !== 0) await git(['revert', '--abort'], { cwd: wt });
             return { ok: y.code === 0, tail: y.err || y.out, info: { error: true } };
           }
-          const x = await git([...ident, 'merge', '--no-ff', '--no-edit', '-m', msg, branchSha], { cwd: wt, timeoutMs: 120_000 });
-          if (x.code === 0) {
-            const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });
-            if (!e.ok) return { ok: false, tail: e.tail, info: { error: true, convention: e.files } };
-            return { ok: true, info: { conflicts: [], fixed: e.files, resolved: e.files.length ? c.conventionResolver : null } };
-          }
-          const u = await git(['diff', '--name-only', '--diff-filter=U', '-z'], { cwd: wt });
-          const files = u.out.split('\0').filter(Boolean);
-          if (!files.length) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: x.err || x.out, info: { error: true } }; }
-          // Shared files the repo configures resolve here; a conflict in anything else still returns the request.
-          const conv = files.filter((f) => isConvention(f, c.conventions));
-          const groups = classify(c, files.filter((f) => !conv.includes(f)));
-          if (!groups.other.length) {
-            let fine = conv.length ? await resolveConventions(r, c, wt, conv) : true;
-            let un = { ok: true };
-            if (fine && groups.union.length) { un = await resolveUnion(wt, groups.union); fine = un.ok; }
-            const reg = fine && groups.regenerate.length ? await resolveRegenerate(c, wt, groups.regenerate) : { ok: true };
-            fine = fine && reg.ok;
-            const labels = [conv.length && `${conv.join(', ')} (${c.conventionResolver})`, groups.union.length && `${groups.union.join(', ')} (union)`,
-              groups.regenerate.length && `${groups.regenerate.flatMap((g) => g.files).join(', ')} (regenerate)`].filter(Boolean);
-            if (fine && (await git([...ident, 'commit', '--no-edit', '-m', `${msg}; resolved ${labels.join(', ')}`], { cwd: wt })).code === 0) {
-              const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });   // a second convention file may have merged cleanly
-              if (!e.ok) return { ok: false, tail: e.tail, info: { error: true, convention: e.files } };
-              return { ok: true, info: { conflicts: files, resolved: labels.join(', '), fixed: e.files } };
-            }
-            if (!un.ok && un.tail) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: un.tail, info: { releaseNote: un.tail, conflicts: groups.union } }; }
-            if (!reg.ok) return { ok: false, tail: reg.tail, info: { error: true, regenerate: groups.regenerate.flatMap((g) => g.files) } };
-          }
-          await git(['merge', '--abort'], { cwd: wt });
-          return { ok: false, tail: files.join('\n'), info: { conflicts: files } };
+          return mergeOnto(r, c, wt, branchSha, targetSha, msg);
         });
         if (!m.ok) {
           const files = m.info?.conflicts || [];
@@ -978,7 +987,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           if (!i.ok) throw new Ret(i.info?.timedOut ? `${INSTALL_CMD} timed out` : `${INSTALL_CMD} failed (exit ${i.info?.code})`, r.steps.at(-1).tail);
         }
         if (c.test) {
+          const pre = c.testWhileQueued && !r.revertOf ? await queuedTest(r, c, wt, targetSha, branchSha) : null;
           const t = await step(r, 'test', async (setLive) => {
+            if (pre) return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } };
             const res = await run(c.test, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
               env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
             fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true });
@@ -1631,7 +1642,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           try { await p; } finally { preUiNow.delete(r.id); }
         }
       } while (slot.again && !stopped);
-    })().finally(() => preUi.delete(repo));
+    })().finally(() => { preUi.delete(repo); if (slot.again && !stopped) preReview(repo); });   // a call that came as the last pass ended
   }
   const visualOnly = (cfg, files) => files.filter((f) => touchesVisual(cfg, [f]));
   async function preReviewOne(r) {
@@ -1693,6 +1704,135 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     return pre;
   }
 
+  // ---- tests while queued (manager 2026-11-29) ----------------------------------------------------------------------------
+  // With the lane busy (19 requests/h) each request waited for every test ahead of it. A queued request is merged in its own tree
+  // on the target plus every request ahead of it (the running one, then the queue order), with the real merge's rules
+  // (mergeOnto), and its tests run there, one at a time per repo, at low CPU priority and with at most one big test run on the
+  // host (TEST_SLOTS=1: it never takes the last ticket). At its turn the real merge reuses a green result only when both the
+  // target it merged onto and the merged tree are exactly the tested trees (git tree hashes); anything else tests again as before.
+  // A request ahead that ends without a push drops every result built on it and stops those runs. Off unless the repo sets
+  // `testWhileQueued: true`; a red result is never reused (the turn tests again).
+  const preT = new Map();       // repo -> { again, job }
+  const preTNow = new Map();    // request id -> { ctl, ahead: Set of ids, p }
+  const PT = (id) => `${id}-t`;
+  function preTest(repo) {
+    const c = repoCfg(repo);
+    if (stopped || !started || !c?.testWhileQueued || !c.test) return;
+    const open = preT.get(repo);
+    if (open) { open.again = true; return; }
+    const slot = { again: false, job: null };
+    preT.set(repo, slot);
+    slot.job = (async () => {
+      await null;
+      do {
+        slot.again = false;
+        for (const r of queueOrder(repo)) {
+          if (stopped || slot.again) break;
+          try { await preTestOne(r); } catch (e) { log('test while queued failed', r.id, e?.message); }
+        }
+      } while (slot.again && !stopped);
+    })().finally(() => { preT.delete(repo); if (slot.again && !stopped) preTest(repo); });   // a call that came as the last pass ended
+  }
+  // The requests merged before r, in order: the running one not pushed yet, then the queue ahead of it. -> [x] | null (a revert
+  // or a task branch ahead: not predicted)
+  function aheadOf(r) {
+    const run = [...reqs.values()].filter((x) => x.repo === r.repo && x.state === 'running' && !x.pushed && !tails.has(x.id));
+    const q = queueOrder(r.repo); const i = q.indexOf(r);
+    const ahead = [...run, ...q.slice(0, i < 0 ? 0 : i)];
+    return ahead.some((x) => x.revertOf || TASK_BRANCH_RE.test(x.branch)) ? null : ahead;
+  }
+  // A result still matches the queue when it was built for the same commit, and the plan now is the end of the plan it was built on
+  // with only pushed requests gone from its front (their merges are the target now; the turn compares the trees anyway).
+  function stillPlanned(p, key) {
+    if (p.head !== key.head) return false;
+    const gone = p.ahead.length - key.ahead.length;
+    if (gone < 0 || JSON.stringify(p.ahead.slice(gone)) !== JSON.stringify(key.ahead)) return false;
+    return gone === 0 ? p.base === key.base : p.ahead.slice(0, gone).every(([id]) => reqs.get(id)?.pushed);
+  }
+  async function preTestOne(r) {
+    const c = repoCfg(r.repo);
+    if (!c?.testWhileQueued || !c.test || r.state !== 'queued' || r.revertOf || TASK_BRANCH_RE.test(r.branch)) return;
+    const ahead = aheadOf(r);
+    if (!ahead) return;
+    const branches = [...new Set([r.branch, ...ahead.map((x) => x.branch)])];
+    const ls = await G(r, c, ['ls-remote', c.remote, `refs/heads/${c.target}`, ...branches.map((b) => `refs/heads/${b}`)], { timeoutMs: 60_000 });
+    if (ls.code !== 0) return;
+    const tip = new Map(ls.out.split('\n').map((l) => l.split('\t')).filter((p) => p.length === 2).map(([sha, ref]) => [ref, sha]));
+    const at = (b) => tip.get(`refs/heads/${b}`);
+    // the running request merges the commit it read at its start
+    const plan = ahead.map((x) => [x.id, (x.state === 'running' && x.branchSha) || at(x.branch)]);
+    const key = { base: at(c.target), head: at(r.branch), ahead: plan };
+    if (!key.base || !key.head || plan.some(([, sha]) => !sha)) return;
+    if (r.preTest && stillPlanned(r.preTest, key)) return;
+    const have = async (sha) => (await G(r, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
+    const shas = [key.base, key.head, ...plan.map(([, sha]) => sha)];
+    if (!(await Promise.all(shas.map(have))).every(Boolean)) {
+      await G(r, c, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=',
+        c.remote, `refs/heads/${c.target}`, ...branches.map((b) => `refs/heads/${b}`)]);
+      if (!(await Promise.all(shas.map(have))).every(Boolean)) return;
+    }
+    const wt = path.join(dir, 'wt', PT(r.id));
+    const tmpDir = path.join(dir, 'tmp', PT(r.id));
+    const drop = async () => { await G(r, c, ['worktree', 'remove', '--force', wt]); fs.rmSync(wt, { recursive: true, force: true }); await G(r, c, ['worktree', 'prune']); fs.rmSync(tmpDir, { recursive: true, force: true }); };
+    const ctl = new AbortController();
+    const still = () => !stopped && !ctl.signal.aborted && reqs.get(r.id) === r && r.state === 'queued';
+    let done;
+    const now = { ctl, ahead: new Set(plan.map(([id]) => id)), p: new Promise((res) => { done = res; }) };
+    preTNow.set(r.id, now);
+    const t0 = Date.now();
+    try {
+      await drop();
+      if ((await G(r, c, ['worktree', 'add', '--detach', wt, key.base])).code !== 0) return;
+      for (const [x, [, sha]] of ahead.map((y, i) => [y, plan[i]])) {
+        if (!still()) return;
+        const onto = await rev(r, c, 'HEAD', wt);
+        const m = await mergeOnto(x, c, wt, sha, onto, `Merge ${x.branch} into ${c.target} (integration ${x.id}, predicted)`);
+        if (!m.ok) return;   // the request ahead will not merge as planned: no prediction
+      }
+      const base = await rev(r, c, 'HEAD', wt);
+      const m = await mergeOnto(r, c, wt, key.head, base, `Merge ${r.branch} into ${c.target} (integration ${r.id}, tested while queued)`);
+      if (!m.ok || !still()) return;
+      const tree = (await git(['rev-parse', 'HEAD^{tree}'], { cwd: wt })).out.trim();
+      const baseTree = (await git(['rev-parse', `${base}^{tree}`], { cwd: wt })).out.trim();
+      if (!tree || !baseTree) return;
+      const low = (cmd) => `nice -n 15 sh -c ${sq(cmd)}`;
+      if (fs.existsSync(path.join(wt, 'package-lock.json'))) {
+        const i = await run(low(INSTALL_CMD), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, env: { CI: '1' }, signal: ctl.signal });
+        if (i.code !== 0 || i.timedOut || !still()) return;
+      }
+      const res = await run(low(c.test), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, signal: ctl.signal,
+        env: { GHOSTY_STATE_DIR: tmpDir, CI: '1', V2_BASE_SHA: base, TEST_SLOTS: '1' } });
+      if (!still()) return;
+      if (res.code !== 0 || res.timedOut) { log('test while queued red, the turn tests again', r.id); return; }
+      r.preTest = { ...key, baseTree, tree, ok: true, ms: Date.now() - t0, at: iso() };
+      persist(r);
+    } finally {
+      await drop().catch(() => {});
+      if (preTNow.get(r.id) === now) preTNow.delete(r.id);
+      done();
+    }
+  }
+  // At the turn: -> the result to reuse for the merged tree in wt, or null. A run still going for this request is stopped (the
+  // turn never waits for it).
+  async function queuedTest(r, c, wt, targetSha, branchSha) {
+    const now = preTNow.get(r.id);
+    if (now) { now.ctl.abort(); await now.p; }
+    const p = r.preTest;
+    if (!p?.ok || p.head !== branchSha) return null;
+    const tree = async (x) => { const o = await git(['rev-parse', `${x}^{tree}`], { cwd: wt }); return o.code === 0 ? o.out.trim() : null; };
+    const [b, h] = await Promise.all([tree(targetSha), tree('HEAD')]);
+    return b && h && b === p.baseTree && h === p.tree ? p : null;
+  }
+  // x ended without a push: every result and run built on it (or for it) is dropped.
+  function dropQueuedTests(x) {
+    let any = false;
+    for (const y of reqs.values()) {
+      if (y.repo === x.repo && y.preTest?.ahead?.some(([id]) => id === x.id)) { delete y.preTest; persist(y); any = true; }
+    }
+    for (const [id, n] of preTNow) if (id === x.id || n.ahead.has(x.id)) { n.ctl.abort(); any = true; }
+    if (any) preTest(x.repo);
+  }
+
   // ---- early conflict return (2026-11-28: 113 of 169 queue minutes went on requests that could never merge) ----------------
   // At enqueue and after each push to the target, every QUEUED request is merged on paper (git merge-tree: no checkout, no ref
   // moved) and its conflicts are sorted by the real merge's own rules. Only a file outside the conventions / union / regenerate
@@ -1701,6 +1841,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   function precheck(repo) {
     if (stopped || !started) return;
     preReview(repo);
+    preTest(repo);
     const open = checks.get(repo);
     if (open) { open.again = true; return; }
     const slot = { again: false, job: null };
@@ -1834,6 +1975,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       load(); started = true; stopped = false;
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
+      // a test run while queued cut by a restart left <state>/integration/wt/<id>-t: nothing waits for it
+      try {
+        const left = fs.readdirSync(path.join(dir, 'wt')).filter((n) => /^int-[0-9a-f]+-t$/.test(n));
+        for (const n of left) fs.rmSync(path.join(dir, 'wt', n), { recursive: true, force: true });
+        if (left.length) for (const c of new Set(Object.values(cfgAll().repos || {}).map((x) => x.clone))) git(['worktree', 'prune'], { cwd: c }).catch(() => {});
+      } catch { /* no wt dir yet */ }
       // a live-page review cut by a restart: run it again (within two hours of the deploy; older ones are dropped)
       for (const r of reqs.values()) {
         if (r.state !== 'deployed' || r.uiLive !== 'pending') continue;
@@ -1852,7 +1999,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // Queue order of a repo's queued requests (ids), as the picker will take them.
     queueOrder: (repo) => queueOrder(repo).map((x) => x.id),
     // Resolves when every worker has gone idle (tests, graceful shutdown).
-    async idle() { while (workers.size || tailJobs.size || cleanups.size || checks.size || preUi.size) await Promise.allSettled([...workers.values(), ...tailJobs, ...cleanups, ...[...checks.values()].map((x) => x.job), ...[...preUi.values()].map((x) => x.job)]); },
+    async idle() { while (workers.size || tailJobs.size || cleanups.size || checks.size || preUi.size || preT.size || preTNow.size) await Promise.allSettled([...[...preT.values()].map((x) => x.job), ...[...preTNow.values()].map((x) => x.p), ...workers.values(), ...tailJobs, ...cleanups, ...[...checks.values()].map((x) => x.job), ...[...preUi.values()].map((x) => x.job)]); },
     // (done-check O) the session's merged requests since `sinceMs`: [{ id, repo, branch, files, subjects }] (files of the merge vs the target it joined).
     async mergedFor(session, sinceMs = 12 * 3600e3) {
       const out = [];

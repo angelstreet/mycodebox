@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- The lane can test a queued request while it waits: on main plus the requests ahead of it, at low priority, with at most one big test run on the host. At its turn a green result is reused only when the merged tree is exactly the tested one; anything else tests again. A request ahead that is returned drops the results built on it. Switch: `testWhileQueued: true` per repo (on for VirtualPyTest). In plain words: when the lane is busy, most requests no longer wait for their own tests at their turn. · area: integration lane
+
 - The daily checks keep to a 38-minute budget: a slow check is cut and reported as broken, and the report is still written. In plain words: one slow check no longer wipes the whole daily report, as it did on 27 and 29 Nov. · area: daily checks
 - A restart of the dashboard now waits (10 min at most) for a lane merge or test that is running, as it already did for a UI review, instead of killing it and making the request test again. In plain words: a dashboard update no longer costs a queued branch its test run. · area: integration lane
 - A deploy of code already on main no longer waits behind the merges queued before it: the lane takes it with the quick requests, as it needs no merge or test. In plain words: "deploy what is merged" starts in seconds, not after the whole queue. · area: integration lane
