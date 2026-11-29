@@ -108,12 +108,16 @@ export function planNudges({ now, deploys = [], view = null, sessionOf = () => n
 
 // A lease or deploy stop the system resolves without the manager (owner 2026-10-31): the session has a live ticket (the queue grants
 // it, the watchdog points it at a free equivalent), or a deploy is queued or running on its env. -> reason string | null.
-export function systemResolvable({ session, kind, case: stopCase = '', view = null, deploys = [], sessionOf = () => null } = {}) {
+export function systemResolvable({ session, kind, case: stopCase = '', view = null, deploys = [], sessionOf = () => null, integrationOf = () => null } = {}) {
   if (!session || (kind !== 'lease' && kind !== 'deploy')) return null;
   const mine = (agent) => { const a = String(agent || ''); return a === `codebox:${session}` || a.endsWith(`:${session}`) || sessionOf(a) === session; };
   const tk = (view?.ok ? view.tickets || [] : []).find((t) => mine(t.agent));
   if (tk) return `ticket ${tk.id} on ${tk.env}/${(tk.resources || []).join(',') || '*'} is queued: the lease service grants it (watchdog points at free equivalents)`;
-  const d = (deploys || []).find((x) => x.state === 'running' || (x.state === 'queued' && x.approved !== false));
+  // only the session's own deploy (its agent, or the lane request it handed over) resolves its wait: an unrelated running deploy
+  // used to mark any deploy-wait stop as handled, so the manager never heard of it (2026-11-29, an owner ask read as a host deploy)
+  const ownDeploy = (x) => { const a = String(x?.agent || ''); if (mine(a)) return true; const m = /^integration:(\S+)$/.exec(a); if (!m) return false;
+    const r = integrationOf(m[1]); return !!r && (r.session === session || r.forSession === session); };
+  const d = (deploys || []).find((x) => (x.state === 'running' || (x.state === 'queued' && x.approved !== false)) && ownDeploy(x));
   if (kind === 'deploy' && stopCase === 'waiting_deploy' && d) return `deploy ${d.id} (${d.scope}) is ${d.state}: the deploy runner finishes it`;
   return null;
 }

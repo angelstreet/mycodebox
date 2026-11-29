@@ -4143,7 +4143,7 @@ server.listen(PORT, HOST, async () => {
       // a wait the lease queue or the deploy runner resolves on its own (a live ticket, a running deploy) is journaled, never a wake
       // (owner 2026-10-31); the lease watchdog (lease-nudge.js) tells the session about a free equivalent
       const resolvable = (it.kind === 'lease' || it.kind === 'deploy')
-        ? systemResolvable({ session: it.session, kind: it.kind, case: it.case, view: leaseSource.peekView(), deploys: deployRunner.snapshot().deploys || [], sessionOf: (agent) => holderSession(agent, Object.keys(latest?.status || {}), MACHINES) })
+        ? systemResolvable({ session: it.session, kind: it.kind, case: it.case, view: leaseSource.peekView(), deploys: deployRunner.snapshot().deploys || [], sessionOf: (agent) => holderSession(agent, Object.keys(latest?.status || {}), MACHINES), integrationOf: (id) => { try { return integrationLane.get(id); } catch { return null; } } })
         : null;
       // a stop on a named-device wait while a healthy equivalent is free is answered at once with the exact claim command (lease-nudge.js answerStop);
       // retried twice because the pane may not yet accept a note right after the stop
