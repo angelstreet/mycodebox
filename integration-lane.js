@@ -1238,7 +1238,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (u.verdict === 'fail') throw new Ret(`UI review before the merge: ${u.summary}`, uiReviewLines(u), { outcome: 'ui_review' });
       return;
     }
-    await step(r, 'ui-review', async (setLive) => {
+    // the turn is named in restart-hold.json for the whole step, its wait for its own queued verdict included (a restart at
+    // 11-29 22:31Z saw nothing while a turn waited for its queued review, and cut that review)
+    await step(r, 'ui-review', async (setLive) => { turnReviews.set(r.id, { repo: r.repo, since: iso() }); writeHold(); try {
       const pre = await queuedReview(r, c, sha).catch(() => null);
       if (pre) {
         const { head, base, sha: at, at: when, stackBase, ahead, aheadVisual, ...kept } = pre;
@@ -1250,12 +1252,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         u = { ...kept.u, kept: { sha: kept.sha, base: kept.base, at: kept.at, landed: kept.landed, allowed: kept.allowed } };
         return { ok: true, tail: `${u.summary} (reviewed in this turn on ${c.target} ${kept.base.slice(0, 12)}; only docs landed on ${c.target} since: ${kept.landed.slice(0, 5).join(', ')}${kept.landed.length > 5 ? ', …' : ''}${kept.allowed.length ? `; ${kept.allowed.join(', ')} allowed as the ordinary version line change (uiReviewKeepAlso)` : ''})`, info: { verdict: u.verdict, dir: u.dir, kept: true } };
       }
-      turnReviews.set(r.id, { repo: r.repo, since: iso() }); writeHold();
-      try {
-        u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true, ...lockOrder(c, 'turn') });
-      } finally { turnReviews.delete(r.id); writeHold(); }
+      u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true, ...lockOrder(c, 'turn') });
       return { ok: u.verdict !== 'fail' && u.verdict !== 'cannot', tail: u.summary, info: { verdict: u.verdict, dir: u.dir } };
-    });
+    } finally { turnReviews.delete(r.id); writeHold(); } });
     r.uiReview = u;
     // a verdict that lets the merge on is kept for this turn: a refused push re-merges, and keptTurnReview decides whether it still holds
     if (['pass', 'partial', 'skip'].includes(u.verdict) && !u.kept) r.uiTurn = { u, sha, base: targetSha, branchSha: r.branchSha, at: iso() };

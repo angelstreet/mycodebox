@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The restart wait now covers a whole lane turn, and each turn gets its own 8 min** — on 11-29 a restart cut one VirtualPyTest turn's UI review after 2 min, because the 8 min had started counting with the turn before it. Another restart (22:31Z) did not wait at all for a turn that was waiting for its own queued review, and cut that review. Each new in-turn review now gets its own 8 min, at most 2 turns in a row (16 min in all), and a turn is named from the start of its UI review step · area: integration lane
+
 - **A tester after the deploy, dry first (five stages, stage 5)** — the developer used to be the only one to say its task worked. After a deploy (or a merge with nothing to deploy) a tester that is not the developer now checks the task's "Done when" lines on live dev and posts pass, reopen or found-bug with proof (`scripts/tester-verdict`). A reopen gives the task back to its developer and holds its done line. Ships as `dry` (rows in `tester/runs.jsonl`, nothing started); `testerWorker.mode: live` starts the testers · area: harness
 
 - **The phone session list shows every session again** — phones applied a hidden "tasks only" filter by default, so with one TASK session the list showed only that one, with no button to turn it off. The filter is now off by default and never applies on phones · area: dashboard
