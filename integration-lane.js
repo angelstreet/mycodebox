@@ -284,6 +284,7 @@ export function createGithubCi({ exec = (argv, o) => new Promise((resolve) => {
     },
   };
 }
+export const RESTART_RETRIES = 3;
 // Files of the lease registry (it runs on its own host, outside the ghosty deploy); a change to one installs via scripts/registry-install.sh.
 const REGISTRY_FILES = ['lease-service.js', 'lease-routes.js', 'catchup-supersede.js', 'lease-equivalence.js', 'scripts/lease-serve.js'];
 // Self-deploy restart. ONLY scripts/safe-restart.sh restarts anything (it restarts the systemd service and waits for idle);
@@ -1158,15 +1159,59 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // pull carries a rollback line for the manager. A refusal or failure is a deploy_failed final state, which the notify
   // layer raises as a high-priority manager event.
   const short = (s) => String(s || '').slice(0, 12);
-  const restartFiles = (r) => ({ log: path.join(dir, 'restart', `${r.id}.log`), exit: path.join(dir, 'restart', `${r.id}.exit`), pid: path.join(dir, 'restart', `${r.id}.pid`) });
+  const restartFiles = (r, tag = '') => ({ log: path.join(dir, 'restart', `${r.id}${tag}.log`), exit: path.join(dir, 'restart', `${r.id}${tag}.exit`), pid: path.join(dir, 'restart', `${r.id}${tag}.pid`) });
   // The request whose safe-restart waiter was launched by the lane and has not exited (no .exit file, process alive), read from the
   // persisted requests so a lane restart keeps it. A waiter launched a moment ago may not have written its pid file yet (60 s grace).
   const pendingWaiter = (self) => [...reqs.values()].find((x) => {
     const s = x.selfDeploy;
     if (x.id === self || s?.restart !== 'scheduled' || !s.exit || fs.existsSync(s.exit)) return false;
-    return fs.existsSync(s.pid || '') ? pidAlive(s.pid) : Date.now() - Date.parse(s.restartAt) < 60_000;
+    return fs.existsSync(s.pid || '') ? pidAlive(s.pid) : Date.now() - Date.parse(s.retryAt || s.restartAt) < 60_000;
   }) || null;
   const readText = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+  // A waiter that gave up (the server stayed busy past restartWaitMin, or the deploy state was unreadable) used to leave the merge not
+  // running until some later merge restarted (2026-11-29: 17 min). restart-check.js calls this: one new guarded waiter, RESTART_RETRIES at
+  // most per chain (a request joining a waiter inherits its count). -> { retried, attempt? , coalesced? } | { retried: false, wait? , reason? }
+  async function retryRestart(id) {
+    const r = reqs.get(id), sd = r?.selfDeploy;
+    const c = r && repoCfg(r.repo);
+    if (!sd || !c || c.deploy?.kind !== 'self' || (sd.restart !== 'scheduled' && sd.restart !== 'coalesced')) return { retried: false, reason: 'not a self-deploy restart' };
+    const same = () => [...reqs.values()].filter((x) => x.repo === r.repo && x.selfDeploy);
+    // a deploy still moving the live checkout launches its own restart, and a restart now would start half-installed code
+    if (same().some((x) => x.state === 'running' && x.selfDeploy.phase !== 'done')) return { retried: false, wait: true };
+    const head = await rev(r, c, 'HEAD', sd.live);
+    if (!head) return { retried: false, reason: 'live checkout unreadable' };
+    if (same().some((x) => x.selfDeploy.newSha === head && ['install_failed', 'check_failed'].includes(x.selfDeploy.outcome))) return { retried: false, reason: `the live checkout holds ${short(head)}, which failed its install or syntax check` };
+    // no await from here to the launch: a concurrent self deploy sees this waiter as pending and joins it
+    const pw = pendingWaiter(r.id);
+    if (pw) {
+      Object.assign(sd, { restart: 'coalesced', restartWaiter: pw.id, restartRetries: Math.max(sd.restartRetries || 0, pw.selfDeploy.restartRetries || 0), note: `restart pending (coalesced with ${pw.id})` });
+      r.updatedAt = iso(); persist(r);
+      return { retried: true, coalesced: pw.id };
+    }
+    const done = Math.max(sd.restartRetries || 0, (sd.restartWaiter && reqs.get(sd.restartWaiter)?.selfDeploy?.restartRetries) || 0);
+    if (done >= RESTART_RETRIES) return { retried: false, reason: `gave up after ${done} retries` };
+    const attempt = done + 1, f = restartFiles(r, `.retry${attempt}`);   // new files: the earlier logs stay
+    // every other request a failed waiter left behind joins this one now: one chain, one count, whatever order they are asked in
+    const gaveUp = (x) => {
+      const s = x.selfDeploy, w = s.restart === 'scheduled' ? s : s.restart === 'coalesced' ? reqs.get(s.restartWaiter)?.selfDeploy : null;
+      const code = w?.exit ? readText(w.exit) : null;
+      return code !== null && Number(code) !== 0;
+    };
+    const left = same().filter((x) => x.id !== r.id && gaveUp(x));
+    fs.mkdirSync(path.dirname(f.log), { recursive: true, mode: 0o700 });
+    for (const x of [f.exit, f.log, f.pid]) fs.rmSync(x, { force: true });
+    Object.assign(sd, { restart: 'scheduled', restartRetries: attempt, retryAt: iso(), note: `restart retry ${attempt}/${RESTART_RETRIES} scheduled via safe-restart`, ...f });
+    delete sd.restartWaiter; r.updatedAt = iso(); persist(r);
+    for (const o of left) {
+      Object.assign(o.selfDeploy, { restart: 'coalesced', restartWaiter: r.id, restartRetries: attempt, note: `restart pending (coalesced with ${r.id})` });
+      persist(o);
+    }
+    const x = await Promise.resolve(restart({ cwd: sd.live, waitMin: c.deploy.restartWaitMin, log: f.log, exit: f.exit, pid: f.pid })).catch((e) => ({ ok: false, error: e?.message }));
+    if (x?.ok === true) return { retried: true, attempt };
+    const err = redact(String(x?.error || 'launch failed')).slice(0, 300);
+    sd.restart = 'launch_failed'; r.restartError = err; r.updatedAt = iso(); persist(r);
+    return { retried: false, reason: `retry launch failed: ${err}` };
+  }
   function selfFail(r, outcome, reason, tail = '') {
     const sd = r.selfDeploy;
     sd.phase = 'done'; sd.outcome = outcome;
@@ -1927,6 +1972,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return out;
     },
     get: (id) => (reqs.has(id) ? view(reqs.get(id)) : null),
+    retryRestart,
     // Newest first. state: one state or a comma list or an array.
     list({ repo, state, limit = 50 } = {}) {
       const states = state ? (Array.isArray(state) ? state : String(state).split(',')) : null;

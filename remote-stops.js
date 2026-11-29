@@ -230,7 +230,7 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
     if (stopFacts && stateMode() !== 'off' && !v.stop_hook_active && checksOn(name)) {
       try {
         const stx = stopText(v), ls = lastStatus(stx), said = ls?.kind || '';
-        const c = computeStopState({ said, facts: await stopFacts(name, { text: ls?.text || '' }) });
+        const c = computeStopState({ said, facts: await stopFacts(name, { said, text: ls?.text || '' }) });
         const sig = createHash('sha1').update(ls?.line || stx.slice(-200)).digest('hex').slice(0, 12);
         try { fs.appendFileSync(join(stateDir, 'stop-state.jsonl'), JSON.stringify({ at: new Date(t).toISOString(), session: name, said: c.said, computed: c.computed, reasons: c.reasons, mode: stateMode() }) + '\n'); } catch {}
         if (c.mismatch && stateMode() === 'live') {

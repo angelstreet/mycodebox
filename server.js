@@ -236,6 +236,7 @@ import { PAGE_CSP, indexHtml, listPages, pagePathOf, resolvePageFile } from './p
 import { readCloudSessions } from './cloud-sessions.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createRestartCheck } from './restart-check.js';
+import { namedRequestCounts } from './stop-state.js';
 import { createVoice, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
@@ -4084,7 +4085,7 @@ server.listen(PORT, HOST, async () => {
     onJudgeDown: (a) => push.record({ title: a.title, body: a.body, url: '/', tag: `judge-down-${a.kind}`, priority: 'high' }),
     ownJobs, integration: integrationLane,
     // stop-state.js: the facts behind a stop, from what the harness already knows (own-jobs live child, lane, lease view, session history, the line's time)
-    stopFacts: stopFactsImpl = async (name, { text = '', backgroundWork = 0 } = {}) => {
+    stopFacts: stopFactsImpl = async (name, { text = '', said = '', backgroundWork = 0 } = {}) => {
       const now = Date.now(), names = Object.keys(latest?.status || {});
       let bgJobs = Number(backgroundWork) || 0;
       if (!bgJobs) { try { if (await ownJobs.hasLiveChild(name, { text })) bgJobs = 1; } catch {} }
@@ -4092,8 +4093,8 @@ server.listen(PORT, HOST, async () => {
       let integrations = []; try { integrations = integrationLane.list({ limit: 300 }).filter((r) => r.session === name && (r.state === 'queued' || r.state === 'running')).map((r) => r.id); } catch {}
       let tickets = []; try { const v = await leaseSource.view(false); tickets = (v?.tickets || []).filter((x) => x.state !== 'cancelled' && holderSession(x.agent, names, MACHINES) === name).map((x) => String(x.id)); } catch {}
       const workers = names.filter((n) => n !== name && sessionMeta.startedBy(n) === name && (latest.status[n]?.state === 'working' || reporter.activityOf(n)?.working));
-      // a lane request the line names (a Mac session has no request of its own by name): open ones count too
-      for (const m of String(text).matchAll(/\bint-[0-9a-z]{6,40}\b/gi)) { try { const r = integrationLane.get(m[0].toLowerCase()); if (r && (r.state === 'queued' || r.state === 'running') && !integrations.includes(r.id)) integrations.push(r.id); } catch {} }
+      // a lane request the line names (a Mac session has no request of its own by name): open ones count too; in a done line only its own (namedRequestCounts)
+      for (const m of String(text).matchAll(/\bint-[0-9a-z]{6,40}\b/gi)) { try { const r = integrationLane.get(m[0].toLowerCase()); if (namedRequestCounts(r, name, said) && !integrations.includes(r.id)) integrations.push(r.id); } catch {} }
       const t = parkedDeps(text, null, { now }).find((d) => d.kind === 'time');
       return { bgJobs, integrations, tickets, workers, timeMs: t ? Number(t.id) : null };
     },
@@ -4191,6 +4192,7 @@ server.listen(PORT, HOST, async () => {
     },
     readExit: async (f) => { try { const n = parseInt(await readFile(f, 'utf8'), 10); return Number.isInteger(n) ? { code: n, at: (await stat(f)).mtimeMs } : null; } catch { return null; } },
     startedAt: Date.now() - process.uptime() * 1000,
+    retry: (id) => integrationLane.retryRestart(id),
     managerItem: (e) => managerEvents.record(e) });
   setTimeout(() => restartCheck.tick(), 60000).unref?.();
   setInterval(() => restartCheck.tick(), 120000).unref?.();

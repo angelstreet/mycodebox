@@ -125,3 +125,34 @@ test('tick: a waiter that exited before this process started is recorded unwatch
     assert.deepEqual(await rc.tick(), []);                                 // recorded once
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('tick: a waiter that gave up is retried, no item and judged again; when retrying stops, one item says why', async () => {
+  const reqs = [{ id: 'int-r', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-r.exit' }) }];
+  const exits = { '/r/int-r.exit': 1 }, asked = [], items = [];
+  let answer = { retried: false, wait: true };
+  const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
+  const rc = createRestartCheck({ stateDir: dir, listDeployed: async () => reqs, changedPaths: async () => [], unitStartMs: async () => T0 - 60e3,
+    readExit: async (f) => (f in exits ? exits[f] : null), retry: async (id) => { asked.push(id); return answer; },
+    managerItem: (e) => { items.push(e); }, now: () => T0 + 600e3, log: { log() {}, error() {} } });
+  try {
+    assert.deepEqual(await rc.tick(), []);                          // another deploy is running: look again
+    answer = { retried: true, attempt: 1 };
+    assert.equal((await rc.tick())[0].retried, 1);
+    assert.equal(items.length, 0);
+    answer = { retried: false, reason: 'gave up after 3 retries' };
+    assert.equal((await rc.tick())[0].ok, false);                   // not marked done by the retry: judged again
+    assert.equal(items.length, 1);
+    assert.match(items[0].title, /safe-restart exited 1.*not retried: gave up after 3 retries/);
+    assert.deepEqual(await rc.tick(), []);
+    assert.equal(asked.length, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('tick: no retry when a later restart already made the units live', async () => {
+  const reqs = [{ id: 'int-s', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-s.exit' }) }];
+  let asked = 0;
+  const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
+  const rc = createRestartCheck({ stateDir: dir, listDeployed: async () => reqs, changedPaths: async () => [], unitStartMs: async () => T0 + 60e3,
+    readExit: async () => 1, retry: async () => { asked++; return { retried: true, attempt: 1 }; }, now: () => T0 + 600e3, log: { log() {}, error() {} } });
+  try { await rc.tick(); assert.equal(asked, 0); } finally { rmSync(dir, { recursive: true, force: true }); }
+});

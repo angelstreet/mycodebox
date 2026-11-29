@@ -3,7 +3,7 @@
 // its own unit and was never restarted. This checks each self-deploy once its safe-restart waiter has exited: every unit that runs
 // the changed code (ghosty-sessions always, ghosty-usage when the tailer's paths changed) must have started after the restart
 // was scheduled. A unit still on old code, or a failed restart, becomes ONE high manager item per request. A unit that is not
-// installed here is skipped (not a failure). State: <stateDir>/integration/restart-check.json { <id>: { at, ok } } (pruned).
+// installed here is skipped (not a failure). A waiter that gave up is first retried (`retry`); the item is raised when that stops. State: <stateDir>/integration/restart-check.json { <id>: { at, ok } } (pruned).
 import { promises as fsp } from 'node:fs';
 import { join } from 'node:path';
 import { WRITER_PATHS } from './usage/code-version.js';
@@ -34,7 +34,7 @@ export function verdict({ exitCode, starts, restartAt }) {
 // exit file's mtime). startedAt = this process start (ms): a waiter that exited before it ran its restart unwatched, so the
 // request is recorded `ok: null, unwatched: true` (no item, never logged live) instead of being judged after the fact.
 export function createRestartCheck({ stateDir, listDeployed, getReq = () => null, changedPaths, unitStartMs, readExit, managerItem = () => {},
-  startedAt = null, now = Date.now, fs = fsp, log = console } = {}) {
+  startedAt = null, retry = null, now = Date.now, fs = fsp, log = console } = {}) {
   const file = join(stateDir, 'integration', FILE_NAME);
   let done = null, busy = false;
   async function load() { try { const j = JSON.parse(await fs.readFile(file, 'utf8')); done = j && typeof j === 'object' ? j : {}; } catch { done = {}; } }
@@ -63,6 +63,17 @@ export function createRestartCheck({ stateDir, listDeployed, getReq = () => null
         const starts = {};
         for (const u of unitsFor(changed)) { try { starts[u] = await unitStartMs(u); } catch { starts[u] = null; } }
         const v = verdict({ exitCode, starts, restartAt: at });
+        // a waiter that gave up and left a unit on old code is launched again (lane retryRestart: guarded, capped); judged again when it exits
+        if (retry && exitCode !== 0 && v.units.some((u) => u.ok === false)) {
+          let again; try { again = await retry(r.id); } catch (e) { again = { retried: false, reason: `retry failed: ${e.message}` }; }
+          if (again?.wait) continue;
+          if (again?.retried) {
+            out.push({ id: r.id, ...v, retried: again.attempt ?? again.coalesced });
+            log.log?.('[restart-check] retry', r.id, again.attempt ?? `joined ${again.coalesced}`);
+            continue;
+          }
+          if (again?.reason) v.reason = `${v.reason}; not retried: ${again.reason}`;
+        }
         done[r.id] = { at: t, ok: v.ok };
         out.push({ id: r.id, ...v });
         if (!v.ok) {
