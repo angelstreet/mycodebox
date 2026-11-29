@@ -619,7 +619,7 @@ live-filer (2 h) and live-area bugs, ranks the rest (blocking, age, impact), and
 **Daily checks (zero tokens unless something is wrong).** `scripts/daily-checks.js` (no deps, no AI calls) runs once a day at
 07:00 Europe/Zurich from `systemd/ghosty-daily-checks.timer` (install like the health watchdog; `Persistent=true` catches a
 missed run). It is a generic runner: the checks are defined in the private, untracked
-`~/.local/state/ghosty/daily-checks.json` (`debounceHours` 20, `keepDays` 14, `checks[]` of `{id, title, command[], timeoutSec}`).
+`~/.local/state/ghosty/daily-checks.json` (`debounceHours` 20, `keepDays` 14, `budgetSec` 2280, `checks[]` of `{id, title, command[], timeoutSec}`). `budgetSec` keeps the whole run inside the unit's 45 min `TimeoutStartSec`: each check's timeout is cut to what is left, and a check with under 30 s left is reported broken ("not started") instead of systemd killing the run with no report (27 and 29 Nov 2026).
 A check command prints one JSON line `{summary, report, findings:[{key, title, body, priority}]}` and exits 0; no findings =
 healthy. A check that crashes, times out or prints garbage becomes the finding `daily:check-broken:<id>`. The runner writes
 the full report to `~/.local/state/ghosty/daily-reports/<date>.md` (kept `keepDays`) and appends ONE line per finding to

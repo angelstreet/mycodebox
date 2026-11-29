@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 
 import { join } from 'node:path';
-import { resultsTable, parseCheckResult, buildEvent, shouldWake, loadConfig, run } from '../scripts/daily-checks.js';
+import { resultsTable, parseCheckResult, checkTimeoutSec, buildEvent, shouldWake, loadConfig, run } from '../scripts/daily-checks.js';
 import { tmp } from './helpers-tmp.js';
 
 const chk = { id: 'x', title: 'X', command: ['n'] };
@@ -95,4 +95,20 @@ test('run: the report carries the Check results table with the built-in ui-overf
   const rep = readFileSync(r.reportPath, 'utf8');
   assert.match(rep, /## Check results\n\n\| check \| result \| findings \| summary \|/);
   assert.match(rep, /\| ui-overflow \| (pass|FAIL|BROKEN) \|/);
+});
+
+test('checkTimeoutSec: a check is cut to what is left of the run budget, and not started with under 30 s left', () => {
+  assert.equal(checkTimeoutSec({ timeoutSec: 600 }, 0, 2280), 600);
+  assert.equal(checkTimeoutSec({ timeoutSec: 2400 }, 676, 2280), 1604); // leak 40 min after 11 min used: cut, the unit is not killed
+  assert.equal(checkTimeoutSec({}, 2000, 2280), 280);
+  assert.equal(checkTimeoutSec({ timeoutSec: 60 }, 2260, 2280), 0);
+});
+
+test('run: a check with no budget left is reported broken, and the report is still written', async () => {
+  const home = tmp('daily-budget-'); const st = join(home, '.local/state/ghosty'); mkdirSync(st, { recursive: true });
+  writeFileSync(join(st, 'daily-checks.json'), JSON.stringify({ budgetSec: 10, managerCost: false, checks: [{ id: 'late', title: 'Late', command: [process.execPath, '-e', 'console.log(JSON.stringify({findings:[]}))'] }] }));
+  const { results, reportPath } = await run({ home, argv: ['--dry-run', '--only', 'late'], out: () => {} });
+  assert.equal(results[0].broken, true);
+  assert.match(results[0].summary, /run budget of 0 min/);
+  assert.ok(existsSync(reportPath));
 });

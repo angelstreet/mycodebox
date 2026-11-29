@@ -41,7 +41,16 @@ export function g8Lines(today, week) {
     week.regretLabelled === 0 ? 'No regret labels yet: regret reads 0 until the owner taps "wrong" on a manager action in the manager panel.' : '', ''];
 }
 
-export const DEFAULT_CONFIG = { debounceHours: 20, keepDays: 14, checks: [] };
+// budgetSec: the whole run must end inside the unit's TimeoutStartSec (45 min), or systemd kills it and no report is written
+// (27 and 29 Nov 2026: the leak and full-suite checks may take 40 min each). Default 38 min leaves room for the in-process steps.
+export const DEFAULT_CONFIG = { debounceHours: 20, keepDays: 14, budgetSec: 38 * 60, checks: [] };
+
+// Pure: the timeout a check may use now: its own, cut to what is left of the run budget; 0 = no time left, do not start it.
+export function checkTimeoutSec(check, elapsedSec, budgetSec) {
+  const left = Math.floor(budgetSec - elapsedSec);
+  if (left < 30) return 0;
+  return Math.min(check.timeoutSec || 600, left);
+}
 
 const cut = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
@@ -67,7 +76,7 @@ export function parseCheckResult(check, res) {
     ok: false, broken: true, summary: `check broken: ${why}`, report: `The check command did not produce a usable result: ${why}`,
     findings: [{ key: `check-broken:${check.id}`, title: `${name} check is broken`, body: `The daily ${name} check could not run: ${why}. Nothing was verified today.`, priority: 'high' }],
   });
-  if (res.error) return broken(res.error.code === 'ETIMEDOUT' ? `timed out after ${check.timeoutSec || 600}s` : `spawn failed (${res.error.code || res.error.message})`);
+  if (res.error) return broken(res.error.code === 'ETIMEDOUT' ? `timed out after ${check.timeoutSec || 600}s` : res.error.code === 'NOTIME' ? res.error.message : `spawn failed (${res.error.code || res.error.message})`);
   if (res.status !== 0) return broken(`exit ${res.status}${res.signal ? ` signal ${res.signal}` : ''}`);
   const lines = String(res.stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
   let obj;
@@ -119,10 +128,14 @@ export async function run({ home = homedir(), now = Date.now(), argv = process.a
     { id: 'ui-overflow', title: 'Phone overflow (390 px)', command: [process.execPath, join(here, 'ui-overflow-check.js')], timeoutSec: 180 },
   ];
   const checks = [...cfg.checks, ...builtInChecks.filter((b) => !cfg.checks.some((c) => c.id === b.id))];
+  const runStart = Date.now();
   for (const check of checks.filter((c) => !only || c.id === only)) {
     const t0 = Date.now();
-    const res = spawnSync(check.command[0], check.command.slice(1), { encoding: 'utf8', timeout: (check.timeoutSec || 600) * 1000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, HOME: home } });
-    const r = { check, ...parseCheckResult(check, res), secs: Math.round((Date.now() - t0) / 1000) };
+    const limit = checkTimeoutSec(check, (t0 - runStart) / 1000, cfg.budgetSec || DEFAULT_CONFIG.budgetSec);
+    const res = limit
+      ? spawnSync(check.command[0], check.command.slice(1), { encoding: 'utf8', timeout: limit * 1000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, HOME: home } })
+      : { error: { code: 'NOTIME', message: `not started: the run budget of ${Math.round((cfg.budgetSec || DEFAULT_CONFIG.budgetSec) / 60)} min was used by the checks before it` } };
+    const r = { check, ...parseCheckResult({ ...check, timeoutSec: limit }, res), secs: Math.round((Date.now() - t0) / 1000) };
     results.push(r);
     R.push(`## ${check.title || check.id} — ${r.ok ? 'OK' : r.broken ? 'BROKEN' : 'FINDINGS'} (${r.secs}s)`, '', r.summary, '');
     if (r.findings.length) R.push('Findings:', ...r.findings.map((f) => `- \`${f.key}\` [${f.priority}] ${f.title}: ${f.body}`), '');
