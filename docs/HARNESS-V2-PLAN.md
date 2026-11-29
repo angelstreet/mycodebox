@@ -105,7 +105,7 @@ Records: `requests.jsonl` (seq, priority, steps), `deploys/<id>.log`, lease jour
 
 | # | Step | Files | Needs | Acceptance | Way back |
 |---|---|---|---|---|---|
-| 0 | Baseline per repo | `scripts/harness-health-check.js` | – | one saved file per repo | – |
+| 0 | Baseline per repo (**live** 2026-11-29) | `scripts/harness-baseline.js` → `<state>/harness-v2/baseline-<repo>-<date>.json` | – | one saved file per repo | – |
 | 1 | Task id | `goals.json` → task records, `cbsession`, `integrate`, `found-bug`, `done-check.js` | 0 | one id across session, request, proof | switch off |
 | 2 | Live version check | VPT health routes, `update_core.sh`, `restart-check.js`, `deploy-live.js` | 1 | deploy left on old code returns itself | record-only switch |
 | 3 | Failed fix stays owned; bug `reopened` state | `integration-lane.js`, found-bugs | 1 | forced live failure reopens the task, wakes owner once | switch |
@@ -138,7 +138,8 @@ next action; pass = lands without rerunning passed checks, under a third of work
 
 ## 7. Measurement
 
-Baseline 22–28 Nov in the addendum page. Unknown today, with the missing event: request to verified (task created / verified),
+Baseline 22–28 Nov in the addendum page; the saved per-repo baseline is `node scripts/harness-baseline.js --repo <repo>`
+(14 days, queued requests count their wait until now; the 2026-11-29 files are the reference). Unknown today, with the missing event: request to verified (task created / verified),
 deploy wait by cause (deploy waited + cause), minutes a ready deploy waited on background work, target 0 (same), interrupted
 runs (lease interrupted by deploy id for task), bugs reopened (bug reopened / verified), tokens per verified task (task verified).
 Weekly: the manager compares similar tasks, gives sample sizes, records keep / undo / continue per trial, names a worker for an
