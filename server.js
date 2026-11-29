@@ -1350,6 +1350,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
     await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: 180000 });
   },
   sendToSession: (name, text) => harnessSend(name, text),
+  requestOf: (id) => integrationLane.get(id),
   reopen: (task, o) => tasks.reopen(task, o),
   record: (task, kind, data) => tasks.record(task, kind, data),
   log: { error: (...a) => console.error(...a) } });
