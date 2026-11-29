@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The manager's wake list stops re-reading hundreds of megabytes every minute** — each refresh of the wake list read the whole usage ledger and every manager transcript again (up to 191 MB each); it now reads only what was added since, and the scorecard takes the decision log from the same shared reader. The numbers are unchanged (checked against a full read on the live files). · area: dashboard
+
 - **Long renders no longer slow down the dashboard and the agents** — a Blender render of product pictures took about 2 of the 6 cores for more than 10 minutes, as much as the dashboard. The CPU placer now puts background renders (Blender, Remotion) last in line, capped at 2 cores; a render still finishes, only later when the box is busy. · area: codebox cpu
 
 - **A host deploy now updates the Windows host too, and a dated reminder fires before something expires** — a "host" deploy left the Windows PC on a 5-day-old build; the daily health check now warns 45 days before the Tizen signing certificates run out. · area: deploy

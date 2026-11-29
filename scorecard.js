@@ -679,12 +679,17 @@ export async function loadScorecard({ from, to, env = process.env, fsLib = fs, d
 }
 
 // days=1..30. Returns { today, days: [oldest..today] } for the UI.
-export async function loadScorecardDays({ days = 7, env = process.env, fsLib = fs, deployList = null } = {}) {
+// stalls: optional () => Promise<records of stalls.jsonl> (the server passes manager.js stallRecs, which reads only appended bytes; codebox load 2026-11-29).
+export const sinceFilter = (recs, since) => {
+  const iso = new Date(since).toISOString();
+  return recs.filter((r) => (Number.isFinite(r?.ts) && r.ts >= 1e11 ? r.ts >= since : typeof r?.at === 'string' && /^\d{4}-\d\d-\d\dT/.test(r.at) ? r.at >= iso : true));
+};
+export async function loadScorecardDays({ days = 7, env = process.env, fsLib = fs, deployList = null, stalls = null } = {}) {
   const dir = stateDir(env);
   const since = Date.now() - (days + 8) * DAY_MS;
   const [ledgerRows, stallRecs, runsLines, eventsNow, eventsOld, claudeRateLimits, actionRecs, regretRecs, roundtripRecs] = await Promise.all([
     readJsonl(join(dir, 'usage-ledger.jsonl'), { silent: true, since }).catch(() => []),
-    readJsonl(join(dir, 'stalls.jsonl'), { silent: true, since }).catch(() => []),
+    stalls ? stalls().then((recs) => sinceFilter(recs, since)).catch(() => []) : readJsonl(join(dir, 'stalls.jsonl'), { silent: true, since }).catch(() => []),
     readJsonl(join(dir, 'manager-runs.jsonl'), { silent: true }).catch(() => []),
     readJsonl(join(dir, 'manager-events.jsonl'), { silent: true }).catch(() => []),
     readJsonl(join(dir, 'manager-events.jsonl.1'), { silent: true }).catch(() => []),
@@ -713,14 +718,14 @@ async function readConfig(env, fsLib) {
 // Older still, or never loaded: the caller waits for the load.
 const cache = new Map();      // key -> { at, value }
 const inflight = new Map();   // key -> promise of a load in progress
-export async function cachedScorecard({ days = 7, ttlMs = 300000, staleMs = 1800000, env = process.env, deployList = null } = {}) {
+export async function cachedScorecard({ days = 7, ttlMs = 300000, staleMs = 1800000, env = process.env, deployList = null, stalls = null } = {}) {
   const key = `${days}`;
   const hit = cache.get(key);
   const age = hit ? Date.now() - hit.at : Infinity;
   if (hit && age < ttlMs) return hit.value;
   const load = () => {
     if (inflight.has(key)) return inflight.get(key);   // one load at a time: concurrent callers share it
-    const p = loadScorecardDays({ days, env, deployList: typeof deployList === 'function' ? deployList() : deployList })
+    const p = loadScorecardDays({ days, env, stalls, deployList: typeof deployList === 'function' ? deployList() : deployList })
       .then((value) => { cache.set(key, { at: Date.now(), value }); return value; })
       .finally(() => inflight.delete(key));
     inflight.set(key, p);

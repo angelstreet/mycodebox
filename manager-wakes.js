@@ -8,7 +8,7 @@
 // Pure functions + a small file reader. Priced like usage/ingest.js (same price table, same cost function).
 
 import { join } from 'node:path';
-import { readFile, readdir, stat, mkdir, writeFile, rename } from 'node:fs/promises';
+import { readFile, readdir, stat, mkdir, writeFile, rename, open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
@@ -228,18 +228,82 @@ export async function managerSessionLabels(stateDir) {
 // The manager's transcripts: the usage ledger labels every row with its tmux session name, so the Claude session ids whose
 // (non-subagent) rows carry a label from managerSessions (or `<name>-<suffix>`) are the manager's; each is `<claudeDir>/<project dir>/<id>.jsonl`.
 // Fallback (no ledger): none. Returns [{ session, file }].
+// Append-only fold of a JSONL file (codebox load, 2026-11-29: the wakes view re-read the 169 MB usage ledger and every manager transcript,
+// up to 191 MB each, on each 60 s refresh). Only complete lines past the last read are passed to add(state, line). A missing file, a new inode,
+// a shorter file, or changed bytes at the start or just before the read offset (the usage tailer compacts the ledger in place) start over
+// from init(). Calls are serialized; returns the state, or null when the file is missing.
+const MARK = 128;
+export function createJsonlFold(file, { init, add }) {
+  let ino = null, offset = 0, head = '', mark = '', state = init(), chain = Promise.resolve();
+  const reset = () => { offset = 0; head = ''; mark = ''; state = init(); };
+  const bytes = async (fh, pos, len) => { const b = Buffer.alloc(len); const { bytesRead } = await fh.read(b, 0, len, pos); return b.toString('latin1', 0, bytesRead); };
+  async function step() {
+    let st; try { st = await stat(file); } catch { ino = null; reset(); return null; }
+    if (st.ino !== ino || st.size < offset) { reset(); ino = st.ino; }
+    const fh = await open(file, 'r');
+    try {
+      if (offset > 0 && (await bytes(fh, 0, head.length) !== head || await bytes(fh, offset - mark.length, mark.length) !== mark)) reset();
+      if (st.size > offset) {
+        const buf = Buffer.alloc(st.size - offset);
+        const got = buf.subarray(0, (await fh.read(buf, 0, buf.length, offset)).bytesRead);
+        const nl = got.lastIndexOf(10);
+        if (nl >= 0) {
+          for (const l of got.subarray(0, nl).toString('utf8').split('\n')) if (l) add(state, l);
+          offset += nl + 1;
+          head = await bytes(fh, 0, Math.min(MARK, offset));
+          mark = await bytes(fh, Math.max(0, offset - MARK), Math.min(MARK, offset));
+        }
+      }
+    } finally { await fh.close(); }
+    return state;
+  }
+  return () => { const p = chain.then(step, step); chain = p.catch(() => {}); return p; };
+}
+const folds = new Map();   // file -> fold, kept across calls
+function foldFor(file, spec) {
+  if (!folds.has(file)) folds.set(file, createJsonlFold(file, spec));
+  return folds.get(file);
+}
+export function _resetWakesFolds() { folds.clear(); }
+
+// Ledger: the "<label>\t<session>" pairs of the non-subagent Claude rows (what findManagerTranscripts filters on).
+const LEDGER_FOLD = {
+  init: () => new Set(),
+  add: (pairs, l) => {
+    if (!l.includes('"label"') || !l.includes('"claude"')) return;
+    try { const r = JSON.parse(l); if (r.agent === 'claude' && !r.subagent && typeof r.label === 'string' && /^[0-9a-f-]{36}$/.test(r.session || '')) pairs.add(`${r.label}\t${r.session}`); } catch { /* bad line */ }
+  },
+};
+
+// Transcript: each record kept with only what splitWakes reads (tool results, thinking and non-Bash tool inputs are most of the bytes).
+function slimBlock(b) {
+  if (!b || typeof b !== 'object') return b;
+  if (b.type === 'text') return b;
+  if (b.type === 'tool_use') return { type: b.type, id: b.id, name: b.name, input: b.name === 'Bash' && b.input && typeof b.input === 'object' ? { command: b.input.command } : {} };
+  return { type: b.type };
+}
+export function slimRecord(o) {
+  const m = o.message;
+  const message = m && typeof m === 'object' && Array.isArray(m.content) ? { ...m, content: m.content.map(slimBlock) } : m;
+  return { type: o.type, timestamp: o.timestamp, isSidechain: o.isSidechain, isMeta: o.isMeta, origin: o.origin, promptSource: o.promptSource, message };
+}
+const TRANSCRIPT_FOLD = {
+  init: () => [],
+  add: (recs, l) => { try { const o = JSON.parse(l); if (o && typeof o === 'object') recs.push(slimRecord(o)); } catch { /* bad line */ } },
+};
+
+// The manager's transcripts: the usage ledger labels every row with its tmux session name, so the Claude session ids whose
+// (non-subagent) rows carry a label from managerSessions (or `<name>-<suffix>`) are the manager's; each is `<claudeDir>/<project dir>/<id>.jsonl`.
+// Fallback (no ledger): none. Returns [{ session, file }].
 export async function findManagerTranscripts({ stateDir = stateDirDefault(), claudeDir = claudeDirDefault(), labels = null } = {}) {
   const wantList = labels || await managerSessionLabels(stateDir);
   // A relaunched or restarted manager runs in its own tmux session ("manager-restart", "manager-sonnet"): the ledger label is
   // that name, so match the configured names and their "<name>-<suffix>" variants, or its turns never reach the wakes log.
   const want = { has: (label) => typeof label === 'string' && wantList.some((w) => label === w || label.startsWith(`${w}-`)) };
+  const pairs = await foldFor(join(stateDir, 'usage-ledger.jsonl'), LEDGER_FOLD)().catch(() => null);
+  if (!pairs) return [];
   const ids = new Set();
-  let text = '';
-  try { text = await readFile(join(stateDir, 'usage-ledger.jsonl'), 'utf8'); } catch { return []; }
-  for (const l of text.split('\n')) {
-    if (!l.includes('"label"') || !l.includes('"claude"')) continue;
-    try { const r = JSON.parse(l); if (r.agent === 'claude' && !r.subagent && want.has(r.label) && /^[0-9a-f-]{36}$/.test(r.session || '')) ids.add(r.session); } catch { /* bad line */ }
-  }
+  for (const p of pairs) { const i = p.indexOf('\t'); if (want.has(p.slice(0, i))) ids.add(p.slice(i + 1)); }
   const out = [];
   let dirs = [];
   try { dirs = await readdir(claudeDir); } catch { return []; }
@@ -258,10 +322,13 @@ export async function computeWakes({ stateDir = stateDirDefault(), claudeDir = c
   const files = await findManagerTranscripts({ stateDir, claudeDir, labels });
   let all = [];
   for (const f of files) {
-    let text = '';
-    try { text = await readFile(f.file, 'utf8'); } catch { continue; }
-    all = all.concat(splitWakes(parseJsonl(text), { prices }).map((w) => ({ ...w, session: f.session })));
+    const recs = await foldFor(f.file, TRANSCRIPT_FOLD)().catch(() => null);
+    if (!recs) continue;
+    all = all.concat(splitWakes(recs, { prices }).map((w) => ({ ...w, session: f.session })));
   }
+  // Drop the folds of transcripts that are no longer the manager's (the ledger folds stay).
+  const live = new Set(files.map((f) => f.file));
+  for (const k of folds.keys()) if (k.startsWith(claudeDir) && !live.has(k)) folds.delete(k);
   all.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
   return { wakes: wakesOfDay(all, day), transcripts: files.length };
 }
