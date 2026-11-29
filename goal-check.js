@@ -189,7 +189,8 @@ export function worthAGoal(text) {
 
 // ---- the goal store: captured at session start ----
 // <state>/goals.json { "<session>": { goal, source, at } }. The first capture wins unless the later one is explicit (`Goal:` line).
-export function createGoalStore({ stateDir, now = Date.now } = {}) {
+// onTask(name, entry): a new task id was handed out (Harness v2 step 1, tasks.js). taskIds() false: no new id.
+export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTask = () => {}, taskIds = () => true } = {}) {
   const file = join(stateDir, 'goals.json');
   const load = () => { try { return JSON.parse(readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
   return {
@@ -204,11 +205,25 @@ export function createGoalStore({ stateDir, now = Date.now } = {}) {
       const all = load(), prev = all[name];
       const explicit = /^\s*(?:[*_#>\s]*)goal\s*:/im.test(String(prompt));
       if (prev && !MACHINE_TEXT_RE.test(String(prev.goal || '')) && !(explicit && !prev.explicit)) return prev;   // a stored machine message is replaced by the first real prompt
-      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString() };
+      // the same goal text replacing a machine message keeps its task; another goal is another task
+      const task = newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined);
+      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(task ? { task } : {}) };
       const keys = Object.keys(all);
       for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete all[k];   // bounded
       try { mkdirSync(stateDir, { recursive: true }); writeFileSync(file, JSON.stringify(all)); } catch { /* best effort */ }
+      if (task && task !== prev?.task) { try { onTask(name, all[name]); } catch { /* best effort */ } }
       return all[name];
+    },
+    // the session's task id; a goal captured before task ids existed gets one now (null: no goal, or ids switched off)
+    taskOf(name) {
+      const all = load(), e = all[name];
+      if (!e?.goal) return null;
+      if (e.task) return e.task;
+      if (!newTask || !taskIds()) return null;
+      e.task = newTask(now());
+      try { writeFileSync(file, JSON.stringify(all)); } catch { return null; }
+      try { onTask(name, e); } catch { /* best effort */ }
+      return e.task;
     },
     forget(name) { const all = load(); if (all[name]) { delete all[name]; try { writeFileSync(file, JSON.stringify(all)); } catch {} } },
   };
@@ -219,7 +234,7 @@ export function createGoalStore({ stateDir, now = Date.now } = {}) {
 // evaluate() -> null (nothing to say) | { kind: 'ask'|'fix-first'|'reply-rejected'|'accepted'|'reflect'|'capped', message?, reflect?, goal, ... }
 // (`reflect: true`: the message is the reflection question, alone or with the acceptance of the goal reply). It never sends:
 // the caller sends `message` and then calls sent(name, decision) so the state counts it (a failed send is not counted).
-export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), now = Date.now, mode = () => 'live', log = console } = {}) {
+export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, now = Date.now, mode = () => 'live', log = console } = {}) {
   const stFile = join(stateDir, 'goal-check.json');
   const journal = join(stateDir, 'goal-check.jsonl');
   let st = null;
@@ -266,6 +281,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     if (mode() === 'off') return null;
     const ls = lastStatus(s.text);
     if (!ls || !DONE_KINDS.has(ls.kind)) return null;
+    try { onDone(s.name, ls); } catch { /* the task record is best effort (tasks.js dedupes the same line) */ }
     await load();
     ledger.observe(s.name, s.text, { at: s.doneAt || null });
     const e = (st.s[s.name] ||= {});

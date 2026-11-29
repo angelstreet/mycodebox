@@ -157,7 +157,7 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
     try {
       let body; try { body = await readBody(req, 4 * 1024); } catch (e) { send(res, 400, { ok: false, code: 'E_INVALID', error: e.message }, fmt); return; }
       const out = await lane.ownerApprove(id, { sha: body?.sha, identity: who.identity });
-      send(res, 200, { ok: true, ...out, flat: { id: out.id, position: out.position, repo: out.repo, approvedSha: out.approvedSha } }, fmt);
+      send(res, 200, { ok: true, ...out, flat: { id: out.id, position: out.position, repo: out.repo, ...(out.task ? { task: out.task } : {}), approvedSha: out.approvedSha } }, fmt);
     } catch (e) {
       if (STATUS[e.code]) send(res, STATUS[e.code], { ok: false, code: e.code, error: e.message }, fmt);
       else { console.error('[integration] owner approve', e?.message); send(res, 500, { ok: false, error: 'internal error' }, fmt); }
@@ -211,7 +211,7 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
         const external = who.by.startsWith('client:') ? (macLabel || clientSession || who.client) : macLabel || (forNote && body.forSession ? String(body.forSession) : null);
         // An approval claim on the loopback token is made by the session the request really comes from (peerSession), not by the name in the body.
         const claimant = peerSession && who.by === 'loopback' && (body.approvedBy != null || body.migrationApplied != null) ? { claimant: await Promise.resolve(peerSession(req)).catch(() => null) } : {};
-        const out = lane.enqueue({ ...claimant, repo, branch: body.branch, session, forSession, external, worktree: who.loopback && typeof body.worktree === 'string' ? body.worktree : null, deploy: body.deploy || null, note: body.note, sha: body.sha, by: who.by, approvedBy: body.approvedBy != null ? (who.by === 'loopback' ? String(body.approvedBy) : `${String(body.approvedBy)} (${who.by})`) : undefined, migrationApplied: body.migrationApplied === true ? true : undefined });
+        const out = lane.enqueue({ ...claimant, repo, branch: body.branch, session, forSession, external, worktree: who.loopback && typeof body.worktree === 'string' ? body.worktree : null, deploy: body.deploy || null, note: body.note, sha: body.sha, task: typeof body.task === 'string' ? body.task : undefined, by: who.by, approvedBy: body.approvedBy != null ? (who.by === 'loopback' ? String(body.approvedBy) : `${String(body.approvedBy)} (${who.by})`) : undefined, migrationApplied: body.migrationApplied === true ? true : undefined });
         send(res, 200, { ok: true, ...out, flat: { id: out.id, position: out.position, repo: out.repo, clientScripts: clientScriptsVersion(), ...externalKv(lane.get?.(out.id)), ...(out.coalesced ? { coalesced: 1 } : {}), ...(forSession ? { forSession } : {}), ...(forNote ? { forNote } : {}), ...(out.approvalIgnored ? { approvalIgnored: 1, approvalRefused: JSON.stringify(out.approvalRefused) } : {}) } }, fmt);
       } else if (req.method === 'GET' && sub === '/requests') {
         const q = url.searchParams;

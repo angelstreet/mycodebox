@@ -132,6 +132,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf } from './found-bugs.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
+import { createTasks, newTaskId } from './tasks.js';
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
@@ -1238,7 +1239,10 @@ function reopenFinal(session, by, why) {
 
 // Goal check (goal-check.js, owner 2026-11-11): the goal is captured at session start (cbsession / dashboard prompt, Mac first prompt) in
 // <state>/goals.json; the gate asks the owner's "did you reach the goal?" once per done and bounces a reply without the goal or evidence.
-const goals = createGoalStore({ stateDir: STATE_DIR });
+// Harness v2 step 1 (tasks.js): a new goal is a new task id; the lane stamps it on the session's requests, the done check adds the done line.
+const tasks = createTasks({ stateDir: STATE_DIR });
+const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
+  onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), source: e.source }) });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
 function promptTextOf(ref) {
   const r = String(ref || '');
@@ -1466,6 +1470,7 @@ function answerRemote(req, session, by, payload) {
 const handedOff = (name) => claimedElsewhere(foundBugs.claimsNow(), Object.entries(latest?.status || {}).filter(([, st]) => st?.state !== 'dead').map(([n]) => n), name);
 const goalGate = createGoalGate({
   stateDir: STATE_DIR,
+  onDone: (name, ls) => { const t = goals.get(name)?.task; if (t) tasks.done(t, { session: name, line: ls.line, kind: ls.kind }); },
   suggestions,
   elsewhereOf: handedOff,
   goalOf: goalForSession,
@@ -3832,7 +3837,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
   deploys: { request: (o) => (integrationHooks.deploys ? integrationHooks.deploys.request(o) : Promise.reject(new Error('deploy adapter not wired'))),
     wait: (id) => integrationHooks.deploys.wait(id),
     find: (o) => (integrationHooks.deploys ? integrationHooks.deploys.find(o) : Promise.resolve(null)) },
-  notify: (r, e) => integrationHooks.notify(r, e), log: (...a) => console.error('[integration]', ...a),
+  notify: (r, e) => { if (e?.kind !== 'step') tasks.lane(r, e); return integrationHooks.notify(r, e); }, taskOf: (s) => (s ? goals.taskOf(s) : null), log: (...a) => console.error('[integration]', ...a),
   // deploy.kind 'self': safe-restart.sh is launched via the tmux server (outside this unit) as the last step, after the request is done
   restart: createTmuxRestart({ tmux: TMUX }),
   // a merge item (infra paths, no owner push) is mapped to a manager event; other items (self-deploy refusals, restart errors) arrive as ready events
