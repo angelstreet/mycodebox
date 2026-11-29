@@ -180,7 +180,10 @@ test('after a frontend deploy a worse live page hands the request back, and the 
   const w = world(); w.branch('feat', { 'frontend/src/Page.tsx': 'LIVEONLY\n' });
   const deploys = { request: async () => ({ id: 'd1' }), wait: async () => ({ ok: true, version: 'v1' }) };
   const lane = mk(w, { ui: { liveScopes: ['frontend'] }, cfg: { deploy: { env: 'env-a', defaultScope: 'frontend' } }, lane: { deploys, journal: () => {} } });
-  const r = await go(lane, { branch: 'feat', session: 's1', deploy: 'frontend' });
+  const told = await go(lane, { branch: 'feat', session: 's1', deploy: 'frontend' });
+  assert.equal(told.state, 'deployed', 'the requester is told at the deploy');
+  await lane.idle();
+  const r = await lane.wait(told.id);
   assert.equal(r.state, 'returned_after_deploy', JSON.stringify(r));
   assert.equal(w.main(), r.sha);
   assert.match(integrationText(r), /merged .* and deployed, then returned to you[\s\S]*pill cut by td/);
@@ -201,7 +204,9 @@ test('a tree left by an interrupted post-deploy review does not stop the resumed
     deploys, journal: () => {}, pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
   lane.start();
   const q = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's1', deploy: 'frontend' }); current = q.id;
-  const r = await lane.wait(q.id, 60000);
+  await lane.wait(q.id, 60000);
+  await lane.idle();
+  const r = await lane.wait(q.id);
   assert.equal(r.state, 'returned_after_deploy', JSON.stringify(r.uiReviewLive));
 });
 
@@ -227,4 +232,72 @@ test('nightly: once a day after the hour, only a change or a broken run is repor
   now = Date.parse('2026-01-03T04:00:00Z'); verdict = 'fail'; await n.tick();
   assert.equal(told.length, 1); assert.match(told[0].title, /new problems on key pages/);
   assert.equal(readFileSync(join(stateDir, 'integration', 'ui-review', 'nightly.day'), 'utf8'), '2026-01-03');
+});
+
+// 2026-11-29: the pre-merge review of a queued request runs beside the worker, and its turn reuses it when the merge's visual
+// files are the reviewed ones; the slot no longer spends ~4 min per UI request while everyone behind waits.
+test('a request queued behind a busy slot is reviewed while it waits; its turn reuses that verdict', async () => {
+  const w = world(); w.branch('slow', { 'src.js': 'b\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
+  const lane = mk(w, { cfg: { test: 'sleep 4' } });
+  const a = lane.enqueue({ repo: 'env-a', branch: 'slow', session: 's1' });
+  const b = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's2' });
+  assert.equal((await lane.wait(a.id, 60000)).state, 'merged');
+  const r = await lane.wait(b.id, 60000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  const s = r.steps.find((x) => x.name === 'ui-review');
+  assert.equal(s.info.reused, true, JSON.stringify(s));
+  assert.match(s.tail, /reviewed while queued/);
+  assert.equal(r.uiReview.verdict, 'pass');
+  await lane.idle();
+});
+
+test('a queued review that failed returns the request at its turn without a second review', async () => {
+  const w = world(); w.branch('slow', { 'src.js': 'b\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'BROKEN\n' });
+  const before = w.main();
+  const lane = mk(w, { cfg: { test: 'sleep 4' } });
+  lane.enqueue({ repo: 'env-a', branch: 'slow', session: 's1' });
+  const b = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's2' });
+  const r = await lane.wait(b.id, 60000);
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.equal(r.outcome, 'ui_review');
+  assert.equal(r.steps.find((x) => x.name === 'ui-review').info.reused, true);
+  assert.notEqual(w.main(), before);   // only the slow one merged
+  await lane.idle();
+});
+
+test('a queued review is not reused once the merge brings other visual files', async () => {
+  const w = world(); w.branch('first', { 'frontend/src/First.tsx': 'one\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
+  const calls = [];
+  const stateDir = tmp('lane-state-');
+  const reviewer = {
+    review: async (cfg, o) => { calls.push({ id: o.id, head: o.head }); return { verdict: 'pass', summary: 'ok', table: '', dir: '/tmp' }; },
+    stopLeftover: async () => [],
+  };
+  const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg({ uiReview: uiCfg(w), test: 'sleep 3' }) } }, uiReviewer: reviewer,
+    pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
+  lane.start();
+  const a = lane.enqueue({ repo: 'env-a', branch: 'first', session: 's1' });
+  const b = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's2' });
+  await lane.wait(a.id, 60000);
+  const r = await lane.wait(b.id, 60000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  // whichever review served the gate, it saw First.tsx: either a fresh one in the slot or a queued one on the new target
+  const s = r.steps.find((x) => x.name === 'ui-review');
+  if (s.info.reused) assert.equal(r.uiReview.reused.base, r.targetBase);
+  else assert.ok(calls.some((x) => x.id === b.id));
+  await lane.idle();
+});
+
+test('the requester is told deployed before the live pages are reviewed; a fail still returns it after', async () => {
+  const w = world(); w.branch('feat', { 'frontend/src/Page.tsx': 'LIVEONLY\n' });
+  const seen = [];
+  const deploys = { request: async () => ({ id: 'd1' }), wait: async () => ({ ok: true, version: 'v1' }) };
+  const lane = mk(w, { ui: { liveScopes: ['frontend'] }, cfg: { deploy: { env: 'env-a', defaultScope: 'frontend' } },
+    lane: { deploys, journal: () => {}, notify: (r, e) => { if (e.final) seen.push([r.state, !!r.uiReviewLive]); } } });
+  const q = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's1', deploy: 'frontend' });
+  const first = await lane.wait(q.id, 60000);
+  assert.equal(first.state, 'deployed', 'wait returns at the deploy');
+  await lane.idle();
+  assert.deepEqual(seen.map((x) => x[0]), ['deployed', 'returned_after_deploy']);
+  assert.equal(seen[0][1], false, 'deployed was told before the live review ran');
 });
