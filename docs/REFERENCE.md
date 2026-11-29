@@ -3324,3 +3324,27 @@ runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended 
 - **Done-check (P)**: a closing text that claims deployed / live / in prod (`claimsLive`, not a negation, not a `waiting: deploy|integration` line) for a session's pending integration gets one push per set of pending integrations
   (`claimMessage`: "not live on <hosts> yet; end on STATUS: waiting: deploy <id>"). Dep `pendingLiveOf(session)`.
 - Limits: a catch-up that the runner never queued (cap of 3 reached, "not requested") leaves the host looking live here; the cap already raises its own manager item. Tests: `test/deploy-live.test.js`.
+
+## Focus projects (owner, 2026-11-29)
+
+While it is on, only the listed projects reach the owner's "Needs you". Code: `focus-projects.js`; default off. It is a read-time filter: nothing is deleted, answered, closed or killed, and no answer is recorded for anyone.
+Config is `<state>/manager.json`, read live (no restart):
+
+```json
+"focusProjects": { "on": true, "projects": ["mycodebox", "virtualpytest*"], "assign": { "<session>": "<project>" } }
+```
+
+**Switch off:** set `"on": false` (or remove the key). Example: `cd ~/.local/state/ghosty && jq '.focusProjects.on=false' manager.json > manager.json.new && mv manager.json.new manager.json`.
+
+- `projects`: git origin repo names, case ignored; a trailing `*` is a prefix (satellite repos). On with an empty list counts as off.
+- A session's project, first hit wins: `assign`; what ghosty saw while it ran (origin repo of the pane's folder; a Mac session's reported project; a home, Desktop or Downloads folder is none), kept in `<state>/session-projects.json`
+  because asks and suggestions outlive sessions; for an older one, the folder of its start record, or a Mac session's last stop record. The session name is never read.
+- **No known project = visible.** A session started in a home folder or on a Mac outside a repo needs an `assign` entry to be hidden; `assign` also overrides a repo that does not say what the work is.
+- The manager's own sessions are never hidden. An ask filed as `manager:<session>` counts as that session's.
+- Hidden for another project's session: card Needs you state, counts and chips (`outOfFocus` on the status row), `GET /api/suggestions/owner` (before twins are merged, so an in-focus twin stays), the voice queue, the push feed,
+  Web Push, ntfy and the digest (the item is stored, not sent), and `GET /api/owner-asks` (`focusHidden` lists the ids, so `manager-ask.js` still files the ask and says the owner does not see it). The card itself stays on the board.
+- Manager wakes: the event goes to `<state>/manager-events-parked.jsonl`, which nothing wakes on, and is not marked as seen, so a later one is delivered once the focus is off. A bug event whose bug repo is a focus project is delivered
+  whoever filed it. Events without a session (disk, health) are always delivered.
+- Switching off: cards, suggestions, asks, voice queue and feed show everything again at once. Pushes that were held are in the feed but are not sent late; parked events are not replayed (read the parked file).
+
+Tests: `test/focus-projects.test.js`.

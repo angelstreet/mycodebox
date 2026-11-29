@@ -1,0 +1,218 @@
+// Focus projects (focus-projects.js, owner 2026-11-29): while it is on, another project's session never reaches the owner's Needs you
+// (cards, suggestions, asks, voice queue, pushes) nor wakes the manager; switched off, all of it is back. Fake names only.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { writeFileSync, mkdirSync, readFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'node:net';
+import { tmp } from './helpers-tmp.js';
+import { focusConfig, createFocus, createFocusBackfill, reportedProject, eventSessions } from '../focus-projects.js';
+import { createPush, createAlerts } from '../push.js';
+import { createManagerEvents } from '../manager-events.js';
+import { displayState } from '../public/state.js';
+import { isOwnersTurn } from '../public/ask-model.js';
+import { waitServer } from './helpers/wait-server.js';
+
+const quiet = { error() {} };
+const ON = { focusProjects: { on: true, projects: ['mycodebox', 'virtualpytest*'], assign: { 'by-hand': 'otherapp' } } };
+
+test('config: off by default, and on with no project list stays off', () => {
+  for (const j of [{}, null, { focusProjects: { on: true } }, { focusProjects: { on: 'yes', projects: ['a'] } }]) assert.equal(focusConfig(j).on, false, JSON.stringify(j));
+  assert.equal(focusConfig(ON).on, true);
+});
+
+test('a session is out of focus only when its known project is not listed; its name says nothing', () => {
+  let cfg = focusConfig(ON);
+  const f = createFocus({ config: () => cfg, managers: () => ['manager'], log: quiet });
+  f.observe('virtualpytest-looking-name', 'otherapp');
+  f.observe('otherapp-looking-name', 'mycodebox');
+  f.observe('site', 'virtualpytest-website');
+  f.observe('manager', 'otherapp');
+  assert.equal(f.outOfFocus('virtualpytest-looking-name'), true);
+  assert.equal(f.outOfFocus('manager:virtualpytest-looking-name'), true, 'the manager\'s ask about it');
+  assert.equal(f.outOfFocus('by-hand'), true, 'assigned by hand');
+  for (const n of ['otherapp-looking-name', 'site', 'never-seen', 'manager', '']) assert.equal(f.outOfFocus(n), false, n);
+  f.observe('virtualpytest-looking-name', null);   // the name now runs where no repo says what it is
+  assert.equal(f.outOfFocus('virtualpytest-looking-name'), false);
+  f.observe('x', 'otherapp');
+  cfg = focusConfig({});
+  assert.equal(f.outOfFocus('x'), false, 'switched off');
+});
+
+test('a Mac folder that names no project is not a project', () => {
+  assert.equal(reportedProject('unknown'), null);
+  assert.equal(reportedProject('Downloads', '/Users/someone/Downloads'), null);
+  assert.equal(reportedProject('someone', '/Users/someone'), null);
+  assert.equal(reportedProject('otherapp', '/Users/someone/code/otherapp'), 'otherapp');
+});
+
+test('closed sessions keep their project across a restart; older ones are learned from their start record', async () => {
+  const file = join(tmp('focus-file-'), 'session-projects.json');
+  const make = () => createFocus({ config: () => focusConfig(ON), file, log: quiet });
+  const a = make(); a.observe('closed', 'otherapp'); a.flush();
+  const b = make();
+  assert.equal(b.outOfFocus('closed'), true);
+  const backfill = createFocusBackfill({ focus: b, cwdOf: (n) => (n === 'older' ? '/x/otherapp' : null), repoOf: async () => 'otherapp', macProjects: async () => new Map([['mac:old', 'otherapp']]), log: quiet });
+  await backfill(['older', 'mac:old', 'no-record']);
+  assert.deepEqual(['older', 'mac:old', 'no-record'].map(b.outOfFocus), [true, true, false]);
+});
+
+test('manager events: parked in their own file while on, delivered when the same stop fires with focus off', async () => {
+  assert.deepEqual(eventSessions({ key: 'mac:some-one:needs-manager' }), ['mac:some-one']);
+  assert.deepEqual(eventSessions({ key: 'suggestions-owner:s1' }), ['s1']);
+  assert.deepEqual(eventSessions({ key: 'a+b:overlap' }), ['a', 'b']);
+  let cfg = focusConfig(ON);
+  const f = createFocus({ config: () => cfg, log: quiet });
+  f.observe('other', 'otherapp'); f.observe('box', 'mycodebox');
+  const dir = tmp('focus-events-');
+  const ev = createManagerEvents({ stateDir: dir, parks: f.hidesEvent });
+  const keys = (file) => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf8').trim().split('\n').map((l) => JSON.parse(l).key) : []);
+  for (const key of ['other:needs-manager', 'suggestions-manager:other', 'other+box:overlap', 'box:needs-manager', 'disk:/']) await ev.record({ key, body: `body ${key}` });
+  await ev.record({ key: 'other:bug', body: 'b', bug: { repo: 'mycodebox' } });   // a bug in an in-focus repo, whoever filed it
+  assert.deepEqual(keys('manager-events.jsonl'), ['other+box:overlap', 'box:needs-manager', 'disk:/', 'other:bug']);
+  assert.deepEqual(keys('manager-events-parked.jsonl'), ['other:needs-manager', 'suggestions-manager:other']);
+  cfg = focusConfig({});
+  assert.equal(await ev.record({ key: 'other:needs-manager', body: 'body other:needs-manager' }), true);
+});
+
+test('pushes: a hidden notice is kept but never sent, to push or ntfy, alone or in a digest; focus off serves it again', async () => {
+  let cfg = focusConfig(ON);
+  const asked = new Map([['Q7', 'other']]);
+  const f = createFocus({ config: () => cfg, askSession: (id) => asked.get(id), log: quiet });
+  f.observe('other', 'otherapp'); f.observe('box', 'mycodebox'); f.observe('later', 'mycodebox');
+  const ntfy = [], fired = [];
+  const push = createPush({ stateDir: tmp('focus-push-'), hidden: f.hidesItem, log: quiet });
+  let t = Date.parse('2026-11-30T11:00:00Z');
+  const a = createAlerts({ push, hidden: f.hidesItem, ntfyTopic: 'fake-topic', fetchImpl: async (u, o) => { ntfy.push(o.body); return { ok: true }; }, now: () => t,
+    onFired: (e) => fired.push(e.key), tiering: { config: () => ({ digestMinutes: 1, awakeFrom: '00:00', awakeTo: '23:59', timezone: 'UTC', interruptPct: 95 }) } });
+  const titles = () => push.feedSince(0).map((i) => i.title).sort();
+  a.alert('other:asks', { title: 'other urgent', priority: 'urgent' });
+  a.alert('manager-agent:ask-Q7', { title: 'other ask', tag: 'ask-Q7', priority: 'urgent' });
+  a.alert('other:done', { title: 'other digest', url: '/?s=other' });
+  a.alert('box:asks', { title: 'box urgent', priority: 'urgent', url: '/?s=box' });
+  a.alert('later:done', { title: 'later digest' });
+  push.record({ title: 'other notice', url: '/?s=other' });
+  assert.deepEqual(titles(), ['box urgent']);
+  assert.deepEqual(ntfy, ['box urgent']);
+  assert.equal(push.feedSince(undefined)[0].title, 'box urgent');
+  assert.equal(fired.length, 5, 'the manager event is still produced (and parked there)');
+  f.observe('later', 'otherapp');   // became hidden while it waited for the digest
+  assert.equal(a.digestTick(), false);
+  assert.deepEqual(ntfy, ['box urgent']);
+  cfg = focusConfig({});
+  assert.deepEqual(titles(), ['box urgent', 'later digest', 'other ask', 'other digest', 'other notice', 'other urgent']);
+});
+
+// ---- the real server ----
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
+const cleanups = [];
+after(() => cleanups.forEach((fn) => { try { fn(); } catch { /* gone */ } }));
+
+test('server: the other project is absent from Needs you, suggestions, asks, voice queue, pushes and manager wakes, and back with focus off', { timeout: 200_000, skip: !hasTmux && 'no tmux' }, async () => {
+  const base = tmp('focus-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
+  [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
+  const repo = (name) => {
+    const dir = join(base, 'repos', `checkout-${name}`);
+    mkdirSync(dir, { recursive: true });
+    execFileSync('git', ['init', '-q', dir]);
+    execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', `https://example.test/fake/${name}.git`]);
+    execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.test', 'commit', '-q', '--allow-empty', '-m', 'init']);
+    return dir;
+  };
+  const boxRepo = repo('mycodebox'), otherRepo = repo('otherapp');
+  const config = (on) => writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false,
+    focusProjects: { on, projects: ['mycodebox', 'virtualpytest*'] } }));
+  config(true);
+  const at = Date.now();
+  const parkedItem = (text) => ({ items: [{ n: 1, tier: 'worth', text, at, answer: 'owner', by: 'opus', via: 'triage', proposed: 'yes', why: 'product choice', answeredAt: at }] });
+  writeFileSync(join(state, 'suggestions.json'), JSON.stringify({ since: at - 1000, s: { 'gone-other': parkedItem('split the other page'), 'gone-box': parkedItem('split the box page') } }));
+  // two sessions that closed before the server ever saw them: only their start records say where they ran
+  writeFileSync(join(state, 'session-history.jsonl'), [['gone-other', otherRepo], ['gone-box', boxRepo]].map(([name, cwd]) =>
+    JSON.stringify({ schema_version: 1, kind: 'session.started', name, provider: 'claude', model: null, cwd, started_by: 'unknown', prompt_ref: null, handover_ref: null, ts: at - 5000 })).join('\n') + '\n');
+  writeFileSync(join(state, 'manager-owner-asks.jsonl'), [['Q1', 'gone-other'], ['Q2', 'gone-box']].map(([id, session]) =>
+    JSON.stringify({ at: new Date(at).toISOString(), id, state: 'open', session, question: `Pay the plan for ${session}?`, what: 'a paid plan', why: 'it costs money', floor: 'money', options: ['1 yes', '2 no'], recommendation: '2 - no' })).join('\n') + '\n');
+
+  const socket = `focuswire${process.pid}`, tmuxBin = join(bin, 'tmux');
+  writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
+  writeFileSync(join(bin, 'claude'), `#!/bin/bash
+box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
+n=0
+box
+while read -r line; do
+  [ -z "$line" ] && continue
+  n=$((n+1))
+  clear
+  for i in 1 2 3 4 5 6; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done
+  clear
+  printf '● Turn %s is over.\\n\\n  STATUS: needs-owner: which customer layout should %s keep in turn %s?\\n\\n✻ Crunched for 3s\\n\\n' $n "$1" $n
+  box
+done
+`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  const names = ['live-other', 'live-box'];
+  execFileSync(tmuxBin, ['new-session', '-d', '-s', 'live-other', '-x', '200', '-y', '50', '-c', otherRepo, join(bin, 'claude'), 'live-other']);
+  cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
+  cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
+  execFileSync(tmuxBin, ['new-session', '-d', '-s', 'live-box', '-x', '200', '-y', '50', '-c', boxRepo, join(bin, 'claude'), 'live-box']);
+  const port = await freePort(), url = `http://127.0.0.1:${port}`;
+  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: tmuxBin, GHOSTY_NO_UI_REVIEW_NIGHTLY: '1',
+    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000', GHOSTY_ALERT_DEBOUNCE_MS: '0' };
+  const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  cleanups.push(() => child.kill('SIGKILL'));
+  let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
+  await waitServer(url, () => log);
+  await sleep(4000);
+
+  const get = async (path) => (await fetch(url + path)).json();
+  const jsonl = (file) => (existsSync(join(state, file)) ? readFileSync(join(state, file), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const about = (list, name) => list.filter((x) => JSON.stringify(x).includes(name));
+  // what the owner and the manager see right now, per surface
+  const seen = async () => {
+    const { status, sessions } = await get('/api/sessions');
+    const asks = (await get('/api/owner-asks')).asks;
+    return {
+      status, sessions, asks,
+      suggestions: (await get('/api/suggestions/owner')).items,
+      voice: await get('/api/voice/queue'),
+      feed: (await get('/api/push/feed?since=0')).items,
+      wakes: jsonl('manager-events.jsonl'),
+    };
+  };
+  const until = async (ok, what) => { let v; for (let i = 0; i < 80; i++) { v = await seen(); if (ok(v)) return v; await sleep(500); } throw new Error(`${what}\n${JSON.stringify(v)}\n${log.slice(-3000)}`); };
+  const stop = async () => { for (const n of names) assert.equal((await fetch(`${url}/api/send/${n}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify({ keys: 'start the task' }) })).status, 200); };
+  const reached = (v, name) => about(v.voice.items ?? v.voice, name).length > 0 && about(v.feed, name).length > 0 && about(v.wakes, name).length > 0;
+
+  await stop();
+  const on = await until((v) => reached(v, 'live-box') && jsonl('manager-events-parked.jsonl').some((e) => e.session === 'live-other'), 'both stops are in');
+  await sleep(3000);
+  const v1 = await seen();
+  assert.equal(v1.status['live-other'].outOfFocus, true);
+  assert.equal(isOwnersTurn(v1.status['live-other']), false);
+  assert.notEqual(displayState(v1.status['live-other']), 'waiting');
+  assert.equal(isOwnersTurn(v1.status['live-box']), true, JSON.stringify(on.status['live-box']));
+  assert.equal(v1.status['live-box'].outOfFocus, undefined);
+  for (const surface of ['suggestions', 'asks', 'voice', 'feed', 'wakes']) {
+    assert.deepEqual(about([v1[surface]].flat(), 'live-other').concat(about([v1[surface]].flat(), 'gone-other')), [], `${surface} must not name the other project`);
+  }
+  assert.deepEqual(v1.suggestions.map((i) => i.session), ['gone-box']);
+  assert.deepEqual(v1.asks.map((a) => a.session), ['gone-box']);
+  assert.deepEqual((await get('/api/owner-asks')).focusHidden, ['Q1']);
+  assert.ok(v1.status['live-other'], 'the session is still there');
+
+  config(false);
+  const off = await until((v) => about(v.voice.items ?? v.voice, 'live-other').length > 0 && about(v.feed, 'live-other').length > 0, 'back in the voice queue and the feed');
+  assert.equal(off.status['live-other'].outOfFocus, undefined);
+  assert.equal(isOwnersTurn(off.status['live-other']), true);
+  assert.deepEqual(off.suggestions.map((i) => i.session).sort(), ['gone-box', 'gone-other']);
+  assert.deepEqual(off.asks.map((a) => a.session).sort(), ['gone-box', 'gone-other']);
+  await stop();
+  await until((v) => about(v.wakes, 'live-other').length > 0, 'its next stop wakes the manager');
+  // nothing was answered for anyone
+  const ledger = JSON.parse(readFileSync(join(state, 'suggestions.json'), 'utf8')).s['gone-other'].items[0];
+  assert.deepEqual([ledger.answer, ledger.by], ['owner', 'opus']);
+});

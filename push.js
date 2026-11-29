@@ -9,6 +9,7 @@
 import { generateKeyPairSync, createPrivateKey, createSign, createPublicKey, verify } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
+import { eventSessions } from './focus-projects.js';
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const FEED_MAX = 50;
@@ -56,7 +57,9 @@ export function verifyVapidJwt(jwt, publicKeyB64u) {
 
 // --- push hub: subscriptions + feed + send ---------------------------------
 
-export function createPush({ stateDir, fetchImpl = fetch, log = console } = {}) {
+// hidden(item) -> true for a notice that must not reach the owner now (focus-projects.js). It is judged at every read: a hidden
+// notice stays in the feed, is never sent, and is served again once it is no longer hidden.
+export function createPush({ stateDir, fetchImpl = fetch, log = console, hidden = () => false } = {}) {
   mkdirSync(stateDir, { recursive: true });
   const keys = loadOrCreateVapid(stateDir);
   const subsFile = join(stateDir, 'push-subs.json');
@@ -91,18 +94,23 @@ export function createPush({ stateDir, fetchImpl = fetch, log = console } = {}) 
   }
 
   // voiceId / actions (round 8): a needs-you stop the owner can answer by voice or from the notification buttons (voice.js); only set when present.
-  function record({ title, body = '', url = '/', tag = '', priority = 'default', voiceId, actions, kind, mockupId, deadlineAt }) {
-    const item = { id: nextId++, at: Date.now(), title, body: String(body).slice(0, 500), url, tag, priority, ...(voiceId ? { voiceId: String(voiceId) } : {}), ...(Array.isArray(actions) && actions.length ? { actions } : {}),
+  function record({ title, body = '', url = '/', tag = '', priority = 'default', voiceId, actions, kind, mockupId, deadlineAt, session }) {
+    const item = { id: nextId++, at: Date.now(), title, body: String(body).slice(0, 500), url, tag, priority, ...(session ? { session: String(session) } : {}), ...(voiceId ? { voiceId: String(voiceId) } : {}), ...(Array.isArray(actions) && actions.length ? { actions } : {}),
       ...(kind === 'mockup' ? { kind, ...(mockupId ? { mockupId: String(mockupId) } : {}), ...(Number.isFinite(deadlineAt) ? { deadlineAt } : {}) } : {}) };   // a mockup for the owner to object to (mockups.js)
     feed.push(item);
-    if (feed.length > FEED_MAX) feed = feed.slice(-FEED_MAX);
+    // hidden and shown notices are capped apart, so the hidden ones never push a shown one out of the feed
+    if (feed.length > FEED_MAX) {
+      const left = new Map();
+      feed = feed.slice().reverse().filter((i) => { const h = !!hidden(i); left.set(h, (left.get(h) || 0) + 1); return left.get(h) <= FEED_MAX; }).reverse();
+    }
     saveJson(feedFile, feed);
     return item;
   }
   // since=undefined -> only the newest item (a fresh SW has no cursor and must not replay history).
   function feedSince(since) {
-    if (since === undefined || since === null || Number.isNaN(Number(since))) return feed.slice(-1);
-    return feed.filter((i) => i.id > Number(since));
+    const shown = feed.filter((i) => !hidden(i));
+    if (since === undefined || since === null || Number.isNaN(Number(since))) return shown.slice(-1);
+    return shown.filter((i) => i.id > Number(since));
   }
 
   async function sendOne(sub, urgency) {
@@ -125,6 +133,7 @@ export function createPush({ stateDir, fetchImpl = fetch, log = console } = {}) 
   // Record then wake every subscription. Resolves with per-subscription results.
   async function notify(item) {
     const it = record(item);
+    if (hidden(it)) return { item: it, results: [] };
     const urgency = item.priority === 'high' || item.priority === 'urgent' ? 'high' : 'normal';
     const results = await Promise.all(subs.map((s) => sendOne(s, urgency)));
     return { item: it, results };
@@ -199,7 +208,7 @@ export function digestLine(item) {
 // Optional onFired(event) is called once per actually-fired alert (debounced calls do not call it), for both tiers, when the
 // alert happens (a digest item is "fired" when queued). `event` = { at, key, title, body (<=300 chars), url, priority }.
 // tiering = { config: () => tierConfig, managerSessions: () => [names], file?: path } turns the two tiers on; without it every alert is an interrupt.
-export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh', publicUrl = '', fetchImpl = fetch, now = Date.now, defaultDebounceMs = 60000, log = console, onFired = null, tiering = null } = {}) {
+export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh', publicUrl = '', fetchImpl = fetch, now = Date.now, defaultDebounceMs = 60000, log = console, onFired = null, tiering = null, hidden = () => false } = {}) {
   const last = new Map();
   const ascii = (s) => String(s).replace(/[^\x20-\x7e]/g, '').slice(0, 200);
   let pending = [];                 // digest items, newest key wins
@@ -222,6 +231,10 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
     }
   }
 
+  // a hidden notice is recorded with the session it is about, so it is judged the same way when read back
+  const sessionOf = (n) => n.session || (/^ask-Q\d+$/.test(n.tag || '') || /[?&]s=/.test(n.url || '') ? undefined : eventSessions({ key: n.key })[0]);
+  const keep = (item) => { try { push?.record(item); } catch (e) { log.error('[push] keep', e.message); } };
+
   function alert(key, { title, body = '', url = '/', tag = '', priority = 'default', ntfyTags = '', tier, pct, meta, blockedBy = null, turn = null, voiceId, actions } = {}, debounceMs = defaultDebounceMs) {
     if (tiering) {
       const head = String(key).split(':')[0];
@@ -232,7 +245,9 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
     last.set(key, t);
     const text = String(body || title).slice(0, 500);
     const which = tiering ? defaultTier(key, { tier, priority, title, body, pct }, cfg()) : 'interrupt';
-    if (which === 'interrupt') deliver({ title, text, url, tag, priority, ntfyTags, voiceId, actions });
+    const notice = { key, url, tag, ...(meta?.session ? { session: meta.session } : {}) };
+    if (hidden(notice)) keep({ title, body: text, url, tag, priority, session: sessionOf(notice) });
+    else if (which === 'interrupt') deliver({ title, text, url, tag, priority, ntfyTags, voiceId, actions });
     else {
       pending = pending.filter((p) => p.key !== key);
       pending.push({ key, at: t, title, body: text, url, ...(meta || {}), ...(voiceId ? { voiceId, ...(actions ? { actions } : {}) } : {}) });
@@ -261,8 +276,12 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
     if (!tiering || !pending.length) return false;
     const t = now(), c = cfg();
     if (isQuietHours(t, c) || t - lastDigestAt < c.digestMinutes * 60000) return false;
-    const items = pending;
-    pending = []; lastDigestAt = t; saveDigest();
+    // an item that became hidden while it waited goes to the feed, unsent
+    const items = pending.filter((p) => !hidden(p));
+    for (const p of pending) if (!items.includes(p)) keep({ title: p.title, body: p.body, url: p.url, session: sessionOf(p) });
+    pending = [];
+    if (!items.length) { saveDigest(); return false; }
+    lastDigestAt = t; saveDigest();
     const n = items.length;
     // a digest of exactly one voice-answerable stop keeps its buttons
     const one = n === 1 && items[0].voiceId ? { voiceId: items[0].voiceId, actions: items[0].actions } : {};

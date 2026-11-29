@@ -176,6 +176,7 @@ import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
+import { createFocus, createFocusBackfill, focusConfig, reportedProject, FOCUS_OFF } from './focus-projects.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
@@ -867,7 +868,8 @@ const NTFY_DONE = process.env.NTFY_DONE === '1';   // also alert when a turn fin
 const NTFY_DEBOUNCE_MS = /^\d+$/.test(process.env.GHOSTY_ALERT_DEBOUNCE_MS || '') ? Number(process.env.GHOSTY_ALERT_DEBOUNCE_MS) : 60000;   // one alert per key in this window; tests shorten it
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
 const sessionUsage = createSessionUsage({ stateDir: STATE_DIR });
-const push = createPush({ stateDir: STATE_DIR });
+let focus = null;   // focus projects (focus-projects.js), set up below with the manager config it reads
+const push = createPush({ stateDir: STATE_DIR, hidden: (item) => !!focus?.hidesItem(item) });
 const LINKS = publicLinks();   // langfuse / https PUBLIC_URL for the UI, from env only
 let assetlinks = null;         // /.well-known/assetlinks.json body from ANDROID_APP_* env or $STATE_DIR/assetlinks.json
 loadAssetlinks(process.env, STATE_DIR).then((a) => {
@@ -899,6 +901,27 @@ const loadStandbyNames = () => { try { return standbyNames(JSON.parse(readFileSy
 const standbyFlagsOf = (name) => standbyFlags(name, loadStandbyNames(), failoverState());
 // manager sessions plus the standby ones that are hidden right now: what the push and voice guards exclude.
 const loadOwnerHiddenSessions = () => [...loadManagerSessions(), ...loadStandbyNames().filter((n) => standbyFlagsOf(n).hidden)];
+// Focus projects (owner 2026-11-29): manager.json `focusProjects`, read live, default off. It only filters what is shown, pushed or wakes the manager.
+const focusCache = { key: '', config: FOCUS_OFF };
+const loadFocusConfig = () => {   // asked for every session of every poll: parsed again only when the file changed
+  try {
+    const st = statSync(managerConfigFile), key = `${st.mtimeMs}:${st.size}`;
+    if (key !== focusCache.key) { focusCache.config = focusConfig(JSON.parse(readFileSync(managerConfigFile, 'utf8'))); focusCache.key = key; }
+    return focusCache.config;
+  } catch { return FOCUS_OFF; }
+};
+const askSessions = { mtime: 0, by: new Map() };
+const askSessionOf = (id) => {   // sync: a push is judged where it is recorded
+  try {
+    const file = join(STATE_DIR, 'manager-owner-asks.jsonl'), at = statSync(file).mtimeMs;
+    if (at !== askSessions.mtime) {
+      askSessions.mtime = at;
+      for (const line of readFileSync(file, 'utf8').split('\n')) { try { const r = JSON.parse(line); if (r.id && r.session) askSessions.by.set(r.id, r.session); } catch { /* damaged or empty line */ } }
+    }
+  } catch { /* no ledger */ }
+  return askSessions.by.get(id) || null;
+};
+focus = createFocus({ config: loadFocusConfig, managers: loadManagerSessions, file: join(STATE_DIR, 'session-projects.json'), askSession: askSessionOf });
 // Jev's wake opinion on each event line (TASK-47 G10, shadow): the facts ghosty knows at that moment.
 const wakeAnnotateEvent = (event, cls) => {
   const snap = deployRunner.snapshot();
@@ -915,7 +938,7 @@ const wakeAnnotateEvent = (event, cls) => {
   }));
 };
 const wakesView = createWakesView({ stateDir: STATE_DIR });
-const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent,
+const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, parks: (e) => focus.hidesEvent(e),
   // a Mac session: the turn its hook posted. No reporter (Codex, MiniMax): the last send to the session
   turnOf: (name) => (name.startsWith('mac:') ? remote.turnAt(name) : reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null) });
 const crashResumeStates = new Map();
@@ -953,7 +976,7 @@ const pushTierConfig = () => { try { return tierConfig(JSON.parse(readFileSync(m
 // of taking a slot in the owner's feed (~40 integration events in 3 h filled the 50-item feed and buried the one
 // alert that mattered). manager.json `integrationDigest` (default true); false = one feed entry per event, as before.
 const integrationDigestOn = () => { try { return integrationDigestEnabled(JSON.parse(readFileSync(managerConfigFile, 'utf8'))); } catch { return true; } };
-const { alert, queueDigest, resetDebounce, digestTick } = createAlerts({ push, ntfyTopic: NTFY_TOPIC, ntfyUrl: NTFY_URL, publicUrl: PUBLIC_URL, defaultDebounceMs: NTFY_DEBOUNCE_MS,
+const { alert, queueDigest, resetDebounce, digestTick } = createAlerts({ push, hidden: (item) => focus.hidesItem(item), ntfyTopic: NTFY_TOPIC, ntfyUrl: NTFY_URL, publicUrl: PUBLIC_URL, defaultDebounceMs: NTFY_DEBOUNCE_MS,
   tiering: { config: pushTierConfig, managerSessions: loadOwnerHiddenSessions, file: join(STATE_DIR, 'push-digest.json') }, onFired: (e) => {
     // The manager agent's own alerts are not fed back to it, but they are what the wake outcome looks for.
     if (classifyKey(e.key).kind === 'agent-skip') logEvent({ type: 'agent-alert', key: e.key, title: String(e.title || '').slice(0, 120), body: String(e.body || '').slice(0, 300) });
@@ -1005,7 +1028,7 @@ async function leaseInventoryText() {
 }
 const foundBugs = createFoundBugs({ stateDir: STATE_DIR, proof: bugProof, commits: mainCommits, onNew: async (b) => {
   alert(`${b.session}:bug`, { title: `${b.session}: ${b.blocking ? 'BLOCKING bug' : 'bug'} found: ${b.title}`, body: [b.endpoint, b.error].filter(Boolean).join(' · ') || b.title,
-    url: `/?s=${encodeURIComponent(b.session)}`, priority: b.blocking ? 'high' : 'low', ntfyTags: 'bug', meta: { bug: { id: b.id, title: b.title, endpoint: b.endpoint, blocking: b.blocking, why: b.why, ...(b.test ? { test: true } : {}) } } }, 0);
+    url: `/?s=${encodeURIComponent(b.session)}`, priority: b.blocking ? 'high' : 'low', ntfyTags: 'bug', meta: { bug: { id: b.id, title: b.title, repo: b.repo, endpoint: b.endpoint, blocking: b.blocking, why: b.why, ...(b.test ? { test: true } : {}) } } }, 0);
   // bug-67c65223: a blocking filing goes to the bug drain first (it claims and starts a worker when it can); the manager hears of it
   // only through a `bug-drain-cannot` line when the drain cannot start it. Test reports and the GHOSTY_BUG_DRAIN_ON_BLOCKING=0 switch skip it.
   if (b.blocking && !b.test && process.env.GHOSTY_BUG_DRAIN_ON_BLOCKING !== '0') {
@@ -1052,7 +1075,7 @@ const askGuard = createAskGuard({
   // A question that never passed the ask gate is never shown to the owner; the manager gets the event instead
   // (owner, 2026-10-25). The key is not a session name, so the feed keeps it (a manager session's own events are skipped).
   onDefect: (d) => managerEvents.record({
-    key: `ask-defect:${d.id}`, title: `Ask ${d.id} never passed the ask gate`,
+    key: `ask-defect:${d.id}`, ...(d.session ? { session: d.session } : {}), title: `Ask ${d.id} never passed the ask gate`,
     body: `${d.id}${d.session ? ` (${d.session})` : ''}: ${d.why}. The owner does not see it. File it with scripts/owner-ask.js or decide it with scripts/owner-ask.js decide.`,
     url: '/', priority: 'high',
   }).catch((e) => console.error('[manager-events]', e.message)),
@@ -1089,6 +1112,22 @@ const askGuardSeen = new Map();   // manager session -> reply hash already check
 const sessionMeta = createSessionMeta({ file: join(STATE_DIR, 'sessions.json') });
 const history = createSessionHistory({ file: join(STATE_DIR, 'session-history.jsonl'), missMs: 2 * Number(process.env.TICK_MS || 1000) });   // start/end log of sessions; open instances are rebuilt from the file at boot
 const historyView = createHistoryView({ history, ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl') });
+const focusBackfill = createFocusBackfill({
+  focus,
+  cwdOf: (name) => history.instances().filter((i) => i.name === name && i.cwd).sort((a, b) => b.start - a.start)[0]?.cwd || null,
+  repoOf: async (cwd) => (await gitInfo(cwd))?.project || null,
+  macProjects: async (names) => {   // a Mac session no longer in memory: the project its last recorded stop reported
+    const out = new Map();
+    try {
+      for await (const line of createInterface({ input: createReadStream(LOG_FILE), crlfDelay: Infinity })) {
+        if (!line.includes('"session":"mac:') || !line.includes('"project"')) continue;
+        try { const r = JSON.parse(line); if (names.has(r.session) && reportedProject(r.project)) out.set(r.session, r.project); } catch { /* damaged line */ }
+      }
+    } catch { /* no log yet */ }
+    return out;
+  },
+});
+let focusLearnedAt = 0;
 const historyStarting = new Set();   // names being created right now: the tick must not record them as 'unknown'
 const historyLog = (rec) => history.append(rec).catch((e) => console.error('[history]', e.message));   // history never breaks a session action
 const layoutStore = createLayoutStore({ file: join(STATE_DIR, 'layout.json') });   // order / pins / groups of the session list
@@ -2215,6 +2254,19 @@ async function pollOnce() {
     v.rssMb = c && table.rss.get(c.pid) ? Math.round(table.rss.get(c.pid) / 1024) : null;
   }
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
+  for (const [k, v] of Object.entries(status)) {
+    if (k.startsWith('mac:')) focus.observe(k, reportedProject(v.project, v.cwd));
+    else if (v.state !== 'offline') focus.observe(k, v.project);   // an offline row names no project: keep what was seen
+    if (focus.outOfFocus(k)) v.outOfFocus = true;   // not the owner's turn, not in the voice queue (public/ask-model.js, voice.js)
+  }
+  // sessions that are gone but still have something open: learn their project before a push or a wake about them is judged
+  if (focus.on() && now - focusLearnedAt > 30000) {
+    focusLearnedAt = now;
+    readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'))
+      .then((asks) => focusBackfill([...asks.map((a) => a.session), ...suggestions.chipItems().map((i) => i.session), ...suggestions.managerItems().map((i) => i.session)].filter(Boolean)))
+      .catch((e) => console.error('[focus] backfill', e.message));
+  }
+  focus.flush();
   for (const [k, v] of Object.entries(status)) { const rw = readyStore.chipFor(k, `${v.stall?.question || ''}\n${v.stall?.excerpt || ''}`); v.ready = rw && (rw.scope === 'session' || v.stall) ? rw : null; }   // round 9 item 8: the window covering this session, for the chip
   for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; }
   return { sessions, status, changedSessions };
@@ -2602,7 +2654,7 @@ async function archiveSyncTick() {
   for (const d of macRowsToDrop(remote.archiveRows(), list)) {
     if (!remote.drop(d.name)) continue;
     appendFile(join(STATE_DIR, 'archive-sync.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), session: d.name, id: d.id, by: d.by, action: 'removed' })}\n`, () => {});
-    push.record({ title: `Archived in Claude, removed: ${d.name}`, body: 'The Claude app archived this Mac session; it comes back at its next stop.', url: '/', tag: 'auto-park' });
+    push.record({ session: d.name, title: `Archived in Claude, removed: ${d.name}`, body: 'The Claude app archived this Mac session; it comes back at its next stop.', url: '/', tag: 'auto-park' });
   }
 }
 
@@ -3187,7 +3239,9 @@ async function handleHttp(req, res) {
     // only the asks that passed the gate are listed here; the defects (a record with no valid floor) are reported
     // to the manager through the event feed, never to the owner (owner, 2026-10-25)
     const rep = await readOpenAsksReport(join(STATE_DIR, 'manager-owner-asks.jsonl'));
-    return json(res, 200, { asks: rep.asks, defects: rep.defects });
+    await focusBackfill(rep.asks.map((a) => a.session));
+    // focusHidden: ids only, so manager-ask knows its ask was filed and is only kept off the owner's list
+    return json(res, 200, { asks: rep.asks.filter((a) => focus.visible(a.session)), defects: rep.defects, focusHidden: rep.asks.filter((a) => focus.outOfFocus(a.session)).map((a) => a.id) });
   }
   if (req.method === 'GET' && (p.startsWith('/api/taskdocs/') || p.startsWith('/api/taskdoc/'))) {
     const one = p.startsWith('/api/taskdoc/');
@@ -3783,7 +3837,10 @@ async function handleHttp(req, res) {
     const limit = Math.min(2000, Math.max(1, Number(q.get('limit')) || 50));
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
-  if (req.method === 'GET' && p === '/api/suggestions/owner') return json(res, 200, { items: suggestions.chipItems() });   // parked with the owner by the Opus triage
+  if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
+    await focusBackfill(suggestions.chipItems().flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)]));
+    return json(res, 200, { items: suggestions.chipItems(focus.visible) });
+  }
   if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems() });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {
     try { return json(res, 200, await answerParked(req, await readJsonBody(req))); }
@@ -3938,7 +3995,11 @@ async function readTailLines(file, bytes = 2_000_000) {
 const readyStore = createReadyStore({ file: join(STATE_DIR, 'ready-windows.json') });   // round 9 item 8: "ready for N minutes" windows
 const voice = createVoice({
   status: async () => ((latest && Date.now() - latest.at < 1500) ? latest : await poll()).status,
-  ownerAsks: () => readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl')),
+  ownerAsks: async () => {
+    const asks = await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'));
+    await focusBackfill(asks.map((a) => a.session));
+    return asks.filter((a) => focus.visible(a.session));
+  },
   managerSessions: loadOwnerHiddenSessions,
   isPaused: (n) => sessionMeta.isPaused(n),
   priority: (n) => sessionMeta.priority(n),
