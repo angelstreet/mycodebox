@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No "Sent: option N" line under an answered question (owner 2026-11-29)** — the picked option's colour already says it; sending and failure messages stay. · area: dashboard
+
 - **The question pop-up shows the whole "session · Qid" title on a phone** — it was cut before the number; it now wraps. · area: dashboard
 
 - **A text file an agent saved in /tmp opens in the file panel (owner 2026-11-29)** — it said "outside the home folder and the scratchpads", while pictures and pages from /tmp already opened; owner-only (0600) files, secret-looking names and hidden folders stay closed. · area: files
