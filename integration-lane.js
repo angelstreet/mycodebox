@@ -1969,12 +1969,29 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     workers.set(repo, p);
   }
 
+  // The service restarts with KillMode=process (sessions survive it), so the old server's lane runs keep going in
+  // <state>/integration/wt: their result goes nowhere and they slow the run that replaces them (a VirtualPyTest test ran
+  // twice at once after a restart, 2026-11-29). At start this server has no run of its own yet: stop their process groups.
+  function stopOrphanRuns() {
+    let root; try { root = fs.realpathSync(path.join(dir, 'wt')) + path.sep; } catch { return 0; }
+    const pgid = (p) => Number(fs.readFileSync(`/proc/${p}/stat`, 'utf8').replace(/^[^]*\) /, '').split(' ')[2]);
+    let own = 0; try { own = pgid('self'); } catch { return 0; }   // no /proc: nothing to look at
+    const groups = new Set();
+    for (const p of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(p)) continue;
+      try { if (fs.readlinkSync(`/proc/${p}/cwd`).startsWith(root)) { const g = pgid(p); if (g > 1 && g !== own) groups.add(g); } } catch { /* gone or not ours */ }
+    }
+    for (const g of groups) { try { process.kill(-g, 'SIGTERM'); log('stopped a lane run left by the previous server', g); } catch { /* already gone */ } }
+    return groups.size;
+  }
+
   return {
     // Load the log and resume: running requests continue, queued ones start. Safe to call once.
     start() {
       load(); started = true; stopped = false;
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
+      stopOrphanRuns();
       // a test run while queued cut by a restart left <state>/integration/wt/<id>-t: nothing waits for it
       try {
         const left = fs.readdirSync(path.join(dir, 'wt')).filter((n) => /^int-[0-9a-f]+-t$/.test(n));
