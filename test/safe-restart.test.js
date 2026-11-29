@@ -47,6 +47,12 @@ if (command === 'sleep') {
     const f = path.join(dir, 'integration', 'restart-hold.json');
     const h = JSON.parse(fs.readFileSync(f, 'utf8')); fs.writeFileSync(f, JSON.stringify({ ...h, turnReviews: [], selfAhead: [] }));
   }
+  // FAKE_HOLD_SEQ='[[0,["a"]],[300,["b"]]]': from each elapsed second on, the named turn reviews run
+  if (process.env.FAKE_HOLD_SEQ) {
+    const cur = JSON.parse(process.env.FAKE_HOLD_SEQ).filter(([sec]) => Number(read('elapsed', 0)) >= sec * 1000).at(-1);
+    const f = path.join(dir, 'integration', 'restart-hold.json');
+    if (cur) { const h = JSON.parse(fs.readFileSync(f, 'utf8')); fs.writeFileSync(f, JSON.stringify({ ...h, turnReviews: cur[1].map((id) => ({ id, repo: 'virtualpytest' })) })); }
+  }
 }
 if (command === 'sudo') { const n = Number(read('sudos', 0)); write('sudos', n + 1); process.exit(Array.isArray(input.sudoCode) ? input.sudoCode[Math.min(n, input.sudoCode.length - 1)] : input.sudoCode); }
 if (command === 'systemctl') console.log('0');
@@ -537,6 +543,25 @@ test('hold: the in-turn wait has a limit (8 min): then it restarts, says it cut 
   assert.equal(restarts(r).length, 1);
   const cut = readFileSync(join(dir, 'integration', 'restart-cuts.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.deepEqual([cut.length, cut[0].kind, cut[0].ids, cut[0].waitedMin], [1, 'turn-review-cut', 'int-aaa', 8]);
+});
+
+test('hold: each new in-turn review gets its own 8 min, at most 2 turns in a row (11-29 22:15Z cut one after 2 min)', async (t) => {
+  const dir = tempDir(t); const srv = await fakeServer(t);
+  writeHold(dir, srv.pid, { turnReviews: [{ id: 'int-a', repo: 'virtualpytest' }] });
+  // a ends at 6 min and b starts: b is waited for up to its own 8 min and ends at 12 min; no cut
+  const ok = invoke(t, [response()], [], 0, { dir, env: { FAKE_FRESH: '1', FAKE_HOLD_SEQ: '[[0,["int-a"]],[360,["int-b"]],[720,[]]]' } });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stderr, /in-turn UI review of int-a is running, waiting up to 8 min[\s\S]*in-turn UI review of int-b is running, waiting up to 8 min/);
+  assert.doesNotMatch(ok.stderr, /CUT A TURN/);
+  assert.equal(sleeps(ok), 48);
+  // a third turn in a row is not given a fresh 8 min: cut at the second turn's deadline (16 min in all at most)
+  const dir2 = tempDir(t);
+  writeHold(dir2, srv.pid, { turnReviews: [{ id: 'int-a', repo: 'virtualpytest' }] });
+  const cut = invoke(t, [response()], [], 0, { dir: dir2, env: { FAKE_FRESH: '1', FAKE_HOLD_SEQ: '[[0,["int-a"]],[300,["int-b"]],[600,["int-c"]]]' } });
+  assert.equal(cut.status, 0, cut.stderr);
+  assert.match(cut.stderr, /CUT A TURN: the in-turn UI review of int-c is still running after 8 min/);
+  assert.equal(sleeps(cut), 52);
+  assert.equal(restarts(cut).length, 1);
 });
 
 test('hold: self deploys queued close behind share the restart, at most restartGatherMin', async (t) => {

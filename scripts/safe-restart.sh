@@ -196,6 +196,9 @@ sys.exit(1 if busy else 0)
 
 deadline=$(( $(date +%s) + WAIT_MIN * 60 ))
 review_deadline=''; lane_deadline=''; turn_deadline=''; gather_deadline=''
+# Each in-turn review gets its own TURN_WAIT (a turn that starts while an earlier one was waited for did not get 2 min of its
+# 8 on 11-29 22:15Z), and at most TURN_MAX turns are waited for in a row: TURN_WAIT x TURN_MAX minutes at most in all.
+turn_ids=''; turn_n=0; TURN_MAX=2
 while :; do
   if check_idle; then
     HOLD_IDS=''
@@ -210,6 +213,7 @@ while :; do
         gather) work="the self deploy of $HOLD_IDS (queued close behind: one restart for both)"; cap=$GATHER_WAIT ;;
       esac
       dl_var="${kind}_deadline"
+      if [ "$kind" = turn ] && [ "$HOLD_IDS" != "$turn_ids" ] && [ "$turn_n" -lt "$TURN_MAX" ]; then turn_deadline=""; turn_ids=$HOLD_IDS; turn_n=$((turn_n + 1)); fi
       if [ -z "${!dl_var}" ]; then printf -v "$dl_var" '%s' $(( now + cap * 60 )); echo "$(date -u +%H:%M:%SZ) $work is running, waiting up to $cap min for it (restart pending, not live yet)..." >&2; fi
       if [ "$now" -lt "${!dl_var}" ]; then
         sleep 15

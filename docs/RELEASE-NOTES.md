@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The restart wait now covers a whole lane turn, and each turn gets its own 8 min** — on 11-29 a restart cut one VirtualPyTest turn's UI review after 2 min, because the 8 min had started counting with the turn before it. Another restart (22:31Z) did not wait at all for a turn that was waiting for its own queued review, and cut that review. Each new in-turn review now gets its own 8 min, at most 2 turns in a row (16 min in all), and a turn is named from the start of its UI review step · area: integration lane
+
 - **Focus projects: you can limit “Needs you” to chosen projects** — while it is on, sessions and suggestions of other projects do not show as needing you, are not pushed or read aloud, and do not wake the manager. Nothing is removed or answered, and switching it off brings them back. Off by default (`manager.json` `focusProjects`) · area: needs-you
 
 - **Code review trial: a second model reads each merged diff, never blocking (five stages, stage 2)** — nothing read a change's code but its author. After the push, a different model (Fable by default) now lists real defects in the diff, one row per request with its cost and the risky paths it touches (migrations, auth, infra, deploy scripts). It measures cost and catches for a week before anything blocks. `codeReviewTrial.mode`: off (default), dry (rows only) or report (findings to the developer) · area: integration lane
