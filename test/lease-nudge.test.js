@@ -129,7 +129,12 @@ test('watchdog: a ticket waiting 5+ min while an equivalent is free gets one lin
   const v = view([tk()]);
   assert.match(systemResolvable({ session: 'devinfo', kind: 'lease', view: v, sessionOf }), /ticket t-1/);
   assert.equal(systemResolvable({ session: 'other', kind: 'lease', view: v, sessionOf }), null, 'no ticket of its own: the manager hears it');
-  assert.match(systemResolvable({ session: 'x', kind: 'deploy', case: 'waiting_deploy', view: view([]), deploys: [{ id: 'd1', state: 'running', scope: 'host' }] }), /deploy d1/);
+  const lane = (id) => ({ 'int-1': { session: 'x' }, 'int-2': { session: 'y', forSession: 'x' }, 'int-3': { session: 'other' } })[id] || null;
+  assert.match(systemResolvable({ session: 'x', kind: 'deploy', case: 'waiting_deploy', view: view([]), deploys: [{ id: 'd1', state: 'running', scope: 'host', agent: 'integration:int-1' }], integrationOf: lane }), /deploy d1/);
+  assert.match(systemResolvable({ session: 'x', kind: 'deploy', case: 'waiting_deploy', view: view([]), deploys: [{ id: 'd2', state: 'queued', scope: 'host', agent: 'integration:int-2' }], integrationOf: lane }), /deploy d2/, 'handed over for x');
+  assert.match(systemResolvable({ session: 'x', kind: 'deploy', case: 'waiting_deploy', view: view([]), deploys: [{ id: 'd4', state: 'running', scope: 'host', agent: 'codebox:x' }] }), /deploy d4/, 'its own vpt-lease deploy');
+  assert.equal(systemResolvable({ session: 'x', kind: 'deploy', case: 'waiting_deploy', view: view([]), deploys: [{ id: 'd3', state: 'running', scope: 'host', agent: 'integration:int-3' }], integrationOf: lane }), null, 'another session\'s deploy: the manager hears it');
+  assert.equal(systemResolvable({ session: 'x', kind: 'deploy', case: 'waiting_deploy', view: view([]), deploys: [{ id: 'd5', state: 'running', scope: 'host' }] }), null, 'a deploy with no requester is not this session\'s');
   assert.equal(systemResolvable({ session: 'x', kind: 'deploy', case: 'decision', deploys: [{ id: 'd1', state: 'running' }] }), null, 'a decision is not a system wait');
   assert.equal(systemResolvable({ session: 'x', kind: 'manager-item', view: v }), null);
 });
