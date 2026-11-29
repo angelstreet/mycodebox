@@ -96,7 +96,8 @@ All tmux panes inherit the cgroup of whatever started the tmux server, so every 
 parallel `npm test` runs fill it, thread creation fails and agents abort. `scripts/cgroup-placer.js` (root, polling
 every 2 s) moves them into three slices: `codebox-core.slice` (the sessions in `CGROUP_CORE`, default
 `manager,mycodebox-v2,mm-manager,ghosty`; no cap), `codebox-sessions.slice` (one `cb-<session>.scope` per session, 6144 tasks)
-and `codebox-tests.slice` (npm test/ci, node --test, pytest, tsc, tesseract, and the integration lane's runs in `cb-lane.scope`;
+and `codebox-tests.slice` (npm test/ci, node --test, pytest, tsc, tesseract, and the integration lane's runs and whole UI review (a program or script under
+`integration/wt/`, `integration/ui-review/` or a `ui-review-gate` folder, with what it starts) in `cb-lane.scope`;
 2048 tasks, CPU weight 25, `CPUQuota=400%`; batch renders such as `blender -b` and `remotion render` go to its `cb-heavy.scope`,
 weight 10 and capped at 2 cores). The placer reads the tmux server's own cgroup, so it needs no source setting. A deployed
 change of the script loads only after `sudo systemctl restart ghosty-cgroup-placer` (a root service never loads checkout code by itself). Processes whose session died
