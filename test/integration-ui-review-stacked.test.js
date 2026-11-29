@@ -169,3 +169,38 @@ test('off: no review while queued; the turn reviews', async () => {
   assert.ok(reviewer.calls.some((x) => x.id === b));
   lane.stop(); await lane.idle();
 });
+
+// `uiReviewLockOrder: 'priority'` (manager 2026-11-29): the lane tells the reviewer which kind each review is, and a queued review
+// is wanted only while its request is still queued; without the switch nothing is passed (as before)
+test('lock order: in-turn and queued reviews are named, and a queued review stops being wanted once its request leaves the queue', async () => {
+  for (const order of ['priority', undefined]) {
+    const w = world(); w.branch('slow', { slow: '1\n', 'src.js': 'b\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' }); w.branch('solo', { 'frontend/src/Solo.tsx': 'fine\n' });
+    const seen = [];
+    const inner = fakeReviewer();
+    const reviewer = { ...inner, review: async (cfg, o) => { seen.push({ id: o.id, kind: o.kind, wanted: o.wanted, then: o.wanted?.() }); return inner.review(cfg, o); } };
+    const stateDir = tmp('lane-state-');
+    const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg({ uiReview: { paths: ['^frontend/src/'], from: w.lane }, test: TEST, uiReviewWhileQueued: 'stacked', ...(order ? { uiReviewLockOrder: order } : {}) }) } },
+      uiReviewer: reviewer, pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
+    lane.start();
+    const s = add(lane, 'solo'); await lane.idle();
+    const a = add(lane, 'slow'); await until(() => lane.get(a).state === 'running');
+    const b = add(lane, 'feat');
+    await lane.idle();
+    assert.equal(lane.get(s).state, 'merged'); assert.equal(lane.get(b).state, 'merged');
+    const turn = seen.find((x) => x.id === s), queued = seen.find((x) => x.id === `${b}-q`);
+    assert.ok(turn && queued, JSON.stringify(seen.map((x) => x.id)));
+    if (order) {
+      assert.equal(turn.kind, 'turn'); assert.equal(queued.kind, 'queued');
+      assert.equal(queued.then, true, 'wanted while queued');
+      assert.equal(queued.wanted(), false, 'not wanted once merged');
+    } else {
+      assert.equal(turn.kind, undefined); assert.equal(queued.kind, undefined); assert.equal(queued.wanted, undefined);
+    }
+    lane.stop(); await lane.idle();
+  }
+});
+
+test('config: uiReviewLockOrder keeps priority/off and drops anything else', () => {
+  const v = (x) => validateConfig({ repos: { a: { clone: '/x', target: 'main', uiReviewLockOrder: x } } }).repos.a.uiReviewLockOrder;
+  assert.equal(v('priority'), 'priority'); assert.equal(v('off'), 'off'); assert.equal(v('yes'), undefined);
+});

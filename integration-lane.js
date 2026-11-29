@@ -201,6 +201,7 @@ export function validateConfig(raw) {
       ...(c.docsSide === false ? { docsSide: false } : {}),
       ...(c.testWhileQueued === true ? { testWhileQueued: true } : {}),
       ...(['stacked', 'target', 'off'].includes(c.uiReviewWhileQueued) ? { uiReviewWhileQueued: c.uiReviewWhileQueued } : {}),
+      ...(['priority', 'off'].includes(c.uiReviewLockOrder) ? { uiReviewLockOrder: c.uiReviewLockOrder } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
   return { repos, settleMs: globalSettle, errors };
@@ -1204,7 +1205,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         u = { ...kept, reused: { sha: at, base, at: when } };
         return { ok: u.verdict !== 'fail', tail: `${u.summary} (reviewed while queued on ${c.target} ${base.slice(0, 12)}; this merge's visual files are the same)`, info: { verdict: u.verdict, dir: u.dir, reused: true } };
       }
-      u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true });
+      u = await ui.review(c.uiReview, { id: r.id, mode: 'pre-merge', tree: wt, base: targetSha, head: sha, onData: setLive, first: true, ...lockOrder(c, 'turn') });
       return { ok: u.verdict !== 'fail' && u.verdict !== 'cannot', tail: u.summary, info: { verdict: u.verdict, dir: u.dir } };
     });
     r.uiReview = u; persist(r);
@@ -1230,7 +1231,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     try {
       let res;
       await step(r, 'ui-review-live', async (setLive) => {
-        res = await ui.review(u, { id: r.id, mode: 'live', tree: wt, base: r.targetBase, head: r.sha, onData: setLive, first: true });
+        res = await ui.review(u, { id: r.id, mode: 'live', tree: wt, base: r.targetBase, head: r.sha, onData: setLive, first: true, ...lockOrder(c, 'live') });
         return { ok: res.verdict !== 'fail', tail: res.summary, info: { verdict: res.verdict, dir: res.dir } };
       });
       r.uiReviewLive = res; persist(r);
@@ -1828,6 +1829,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // alone, and a turn's own review stops the queued one in flight), 'stacked' (merged onto the target plus every request ahead,
   // as tests while queued are; never stopped by a turn; a fail returns the request while queued when the requests ahead bring no
   // visual file), 'off' (no queued review). Whatever the mode, the turn reuses a verdict only by the same rule (queuedReview).
+  // `uiReviewLockOrder: 'priority'` per repo (manager 2026-11-29): the lane's reviews take the machine in order, in-turn, then
+  // queued, then live (createReviewOrder in ui-review-lane.js); 'off' or absent: straight to the machine lock, as before
+  function lockOrder(c, kind, wanted) { return c?.uiReviewLockOrder === 'priority' ? { kind, ...(wanted ? { wanted } : {}) } : {}; }
   const uiQMode = (c) => (['stacked', 'target', 'off'].includes(c?.uiReviewWhileQueued) ? c.uiReviewWhileQueued : 'target');
   async function preReviewOne(r) {
     const c = repoCfg(r.repo);
@@ -1893,7 +1897,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       }
       const sha = await rev(r, c, 'HEAD', wt);
       if (!sha || (r.state !== 'queued' && r.state !== 'running') || stopped) return;
-      const res = await ui.review(c.uiReview, { id: PRE(r.id), mode: 'pre-merge', tree: wt, base: stackBase, head: sha });
+      // waits its turn for the machine only while still queued: a request that started, left or was dropped stops waiting
+      const res = await ui.review(c.uiReview, { id: PRE(r.id), mode: 'pre-merge', tree: wt, base: stackBase, head: sha,
+        ...lockOrder(c, 'queued', () => r.state === 'queued' && reqs.get(r.id) === r && !stopped) });
       // a review that could not run or was stopped judged nothing: the slot reviews again
       if (res.verdict === 'cannot' || res.verdict === 'absent' || reqs.get(r.id) !== r || (r.state !== 'queued' && r.state !== 'running')) return;   // running: its gate waits for this answer
       r.uiPre = { head: tips.branch, base: tips.target, sha, at: iso(), ...(mode === 'stacked' ? { stackBase, ahead: plan, aheadVisual } : {}), ...res };
