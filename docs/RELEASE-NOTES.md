@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Focus projects now also stops the manager wakes sent by automatic checks** — a check about another project's session (for example "said done but did not reach its goal") still woke the manager · area: needs-you
+
 - **Focus projects now also recognises sessions that are already closed** — for a closed Mac session, or one whose work folder was removed, the project was never found, so its items stayed visible; two lists read at once could also show an item before its project was known · area: needs-you
 
 - **A tester started by a self deploy can post its verdict** — the restart cut the server while the tester was starting, so its run row was never written and the verdict was refused (404). The row is now written first, and a verdict from the request's own tester rebuilds a missing row from the lane record · area: integration lane
