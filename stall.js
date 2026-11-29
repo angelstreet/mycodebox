@@ -1050,7 +1050,7 @@ export function stripSeparator(text) {
 // plain = ANSI-stripped pane lines; raw = the same lines with ANSI (for the input box);
 // state = ghosty state ('waiting' | 'done' | 'idle' | ...).
 // Returns { case, source: 'rule'|'ambiguous', answer, question, forbidden, draft, suggestion, excerpt }.
-export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false }) {
+export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false, elsewhere = null }) {
   plain = stripSurvey(plain);
   raw = raw ? stripSurvey(raw) : null;
   const close = closingLines(plain, 16);
@@ -1104,7 +1104,7 @@ export function classifyStall({ plain, raw = null, state, fromReport = false, sc
     // A done line whose closing review lists leftovers or unverified items is "not fully confirmed" (owner 2026-11-12 / 2026-11-28): the manager decides
     // (send it back, or accept it as final), it never reads as done / ready to close. 2026-11-28: token-audit-followup said done with five unverified items
     // and the manager acted on it as finished.
-    const od = st.kind === 'done' ? doneWithOpenOf(`STATUS: done — ${st.text}`) : null;
+    const od = st.kind === 'done' ? doneWithOpenOf(`STATUS: done — ${st.text}`, { elsewhere }) : null;
     if (od) { out.status = 'needs-manager'; out.doneWithOpen = od.open; out.case = 'needs_manager'; out.answer = null; out.autoCase = undefined; out.managerAsk = `said done, not fully confirmed: ${od.open.join(' · ')}`.slice(0, 600); out.forbiddenText = askText(out, [], close); return finish(out); }
     if (st.kind === 'needs-manager') { out.case = 'needs_manager'; out.answer = null; out.autoCase = undefined; out.managerAsk = st.text; out.forbiddenText = askText(out, [], close); return finish(out); }
     const mw = ['needs-owner', 'blocked', 'waiting'].includes(st.kind) && !((waitsOnOwnJob(st.text, st.kind) || /\b(?:finish(?:es|ed)?|completes?|ends?)\b/i.test(st.text)) && !/\bPR\s*#?\d|pull request|decision/i.test(st.text)) ? mergeWaitOf(st.text) : null;   // "the nightly job must finish before I can merge" waits on a job, not on a merge decision

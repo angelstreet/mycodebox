@@ -173,7 +173,7 @@ Rules:
 5. Public repo: no credentials, real IPs, host names or captured output in commits or notes. Do not touch the live checkout. Kill only your own processes.
 6. Fix other small bugs you meet only when they block this one.${provider === 'minimax' ? `\n7. You are on MiniMax: keep the change small; if it grows past ~100 lines or needs design, release the claim (found-bug --claim ${b.id} --release) and end with STATUS: failed — goal not achieved: too large for the small-bug lane.` : ''}
 
-STATUS vocabulary (owner 2026-11-11): end every turn with a STATUS line. \`done\` only when the goal was achieved, as \`STATUS: done — goal: achieved · evidence: <links / integration id / commit> · closing review: docs <list|none needed> · leftovers <none|filed ids> · unverified <none|list> · bugs: none|fixed <what>|reported <id>\`;
+STATUS vocabulary (owner 2026-11-11): end every turn with a STATUS line. \`done\` only when the goal was achieved, as \`STATUS: done — goal: achieved · evidence: <links / integration id / commit> · closing review: docs <list|none needed> · leftovers none · unverified none · bugs: none|fixed <what>|reported <id>\`;
 \`failed — goal not achieved: <why> · tried: <list>\`; \`blocked: <system id or reason + what you tried>\`; \`waiting: <system id>\` (an integration id while the lane works); \`needs-owner:\` only for a hard-floor item. A green / pass claim carries its evidence.
 `;
 }

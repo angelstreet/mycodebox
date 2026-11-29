@@ -9,7 +9,7 @@ import { proofGapOf, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
-import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, verificationOf, verificationMessage, timeBoxWakeMessage, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
+import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { summaryOf } from './public/reader-summary.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -75,7 +75,7 @@ export function bugsMessage() {
 
 // (C) Closing review (owner, 2026-11-10): agents wrote a clean `STATUS: done` and only the owner's "any leftover, suggestion of
 // improvement or doc to update before we close?" showed it was not done (3 sessions on 2026-11-09). A done line carries
-// `closing review: docs <updated list|none needed> · leftovers <none|filed ids> · unverified <none|list>`.
+// `closing review: docs <updated list|none needed> · leftovers none · unverified none` (anything else holds the done line: status-honesty.js doneWithOpenOf).
 // Pure. -> null when the last STATUS is not a literal done; { missing: true } without the segment (or with a part absent:
 // `parts` lists the missing ones); else { docs, leftovers, unverified, openLeftovers } where openLeftovers is the leftovers text
 // when it is neither none nor filed ids (bug-/idea-/int- ids), i.e. work named but neither fixed nor filed.
@@ -107,10 +107,10 @@ export function closingReviewOf(text) {
 export function closingReviewMessage({ bugsMissing = false } = {}) {
   return 'Done check: your STATUS: done line has no closing review. Before we close this session: any leftover, suggestion of improvement, or doc / skill to update? Do it now, then rewrite the done line. '
     + '(1) Docs: list every doc your change makes stale (task doc, REFERENCE / MAP / INDEX, user guide, skill, API inventory, release note) and update it now, in the repo, not as a draft in a scratchpad. '
-    + '(2) Leftovers: fix each one now, or file it with `found-bug --title ... --blocking no`. '
+    + '(2) Leftovers: finish each one now; a filed bug of your task is still a leftover until fixed. One that another live session has claimed is theirs: name it in `bugs: reported <id>`. A bug unrelated to your task is filed with `found-bug --title ... --blocking no`. ' + DECIDED_RULE + ' '
     + '(3) Suggestions for improvement (beyond the goal) are not leftovers: build and file none now; you are asked for them once your done is accepted. '
     + '(4) List what you did NOT verify. '
-    + 'Then end with `STATUS: done — <what> · closing review: docs <updated list|none needed> · leftovers <none|filed ids> · unverified <none|list>'
+    + 'With anything still open or unverified the status is not done. Else end with `STATUS: done — <what> · closing review: docs <updated list|none needed> · leftovers none · unverified none'
     + (bugsMissing ? ' · bugs: none | fixed <what> | reported <id>`.' : '` (keep the bugs: field).');
 }
 
@@ -171,7 +171,7 @@ export const REVIEW_PUSHES_PER_DAY = 3;
 export const REVIEW_MAX_AGE_MS = 6 * 3600 * 1000;   // only recent done turns: old idle sessions are not woken by the rollout
 const lastStatusLine = (text) => { const l = String(text || '').split('\n').filter((x) => /^\W*STATUS:/i.test(x.trim())); return l[l.length - 1] || ''; };
 export function leftoversMessage(items) {
-  return `Done check: your STATUS is not an end state, work is still left: ${items.slice(0, 3).join(' | ').slice(0, 280)}. Finish it now. The only acceptable stops are \`STATUS: waiting: <system wait id>\`, \`STATUS: blocked: <hard-floor/physical/lease reason + what you tried>\` or \`STATUS: needs-owner:\` for a hard-floor item. Never ask the owner for anything you can do yourself. "Not fully confirmed" is not an end state.`;
+  return `Done check: your STATUS is not an end state, work is still left: ${items.slice(0, 3).join(' | ').slice(0, 280)}. Finish it now. ${DECIDED_RULE} Otherwise the only acceptable stops are \`STATUS: waiting: <system wait id>\`, \`STATUS: needs-manager: <ask>\`, \`STATUS: blocked: <hard-floor/physical/lease reason + what you tried>\` or \`STATUS: needs-owner:\` for a hard-floor item. Never ask the owner for anything you can do yourself. "Not fully confirmed" is not an end state.`;
 }
 // Pure. The last STATUS line of the text, if it is a literal not-fully-confirmed / partial -> the remaining list ('' when none named), else null.
 export function unconfirmedStatusOf(text) {
@@ -278,7 +278,7 @@ export function createDoneCheck({
   goalGate = null,   // goal-check.js createGoalGate: (H) below
   goalEntryOf = () => null, listSessions: listSessionsAll = async () => [], liveNames = async () => (await listSessionsAll()).map((s) => s.name), timeBoxMode = () => 'dry', draftNow = async () => false,   // (K) Verification block per stored Done-when line; (L) time box wake (dry first)
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
-  finalAccepted = () => false,   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
+  finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
   proofMode = () => 'live', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
   listBlocked: listBlockedAll = async () => [], blockedMode = () => 'dry',   // (I) blocked is not a wait: dry (journal only) until the owner switches manager.json blockedCheck to live
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
@@ -652,13 +652,18 @@ export function createDoneCheck({
       for (const n of Object.keys(st.toldOpen)) if (!live.has(n)) delete st.toldOpen[n];
       const openDone = new Set();
       for (const s of sessions) {
-        const od = doneWithOpenOf(s.text);
-        if (!od || (od.ids >= 2 && od.open.length === 1)) continue;
+        const od = doneWithOpenOf(s.text, { elsewhere: handedOff(s.name) });
+        const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
+        if (!od) {   // open only on its face: its bugs are claimed elsewhere. Remembered, so a claim that later expires never wakes this accepted line.
+          if (doneWithOpenOf(s.text)) st.toldOpen[s.name] = { sig, handedOff: true };
+          continue;
+        }
+        if (st.toldOpen[s.name]?.sig === sig && st.toldOpen[s.name].handedOff) continue;
+        if (od.ids >= 2 && od.open.length === 1) continue;
         openDone.add(s.name);
         if (s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || findings.some((f) => f.name === s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
         if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || doneButFailedOf(s.text) || proofWithoutEvidenceOf(s.text)) continue;   // they spoke about this line
-        const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
         if (st.toldOpen[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, doneWithOpen: od.open }); st.toldOpen[s.name] = { sig, dry: true }; continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;

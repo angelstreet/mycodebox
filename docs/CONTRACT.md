@@ -122,11 +122,15 @@ Opus says**. Where it shows, and the example call: [REFERENCE](REFERENCE.md#in-d
 | Done line, git disagrees (commits not on `origin/main`, uncommitted files) | Once per finding |
 | Closing offer or permission question with unpushed work (ship rule) | Once per closing text, at most 2 a day per session (`SHIP_PUSHES_PER_DAY`) |
 | Done line without `closing review:` | Once per done line, at most 3 a day (`REVIEW_PUSHES_PER_DAY`), done turns younger than 6 h |
+| Done line with leftovers or unverified items (a bug another live session has claimed does not count) | Once per done line |
 | Done with leftovers, "not fully confirmed", `partial` | At most 3 a day (`LEFT_PUSHES_PER_DAY`), then the manager is told |
 | Done line without `bugs:` | Once per 12 h (`BUGS_COOLDOWN_MS`) |
 | Reflection question after a done accepted with the goal met (leftovers, suggestions; nothing built unasked) | Once per session and task ([REFERENCE](REFERENCE.md#reflection-after-an-accepted-done-owner-2026-11-26)) |
 | Done turn while a suggestion has no yes / no from the owner; or a reply that answers the question neither way | Once per done turn; once. Only the owner answers a suggestion, never the manager or an automatic answer; for a session the manager started, the manager answers ([REFERENCE](REFERENCE.md#sessions-the-manager-started-owner-2026-11-26)) |
 | `STATUS: waiting: lease` while a healthy equivalent is free | Once; the manager is told on the second stop |
+
+Where the manager or the owner already moved or accepted an item, the session ends `needs-manager` and the manager records it
+([Accepted final result](REFERENCE.md#accepted-final-result-2026-11-26)).
 
 All kinds together: at most 2 sessions per check (every 5 min), none while the host is busy.
 

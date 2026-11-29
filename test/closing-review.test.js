@@ -35,7 +35,7 @@ test('closingReviewOf: leftovers that are neither none nor filed ids are open, a
 
 test('closingReviewMessage: the owner checklist, the four steps, the segment; asks for the bugs field only when missing', () => {
   const m = closingReviewMessage();
-  for (const re of [/any leftover, suggestion of improvement, or doc \/ skill to update/, /found-bug/, /did NOT verify/, /closing review: docs <updated list\|none needed> · leftovers <none\|filed ids> · unverified <none\|list>/, /scratchpad/]) assert.match(m, re);
+  for (const re of [/any leftover, suggestion of improvement, or doc \/ skill to update/, /found-bug/, /did NOT verify/, /closing review: docs <updated list\|none needed> · leftovers none · unverified none/, /scratchpad/]) assert.match(m, re);
   assert.doesNotMatch(m, /bugs: none \| fixed/);
   assert.match(closingReviewMessage({ bugsMissing: true }), /bugs: none \| fixed <what> \| reported <id>/);
 });
@@ -91,7 +91,7 @@ test('status scan prints done-without-closing-review; AGENTS.md and cbsession ca
   const r = spawnSync('bash', [path.join(ROOT, 'scripts', 'manager-status-scan.sh')], { env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, PORT: '1' }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), 'w1: done-without-closing-review');
-  const seg = /closing review: docs <updated list\|none needed> · leftovers <none\|filed ids> · unverified <none\|list>/;
+  const seg = /closing review: docs <updated list\|none needed> · leftovers none · unverified none/;
   assert.match(fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8'), seg);
   assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'cbsession'), 'utf8'), seg);
 });

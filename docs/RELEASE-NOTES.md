@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- In plain words: a session is no longer told to take back a bug that another running session has already claimed, every send-back says what to do when the manager already decided, and a typed "accepted" to a session with open items is refused until the manager says whether it records the result as final. The rules now agree: done means nothing left and nothing unverified. · area: done-check
 - The lane can test a queued request while it waits: on main plus the requests ahead of it, at low priority, with at most one big test run on the host. At its turn a green result is reused only when the merged tree is exactly the tested one; anything else tests again. A request ahead that is returned drops the results built on it. Switch: `testWhileQueued: true` per repo (on for VirtualPyTest). In plain words: when the lane is busy, most requests no longer wait for their own tests at their turn. · area: integration lane
 
 - The daily checks keep to a 38-minute budget: a slow check is cut and reported as broken, and the report is still written. In plain words: one slow check no longer wipes the whole daily report, as it did on 27 and 29 Nov. · area: daily checks

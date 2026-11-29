@@ -6,6 +6,14 @@ import { readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync, sta
 import { join } from 'node:path';
 
 // Who may accept, and whose text reopens: the owner (the dashboard sends no `by`), the owner's relayed words, the manager. Harness actors never do.
+// What every manager event for a stopped session carries: a decision only typed to the session records nothing, and the checks push on.
+export const acceptHint = (session) => `final? record it: POST /api/manager/accept-final/${session} {"by":"manager-agent"}`;
+// Pure. 2026-11-29: the manager accepted a result in words only, and the done check then told the session to take the moved work back. So its text to a
+// session stopped on a done line with open items (stop.doneWithOpen: accept it or send it back) must say which. -> '' | why the send is refused.
+export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, accepted = false, suggesting = false } = {}) {
+  if (by !== 'manager-agent' || payload.key !== undefined || typeof payload.accept_final === 'boolean' || accepted || suggesting || !stop?.doneWithOpen) return '';
+  return `${session} is stopped on a done line with open items (${stop.doneWithOpen.join(' · ').slice(0, 200)}). Say what this message is: "accept_final": true if it accepts the result as final (recorded, no check pushes the session again), or "accept_final": false if the session still has work. Nothing was sent.`;
+}
 export const isTaskActor = (by) => by === 'owner' || by === 'manager-agent' || /^owner-/.test(String(by || ''));
 // TUI housekeeping typed into a pane is not a task.
 const HOUSEKEEPING = /^\/(?:exit|quit|clear|compact|status|cost|usage|context|model|rename|remote-control)\b/i;

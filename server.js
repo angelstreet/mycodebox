@@ -137,7 +137,8 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage } from './final-accept.js';
+import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, unrecordedAnswerOf } from './final-accept.js';
+import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
@@ -1224,6 +1225,12 @@ function acceptFinal(session, by, note) {
   logEvent({ type: 'final-accepted', session, by });
   return rec;
 }
+// The manager's text to a session stopped on a done line with open items says whether it is the acceptance (final-accept.js).
+function requireFinalWord(session, by, payload) {
+  const st = latest?.status?.[session];
+  const why = unrecordedAnswerOf({ session, by, payload, stop: st?.state === 'working' ? null : st?.stall, accepted: finalAccept.has(session), suggesting: !!suggestions.openOf(session).length });
+  if (why) throw httpError(409, why);
+}
 function reopenFinal(session, by, why) {
   if (finalAccept.reopen(session, { by, why })) logEvent({ type: 'final-reopened', session, by });
 }
@@ -1276,7 +1283,7 @@ function managerAskBody(name, text) {
   const open = suggestions.openOf(name);
   const what = open.length ? `${open.length} suggestion(s): ${open.map((i) => `${i.n}. ${i.text.slice(0, 40)}`).join(' | ')}` : String(text || '').replace(/\s+/g, ' ');
   const how = open.length ? `answer: POST /api/send/${name} {"keys":"yes 1, no 2","by":"${MANAGER_ACTOR}"}` : 'you answer';
-  const tail = ` [you started it, ${how}; owner-only item: manager-ask.js --source ${name}]`;
+  const tail = ` [you started it, ${how}${open.length ? '' : `; ${acceptHint(name)}`}; owner-only item: manager-ask.js --source ${name}]`;
   return `${`${name} needs the manager: ${what}`.slice(0, Math.max(60, 300 - tail.length))}${tail}`;
 }
 function askManager(name, text) {
@@ -1451,9 +1458,12 @@ function answerRemote(req, session, by, payload) {
   managerEvents.record({ key: `suggestions-answered:${session}`, title: `${session}: the owner answered its suggestions (pass it on with SendMessage)`, body: `Owner's words, on the dashboard: "${String(payload.keys).slice(0, 200)}". Still open: ${suggestions.openOf(session).length}.`, url: '/', priority: 'default' }).catch(() => {});
   return { ok: true, recorded: true, session, open: suggestions.openOf(session).length };
 }
+// Bugs another live session is fixing (handoff.js): no check asks `name` to take them back.
+const handedOff = (name) => claimedElsewhere(foundBugs.claimsNow(), Object.entries(latest?.status || {}).filter(([, st]) => st?.state !== 'dead').map(([n]) => n), name);
 const goalGate = createGoalGate({
   stateDir: STATE_DIR,
   suggestions,
+  elsewhereOf: handedOff,
   goalOf: goalForSession,
   partsOf: async (name) => { await goalForSession(name); return goals.get(name)?.parts || []; },   // the task's numbered parts, captured with the goal
   bugsOf: () => foundBugs.list({ limit: 5000 }),
@@ -1478,7 +1488,7 @@ const stopStateMode = () => { try { const m = JSON.parse(readFileSync(managerCon
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
 const doneCheck = createDoneCheck({
-  finalAccepted,
+  finalAccepted, handedOff,
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: async (n) => { try { return !!inputBox((await capturePane(n, 30)).split('\n')).draft; } catch { return true; } },
@@ -2672,6 +2682,7 @@ async function sendMany(sessions, payload, req) {
       if (!(await sessionExists(session))) { results[idx] = { session, ok: false, error: 'no such session' }; return; }
       await assertAgentPane(session, by);
       const mine = guardOwnerChoice(req, session, by, payload);
+      requireFinalWord(session, by, mine);
       const out = mine.key !== undefined
         ? await sendKey(session, String(mine.key))
         : await sendKeys(session, mine.keys, mine.enter !== false);
@@ -3214,6 +3225,7 @@ async function handleHttp(req, res) {
       await assertAgentPane(session, by);
       const asked = payload;
       payload = guardOwnerChoice(req, session, by, payload);
+      requireFinalWord(session, by, payload);
       const answering = () => {
         recordChoice(req, session, by, asked);
         if (!fromOwnerUi(req, by) || asked.key !== undefined) return;
@@ -3839,7 +3851,7 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, lane: integratio
 // start() is called below, once the hooks are assigned: a resumed request notifies / deploys at once
 // ===== END INTEGRATION BLOCK =====
 
-const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted,
+const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
   suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed) => { if (suggestions.openOf(n).length && isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) ownerAnswered(n, text, 'mac'); } },
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, timeBoxMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   blockedMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
@@ -4085,6 +4097,7 @@ server.listen(PORT, HOST, async () => {
     managerStarted: managerOwned,
     ownerChoice: (n) => suggestions.awaiting(n),   // open suggestions or an unanswered reflection question: nothing is answered automatically
     finalAccepted,
+    handedOff,
     onJudgeDown: (a) => push.record({ title: a.title, body: a.body, url: '/', tag: `judge-down-${a.kind}`, priority: 'high' }),
     ownJobs, integration: integrationLane,
     // stop-state.js: the facts behind a stop, from what the harness already knows (own-jobs live child, lane, lease view, session history, the line's time)
@@ -4141,7 +4154,8 @@ server.listen(PORT, HOST, async () => {
     onManagerItem: (it) => {
       // "STATUS: needs-manager: <what the manager must do>": its own key, so the manager's own wait filter sees it as a session ask.
       const key = it.kind === 'manager-item' ? `${it.session}:needs-manager` : it.kind === 'deploy' ? `deploy:${String(it.id || 'ask').replace(/[^\w-]/g, '').slice(0, 24)}:manager-item` : it.kind === 'fix' ? 'lease:manager-fix' : 'lease:manager-item';
-      const body = it.kind === 'manager-item' ? `${it.session} needs the manager: ${it.question || it.reason}`.slice(0, 300)
+      const hint = ` [${acceptHint(it.session)} or "accept_final":true on your send; a typed OK records nothing]`;   // the manager reads the exact call with the ask: a decision only typed is not recorded
+      const body = it.kind === 'manager-item' ? `${`${it.session} needs the manager: ${it.question || it.reason}`.slice(0, 300 - hint.length)}${hint}`
         : `${it.session} ${it.case === 'waiting_deploy' ? 'waits for a deploy' : 'asks'}: ${it.question || it.reason}`.slice(0, 300);
       // a wait the lease queue or the deploy runner resolves on its own (a live ticket, a running deploy) is journaled, never a wake
       // (owner 2026-10-31); the lease watchdog (lease-nudge.js) tells the session about a free equivalent
