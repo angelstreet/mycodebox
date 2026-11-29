@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- A merge's version label is put back to the target branch's name: a merge made outside the lane (VirtualPyTest pull request #101) left main labelled `claude/rehost-stream-modal-map-btn-…`, and every lane merge since copied that label, so deploys showed a feature branch name (bug-06b27913). In plain words: main's builds are called `main-…` again from the next merge · area: integration
+
 - **The reader keeps up with the terminal (owner 2026-11-29)** — the server watches the session file of each open card and tells the reader the moment it is written, and the reader may ask again after 250 ms instead of 1 s. In plain words: a reply shows in the reader within a fraction of a second of the terminal, not 2 s and more later · area: dashboard
 
 - The merge check reads a repo's schema and migration files once per version of that folder instead of on every evaluation: on VirtualPyTest it spawned up to 300 git processes per check, about 140 a second on a busy lane. · area: host
