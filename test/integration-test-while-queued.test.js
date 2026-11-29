@@ -174,7 +174,8 @@ test('stopOwnLeftRuns signals only a recorded group whose leader is the same pro
 test('createDefaultRun records the group while it runs and drops the record when it ends', async () => {
   const { createDefaultRun } = await import('../integration-lane.js');
   const groupsDir = tmp('runs-');
-  const r = await createDefaultRun({ groupsDir })('ls ' + groupsDir, { cwd: groupsDir });
+  // the parent writes the record right after spawn(); wait for it (up to 2 s) so a fast child does not list the dir first
+  const r = await createDefaultRun({ groupsDir })(`i=0; until ls ${groupsDir} | grep -q json || [ $i -ge 100 ]; do sleep 0.02; i=$((i+1)); done; ls ${groupsDir}`, { cwd: groupsDir });
   assert.match(r.out, /^\d+\.json$/m, 'recorded while running');
   assert.deepEqual(fs.readdirSync(groupsDir), [], 'dropped at the end');
 });
