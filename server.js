@@ -223,7 +223,7 @@ import { appendRegret, readRegrets, effectiveRegrets, regretKey } from './regret
 import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
-import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, resolveMovedOn, fileDecision } from './owner-asks.js';
+import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision } from './owner-asks.js';
 import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
@@ -2669,9 +2669,35 @@ function logSend(session, by, payload) {
   noteAnswerer(session, by);   // round 9: who answered, for owner-roundtrips.jsonl
   logEvent({ type: 'send', session, by, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
   // an owner tap on a NEEDS YOU option closes its ledger line (Q245/Q262 stayed open after the owner answered)
-  if (payload.key === undefined) recordOwnerAnswer(join(STATE_DIR, 'manager-owner-asks.jsonl'), { session, by, text: payload.keys })
-    .then((id) => { if (id) { logEvent({ type: 'owner-ask-answered', session, id }); askFold.refresh(); } })
-    .catch((e) => console.error(`[owner-asks] owner answer not recorded: ${e.message}`));
+  // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
+  if (payload.key === undefined) {
+    const ledger = join(STATE_DIR, 'manager-owner-asks.jsonl'), stop = stallOf(session);
+    recordOwnerAnswer(ledger, { session, by, text: payload.keys })
+      .then(async (id) => {
+        if (id) { logEvent({ type: 'owner-ask-answered', session, id }); askFold.refresh(); return; }
+        const r = await recordOwnerTyped(ledger, { session, by, text: payload.keys, stop });
+        if (r?.id) {
+          logEvent({ type: 'owner-ask-answered', session, id: r.id, via: 'owner-typed' }); askFold.refresh();
+          ownerAskClosedEvent(session, { id: r.id, via: 'owner-typed', reason: `the owner typed "${String(payload.keys).trim()}" on the card: option ${r.option}: ${r.label}` });
+        } else if (r?.unmatched) {
+          managerEvents.record({ key: `${session}:owner-typed-unmatched`, title: `${session}: the owner typed "${String(payload.keys).trim().slice(0, 20)}", no ask closed`,
+            body: `Open ask(s) ${r.ids.join(', ')} stay open: ${r.unmatched}. Check with the owner's words what it answers, then manager-ask --resolve.`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default' })
+            .catch((e) => console.error('[owner-asks] event', e.message));
+        }
+      })
+      .catch((e) => console.error(`[owner-asks] owner answer not recorded: ${e.message}`));
+  }
+}
+// Every ask closed without an owner tap (typed on the card, session moved on, branch merged) tells the manager once: Q335 closed
+// as session-moved-on and the manager was never told (2026-11-29).
+function ownerAskClosedEvent(session, { id, via, reason }) {
+  managerEvents.record({ key: `${session}:owner-ask-closed:${id}`, title: `${session}: owner ask ${id} closed (${via})`, body: reason, url: `/?s=${encodeURIComponent(session)}`, priority: 'low' })
+    .catch((e) => console.error('[owner-asks] event', e.message));
+}
+function ownerAskHeldEvent(h) {
+  managerEvents.record({ key: `${h.session}:owner-ask-unconfirmed:${h.id}`, title: `${h.session}: moved on with owner ask ${h.id} unanswered`,
+    body: `${h.reason}. Check with the session whether the owner answered; then manager-ask --resolve ${h.id} with the evidence, or leave it open.`, url: `/?s=${encodeURIComponent(h.session)}`, priority: 'default' })
+    .catch((e) => console.error('[owner-asks] event', e.message));
 }
 
 // The message is already typed: a record that cannot be saved (disk full) must not report the send as failed, a retry would type it twice.
@@ -3910,8 +3936,8 @@ const integrationNotify = createIntegrationNotify({
   digest: (item) => queueDigest(`integration:${item.requestId}:${item.state}`, { title: item.title, body: item.body, url: item.url, meta: { session: item.session || 'lane', case: item.state, question: `${item.branch} -> ${item.target}` } }),
   quiet: (state) => integrationDigestOn() && isQuietState(state),
   managerEvent: (e) => managerEvents.record(e),
-  onMerged: (session, r) => resolveMovedOn(join(STATE_DIR, 'manager-owner-asks.jsonl'), session, { status: 'merged', text: String(r.branch || ''), now: new Date() })
-    .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids, merged: r.id }); askFold.refresh(); } }).catch((e) => console.error(`[owner-asks] merged: ${e.message}`)),
+  onMerged: (session, r) => resolveMovedOn(join(STATE_DIR, 'manager-owner-asks.jsonl'), session, { status: 'merged', text: String(r.branch || ''), now: new Date(), onHeld: ownerAskHeldEvent })
+    .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids, merged: r.id }); askFold.refresh(); for (const id of ids) ownerAskClosedEvent(session, { id, via: 'merged', reason: `its branch ${r.branch || '?'} was merged (${r.id})` }); } }).catch((e) => console.error(`[owner-asks] merged: ${e.message}`)),
   afterSend: (session, r) => { if (integrationOwnJobs?.jobOf(session)?.id === r.id && r.liveTruth?.state !== 'pending') integrationOwnJobs.forget(session); },   // pending: keep the watch, the flip to live wakes it
   defer: (session, r, text) => !!pendingWakes.add({ session, key: `integration:${r.id}:${r.state}:${session}`, text, by: 'integration' }).queued,   // not stopped / not listed now: kept for the next stop
   log: (r) => logEvent(r),
@@ -4184,8 +4210,8 @@ server.listen(PORT, HOST, async () => {
     readyStore,   // ready windows: the manager answers a hardware-step ask while one covers the session
     leaseView: () => leaseSource.view(true),   // the manager answers a lease question from this (lease-ask.js), never escalates it
     onStatus: onStopStatus,
-    onAskMovedOn: (session, status, text) => resolveMovedOn(join(STATE_DIR, 'manager-owner-asks.jsonl'), session, { status, text })
-      .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids }); askFold.refresh(); } }).catch((e) => console.error(`[owner-asks] moved-on: ${e.message}`)),
+    onAskMovedOn: (session, status, text) => resolveMovedOn(join(STATE_DIR, 'manager-owner-asks.jsonl'), session, { status, text, onHeld: ownerAskHeldEvent })
+      .then((ids) => { if (ids.length) { logEvent({ type: 'owner-ask-moved-on', session, ids }); askFold.refresh(); for (const id of ids) ownerAskClosedEvent(session, { id, via: 'session-moved-on', reason: `a later turn's STATUS is ${String(status).toLowerCase()}` }); } }).catch((e) => console.error(`[owner-asks] moved-on: ${e.message}`)),
     hasOpenAsk: (session) => !!askFold.openAskOf(session),   // a stop blocked on an owner answer already in the ledger is a system wait
     // a lease, deploy or needs-manager stop is a manager item: one feed event for the manager agent, no owner push (ops-ask.js)
     onManagerItem: (it) => {

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An owner answer typed on a session card closes its question** — a bare "1" on the card now closes the owner question that session is stopped on (Q334 stayed open after the owner answered), only when exactly one question is open for it and its stop still points at it; otherwise the manager is told and nothing closes. A session that moves on no longer closes a permission question by itself (Q335 was closed that way), and the manager hears of every question closed without a tap. In plain words: answered questions leave your list, and no permission is ever assumed · area: manager
+
 - **The reader shows a reply as soon as the terminal does (owner 2026-11-29)** — Claude saves a reply to its session file only after the tool call that follows it, up to 3 s later; while a session works, the reader now adds the reply text already on screen and swaps in the saved copy when it arrives. In plain words: no more waiting in the reader for what the terminal already shows · area: dashboard
 
 - **Installed `integrate` copies learn about new options again** — the client scripts' version goes to 12: four changes to `integrate` today (the task id option, the approval pins) kept version 11, so no installed copy was told to update and `integrate request --task` failed as an unknown option. A test now fails when a client script changes without a new version. In plain words: the lane's command line on every machine stays current · area: integration

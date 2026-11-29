@@ -2134,6 +2134,13 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   that ask if it is still open, whatever session it was typed into, and refreshes the alert fold. A manager relay
   ("Owner answer to Q21 (relayed by the manager)") or any other actor writes nothing. Before this, Q245 (answered 10-29) and Q262
   (answered 10-31) stayed open until the manager noticed by hand, and kept folding their session's alerts.
+- **An answer typed on the session card** (`recordOwnerTyped`, manager 2026-11-29, Q334): when the send is not the popup wording, a bare
+  option from the owner (`1`, `1.`, `option 1`) closes an ask (`via:"owner-typed"`, the option's label in `answer`) only when nothing is
+  guessed: exactly one open ask belongs to that session (`session` = it or `manager:<it>`, or `source` = it), the number is one of its
+  options, and the session's stop at the send still points at it (the stop text names the Q id, or it is the `needs-owner` stop
+  the ask was filed during; `stallOf` carries the stop's start `at`). A `needs-manager` stop counts only when it names the id: it shows
+  the session's own options, which may differ from those of an ask the manager filed during it. Otherwise nothing closes and the manager gets
+  `<s>:owner-typed-unmatched` with the reason: a floor answer is never guessed.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
   than `GHOSTY_ASK_STALE_H` (default 48 h) prints `!! ask-stale <id> <session> <age>h "<question>"`. The sweep re-verifies it today:
   gone -> `manager-ask --resolve <id> --answer "<evidence>"`, still true -> keep it, or narrow it with `--supersedes` (Q245 and Q246
@@ -2323,6 +2330,10 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   next stop: a logged stop whose STATUS is `done` / `running` / `waiting` (not `needs-*`, `blocked`, `failed`, not a wait that names the ask id or the owner)
   and is later than the ask (30 s) appends `{state:"resolved", via:"session-moved-on", reason, at}` (`resolveMovedOn` in `owner-asks.js`, called from `manager.js`
   through `onAskMovedOn`). **Second trigger, the item acted on**: the session's own integration request reaching `merged` / `deployed` (a real merge, not `alreadyMerged`) calls `onMerged` in `integration-notify.js`, which resolves the session's older open asks with the branch in the reason; the open view, `manager-ask-scan.sh`, the stale list and the ask fold read the ledger, so the item is gone from all of them.
+  **Never a permission by inference (manager 2026-11-29, Q335)**: an ask on any floor but `owner_fact` (money, credentials, customers,
+  deleting data, host units, production migration, history rewrite / publishing) is not closed by either trigger: it stays open, gets one
+  `{state:"moved-on-unconfirmed"}` line, and the manager gets `<s>:owner-ask-unconfirmed:<id>` to check whether the owner answered.
+  Every ask closed without a popup tap (typed, moved on, merged) raises `<s>:owner-ask-closed:<id>` for the manager.
 - **Cloud sessions** (`cloud-sessions.js`, `public/cloud-view.js`, owner 2026-11-28; runbook [CLOUD](CLOUD.md)): `scripts/cloud-start` logs each
   Claude Code cloud session to `<state>/cloud-sessions.jsonl` (`at, id, url, repo, base, label, branch, by, task`; `branch` = `claude/<label>`, the name the session is told to push). `GET /api/cloud-sessions[?limit=n]` returns
   them newest first (`{ sessions }`; a torn line is skipped; `url` kept only when it is a `https://claude.ai/code/session_…` link) with `handoff`:
