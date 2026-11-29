@@ -100,7 +100,7 @@ test('each integration and lease row says how long it has been queued or process
     [{ env: 'e', resources: ['vpt-pi3'], agent: 'codebox:c', createdMs: now - 4 * 60000 }], { now });
   assert.deepEqual(rows.map((r) => r.wait), ['7m processing', '3m processing', '4m queued']);
   const h = leaseRowsHtml(rows);
-  assert.match(h, /<b>vpt-pi1\/stb4 <i>7m processing<\/i><\/b><span>a · &lt;run&gt;<\/span>/);
+  assert.match(h, /<b>a <i>7m processing<\/i><\/b><span>vpt-pi1\/stb4 · &lt;run&gt;<\/span>/);
   assert.match(h, /lease ends in 40m/);
   assert.doesNotMatch(h, /<i>40m<\/i>/);
 });

@@ -78,7 +78,7 @@ export function blocksDeploy(lease, deploys) {
   return (deploys || []).some((d) => PENDING.includes(d.state) && d.env === lease.env && scopeTouches(d.scope, lease.resource));
 }
 
-const slim = (l, deploys) => ({ id: l.id, env: l.env, resource: l.resource, agent: l.agent, ttlLeftMin: l.ttlLeftMin, purpose: l.purpose || '', blocksDeploy: blocksDeploy(l, deploys) });
+const slim = (l, deploys) => ({ id: l.id, env: l.env, resource: l.resource, ...(l.deviceName ? { deviceName: l.deviceName } : {}), agent: l.agent, ttlLeftMin: l.ttlLeftMin, purpose: l.purpose || '', blocksDeploy: blocksDeploy(l, deploys) });
 
 // the resources a session holds: [{env, resource, ttlLeftMin, purpose, blocksDeploy}]
 export function holdingsOf(session, leases, deploys, sessionNames, machines) {
@@ -86,16 +86,17 @@ export function holdingsOf(session, leases, deploys, sessionNames, machines) {
     .map((l) => slim(l, deploys)).sort((a, b) => a.env.localeCompare(b.env) || a.resource.localeCompare(b.resource));
 }
 
-// "pi1/stb4" for "vpt-pi1/stb4"; the env name stands for "*"
-export const shortResource = (l) => (l.resource === '*' ? l.env : l.resource.replace(/^(vpt-|host-)/, ''));
+// "pi1/stb4" for "vpt-pi1/stb4", the device's VPT name instead of its id when known ("pi1/Phone A"); the env name stands for "*"
+export const shortResource = (l) => {
+  if (l.resource === '*') return l.env;
+  const s = l.resource.replace(/^(vpt-|host-)/, '');
+  return l.deviceName ? `${s.split('/')[0]}/${l.deviceName}` : s;
+};
+// the sessions holding these leases, each once, in first-seen order
+export const holderName = (l) => l.holder || String(l.agent || '').replace(/^[^:]*:/, '') || 'unknown';
+export const leaseHolders = (leases) => [...new Set((leases || []).map(holderName))].join(' \u00b7 ');
 // a commit id is cut to 7 characters in the alert row (the full one stays in the tooltip); branch names pass through
 export const shortRef = (ref) => (/^[0-9a-f]{12,40}$/i.test(String(ref || '')) ? String(ref).slice(0, 7) : String(ref || ''));
-// the collapsed LEASES summary: one entry per host, "mf1 ×2 · pi1", in first-seen order
-export function leaseHostSummary(leases) {
-  const n = new Map();
-  for (const l of leases || []) { const h = shortResource(l).split('/')[0]; n.set(h, (n.get(h) || 0) + 1); }
-  return [...n].map(([h, c]) => (c > 1 ? `${h} \u00d7${c}` : h)).join(' \u00b7 ');
-}
 export function ttlText(min) {
   if (min == null || isNaN(min)) return '';
   if (min < 1) return '<1m';

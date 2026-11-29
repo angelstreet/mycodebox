@@ -247,7 +247,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     if (renderedKey === sig && body.firstChild) return;   // the 1 s tick must not wipe what the owner is typing
     body.innerHTML = `<div class="ap-head">
         <span class="ap-prio P2">manager</span>
-        <span class="ap-name">${esc(a.id || 'question')}</span>
+        <span class="ap-name">${esc([s.from, a.id || 'question'].filter(Boolean).join(' \u00b7 '))}</span>
         ${q.items.length > 1 ? `<span class="ap-cnt">${idx + 1}/${q.items.length}</span>
         <button class="ap-nav" data-act="prev" aria-label="Previous">\u2039</button>
         <button class="ap-nav" data-act="next" aria-label="Next">\u203a</button>` : ''}
