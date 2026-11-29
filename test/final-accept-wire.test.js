@@ -47,7 +47,8 @@ done
   cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
   const port = await freePort(), url = `http://127.0.0.1:${port}`;
   const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: tmuxBin, GHOSTY_NO_UI_REVIEW_NIGHTLY: '1',
-    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000' };
+    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000',
+    GHOSTY_ALERT_DEBOUNCE_MS: '2000' };   // 60 s live. "reopened: it asks again" below fails on a quick run if this is not honoured
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
@@ -69,7 +70,7 @@ done
   assert.equal((await post('/api/manager/accept-final/partial-session', {})).status, 400);
   assert.equal((await post('/api/manager/accept-final/nobody', { by: 'manager-agent' })).status, 404);
   assert.deepEqual(await accepted(), {});
-  await sleep(Math.max(0, askedAt + 62_000 - Date.now()));   // past the 60 s alert debounce, else "no new ask" would prove nothing
+  await sleep(Math.max(0, askedAt + 2500 - Date.now()));   // past the alert debounce, else "no new ask" would prove nothing
 
   assert.equal((await post('/api/send/partial-session', { keys: 'Manager decision: the partial result is final. Stop here.', by: 'manager-agent', accept_final: true })).status, 200);
   await until(() => quietStops() === 1, 'the stop after the acceptance is journalled as quiet');

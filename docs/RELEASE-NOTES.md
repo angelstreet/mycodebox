@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A failed lane test run can be read** — each test run saves its whole output to a file, and a returned request names it. The test runner no longer loses the list of failures and the totals when its output is read slowly. An acceptance sent with a message to a Mac session is refused with the call that records it, and the acceptance server test no longer waits a minute of real time. In plain words: when tests fail in the lane, the full record is there to say why. · area: integration
+
 - **Dialogs open in the middle; readable links (owner 2026-11-29)** — every dialog, the answer card included, is centred on desktop and phone instead of sitting at the bottom, and links use the dashboard accent colour instead of the browser blue · area: dashboard UI
 
 - The CPU placer no longer takes the dashboard's own service for the sessions' tmux unit: a lane test run's private tmux server there (a lower pid after a wrap) made it move the dashboard server and the lane's UI review into the uncapped orphans scope, where they stayed. In plain words: the dashboard keeps its CPU priority and the lane's browser checks stay under the test cap · area: host
