@@ -97,5 +97,26 @@ test('mode per repo: the worker asks the mode with the request repo (liveRepos k
   await w.onLane(req({ id: 'int-vpt', repo: 'virtualpytest' }), FINAL);
   assert.deepEqual(asked, ['mycodebox', 'virtualpytest']);
   assert.equal(started.length, 1);
-  assert.deepEqual(w.read().map((x) => x.mode), ['live', 'dry']);
+  assert.deepEqual([w.runOf(req().id).mode, w.runOf('int-vpt').mode], ['live', 'dry']);
+});
+
+test('restart while the tester starts: the run row is already written; a row lost before the fix is rebuilt from the lane request (bug-f5c9906e)', async () => {
+  // the server dies inside startSession: the row is there and the verdict is taken
+  const cut = world('live', { startSession: () => new Promise(() => {}) });
+  cut.w.onLane(req(), FINAL);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(cut.w.runOf(req().id).starting, true);
+  assert.equal((await cut.w.verdict({ request: req().id, verdict: 'pass', by: testerName(req()), proof: '1. checked on live dev: ok' })).status, 200);
+  // no row at all: rebuilt only for the tester of a due request, from the lane's record
+  const lost = world('live', { requestOf: (id) => (id === req().id ? req() : null) });
+  const proof = 'line 3: lane-time n=6 of 20';
+  assert.equal((await lost.w.verdict({ request: req().id, verdict: 'reopen', line: 3, by: 'tester-other', proof })).status, 404);
+  assert.equal((await lost.w.verdict({ request: 'int-none', verdict: 'pass', by: testerName(req()), proof })).status, 404);
+  const ok = await lost.w.verdict({ request: req().id, verdict: 'reopen', line: 3, by: testerName(req()), proof });
+  assert.equal(ok.status, 200); assert.equal(ok.body.reopened, true);
+  assert.equal(lost.w.runOf(req().id).recovered, true);
+  assert.equal(lost.tasks.openReopen(TASK).cause, 'tester');
+  // a dry repo never rebuilds a row
+  const dry = world('dry', { requestOf: () => req() });
+  assert.equal((await dry.w.verdict({ request: req().id, verdict: 'pass', by: testerName(req()), proof })).status, 404);
 });

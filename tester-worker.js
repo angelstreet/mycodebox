@@ -54,7 +54,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, requestOf = () => null, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -78,6 +78,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const brief = testerBrief(r, g);
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);
+    // the row comes first: a self deploy restarts this server while cbsession is still starting the tester (bug-f5c9906e)
+    write({ ...base, mode: 'live', started: false, starting: true, parts: (g.parts || []).length, promptFile });
     try {
       mkdirSync(join(dir, 'briefs'), { recursive: true });
       writeFileSync(promptFile, brief);
@@ -91,7 +93,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const { request, verdict: v, line = null, bug = null, by = '' } = b;
     const proof = String(b.proof || '').trim();
     if (!VERDICTS.includes(v)) return { status: 400, body: { ok: false, error: `verdict must be one of ${VERDICTS.join(', ')}` } };
-    const run = runOf(request);
+    let run = runOf(request);
+    // no row (written before the fix by a process the restart cut): rebuild it from the lane's request when the sender is its tester
+    if (!run && by) {
+      const r = await Promise.resolve(requestOf(request)).catch(() => null);
+      if (r?.task && by === testerName(r) && mode(r.repo) === 'live' && !notDue(r, { final: true, state: r.state })) {
+        run = write({ kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: r.forSession || r.session, tester: by, state: r.state, mergeSha: r.mergeSha || null, mode: 'live', started: true, recovered: true });
+      }
+    }
     if (!run) return { status: 404, body: { ok: false, error: `no tester run for ${request}` } };
     if (!by || by === run.developer) return { status: 403, body: { ok: false, error: 'the verdict comes from the tester, never from the developer session' } };
     if (proof.length < 10) return { status: 400, body: { ok: false, error: 'proof is required (per line: what you ran or looked at, and what it showed)' } };
