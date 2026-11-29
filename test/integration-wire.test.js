@@ -60,6 +60,11 @@ test('server.js wires the lane to notify: a merged request waits for the digest 
     assert.equal(g.status, 200); assert.equal((await g.json()).state, 'merged');
     // and a cross-origin page cannot
     assert.equal((await fetch(`${url}/api/integration/requests`, { headers: { origin: 'http://evil.example' } })).status, 403);
+    // plain http (no Sec-Fetch-Site, a GET has no Origin): the dashboard's x-ghosty-dashboard header reads; nothing at all does not
+    assert.equal((await fetch(`${url}/api/integration/requests?state=merged`, { headers: { 'x-ghosty-dashboard': '1' } })).status, 200);
+    assert.equal((await fetch(`${url}/api/integration/requests?state=merged`)).status, 401);
+    // the header never beats a cross-origin signal
+    assert.equal((await fetch(`${url}/api/integration/requests`, { headers: { origin: 'http://evil.example', 'x-ghosty-dashboard': '1' } })).status, 403);
   } finally { child.kill('SIGKILL'); }
 });
 

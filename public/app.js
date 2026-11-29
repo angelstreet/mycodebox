@@ -1712,11 +1712,13 @@ function syncAlertRowVisibility() {
   $('#alertRow')?.classList.toggle('alert-empty', tiles.every((t) => t.classList.contains('idle')));
 }
 
+// the lane's dashboard reads need a same-origin signal that plain http (no Sec-Fetch-Site) does not give: integration-routes.js originOf
+const DASH_HDR = { 'x-ghosty-dashboard': '1' };
 // ---------- Integration tile: the lane's running and queued requests (not on the status websocket: a light poll while the page is seen) ----------
 async function fetchIntegration() {
   if (document.hidden || isPhone()) return;   // a phone never shows the row
   try {
-    const get = async (st) => { const r = await fetch(`/api/integration/requests?state=${st}&limit=50`); if (!r.ok) throw new Error(`HTTP ${r.status}`); return (await r.json()).requests || []; };
+    const get = async (st) => { const r = await fetch(`/api/integration/requests?state=${st}&limit=50`, { headers: DASH_HDR }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return (await r.json()).requests || []; };
     const [run, queue] = await Promise.all([get('running'), get('queued')]);
     state.integ = { requests: [...run, ...queue], error: null };
   } catch (err) { state.integ = { requests: [], error: err.message }; }
@@ -4779,7 +4781,7 @@ async function openIntegrationView() {
     const v = { data: null, armed: null, timer: null, poll: null };
     const paint = () => { body.innerHTML = v.data ? iv.viewHtml(v.data, { now: Date.now(), armed: v.armed }) : '<div class="sheet-empty">loading…</div>'; };
     const load = async () => {
-      try { const r = await fetch('/api/integration/requests?limit=100'); v.data = r.ok ? await r.json() : { ok: false, error: `integration lane unavailable (HTTP ${r.status})` }; } catch (e) { v.data = { ok: false, error: `integration lane unavailable: ${e.message}` }; }
+      try { const r = await fetch('/api/integration/requests?limit=100', { headers: DASH_HDR }); v.data = r.ok ? await r.json() : { ok: false, error: `integration lane unavailable (HTTP ${r.status})` }; } catch (e) { v.data = { ok: false, error: `integration lane unavailable: ${e.message}` }; }
       if (body.isConnected && !v.armed) paint();
     };
     foot.onclick = (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'close') { clearInterval(v.poll); close(); } else if (a === 'refresh') load(); };
