@@ -439,7 +439,7 @@ test('a running lane merge or test is waited for, then the restart goes ahead af
   const p = await fakeLaneWork(t, dir, 'int-1a226c8087e4d22cb');
   const r = invoke(t, [response()], [], 0, { dir, env: { FAKE_REVIEW_PID: String(p.pid), FAKE_REVIEW_ENDS_S: '30' } });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /a lane merge or test is running, waiting up to 10 min/);
+  assert.match(r.stderr, /a lane merge or test is running, waiting up to 35 min/);
   assert.equal(sleeps(r), 2);
   assert.equal(restarts(r).length, 1);
 });
@@ -455,7 +455,45 @@ test('lane work: a review tree (-q, -live), another state dir or GHOSTY_REVIEW_W
   const off = invoke(t, [response()], [], 0, { dir: dir2, env: { GHOSTY_REVIEW_WAIT_MIN: '0' } });
   assert.equal(off.status, 0, off.stderr);
   assert.equal(sleeps(off), 0);
-  const capped = invoke(t, [response()], [], 0, { dir: dir2, env: { GHOSTY_REVIEW_WAIT_MIN: '1', FAKE_FRESH: '1' } });
+  const capped = invoke(t, [response()], [], 0, { dir: dir2, env: { GHOSTY_LANE_WAIT_MIN: '1', FAKE_FRESH: '1' } });
   assert.match(capped.stderr, /a lane merge or test is still running after 1 min: going ahead/);
   assert.equal(restarts(capped).length, 2, 'the call log holds both runs');
 });
+
+// 2026-11-29: a VirtualPyTest test of ~20 min was cut by five self-deploy restarts at the shared 10 min cap.
+test('a lane test is waited for up to the longest lane test timeout + 5, not the 10 min review cap', async (t) => {
+  const dir = tempDir(t);   // the longest timeout wins; a repo without one counts as the lane default 30
+  writeFileSync(join(dir, 'integration.json'), JSON.stringify({ repos: { a: { testTimeoutMin: 35 }, b: {} } }));
+  const p = await fakeLaneWork(t, dir, 'int-abc');
+  const r = invoke(t, [response()], [], 0, { dir, env: { FAKE_REVIEW_PID: String(p.pid), FAKE_REVIEW_ENDS_S: '30' } });
+  assert.match(r.stderr, /a lane merge or test is running, waiting up to 40 min/);
+  const dir2 = tempDir(t);   // bounded: short timeouts everywhere give a short wait, then the restart goes ahead
+  writeFileSync(join(dir2, 'integration.json'), JSON.stringify({ repos: { a: { testTimeoutMin: 3 }, b: { testTimeoutMin: 2 } } }));
+  await fakeLaneWork(t, dir2, 'int-abc');
+  const capped = invoke(t, [response()], [], 0, { dir: dir2, env: { FAKE_FRESH: '1' } });
+  assert.match(capped.stderr, /waiting up to 8 min/);
+  assert.match(capped.stderr, /still running after 8 min: going ahead/);
+  assert.equal(sleeps(capped), 32);
+  assert.equal(restarts(capped).length, 1);
+});
+
+test('a review past its cap does not end the wait for a served lane test, which keeps its own limit', async (t) => {
+  const dir = tempDir(t);
+  await fakeReview(t, join(dir, 'integration', 'ui-review', 'int-x', 'pre-merge'), reviewLock(dir));
+  await fakeLaneWork(t, dir, 'int-abc');
+  const r = invoke(t, [response()], [], 0, { dir, env: { GHOSTY_REVIEW_WAIT_MIN: '1', GHOSTY_LANE_WAIT_MIN: '3', FAKE_FRESH: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /a UI review is still running after 1 min: going ahead/);
+  assert.match(r.stderr, /a lane merge or test is running, waiting up to 3 min/);
+  assert.match(r.stderr, /a lane merge or test is still running after 3 min: going ahead/);
+  assert.equal(sleeps(r), 4 + 12);
+  assert.equal(restarts(r).length, 1);
+});
+
+for (const bad of ['-1', '121', 'abc']) {
+  test(`rejects GHOSTY_LANE_WAIT_MIN=${bad}`, (t) => {
+    const r = invoke(t, [response()], [], 0, { env: { GHOSTY_LANE_WAIT_MIN: bad } });
+    assert.equal(r.status, 2);
+    assert.equal(r.calls.length, 0);
+  });
+}

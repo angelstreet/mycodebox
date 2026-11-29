@@ -5,6 +5,7 @@
 #                                                                                        --migration-applied: accepted and ignored since 2026-10-21 (additive migrations need no flag); it used to attest an ADDITIVE migration's objects already exist in the target DB (Q199)
 #                                                                                        --for SESSION: the wake message, the own-job watch and the pending-wake queue go to that session (a worker you
 #                                                                                        queue for); the requester is told the final state too. An unknown name falls back to the requester and says so.
+#                                                                                        --task T-ID: the Harness v2 task this request belongs to (a Mac / cloud session passes its id; on codebox the lane takes the session's own)
 #                                                                                        before queueing: a local <branch> with commits origin does not have is refused (push first);
 #                                                                                        --no-push-check (or INTEGRATE_NO_PUSH_CHECK=1) skips it
 #   integrate status [<id>]                                                              one request, or the latest ten
@@ -145,10 +146,10 @@ do_wait() {   # do_wait ID MINUTES
 cmd=$1; [ $# -gt 0 ] && shift
 case "$cmd" in
   request)
-    BRANCH=""; REPO=""; DEPLOY=""; NOTE=""; APPROVER=""; MIGAPPLIED=0; WAIT=0; FOR=""; MAC=""; PUSHCHECK=${INTEGRATE_NO_PUSH_CHECK:+0}; PUSHCHECK=${PUSHCHECK:-1}
+    BRANCH=""; REPO=""; DEPLOY=""; NOTE=""; APPROVER=""; MIGAPPLIED=0; WAIT=0; FOR=""; MAC=""; TASK=""; PUSHCHECK=${INTEGRATE_NO_PUSH_CHECK:+0}; PUSHCHECK=${PUSHCHECK:-1}
     while [ $# -gt 0 ]; do
       case "$1" in
-        --repo) REPO=$2; shift 2 ;; --deploy) DEPLOY=$2; shift 2 ;; --note) NOTE=$2; shift 2 ;; --approved-by) APPROVER=$2; shift 2 ;; --migration-applied) MIGAPPLIED=1; shift ;; --wait) WAIT=1; shift ;; --for) FOR=$2; shift 2 ;; --mac) MAC=$2; shift 2 ;; --no-push-check) PUSHCHECK=0; shift ;;
+        --repo) REPO=$2; shift 2 ;; --deploy) DEPLOY=$2; shift 2 ;; --note) NOTE=$2; shift 2 ;; --approved-by) APPROVER=$2; shift 2 ;; --migration-applied) MIGAPPLIED=1; shift ;; --wait) WAIT=1; shift ;; --for) FOR=$2; shift 2 ;; --mac) MAC=$2; shift 2 ;; --task) TASK=$2; shift 2 ;; --no-push-check) PUSHCHECK=0; shift ;;
         -*) die "unknown option $1" ;; *) BRANCH=$1; shift ;;
       esac
     done
@@ -184,6 +185,7 @@ case "$cmd" in
     [ -n "$FOR" ] && BODY="$BODY,\"forSession\":\"$(json_esc "$FOR")\""
     [ -n "$MAC" ] && BODY="$BODY,\"mac\":\"$(json_esc "$MAC")\""
     [ -n "$NOTE" ] && BODY="$BODY,\"note\":\"$(json_esc "$NOTE")\""
+    [ -n "$TASK" ] && BODY="$BODY,\"task\":\"$(json_esc "$TASK")\""
     [ -n "$APPROVER" ] && BODY="$BODY,\"approvedBy\":\"$(json_esc "$APPROVER")\""
     [ "$MIGAPPLIED" = 1 ] && [ -n "$APPROVER" ] && BODY="$BODY,\"migrationApplied\":true"
     [ -n "$SESSION" ] && BODY="$BODY,\"session\":\"$(json_esc "$SESSION")\""
@@ -197,6 +199,7 @@ case "$cmd" in
     else
       printf 'Integration %s queued for %s (position %s).\n' "$ID" "$(val repo)" "$(val position)"
     fi
+    [ -n "$(val task)" ] && printf 'Task %s (node scripts/task.js %s on codebox: its request, merge, deploy and done line).\n' "$(val task)" "$(val task)"
     EXT=$(val external)
     if [ -n "$(val forSession)" ]; then
       _you=' (and to you)'; [ -n "$EXT" ] && _you=''
@@ -247,5 +250,5 @@ case "$cmd" in
     [ -n "$1" ] || die "usage: integrate ack <id>   (manager: the external result was relayed)"
     api POST "/api/integration/external-results/$(urlenc "$1")/ack?format=kv" "{}"; [ "$CODE" = 200 ] || fail_http
     printf 'Integration %s external result acknowledged.\n' "$1" ;;
-  *) printf 'usage: integrate request [<branch>] [--repo KEY] [--deploy SCOPE] [--note TEXT] [--approved-by WHO] [--migration-applied] [--wait] [--for SESSION] [--mac LABEL] [--no-push-check] | ack <id> | status [<id>] | wait <id> [--timeout MIN] (one, in the background; never poll status) | cancel <id> | self-update\n' >&2; exit 1 ;;
+  *) printf 'usage: integrate request [<branch>] [--repo KEY] [--deploy SCOPE] [--note TEXT] [--approved-by WHO] [--migration-applied] [--wait] [--for SESSION] [--mac LABEL] [--task T-ID] [--no-push-check] | ack <id> | status [<id>] | wait <id> [--timeout MIN] (one, in the background; never poll status) | cancel <id> | self-update\n' >&2; exit 1 ;;
 esac

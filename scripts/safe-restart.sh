@@ -2,7 +2,9 @@
 # A fresh idle snapshot is required twice; this is a guard, not an atomic deploy lease.
 #   scripts/safe-restart.sh            refuse while work can run
 #   scripts/safe-restart.sh --wait 15  wait up to 15 minutes for work to finish
-# A running lane UI review (not one still queued for the machine) or lane merge/test is waited for too, GHOSTY_REVIEW_WAIT_MIN minutes at most (default 10, 0 = do not wait).
+# A running lane UI review (not one still queued for the machine) is waited for too, GHOSTY_REVIEW_WAIT_MIN minutes at most (default 10,
+# 0 = do not wait). A running lane merge or test is waited for GHOSTY_LANE_WAIT_MIN minutes at most (default: the longest lane test
+# timeout in integration.json + 5, so a restart never discards a served test that can still finish; 0 = do not wait).
 set -euo pipefail
 WAIT_MIN=0
 if [ "$#" -gt 0 ]; then
@@ -22,6 +24,26 @@ if ! [[ "$REVIEW_WAIT" =~ ^[0-9]{1,2}$ ]] || [ "$((10#$REVIEW_WAIT))" -gt 60 ]; 
   echo 'GHOSTY_REVIEW_WAIT_MIN must be an integer from 0 to 60' >&2; exit 2
 fi
 REVIEW_WAIT=$((10#$REVIEW_WAIT))
+# The lane kills a test at its repo's testTimeoutMin (default 30): waiting that long + 5 is bounded and outlasts every served test
+# (a VirtualPyTest test of ~20 min was cut by five self-deploy restarts at a 10 min cap, 2026-11-29). GHOSTY_REVIEW_WAIT_MIN=0 alone
+# still means do not wait at all.
+LANE_WAIT="${GHOSTY_LANE_WAIT_MIN-}"
+if [ -z "$LANE_WAIT" ]; then
+  if [ "$REVIEW_WAIT" -eq 0 ]; then LANE_WAIT=0; else
+    LANE_WAIT=$(python3 -c '
+import json, sys
+try: repos = json.load(open(sys.argv[1])).get("repos") or {}
+except Exception: repos = {}
+ok = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
+m = [r.get("testTimeoutMin") if ok(r.get("testTimeoutMin")) else 30 for r in repos.values() if isinstance(r, dict)] or [30]
+print(min(120, int(max(m)) + 5))
+' "${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration.json" 2>/dev/null || echo 35)
+  fi
+fi
+if ! [[ "$LANE_WAIT" =~ ^[0-9]{1,3}$ ]] || [ "$((10#$LANE_WAIT))" -gt 120 ]; then
+  echo 'GHOSTY_LANE_WAIT_MIN must be an integer from 0 to 120' >&2; exit 2
+fi
+LANE_WAIT=$((10#$LANE_WAIT))
 REVIEWS="${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/ui-review/"
 
 # A restart throws a running review away and the resumed request starts it over (one review restarted 5 times, 2026-11-28).
@@ -63,8 +85,10 @@ for pid in os.listdir("/proc"):
 sys.exit(1)
 ' "${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/wt"
 }
-# -> the lane work a restart would throw away ("" = none)
-work_running() { if review_running; then echo 'a UI review'; elif lane_test_running; then echo 'a lane merge or test'; fi; }
+# -> the lane work a restart would throw away and that is still waited for ("" = none); each kind has its own limit
+work_running() {
+  if [ "$REVIEW_WAIT" -gt 0 ] && review_running; then echo 'review'; elif [ "$LANE_WAIT" -gt 0 ] && lane_test_running; then echo 'lane'; fi
+}
 
 check_idle() {
   local response now
@@ -121,23 +145,23 @@ sys.exit(1 if busy else 0)
 }
 
 deadline=$(( $(date +%s) + WAIT_MIN * 60 ))
-review_deadline=''
+review_deadline=''; lane_deadline=''
 while :; do
   if check_idle; then
-    work=''; [ "$REVIEW_WAIT" -gt 0 ] && work=$(work_running)
-    if [ -n "$work" ]; then
+    kind=$(work_running)
+    if [ -n "$kind" ]; then
       now=$(date +%s)
-      if [ -z "$review_deadline" ]; then
-        review_deadline=$(( now + REVIEW_WAIT * 60 ))
-        echo "$work is running, waiting up to $REVIEW_WAIT min for it..." >&2
-      fi
-      if [ "$now" -lt "$review_deadline" ]; then
+      if [ "$kind" = review ]; then work='a UI review'; cap=$REVIEW_WAIT; else work='a lane merge or test'; cap=$LANE_WAIT; fi
+      if [ "$kind" = review ] && [ -z "$review_deadline" ]; then review_deadline=$(( now + cap * 60 )); echo "$work is running, waiting up to $cap min for it..." >&2; fi
+      if [ "$kind" = lane ] && [ -z "$lane_deadline" ]; then lane_deadline=$(( now + cap * 60 )); echo "$work is running, waiting up to $cap min for it..." >&2; fi
+      if [ "$kind" = review ]; then until_s=$review_deadline; else until_s=$lane_deadline; fi
+      if [ "$now" -lt "$until_s" ]; then
         sleep 15
-        deadline=$(( deadline + 15 ))   # time spent on a review does not use up the deploy wait
+        deadline=$(( deadline + 15 ))   # time spent on lane work does not use up the deploy wait
         continue                        # the deploy guard is read again from the start
       fi
-      echo "$work is still running after $REVIEW_WAIT min: going ahead (the resumed request runs it again)" >&2
-      REVIEW_WAIT=0
+      echo "$work is still running after $cap min: going ahead (the resumed request runs it again)" >&2
+      if [ "$kind" = review ]; then REVIEW_WAIT=0; [ -n "$(work_running)" ] && continue; else LANE_WAIT=0; fi   # a lane test keeps its own limit
     fi
     # Recheck immediately before the operation; a subsequent deploy race still requires a lease to prevent.
     if check_idle; then break; else status=$?; fi

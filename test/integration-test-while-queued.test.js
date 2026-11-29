@@ -111,3 +111,19 @@ test('switched off (testWhileQueued not set): nothing runs while queued', async 
   assert.deepEqual(treeRuns(runs(), 'queued'), []);
   lane.stop(); await lane.idle();
 });
+
+test('a lane run left by the previous server (KillMode=process) is stopped at start; runs elsewhere are not', async () => {
+  const { spawn } = await import('node:child_process');
+  const stateDir = tmp('lane-state-'); const wt = path.join(stateDir, 'integration', 'wt', 'int-abc'); fs.mkdirSync(wt, { recursive: true });
+  const other = tmp('not-lane-');
+  const left = spawn('sh', ['-c', 'sleep 30'], { cwd: wt, detached: true, stdio: 'ignore' });
+  const keep = spawn('sh', ['-c', 'sleep 30'], { cwd: other, detached: true, stdio: 'ignore' });
+  const gone = new Promise((r) => left.on('exit', r));
+  try {
+    const lane = createIntegrationLane({ stateDir, settleQuietMs: 0, pollMs: 1, config: { repos: {} } });
+    lane.start();
+    assert.ok(await Promise.race([gone.then(() => true), new Promise((r) => setTimeout(() => r(false), 3000))]), 'the leftover run was stopped');
+    assert.equal(keep.exitCode, null, 'a process outside <state>/integration/wt keeps running');
+    lane.stop(); await lane.idle();
+  } finally { try { process.kill(-left.pid, 'SIGKILL'); } catch {} try { process.kill(-keep.pid, 'SIGKILL'); } catch {} }
+});

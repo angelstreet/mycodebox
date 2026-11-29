@@ -1,5 +1,6 @@
-"""Is the Needs you tile right? The 2026-11-28 count fix hid the suggestions; a test of the count alone passed. Since the four status tiles
-(owner 2026-11-29) the tile is always on a desktop (greyed when idle), never on a phone, and its items are in its dropdown."""
+"""Are the Needs you and Suggestions tiles right? The 2026-11-28 count fix hid the suggestions; a test of the count alone passed. Since the
+status tiles (owner 2026-11-29) an empty tile is hidden, a phone never shows the row, the suggestions have their own tile and every tile's
+items are in its dropdown."""
 import re
 import sys
 from pathlib import Path
@@ -13,59 +14,89 @@ SUGGESTIONS = [{'session': 'zz-fake', 'n': n, 'text': 'Fake test suggestion', 'o
 QUESTION = [{'id': 'Q1', 'session': 'zz-gone', 'question': 'Fake question?', 'options': ['yes', 'no'], 'recommended': 1}]
 WAITING = {'zz-wait': {'agent': 'claude', 'cmd': 'claude', 'state': 'waiting', 'priority': 'P1', 'name': 'zz-wait'}}
 DESKTOP, PHONE = (1440, 900), (390, 844)
-# name, width, suggestions, manager questions, session states, visible, count (the tile number)
+# name, width, suggestions, manager questions, session states, Needs you shown, its count, Suggestions shown
 CASES = [
-    ('nothing', DESKTOP, [], [], {}, True, '0'),
-    ('only suggestions', DESKTOP, SUGGESTIONS, [], {}, True, '0'),
-    ('only suggestions, phone', PHONE, SUGGESTIONS, [], {}, False, '0'),   # phones never show the strip (owner 2026-11-20)
-    ('a manager question', DESKTOP, [], QUESTION, {}, True, '1'),
-    ('a waiting session and suggestions', DESKTOP, SUGGESTIONS, [], WAITING, True, '1'),
+    ('nothing', DESKTOP, [], [], {}, False, '0', False),
+    ('only suggestions', DESKTOP, SUGGESTIONS, [], {}, False, '0', True),
+    ('only suggestions, phone', PHONE, SUGGESTIONS, [], {}, False, '0', False),   # phones never show the strip (owner 2026-11-20)
+    ('a manager question', DESKTOP, [], QUESTION, {}, True, '1', False),
+    ('a waiting session and suggestions', DESKTOP, SUGGESTIONS, [], WAITING, True, '1', True),
 ]
 
 server, url = start()
 failed = []
-for name, size, suggestions, asks, status, visible, count in CASES:
+for name, size, suggestions, asks, status, visible, count, sugg_visible in CASES:
     with live_check(url, viewport=size, status=status) as c:
         c.fake('/api/suggestions/owner', {'ok': True, 'items': suggestions})
         c.fake('/api/owner-asks', {'ok': True, 'asks': asks})
         c.fake('/api/sessions', {'sessions': [{'name': n, 'cmd': 'claude'} for n in status], 'status': status})
         c.goto()
         tile = c.page.locator('#attention')
+        sugg = c.page.locator('#suggBar')
         pop = c.page.locator('#tilePop')
-        items = bool(suggestions or asks or status)
+        items = bool(asks or status)
         try:
             tile.locator('.th').wait_for(state='attached', timeout=60000)
             for _ in range(300):   # the first loads (suggestions, asks, sessions) redraw the tile
-                if (tile.locator('.th:disabled').count() == 0) == items and tile.locator('.tn').text_content() == count:
+                if (tile.locator('.th:disabled').count() == 0) == items and tile.locator('.tn').text_content() == count and (sugg.locator('.th:disabled').count() == 0) == bool(suggestions):
                     break
                 c.page.wait_for_timeout(100)
             c.page.wait_for_timeout(800)
-            assert tile.is_visible() is visible, f'visible should be {visible}'
+            assert tile.is_visible() is visible, f'Needs you visible should be {visible}'
+            assert sugg.is_visible() is sugg_visible, f'Suggestions visible should be {sugg_visible}'
+            if sugg_visible:
+                assert sugg.locator('.tn').text_content() == str(len(suggestions)), sugg.text_content()
             assert tile.locator('.tn').text_content() == count, f'count should be {count}: {tile.text_content()}'
             assert (tile.locator('.th:disabled').count() == 0) == items, f'idle should be {not items}: {tile.inner_html()}'
             if visible and items:   # the dropdown lists every item
                 tile.locator('.th').click(timeout=10000)
                 pop.wait_for(timeout=10000)
                 rows = lambda: (pop.locator('[data-parked]').count(), pop.locator('[data-mgr]').count(), pop.locator('[data-session]').count())
-                expect = (1 if suggestions else 0, 1 if asks else 0, len(status))
+                expect = (0, 1 if asks else 0, len(status))   # no suggestions row: they have their own tile
                 for _ in range(100):   # a late first load redraws the open dropdown
                     if rows() == expect:
                         break
                     c.page.wait_for_timeout(100)
                 assert rows() == expect, f'rows {rows()} != {expect}: {pop.inner_html()[:200]}'
-            # suggestions open from every button that is on screen: the top bar's at both widths, the tile's row where the row shows
-            buttons = (['#summary [data-parked-chip]'] + (['#tilePop [data-parked]'] if visible else [])) if suggestions else []
+            # suggestions open from every button that is on screen: the top bar's at both widths, the Suggestions tile where it shows
+            buttons = (['#summary [data-parked-chip]'] + (['#suggBar .th'] if sugg_visible else [])) if suggestions else []
             for button in buttons:
-                if button.startswith('#tilePop') and not pop.count():
-                    tile.locator('.th').click(timeout=10000)
                 c.page.locator(button).click(timeout=10000)
                 c.page.wait_for_selector('#parkPop .prk', timeout=10000)
                 assert c.page.locator('#parkPop .prk').count() == len(suggestions), button
-                c.page.evaluate("() => document.getElementById('parkPop').remove()")
+                if button == '#suggBar .th':   # a second click closes it
+                    c.page.locator(button).click(timeout=10000)
+                    c.page.wait_for_timeout(300)
+                    assert c.page.locator('#parkPop').count() == 0, 'second click should close the list'
+                else:
+                    c.page.evaluate("() => document.getElementById('parkPop').remove()")
             assert not c.errors, c.errors
             print('pass', name)
         except Exception as e:   # report every case, then fail
             failed.append(name)
             print('FAIL', name, re.sub(r'\s+', ' ', str(e))[:300])
+# one toggle in the bar folds both rows (filter chips and tiles) and the choice survives a reload (owner 2026-11-29)
+with live_check(url, viewport=DESKTOP, status=WAITING) as c:
+    c.fake('/api/suggestions/owner', {'ok': True, 'items': SUGGESTIONS})
+    c.fake('/api/owner-asks', {'ok': True, 'asks': []})
+    c.fake('/api/sessions', {'sessions': [{'name': n, 'cmd': 'claude'} for n in WAITING], 'status': WAITING})
+    try:
+        c.goto()
+        c.page.locator('#suggBar .th:not(:disabled)').wait_for(timeout=60000)
+        rows = lambda: (c.page.locator('#quickRow').is_visible(), c.page.locator('#alertRow').is_visible())
+        assert rows() == (True, True), rows()
+        c.page.click('#rowsToggle')
+        assert rows() == (False, False), f'folded: {rows()}'
+        assert c.page.get_attribute('#rowsToggle', 'aria-expanded') == 'false'
+        c.page.reload(); c.page.locator('#rowsToggle').wait_for(timeout=30000); c.page.wait_for_timeout(1000)
+        assert rows() == (False, False), f'after reload: {rows()}'
+        c.page.click('#rowsToggle')
+        c.page.locator('#alertRow').wait_for(state='visible', timeout=10000)
+        assert rows() == (True, True), f'unfolded: {rows()}'
+        assert not c.errors, c.errors
+        print('pass one toggle folds both rows')
+    except Exception as e:
+        failed.append('fold')
+        print('FAIL fold', re.sub(r'\s+', ' ', str(e))[:300])
 server.shutdown()
 sys.exit(1 if failed else 0)

@@ -36,7 +36,7 @@ import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml } from '/parked-view.js';
-import { tileHeadHtml, needsModel, needsRowsHtml, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel } from '/status-tiles.js';
+import { tileHeadHtml, needsModel, needsRowsHtml, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, suggestionsModel } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
@@ -312,7 +312,7 @@ function stateText(name) {
 function stateBadgeHtml(name) {
   const s = vstateOf(name);
   const tip = s === 'deploy' ? ` data-wd="${escapeHtml(state.status[name].deployWait.id || '')}" title="${escapeHtml(deployWaitTip(name))}"` : '';
-  return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span></span>`;
+  return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span>${s === 'waiting' ? '<span class="ny">need you</span>' : ''}</span>`;
 }
 function agentBadgeHtml(name, { model = true } = {}) {
   const a = agentOf(name);
@@ -663,9 +663,9 @@ function setFit(on) {
 const MEDIUM_FONT = matchMedia('(max-width: 720px)').matches ? 11 : 12;
 const sizeLetter = () => state.font > MEDIUM_FONT ? 'L' : state.font < MEDIUM_FONT ? 'S' : 'M';
 function cycleSize() { const l = sizeLetter(); setFont(MEDIUM_FONT + (l === 'M' ? 2 : l === 'L' ? -2 : 0)); }
-function syncSizeBtn(root) {
+function syncSizeBtn() {
   const l = sizeLetter(), name = { S: 'small', M: 'medium', L: 'large' }[l];
-  for (const b of (root || document).querySelectorAll('.fsz')) { b.textContent = l; b.setAttribute('aria-label', `Text size: ${name}`); }
+  for (const b of document.querySelectorAll('.fsz')) { b.textContent = l; b.setAttribute('aria-label', `Text size: ${name}`); }
 }
 function syncFontUi() {
   syncSizeBtn();
@@ -1629,8 +1629,7 @@ function renderAttention() {
   // shown as one "manager" chip. (TASK-70 2026-10-08 hid leftover ledger asks; that also hid the
   // manager's own questions about finished sessions, so the strip said "none" with 5 open.)
   const mgrAsks = unattachedAsks(state.ownerAsks, state.status, state.sessions);
-  const parked = state.parked || [];
-  // the suggestions chip is quiet (owner 2026-11-27, ask-model.js): drawn in the strip but never counted as "needs you"
+  // the parked suggestions are never counted as "needs you" (owner 2026-11-27): they have their own tile (renderSuggBar)
   const total = names.length + mgrAsks.length;
   const line = (n) => { const a = state.status[n]?.triage?.ai; return a ? (a.proposed_reply ? `AI: \u201c${a.proposed_reply}\u201d` : 'AI: needs you') : ''; };
   const label = (k) => (k === 'owner-direct' || k === 'owner' ? 'for you' : displayName(k));
@@ -1645,16 +1644,17 @@ function renderAttention() {
     const a = state.status[k]?.triage?.ai;
     return a && a.proposed_reply ? `${displayName(k)}: AI suggests "${a.proposed_reply}"` : `${displayName(k)} needs your answer.`;
   };
-  const key = state.filter.join() + '#' + waiting.map((s) => s.name + displayName(s.name) + prioOf(s.name) + line(s.name)).join('|') + '#' + (state.ownerAsksKey || '') + '#' + (state.parkedKey || '');
+  renderSuggBar();
+  const key = state.filter.join() + '#' + waiting.map((s) => s.name + displayName(s.name) + prioOf(s.name) + line(s.name)).join('|') + '#' + (state.ownerAsksKey || '');
   const el = els.attention;
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   // one tile (owner 2026-11-29): the count, the most urgent item on one line, every item in the dropdown
   const m = needsModel({
     waiting: waiting.map((s) => ({ name: s.name, label: label(s.name), hasq: groups.has(s.name), sub: groups.has(s.name) ? `${groups.get(s.name).length} question${groups.get(s.name).length === 1 ? '' : 's'}` : line(s.name) })),
-    mgrAsks, parked,
+    mgrAsks,
   });
-  el.className = `tile ny${m.idle ? ' idle' : ''}${m.quiet ? ' quiet' : ''}${state.filter.includes('waiting') ? ' on' : ''}`;
+  el.className = `tile ny${m.idle ? ' idle' : ''}${state.filter.includes('waiting') ? ' on' : ''}`;
   el.dataset.count = String(total);
   el.innerHTML = tileHeadHtml({ count: total, title: 'Needs you', line: m.line, meta: m.meta, idle: m.idle });
   setTilePop(el, m.idle ? null : () => needsRowsHtml(m.items, { filterOn: state.filter.includes('waiting') }), (pop) => {
@@ -1664,12 +1664,25 @@ function renderAttention() {
         e.stopPropagation();
         closeTilePop();
         if (b.dataset.mgr) showOwnerAsks(head, 'manager', mgrAsks, `The manager has ${mgrAsks.length} open question${mgrAsks.length === 1 ? '' : 's'} for you. ${mgrAsks.map((q) => { const s = askSummary(q); return `${s.id}: ${s.what}${s.why ? ` Why you: ${s.why}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}`);
-        else if (b.dataset.parked) showParked(head);
         else { const k = b.dataset.session; if (groups.has(k)) showOwnerAsks(head, k, groups.get(k), audioText(k)); else openCard(k); }
       };
     }
     pop.querySelector('[data-needs]').onclick = () => { closeTilePop(); setFilter(toggleIn(state.filter, 'waiting')); };
   });
+  syncAlertRowVisibility();
+}
+// The Suggestions tile (owner 2026-11-29): the parked suggestions, its dropdown is the yes / no list
+function renderSuggBar() {
+  const el = $('#suggBar');
+  if (!el) return;
+  const m = suggestionsModel(state.parked || [], { name: displayName });
+  if (el.dataset.key === m.key) return;
+  el.dataset.key = m.key;
+  el.className = `tile sg${m.idle ? ' idle' : ''}`;
+  el.innerHTML = tileHeadHtml({ count: m.count, title: 'Suggestions', line: m.line, meta: m.meta, idle: m.idle });
+  const head = el.querySelector('.th');
+  head.dataset.parked = '1';   // the global pointerdown keeps #parkPop open for a [data-parked] target, so this click toggles it
+  head.onclick = (e) => { e.stopPropagation(); closeTilePop(); const open = document.getElementById('parkPop'); if (open) { open.remove(); head.setAttribute('aria-expanded', 'false'); } else { showParked(head); head.setAttribute('aria-expanded', 'true'); } };
   syncAlertRowVisibility();
 }
 // Suggestions the Opus triage parked with the owner (suggestion-triage.js): a yes / no each, sent to POST /api/suggestions/owner
@@ -1696,7 +1709,7 @@ function showParked(anchor) {
         state.parked = (state.parked || []).filter((i) => !(i.session === row.dataset.s && String(i.n) === row.dataset.n));
         state.parkedKey = JSON.stringify(state.parked.map((i) => [i.session, i.n]));
         if (!pop.querySelector('.prk')) { pop.remove(); els.attention.dataset.key = ''; renderAttention(); renderSummary(); }
-        else if (anchor.dataset.parked) anchor.textContent = `suggestions \u00b7 ${state.parked.length}`;
+        else renderSuggBar();
       } catch (err) { row.querySelectorAll('button').forEach((x) => { x.disabled = false; }); toast(`Not recorded: ${err.message}`, 4000); }
     };
   }
@@ -1706,8 +1719,7 @@ function showParked(anchor) {
 // deploy is awaiting approval — saves two vertical strips of dead space (chat-raised 2026-10-08).
 // Desktop keeps all three rows; the visual signal matters more there.
 function syncAlertRowVisibility() {
-  if (!isPhone()) { $('#alertRow')?.classList.remove('alert-empty'); return; }
-  // every tile idle (no item, no deploy, no request, no lease): the row would only show four greyed tiles
+  // an idle tile is hidden (owner 2026-11-29: "if nothing running we hide to have more space"); every tile idle: no row at all
   const tiles = [...document.querySelectorAll('#alertRow .tile')];
   $('#alertRow')?.classList.toggle('alert-empty', tiles.every((t) => t.classList.contains('idle')));
 }
@@ -1829,6 +1841,17 @@ function applyRes() {
   document.body.classList.toggle('res-hidden', state.resHidden);
   const t = $('#resToggle');
   if (t) { t.innerHTML = icon(state.resHidden ? 'chevron-right' : 'chevron-left', 16); t.title = state.resHidden ? 'Show the codebox resources (CPU, RAM, quota)' : 'Hide the codebox resources (CPU, RAM, quota) and show the workspace filter'; }
+}
+// One toggle for both rows under the bar, the filter chips (#quickRow) and the status tiles (#alertRow), owner 2026-11-29: "one with both
+// collapse expand is enough". Folded: the bar's own counts (the red needs-you chip) stay; remembered per browser
+state.rowsFolded = lsGet('ghosty.rowsFolded', '0') === '1';
+function applyRows() {
+  document.body.classList.toggle('rows-folded', state.rowsFolded);
+  const t = $('#rowsToggle');
+  if (!t) return;
+  t.innerHTML = icon(state.rowsFolded ? 'chevron-down' : 'chevron-up', 16);
+  t.title = state.rowsFolded ? 'Show the filters and status rows' : 'Hide the filters and status rows';
+  t.setAttribute('aria-expanded', state.rowsFolded ? 'false' : 'true');
 }
 function syncWorkspace() {
   const sel = $('#wsSelect');
@@ -2380,7 +2403,6 @@ function buildCell(s) {
       <button class="td hidden" aria-label="Task document" title="Task document (.md)">MD</button>
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
-      <button class="fsz" aria-label="Text size: medium" title="Text size: S / M / L">M</button>
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
@@ -2402,8 +2424,6 @@ function buildCell(s) {
   for (const b of cell.querySelectorAll('.jump button')) {
     b.onclick = (e) => { e.stopPropagation(); jumpTo(cell, s.name, b.dataset.j); };
   }
-  cell.querySelector('.fsz').onclick = (e) => { e.stopPropagation(); cycleSize(); };
-  syncSizeBtn(cell);
   cell.querySelector('.rn').onclick = (e) => { e.stopPropagation(); beginInlineRename(cell.querySelector('.name'), s.name); };
   // one tap = select the card and put the cursor in the message box; two taps = open it as a full card.
   // The cursor waits out the double-tap window so the keyboard doesn't open under the second tap.
@@ -5949,6 +5969,8 @@ $('#sideByProjectBtn').onclick = () => { state.layout.groupBy = state.layout.gro
 function syncByProjectBtn() { $('#sideByProjectBtn')?.classList.toggle('on', state.layout.groupBy === 'project'); }
 syncByProjectBtn();
 $('#resToggle').onclick = () => { state.resHidden = !state.resHidden; lsSet('ghosty.resHidden', state.resHidden ? '1' : '0'); applyRes(); };
+$('#rowsToggle').onclick = () => { state.rowsFolded = !state.rowsFolded; lsSet('ghosty.rowsFolded', state.rowsFolded ? '1' : '0'); closeTilePop(); applyRows(); };
+applyRows();
 $('#wsSelect').onchange = (e) => setFilters({ fProject: e.target.value ? [e.target.value] : [] });
 applyRes();
 wireSideDnd();
@@ -6023,6 +6045,10 @@ async function voiceDone() {
   } catch (err) { toast(`transcription failed: ${err.message}`, 5000); }
   finally { voice.busy = false; voiceUi(); }
 }
+// one S / M / L button in the dock sizes every card's text (owner 2026-11-29; it was in each card header)
+$('#sizeBtn').onpointerdown = (e) => e.preventDefault();
+$('#sizeBtn').onclick = cycleSize;
+syncSizeBtn();
 els.micBtn.onpointerdown = (e) => e.preventDefault();
 els.micBtn.onclick = () => {
   if (voice.busy) return;

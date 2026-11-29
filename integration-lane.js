@@ -19,6 +19,7 @@ import { spawn, execFile } from 'node:child_process';
 import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
+import { isTaskId } from './tasks.js';
 import { attribute, readLedgerTail, rowCwdMatchesWorktree } from './usage-window.js';
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
 
@@ -388,7 +389,7 @@ export function sessionUsage({ stateDir, session, worktree = null, from, to }) {
 const TASK_BRANCH_RE = /^v2\/task\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
 
 export function createIntegrationLane({ stateDir, config = null, git = createDefaultGit(), run = createDefaultRun(), ci = null,
-  taskGrant = null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
+  taskGrant = null, taskOf = () => null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
   // Approval identity (2026-10-20): only a manager session may pass --approved-by / --migration-applied. `managerSessions` is a
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
@@ -532,9 +533,14 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (r.priority && !r.priority.used) { r.priority.used = iso(); persist(r); }
   }
   // Every changed path is a doc (merge-policy's isDocFile: no runtime doc) or a test file. A repo that deploys itself after every
-  // merge has no "no deploy" request, so no fast one; `fastLane: false` in its config turns it off.
+  // merge has no "no deploy" request, so no fast one; `fastLane: false` in its config turns it off. Convention files (VERSION.txt,
+  // which every VirtualPyTest branch bumps) are left out as in docsOnlyRange: no VPT request was ever fast before (2026-11-29).
+  // Queue order only: a fast request still runs every step.
   const TEST_FILE = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|(?:^|\/)test_[^/]*\.py$|_test\.py$/;
-  const fastPaths = (files) => files.length > 0 && files.every((f) => isDocFile(f) || TEST_FILE.test(f));
+  const fastPaths = (files, c) => {
+    const real = files.filter((f) => !isConvention(f, resolvable(c)));
+    return real.length > 0 && real.every((f) => isDocFile(f) || TEST_FILE.test(f));
+  };
   // The returned request an approval answers: the branch's latest final request, returned for approval at a known commit.
   const heldReturn = (r) => {
     const last = [...reqs.values()].filter((x) => x !== r && !(x.early && x.outcome !== 'needs_approval') && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
@@ -1609,6 +1615,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const merged = [...new Set(parts)].join('\n');
       r.note = merged.length > 500 ? `…${merged.slice(merged.length - 499)}` : merged;
     }
+    if (!r.task && isTaskId(input.task)) r.task = input.task;
     const approvedScope = r.deployScope;
     if (!r.deployScope) { r.deployScope = v.deployScope; r.deployExplicit = r.deployExplicit || v.explicit; }
     else if (v.deployScope) {   // a scope that covers the other wins; unrelated explicit scopes (frontend, then host) become full, never silently one of them
@@ -1638,7 +1645,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     kick(v.key);
     dropIdleHold(r);
     precheck(v.key);
-    return { id: r.id, position: ahead(r) + 1, repo: v.key, coalesced: true, duplicate: true, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
+    return { id: r.id, position: ahead(r) + 1, repo: v.key, ...(r.task ? { task: r.task } : {}), coalesced: true, duplicate: true, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
   }
   // The approval decision record for --approved-by and the owner's tap (OWNER_DECISIONS §15); enqueue and a coalesce write one.
   function journalApproval(r, v) {
@@ -1930,7 +1937,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // queue order: "fast" is read from the changed paths of this tip
     if (c.fastLane !== false && c.deploy?.kind !== 'self') {
       const nm = await G(r, c, ['diff', '--name-only', `${tips.target}...${tips.branch}`]);
-      const fast = nm.code === 0 && fastPaths(String(nm.out || '').split('\n').filter(Boolean));
+      const fast = nm.code === 0 && fastPaths(String(nm.out || '').split('\n').filter(Boolean), c);
       if (fast) r.fast = { sha: tips.branch, at: iso() }; else delete r.fast;
     }
     const asked = { ...r, branchSha: tips.branch };   // r itself is written only when the request is returned
@@ -2004,12 +2011,29 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     workers.set(repo, p);
   }
 
+  // The service restarts with KillMode=process (sessions survive it), so the old server's lane runs keep going in
+  // <state>/integration/wt: their result goes nowhere and they slow the run that replaces them (a VirtualPyTest test ran
+  // twice at once after a restart, 2026-11-29). At start this server has no run of its own yet: stop their process groups.
+  function stopOrphanRuns() {
+    let root; try { root = fs.realpathSync(path.join(dir, 'wt')) + path.sep; } catch { return 0; }
+    const pgid = (p) => Number(fs.readFileSync(`/proc/${p}/stat`, 'utf8').replace(/^[^]*\) /, '').split(' ')[2]);
+    let own = 0; try { own = pgid('self'); } catch { return 0; }   // no /proc: nothing to look at
+    const groups = new Set();
+    for (const p of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(p)) continue;
+      try { if (fs.readlinkSync(`/proc/${p}/cwd`).startsWith(root)) { const g = pgid(p); if (g > 1 && g !== own) groups.add(g); } } catch { /* gone or not ours */ }
+    }
+    for (const g of groups) { try { process.kill(-g, 'SIGTERM'); log('stopped a lane run left by the previous server', g); } catch { /* already gone */ } }
+    return groups.size;
+  }
+
   return {
     // Load the log and resume: running requests continue, queued ones start. Safe to call once.
     start() {
       load(); started = true; stopped = false;
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
+      stopOrphanRuns();
       // a test run while queued cut by a restart left <state>/integration/wt/<id>-t: nothing waits for it
       try {
         const left = fs.readdirSync(path.join(dir, 'wt')).filter((n) => /^int-[0-9a-f]+-t$/.test(n));
@@ -2086,7 +2110,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (open) return coalesce(open, input, { key, branch, target: c.target, session, forSession, worktree, deployScope, explicit: !!input.deploy });
       const seq = Math.max(0, ...[...reqs.values()].map((x) => x.seq || 0)) + 1;
       const external = typeof input.external === 'string' && input.external.trim() ? input.external.trim().replace(/[^\w.:@ -]/g, '?').slice(0, 60) : null;   // Mac/cloud origin: nobody to wake (external-result.js)
-      const r = { id: `int-${now().toString(16)}${randomBytes(3).toString('hex')}`, seq, repo: key, branch, target: c.target, session, forSession,
+      // Harness v2 step 1: the task id joins this request to the session's goal, deploy and done line (tasks.js); --task for a Mac / cloud request
+      let task = isTaskId(input.task) ? input.task : null;
+      if (!task) { try { task = taskOf(forSession || session) || null; } catch { task = null; } }
+      const r = { id: `int-${now().toString(16)}${randomBytes(3).toString('hex')}`, seq, repo: key, branch, target: c.target, session, forSession, ...(task ? { task } : {}),
         ...(external ? { origin: 'external', externalLabel: external } : {}),
         deployScope, deployExplicit: !!input.deploy, worktree, note: input.note ? String(input.note).slice(0, 500) : null, by: input.by ? String(input.by).slice(0, 80) : null,
         state: 'queued', createdAt: iso(), updatedAt: iso(), startedAt: null, endedAt: null, step: null, steps: [], reason: null, tail: '',
@@ -2107,7 +2134,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       reqs.set(r.id, r); markBehind(r); persist(r);
       if (ap.honoured || owner) { try { journalApproval(r, { key, branch, target: c.target }); } catch (e) { log('journal failed', e?.message); } }
       emit(r, { kind: 'queued', state: 'queued', final: false });
-      const out = { id: r.id, position: ahead(r) + 1, repo: key, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
+      const out = { id: r.id, position: ahead(r) + 1, repo: key, ...(r.task ? { task: r.task } : {}), ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
       kick(key);
       dropIdleHold(r);
       precheck(key);
