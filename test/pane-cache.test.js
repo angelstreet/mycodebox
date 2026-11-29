@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createLimiter, createCoalescer } from '../pane-cache.js';
+import { createLimiter, createCoalescer, createFileCache } from '../pane-cache.js';
 
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
@@ -62,4 +62,19 @@ test('server wiring: the reads a click makes are shared, every capture is capped
   assert.match(reply, /capturePaneShared\(session\)/);
   assert.match(s, /transcriptShared\.get\(`\$\{session\}\|\$\{max \|\| 0\}`/);
   assert.match(s, /pane = await capturePane\(s\.name, depth\)/);   // pollOnce keeps its own fresh capture
+});
+
+test('file cache: one read while the file is the same, a new one at once when it changed, a failure is not kept', async () => {
+  let st = { size: 1, mtimeMs: 1 }, reads = 0;
+  const c = createFileCache({ stat: async () => st, maxEntries: 2 });
+  const get = (k = 'a') => c.get(k, '/f', async () => `v${++reads}`);
+  assert.equal(await get(), 'v1');
+  assert.equal(await get(), 'v1');
+  st = { size: 2, mtimeMs: 1 };
+  assert.equal(await get(), 'v2');
+  st = { size: 2, mtimeMs: 9 };
+  await assert.rejects(c.get('a', '/f', async () => { throw new Error('x'); }));
+  assert.equal(await get(), 'v3');
+  await get('b'); await get('c');
+  assert.equal(c.size(), 2);
 });

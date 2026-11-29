@@ -38,3 +38,22 @@ export function createCoalescer({ ttlMs = 1500, now = Date.now, maxEntries = 400
     size: () => m.size,
   };
 }
+
+// A file's rendered form, kept while the file is the same (size + mtime): an unchanged session file costs one stat, a changed one is read at
+// once, never a copy that is a second old (the reader follows the terminal). One entry per key; the oldest goes when there are too many.
+export function createFileCache({ stat, maxEntries = 80 } = {}) {
+  const m = new Map();
+  return {
+    async get(key, file, fn) {
+      const s = await stat(file), stamp = `${file}|${s.size}|${s.mtimeMs}`;
+      const e = m.get(key);
+      if (e && e.stamp === stamp) return e.p;
+      const ent = { stamp, p: Promise.resolve().then(fn) };
+      m.delete(key); m.set(key, ent);
+      if (m.size > maxEntries) m.delete(m.keys().next().value);
+      ent.p.catch(() => { if (m.get(key) === ent) m.delete(key); });
+      return ent.p;
+    },
+    size: () => m.size,
+  };
+}
