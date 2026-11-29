@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session waiting on its own job is still woken after a dashboard restart** — the watch lived only in memory, so a restart between the wait and the end of the job (for example a host restart deferred behind a lease) left the session waiting for ever. Watches are saved in the state directory and re-attached to the same stop after a restart.
 - **The integration time table shows on the dashboard** — the browser's request for it was refused ("bad token"), so the Integration view showed no times; the dashboard may now read it like the request list. · area: integration view
 
 - **No "Sent: option N" line under an answered question (owner 2026-11-29)** — the picked option's colour already says it; sending and failure messages stay. · area: dashboard

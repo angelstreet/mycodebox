@@ -108,7 +108,7 @@ import https from 'node:https';
 import { WebSocketServer } from 'ws';
 import { spawn, execFile } from 'node:child_process';
 import { readFile, writeFile, stat, readdir, mkdir, open as openFile } from 'node:fs/promises';
-import { appendFile, existsSync, readFileSync, statSync, createReadStream } from 'node:fs';
+import { appendFile, existsSync, readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
 import { homedir, hostname, loadavg, cpus, tmpdir } from 'node:os';
 import { createLeaseStore, sshRun as leaseRun } from './leases.js';
 import { createLeaseWatch } from './lease-watch.js';
@@ -4154,7 +4154,10 @@ server.listen(PORT, HOST, async () => {
   const guardSendKeys = async (session, keys, enter, stopId) => { if (stopId === undefined) noteAnswerer(session, 'own-job'); /* the manager's answers pass their stop id; a send without one is a harness wake (own-jobs): the manager, not the owner */ if (remote.owns(session)) return remote.deliver(session, keys, stopId); await assertAgentPane(session, 'manager'); return sendKeys(session, keys, enter); };
   // Sessions waiting on a job of their own (STATUS blocked / waiting on a pid, log, run id or deploy id) are woken when it ends. The send goes through
   // the same guarded sendKeys: it pastes the text, waits, then sends Enter as a second tmux call.
+  const ownJobsFile = join(STATE_DIR, 'own-jobs-watched.json');
   const ownJobs = createOwnJobs({
+    store: { load: () => { try { return JSON.parse(readFileSync(ownJobsFile, 'utf8')); } catch { return null; } },
+      save: (o) => { const t = `${ownJobsFile}.tmp`; writeFileSync(t, JSON.stringify(o)); renameSync(t, ownJobsFile); } },
     table: processTable,
     agentPid: async (name) => { const p = (await listPanes()).get(name); return p?.pid ? agentPidFromTree(p.pid, await processTable()) : null; },
     startedAt: async (pids) => { const m = new Map(); try { for (const l of (await exec('ps', ['-o', 'pid=,etimes=', '-p', pids.join(',')])).stdout.split('\n')) { const x = l.trim().split(/\s+/); if (x.length === 2) m.set(Number(x[0]), Date.now() - Number(x[1]) * 1000); } } catch {} return m; },

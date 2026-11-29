@@ -122,8 +122,15 @@ export function createOwnJobs({ now = () => Date.now(), procRoot = '/proc', tabl
   // parked-session wake: leaseView: async () => lease view, bugState: async (id) => 'open'|'fixed'|...|null, busy: (session) => live background work,
   // sendParked: (session, text) => Promise (by: harness), parkMode: () => 'off'|'dry'|'live'
   leaseView = async () => null, bugState = async () => null, busy = () => false, sendParked = null, parkMode = () => 'off',
-  parkPollMs = 60e3, parkGraceMin = 3, parkMaxAgeMin = 180, parkPerHour = 2, grantGraceMin = 5 } = {}) {
-  const watched = new Map();   // session -> { job, stopAt, since, ... }
+  parkPollMs = 60e3, parkGraceMin = 3, parkMaxAgeMin = 180, parkPerHour = 2, grantGraceMin = 5,
+  // store: { load: () => { [session]: watch } | null, save: (obj) => void }. A server restart used to forget every watch (2026-11-29: a session told
+  // "you are woken when it is live" was never woken: the dashboard restarted 2 min after its watch, before the deferred host restart caught up).
+  store = null } = {}) {
+  const persist = () => { if (!store) return; try { store.save(Object.fromEntries([...watched].map(([k, w]) => [k, { job: w.job, stopAt: w.stopAt, key: w.key ?? null, since: w.since, flagged: !!w.flagged }]))); } catch { /* best effort: a failed save only loses the watch on the next restart */ } };
+  class Persisted extends Map { set(k, v) { super.set(k, v); persist(); return this; } delete(k) { const r = super.delete(k); if (r) persist(); return r; } }
+  const watched = new Persisted();   // session -> { job, stopAt, key, since, ... }
+  // restored after a restart: adopted by manager.js on the first sight of the same stop (restored / adopt), else dropped by tick (stillWaiting)
+  try { for (const [k, w] of Object.entries(store?.load?.() || {})) if (w?.job && now() - (Number(w.since) || 0) < maxAgeH * 3600e3) Map.prototype.set.call(watched, k, { ...w, seenRunning: false, lastMtime: null, stableSince: null, restored: true }); } catch { /* unreadable store: start empty */ }
   // a zombie is finished: /proc/<pid>/stat is "pid (comm) S ...", the state follows the last ")"
   const alive = (pid) => {
     if (!Number.isInteger(pid) || pid < 2 || !existsSync(`${procRoot}/${pid}`)) return false;
@@ -164,9 +171,9 @@ export function createOwnJobs({ now = () => Date.now(), procRoot = '/proc', tabl
     return job;
   }
 
-  async function watch(session, { text, cwd = null, stopAt = now(), paneText = '' } = {}) {
+  async function watch(session, { text, cwd = null, stopAt = now(), paneText = '', key = null } = {}) {
     const job = await identify(session, { text, cwd, stopAt, paneText });
-    const w = { job, stopAt, since: now(), seenRunning: false, lastMtime: null, stableSince: null, flagged: false };
+    const w = { job, stopAt, key, since: now(), seenRunning: false, lastMtime: null, stableSince: null, flagged: false };
     // a pid or a process tree counts as ended only after it was seen running: a pid that is not alive here (another host, already gone) is unseeable
     if (job.kind === 'pid' || job.kind === 'tree') { w.seenRunning = job.pids.some((p) => alive(p)); if (!w.seenRunning) { job.unseen = true; } }
     watched.set(session, w);
@@ -182,6 +189,8 @@ export function createOwnJobs({ now = () => Date.now(), procRoot = '/proc', tabl
     return { kind: job.kind, label: job.label, detached: !!job.detached, unseen: !!job.unseen, harnessOwned: !!job.harnessOwned, pid: job.pids?.[0] ?? null };
   }
   const forget = (session) => { watched.delete(session); parked.delete(session); };
+  // a watch restored from the store, for the session's stop with this key (manager.js re-attaches its stop id): -> stopAt | null
+  const restored = (session, key) => { const w = watched.get(session); return w?.restored && key && w.key === key ? w.stopAt : null; };
   const jobOf = (session) => watched.get(session)?.job || null;
 
   // -> { state: 'running'|'ended'|'unknown', at?: ms, summary }
@@ -407,7 +416,7 @@ export function createOwnJobs({ now = () => Date.now(), procRoot = '/proc', tabl
     if (turnStart) { const at = await startedAt(kids); if (kids.some((p) => at.get(p) > turnStart)) return true; }
     return false;
   }
-  return { watch, forget, tick, jobOf, progressOf, hasLiveChild, park, parkedTick, parkedOf, _watched: watched, _parked: parked };
+  return { watch, forget, restored, tick, jobOf, progressOf, hasLiveChild, park, parkedTick, parkedOf, _watched: watched, _parked: parked };
 }
 
 function readSafe(p) { try { return readFileSync(p, 'utf8'); } catch { return ''; } }
