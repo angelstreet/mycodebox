@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A plain "yes" no longer approves suggestions parked with you** — a "yes" typed to answer another question was recorded as approval of four parked items, among them a file deletion and a reversed decision. A parked item now needs its number, "all" or "none" (or the dashboard's per-item answer) · area: suggestions
+
 - **UI reviews take the machine in a fixed order, and a queued review no longer gives up** — the lane's reviews (in-turn before a merge, then queued, then the live review after a deploy) now queue for the machine one at a time instead of racing for its lock, and a live review waits at most 20 min. A queued review keeps asking while its request waits instead of stopping after 3 tries (most queued verdicts were lost that way on 11-29). It stops cleanly when its request leaves the queue, and a running review is never interrupted. Per repo, `uiReviewLockOrder: priority` turns it on (off by default). Also covers the stacked queued review (`uiReviewWhileQueued: stacked`, 11-29): it reviews on the target plus the requests ahead, and returns a fail early when the requests ahead bring no visual file · area: integration lane
 - **A new round no longer asks what earlier rounds' merges fixed** — the bug-record check now reads only changes merged since the previous round was accepted, and all of them when that time is unknown; the release-note check is unchanged · area: done-check
 - **A new round no longer asks for web proof of earlier rounds' work** — the proof check now ignores changes merged before the previous round was accepted; everything merged since still needs proof, and when that time is unknown the check stays as wide as before · area: done-check

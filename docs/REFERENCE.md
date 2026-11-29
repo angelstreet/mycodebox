@@ -2743,6 +2743,8 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   (`openOf` excludes them) and the goal check does not push "suggestions open" while the triage runs (`triaging`).
 - **Owner rows:** manager event `suggestions-owner:<s>`, a 4-column table `Session | Suggestion | Why you | Opus proposes`;
   `GET /api/suggestions/owner` lists every parked item. Only the owner's answer (dashboard / typed) closes one; the manager's does not.
+  A typed or sent reply answers a parked item only when it gives numbers, `all` or `none`: a plain `yes` / `no` answers some other question
+  (2026-11-29: a yes to one file deletion was recorded for four parked items).
 - **On the dashboard** (`public/parked-view.js`): the Suggestions tile (desktop) and a note chip in the summary bar
   (phone, where the strip is hidden) open a popup with `Yes, build it` / `No` per item, why it is the owner's (floor or Opus's doubt) and
   Opus's proposal. It posts `POST /api/suggestions/owner {session, n, answer}`: owner browser only (403 for `by` other than the owner or a

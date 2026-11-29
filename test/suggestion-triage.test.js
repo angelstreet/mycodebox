@@ -461,3 +461,22 @@ test('floorOf: a parser or filter that drops input lines is not the data floor; 
     'The parser drops lines and deletes the recordings',
   ]) assert.match(floorOf(t) || '', /deleting data|owner floor/, t);
 });
+
+// 2026-11-29: a "yes" to one file deletion was recorded as the owner's yes to four parked items
+test('a plain yes never answers an item parked with the owner; numbers, all or none do', () => {
+  const ledger = createSuggestions({ stateDir: tmp('triage-bare-'), now: () => t0 });
+  ledger.observe('s1', LIST);
+  ledger.triaged('s1', [1, 2, 3].map((n) => ({ n, decision: 'owner', proposed: 'yes', why: 'x' })).concat([4, 5, 6].map((n) => ({ n, decision: 'no', why: 'x' }))));
+  for (const text of ['yes', 'no', 'ok yes', 'go ahead', 'approved', 'do them', 'do both', 'yes please']) assert.equal(ledger.ownerMessage('s1', text), null, text);
+  assert.equal(ledger.ownerItems().length, 3);
+  assert.deepEqual(ledger.ownerMessage('s1', 'yes 2').answered.map((i) => i.n), [2]);
+  assert.deepEqual(ledger.ownerMessage('s1', 'no all').answered.map((i) => i.n), [1, 3]);
+});
+
+test('a plain yes still answers the open items the session is asking about', () => {
+  const ledger = createSuggestions({ stateDir: tmp('triage-open-'), now: () => t0 });
+  ledger.observe('s1', LIST);
+  ledger.triaged('s1', [{ n: 1, decision: 'owner', proposed: 'yes', why: 'x' }]);
+  assert.deepEqual(ledger.ownerMessage('s1', 'yes').answered.map((i) => i.n), [2, 3, 4, 5, 6]);
+  assert.deepEqual(ledger.ownerItems().map((i) => i.n), [1]);
+});
