@@ -18,6 +18,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync, statfsSync } fr
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fixingNow } from '../found-bugs.js';
 
 export const TICK_LIMIT = 3;          // bugs per tick
 export const MAX_ALIVE = 2;           // drain workers alive at once
@@ -74,6 +75,8 @@ export function isSmall(b) {
 
 const tokens = (name) => String(name).toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 4 && !GENERIC.has(t) && !/^\d+$/.test(t));
 
+const REMOTE_SESSION = /(^|@)mac([-:]|$)/;
+export const FILER_FIXING = 'being fixed by its live filer (fixing-now)';
 // Why a bug is NOT drained now, or '' when it is a candidate. live = Set of live tmux session names, now = ms.
 export function skipReason(b, { live, now, reachable = null }) {
   if (b.test) return 'test report';
@@ -81,8 +84,13 @@ export function skipReason(b, { live, now, reachable = null }) {
   if (b.possiblyFixed) return `possibly fixed by ${String(b.possiblyFixed.sha).slice(0, 8)} (${String(b.possiblyFixed.subject).slice(0, 60)}): check it on main, then found-bug --resolve or found-bug --checked ${b.id}`;
   const bad = unreachableHosts(b, reachable);
   if (bad.length) return `host not reachable from a worker (no lease inventory entry): ${bad.join(', ')}`;
-  if (b.claim && (!b.claim.until || Date.parse(b.claim.until) > now || now - Date.parse(b.claim.at) < RECENT_MS)) return `claimed by ${b.claim.by}`;
   const filerLive = live.has(b.session);
+  const onTheSpot = b.why === 'fixing-now';
+  if (onTheSpot && filerLive && fixingNow(b, now)) return FILER_FIXING;
+  // the filer's own claim does not outlive that hold: a session that ended, or ran out of time, no longer keeps the bug.
+  // A Mac session is never in the live list here, so "not listed" does not mean it ended: its claim counts until the limit.
+  const ownClaimLapsed = onTheSpot && b.claim?.by === b.session && (!fixingNow(b, now) || !REMOTE_SESSION.test(b.session));
+  if (b.claim && !ownClaimLapsed && (!b.claim.until || Date.parse(b.claim.until) > now || now - Date.parse(b.claim.at) < RECENT_MS)) return `claimed by ${b.claim.by}`;
   if (filerLive && !b.blocking && now - Date.parse(b.at) < RECENT_MS) return 'filed by a live session in the last 2 h (send-back wake)';
   if (filerLive && b.why === 'live-session-task') return 'belongs to a live session task';
   const words = new Set(text(b).toLowerCase().split(/[^a-z0-9]+/));
@@ -195,7 +203,8 @@ export function cannotStart({ considered, p, startedIds, already = new Set() }) 
   const why = new Map(p.skipped.map((x) => [x.id, x.why]));
   const out = [];
   for (const b of considered) {
-    if (!b.blocking || b.test || startedIds.has(b.id) || already.has(b.id)) continue;
+    // a blocking bug its live filer is fixing is nobody else's yet; it can still reach the manager once that hold ends
+    if (!b.blocking || b.test || startedIds.has(b.id) || already.has(b.id) || why.get(b.id) === FILER_FIXING) continue;
     const planned = p.start.some((s) => s.bug.id === b.id);
     out.push({ id: b.id, why: why.get(b.id) || p.halt || (planned ? 'not started (dry mode or the worker did not start)' : 'not picked this tick') });
   }

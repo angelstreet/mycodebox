@@ -14,7 +14,7 @@ the manager counted bugs at the hourly sweep and started workers ad hoc. Now `sc
 
 1. Reads the ledger (`GET /api/bugs`, limit 1000, open) and drops: owner-only / hard floor (`why` owner-floor or credentials, or the title names a db repair, a
    physical replug, credentials / login, money), bugs with a live fix claim (`found-bug --claim`, 2 h), bugs filed by a **live** session in the last 2 h
-   (the send-back wake handles those) or marked `live-session-task`, and bugs whose area a live session owns (every distinctive word of that session's name occurs in the report).
+   (the send-back wake handles those) or marked `live-session-task`, `fixing-now` bugs held for their live filer (below), and bugs whose area a live session owns (every distinctive word of that session's name occurs in the report).
    **Floor filter** (manager, 2026-11-11): a bug whose title, endpoint, repro, error, workaround or reason mentions sudo / sudoers, cron / crontab, systemd / systemctl / unit files, proxmox, a hypervisor,
    the docker daemon, nginx, host config, `.env`, secrets, DNS, firewall, credentials, deletion of data, a DB migration / repair, a corrupt table or index, postgres, sqlite, vacuum or reindex is owner-only and never auto-started; the ids go under `ownerOnly` in the
    journal line. A bug about a host a worker cannot reach (named `vpt-pi*` / `vpt-mf*` / `vpt-lenovo*` / `host-clone-*` / `labox-*` / `runner-*` with no healthy entry in `vpt-lease inventory node1-vpt`, or the
@@ -43,6 +43,14 @@ by a worker (`resolvedBy` bug-drain*), and other.
 
 Rollback: `systemctl --user disable --now ghosty-bug-drain.timer && rm ~/.config/systemd/user/ghosty-bug-drain.{service,timer} && systemctl --user daemon-reload`.
 Dry run by hand: `node scripts/bug-drain-tick.js --dry`.
+
+## Fix made on the spot (`fixing-now`, 2026-11-29)
+
+`--why-not-fixed fixing-now` gets a number for a fix the filer is making now. While the filer's session is live, and for 4 h at most
+(`FIXING_NOW_MS`), the bug gets no send-back and no drain worker, also when blocking, and no `bug-drain-cannot` line. Once the session
+ends or the 4 h pass, it is handled like any filed bug: the next tick may start a worker (the filer's own claim no longer holds it;
+another session's claim still does; a Mac session is not visible to the drain, so it must also `--claim` the bug, and that claim counts
+until the 4 h limit), and a filer that is still live gets the send-back once (`followUpLapsed`, checked every 10 min).
 
 ## Blocking bugs (bug-67c65223, 2026-11-13)
 

@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Resolving a deployed fix closes its bug record** — `found-bug --resolve`, run where the record lives, marks it Closed and fills in the fixing change once the integration queue confirms the deploy; otherwise it says why and leaves the record alone · area: found-bug
+
+- **A bug number for a fix made on the spot** — `--why-not-fixed fixing-now` sends no "you filed this" follow-up and starts no second worker while the filing session is live, for 4 hours at most; after that the bug is handled like any other · area: found-bug
+
 - **Long renders no longer slow down the dashboard and the agents** — a Blender render of product pictures took about 2 of the 6 cores for more than 10 minutes, as much as the dashboard. The CPU placer now puts background renders (Blender, Remotion) last in line, capped at 2 cores; a render still finishes, only later when the box is busy. · area: codebox cpu
 
 - **A host deploy now updates the Windows host too, and a dated reminder fires before something expires** — a "host" deploy left the Windows PC on a 5-day-old build; the daily health check now warns 45 days before the Tizen signing certificates run out. · area: deploy
