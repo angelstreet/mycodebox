@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Server restarts wait for a lane turn's UI review, and close server deploys share one restart** — on 11-29 five self-deploy restarts in 23 min each cut the same VirtualPyTest turn's UI review (about 6 min each, and 6 requests waited behind it). `safe-restart.sh` already waited for a review holding the machine, but not for one still waiting for it. The lane now names its in-turn reviews and its queued self deploys in `restart-hold.json`. The restart waits at most 8 min for an in-turn review (`restartTurnReviewWaitMin`), then goes ahead and logs the cut to `restart-cuts.jsonl`. It waits at most 10 min for self deploys queued close behind (`restartGatherMin`), so they share one restart. 0 turns either off, and `GHOSTY_REVIEW_WAIT_MIN=0` still restarts at once. The deploy guard is unchanged. After a refused push, the turn keeps its UI verdict when only docs landed on the target since the review (`uiReviewKeepOnDocs`, `uiReviewKeepAlso`); anything else is reviewed again · area: integration lane
+
 - **The Usage page shows its Quality section again** — the page read the whole scorecard reply instead of today's scorecard, so the manager score, its three parts and the Claude plan line never appeared · area: usage
 - **Summary reminders skip sessions on another machine** — the dashboard cannot type into them, so every send failed; they are now only listed as missing a summary. · area: harness
 
