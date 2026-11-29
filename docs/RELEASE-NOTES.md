@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- The merge check reads a repo's schema and migration files once per version of that folder instead of on every evaluation: on VirtualPyTest it spawned up to 300 git processes per check, about 140 a second on a busy lane. · area: host
+
 - **Notifications at the top right (owner 2026-11-29)** — the short notices ("name – Done", "needs you", confirmations) show under the top-right card's buttons instead of centred over the card text; "sent / delivered" shows right of the Attach button, next to Send (above it on a phone) · area: dashboard UI
 
 - **A failed lane test run can be read** — each test run saves its whole output to a file, and a returned request names it. The test runner no longer loses the list of failures and the totals when its output is read slowly. An acceptance sent with a message to a Mac session is refused with the call that records it, and the acceptance server test no longer waits a minute of real time. In plain words: when tests fail in the lane, the full record is there to say why. · area: integration

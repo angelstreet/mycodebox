@@ -521,22 +521,40 @@ export function createdTables(sql) {
 // The tables the repo's schema and migration files create, read at <sha> with ls-tree / show so nothing is checked out. A schema path
 // that has no file in that tree is not a schema path.
 // -> { dirs, tables }
-async function schemaTables(repo, sha, paths) {
+// Cached by the schema dir's tree id (content-addressed, never stale): every evaluation of a branch that leaves the schema alone
+// reuses it. Without it each merge evaluation spawned up to 300 `git show` (VirtualPyTest has 483 .sql files), about 140
+// processes a second on a busy lane (2026-11-29).
+export const schemaTreeCache = new Map();   // tree id -> { sql: boolean, tables: string[], bytes: number }
+const SCHEMA_CACHE_MAX = 64;
+export async function schemaTables(repo, sha, paths) {
   const dirs = [], tables = new Set();
   if (!sha) return { dirs, tables: [] };
   let budget = SCHEMA_MAX_BYTES;
   for (const p of Array.isArray(paths) ? paths : []) {
-    const ls = await git(repo, ['ls-tree', '-r', '--name-only', sha, '--', p]);
-    const files = (ls.code === 0 ? ls.out.split('\n') : []).filter((f) => f && /\.sql$/i.test(f));
-    if (!files.length) continue;
-    dirs.push(p);
-    for (const f of files.slice(0, SCHEMA_MAX_FILES)) {
-      if (budget <= 0) break;
-      const show = await git(repo, ['show', `${sha}:${f}`], { max: Math.min(budget, SCHEMA_MAX_FILE) });
-      if (show.code !== 0 || show.truncated || show.timedOut) continue;
-      budget -= show.out.length;
-      for (const n of createdTables(show.out)) tables.add(n);
+    const rp = await git(repo, ['rev-parse', '--verify', '-q', `${sha}:${p}`]);
+    const tree = rp.code === 0 ? rp.out.trim() : '';
+    let hit = tree ? schemaTreeCache.get(tree) : null;
+    if (!hit) {
+      const ls = await git(repo, ['ls-tree', '-r', '--name-only', sha, '--', p]);
+      const files = (ls.code === 0 ? ls.out.split('\n') : []).filter((f) => f && /\.sql$/i.test(f));
+      const found = new Set(); let bytes = 0, complete = true;
+      for (const f of files.slice(0, SCHEMA_MAX_FILES)) {
+        if (budget - bytes <= 0) { complete = false; break; }
+        const show = await git(repo, ['show', `${sha}:${f}`], { max: Math.min(budget - bytes, SCHEMA_MAX_FILE) });
+        if (show.code !== 0 || show.truncated || show.timedOut) { if (show.code !== 0 && !show.truncated) complete = false; continue; }
+        bytes += show.out.length;
+        for (const n of createdTables(show.out)) found.add(n);
+      }
+      hit = { sql: files.length > 0, tables: [...found], bytes };
+      if (tree && complete) {   // a read cut by the budget or a git error is not cached
+        if (schemaTreeCache.size >= SCHEMA_CACHE_MAX) schemaTreeCache.delete(schemaTreeCache.keys().next().value);
+        schemaTreeCache.set(tree, hit);
+      }
     }
+    if (!hit.sql) continue;
+    dirs.push(p);
+    budget -= hit.bytes;
+    for (const n of hit.tables) tables.add(n);
   }
   return { dirs, tables: [...tables] };
 }
