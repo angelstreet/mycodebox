@@ -33,7 +33,7 @@ import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonO
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
-import { isOwnersTurn, unattachedAsks } from '/ask-model.js';
+import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, suggestionsModel } from '/status-tiles.js';
@@ -256,7 +256,7 @@ const prioBadgeHtml = (n) => `<button class="prio ${prioOf(n)}" data-prio="${esc
 // Pure helper lives in /state.js so the top-bar summary and the status filter can reuse it.
 const vstateOf = (name) => displayStateOf(name, state.status);
 // what the lists show: a session whose stop needs the owner (the NEEDS YOU strip / answer popup) reads as 'waiting' everywhere, so the lists and the strip agree
-const listStateOf = (name) => (isOwnersTurn(state.status[name]) ? 'waiting' : displayStateOf(name, state.status));
+const listStateOf = (name) => (needsOwnerNow(name, state.status, state.sessions, state.ownerAsks) ? 'waiting' : displayStateOf(name, state.status));
 const deployWaitTip = (name) => state.status[name]?.deployWait?.text || '';
 const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
 // filter bar: open by default on desktop, hidden by default on phones; the first tap on the funnel makes it your choice
@@ -320,7 +320,7 @@ function stateText(name) {
 }
 
 function stateBadgeHtml(name) {
-  const s = vstateOf(name);
+  const s = listStateOf(name);
   const tip = s === 'deploy' ? ` data-wd="${escapeHtml(state.status[name].deployWait.id || '')}" title="${escapeHtml(deployWaitTip(name))}"` : '';
   return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span>${s === 'waiting' ? '<span class="ny">need you</span>' : ''}</span>`;
 }
@@ -5389,7 +5389,7 @@ function openPicker() {
         const rb = repoBranch(n);
         return `<button class="prow-s${on ? ' on' : ''}" data-n="${escapeHtml(n)}">${agentDotHtml(n)}
           <span class="pn"><b>${escapeHtml(displayName(n))}</b>${rb ? `<small>${escapeHtml(rb)}</small>` : ''}</span>
-          <span class="state ${vstateOf(n)}"><i class="dot ${vstateOf(n)}"></i>${escapeHtml(stateText(n).split(' ')[0])}</span>
+          <span class="state ${listStateOf(n)}"><i class="dot ${listStateOf(n)}"></i>${escapeHtml(listStateOf(n) === 'waiting' ? STATE_LABEL.waiting : stateText(n).split(' ')[0])}</span>
           ${dock.multi ? `<span class="chk">${on ? '✓' : ''}</span>` : ''}</button>`;
       }).join('') || `<div class="sheet-empty">${q ? 'no sessions match.' : 'no sessions'}</div>`;
     };
@@ -5697,7 +5697,8 @@ async function pollOwnerAsks() {
     if (key === state.ownerAsksKey) return;
     state.ownerAsksKey = key; state.ownerAsks = j.asks || [];
     els.attention.dataset.key = '';   // force the strip to redraw
-    renderAttention();
+    renderAll();   // the manager's dot and the filter counts follow its open questions
+    renderAttention(); renderSummary();
   } catch { /* offline: keep what we had */ }
 }
 setInterval(pollOwnerAsks, 15000);

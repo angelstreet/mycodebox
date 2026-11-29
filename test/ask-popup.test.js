@@ -226,7 +226,7 @@ test('whyModel: owner_needed shows "yours to decide"; jevAgreesOwner treats open
 });
 
 // ---- the manager's open questions (NEEDS YOU strip + popup agree) ----
-import { unattachedAsks } from '../public/ask-model.js';
+import { unattachedAsks, needsOwnerNow } from '../public/ask-model.js';
 const askN = (n, session = 'manager:topic') => Array.from({ length: n }, (_, i) => ({ id: `Q${i + 1}`, session: `${session}-${i}`, question: `q${i}?`, options: ['a', 'b'], recommendation: '1' }));
 test('manager asks: 5 open, no session waits -> strip count and popup queue are both 5', () => {
   const asks = askN(5), sessions = [{ name: 'a' }], statuses = { a: { state: 'working' } };
@@ -279,4 +279,14 @@ test('standby manager in shadow (hidden) is never the owner\'s turn; shown by th
   assert.equal(isOwnersTurn({ state: 'waiting', stall: { case: 'continue', id: 's1' }, managerSession: true, standby: true, hidden: false }), false);
   assert.equal(isOwnersTurn({ state: 'waiting', stall: od, managerSession: true }), true);   // `manager` unchanged
   assert.equal(isOwnersTurn({ state: 'waiting', stall: od }), true);                          // normal session unchanged
+});
+
+test('dot: the manager needs you while its listed questions are open, even while working; not otherwise', () => {
+  const sessions = [{ name: 'manager' }, { name: 'a' }, { name: 'w' }];
+  const statuses = { manager: { state: 'working', managerSession: true }, a: { state: 'working' }, w: { state: 'waiting' } };
+  assert.equal(needsOwnerNow('manager', statuses, sessions, askN(3)), true);
+  assert.equal(needsOwnerNow('a', statuses, sessions, askN(3)), false);
+  assert.equal(needsOwnerNow('manager', statuses, sessions, []), false);
+  assert.equal(needsOwnerNow('manager', statuses, sessions, [{ id: 'Q1', session: 'w', question: 'q?' }]), false);   // carried by the waiting session
+  assert.equal(needsOwnerNow('w', statuses, sessions, []), true);
 });
