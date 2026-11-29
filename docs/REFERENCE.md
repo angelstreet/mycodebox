@@ -2828,6 +2828,10 @@ started answer to the manager". Owner-started sessions behave as before.
 - **Ready to close:** when the reflection is cleared (`no suggestions` on a done line, or every item answered with nothing approved left to build) the
   manager gets `<s>:ready-to-close` once per round (an accepted-final result gets it at the acceptance: "Accepted final result"). The manager checks the done line, then closes with `DELETE /api/sessions/<s>?confirm=<s>`; the delete
   guard is unchanged and nothing closes by itself. With `reflection` or `goalCheck` off there is no such event.
+- **The requester closes (owner 2026-11-29):** `cbsession -O` (the owner explicitly asked for this session) sends `requested_by: owner` with the start;
+  `sessions.json` keeps `requestedBy: "owner"` (`session-meta.js`). Such a session gets no `ready-to-close` (`starterCloses`, `manager-owned.js`) and
+  `deleteVerdict` refuses every caller but `by=owner`, its starter included. Questions still go to the manager. No record (every session started
+  before, and every start without `-O`) keeps the rules above: nothing is decided on a guess.
 - **Limits:** `by` is declared by the caller (no login), as for every manager send. Mac sessions are never the manager's.
 
 ### Task id (Harness v2 step 1, 2026-11-29)

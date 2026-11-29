@@ -50,6 +50,11 @@ export function createSessionMeta({ file, now = Date.now } = {}) {
       const e = entry(name);
       if (e.startedBy !== v) { e.startedBy = v; save(); }
     },
+    // Who asked for this session (owner 2026-11-29): 'owner' only when the owner explicitly asked an agent to start it (cbsession -O).
+    // The requester closes it: an owner-requested session is never closed by the agent that started it. null = not recorded:
+    // today's behaviour (startedBy) applies and nothing is closed on a guess.
+    requestedBy: (name) => (data[name]?.requestedBy === 'owner' ? 'owner' : null),
+    setRequestedBy(name, v) { if (v !== 'owner') return; const e = entry(name); if (e.requestedBy !== v) { e.requestedBy = v; save(); } },
     // Called every poll with the live names: registers new sessions and prunes long-gone ones.
     sync(liveNames) {
       const t = now();
