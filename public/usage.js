@@ -200,11 +200,11 @@ export function claudeAccountChips(accounts, { level, now = Date.now() } = {}) {
   const chips = (accounts || []).map((a) => {
     const out = !!a.exhausted;
     const back = out && a.reset > now ? at(a.reset) : null;
-    const values = out ? `<span class="qi crit">full${back ? `<small class="qback">to ${attr(back)}</small>` : ''}</span>`
+    const values = out ? `<span class="qi crit">full${back ? `<small class="qback">until ${attr(back)}</small>` : ''}</span>`
       : (a.windows || []).length ? a.windows.map((w) => (w.usedPercent == null ? `<span class="qi na">?<small>${attr(short(w.name))}</small></span>`
         : `<span class="qi ${level(w.usedPercent)}">${Math.round(w.usedPercent)}%<small>${attr(short(w.name))}</small></span>`)).join('')
         : '<span class="qi na">?</span>';
-    const title = [a.label, a.active ? 'in use' : 'standby', out ? `used up${back ? ` until ${back}` : ''}` : null].filter(Boolean).join(' · ');
+    const title = [a.label, a.active ? 'in use' : 'standby', out ? `full${back ? ` until ${back}` : ''}` : null].filter(Boolean).join(' · ');
     return `<span class="qg qa${a.active ? ' on' : ''}${out ? ' out' : ''}" data-acct="${attr(a.id)}" title="${attr(title)}"><b>${attr(accountName(a))}</b>${values}</span>`;
   }).join('');
   return chips && `<span class="qa-row">${chips}</span>`;

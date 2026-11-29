@@ -22,7 +22,8 @@ test('every account has its own entry; the default seat is called claude', () =>
 
 test('a used-up account is marked and says when it is back; without a known time it says only full', () => {
   const g = groups(claudeAccountChips(accounts, { level, now: NOW }));
-  assert.match(g[1], /^qa out".*<span class="qi crit">full<small class="qback">to \w{3} \d\d:\d\d<\/small>/);
+  assert.match(g[1], /^qa out".*<span class="qi crit">full<small class="qback">until \w{3} \d\d:\d\d<\/small>/);
+  assert.match(g[1], /title="[^"]*standby · full until \w{3} \d\d:\d\d"/);
   assert.doesNotMatch(g[1], /100%/);
   const unknown = claudeAccountChips([{ ...accounts[1], reset: null }], { level, now: NOW });
   assert.match(unknown, />full<\/span>/);
