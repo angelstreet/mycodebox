@@ -28,7 +28,7 @@ import { renderMd } from '/md.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
-import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, ttlText, shortRef, leaseHostSummary } from '/platforms.js';
+import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHostSummary } from '/platforms.js';
 import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
@@ -36,7 +36,7 @@ import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml } from '/parked-view.js';
-import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, suggestionsModel } from '/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
@@ -1268,7 +1268,8 @@ function renderLeaseBar() {
   if (!el) return;
   const ls = state.leases?.leases || [];
   const deps = state.deploys?.deploys || [];
-  const key = JSON.stringify([state.leases?.error || '', ls.map((l) => [l.id, l.ttlLeftMin, blocksDeploy(l, deps)])]);
+  const rows = leaseRows(ls, state.leases?.queue || [], { short: shortResource, blocks: (l) => blocksDeploy(l, deps) });
+  const key = JSON.stringify([state.leases?.error || '', rows.map((r) => [r.env, r.resource, r.state, r.wait, r.who, r.blocked])]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   const blocks = ls.some((l) => blocksDeploy(l, deps));
@@ -1276,14 +1277,8 @@ function renderLeaseBar() {
   el.className = `tile ls${m.idle ? ' idle' : ''}${blocks ? ' blocks' : ''}`;
   el.innerHTML = tileHeadHtml({ count: m.count, title: 'Leases', line: m.line, idle: m.idle });
   el.title = ls.map((l) => shortResource(l)).join(', ');
-  // one row per lease (a TTL tick redraws an open list with the new numbers); a row opens Platforms (the [data-plat] handler below)
-  setTilePop(el, m.idle ? null : () => ls.map((l) => {
-    const who = String(l.agent || '').replace(/^[^:]*:/, '');
-    const t = ttlText(l.ttlLeftMin);
-    return `<button class="trow lrow${blocksDeploy(l, deps) ? ' blocks' : ''}" type="button" data-plat="${escapeHtml(l.env + '|' + l.resource)}" title="${escapeHtml(`${l.resource}\n${l.agent || ''}${l.purpose ? '\n' + l.purpose : ''}`)}">`
-      + `<span class="tdot ${blocksDeploy(l, deps) ? 'hot' : 'lease'}"></span><span class="tw"><b>${escapeHtml(shortResource(l))}${t ? ` <i>${t}</i>` : ''}</b>`
-      + `<span>${escapeHtml([who, l.purpose].filter(Boolean).join(' \u00b7 ') || l.env)}${blocksDeploy(l, deps) ? ' \u00b7 blocks a deploy' : ''}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`;
-  }).join(''), () => {});
+  // held leases, then queued claims (the open list is redrawn as the minutes tick); a row opens Platforms (the [data-plat] handler below)
+  setTilePop(el, m.idle ? null : () => leaseRowsHtml(rows), () => {});
   syncAlertRowVisibility();
 }
 function onLeases(msg) {

@@ -113,11 +113,18 @@ function approvalNext(n) {
 // The restart of a self-deploy comes after this line is sent: say when it happened once known, else where to read it, so a session
 // does not measure the old code (2026-11-29).
 function restartWhen(n, sd, id) {
+  if (n.dashboard) return ` ${n.dashboard.text}`;   // dashboard-load.js: read from the running process, not from the restart's plan
   if (n.times?.liveAt) return ` Live since ${String(n.times.liveAt).slice(11, 19)} UTC (ghosty-sessions restarted).`;
   if (sd.restart !== 'scheduled' && sd.restart !== 'coalesced') return '';
   return ` Not live until the restart: integrate status ${id} shows "live" with its time.`;
 }
 export function integrationText(r) {
+  const t = stateText(r);
+  if (!t || !r.dashboard || t.includes(r.dashboard.text)) return t;
+  const [first, ...rest] = t.split('\n');   // the first line is all that `integrate status` and the feed show
+  return [`${first} ${r.dashboard.text}`, ...rest].join('\n');
+}
+function stateText(r) {
   if (!r || !isFinal(r.state)) return null;
   const n = normRequest(r);
   const id = one(n.id);
@@ -176,12 +183,13 @@ export const SESSION_OWNED_STATES = ['returned', 'returned_after_deploy', 'merge
 // defer: (session, request, text) => bool; keeps the wake for the next stop of a session that is not stopped / not listed now (pending-wakes.js).
 //   When it takes the wake, afterSend runs at once (the own-job watch is not needed: the pending wake owns the delivery).
 // quiet: the server decides which states are quiet (manager.json integrationDigest, default on).
-export function createIntegrationNotify({ liveTruth = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
+export function createIntegrationNotify({ liveTruth = async () => null, dashboardLoad = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
   const done = new Set();   // `${id}:${state}`: a transition is told once per process
   return async function notify(request, event = {}) {
     try {
       if (!request || !isFinal(request.state)) return { told: false };
       if (request.state === 'deployed') { try { const t = await liveTruth(request); if (t) request = { ...request, liveTruth: t }; } catch { /* no statement: the plain text */ } }
+      try { const d = await dashboardLoad(request); if (d) request = { ...request, dashboard: d }; } catch { /* no statement */ }
       const key = `${request.id}:${request.state}`;
       if (done.has(key)) return { told: false, dup: true };
       done.add(key);
