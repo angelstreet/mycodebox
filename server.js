@@ -1474,7 +1474,10 @@ async function answerManagerParked(req, body = {}) {
   const owner = fromOwnerUi(req, by);
   if (by !== 'manager-agent' && !owner) throw httpError(403, 'only the manager agent (or the owner) answers a suggestion parked with the manager');
   if (!session || !Number.isInteger(n) || (a !== 'yes' && a !== 'no')) throw httpError(400, 'body: { session, n, answer: "yes" | "no", why, by }');
-  if (!suggestions.managerItems().some((i) => i.session === session && i.n === n)) throw httpError(404, `no suggestion ${n} for ${session} parked with the manager`);
+  // the row, or the row a twin rides on: one answer answers every copy of the same action
+  const row = suggestions.managerItems().find((i) => (i.session === session && i.n === n) || (i.also || []).some((t) => t.session === session && t.n === n));
+  if (!row) throw httpError(404, `no suggestion ${n} for ${session} parked with the manager`);
+  for (const t of [row, ...(row.also || [])].filter((t) => !(t.session === session && t.n === n))) await answerParkedItem(t.session, t.n, a, owner ? 'owner' : 'manager', 'manager-parked');
   const r = await answerParkedItem(session, n, a, owner ? 'owner' : 'manager', 'manager-parked');
   if (!owner) fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session, decision: `${session}, technical suggestion ${n}: ${a}`, why: String(body.why || 'technical Fable doubt, the manager\'s call (owner / manager 2026-11-29)').slice(0, 300), undo: 'The owner can answer it otherwise; theirs wins.' }).catch(() => {});
   return r;

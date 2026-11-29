@@ -456,7 +456,8 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   const chipItems = () => Object.entries(st.s).flatMap(([session, r]) => openOf(r).map((i) => ({ session, n: i.n, text: i.text, open: true, at: i.at })))
     .concat(mergeTwins(ownerItems()));
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
-  const managerItems = () => Object.entries(st.s).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt })));
+  // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
+  const managerItems = () => mergeTwins(Object.entries(st.s).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
   return { file, chipItems, managerItems, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
