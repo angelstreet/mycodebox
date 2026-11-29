@@ -1922,7 +1922,8 @@ Refused: a verdict from the developer session (403), without proof (400), a seco
 per request (`runs.jsonl` row `kind: run`). The developer's own done no longer closes the task: the task's summary carries
 `tested` (the last verdict), and a task is closed only by a `pass` after its last reopen; the developer is free after its done
 (nobody waits on the tester), and a later `reopen` brings it back. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
-"dirs": { "<repo>": "<main checkout>" }, "model": "sonnet" }`. Default `dry`: one row per due request with `wouldStart`, nothing
+"dirs": { "<repo>": "<main checkout>" }, "model": "sonnet", "liveRepos": ["<repo>"] }`; with `liveRepos`, `live` applies to those
+repos only and the others stay `dry`. Default `dry`: one row per due request with `wouldStart`, nothing
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).

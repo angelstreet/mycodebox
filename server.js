@@ -1333,7 +1333,7 @@ const tasks = createTasks({ stateDir: STATE_DIR });
 // live dev; a reopen verdict reopens the task with its developer. manager.json `testerWorker`: { mode: dry (default) | live | off, dirs }.
 const testerCfg = () => { const t = managerConfig().testerWorker; return typeof t === 'string' ? { mode: t } : (t && typeof t === 'object' ? t : {}); };
 const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
-  mode: () => (['live', 'off'].includes(testerCfg().mode) ? testerCfg().mode : 'dry'),
+  mode: (repo) => { const c = testerCfg(); if (c.mode === 'off') return 'off'; if (c.mode !== 'live') return 'dry'; return !Array.isArray(c.liveRepos) || c.liveRepos.includes(repo) ? 'live' : 'dry'; },
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => { const g = goals.get(dev); return { goal: g?.goal || '', parts: g?.parts || [] }; },
   startSession: async ({ name, cwd, promptFile }) => {

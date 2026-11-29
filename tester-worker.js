@@ -5,7 +5,8 @@
 //   found-bug  something else is broken (the tester filed it): recorded, the task is not reopened
 // The tester posts it with scripts/tester-verdict (POST /api/tester/verdict, loopback). It must not be the developer session.
 // Mode in manager.json `testerWorker.mode` (or a bare string): 'dry' (default: one row per due request in <state>/tester/runs.jsonl,
-// nothing started), 'live' (starts the tester session with cbsession), 'off'. `testerWorker.dirs` { repo: main checkout } names
+// nothing started), 'live' (starts the tester session with cbsession), 'off'; `testerWorker.liveRepos` [names] limits live to those
+// repos, the others stay dry. `testerWorker.dirs` { repo: main checkout } names
 // where a tester of that repo starts (cbsession makes its own worktree); a repo without one is skipped with a row that says so.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,7 +64,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
 
   // the lane's final notice -> a row (dry / skipped) or a started tester (live); once per request
   async function onLane(r, e) {
-    const m = mode();
+    const m = mode(r?.repo);
     if (m === 'off' || !e?.final) return null;
     const why = notDue(r, e);
     if (why) return null;
