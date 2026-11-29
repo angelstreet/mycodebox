@@ -1,0 +1,46 @@
+# Test queued requests while they wait (manager 2026-11-29)
+
+**Goal:** cut the 10-15 min waits of the integration lane (owner: "waiting 15min to integrate is wild").
+**Done when:** step 1 replay gives the reuse rate and the would-be median / p90; if clearly worth it, step 2 ships behind a switch,
+with tests for reuse and every discard case, and a measured before/after on real requests. Time box 3 h (started 2026-11-29 12:55 CET).
+Tests only, never deploys. No gate gets weaker.
+
+## Findings so far (2026-11-29, before this task)
+
+Already shipped this session: VirtualPyTest `settleMs: 0`; UI review while queued `d0892e3` (reused on 6 real requests, step
+3.6 min -> ~0); merged-code deploy first `23122fb`; safe-restart waits for running lane tests `3b457ae`; log compaction (bug-110e0eb6).
+
+VirtualPyTest lane, from requests.jsonl (times UTC):
+
+| window | arrivals/h | median queue | median created->done | p90 |
+|---|---|---|---|---|
+| 11-28 06-12 | 4.5 | 0.0 min | 1.4 min | 12.6 min |
+| 11-29 07:00-10:04 (before) | 14.0 | 1.0 min | 5.0 min | 12.3 min |
+| 11-29 10:04-12:00 (after) | 19.1 | 9.8 min | 13.5 min | 19.3 min |
+
+10:19-11:39 UTC the lane was never idle (37 requests back to back). Waits are queueing: one request at a time, ~1-2 min each,
+long tails from big tests (feat/task263-virtual-all 8 min twice), 3 tests killed by restarts before `3b457ae`, and UI reviews
+not finished while queued (4-5.5 min on the turn).
+
+## Rules (manager)
+
+- Test on main plus the requests ahead; reuse only when the final merged tree is exactly the tested tree, else test as today.
+- A pre-run never delays or takes the test slot of the request being served; respects the two-big-runs host limit.
+- A returned request ahead discards the results built on it. A switch turns it off. Tests: reuse + every discard case.
+
+## Step 1: replay (2026-11-29, script /tmp/lanean/pretest.py)
+
+Model: a queued request's pre-run starts when the requests ahead of it are fixed (its own arrival, a later request served first,
+or a request ahead returned without push resets it), lasts its real test time + 15 s, one pre-run at a time (2 slots gives the same
+result). Reusable when the pre-run finishes before the request's turn; a coalesced (moved) branch counts as not reusable. Saved
+test minutes are then removed from a same-order replay of the lane (replay is close to the real numbers: 6.8 vs 7.2 median).
+
+| window | requests with a test | reusable | test min saved | median created->lane done (replay -> with reuse) | p90 |
+|---|---|---|---|---|---|
+| VPT 11-29 07-12Z (busy) | 74 | 46 (62%) | 36.8 of 73.3 | 6.8 -> 2.6 min | 14.7 -> 9.5 min |
+| VPT 11-25..11-29 (5 days) | 884 | 357 (40%) | 143 of 311 | 0.8 -> 0.7 min | 12.5 -> 8.0 min |
+| mycodebox 11-25..11-29 | 304 | 67 (22%) | 32 of 390 | 0.9 -> 0.8 min | 3.7 -> 3.6 min |
+
+Not reusable is almost always "queue changed too late" (another request arrived or returned ahead of it). Optimistic parts: it
+ignores CPU contention between the pre-run and the served test, and assumes a merge of the same inputs gives the same tree.
+Verdict: worth it for VirtualPyTest under load (busy-hour median -4 min, p90 -5 min); not for mycodebox (switch per repo).
