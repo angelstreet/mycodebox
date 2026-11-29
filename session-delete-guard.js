@@ -8,7 +8,10 @@ export const callerOf = (by, header) => {
 };
 
 // -> { allow, reasons[] }. facts: { openAsk, leases: [ids], unmerged }. startedBy: sessionMeta.startedBy(name).
-export function deleteVerdict({ name, by, startedBy = null, facts = {} } = {}) {
+// requestedBy 'owner' (owner 2026-11-29: "if I ask manager create a session I am the one asking and I should be closing it"): only
+// the owner closes it, whoever started it and whatever the facts.
+export function deleteVerdict({ name, by, startedBy = null, requestedBy = null, facts = {} } = {}) {
+  if (requestedBy === 'owner' && by !== 'owner') return { allow: false, reasons: ['the owner asked for this session: the owner closes or archives it'], by, name };
   const trusted = by === 'owner' || (!!startedBy && by === startedBy && by !== 'unknown' && by !== 'cbsession' && by !== 'dashboard');
   const reasons = [];
   if (facts.openAsk) reasons.push('an owner ask is still open');

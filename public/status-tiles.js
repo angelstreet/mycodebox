@@ -84,12 +84,15 @@ export function integrationModel(requests = [], { error = null, now = Date.now()
   const step = (r) => (r.state === 'running' ? (r.live?.step || r.step?.name || r.step || 'running') : `queued${r.position ? ` #${r.position}` : ''}`);
   const line = `<b>${esc(lead.branch)}</b> · ${esc(step(lead))}`;
   const meta = queued.length && lead.state === 'running' ? `${queued.length} queued` : more(all.length - 1);
-  const wait = (r) => (r.state === 'running' ? waitText(r.startedAt || r.createdAt, 'processing', now) : waitText(r.createdAt, 'queued', now));
-  const rows = all.map((r) => ({ id: r.id, state: r.state, branch: r.branch, wait: wait(r), sub: [r.repo, step(r), r.session || r.external].filter(Boolean).join(' · ') }));
+  // A row says its place as "#2" and its integration id, not the word "queued" (owner 2026-11-29: map "integration int-…" in a
+  // session's text to a row); the orange dot already says it waits.
+  const wait = (r) => (r.state === 'running' ? waitText(r.startedAt || r.createdAt, 'processing', now) : waitText(r.createdAt, 'queued', now).replace(/ queued$/, ''));
+  const place = (r) => (r.state === 'running' ? step(r) : r.position ? `#${r.position}` : '');
+  const rows = all.map((r) => ({ id: r.id, state: r.state, branch: r.branch, wait: wait(r), sub: [r.repo, place(r), r.session || r.external].filter(Boolean).join(' · ') }));
   return { count: all.length, line, meta, idle: false, rows, key: rows.map((r) => `${r.id}${r.state}${r.sub}${r.wait}`).join('|') };
 }
 export function integrationRowsHtml(rows) {
-  return rows.map((r) => `<button class="trow" type="button" data-iv="${esc(r.id)}"><span class="tdot ${r.state === 'running' ? 'int' : 'wait'}"></span><span class="tw"><b>${esc(r.branch)}${waitHtml(r.wait)}</b><span>${esc(r.sub)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`).join('')
+  return rows.map((r) => `<button class="trow" type="button" data-iv="${esc(r.id)}"><span class="tdot ${r.state === 'running' ? 'int' : 'wait'}"></span><span class="tw"><b>${esc(r.branch)}${waitHtml(r.wait)}</b><span>${esc(r.sub)}</span><span class="tiid">${esc(r.id)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`).join('')
     + '<button class="tfoot" type="button" data-iv-all>Open the integration lane</button>';
 }
 
