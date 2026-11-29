@@ -2610,6 +2610,13 @@ repository, run by the server in its own clone, one request at a time per repo (
   from the lane and types the same text when it reaches a final state.
 - **View**: More menu "Integration" (`/?integration=1`, `public/integration-view.js`): per repo the queue (position, branch, session, requested deploy), the
   running request with its step and live output tail, recent results; a queued request is cancelled with a second tap.
+- **Readable view (owner 2026-11-29: "if I select a particular integration I am not able to understand what it is doing").** Every row
+  starts with one plain sentence (`storyOf`: who asked, where it stands, what happens next, how long it took). A tap on a row, or on a
+  request in the Integration tile, opens that request alone (`focus`): the sentence, why it stopped, "what the lane did" as a checklist of
+  plain step names with their times (`STEP_TEXT`; only the last try, earlier tries of a lane restart folded), the last output, then the ids.
+- **Integration time (owner 2026-11-29).** `GET /api/integration/stats` (`public/integration-stats.js`, from the lane's in-memory
+  records): per repo, last 24 h and 7 days, the count, the merged share and queue wait / lane work / total as min, median, average,
+  90% and max (minutes; requests counted by end time, cancelled ones left out). Shown at the top of the Integration view, fetched once a minute.
 
 ### Anthropic money chips (owner, 2026-10-27)
 

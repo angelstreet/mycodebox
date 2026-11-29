@@ -13,6 +13,7 @@
 //   GET  /client-scripts/:name           the script itself (text/plain)
 //   GET  /live                          integrations deployed but NOT live (host restart deferred): { ok, pending: [{ id, deployId, branch, text, hosts }] } (deploy-live.js)
 //   GET  /repos                          configured repositories + queue depth                  -> { ok, repos: [...] }
+//   GET  /stats                          integration time per repo, last 24 h and 7 days (min, median, avg, 90%, max) -> { ok, at, windows }
 // `?format=kv` answers key=value lines (+ `---` and the output tail) for the POSIX-sh CLI, which has no JSON parser.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,6 +22,7 @@ import { DEFAULT_CIDRS, parseCidrs, addrAllowed, readClients, clientOf, readBody
 import { FINAL } from './integration-lane.js';
 import { integrationText, timeline } from './integration-notify.js';
 import { pendingText } from './deploy-live.js';
+import { integrationStats } from './public/integration-stats.js';
 import { requestIdentity } from './lease-source.js';
 import * as clientScripts from './client-scripts.js';
 
@@ -241,6 +243,10 @@ export function createIntegrationRoutes({ deployLive = null, dashboardLoad = asy
       } else if (req.method === 'GET' && sub === '/live') {
         const pending = deployLive ? await deployLive.pendingOf(lane.list({ state: 'deployed', limit: 60 })).catch(() => []) : [];
         send(res, 200, { ok: true, pending: pending.map((p) => ({ id: p.id, deployId: p.deployId, branch: p.branch, text: pendingText(p.truth), hosts: p.truth.hosts })), flat: { count: pending.length }, tail: pending.map((p) => `${p.id} ${pendingText(p.truth)}`).join('\n') }, fmt);
+      } else if (req.method === 'GET' && sub === '/stats') {
+        // owner 2026-11-29: min / median / average / 90% / max integration time per repo, last 24 h and 7 days
+        const stats = integrationStats(lane.records ? lane.records() : [], { now: Date.now() });
+        send(res, 200, { ok: true, ...stats, tail: stats.windows.flatMap((w) => w.repos.map((g) => `${w.days}d ${g.repo} n=${g.n} total median ${g.total?.median ?? '-'}m avg ${g.total?.avg ?? '-'}m p90 ${g.total?.p90 ?? '-'}m max ${g.total?.max ?? '-'}m`)).join('\n') }, fmt);
       } else if (req.method === 'GET' && sub === '/repos') {
         const repos = lane.repoKeys().map((key) => ({ key, queued: lane.list({ repo: key, state: 'queued', limit: 500 }).length, running: lane.list({ repo: key, state: 'running' }).length }));
         send(res, 200, { ok: true, repos }, fmt);
