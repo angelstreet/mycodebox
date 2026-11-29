@@ -67,12 +67,13 @@ export function displayState(status) {
   // Open ones are the owner's turn (red).
   const held = status?.suggestions?.state;
   if (held && s !== 'waiting' && s !== 'offline' && s !== 'manager') {
-    if (held === 'open' && status.state !== 'working') return 'waiting';
+    if (held === 'open' && status.state !== 'working' && !status.outOfFocus) return 'waiting';
     // 'pending' (the reflection question not asked or answered yet) is not shown as working: a session that said STATUS: done reads done (owner 2026-11-26, again: four finished sessions stayed green for an hour); once the question is typed in it really works and turns green by itself
   }
   // 'waiting deploy' (violet) only for a deploy that is really queued or has a waiter in the lease registry; a session that merely
   // SAID it waits for one (a regex on its own text, kind 'said') keeps its real state, so it cannot flip purple <-> red
   const real = status && status.deployWait && status.deployWait.kind !== 'said';
+  if (s === 'waiting' && status?.outOfFocus) return 'done';   // another project while focus projects is on: never red, never counted
   return real && s !== 'waiting' && s !== 'offline' && s !== 'manager' ? 'deploy' : s;
 }
 

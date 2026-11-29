@@ -453,8 +453,9 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     }
     return kept;
   };
-  const chipItems = () => Object.entries(st.s).flatMap(([session, r]) => openOf(r).map((i) => ({ session, n: i.n, text: i.text, open: true, at: i.at })))
-    .concat(mergeTwins(ownerItems()));
+  // visible(session): what the owner's list shows now (focus-projects.js); filtered before twins merge, so no hidden session is named
+  const chipItems = (visible = () => true) => Object.entries(st.s).filter(([s]) => visible(s)).flatMap(([session, r]) => openOf(r).map((i) => ({ session, n: i.n, text: i.text, open: true, at: i.at })))
+    .concat(mergeTwins(ownerItems().filter((i) => visible(i.session))));
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = () => mergeTwins(Object.entries(st.s).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));

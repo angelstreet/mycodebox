@@ -94,7 +94,7 @@ export function createMockups({ file, push, managerStarted = () => false, toMana
       await toManager(rec, win);
       return { status: 200, body: { ok: true, id: rec.id, deadlineAt: rec.deadlineAt, feedId: null, to: 'manager' } };
     }
-    const item = push.record({ title: `Mockup: ${rec.title}`, body: `${b.session} builds on unless you object within ${win} min; you review at the end.`, url: rec.url, tag: 'mockup', kind: 'mockup', mockupId: rec.id, deadlineAt: rec.deadlineAt,
+    const item = push.record({ session: rec.session, title: `Mockup: ${rec.title}`, body: `${b.session} builds on unless you object within ${win} min; you review at the end.`, url: rec.url, tag: 'mockup', kind: 'mockup', mockupId: rec.id, deadlineAt: rec.deadlineAt,
       actions: [{ action: 'object', title: 'Object' }] });
     return { status: 200, body: { ok: true, id: rec.id, deadlineAt: rec.deadlineAt, feedId: item.id } };
   }

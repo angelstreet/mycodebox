@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Focus projects: you can limit “Needs you” to chosen projects** — while it is on, sessions and suggestions of other projects do not show as needing you, are not pushed or read aloud, and do not wake the manager. Nothing is removed or answered, and switching it off brings them back. Off by default (`manager.json` `focusProjects`) · area: needs-you
+
 - **Code review trial: a second model reads each merged diff, never blocking (five stages, stage 2)** — nothing read a change's code but its author. After the push, a different model (Fable by default) now lists real defects in the diff, one row per request with its cost and the risky paths it touches (migrations, auth, infra, deploy scripts). It measures cost and catches for a week before anything blocks. `codeReviewTrial.mode`: off (default), dry (rows only) or report (findings to the developer) · area: integration lane
 
 - **A tester after the deploy, dry first (five stages, stage 5)** — the developer used to be the only one to say its task worked. After a deploy (or a merge with nothing to deploy) a tester that is not the developer now checks the task's "Done when" lines on live dev and posts pass, reopen or found-bug with proof (`scripts/tester-verdict`). A reopen gives the task back to its developer and holds its done line. Ships as `dry` (rows in `tester/runs.jsonl`, nothing started); `testerWorker.mode: live` starts the testers · area: harness

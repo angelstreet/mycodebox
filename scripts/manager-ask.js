@@ -62,7 +62,9 @@ async function postAlert(title, body, tag) {
 }
 const served = async () => {
   const r = await fetch(`${BASE}/api/owner-asks`);
-  return r.ok ? ((await r.json()).asks || []) : null;
+  if (!r.ok) return null;
+  const j = await r.json();
+  return { asks: j.asks || [], focusHidden: j.focusHidden || [] };   // focusHidden: filed, kept off the owner's list (focus-projects.js)
 };
 
 async function ask(f) {
@@ -99,8 +101,10 @@ async function ask(f) {
   } catch (e) { alertErr = `alert failed: ${e.message}`; }
   let listed = null;
   try { listed = await served(); } catch {}
-  if (!listed || !listed.some((a) => a.id === id)) die(1, `${id} written but GET /api/owner-asks does not list it${alertErr ? `; ${alertErr}` : ''}`);
+  const heldByFocus = !!listed?.focusHidden.includes(id);
+  if (!listed || !(heldByFocus || listed.asks.some((a) => a.id === id))) die(1, `${id} written but GET /api/owner-asks does not list it${alertErr ? `; ${alertErr}` : ''}`);
   if (alertErr) die(1, `${id} is in the ledger but ${alertErr}`);
+  if (heldByFocus) console.error(`${id} is filed but the owner does not see it: its session is outside the focus projects (manager.json focusProjects)`);
   console.log(id);
 }
 
@@ -124,7 +128,7 @@ async function resolve(f) {
   if (!openAsksFromRecords(records).some((a) => a.id === id)) die(1, `${id} is not open in the ledger`);
   await appendRecord(LEDGER, { at: new Date().toISOString(), id, state: 'answered', answer: String(f.answer || '') });
   const listed = await served().catch(() => null);
-  if (listed && listed.some((a) => a.id === id)) die(1, `${id} still listed by GET /api/owner-asks`);
+  if (listed && [...listed.asks.map((a) => a.id), ...listed.focusHidden].includes(id)) die(1, `${id} still listed by GET /api/owner-asks`);
   console.log(id);
 }
 
