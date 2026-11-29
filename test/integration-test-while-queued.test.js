@@ -10,9 +10,9 @@ import { tmp } from './helpers-tmp.js';
 
 const until = async (f, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await new Promise((r) => setTimeout(r, 20)); } return false; };
 // The test command logs "<where> <TEST_SLOTS>" per merged tree. `slow` in the tree makes the real (turn) run of it take `secs`;
-// `prefail` makes the run while queued red; `preslow` makes the run while queued take 6 s.
+// `prefail` makes the run while queued red; `preslow` makes the run while queued take 30 s, then log "queued-done" (absent when it was stopped).
 const testCmd = (log, secs = 3) => `t=$(git rev-parse HEAD^{tree}); case "$PWD" in *-t) w=queued;; *) w=turn;; esac; echo "$w \${TEST_SLOTS:-none}" >> ${log}/$t;`
-  + ` [ $w = turn ] && [ -f slow ] && sleep ${secs}; [ $w = queued ] && [ -f preslow ] && sleep 6; [ $w = queued ] && [ -f prefail ] && exit 1;`
+  + ` [ $w = turn ] && [ -f slow ] && sleep ${secs}; [ $w = queued ] && [ -f preslow ] && sleep 30 && echo queued-done >> ${log}/$t; [ $w = queued ] && [ -f prefail ] && exit 1;`
   + ' [ $w = turn ] && [ -f bad ] && exit 1; true';
 const mk = (w, extra = {}) => {
   const log = tmp('pt-log-');
@@ -98,7 +98,10 @@ test('the turn never waits for its own run while queued: it is stopped and the t
   await until(() => treeRuns(runs(), 'queued').length >= 1);
   const t0 = Date.now();
   await lane.idle();
-  assert.ok(Date.now() - t0 < 5000, `the 6 s run while queued was stopped (${Date.now() - t0} ms)`);
+  // a stopped run never logs queued-done; the bound only tells a 30 s wait from a stop, so host load cannot turn it red
+  assert.ok(Date.now() - t0 < 20000, `the 30 s run while queued was stopped (${Date.now() - t0} ms)`);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual(treeRuns(runs(), 'queued-done'), [], 'the run while queued never finished');
   assert.equal(lane.get(b).state, 'merged'); assert.ok(!testStep(lane.get(b)).info?.reused);
   lane.stop(); await lane.idle();
 });
