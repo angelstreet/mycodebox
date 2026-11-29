@@ -174,8 +174,12 @@ export function fixFirstMessage(items) {
 export async function approvedRound({ goals, gate, ledger, name, approved }) {
   if (!approved?.length) return null;
   const list = approved.slice(0, 8);
+  // Where this round starts (proof-risk.js ofThisRound): when the round before it was closed (its done accepted). A round that was never closed
+  // keeps its own start, so a second approval mid-round moves nothing; no known start stays none (the done check then looks at everything).
+  const prev = goals.get(name);
+  const since = (prev && await gate.closedAt(name, prev.goal)) || prev?.since || null;
   goals.forget(name);
-  const entry = goals.capture(name, `Goal: build the approved improvement suggestions (${list.map((i) => i.n).join(', ')}): ${list.map((i) => i.text).join(' / ')}\nDone when:\n${list.map((i, k) => `${k + 1}. suggestion ${i.n} - ${i.text.replace(/:/g, ' -')}`).join('\n')}`, 'suggestions');
+  const entry = goals.capture(name, `Goal: build the approved improvement suggestions (${list.map((i) => i.n).join(', ')}): ${list.map((i) => i.text).join(' / ')}\nDone when:\n${list.map((i, k) => `${k + 1}. suggestion ${i.n} - ${i.text.replace(/:/g, ' -')}`).join('\n')}`, 'suggestions', { since });
   await gate.drop(name);
   ledger.newRound(name);
   return entry;
@@ -198,7 +202,7 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
     get: (name) => load()[name] || null,
     // prompt: the first prompt / handover text. -> the stored entry or null.
     // goalOnly: no Done-when parts from it (a prompt typed mid-session is not a brief: its numbered lines must not demand a Verification block)
-    capture(name, prompt, source = 'prompt', { goalOnly = false } = {}) {
+    capture(name, prompt, source = 'prompt', { goalOnly = false, since = null } = {}) {
       if (!name || !prompt) return null;
       const goal = goalOf(prompt);
       if (!goal) return null;
@@ -207,7 +211,7 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
       if (prev && !MACHINE_TEXT_RE.test(String(prev.goal || '')) && !(explicit && !prev.explicit)) return prev;   // a stored machine message is replaced by the first real prompt
       // the same goal text replacing a machine message keeps its task; another goal is another task
       const task = newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined);
-      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(task ? { task } : {}) };
+      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
       const keys = Object.keys(all);
       for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete all[k];   // bounded
       try { mkdirSync(stateDir, { recursive: true }); writeFileSync(file, JSON.stringify(all)); } catch { /* best effort */ }
@@ -259,9 +263,9 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   async function reflection(s, e, { goal, parts, sig }) {
     if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
     if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name) })) return null;
-    return { kind: 'reflect', reflect: true, message: reflectionQuestion({ manager: managerStarted(s.name) }), goal, sig, textSig: textSigOf(s.text), turn: s.text };
+    return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: reflectionQuestion({ manager: managerStarted(s.name) }), goal, sig, textSig: textSigOf(s.text), turn: s.text };
   }
-  const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig }; delete e.reflectDue; ledger.asked(name, d.turn); };
+  const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig, ...(d.doneAt ? { doneAt: d.doneAt } : {}) }; delete e.reflectDue; ledger.asked(name, d.turn); };
   // the caller could not answer (Mac loop guard): the manager relays the question, once
   async function relayReflection(s, e, d) {
     markReflected(s.name, e, d);
@@ -403,7 +407,16 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   }
   // drop gone tmux sessions; Mac rows (mac:...) are not tmux panes and stay
   async function forget(live) { await load(); let ch = false; for (const n of Object.keys(st.s)) if (!live.has(n) && !n.startsWith('mac:')) { delete st.s[n]; ch = true; } if (ch) await save(); }
+  // When the round with this goal was closed: the time of the done turn it was accepted on (ISO), or null while it is open
+  async function closedAt(name, goal) {
+    await load();
+    const e = st.s[name];
+    if (!e) return null;
+    const asked = e.reflect && e.reflect.goal === goal ? e.reflect : null;
+    const times = [asked?.doneAt, asked?.at, e.accepted ? e.acceptedAt : null].filter((t) => Number.isFinite(t) && t > 0);
+    return times.length ? new Date(Math.min(...times)).toISOString() : null;
+  }
   // a new session took the name: nothing of the old one's counts
   async function drop(name) { await load(); if (st.s[name]) { delete st.s[name]; await save(); } }
-  return { evaluate, openSuggestions, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop };
+  return { evaluate, openSuggestions, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop, closedAt };
 }

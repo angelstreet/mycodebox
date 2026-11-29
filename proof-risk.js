@@ -74,6 +74,15 @@ export function deployedUrlsOf(text) {
 export const screenshotPathsOf = (text) => [...new Set([...String(text || '').matchAll(/(?<![\w:/.-])(?:~\/|\/|\.\/)?[\w@%+.,=\-/~]+\.(?:png|jpe?g|webp)\b/gi)].map((m) => m[0]))];
 const HEADLESS_RE = /\b(?:playwright|headless|chromium|vpt-headless-verify)\b/i;
 
+// The integrations this round owes proof for (suggestion 13, 2026-11-29): one merged before the round started belongs to an earlier round, which
+// was closed with its own proof. since: the stored goal's `since` (goal-check.js approvedRound). No readable start, or no readable merge time:
+// kept, so the check is never narrower than what is known.
+export function ofThisRound(integrations, since) {
+  const start = Date.parse(since || '');
+  if (!Number.isFinite(start)) return integrations || [];
+  return (integrations || []).filter((i) => !(Date.parse(i.mergedAt || '') < start));
+}
+
 // Pure (the file stat is injected). -> null when nothing is owed, else { risk, reason, missing: [...] , sinceMs }
 export function proofGapOf(text, integrations, { goal = '', statMtime = (p) => { try { return statSync(p).mtimeMs; } catch { return null; } }, home = '' } = {}) {
   const ints = (integrations || []).filter((i) => i && Array.isArray(i.files));

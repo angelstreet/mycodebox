@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A new round no longer asks for web proof of earlier rounds' work** — the proof check now ignores changes merged before the previous round was accepted; everything merged since still needs proof, and when that time is unknown the check stays as wide as before · area: done-check
 - **The manager's wake list stops re-reading hundreds of megabytes every minute** — each refresh of the wake list read the whole usage ledger and every manager transcript again (up to 191 MB each); it now reads only what was added since, and the scorecard takes the decision log from the same shared reader. The numbers are unchanged (checked against a full read on the live files). · area: dashboard
 
 - **Resolving a deployed fix closes its bug record** — `found-bug --resolve`, run where the record lives, marks it Closed and fills in the fixing change once the integration queue confirms the deploy; otherwise it says why and leaves the record alone · area: found-bug

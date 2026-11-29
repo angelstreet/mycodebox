@@ -5,7 +5,7 @@
 // is idle and the host is not busy), once per finding. Switch: manager.json `doneCheck` "live" (default) | "dry" | "off".
 // Journal: done-check.jsonl.
 import { claimsLive, claimMessage } from './deploy-live.js';
-import { proofGapOf, proofGapMessage } from './proof-risk.js';
+import { proofGapOf, ofThisRound, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
@@ -716,7 +716,7 @@ export function createDoneCheck({
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
         if (leftoverItemsOf(s.text).length || doneButFailedOf(s.text) || proofWithoutEvidenceOf(s.text)) continue;
         let g = null;
-        try { g = proofGapOf(s.text, await integrationsOf(s.name), { goal: await goalOf(s.name).catch(() => ''), home, ...(proofStat ? { statMtime: proofStat } : {}) }); } catch (e) { log.error?.('[done-check] proof risk', s.name, e.message); }
+        try { g = proofGapOf(s.text, ofThisRound(await integrationsOf(s.name), (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since), { goal: await goalOf(s.name).catch(() => ''), home, ...(proofStat ? { statMtime: proofStat } : {}) }); } catch (e) { log.error?.('[done-check] proof risk', s.name, e.message); }
         if (!g) continue;
         if (pm === 'live') evidenceOpen.add(s.name);
         const sig = createHash('sha1').update(JSON.stringify([g.risk, g.missing])).digest('hex').slice(0, 12);
