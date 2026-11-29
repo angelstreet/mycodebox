@@ -207,8 +207,17 @@ function loadPrefs() {
 }
 
 // ---------- utilities ----------
+// Under the header of the top-right card, so it covers neither its buttons nor the middle; with no card up there, the CSS corner under the top bar.
+function placeToast() {
+  const head = [...document.querySelectorAll('.cell .h')].map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width && r.top >= 0 && r.top < innerHeight / 2 && r.right <= innerWidth + 1)
+    .sort((a, b) => (Math.abs(a.right - b.right) > 2 ? b.right - a.right : a.top - b.top))[0];
+  els.toast.style.top = head ? `${Math.round(head.bottom) + 6}px` : '';
+  els.toast.style.right = head ? `${Math.round(innerWidth - head.right) + 8}px` : '';
+}
 function toast(msg, ms=1800) {
   els.toast.textContent = msg;
+  placeToast();
   els.toast.classList.add('on');
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => els.toast.classList.remove('on'), ms);
@@ -5103,6 +5112,16 @@ function renderDockStatus() {
   if (el.className !== cls) el.className = cls;
   if (el.textContent !== t) el.textContent = t;
   el.title = p.phase === 'error' && p.err ? `${p.err} (tap to retry)` : '';
+  placeDockStatus(el);
+}
+// Where the eye is after Send (owner 2026-11-29): right of Attach, level with it; with no room there (phone), right-aligned just above it.
+function placeDockStatus(el) {
+  const dock = el.offsetParent, btn = $('#attachBtn');
+  if (!dock || !btn) return;
+  const d = dock.getBoundingClientRect(), a = btn.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+  const beside = a.right + 8 + w <= d.right - 4;
+  el.style.left = `${Math.round((beside ? a.right + 8 : a.right - w) - d.left - dock.clientLeft)}px`;
+  el.style.top = `${Math.round((beside ? a.top + (a.height - h) / 2 : a.top - h - 4) - d.top - dock.clientTop)}px`;
 }
 dk.stat.onclick = () => {
   const p = dock.pending;

@@ -69,6 +69,13 @@ holder sees the impact; no stop/relaunch orchestration. Today vs target:
   Proposed: Take Control holds a priority lease (≤ 10 min wait, warning shown).
 - Non-repeatable proof run: protected only on a P0 lease (≤ 10 min, then the deploy goes ahead and the lease says so) **proposed**.
 - Required lane tests: kept.
+- Lease what you touch (owner example 2026-11-29): a full deploy held `vpt-windows/*` (≤ 38 min) while an agent waited to restart
+  the display adapter and run GPU capture tests; the deploy touches that host for about 30 s (rsync + `vpt-host` task restart).
+  Today a lease names a purpose, a kind, a mode and `--shared` **live**; a rolling host deploy releases each host when it is done
+  (`release-hosts`) **live**; a full deploy holds every host until it ends **live**. Proposed: (a) a full deploy takes a host only
+  for its own step and releases it when done, like a rolling one; (b) a lease names what it touches (units it restarts, devices,
+  drivers), and two leases on one host share it when those sets do not overlap (deploy: `vpt-host` + changed units; adapter
+  restart: the GPU driver), else the second waits as today; unknown = exclusive.
 
 Owner example (2026-11-29): a one-line VirtualPyTest frontend fix (no server/host impact) queued 9th, about 5 min of UI review
 then behind 8 serial merges, about 8 min in all. Today one FIFO queue for all kinds **live**. Proposed: frontend-only changes batch
@@ -76,6 +83,27 @@ with the docs/tests fast lane, UI review runs while queued, never behind a serve
 Second owner example (2026-11-29): a docs-only VirtualPyTest branch from the Mac waited 20+ min behind one request whose
 merge tests ran 26 min (one request at a time per repo; 14 queued). Proposed: docs/tests-only branches merge between runs,
 within 1 min, never behind a running test.
+Big alone, small blends (owner 2026-11-29: "a big task needs to be tested and merged separately, but some small fix, docs, bug
+could blend in"). Today every request is one serial turn, docs and one-line fixes included **live**. Target:
+- Big (a feature, a change across scopes, a migration, or more than about 50 changed code lines): its own turn, its own test
+  run, its own deploy; a failure is its own. Nothing code blends into it.
+- Docs (`.md` only): never wait for a turn. They merge beside a running turn in a second clone, and a turn whose push is beaten
+  by docs its test never opened (recorded at run time, `scripts/doc-reads.py`) pushes without testing again; a doc the test
+  opens or a folder it lists means a new test as today. **Built, in review** (docs side lane, VirtualPyTest only; mycodebox
+  deploys itself, so it stays in the queue).
+- Small fix (one scope, no migration, up to about 50 changed code lines): may share one test run with other small fixes queued
+  at the same time (a batch of at most 5, never with a big one); a failing batch is split in halves until the failing fix is
+  found and returned alone, the others merge. **Proposed, not built.** Cost: a failing batch takes about log2(N) more runs;
+  a fix that passes alone but breaks with another is returned and must be requested again.
+Deploy once (owner 2026-11-29: "5 fixes: merge them one after another, then deploy once"). Today merges stay serial (each fix is
+tested on main with the previous ones in; a failing one is returned alone) **live**; each push asks for its own deploy, and queued
+deploys combine only at the same commit; a host deploy whose hosts a newer queued host deploy covers is cancelled **live**.
+Proposed: the same rule for server and frontend deploys (a queued deploy whose commit a newer queued one of a covering scope
+contains is cancelled, its integration says "deployed with <newer id>"), so N merges in a row deploy once at the newest commit.
+Cost: one failed live check then covers N merges, so it reopens every task in the batch (step 3) and a rollback undoes all of
+them. Measured 2026-11-29 (node1-vpt): 24 server/frontend/full requests, 23 ran, 81 min in all (median 2.3 min, queue wait 19 min
+in all, max 7); none had a newer covering request queued when it started, so the rule would have saved 0 min that day. Worth it
+only once frontend batching (above) makes merges outrun deploys; not built.
 
 Scope from changed files (proposed; explicit `--deploy` may only widen):
 

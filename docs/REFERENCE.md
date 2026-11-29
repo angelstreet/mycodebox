@@ -763,7 +763,7 @@ action is turned into `owner`. The record that Opus answered is the `{point:"opu
 line in `<state dir>/manager-asks.jsonl`. The floor check reads words, so it can send a harmless question to the owner; it
 never replaces the manager's own reading of the hard floor.
 
-**Answer popup (TASK-44 phase 11).** One bottom-right popup shows every session that needs you
+**Answer popup (TASK-44 phase 11).** One centred popup (owner 2026-11-29: no dialog sits at the bottom) shows every session that needs you
 (the same set the NEEDS YOU strip does, `isOwnersTurn`: `waiting`, a `done` stop on `STATUS: needs-owner`, or another `done` question with a non-pending triage). Each item: the
 question (max 220 chars), the answer buttons from `public/buttons.js` (`yesno` → Yes / No + Reply…,
 `menu` / `either` → one numbered row per option + Reply…, `open` → Reply…), the AI reviewer's pick
@@ -1921,6 +1921,16 @@ never waits for its own run still going: it is stopped. A request that ends with
 `preTest` built on it and stops those runs. A revert or a `v2/task/*` branch ahead: nothing predicted. Replay of 2026-11-29
 07-12 UTC: 62% of the test runs reusable, median created->done 6.8 -> 2.6 min, p90 14.7 -> 9.5 min (`docs/v2/tasks/test-while-queued.md`).
 
+**The whole test output is kept** (2026-11-29, a red run's saved tail named no failing test and had no totals). Each lane test
+run writes everything it printed, URL credentials masked, to `<state>/integration/test-logs/<id>.log` (a run while queued:
+`<id>.queued.log`), mode 600, ending `[lane: exit N]`; the newest 60 files are kept, one over 20 MB is cut and gets the end of
+the run appended. A request returned by red or timed-out tests ends its reason with `full output: <path>`, and its record
+carries `testLog`. A re-run of the same request overwrites its file. A log that cannot be written never fails a run. The
+install step and the UI review are not saved there. With `--test-force-exit`, writes still queued on a pipe are lost at exit,
+in two places, both fixed in `scripts/test-run.js` (reproduced with one 3000-test file). A test file's results to the runner,
+the failing test's name among them (6 of 12 runs incomplete; none of 12 with `scripts/test-blocking-stdio.js` preloaded). The
+runner's own output to a pipe read late, the failure list and totals among it: it writes to a file, which is forwarded.
+
 **A review that did not run** (`cannot`) returns the request without "Fix it on your branch". No `cannot` line from the
 reviewer (crash, timeout, failed export; `broke`) reads "not your branch"; its own `cannot` (no preview, no data) reads
 "fix your code only if the reason names it". Either one, before the merge or on the live pages, records the manager event
@@ -2013,6 +2023,9 @@ guesses it from message text: "accepted as final" written in a message or in a S
 final by the manager (the result is not marked passed)" instead of its last STATUS line. A manager-started session with no open
 suggestion also raises `<s>:ready-to-close`, once per acceptance (with open ones: when the last is answered). Nothing closes it.
 The pane and the reader transcript keep the session's own words. A reopen restores the normal state.
+
+**A `mac:` session** takes no typed message, so `POST /api/send/mac:<label>` with `accept_final` answers 400: nothing was sent or
+recorded; it names the POST call above (which accepts a Mac session) and says to send the words with `SendMessage`.
 
 **While the record stands** the harness sends the session nothing of the checks below and raises no ask for it:
 
@@ -3025,6 +3038,9 @@ sends on them). Do not add a `page.route()` of your own (it runs before the gate
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
 each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.
+
+`GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window. It exists so a server
+test can prove "no new ask" without waiting a minute (`test/final-accept-wire.test.js`); the live service does not set it.
 
 ## Found bugs (owner, 2026-10-28)
 

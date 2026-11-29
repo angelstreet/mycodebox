@@ -91,6 +91,34 @@ export function testFailure(text, chars = 6000) {
   return { tail: [body, ...summary].join('\n'), failing };
 }
 
+// The whole output of a lane test run, on disk: a step keeps only its last 200k chars and a return only a tail, so a red run
+// could name no failure (2026-11-29). Whole lines are redacted before they are written. Best effort: never fails a run.
+export const TEST_LOG_KEEP = 60;
+export function createTestLog(file, { keep = TEST_LOG_KEEP, max = 20 * 1024 * 1024 } = {}) {
+  let carry = '', size = 0, got = false, cut = false, ok = true;
+  const attempt = (fn) => { if (ok) try { fn(); } catch { ok = false; } };
+  const put = (text) => { if (!text || cut) return; const t = redact(text); attempt(() => fs.appendFileSync(file, t)); size += t.length; cut = size > max; };
+  attempt(() => {
+    const d = path.dirname(file);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(file, '', { mode: 0o600 });
+    const old = fs.readdirSync(d).filter((n) => n.endsWith('.log') && path.join(d, n) !== file)
+      .map((n) => ({ p: path.join(d, n), at: fs.statSync(path.join(d, n)).mtimeMs })).sort((a, b) => b.at - a.at);
+    for (const o of old.slice(Math.max(0, keep - 1))) fs.rmSync(o.p, { force: true });
+  });
+  return {
+    write(chunk) { got = true; const t = carry + chunk; const i = t.lastIndexOf('\n'); carry = t.slice(i + 1); put(t.slice(0, i + 1)); if (carry.length > 1_000_000) { put(carry); carry = ''; } },
+    // -> the file, or null when it could not be written. `out`: the result's own output, for a run that streamed nothing.
+    end({ out = '', code, timedOut } = {}) {
+      if (!got) put(String(out)); else put(carry);
+      if (cut) attempt(() => fs.appendFileSync(file, `\n[cut at ${max} bytes; the end of the run follows]\n${redact(out)}`));
+      carry = '';
+      attempt(() => fs.appendFileSync(file, `\n[lane: exit ${code}${timedOut ? ', timed out' : ''}]\n`));
+      return ok ? file : null;
+    },
+  };
+}
+
 // ---- config ------------------------------------------------------------------------------------------------------------
 // `settleMs`: whole milliseconds from 0 to an hour, or null when absent/invalid. 0 means "pick a queued request at once".
 export function parseSettleMs(v) {
@@ -414,6 +442,13 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const ui = uiReviewer || createUiReview({ stateDir, git, run, log });
   const file = path.join(dir, 'requests.jsonl');
   const reqs = new Map();          // id -> request (insertion = enqueue order)
+  async function loggedRun(r, name, cmd, opts) {
+    const full = createTestLog(path.join(dir, 'test-logs', name));
+    const res = await run(cmd, { ...opts, onData: (s) => { full.write(s); opts.onData?.(s); } });
+    const file = full.end(res);
+    if (name === `${r.id}.log`) r.testLog = file;   // a run while queued is not the verdict: its file is found by its name
+    return res;
+  }
   const live = new Map();          // id -> { step, tail } (memory only: the running step's output)
   const waiters = new Map();       // id -> Set<fn>
   const workers = new Map();       // repo -> Promise
@@ -1030,7 +1065,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           const pre = c.testWhileQueued && !r.revertOf ? await queuedTest(r, c, wt, targetSha, branchSha) : null;
           const t = await step(r, 'test', async (setLive) => {
             if (pre) return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } };
-            const res = await run(c.test, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
+            const res = await loggedRun(r, `${r.id}.log`, c.test, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
               env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
             fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
@@ -1042,7 +1077,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           const failing = t.info?.failing || [];
           const names = failing.length ? `: ${failing.length} failing: ${failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${failing.length > 3 ? '; …' : ''}` : '';
           if (!t.ok && t.info?.releaseNote) throw new Ret('release note conflict with main: merge origin/main and keep main\'s shipped sections', r.steps.at(-1).tail, { conflicts: ['docs/release_note/README.md'] });
-          if (!t.ok) throw new Ret(t.info?.timedOut ? `tests timed out after ${c.testTimeoutMin} min` : `tests red (exit ${t.info?.code})${names}`, r.steps.at(-1).tail, failing.length ? { failing } : {});
+          if (!t.ok) throw new Ret(`${t.info?.timedOut ? `tests timed out after ${c.testTimeoutMin} min` : `tests red (exit ${t.info?.code})${names}`}${r.testLog ? ` · full output: ${r.testLog}` : ''}`, r.steps.at(-1).tail, failing.length ? { failing } : {});
         }
         if (c.uiReview && !r.revertOf) await uiGate(r, c, wt, targetSha, sha);
         if (c.deploy?.kind === 'self') {
@@ -1848,7 +1883,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const i = await run(low(INSTALL_CMD), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, env: { CI: '1' }, signal: ctl.signal });
         if (i.code !== 0 || i.timedOut || !still()) return;
       }
-      const res = await run(low(c.test), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, signal: ctl.signal,
+      const res = await loggedRun(r, `${r.id}.queued.log`, low(c.test), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, signal: ctl.signal,
         env: { GHOSTY_STATE_DIR: tmpDir, CI: '1', V2_BASE_SHA: base, TEST_SLOTS: '1' } });
       if (!still()) return;
       if (res.code !== 0 || res.timedOut) { log('test while queued red, the turn tests again', r.id); return; }

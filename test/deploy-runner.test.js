@@ -435,6 +435,11 @@ test('orphan: finished once after idle > limit; not finished on a second tick', 
   };
   const reg = fakeRegistry({ deploys: [orphan] });
   const { runner, alerts, stateDir } = make(reg);
+  // this runner ran it: its log is here, idle past the limit
+  const { mkdirSync, writeFileSync, utimesSync } = await import('node:fs');
+  mkdirSync(join(stateDir, 'deploys'), { recursive: true });
+  const old = (Date.now() - (DEFAULT_ORPHAN_IDLE_MS + 60 * 1000)) / 1000;
+  writeFileSync(join(stateDir, 'deploys', 'orphan1.log'), 'last line\n'); utimesSync(join(stateDir, 'deploys', 'orphan1.log'), old, old);
   await runner.tick();
   assert.equal(reg.deploys[0].state, 'failed');
   assert.equal(reg.calls.filter((c) => c === 'deploy finish orphan1 --status failed --tail-stdin').length, 1);
@@ -449,6 +454,22 @@ test('orphan: finished once after idle > limit; not finished on a second tick', 
   assert.equal(reg.calls.filter((c) => c === 'deploy finish orphan1 --status failed --tail-stdin').length, 1);
   assert.equal(alerts.filter(([k]) => k === 'deploy:orphan1:orphan').length, 1);
   assert.ok(reg.calls.slice(before).every((c) => !c.startsWith('deploy finish orphan1')));
+});
+
+// 2026-11-29: test servers (temp state dir, same agent name) finished live VPT deploys at 600 s from `started` alone.
+test('orphan: a running deploy with no local file of this runner is never finished, however old', async () => {
+  const orphan = {
+    id: 'foreign1', env: 'node1-vpt', scope: 'host', ref: 'main', agent: 'mgr:1',
+    state: 'running', runner: RUNNER_AGENT,
+    started: Math.floor((Date.now() - 3 * DEFAULT_ORPHAN_IDLE_MS) / 1000), created: 1,
+  };
+  const reg = fakeRegistry({ deploys: [orphan] });
+  const { runner, alerts, stateDir } = make(reg);
+  await runner.tick(); await runner.tick();
+  assert.equal(reg.deploys[0].state, 'running');
+  assert.ok(!reg.calls.some((c) => c.startsWith('deploy finish foreign1')));
+  assert.equal(alerts.filter(([k]) => k === 'deploy:foreign1:orphan').length, 0);
+  assert.equal(existsSync(join(stateDir, 'deploys', 'foreign1.log')), false, 'no log written for a deploy it never ran');
 });
 
 test('orphan: a log written recently is left alone (still running)', async () => {

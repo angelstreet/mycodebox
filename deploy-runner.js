@@ -12,7 +12,9 @@ import { recordSkipped } from './deploy-live.js';   // live truth: which hosts t
 import { mkdir, readFile, writeFile, appendFile, stat, open } from 'node:fs/promises';
 import { createWriteStream, openSync, closeSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { registryRefused } from './leases.js';
 import { autoApproveClients } from './lease-routes.js';
+export { registryRefused, LIVE_STATE_DIR } from './leases.js';
 
 export const DEFAULT_ENVS = {
   'node1-vpt': { ssh: 'proxmox', cmd: 'bash update_core.sh' },
@@ -83,6 +85,8 @@ export const OWNER_TOKEN_FILE = '~/.config/vpt-lease/owner-token';
 export const remoteLeaseCmd = (args) => `${args[0] === 'deploy' && args[1] === 'approve' ? `VPT_LEASE_TOKEN_FILE=${OWNER_TOKEN_FILE} ` : ''}~/bin/vpt-lease ${args.map(shq).join(' ')}`;
 
 export function defaultRegistry() {
+  const refused = registryRefused();
+  if (refused) return async () => ({ code: 1, stdout: '', stderr: refused });
   const custom = process.env.DEPLOY_REGISTRY;
   const argvPrefix = custom ? JSON.parse(custom) : null;
   // returns {code, stdout, stderr}
@@ -378,13 +382,17 @@ export function createDeployRunner({
 
   // If the runner process restarts mid-deploy, the in-memory `running` map is lost but the registry entry stays
   // "running" until its 90 min expiry, blocking the env queue. Finish it as failed once the log has been idle for
-  // `orphanIdleMs` (or since `started` when the log is missing). Once per id: `handledOrphans` prevents retries.
+  // `orphanIdleMs` (its newest local file). No local file: left alone (the registry's own expiry ends it). Once per id.
+  // Only a deploy this runner has local evidence of (its log, run, pid or exit file in its own logDir): a runner that never ran it
+  // (another state dir, another machine with the same agent name) must not finish it (2026-11-29: live deploys closed at 600 s).
   async function finishOrphan(d) {
     if (handledOrphans.has(d.id)) return;
     const logFile = join(logDir, `${d.id}.log`);
-    let idleSince;
-    try { idleSince = (await stat(logFile)).mtimeMs; }
-    catch { if (d.started != null) idleSince = Number(d.started); else return; }
+    let idleSince = null;
+    for (const f of [logFile, join(logDir, `${d.id}.run`), pidFile(logDir, d.id), exitFile(logDir, d.id)]) {
+      try { const m = (await stat(f)).mtimeMs; if (idleSince == null || m > idleSince) idleSince = m; } catch {}
+    }
+    if (idleSince == null) return;
     if (!Number.isFinite(idleSince)) return;
     if (idleSince < 1e12) idleSince *= 1000;                 // registry `started` is unix seconds
     if (Date.now() - idleSince < orphanIdleMs) return;

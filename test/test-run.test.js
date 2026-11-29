@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { select, ticket } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -81,4 +82,23 @@ test('ticket: two slots, a third waits, a dead holder is taken over', async () =
 test('the scope is repeated under the totals in their ℹ form', async () => {
   const { scopeLine } = await import('../scripts/test-run.js');
   assert.equal(scopeLine('50 of 330 test files (changed-only vs abc)'), 'ℹ scope 50 of 330 test files (changed-only vs abc)');
+});
+
+test('a red run read through a slow pipe still ends with every failing name and the totals', async () => {
+  const d = tmp('slow-pipe-');
+  const file = path.join(d, 'x.test.js');
+  writeFileSync(file, "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\n"
+    + "for (let i = 0; i < 3000; i++) test(`passing case ${i} ${'x'.repeat(60)}`, () => {});\ntest('the one that fails', () => assert.equal(1, 2));\n");
+  const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;   // else the inner runner reports to this one
+  const child = spawn(process.execPath, [new URL('../scripts/test-run.js', import.meta.url).pathname, file], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const exited = new Promise((r) => child.on('close', r));
+  let out = '';
+  child.stdout.setEncoding('utf8');
+  await new Promise((r) => setTimeout(r, 6000));   // nobody reads while the run writes and ends
+  child.stdout.on('data', (s) => { out += s; });
+  assert.equal(await exited, 1);
+  assert.equal(out.match(/✔ passing case /g)?.length, 3000, 'no result lost between the test file and the runner');
+  assert.match(out, /✖ failing tests:[\s\S]*the one that fails/);
+  assert.match(out, /ℹ fail 1\n/);
+  assert.match(out, /ℹ scope 1 of \d+ test files \(files given\)\n$/);
 });

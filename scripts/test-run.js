@@ -10,7 +10,7 @@
 // exit, taken over when that pid is dead.
 // Each run gets its own TMPDIR, removed on exit: the tests' mkdtemp dirs were never cleaned and ~99k piled up in /tmp.
 import { execFileSync, spawn } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync, openSync, closeSync, unlinkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -85,6 +85,15 @@ export async function ticket({ dir = process.env.TEST_SLOT_DIR || path.join(os.t
 
 export const scopeLine = (scope) => `ℹ scope ${scope}`;
 
+// Copies what is appended to `file` onto `out` until end(), which resolves once everything is handed over.
+export function follow(file, out, { everyMs = 300 } = {}) {
+  const fd = openSync(file, 'r'), buf = Buffer.alloc(65536);
+  let pos = 0;
+  const pump = () => { for (let n; (n = readSync(fd, buf, 0, buf.length, pos)) > 0; pos += n) out.write(Buffer.from(buf.subarray(0, n))); };
+  const timer = setInterval(pump, everyMs);
+  return { end: () => { clearInterval(timer); pump(); closeSync(fd); return new Promise((r) => out.write('', () => r())); } };
+}
+
 async function main() {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const all = tests(root);
@@ -103,11 +112,20 @@ async function main() {
   if (!files.length) return 0;
   const release = files.length >= BIG_RUN ? await ticket() : () => {};
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'gtr-'));   // short: unix socket paths under it must stay < 104 chars; distinct so health-watch can sweep it
-  const child = spawn(process.execPath, ['--test', '--test-concurrency=3', '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
+  // node writes to a file, which we forward: with --test-force-exit its writes still queued on a pipe are lost at exit, and with them
+  // the failure list and the totals (2026-11-29: a red lane run named no failing test). Each file's own results: test-blocking-stdio.js
+  const outFile = path.join(tmp, 'test-run.out');
+  const outFd = openSync(outFile, 'w');
+  const forward = follow(outFile, process.stdout);
+  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', '--test-concurrency=3', '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
    
-    { cwd: root, stdio: 'inherit', env: { ...process.env, TMPDIR: tmp } });
+    { cwd: root, stdio: ['inherit', outFd, outFd], env: { ...process.env, TMPDIR: tmp } });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
-  const code = await new Promise((r) => child.on('exit', (c, s) => r(c ?? (s ? 1 : 0))));
+  let killedBy = null;
+  const code = await new Promise((r) => child.on('exit', (c, s) => { killedBy = s; r(c ?? (s ? 1 : 0)); }));
+  closeSync(outFd);
+  await forward.end();
+  if (killedBy) console.log(`test-run: the test runner was ended by ${killedBy}: its output stops where it was`);
   release();
   rmSync(tmp, { recursive: true, force: true });
   // again under node's totals, in their "ℹ" form: a `tail` or `grep ℹ` of the run shows what the pass count covers (2026-11-28:
@@ -115,4 +133,5 @@ async function main() {
   console.log(scopeLine(scope));
   return code;
 }
-if (import.meta.url === `file://${process.argv[1]}`) process.exit(await main());
+// exitCode, not exit(): our own writes to a pipe must drain too
+if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = await main();
