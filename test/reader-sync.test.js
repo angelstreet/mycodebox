@@ -63,7 +63,7 @@ test('warm: never loaded first, then by what changed; a quiet session is left al
 
 test('app wiring: new text pokes the visible reader, a click does too, every status warms the others', () => {
   const s = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(s, /if \(!first && visibleReader\(session\)\) liveReader\.poke\(session\);/);
+  assert.match(s, /if \(!first && visibleReader\(session\)\) \{ liveReader\.poke\(session\);/);
   assert.match(s, /liveReader\.poke\(name\);/);
   assert.match(s, /\n  warmReaders\(\);\n/);
   assert.match(s, /!state\.reader \|\| document\.hidden/);

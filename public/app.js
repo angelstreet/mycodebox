@@ -44,6 +44,7 @@ import { linkFilePaths, linkUrls } from '/file-links.js';
 import { TOOL_LINE } from '/tool-lines.js';
 import { createLiveSync, nextWarm } from '/reader-sync.js';
 import { promptBoxOf } from '/reader-prompt.js';
+import { liveTailOf } from '/reader-live.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
 
 const $  = (q) => document.querySelector(q);
@@ -1008,7 +1009,7 @@ function writeToTerm(session, pane, dims) {
       const first = entry.lastPane == null;
       entry.lastPane = pane;
       paintTerm(session);
-      if (!first && visibleReader(session)) liveReader.poke(session);
+      if (!first && visibleReader(session)) { liveReader.poke(session); if (stateOf(session) === 'working') repaintReader(session); }   // the screen's newest reply at once (reader-live.js)
     }
   }
   onPane(session, pane);
@@ -2979,6 +2980,8 @@ function paintReader(cell, n, opts = {}) {
       .map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() && !RULE_RE.test(l)).slice(-24).join('\n'));
     if (tail) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
   }
+  // The reply on screen that the session file does not hold yet (reader-live.js; working only, the box above is waiting only): the reader shows it with the terminal, not 1-3 s later.
+  if (text && stateOf(n) === 'working') { const live = liveTailOf(stripAnsi(state.paneText.get(n) || ''), text); if (live) text = `${text}\n\n${live}`; }
   if (!state.toolOpen.has(n)) state.toolOpen.set(n, new Set());
   const body = text && text.trim() ? withFileLinks(renderReply(text, sendersOf(n), state.toolOpen.get(n), n), n) : '<div class="rd-empty">' + (!c || c.busy || c.failed ? (c && c.failed ? 'could not load \u2014 retrying\u2026' : 'loading\u2026') : 'no reply yet \u2014 tap &gt;_ for terminal') + '</div>';
   // The clipboard menu selects reply, full transcript or summary independently of the current reader mode.
