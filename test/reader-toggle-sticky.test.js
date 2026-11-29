@@ -11,3 +11,7 @@ test('the reader mode switch is sticky at the top of the scrolling reader', () =
   assert.match(rule, /position:sticky/);
   assert.match(rule, /top:0/);
 });
+test('the top switch is for phones only: hidden at every width that shows the one under the composer (owner 2026-11-29)', () => {
+  assert.ok(css.includes('@media (min-width: 721px){ .reader .rd-more[data-act=less], .reader .rd-more[data-act=more]{ display:none; } }'));
+  assert.ok(css.includes('@media (max-width: 720px){ .dock .dmodel{ display:none; } }'));
+});

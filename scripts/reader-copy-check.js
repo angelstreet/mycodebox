@@ -97,7 +97,7 @@ try {
     await copy('reply', reply);
     await copy('full', full);
     assert.ok(transcriptRequests.some((q) => q === ''), 'full copy requested unbounded text');
-    await page.locator('.reader .rd-more[data-act="less"]').first().click();
+    await page.locator('.reader .rd-more[data-act="less"]').first().evaluate((b) => b.click());   // hidden above phone width
     await trigger.focus(); await page.keyboard.press('ArrowDown');
     await menu.waitFor({ state: 'visible' }); await waitFull();
     await page.waitForFunction(() => document.activeElement?.dataset.copyKind === 'reply');

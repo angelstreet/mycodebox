@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No more "last reply only" bar over the conversation on desktop** — the switch under the message box does the same job, so the top one now shows on phones only · area: dashboard
+
 - **The "go on with a minor choice" rule is under design (2026-11-28).** `ownerStopProceed` is set to `off` (record-only): such a stop reaches the owner again, and the verdict is still recorded for the trial. AGENTS.md no longer tells sessions to go on with a minor choice by themselves.
 - **A refused send keeps your text** — when the refusal came back at once, a delayed clean-up of the message box erased the text that had just been given back · area: dashboard
 
