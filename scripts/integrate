@@ -157,7 +157,7 @@ case "$cmd" in
     case "$BRANCH" in ""|HEAD) die "name the branch: integrate request <branch>" ;; esac
     # The lane merges what origin has. A request sent before its commit was pushed merges nothing new, and the lane still deploys:
     # twice in one hour on 2026-11-13 (docs/reviews/2026-11-13-stb3-variant-hour.md). Refuse it here, before it costs a lane cycle.
-    _loc=$(git rev-parse --verify -q "refs/heads/$BRANCH" 2>/dev/null)
+    _loc=$(git rev-parse --verify -q "refs/heads/$BRANCH" 2>/dev/null); _rem=
     if [ "$PUSHCHECK" = 1 ] && [ -n "$_loc" ]; then
       if _ls=$(git ls-remote origin "refs/heads/$BRANCH" 2>/dev/null); then
         _rem=$(printf '%s\n' "$_ls" | sed -n '1s/[[:space:]].*//p')
@@ -179,6 +179,8 @@ case "$cmd" in
     [ -n "$MAC" ] || { [ "$(uname -s)" = Darwin ] && MAC=${SESSION:-mac}; }
     ORIGIN=$(git remote get-url origin 2>/dev/null)
     BODY="{\"branch\":\"$(json_esc "$BRANCH")\",\"cwd\":\"$(json_esc "$PWD")\""
+    # the origin tip read above: an --approved-by approves exactly this commit (a later push needs a new approval)
+    case "$_rem" in [0-9a-f]*) [ ${#_rem} -ge 40 ] && BODY="$BODY,\"sha\":\"$_rem\"" ;; esac
     WT=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$WT" ] && BODY="$BODY,\"worktree\":\"$(json_esc "$WT")\""
     [ -n "$REPO" ] && BODY="$BODY,\"repo\":\"$(json_esc "$REPO")\""
     [ -n "$DEPLOY" ] && BODY="$BODY,\"deploy\":\"$(json_esc "$DEPLOY")\""

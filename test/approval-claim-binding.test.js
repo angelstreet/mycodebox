@@ -1,7 +1,9 @@
-// An approval claim counts for the session the request comes from, and covers the commit that was returned for approval.
+// An approval claim counts for the session the request comes from, and covers the commit it names (the CLI sends the origin tip),
+// else the commit that was returned for approval.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { createIntegrationLane } from '../integration-lane.js';
 import { createIntegrationRoutes } from '../integration-routes.js';
 import { createPeerSession, parentOf } from '../peer-session.js';
@@ -119,4 +121,49 @@ test('peerSession: the connection owner is followed up to its tmux pane', async 
   assert.equal(await mkPeer(line, [{ pid: 300, name: 'manager' }])({ socket: {} }), null, 'no ports');
   const two = 'users:(("a",pid=500,fd=5),("b",pid=700,fd=5))';
   assert.equal(await mkPeer(two, [{ pid: 300, name: 'manager' }])(req), null, 'holders in different places');
+});
+
+// int-1a227c8adcc07a8a7 (2026-11-29): approved while queued at the returned commit, the branch moved, the manager approved again;
+// the coalesced update kept the old commit and the turn was returned approvalStale. A re-approval naming the tip binds to it.
+const tipOf = (w, b) => execFileSync('git', ['-C', w.remote, 'rev-parse', `refs/heads/${b}`], { encoding: 'utf8' }).trim();
+const queuedLane = (w, stateDir) => createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg() } }, notify: () => {}, managerItem: () => {}, journal: () => {},
+  managerSessions: () => ['manager'], pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
+
+test('a re-approval of a queued request binds to the tip it names; a push after it still voids it', async () => {
+  const w = makeWorld(); w.branch('infra', infra);
+  const { lane, stateDir } = mk(w);
+  const first = await lane.wait(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker' }).id, 30000);
+  assert.equal(first.outcome, 'needs_approval');
+  lane.stop();
+  const held = queuedLane(w, stateDir);   // not started: requests stay queued, as behind a busy lane
+  const q = held.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager', sha: first.branchSha });
+  assert.equal(held.get(q.id).approvedSha, first.branchSha);
+  w.branch('infra', { 'scripts/update_core.sh': 'echo changed\n' });
+  const tip2 = tipOf(w, 'infra');
+  const again = held.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager', sha: tip2 });
+  assert.equal(again.id, q.id, 'coalesced');
+  assert.equal(held.get(q.id).approvedSha, tip2, 'the re-approval covers the tip it named');
+  held.start();
+  const r = await held.wait(q.id, 30000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.branchSha, tip2);
+  held.stop();
+});
+
+test('an approval naming a tip, then a push with no new approval: returned approvalStale', async () => {
+  const w = makeWorld(); w.branch('infra', infra);
+  const stateDir = tmp('lane-claim-');
+  const held = queuedLane(w, stateDir);
+  const tip1 = tipOf(w, 'infra');
+  const q = held.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', claimant: 'manager', approvedBy: 'manager', sha: tip1 });
+  assert.equal(held.get(q.id).approvedSha, tip1);
+  const before = w.main();
+  w.branch('infra', { 'scripts/update_core.sh': 'echo pushed after the approval\n' });
+  held.start();
+  const r = await held.wait(q.id, 30000);
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.equal(r.outcome, 'needs_approval');
+  assert.equal(r.approvalStale.approvedSha, tip1);
+  assert.equal(w.main(), before, 'nothing merged');
+  held.stop();
 });

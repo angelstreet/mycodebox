@@ -1601,7 +1601,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return { honoured: false, refused: true };
     }
     delete r.approvalRefused;
-    if (by) { r.approvedBy = by; r.approvedAt = iso(); const sha = reviewedSha(r); if (sha) r.approvedSha = sha; else delete r.approvedSha; } else { delete r.approvedBy; delete r.approvedSha; }
+    // The approval covers the tip the approver's request names (the CLI sends the origin tip it read), so a re-approval of a
+    // queued request after a push binds to the new commit (manager 2026-11-29: int-1a227c8adcc07a8a7 kept be43d18 and was
+    // returned approvalStale). A caller naming no full sha keeps the old binding: the commit last returned for approval.
+    // Either way a later push without a new approval voids it (approvalStale at evaluate).
+    const named = /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(String(input.sha || '')) ? String(input.sha) : null;
+    if (by) { r.approvedBy = by; r.approvedAt = iso(); const sha = named || reviewedSha(r); if (sha) r.approvedSha = sha; else delete r.approvedSha; } else { delete r.approvedBy; delete r.approvedSha; }
     if (wantsMigration) { r.migrationApplied = true; r.migrationAppliedBy = by; r.migrationAppliedAt = iso(); }
     else delete r.migrationApplied;
     return { honoured: !!by, refused: false };
