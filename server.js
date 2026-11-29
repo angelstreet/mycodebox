@@ -102,6 +102,7 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
+import { paneReusable } from './pane-reuse.js';
 import http from 'node:http';
 import https from 'node:https';
 import { WebSocketServer } from 'ws';
@@ -299,15 +300,15 @@ async function listSessions() {
 
 // session -> { pid, cmd, cols, rows, dead }  (active pane of the active window)
 async function listPanes() {
-  const fmt = '#{session_name}|#{pane_pid}|#{pane_current_command}|#{pane_width}|#{pane_height}|#{pane_dead}|#{window_active}|#{pane_active}|#{alternate_on}|#{history_size}|#{pane_current_path}';
+  const fmt = '#{session_name}|#{pane_pid}|#{pane_current_command}|#{pane_width}|#{pane_height}|#{pane_dead}|#{window_active}|#{pane_active}|#{alternate_on}|#{history_size}|#{window_activity}|#{pane_current_path}';
   const out = new Map();
   try {
     const { stdout } = await exec(TMUX, ['list-panes', '-a', '-F', fmt]);
     for (const line of stdout.split('\n').filter(Boolean)) {
-      const [name, pid, cmd, cols, rows, dead, wa, pa, alt, hist, ...cwdParts] = line.split('|');
+      const [name, pid, cmd, cols, rows, dead, wa, pa, alt, hist, winAct, ...cwdParts] = line.split('|');
       const active = wa === '1' && pa === '1';
       if (out.has(name) && !active) continue;
-      out.set(name, { pid: Number(pid), cmd, cols: Number(cols), rows: Number(rows), dead: dead === '1', alt: altScrollApplies({ alt: alt === '1', history: Number(hist) }), cwd: cwdParts.join('|') });
+      out.set(name, { pid: Number(pid), cmd, cols: Number(cols), rows: Number(rows), dead: dead === '1', alt: altScrollApplies({ alt: alt === '1', history: Number(hist) }), winAct: Number(winAct) || 0, cwd: cwdParts.join('|') });
     }
   } catch {}
   return out;
@@ -1896,6 +1897,10 @@ function activityText(pane) {
   return pane.replace(/ {2,}(?:\x1b\[[0-9;]*m)*Tip: [^\n]*/g, '');
 }
 
+// An idle pane is not captured again (pane-reuse.js); session -> { at, winAct } of the last real capture.
+const captureMeta = new Map();
+const paneUnchanged = (name, snap, p, now) => paneReusable(captureMeta.get(name), snap, p, now);
+
 async function pollOnce() {
   const [sessions, panes, table] = await Promise.all([listSessions(), listPanes(), processTable()]);
   const now = Date.now();
@@ -1910,8 +1915,12 @@ async function pollOnce() {
     // Full scrollback only for sessions with an open card/cell (a WebSocket viewer); the rest
     // get the tail, which is all the state, reply and manager parsing need. Saves tmux CPU.
     const depth = wsBySession.has(s.name) ? PANE_LINES : PANE_LINES_BG;
-    if (!p.dead) {
+    const prevSnap = lastSnapshots.get(s.name);
+    if (!p.dead && paneUnchanged(s.name, prevSnap, { ...p, depth }, now)) pane = prevSnap.pane;
+    else if (!p.dead) {
+      const at = now;
       try { pane = await capturePane(s.name, depth); } catch { failed = true; }
+      if (!failed) captureMeta.set(s.name, { at, winAct: p.winAct });
     }
     const offline = p.dead || failed;
     const prev = lastSnapshots.get(s.name);
@@ -2076,7 +2085,7 @@ async function pollOnce() {
     const crashState = crashResumeStates.get(s.name);
     if (crashState) { crashState.scriptBusy = scriptBusy; crashState.input = status[s.name].stall?.draft || ''; crashState.model = t.model; }
   });
-  for (const k of [...lastSnapshots.keys()]) if (!status[k]) lastSnapshots.delete(k);
+  for (const k of [...lastSnapshots.keys()]) if (!status[k]) { lastSnapshots.delete(k); captureMeta.delete(k); }
   for (const k of [...track.keys()]) if (!status[k]) track.delete(k);
   for (const k of [...metaCache.keys()]) if (!status[k]) metaCache.delete(k);
   for (const k of [...crashResumeStates.keys()]) if (!status[k]) crashResumeStates.delete(k);
@@ -4278,6 +4287,8 @@ server.listen(PORT, HOST, async () => {
     contains: async (live, newer, older) => { try { await exec('git', ['-C', live, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } },
     onResult: (r, v) => {
       tasks.live(r, { verdict: v.ok ? 'match' : v.live?.contains === false ? 'mismatch' : 'failed', running: v.live?.running || null, reason: v.reason || null });
+      const up = v.ok && Date.parse(v.units?.find((u) => u.unit === 'ghosty-sessions')?.startedAt || '');
+      if (up) integrationLane.markLive(r.id, up);   // integrate status then shows the live time
       // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
       const who = r.forSession || r.session;
       const ro = v.ok ? null : tasks.reopen(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });

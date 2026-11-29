@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- The dashboard no longer re-captures a session's screen when nothing was printed in it since the last capture (tmux window activity, a full capture every 30 s anyway): most of the ~10 tmux processes a second it started for idle sessions. · area: host
+
+- New command `codebox-spawns` (`scripts/codebox-spawns.js`): which short-lived processes load the box and who starts them, by group and command, over a few seconds. `top` and `ps` never show them and codebox has no tracing tools. · area: host
+
+- A self-deploy's result says the change is not live until the restart, and `integrate status <id>` shows "live HH:MM:SS" once the restart check saw ghosty-sessions start on it. · area: integration
+
 - **A session named with a date keeps its device lease (bug-c7e5b53a)** — `-20261129` at the end of an agent name was read as a process id, and such sessions recorded no real holder; now only a number up to 4194304 can be a pid, and any live tmux session of that name records its pane pid, so closing it frees its leases · area: leases
 
 - **An owner answer typed on a session card closes its question** — a bare "1" on the card now closes the owner question that session is stopped on (Q334 stayed open after the owner answered), only when exactly one question is open for it and its stop still points at it; otherwise the manager is told and nothing closes. A session that moves on no longer closes a permission question by itself (Q335 was closed that way), and the manager hears of every question closed without a tap. In plain words: answered questions leave your list, and no permission is ever assumed · area: manager
