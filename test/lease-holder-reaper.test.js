@@ -1,5 +1,6 @@
 // lease-holder-reaper: releases leases whose holder pid on this host is gone, never a live one.
 import { test } from 'node:test';
+import os from 'node:os';
 import assert from 'node:assert/strict';
 import { createHolderReaper, watchable, procStartSec } from '../lease-holder-reaper.js';
 import { tmp } from './helpers-tmp.js';
@@ -30,6 +31,13 @@ test('dead agent-name pid is released on the 2nd poll, after it was seen alive; 
   assert.equal(rel.length, 1);
   assert.deepEqual(rel[0].slice(0, 4), ['release', 'aaaa1111', '--by', 'lease-holder-reaper']);
   assert.match(rel[0][5], /^holder-gone: released stale lease aaaa1111: holder pid 4242 is gone$/);
+});
+
+test('a pid the service guessed from a dated agent name is not trusted either (bug-c7e5b53a)', async () => {
+  const dated = row({ agent: 'codebox:fresh-install-20261129', holder_pid: 20261129, holder_host: os.hostname(), holder_src: 'agent-name' });
+  const h = harness({ cur: [dated] }, {});
+  for (let i = 0; i < 4; i++) await h.r.poll();
+  assert.equal(h.releases().length, 0);
 });
 
 test('a name pid never seen alive is not trusted (free-form number in a name)', async () => {

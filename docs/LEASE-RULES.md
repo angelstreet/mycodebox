@@ -128,7 +128,8 @@ Hours were lost waiting on one web host while the other was free. When the work 
   machine: they rely on `heartbeat_s` (`vpt-lease run`) and TTL only. Never release another holder's lease by hand: this does it.
   **Who checks:** the registry host cannot see the pids of processes on other machines, so on codebox the dashboard's `lease-holder-reaper.js` does the
   check every 30 s (holder_pid + holder_host == this host, else the `-<pid>` of a `codebox:<name>-<pid>` agent, which counts only after it was
-  seen alive once and never while a dashboard session of that name exists) and releases with `--by lease-holder-reaper --reason "holder-gone: ..."`.
+  seen alive once and never while a dashboard session of that name exists; this also covers a pid the service guessed from the name,
+  `holder_src: agent-name`, so a date suffix such as `-20261129` is never taken for a dead holder) and releases with `--by lease-holder-reaper --reason "holder-gone: ..."`.
   **A codebox claim always has a holder (owner 2026-11-11):** an exclusive `claim` / `run` by `codebox:<session>` made on codebox records that
   tmux session's pane pid as `holder_pid` (unless `--holder-pid` / `$VPT_HOLDER_PID` names one; `VPT_LEASE_AUTO_HOLDER=off` opts out), so
   closing the session frees its leases within a minute. **Unused grant:** a lease of a `codebox:<session>` agent that another agent waits for,
