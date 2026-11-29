@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session that asks the manager again is heard** — a new request that started like an earlier one was silently dropped for 6 hours, and the 10-minute reminder could take the answer to the previous request as its own. On 29 Nov, 8 requests never woke the manager; replayed with this change, none is dropped. Plain repeats of one unanswered request still wake only once · area: manager
+
 - **The reader shows the question a session is waiting on** — an open question or permission box was missing from the full conversation view, which stopped at the tool's name and looked frozen; it is now shown under the text and follows the terminal · area: reader
 
 - The lane can test a queued request while it waits: on main plus the requests ahead of it, at low priority, with at most one big test run on the host. At its turn a green result is reused only when the merged tree is exactly the tested one; anything else tests again. A request ahead that is returned drops the results built on it. Switch: `testWhileQueued: true` per repo (on for VirtualPyTest). In plain words: when the lane is busy, most requests no longer wait for their own tests at their turn. · area: integration lane

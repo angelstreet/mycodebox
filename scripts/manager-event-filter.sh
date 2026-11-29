@@ -42,6 +42,10 @@
 # 2026-11-12, third set (the manager's field list of wakes it did nothing on): a `needs-manager` stop is keyed like an ask (`stop|<session>|nm|<first 40
 # normalised chars>`, deduped across runs for 6 h: one Mac session re-sent the same unanswered question 3 times in 4 h); the low-priority notices
 # (`bug drain dry: 0 started` is priority low) are deferred like the default-priority ones.
+# 2026-11-29 (8 needs-manager stops of that day never woke the manager, all dropped by that key): the key also carries `stopTurn` (manager-events.js: the session's
+# last finished turn, else the last send to it). Re-sends of one stop share it and stay one wake; a request made after an answer or after new work has a
+# new one and wakes. Without it (Mac sessions) the 6 h rule above stands, and stop-answer.js is the 10-minute backstop. Quotes and backslashes are left
+# out of stop keys: awk reads a key up to the first quote, so a quoted word near the start merged different requests into one.
 # 2026-11-15 (bug-2279681a, the manager's list of wakes it did nothing on): time-box alerts (`time-box:*`) and a no-progress of a non-Claude session are deferred even though
 # no-progress is urgent; a disk / quota alert under 95% never closes the batch window (policy urgent applies from 95%); the manager's own undelivered integration result
 # (`int-*:*:manager:undelivered`) and the stops of the `cmtest-*` probe sessions are dropped. test/manager-event-filter.test.js pins each.
@@ -77,12 +81,12 @@ jq -c --unbuffered --argjson policy "$POLICY" '
     | gsub("·\\s*[0-9][0-9hms ]*·\\s*[0-9.]+[kM]?\\s*tok\\s*";"")
     | sub("^\\S+ asks:\\s*";"") | sub("^STATUS:\\s*[a-z-]+\\s*[·:—-]?\\s*";"")
     | sub("^(decision for you|the topic is \"[^\"]*\")\\s*—\\s*needs you\\s*(\\[hard: [a-z ]+\\]\\s*)?";"") | sub("^lease reason:\\s*";"")
-    | gsub("[`*]";"") | gsub("\\s";"") | ascii_downcase | .[0:40]);
+    | gsub("[`*\"\\\\]";"") | gsub("\\s";"") | ascii_downcase | .[0:40]);
   def nmish: ((.kind//"")|tostring|test("(^|:)needs-manager$"));
   def nmsess: (((.key//"")|tostring)|sub(":needs-manager$";""));
   def nmnorm: (((.body//"")|tostring)
     | gsub("·\\s*[0-9][0-9hms ]*·\\s*[0-9.]+[kM]?\\s*tok\\s*";"") | sub("^\\S+ needs the manager:\\s*";"")
-    | gsub("[`*]";"") | gsub("\\s";"") | ascii_downcase | .[0:40]);
+    | gsub("[`*\"\\\\]";"") | gsub("\\s";"") | ascii_downcase | .[0:40]);
   # A stop that is a wait (a time, a lease held by someone, a queue, "waiting on"): the blocked check sends it back to the session; the manager reads it with its next wake.
   def waitish: (((.body//"")|tostring)|test("\\b(kept free|held|reserved|free)\\b[^.;]{0,40}\\buntil [0-9]{1,2}:[0-9]{2}|\\b(held|leased) by\\b|\\bis (held|leased)\\b|\\bwaiting on\\b|\\bwaits? (on|for)\\b|\\byielded\\b|\\bqueued (claims?|next|behind)";"i"));
   # Notices the manager left alone on 2026-11-11: they ride with the next wake, unless the policy file makes the kind urgent or pass (waiting, hold, no-progress, quota are urgent by default).
@@ -112,7 +116,7 @@ jq -c --unbuffered --argjson policy "$POLICY" '
     or ((((.session//"")=="done-check") or ((.session//"")=="goal-check") or ((.kind//"")|tostring|test("^session-closed:"))) and ((.priority//"default")=="default"))
     or (((.kind//"")|tostring|test("^(kpi-|pokestall-|pokemon-daily-|mobile-orchtnet-owner$|opus-openexit$|content-|mi-bugs-|pi1-load-|task208-)")) and ((.priority//"default")=="default"));
   select(pol != "ignore") | select(pol == "pass" or (routine|not))
-  | {k:(if stopish then ("stop|"+stopsess+"|"+stopnorm) elif nmish then ("stop|"+nmsess+"|nm|"+nmnorm) elif ((.kind=="disk" or .kind=="quota") and (pct != null) and (pct < 95)) then ("pctx|"+((.key//.kind)|tostring|gsub("\\s";""))+"|"+((pct/5|floor)|tostring)) else (.session//"")+"|"+.kind+"|"+(if .kind=="health" then (.key//"") else ((.body//"") as $b | (if ($b|test("needs-owner:")) then ($b|capture("needs-owner:(?<q>[^\\[]*)").q) else $b end) | gsub("·\\s*[0-9][0-9hms ]*·\\s*[0-9.]+[kM]?\\s*tok\\s*";"")|gsub("\\s";"")|.[0:80]) end) end),
+  | {k:(if stopish then ("stop|"+stopsess+"|"+stopnorm) elif nmish then ("stop|"+nmsess+"|nm|"+nmnorm+(if .stopTurn then "|t"+(.stopTurn|tostring) else "" end)) elif ((.kind=="disk" or .kind=="quota") and (pct != null) and (pct < 95)) then ("pctx|"+((.key//.kind)|tostring|gsub("\\s";""))+"|"+((pct/5|floor)|tostring)) else (.session//"")+"|"+.kind+"|"+(if .kind=="health" then (.key//"") else ((.body//"") as $b | (if ($b|test("needs-owner:")) then ($b|capture("needs-owner:(?<q>[^\\[]*)").q) else $b end) | gsub("·\\s*[0-9][0-9hms ]*·\\s*[0-9.]+[kM]?\\s*tok\\s*";"")|gsub("\\s";"")|.[0:80]) end) end),
      u:((.kind!="bug") and (lowdisk|not) and (selfappr|not) and (timebox|not) and (noclaude|not) and (pol=="urgent" or ((.priority//"")=="high") or ((.priority//"")=="urgent"))),
      d:(((.kind=="bug") and (pol!="urgent") and (pol!="pass"))
         or (stopish and waitish and ((((.body//"")|tostring)|test("needs-owner"))|not) and (pol!="pass"))

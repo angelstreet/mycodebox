@@ -81,7 +81,7 @@ export function classifyKey(key) {
 //   annotate(event, cls) (optional): async, returns the `jev` value to put on the line (TASK-47 G10, wake-shadow.js) or
 //   undefined for none. It is awaited BEFORE the serialised append chain, so one slow call never blocks other events;
 //   it must answer within its own cap and never throw (a throw / reject is treated as "no annotation").
-export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null } = {}) {
+export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null } = {}) {
   const fsp = fsMod || { mkdir, stat, rename, appendFile, readFile };
   const file = join(stateDir, FILE_NAME);
   const oldFile = join(stateDir, FILE_NAME_OLD);
@@ -149,6 +149,13 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     rec.url = typeof event.url === 'string' ? event.url : '/';
     rec.priority = typeof event.priority === 'string' ? event.priority : 'default';
     if (event.turn && typeof event.turn === 'object') rec.turn = event.turn;   // the stopped turn: { elapsedMs, tokens, status, info, line, source }
+    // which stop this request belongs to (turnOf: the session's last finished turn, else the last send to it). A re-send of one stop keeps it;
+    // an answer or new work ends in a new turn, so the same words are then a new request for this dedupe and the wake filter's (2026-11-29: 8 never woke).
+    if (turnOf && cls.session && /(^|:)needs-manager$/.test(cls.kind)) {
+      let id = null;
+      try { id = turnOf(cls.session); } catch (e) { console.error('[manager-events] turnOf', e.message); }
+      if (Number.isFinite(id) && id > 0) rec.stopTurn = id;
+    }
     // a session's question: the manager reads "in doubt: ask Opus" with the command (doubt.js); absent on owner-floor asks
     const ask = eventDoubt({ key: event.key, session: cls.session && !event.key.startsWith('mac:') ? cls.session : event.session || event.key.replace(/:[^:]+$/, ''), title: rec.title, body: String(event.body || '') });
     if (ask) rec.askOpus = ask;
@@ -160,7 +167,7 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
   let seeded = false;
   // the metered STATUS line (elapsed / tokens differ between two sightings of one stop) is not part of the signature, unless it is all there is
   const sigText = (r) => { const t = String(r.body || r.title || ''); const rest = t.replace(/^STATUS: [^\n]*\n?/, ''); return rest.trim() ? rest : t; };
-  const sigOf = (r) => [r.session || r.key, r.kind, sigText(r).replace(/\s+/g, '').slice(0, 160)].join('\u0000');
+  const sigOf = (r) => [r.session || r.key, r.kind, sigText(r).replace(/\s+/g, '').slice(0, 160), r.stopTurn || ''].join('\u0000');
   async function seedSeen() {
     seeded = true;
     try {
