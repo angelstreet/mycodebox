@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The phone session list shows every session again** — phones applied a hidden "tasks only" filter by default, so with one TASK session the list showed only that one, with no button to turn it off. The filter is now off by default and never applies on phones · area: dashboard
+
 - **The lane turn no longer waits for the UI review (`uiReviewInTurn: 'never'`, five stages)** — on 11-29 a request with a visual diff spent a median 6.3 min in the turn (max 85 min), mostly its UI review, re-run each time main moved. The verdict now belongs to the branch commit: one made while queued counts whatever landed since; with none ready the merge goes ahead and the pushed merge is reviewed after. A late fail reopens the task with its developer (`returned_after_deploy`, the merge stays). Default `wait` keeps the old behaviour · area: integration lane
 
 - **A suggestion approved by the later second review now reaches its session** — it was only recorded: no message and no new round, so approved work was missed. A yes now starts the round and tells the session; a no wakes nobody. A summary reminder also waits 2 minutes after another message to that session, then goes out later · area: suggestions
