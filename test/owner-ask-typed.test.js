@@ -25,9 +25,11 @@ test('a bare "1" from the owner closes the one open ask its stop names, with the
   }
 });
 
-test('the needs-owner / needs-manager stop the ask was filed during counts, without the id in it', async () => {
+test('the needs-owner stop the ask was filed during counts without the id; a needs-manager stop must name it', async () => {
   const f = seed([ask(1)]);
-  assert.equal((await recordOwnerTyped(f, { session: 'S1', text: '2', now, stop: { status: 'needs-manager', excerpt: 'needs the owner', at: T0 } }))?.id, 'Q1');
+  assert.equal((await recordOwnerTyped(f, { session: 'S1', text: '2', now, stop: { status: 'needs-owner', excerpt: 'needs the owner', at: T0 } }))?.id, 'Q1');
+  const g = seed([ask(1)]);
+  assert.equal((await recordOwnerTyped(g, { session: 'S1', text: '1', now, stop: { status: 'needs-manager', excerpt: 'Q1 filed for the owner', at: T0 } }))?.id, 'Q1');
 });
 
 test('nothing is guessed: another question since, two open asks, an option out of range or no stop close nothing', async () => {
@@ -36,6 +38,7 @@ test('nothing is guessed: another question since, two open asks, an option out o
     [[ask(1)], '1', later, /does not point at Q1/],
     [[ask(1)], '1', { status: 'running', excerpt: 'working', at: T0 }, /does not point at Q1/],
     [[ask(1)], '1', null, /no stop is known/],
+    [[ask(1)], '1', { status: 'needs-manager', excerpt: 'STATUS: needs-manager: 1 merge / 2 hold', at: T0 }, /does not point at Q1/],
     [[ask(1), ask(2, { session: 'S1', source: undefined })], '1', { status: 'needs-owner', excerpt: 'Q1', at: T0 }, /2 open asks/],
     [[ask(1)], '4', { status: 'needs-owner', excerpt: 'Q1', at: T0 }, /not one of the 3 options/],
   ]) {

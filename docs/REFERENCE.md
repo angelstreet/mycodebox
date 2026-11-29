@@ -2137,8 +2137,9 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
 - **An answer typed on the session card** (`recordOwnerTyped`, manager 2026-11-29, Q334): when the send is not the popup wording, a bare
   option from the owner (`1`, `1.`, `option 1`) closes an ask (`via:"owner-typed"`, the option's label in `answer`) only when nothing is
   guessed: exactly one open ask belongs to that session (`session` = it or `manager:<it>`, or `source` = it), the number is one of its
-  options, and the session's stop at the send still points at it (the stop text names the Q id, or it is the `needs-owner` /
-  `needs-manager` stop the ask was filed during; `stallOf` carries the stop's start `at`). Otherwise nothing closes and the manager gets
+  options, and the session's stop at the send still points at it (the stop text names the Q id, or it is the `needs-owner` stop
+  the ask was filed during; `stallOf` carries the stop's start `at`). A `needs-manager` stop counts only when it names the id: it shows
+  the session's own options, which may differ from those of an ask the manager filed during it. Otherwise nothing closes and the manager gets
   `<s>:owner-typed-unmatched` with the reason: a floor answer is never guessed.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
   than `GHOSTY_ASK_STALE_H` (default 48 h) prints `!! ask-stale <id> <session> <age>h "<question>"`. The sweep re-verifies it today:

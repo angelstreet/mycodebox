@@ -484,8 +484,8 @@ export async function recordOwnerAnswer(file, { session = '', by = 'owner', text
 // Q334: the owner typed a bare "1" on the session's card; only the popup wording above closes a line, so the ask stayed open.
 // A bare option number closes an ask only when nothing is guessed: the send is the owner's, exactly one open ask belongs to
 // that session (filed by it, or by the manager for it: "manager:<s>" / source), the number is one of its options, and the
-// session's stop at the send still points at that ask (its text names the Q id, or it is the needs-owner / needs-manager stop
-// the ask was filed during). Anything else closes nothing and returns `unmatched` for the manager. -> null | { id, option, label }
+// session's stop at the send still points at that ask (its text names the Q id, or it is the needs-owner stop the ask was
+// filed during; a needs-manager stop shows the session's own options, which may differ from the ask's, so it must name the id). Anything else closes nothing and returns `unmatched` for the manager. -> null | { id, option, label }
 // | { unmatched, ids }. `stop`: { status, excerpt, at } of the session at the send (manager.js stallOf), or null.
 const BARE_OPTION = /^\s*(?:option\s*)?(\d{1,2})\s*[.)]?\s*$/i;
 export async function recordOwnerTyped(file, { session = '', by = 'owner', text, stop = null, now = new Date() } = {}) {
@@ -504,7 +504,7 @@ export async function recordOwnerTyped(file, { session = '', by = 'owner', text,
     if (k < 1 || k > opts.length) return { unmatched: `"${k}" is not one of the ${opts.length} options of ${a.id}`, ids };
     const words = String(stop?.excerpt || '');
     const names = new RegExp(`\\b${a.id}\\b`).test(words);
-    const filedDuring = /^needs-(?:owner|manager)$/i.test(String(stop?.status || '').trim()) && Number.isFinite(Date.parse(stop?.at)) && Date.parse(a.at) >= Date.parse(stop.at);
+    const filedDuring = /^needs-owner$/i.test(String(stop?.status || '').trim()) && Number.isFinite(Date.parse(stop?.at)) && Date.parse(a.at) >= Date.parse(stop.at);
     if (!names && !filedDuring) return { unmatched: `the session's stop at the send does not point at ${a.id} (it asked something else since, or no stop is known)`, ids };
     const label = String(opts[k - 1]).trim().slice(0, 300);
     await appendFile(file, JSON.stringify({ at: now.toISOString(), id: a.id, state: 'answered', answer: `option ${k}: ${label}`, via: 'owner-typed', session: String(session) }) + '\n');
