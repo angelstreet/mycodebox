@@ -28,7 +28,9 @@ const POLL_MAX_MS = 10 * 60e3; // renders are niced, 2 threads and one at a time
 // Returns HTML for one audio chip. The chip is inert until wireAudioChip() is called on its root.
 // `text` is what piper will read aloud (the truncated "[kind] title — body [jev pick]" body, or
 // the full stall block for [asks] events).
-export function audioChipHtml({ text, label = 'audio' } = {}) {
+// `off` (why there is nothing to read) draws only a disabled play button, never wired (owner 2026-11-29: a greyed icon, not a text hint).
+export function audioChipHtml({ text, label = 'audio', off = '' } = {}) {
+  if (off) return `<span class="audio-chip off" data-wired="1" aria-label="${label}" title="${off}"><button class="ac-play" type="button" aria-label="${label}" disabled>${icon('play', 14)}</button></span>`;
   const safe = String(text || '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c]));
   return `<span class="audio-chip" data-text="${safe}" aria-label="${label}">
     <button class="ac-play" type="button" aria-label="Play audio" title="Play audio">${icon('play', 14)}</button>

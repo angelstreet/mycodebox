@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Dev-only real-browser check of the reader's play button on a running dashboard (the deployed one after a deploy, or a worktree server):
-// the chip reads the session's `Summary:` lines only (owner 2026-11-28), or shows the "no summary yet" hint when the reply has none.
+// the chip reads the session's `Summary:` lines only (owner 2026-11-28), or is a disabled play button when the reply has none.
 // Not part of `npm test`; playwright-core is NOT a dependency (same recipe as reader-width-check.js):
 //   PLAYWRIGHT_CORE=/path/to/playwright-core node scripts/reader-audio-check.js <baseUrl> <session> [outDir]
 // Read-only on the dashboard: /api/tts (captured, never synthesised), /api/resize and every non-GET /api/layout are answered in the
@@ -59,8 +59,10 @@ try {
     check('play sends one TTS request', posts.length === 1, `${posts.length}`);
     check('the spoken text is the summary only', posts[0] === expected, `${(posts[0] || '').length} chars`);
   } else {
-    check('no play chip without a summary', await chip.count() === 0);
-    check('the "no summary yet" hint is shown', await card.locator('.rd-nosum').count() === 1);
+    check('without a summary the play button is shown disabled', await chip.count() === 1 && await chip.locator('.ac-play').isDisabled());
+    await chip.locator('.ac-play').click({ force: true });
+    await page.waitForTimeout(500);
+    check('clicking it sends no TTS request', posts.length === 0, `${posts.length}`);
   }
   const shot = join(out, `reader-audio-${session}.png`);
   await page.screenshot({ path: shot });

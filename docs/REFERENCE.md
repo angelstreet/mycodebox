@@ -2961,7 +2961,7 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   (`conversation.js` `lastReplyText`: the assistant text since the owner's last prompt), else the pane's closing text (the one the
   done-check reads), else the reply (a Mac session's last stop).
 - The reader's play button reads the summary only (owner 2026-11-28: "has to be the summary only"); never the STATUS line, the reply
-  or the conversation. No summary in the turn: no play button, a muted "no summary yet" hint (`.rd-nosum`) in its place.
+  or the conversation. No summary in the turn: the play button is shown disabled (`.audio-chip.off`, the reason in its tooltip), with no text (owner, 2026-11-29).
 - The reader clipboard icon (`public/reader-copy.js`) opens three choices: latest reply, full session, or summary lines.
   Reply uses `/api/reply` independently of reader mode; full session fetches `/api/transcript/<s>` without a `max` limit when
   the menu opens, and refuses a partial result. It becomes available when loaded so the clipboard write remains in a user
@@ -2974,7 +2974,7 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   and WebSockets are answered with synthetic fixtures: live panes, layout, send and TTS are never touched.
 - `scripts/reader-audio-check.js <baseUrl> <session> [outDir]` (dev-only, `PLAYWRIGHT_CORE` like `reader-width-check.js`): opens the
   reader of one session on a running dashboard, desktop width, with `/api/tts`, `/api/resize` and layout writes answered in the browser.
-  With a summary it clicks play and checks the one TTS request is `spokenSummaryOf(summary)`; without one it checks the hint. Prints
+  With a summary it clicks play and checks the one TTS request is `spokenSummaryOf(summary)`; without one it checks that the play button is disabled and sends nothing. Prints
   the URL and a screenshot path: the browser proof for a reader change after its deploy.
 - `done-check.js` (R) `summaryGapOf` / `summaryMessage`: a closing turn with no summary or a too long one gets one push per distinct
   STATUS line, at most `SUMMARY_PUSHES_PER_DAY` (2) a day, while idle, no draft, the host quiet. When the closing-review push (C) fires
