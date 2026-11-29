@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- The integration lane's request log is compacted to one line per request when the lane starts (453 MB down to 40 MB), so a restart reads less and the disk stops filling. In plain words: the lane's history file no longer grows forever. · area: integration lane
 - **UI changes no longer hold up the integration queue** — the UI check before a merge took about 4 minutes in the one-at-a-time slot while every request behind it waited. A queued UI request is now checked while it waits, and its turn reuses that result when the merged UI files are exactly the ones checked. The check of the live pages after a deploy no longer keeps the requester waiting either: it is told "deployed" at once and handed back afterwards only if that check fails · area: integration lane
 
 - **"full until …" on one line** — the tooltip of a used-up account says "full until" and the time on one line (tooltips can now be up to 520 px wide), and the bar says "until" instead of "to" · area: dashboard

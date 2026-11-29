@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readRequests, createRequestWriter } from '../integration-log.js';
+import { readRequests, createRequestWriter, compactRequests } from '../integration-log.js';
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'intlog-')), 'integration', 'requests.jsonl');
 const lines = (f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean);
@@ -61,4 +61,21 @@ test('a failed write loses nothing: the next save is a full line', () => {
 
 test('a change line without its full line is ignored', () => {
   assert.equal(readRequests(['{"of":"int-x","set":{"state":"merged"}}', 'junk', '']).size, 0);
+});
+
+test('compactRequests keeps the latest of every request, keeps .prev, and the writer appends after it (bug-110e0eb6)', () => {
+  const f = tmp(); const w = createRequestWriter(f);
+  const a = { id: 'int-a', state: 'running', steps: [] }, b = { id: 'int-b', state: 'queued' };
+  for (let i = 0; i < 50; i++) { a.steps.push({ name: `s${i}`, tail: 'x'.repeat(200) }); w(a); }
+  w(b); a.state = 'merged'; w(a);
+  const want = readRequests(lines(f));
+  assert.equal(compactRequests(f, want, { minBytes: 1, ratio: 100 }), null);   // not worth it: untouched
+  const c = compactRequests(f, want, { minBytes: 1, ratio: 1.5 });
+  assert.ok(c && c.after < c.before);
+  assert.equal(lines(f).length, 2);
+  assert.deepEqual(plain(Object.fromEntries(readRequests(lines(f)))), plain(Object.fromEntries(want)));
+  assert.equal(fs.statSync(`${f}.prev`).size, c.before);
+  const w2 = createRequestWriter(f); b.state = 'merged'; w2(b);
+  assert.equal(readRequests(lines(f)).get('int-b').state, 'merged');
+  assert.equal(compactRequests(f, readRequests(lines(f))), null);   // under 32 MB by default
 });

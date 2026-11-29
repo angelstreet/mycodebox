@@ -4,7 +4,8 @@
 // Every save used to append the whole request with all step tails, so the file grew with the square of the steps (444 MB, 2026-11-28).
 // Changes say `of`, never `id`: code from before this format skips them and still reads the last full line.
 // A full line is written on the first save of a request by this process and on every change of state.
-// Lines are only appended, never rewritten; the file must not be head-truncated (a change line needs its full line).
+// Lines are only appended while the lane runs; the file must not be head-truncated (a change line needs its full line).
+// At start the lane compacts it to one full line per request when it holds mostly history (compactRequests, 453 MB -> 39 MB on 2026-11-29).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -63,4 +64,22 @@ export function createRequestWriter(file, { append = fs.appendFileSync } = {}) {
     checkTail = false;
     written.set(r.id, next);
   };
+}
+
+// Rewrite `file` as one full line per request (reqs: readRequests output) when the file is over minBytes and over ratio x the
+// compacted size. Atomic (tmp + rename); the old file stays as <file>.prev until the next compaction. Every reader takes the
+// latest line per id, so nothing is lost for them. -> {before, after} when it compacted, else null. Throws on a failed write.
+export function compactRequests(file, reqs, { sizeBefore, minBytes = 32 * 1024 * 1024, ratio = 3 } = {}) {
+  const before = sizeBefore ?? fs.statSync(file).size;
+  if (before < minBytes) return null;
+  const lines = [...reqs.values()].map((r) => JSON.stringify(r));
+  const after = lines.reduce((n, l) => n + Buffer.byteLength(l) + 1, 0);
+  if (before < ratio * after) return null;
+  const tmp = `${file}.compact-${process.pid}`;
+  try {
+    fs.writeFileSync(tmp, lines.length ? `${lines.join('\n')}\n` : '', { mode: 0o600 });
+    try { fs.rmSync(`${file}.prev`, { force: true }); fs.linkSync(file, `${file}.prev`); } catch { /* no backup: still compact */ }
+    fs.renameSync(tmp, file);
+  } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+  return { before, after };
 }
