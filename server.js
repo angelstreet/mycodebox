@@ -919,7 +919,7 @@ const liveManagerKey = (k) => {
     const st = statSync(managerConfigFile), key = `${st.mtimeMs}:${st.size}`;
     if (key !== liveCfgCache.key) { liveCfgCache.json = JSON.parse(readFileSync(managerConfigFile, 'utf8')) || {}; liveCfgCache.key = key; }
     return liveCfgCache.json[k];
-  } catch { return managerConfig()[k]; }
+  } catch { return liveCfgCache.key ? liveCfgCache.json[k] : managerConfig()[k]; }   // a half-written or bad file: the last good read
 };
 const askSessions = { mtime: 0, by: new Map() };
 const askSessionOf = (id) => {   // sync: a push is judged where it is recorded
@@ -1342,7 +1342,7 @@ const tasks = createTasks({ stateDir: STATE_DIR });
 // live dev; a reopen verdict reopens the task with its developer. manager.json `testerWorker`: { mode: dry (default) | live | off, dirs }.
 const testerCfg = () => { const t = liveManagerKey('testerWorker'); return typeof t === 'string' ? { mode: t } : (t && typeof t === 'object' ? t : {}); };
 const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
-  mode: (repo) => { const c = testerCfg(); if (c.mode === 'off') return 'off'; if (c.mode !== 'live') return 'dry'; return !Array.isArray(c.liveRepos) || c.liveRepos.includes(repo) ? 'live' : 'dry'; },
+  mode: (repo) => { const c = testerCfg(); if (c.mode === 'off') return 'off'; if (c.mode !== 'live') return 'dry'; const only = typeof c.liveRepos === 'string' ? [c.liveRepos] : c.liveRepos; return !Array.isArray(only) || only.includes(repo) ? 'live' : 'dry'; },
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => { const g = goals.get(dev); return { goal: g?.goal || '', parts: g?.parts || [] }; },
   startSession: async ({ name, cwd, promptFile }) => {
