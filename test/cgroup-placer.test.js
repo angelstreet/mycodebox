@@ -85,6 +85,26 @@ test('plan: the lane\'s UI review (vite, esbuild, headless chrome) goes to cb-la
   assert.equal(isLaneHeavy('node server.js'), false); assert.equal(isLaneHeavy('claude --dangerously-skip-permissions'), false);
 });
 
+test('plan: the lane\'s review program (its exported reviewer, merge worktree or gate folder) and its children go to cb-lane.scope', () => {
+  const lane = '/system.slice/ghosty-sessions.service', st = '/home/x/.local/state/ghosty/integration';
+  const gate = `${st}/ui-review/reviewer/int-1/scripts/review/ui_review_gate.py`;
+  const cmds = {
+    1000: [1, 'node /home/x/ghosty-sessions/server.js'],
+    1001: [1000, `sh -c UI_REVIEW_FIRST=1 python3 '${gate}' --branch b`],
+    1002: [1001, `python3 ${gate} --branch b`],
+    1003: [1002, 'ffmpeg -i a.webm b.png'],
+    1004: [1000, `python3 -u ${st}/wt/int-2/scripts/check.py`],
+    1005: [1000, 'node /tmp/ui-review-gate-ab/serve.mjs'],
+    1006: [1000, `git -C ${st}/wt/int-2 status`],
+    1007: [1000, `sh -c git -C ${st}/wt/int-2 merge --no-ff b`],
+    1008: [1000, 'claude -p read the ui-review-gate log'],
+    1009: [1000, 'node /home/x/ghosty-sessions/scripts/other.js /tmp/ui-review-gate-ab'],
+  };
+  const procs = new Map(Object.entries(cmds).map(([pid, [ppid, cmd]]) => [Number(pid), { ppid, cmd, cg: lane, lane: true }]));
+  const got = Object.fromEntries(plan(procs, new Map(), new Set()).map((m) => [m.pid, m.scope]));
+  assert.deepEqual(got, Object.fromEntries([1001, 1002, 1003, 1004, 1005].map((p) => [p, LANE_SCOPE])));
+});
+
 test('isStaleScopeError: the failed-scope answer is recognised, other errors are not', () => {
   assert.equal(isStaleScopeError({ stderr: 'Call failed: Unit cb-tests.scope was already loaded or has a fragment file.' }), true);
   assert.equal(isStaleScopeError(new Error('Access denied')), false);

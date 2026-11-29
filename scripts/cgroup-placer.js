@@ -56,6 +56,17 @@ export function isTest(cmd) {
 // The lane's UI review gate (and a frontend e2e) starts a vite dev server, esbuild and a headless Chrome inside ghosty-sessions.service: heavy, short-lived, not test-shaped
 // (2026-11-26: 1.7 cores uncapped while the tests slice stayed empty). The dashboard server itself runs none of them.
 export const isLaneHeavy = (cmd = '') => /(?:^|[\s/])(?:vite|esbuild|chrome-headless-shell|chromium|chrome)(?:\s|$)|\/\.bin\/vite\b|@esbuild\/|\/ms-playwright\//.test(cmd);
+// The lane's own review programs run from its merge worktrees, its exported reviewer or the gate's temp folder (suggestion 6, 2026-11-29: the
+// reviewer's python stayed uncapped beside the dashboard). The program or its script decides, never any argument: `git -C <lane worktree>` is not one.
+const LANE_WORK_RE = /\/integration\/(?:wt|ui-review)\/|ui-review-gate/;
+const SH_LANE_RE = /(?:^|[\s;&|(/])(?:python3?(?:\.\d+)?|node|bash|sh)\s+(?:-\S+\s+)*['"]?[^\s'";|&]*(?:\/integration\/(?:wt|ui-review)\/|ui-review-gate)/;
+export function isLaneWork(cmd = '') {
+  const t = cmd.trim().split(/\s+/); const b = base(t[0]);
+  if (LANE_WORK_RE.test(t[0])) return true;
+  if (['sh', 'bash', 'dash'].includes(b) && t[1] === '-c') return SH_LANE_RE.test(t.slice(2).join(' '));
+  if (!/^(?:python3?(?:\.\d+)?|node|bash|sh|dash)$/.test(b)) return false;
+  return LANE_WORK_RE.test(t.slice(1).find((a) => !a.startsWith('-')) || '');
+}
 // A render with no window: `blender -b` / `--background`, a Remotion render (`remotion render`, `npx remotion render`). Argv shape, not prompt text.
 export function isBatchRender(cmd = '') {
   const t = cmd.trim().split(/\s+/); const b = base(t[0]);
@@ -96,11 +107,19 @@ export function plan(procs, panes, tmuxPids = new Set()) {
     }
     return false;
   };
+  const laneRoot = (pid) => {   // what the review starts (its OCR, ffmpeg, preview server) is the review too
+    for (let p = pid, i = 0; p && i < 64; i++) {
+      const e = procs.get(p); if (!e) return false;
+      if (isLaneWork(e.cmd)) return true;
+      p = e.ppid;
+    }
+    return false;
+  };
   for (const [pid, e] of procs) {
     if (tmuxPids.has(pid) || e.outside) continue;
     let slice, scope;
     if (e.lane) {   // the dashboard service: its server and helpers stay; only test-shaped processes (the lane's runs) move
-      if (!testRoot(pid) && !isLaneHeavy(e.cmd)) continue;
+      if (!testRoot(pid) && !isLaneHeavy(e.cmd) && !laneRoot(pid)) continue;
       slice = SLICES.tests; scope = LANE_SCOPE;
     } else if (renderRoot(pid)) { slice = SLICES.tests; scope = HEAVY_SCOPE; }
     else if (testRoot(pid)) { slice = SLICES.tests; scope = 'cb-tests.scope'; }
