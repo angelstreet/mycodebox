@@ -65,8 +65,6 @@ export const DEFAULT_SETTLE_MS = 60_000;
 // A branch with no request of its own in this long is not mid-burst: its first request skips the settle window (2026-11-03,
 // median queue wait was exactly the 60 s settle). A re-request inside the window still settles, so the CI-per-commit guard holds.
 export const DEFAULT_SETTLE_QUIET_MS = 10 * 60_000;
-// A pushed request waits at most this long for a later request's deploy to carry it (one deploy of the latest main instead of one each).
-export const DEFAULT_DEPLOY_COALESCE_MS = 300_000;
 const MAX_SETTLE_MS = 3_600_000;
 const MAX_PUSH_TRIES = 3;
 const MIGRATION_REASON = /^touches a migration: /;   // the path-based floor line the effect-based migration reasons replace
@@ -162,8 +160,7 @@ export function validateConfig(raw) {
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
-      ...uiReviewOf(c.uiReview, bad),
-      ...(Number.isInteger(c.deployCoalesceMs) && c.deployCoalesceMs >= 0 ? { deployCoalesceMs: c.deployCoalesceMs } : {}) };
+      ...uiReviewOf(c.uiReview, bad) };
   }
   return { repos, settleMs: globalSettle, errors };
 }
@@ -1095,21 +1092,36 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!deploys) throw new Ret('no deploy adapter');
     const res = await step(r, 'deploy', async () => {
       try {
-        // a crash between the request and the saved id would re-request: look the deploy up by its agent first
-        if (!r.deployId && deploys.find) { const id = await deploys.find({ agent: `integration:${r.id}` }).catch(() => null); if (id) { r.deployId = id; persist(r); } }
-        if (!r.deployId) {
-          stamp(r, 'deployRequestedAt');
-          const dsha = r.deploySha || r.sha;   // a superseded merge deploys the green tip that carries it
-          const q = await deploys.request({ env: c.deploy.env, scope: r.deployScope, ref: dsha || c.target, sha: dsha, agent: `integration:${r.id}` });
-          if (!q?.id) return { ok: false, tail: q?.error ?? q?.reason ?? 'deploy request refused' };
-          r.deployId = q.id; persist(r);
+        for (let tries = 1; ; tries++) {
+          // a crash between the request and the saved id would re-request: look the deploy up by its agent first
+          if (!r.deployId && tries === 1 && deploys.find) { const id = await deploys.find({ agent: `integration:${r.id}` }).catch(() => null); if (id) { r.deployId = id; persist(r); } }
+          if (!r.deployId) {
+            stamp(r, 'deployRequestedAt');
+            const dsha = r.deploySha || r.sha;   // a superseded merge deploys the green tip that carries it
+            const q = await deploys.request({ env: c.deploy.env, scope: r.deployScope, ref: dsha || c.target, sha: dsha, agent: `integration:${r.id}` });
+            if (!q?.id) return { ok: false, tail: q?.error ?? q?.reason ?? 'deploy request refused' };
+            r.deployId = q.id; persist(r);
+          }
+          const w = await deploys.wait(r.deployId);
+          // sha: the commit this deploy built, so a request that rides it can check that it carries its merge (bug-07b4057a)
+          let built = r.deploySha || r.sha || null;
+          // The registry covers a queued deploy with the newest REQUEST of its scope, whatever its commit: deployed only when
+          // that commit contains this merge. Otherwise ask once more.
+          if (w?.ok === true && w.coalescedInto) {
+            if (!(await carries(r, c, w.coveredRef))) {
+              if (tries < 2) { r.deployId = null; persist(r); continue; }
+              r.deployed = null;
+              return { ok: false, tail: `deploy ${r.deployId} was covered by ${w.coalescedInto} at ${w.coveredRef || 'an unknown commit'}, which is not known to contain this merge` };
+            }
+            if (w.coveredRef !== c.target) built = w.coveredRef;
+            const by = /^integration:(int-[\w-]+)$/.exec(w.coveredAgent || '')?.[1];
+            if (by && by !== r.id) r.coveredBy = by;
+          }
+          stamp(r, 'deployDoneAt');
+          r.deployVersion = w?.version ?? null;
+          r.deployed = w?.ok === true ? { id: r.deployId, version: r.deployVersion, env: c.deploy.env, scope: r.deployScope, sha: built } : null;
+          return { ok: w?.ok === true, tail: w?.ok === true ? `deployed ${r.deployVersion ?? ''}${w.note ? ` (${w.note})` : ''}` : (w?.error || w?.tail || w?.reason || w?.state || 'deploy failed'), info: { id: r.deployId } };
         }
-        const w = await deploys.wait(r.deployId);
-        stamp(r, 'deployDoneAt');
-        r.deployVersion = w?.version ?? null;
-        // sha: the commit this deploy built, so a request that rides it can check that it carries its merge (bug-07b4057a)
-        r.deployed = w?.ok === true ? { id: r.deployId, version: r.deployVersion, env: c.deploy.env, scope: r.deployScope, sha: r.deploySha || r.sha || null } : null;
-        return { ok: w?.ok === true, tail: w?.ok === true ? `deployed ${r.deployVersion ?? ''}${w.note ? ` (${w.note})` : ''}` : (w?.error || w?.tail || w?.reason || w?.state || 'deploy failed'), info: { id: r.deployId } };
       } catch (e) { return { ok: false, tail: `deploy error: ${e?.message}` }; }   // the merge is on the target: report, never throw
     });
     return res;
@@ -1322,34 +1334,32 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     }
   }
 
-  // The first later request (same repo, equal or wider scope) that has not ended: its deploy will carry request r.
-  const coverOf = (r) => [...reqs.values()].filter((x) => x.repo === r.repo && x.seq > r.seq && !x.revertOf && x.deployScope && !FINAL.includes(x.state)
-    && scopeCovers(x.deployScope, r.deployScope)).sort((a, b) => a.seq - b.seq)[0] || null;
-  function waitFinal(id, ms) {
-    const x = reqs.get(id);
-    if (!x || FINAL.includes(x.state)) return Promise.resolve();
-    return new Promise((resolve) => {
-      const set = waiters.get(id) || new Set(); waiters.set(id, set);
-      const done = () => { clearTimeout(t); set.delete(done); if (!set.size) waiters.delete(id); resolve(); };
-      const t = setTimeout(done, ms); set.add(done); t.unref?.();
-    });
+  // Does the commit a deploy built (`ref`: a sha, or the target's name) contain this request's merge? Unknown is no.
+  async function carries(r, c, ref) {
+    const mine = r.deploySha || r.sha;
+    if (!mine || !ref) return false;
+    const at = ref === c.target ? `${c.remote}/${c.target}` : ref;
+    if (!(await rev(r, c, at))) await G(r, c, ['fetch', c.remote]);   // a commit the lane clone has not seen yet
+    return (await G(r, c, ['merge-base', '--is-ancestor', mine, at])).code === 0;
   }
-  // -> { id, deployed } when a later request's deploy carried this merge, else null (deploy it ourselves).
-  async function coverDeploy(r, c) {
-    if (r.deployId) return null;   // our own deploy is already requested
-    const limit = now() + (c.deployCoalesceMs ?? DEFAULT_DEPLOY_COALESCE_MS);
-    while (!stopped && now() < limit) {
-      const x = coverOf(r);
-      if (!x) return null;
-      await waitFinal(x.id, Math.min(limit - now(), 30_000));
-      const y = reqs.get(x.id);
-      // A later request is not a later merge: one that skipped the settle window can merge and deploy BEFORE this merge
-      // landed (bug-07b4057a: a frontend deploy of the previous main was reported as deploying this branch). Its deploy carries
-      // this merge only when the commit it built contains it; unknown (no sha recorded, git error) never counts as carried.
-      const mine = r.deploySha || r.sha;
-      if (y && y.state === 'deployed' && y.deployed && y.pushed && scopeCovers(y.deployed.scope, r.deployScope)
-        && mine && y.deployed.sha && (await G(r, c, ['merge-base', '--is-ancestor', mine, y.deployed.sha])).code === 0) return { id: y.id, deployed: y.deployed };
-      // ended without deploying (returned, red, failed): look for another cover, else deploy ourselves
+  // Ride another request's deploy only when that costs no waiting: it is already asked of the registry (ahead of ours in the queue)
+  // or done, covers our scope and its commit contains this merge. A request still queued or merging is never waited for (until
+  // 2026-11-29 up to 5 min, mostly for nothing): ours is asked at once and the registry coalesces the queued ones of a scope.
+  // Asking ours after a newer commit's deploy was asked could also put the older commit back. -> { id, deployed } | null
+  async function rideDeploy(r, c) {
+    if (r.deployId || !deploys) return null;   // our own deploy is already requested
+    const asked = [...reqs.values()].filter((x) => x.id !== r.id && x.repo === r.repo && !x.revertOf && x.pushed && x.deployId && x.deployScope
+      && scopeCovers(x.deployScope, r.deployScope) && (!FINAL.includes(x.state) || (x.state === 'deployed' && x.seq > r.seq))).sort((a, b) => a.seq - b.seq);
+    for (const x of asked) {
+      let d = x.deployed;
+      if (!d) {
+        const built = x.deploySha || x.sha;
+        if (!(await carries(r, c, built))) continue;
+        const w = await Promise.resolve(deploys.wait(x.deployId)).catch(() => null);
+        if (w?.ok !== true) continue;   // it did not deploy: ask our own
+        d = { id: w.coalescedInto || x.deployId, version: w.version ?? null, env: c.deploy.env, scope: x.deployScope, sha: w.coalescedInto ? w.coveredRef : built };
+      }
+      if (scopeCovers(d.scope, r.deployScope) && await carries(r, c, d.sha)) return { id: x.id, deployed: d };
     }
     return null;
   }
@@ -1400,9 +1410,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (r.alreadyMerged && !r.deployExplicit) { transition(r, 'merged', { reason: r.deployScope ? `deploy pending: ${r.deployScope}` : null }); return; }
     if (c.deploy?.kind === 'self') { await selfDeploy(r, c); return; }
     if (r.deployScope) {
-      // Coalesce (owner 2026-11-01): a later request of this repo, still queued or merging, deploys a main that carries this merge.
-      // Wait for it (bounded) and ride its deploy instead of deploying twice; if it does not deploy, deploy ourselves.
-      const cover = await coverDeploy(r, c);
+      const cover = await rideDeploy(r, c);
       if (cover) { journalDeploy(r, c, { env: c.deploy.env, scope: cover.deployed.scope, coveredBy: cover.id }); await finishDeployed(r, c, { deployed: cover.deployed, coveredBy: cover.id }); return; }
       const d = await doDeploy(r, c);
       if (!d.ok) { transition(r, 'deploy_failed', { reason: `deploy failed: ${d.tail}`, tail: d.tail }); return; }

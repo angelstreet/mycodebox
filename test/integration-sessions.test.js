@@ -382,6 +382,14 @@ test('a deploy covered by a newer one is followed to its result and says so', as
   assert.equal(w.ok, true); assert.equal(w.coalescedInto, 'd2'); assert.match(w.note, /newer host deploy d2/);
 });
 
+test('a covered deploy reports the covering deploy\'s ref and agent, and null when the list no longer holds it', async () => {
+  const mine = { id: 'd1', env: 'e', scope: 'server', state: 'done', version: 'v1', coalescedInto: 'd2' };
+  const wait = (deploys) => createIntegrationDeploys({ registry: async () => ({ code: 0, stdout: JSON.stringify({ deploys }), stderr: '' }), sleep: async () => {} }).wait('d1');
+  const w = await wait([mine, { id: 'd2', state: 'done', ref: 'abc123', agent: 'integration:int-b' }]);
+  assert.equal(w.coveredRef, 'abc123'); assert.equal(w.coveredAgent, 'integration:int-b');
+  assert.equal((await wait([mine])).coveredRef, null);
+});
+
 test('deploy adapter: onRequested fires once the deploy is queued, never for a refused request, and its failure is harmless', async () => {
   const seen = [];
   const ok = createIntegrationDeploys({ registry: async () => ({ code: 0, stdout: 'd-9\n', stderr: '' }), onRequested: (id) => { seen.push(id); throw new Error('boom'); } });
