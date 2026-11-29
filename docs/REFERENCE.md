@@ -1927,6 +1927,19 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
+## Code review trial (owner 2026-11-29)
+
+Stage 2 of the five stages, as a trial. On the final lane notice of a pushed request (not docs-only, not a revert),
+`code-review-trial.js` gives the merged diff (`<mergeSha>^1..<mergeSha>` in the lane clone, cut at 60 000 characters) to a model
+other than the developer's (`fable` by default) with a reviewer prompt that asks for real defects only, one `FINDING <high|medium|low>
+<file>[:<line>] <text>` line each, or `NO FINDINGS`. It never blocks. One row per request in `<state>/code-review/rows.jsonl`
+(`GET /api/code-review/rows`): findings, the files matching the risky paths (migrations, `.sql`, auth / login / permissions, sudoers /
+secrets, deploy / infra / systemd / nginx dirs, deploy scripts, `safe-restart`, `.github/workflows/`), `wouldBlock` (a medium or high
+finding on a risky path: what would block in the target), and the cost proxy (`promptChars`, `replyChars`, `ms`; the CLI gives no
+token count). manager.json `codeReviewTrial`: `{ "mode": "off" | "dry" | "report", "repos": [...], "model": "fable", "maxPerDay": 40,
+"risky": [regex] }`; default `off`; `dry` writes rows only; `report` also sends the findings to the developer session, marked
+report only. The week's measure: reads, findings per read, findings confirmed by hand, `wouldBlock` count, median `ms`.
+
 ## UI review gate (owner, 2026-11-25)
 
 The reviewer itself is in the product repo (`scripts/review/ui_review*.py`, page map `ui_pages.jsonl`, rules and measured

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Code review trial: a second model reads each merged diff, never blocking (five stages, stage 2)** — nothing read a change's code but its author. After the push, a different model (Fable by default) now lists real defects in the diff, one row per request with its cost and the risky paths it touches (migrations, auth, infra, deploy scripts). It measures cost and catches for a week before anything blocks. `codeReviewTrial.mode`: off (default), dry (rows only) or report (findings to the developer) · area: integration lane
+
 - **A tester after the deploy, dry first (five stages, stage 5)** — the developer used to be the only one to say its task worked. After a deploy (or a merge with nothing to deploy) a tester that is not the developer now checks the task's "Done when" lines on live dev and posts pass, reopen or found-bug with proof (`scripts/tester-verdict`). A reopen gives the task back to its developer and holds its done line. Ships as `dry` (rows in `tester/runs.jsonl`, nothing started); `testerWorker.mode: live` starts the testers · area: harness
 
 - **The phone session list shows every session again** — phones applied a hidden "tasks only" filter by default, so with one TASK session the list showed only that one, with no button to turn it off. The filter is now off by default and never applies on phones · area: dashboard
