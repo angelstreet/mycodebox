@@ -2787,7 +2787,8 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   still answer such an item, and the owner's answer wins. Doubts parked before the tag get one more Fable read from `reconsider()`.
 - **Duplicates asked once (owner / manager, 2026-11-29):** two sessions' parked items that ask for the same action (`sameItem`, the same
   floor or none) are one row in `GET /api/suggestions/owner`. The later item is listed under `also: [{session, n, text}]` and both names
-  show, so one dashboard answer answers both. In doubt they stay apart; the record keeps both items.
+  show, so one dashboard answer answers both. `GET /api/suggestions/manager` merges the same way, and one manager answer (to the row or to
+  either copy) answers every copy (2026-11-29: the manager said yes to one copy and no to the other). In doubt they stay apart; the record keeps both items.
 - **Approved items nobody builds (owner, 2026-11-29):** an approved, unbuilt item whose session is gone (closed, or its name reused:
   `drop()` moves it to `backlog` in `suggestions.json`) is in `GET /api/suggestions` `backlog`. The sweep raises one manager event per
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with

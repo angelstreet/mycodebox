@@ -149,3 +149,13 @@ test('an approval from the later second review starts a round and tells the sess
   const no = await run('1: NO - x\n2: NO - y\n4: NO - z');
   assert.deepEqual([no.sent, no.rounds], [[], []]);
 });
+
+test('the manager list merges twins too, so the same action is never answered twice', () => {
+  const ledger = createSuggestions({ stateDir: tmp('sugg-mtw-') });
+  const park = (s, t) => { ledger.observe(s, ['Suggestions:', `1. ${t}`, `STATUS: needs-manager: ${ASK_WORDS} — should I do 1?`].join('\n'));
+    ledger.triaged(s, [{ n: 1, decision: 'manager', proposed: 'yes', why: 'technical' }]); };
+  park('a', 'Do the frame conversion on the GPU instead of the CPU. This is the next step toward 50 ms, and likely fixes the 7 % skipped captures.');
+  park('b', 'Convert frames to NV12 on the GPU instead of the CPU (the known next step toward the 50 ms target). It removes the CPU copy, which is the likely cause of the 7 % skipped captures.');
+  const rows = ledger.managerItems();
+  assert.equal(rows.length, 1); assert.deepEqual(rows[0].also.map((t) => `${t.session}:${t.n}`), ['b:1']);
+});
