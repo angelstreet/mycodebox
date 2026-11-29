@@ -197,6 +197,7 @@ Ship rule (owner 2026-11-11): after a change run the touched tests/typecheck you
    Integration: commit on your own branch, push the branch and run \`integrate request <branch> [--deploy <scope>]\`; never
    merge into the target, push the target or run the deploy script yourself. Then keep working on anything that does not depend on it; only when nothing else is left end the turn with \`STATUS: waiting:
    integration <id>\`; the lane tells you the result (a returned request: fix it on your branch, request again).
+   A new commit on the same branch: push it and request again at once, never wait for a running request first.
    Never ask the owner, or end a turn waiting on anyone, for a merge or PR decision: run \`integrate request\`, then continue, or \`STATUS: waiting: integration <id>\` if nothing else is left.
    VirtualPyTest: a new script is a virtual script or a simple test case, never a file under test_scripts/ (deprecated
    2026-10-28; the commit/push/CI guard refuses one).

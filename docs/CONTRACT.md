@@ -57,7 +57,8 @@ Ship rule (owner, 2026-11-11), on the integration lane (round 13, owner 2026-10-
 3. `git push -u origin <branch>`.
 4. `integrate request <branch> [--deploy frontend|server|host|full]`, smallest scope that covers the change.
 5. Keep working on anything that does not depend on the result; only when nothing is left end with
-   `STATUS: waiting: integration <id>`. A returned request is fixed on the branch and requested again.
+   `STATUS: waiting: integration <id>`. A returned request is fixed on the branch and requested again. A new commit on the
+   same branch is requested at once: it never waits for a running request.
 
 Never ask permission for these steps and never end a turn offering one ("I can ...", "if you want", "should I", "nothing is
 committed"). Verify UI yourself with headless Playwright. Every turn ends with a STATUS line; a done line carries the

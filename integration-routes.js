@@ -43,6 +43,8 @@ export const summary = (r) => ({ id: r.id, repo: r.repo, branch: r.branch, targe
   exit: FINAL.includes(r.state) ? EXIT[r.state] : null, sha: r.sha || null, version: r.deployed?.version ?? null, reason: r.reason || null,
   outcome: r.outcome || null, step: r.step || null, position: r.position ?? null, text: describe(r), timeline: timeline(r).text, times: { createdAt: r.createdAt || null, startedAt: r.startedAt || null, endedAt: r.endedAt || null, ...(r.times || {}) } });
 const one = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ');
+// A Mac / cloud request: the CLI must not tell its reader "the lane wakes you" (external-result.js).
+const externalKv = (r) => (r?.origin === 'external' ? { external: r.externalLabel || 'external' } : {});
 export const kv = (o, tail = '') => `${Object.entries(o).map(([k, v]) => `${k}=${one(v)}`).join('\n')}\n${tail ? `---\n${tail}\n` : ''}`;
 
 export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses } = {}) {
@@ -207,7 +209,7 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
         // An approval claim on the loopback token is made by the session the request really comes from (peerSession), not by the name in the body.
         const claimant = peerSession && who.by === 'loopback' && (body.approvedBy != null || body.migrationApplied != null) ? { claimant: await Promise.resolve(peerSession(req)).catch(() => null) } : {};
         const out = lane.enqueue({ ...claimant, repo, branch: body.branch, session, forSession, external, worktree: who.loopback && typeof body.worktree === 'string' ? body.worktree : null, deploy: body.deploy || null, note: body.note, sha: body.sha, by: who.by, approvedBy: body.approvedBy != null ? (who.by === 'loopback' ? String(body.approvedBy) : `${String(body.approvedBy)} (${who.by})`) : undefined, migrationApplied: body.migrationApplied === true ? true : undefined });
-        send(res, 200, { ok: true, ...out, flat: { id: out.id, position: out.position, repo: out.repo, clientScripts: clientScriptsVersion(), ...(out.coalesced ? { coalesced: 1 } : {}), ...(forSession ? { forSession } : {}), ...(forNote ? { forNote } : {}), ...(out.approvalIgnored ? { approvalIgnored: 1, approvalRefused: JSON.stringify(out.approvalRefused) } : {}) } }, fmt);
+        send(res, 200, { ok: true, ...out, flat: { id: out.id, position: out.position, repo: out.repo, clientScripts: clientScriptsVersion(), ...externalKv(lane.get?.(out.id)), ...(out.coalesced ? { coalesced: 1 } : {}), ...(forSession ? { forSession } : {}), ...(forNote ? { forNote } : {}), ...(out.approvalIgnored ? { approvalIgnored: 1, approvalRefused: JSON.stringify(out.approvalRefused) } : {}) } }, fmt);
       } else if (req.method === 'GET' && sub === '/requests') {
         const q = url.searchParams;
         const requests = lane.list({ repo: q.get('repo') || undefined, state: q.get('state') || undefined, limit: q.get('limit') || 50 });
@@ -221,7 +223,7 @@ export function createIntegrationRoutes({ deployLive = null, lane, stateDir, isL
         if (!r) { fail('E_NOT_FOUND', 'no such request'); return true; }
         const lt = deployLive ? await deployLive.forRequest(r).catch(() => null) : null;   // live truth: a deferred host restart is not live
         const live = lt ? { live: lt.state, ...(lt.state === 'pending' ? { notLiveText: pendingText(lt), pendingHosts: lt.hosts.map((h) => h.host).join(',') } : {}) } : {};
-        send(res, 200, { ok: true, request: r, ...(lt ? { liveTruth: lt } : {}), ...summary(r), ...live, flat: { ...(({ times: _t, ...f }) => f)(summary(r)), ...live }, tail: r.tail || '' }, fmt);
+        send(res, 200, { ok: true, request: r, ...(lt ? { liveTruth: lt } : {}), ...summary(r), ...live, flat: { ...(({ times: _t, ...f }) => f)(summary(r)), ...externalKv(r), ...live }, tail: r.tail || '' }, fmt);
       } else if (req.method === 'POST' && (m = /^\/requests\/([\w-]{1,64})\/cancel$/.exec(sub))) {
         const r = lane.cancel(m[1], { by: who.by });
         send(res, 200, { ok: true, request: r, ...summary(r), flat: summary(r) }, fmt);
