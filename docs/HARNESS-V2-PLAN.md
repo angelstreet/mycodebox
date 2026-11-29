@@ -73,6 +73,9 @@ holder sees the impact; no stop/relaunch orchestration. Today vs target:
 Owner example (2026-11-29): a one-line VirtualPyTest frontend fix (no server/host impact) queued 9th, about 5 min of UI review
 then behind 8 serial merges, about 8 min in all. Today one FIFO queue for all kinds **live**. Proposed: frontend-only changes batch
 with the docs/tests fast lane, UI review runs while queued, never behind a server or host deploy; target request to live < 5 min.
+Second owner example (2026-11-29): a docs-only VirtualPyTest branch from the Mac waited 20+ min behind one request whose
+merge tests ran 26 min (one request at a time per repo; 14 queued). Proposed: docs/tests-only branches merge between runs,
+within 1 min, never behind a running test.
 
 Scope from changed files (proposed; explicit `--deploy` may only widen):
 
