@@ -5,12 +5,14 @@
 //   core     (CGROUP_CORE, default manager,mycodebox-v2,mm-manager)  codebox-core.slice      no cap, CPU first
 //   sessions (every other tmux session, one scope each)               codebox-sessions.slice  6144 tasks
 //   tests    (npm test/ci, node --test, pytest, vitest, jest, ...)   codebox-tests.slice     2048 tasks, CPU last, 400% cap
+//   renders  (blender -b, remotion render: cb-heavy.scope)           codebox-tests.slice     weight 10, its own 200% cap
 // A process whose parent died (ppid 1) goes to cb-orphans.scope in the sessions slice: it still counts, and
 // `systemd-cgtop` names it. Scopes are created by systemd (StartTransientUnit), later pids join through cgroup.procs.
 //   scripts/cgroup-placer.js            (systemd/ghosty-cgroup-placer.service, as root, polls every 2 s)
 //   scripts/cgroup-placer.js --dry-run  (print one pass of decisions, move nothing)
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const CG = '/sys/fs/cgroup';
 // The cgroup of the tmux server's unit (every pane lives in it). Read from the tmux server's own cgroup, so a unit rename or a boot race between
@@ -27,6 +29,10 @@ export function sourceOf(tmuxPids, readCgOf = (pid) => { try { return readFileSy
 // The service that runs the dashboard and the integration lane's test runs: only its test-shaped processes move (cb-lane.scope, a heavier weight than session tests: every session waits on the lane).
 export const LANE_SOURCE = process.env.CGROUP_LANE_SOURCE || 'system.slice/ghosty-sessions.service';
 export const LANE_SCOPE = 'cb-lane.scope', LANE_WEIGHT = 400;
+// Batch renders (2026-11-29: a Blender product render ran ~1.9 cores for 10+ min at load 25; nice 19 alone did not keep it out of the
+// dashboard's way, its session slice competes at equal weight): cb-heavy.scope in the tests slice, below session tests (weight 10 vs
+// 100, the lane 400) and capped at 2 cores of the slice's 4. Undo: revert this, then systemctl set-property --runtime cb-heavy.scope CPUWeight=100 CPUQuota=.
+export const HEAVY_SCOPE = 'cb-heavy.scope', HEAVY_WEIGHT = 10, HEAVY_QUOTA_USEC = 2000000;
 export const SLICES = { core: 'codebox-core.slice', sessions: 'codebox-sessions.slice', tests: 'codebox-tests.slice' };
 const CORE = new Set((process.env.CGROUP_CORE || 'manager,mycodebox-v2,mm-manager,ghosty').split(',').map((s) => s.trim()).filter(Boolean));
 const TMUX_SOCKET = process.env.CGROUP_TMUX_SOCKET || '/tmp/tmux-1000/default';
@@ -51,6 +57,13 @@ export function isTest(cmd) {
 // The lane's UI review gate (and a frontend e2e) starts a vite dev server, esbuild and a headless Chrome inside ghosty-sessions.service: heavy, short-lived, not test-shaped
 // (2026-11-26: 1.7 cores uncapped while the tests slice stayed empty). The dashboard server itself runs none of them.
 export const isLaneHeavy = (cmd = '') => /(?:^|[\s/])(?:vite|esbuild|chrome-headless-shell|chromium|chrome)(?:\s|$)|\/\.bin\/vite\b|@esbuild\/|\/ms-playwright\//.test(cmd);
+// A render with no window: `blender -b` / `--background`, a Remotion render (`remotion render`, `npx remotion render`). Argv shape, not prompt text.
+export function isBatchRender(cmd = '') {
+  const t = cmd.trim().split(/\s+/); const b = base(t[0]);
+  if (b === 'blender') return t.includes('-b') || t.includes('--background');
+  const i = t.findIndex((a, k) => base(a) === 'remotion' && (k === 0 || ['npx', 'node', 'pnpm', 'yarn'].includes(base(t[0])) || /\/remotion\/|\.bin\/remotion$/.test(a)));
+  return i >= 0 && t[i + 1] === 'render';
+}
 export const scopeName = (session) => `cb-${String(session).replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 60)}.scope`;
 
 // procs: Map pid -> { ppid, cmd, cg }. panes: Map panePid -> session name. tmuxPids: the tmux server(s), never moved.
@@ -75,13 +88,23 @@ export function plan(procs, panes, tmuxPids = new Set()) {
     }
     return false;
   };
+  const renderRoot = (pid) => {   // a render's own children (blender's python, remotion's chrome) are the render too
+    for (let p = pid, i = 0; p && i < 64; i++) {
+      const e = procs.get(p); if (!e) return false;
+      if (isBatchRender(e.cmd)) return true;
+      if (panes.has(p)) return false;
+      p = e.ppid;
+    }
+    return false;
+  };
   for (const [pid, e] of procs) {
     if (tmuxPids.has(pid) || e.outside) continue;
     let slice, scope;
     if (e.lane) {   // the dashboard service: its server and helpers stay; only test-shaped processes (the lane's runs) move
       if (!testRoot(pid) && !isLaneHeavy(e.cmd)) continue;
       slice = SLICES.tests; scope = LANE_SCOPE;
-    } else if (testRoot(pid)) { slice = SLICES.tests; scope = 'cb-tests.scope'; }
+    } else if (renderRoot(pid)) { slice = SLICES.tests; scope = HEAVY_SCOPE; }
+    else if (testRoot(pid)) { slice = SLICES.tests; scope = 'cb-tests.scope'; }
     else {
       const s = owner(pid);
       if (s == null) { slice = SLICES.sessions; scope = 'cb-orphans.scope'; }
@@ -131,14 +154,17 @@ function panes() {
 const tmuxServers = () => { try { return new Set(execFileSync('pgrep', ['-x', 'tmux: server'], { encoding: 'utf8' }).split('\n').filter(Boolean).map(Number)); } catch { return new Set(); } };
 const MGR = ['org.freedesktop.systemd1', '/org/freedesktop/systemd1', 'org.freedesktop.systemd1.Manager'];
 export const isStaleScopeError = (e) => /already loaded|fragment file/i.test(String(e?.stderr || e?.message || e));
+// Extra transient-unit properties of a scope, as busctl (name, signature, value) triples.
+export const scopeProps = (scope) => scope === LANE_SCOPE ? ['CPUWeight', 't', String(LANE_WEIGHT)]
+  : scope === HEAVY_SCOPE ? ['CPUWeight', 't', String(HEAVY_WEIGHT), 'CPUQuotaPerSecUSec', 't', String(HEAVY_QUOTA_USEC)] : [];
 // New scope: systemd creates it (no per-scope cap, the slice's TasksMax governs). Existing scope: write the pid into its
 // cgroup.procs; AttachProcessesToUnit would need Delegate=yes, which a transient scope cannot gain later.
 function move(scope, slice, pids) {
   const dir = `${CG}/codebox.slice/${slice}/${scope}`;
   if (existsSync(dir)) { for (const pid of pids) writeFileSync(`${dir}/cgroup.procs`, String(pid)); return; }
-  const weight = scope === LANE_SCOPE ? ['CPUWeight', 't', String(LANE_WEIGHT)] : [];
-  const start = () => execFileSync('busctl', ['call', ...MGR, 'StartTransientUnit', 'ssa(sv)a(sa(sv))', scope, 'fail', String(3 + (weight.length ? 1 : 0)),
-    'PIDs', 'au', String(pids.length), ...pids.map(String), 'Slice', 's', slice, 'TasksMax', 't', '18446744073709551615', ...weight, '0'], { stdio: 'pipe' });
+  const props = scopeProps(scope);
+  const start = () => execFileSync('busctl', ['call', ...MGR, 'StartTransientUnit', 'ssa(sv)a(sa(sv))', scope, 'fail', String(3 + props.length / 3),
+    'PIDs', 'au', String(pids.length), ...pids.map(String), 'Slice', 's', slice, 'TasksMax', 't', '18446744073709551615', ...props, '0'], { stdio: 'pipe' });
   try { start(); } catch (e) {
     // a scope created with a pid that had already exited ends `failed` and stays loaded: every later start answers "already loaded" and nothing of that class is placed
     // (2026-11-26: cb-tests.scope and cb-lane.scope stayed failed for an hour, so the test cap did nothing). Clear it and start once more.
@@ -172,5 +198,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (process.argv.includes('--dry-run')) { pass(true); process.exit(0); }
   console.log(`[placer] core=${[...CORE].join(',')} source=${sourceOf(tmuxServers())} lane=${LANE_SOURCE}`);
   const tick = () => { try { const n = pass(); if (n) console.log(`[placer] placed ${n}`); } catch (e) { console.error(`[placer] ${e.message}`); } };
-  tick(); setInterval(tick, Number(process.env.CGROUP_INTERVAL_MS) || 2000);
+  // A deploy updates this file but never restarted the root service (each placer fix needed a sudo restart): exit when the file
+  // changes and let Restart=always start the new code.
+  const self = fileURLToPath(import.meta.url), mtime = () => { try { return statSync(self).mtimeMs; } catch { return 0; } };
+  const born = mtime();
+  tick(); setInterval(() => { if (mtime() !== born) { console.log('[placer] code changed: exiting for the restart'); process.exit(0); } tick(); }, Number(process.env.CGROUP_INTERVAL_MS) || 2000);
 }
