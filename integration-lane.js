@@ -200,6 +200,7 @@ export function validateConfig(raw) {
       ...(c.fastLane === false ? { fastLane: false } : {}),
       ...(c.docsSide === false ? { docsSide: false } : {}),
       ...(c.testWhileQueued === true ? { testWhileQueued: true } : {}),
+      ...(['stacked', 'target', 'off'].includes(c.uiReviewWhileQueued) ? { uiReviewWhileQueued: c.uiReviewWhileQueued } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
   return { repos, settleMs: globalSettle, errors };
@@ -696,7 +697,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (final) { r.endedAt = iso(); live.delete(r.id); if (state === 'returned') stamp(r, 'returnedAt'); if (state === 'deployed') stamp(r, 'deployedAt'); }
     persist(r);
     emit(r, { kind: final ? 'final' : state === 'running' ? 'running' : 'state', state, final, reason: r.reason ?? null, ...event });
-    if (final && !r.pushed) dropQueuedTests(r);
+    if (final && !r.pushed) { dropQueuedTests(r); dropQueuedReviews(r); }
     if (final) { wake(r.id); const c = cfgOf(r); if (c && !r.early) dropWorktree(r, c).catch(() => {}); }   // a crash or restart mid-merge left <state>/integration/wt/<id> behind (9 trees, 1.7 GB on 2026-11-11); an early return never had one
     if (state === 'merged' || state === 'deployed') cleanup(r);
   }
@@ -1199,7 +1200,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     await step(r, 'ui-review', async (setLive) => {
       const pre = await queuedReview(r, c, sha).catch(() => null);
       if (pre) {
-        const { head, base, sha: at, at: when, ...kept } = pre;
+        const { head, base, sha: at, at: when, stackBase, ahead, aheadVisual, ...kept } = pre;
         u = { ...kept, reused: { sha: at, base, at: when } };
         return { ok: u.verdict !== 'fail', tail: `${u.summary} (reviewed while queued on ${c.target} ${base.slice(0, 12)}; this merge's visual files are the same)`, info: { verdict: u.verdict, dir: u.dir, reused: true } };
       }
@@ -1823,23 +1824,43 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     })().finally(() => { preUi.delete(repo); if (slot.again && !stopped) preReview(repo); });   // a call that came as the last pass ended
   }
   const visualOnly = (cfg, files) => files.filter((f) => touchesVisual(cfg, [f]));
+  // `uiReviewWhileQueued` per repo (manager 2026-11-29): 'target' (default, as before: the queued review merges onto the target
+  // alone, and a turn's own review stops the queued one in flight), 'stacked' (merged onto the target plus every request ahead,
+  // as tests while queued are; never stopped by a turn; a fail returns the request while queued when the requests ahead bring no
+  // visual file), 'off' (no queued review). Whatever the mode, the turn reuses a verdict only by the same rule (queuedReview).
+  const uiQMode = (c) => (['stacked', 'target', 'off'].includes(c?.uiReviewWhileQueued) ? c.uiReviewWhileQueued : 'target');
   async function preReviewOne(r) {
     const c = repoCfg(r.repo);
     if (!c?.uiReview || r.state !== 'queued' || r.revertOf || (r.approvedBy && !r.ownerApproval)) return;
-    const tips = await remoteTips(r, c);
-    if (!tips) return;
-    // still good: same branch commit, and the target's visual files did not move since it was reviewed
+    const mode = uiQMode(c);
+    if (mode === 'off') return;
+    const ahead = mode === 'stacked' ? aheadOf(r) : [];
+    if (!ahead) return;   // a revert or a task branch ahead: not predicted, the turn reviews
+    const branches = [...new Set([r.branch, ...ahead.map((x) => x.branch)])];
+    const ls = await G(r, c, ['ls-remote', c.remote, `refs/heads/${c.target}`, ...branches.map((b) => `refs/heads/${b}`)], { timeoutMs: 60_000 });
+    if (ls.code !== 0) return;
+    const tip = new Map(ls.out.split('\n').map((l) => l.split('\t')).filter((x) => x.length === 2).map(([sha, ref]) => [ref, sha]));
+    const at = (b) => tip.get(`refs/heads/${b}`);
+    const tips = { target: at(c.target), branch: at(r.branch) };
+    // the running request merges the commit it read at its start
+    const plan = ahead.map((x) => [x.id, (x.state === 'running' && x.branchSha) || at(x.branch)]);
+    if (!tips.target || !tips.branch || plan.some(([, sha]) => !sha)) return;
+    // still good: same branch commit and the same plan ahead (stacked), or the target's visual files did not move (nothing ahead)
     const had = r.uiPre;
     if (had?.head === tips.branch && had.base) {
-      if (had.base === tips.target) return;
-      const moved = await changedFiles(r, c, had.base, tips.target);
-      if (moved && !visualOnly(c.uiReview, moved).length) return;
+      if (plan.length || had.ahead?.length) { if (stillPlanned({ head: had.head, base: had.base, ahead: had.ahead || [] }, { head: tips.branch, base: tips.target, ahead: plan })) return; }
+      else {
+        if (had.base === tips.target) return;
+        const moved = await changedFiles(r, c, had.base, tips.target);
+        if (moved && !visualOnly(c.uiReview, moved).length) return;
+      }
     }
     const have = async (sha) => (await G(r, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
-    if (!(await have(tips.target)) || !(await have(tips.branch))) {
+    const shas = [tips.target, tips.branch, ...plan.map(([, sha]) => sha)];
+    if (!(await Promise.all(shas.map(have))).every(Boolean)) {
       const f = await G(r, c, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=',
-        c.remote, `refs/heads/${c.target}`, `refs/heads/${r.branch}`]);
-      if (f.code !== 0 || !(await have(tips.target)) || !(await have(tips.branch))) return;
+        c.remote, `refs/heads/${c.target}`, ...branches.map((b) => `refs/heads/${b}`)]);
+      if (f.code !== 0 || !(await Promise.all(shas.map(have))).every(Boolean)) return;
     }
     const diff = await G(r, c, ['diff', '--name-only', '-z', `${tips.target}...${tips.branch}`]);
     const touched = diff.code === 0 ? diff.out.split('\0').filter(Boolean) : null;
@@ -1850,6 +1871,16 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     await drop();
     try {
       if ((await G(r, c, ['worktree', 'add', '--detach', wt, tips.target])).code !== 0) return;
+      for (const [x, [, xsha]] of ahead.map((y, i) => [y, plan[i]])) {
+        if (stopped || r.state !== 'queued') return;
+        const onto = await rev(r, c, 'HEAD', wt);
+        if (!(await mergeOnto(x, c, wt, xsha, onto, `Merge ${x.branch} into ${c.target} (integration ${x.id}, predicted)`)).ok) return;   // no prediction
+      }
+      const stackBase = await rev(r, c, 'HEAD', wt);
+      if (!stackBase) return;
+      const brought = plan.length ? await changedFiles(r, c, tips.target, stackBase, wt) : [];
+      if (!brought) return;
+      const aheadVisual = visualOnly(c.uiReview, brought).length > 0;
       const m = await git([...ident, 'merge', '--no-ff', '--no-edit', '-m', `queued UI review of ${r.branch}`, tips.branch], { cwd: wt, timeoutMs: 120_000 });
       if (m.code !== 0) {
         // conflicts outside the visual paths (VERSION.txt, notes) take the target's side: only the visual files are compared later
@@ -1862,18 +1893,31 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       }
       const sha = await rev(r, c, 'HEAD', wt);
       if (!sha || (r.state !== 'queued' && r.state !== 'running') || stopped) return;
-      const res = await ui.review(c.uiReview, { id: PRE(r.id), mode: 'pre-merge', tree: wt, base: tips.target, head: sha });
+      const res = await ui.review(c.uiReview, { id: PRE(r.id), mode: 'pre-merge', tree: wt, base: stackBase, head: sha });
       // a review that could not run or was stopped judged nothing: the slot reviews again
       if (res.verdict === 'cannot' || res.verdict === 'absent' || reqs.get(r.id) !== r || (r.state !== 'queued' && r.state !== 'running')) return;   // running: its gate waits for this answer
-      r.uiPre = { head: tips.branch, base: tips.target, sha, at: iso(), ...res };
+      r.uiPre = { head: tips.branch, base: tips.target, sha, at: iso(), ...(mode === 'stacked' ? { stackBase, ahead: plan, aheadVisual } : {}), ...res };
       persist(r);
+      // Early fail (stacked only): the reviewed tree differs from target + this branch in no visual file, so the fail is this
+      // branch's own, and the turn would fail it the same way. Only while still queued on the same tips; a fail on a tree with
+      // visual files from requests ahead is left to the turn, which reviews it on the real merge.
+      if (mode === 'stacked' && res.verdict === 'fail' && !aheadVisual && r.state === 'queued' && !TASK_BRANCH_RE.test(r.branch)) {
+        const again = await remoteTips(r, c);
+        if (!again || again.target !== tips.target || again.branch !== tips.branch || r.state !== 'queued' || reqs.get(r.id) !== r || stopped) return;
+        r.uiReview = { ...res, reused: { sha, base: tips.target, at: r.uiPre.at } };
+        r.early = { targetSha: tips.target, branchSha: tips.branch, at: iso() };
+        transition(r, 'returned', { reason: `UI review before the merge: ${res.summary}`, tail: `found while queued (review of ${r.branch} ${tips.branch.slice(0, 12)} merged onto ${c.target} ${tips.target.slice(0, 12)})\n${uiReviewLines(res)}`, branchSha: tips.branch, outcome: 'ui_review' });
+        kick(r.repo);
+      }
     } finally { await drop(); }
   }
   // -> the queued review to reuse for this merge, or null. Waits for one in flight for this request; stops one for another
   // request so the slot's own review never waits for the machine lock behind it.
   async function queuedReview(r, c, sha) {
     const mineNow = preUiNow.get(r.id);
-    for (const [id] of preUiNow) if (id !== r.id) await ui.stopLeftover?.(PRE(id));
+    // 'target' mode stops another request's queued review so the turn never waits for the machine lock behind it; 'stacked'
+    // lets it finish (it lost 3 of 5 verdicts on 11-29 to this stop): the turn waits at most for that one review
+    if (uiQMode(c) !== 'stacked') for (const [id] of preUiNow) if (id !== r.id) await ui.stopLeftover?.(PRE(id));
     if (mineNow) await mineNow;
     const pre = r.uiPre;
     if (!pre?.sha || pre.head !== r.branchSha) return null;
@@ -2002,6 +2046,13 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const tree = async (x) => { const o = await git(['rev-parse', `${x}^{tree}`], { cwd: wt }); return o.code === 0 ? o.out.trim() : null; };
     const [b, h] = await Promise.all([tree(targetSha), tree('HEAD')]);
     return b && h && b === p.baseTree && h === p.tree ? p : null;
+  }
+  // x ended without a push: every stacked UI verdict built on it is dropped and reviewed again (the turn's reuse rule would refuse
+  // it anyway when the visual files differ; this only gets the new review going early).
+  function dropQueuedReviews(x) {
+    let any = false;
+    for (const y of reqs.values()) if (y !== x && y.repo === x.repo && y.uiPre?.ahead?.some(([id]) => id === x.id)) { delete y.uiPre; persist(y); any = true; }
+    if (any) preReview(x.repo);
   }
   // x ended without a push: every result and run built on it (or for it) is dropped.
   function dropQueuedTests(x) {
