@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Installed `integrate` copies learn about new options again** — the client scripts' version goes to 12: four changes to `integrate` today (the task id option, the approval pins) kept version 11, so no installed copy was told to update and `integrate request --task` failed as an unknown option. A test now fails when a client script changes without a new version. In plain words: the lane's command line on every machine stays current · area: integration
+
 - A merge's version label is put back to the target branch's name: a merge made outside the lane (VirtualPyTest pull request #101) left main labelled `claude/rehost-stream-modal-map-btn-…`, and every lane merge since copied that label, so deploys showed a feature branch name (bug-06b27913). In plain words: main's builds are called `main-…` again from the next merge · area: integration
 
 - **The reader keeps up with the terminal (owner 2026-11-29)** — the server watches the session file of each open card and tells the reader the moment it is written, and the reader may ask again after 250 ms instead of 1 s. In plain words: a reply shows in the reader within a fraction of a second of the terminal, not 2 s and more later · area: dashboard

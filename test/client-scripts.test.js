@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync, chmodSync, statSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { createIntegrationRoutes } from '../integration-routes.js';
@@ -44,6 +44,19 @@ test('both scripts carry the same CLIENT_SCRIPTS_VERSION and the server reads it
   assert.ok(m.files.integrate.version >= 1);
   assert.equal(m.files.integrate.version, m.files['found-bug'].version);
   assert.equal(versionOf(readFileSync(join(SCRIPTS, 'integrate'), 'utf8')), m.version);
+});
+
+// 2026-11-29: four changes to scripts/integrate (--task, approval pins) kept version 11, so no installed copy was told to update
+// and `integrate request --task` failed as "unknown option" on codebox. Any change after the commit that set the number needs a bump.
+test('a change to a client script raises CLIENT_SCRIPTS_VERSION', (t) => {
+  const g = (...a) => spawnSync('git', a, { cwd: resolve(SCRIPTS, '..'), encoding: 'utf8' });
+  if (g('rev-parse', '--is-shallow-repository').stdout.trim() !== 'false') return t.skip('needs the git history');
+  const at = g('log', '-1', '--format=%H', '-G^CLIENT_SCRIPTS_VERSION=', '--', 'scripts/integrate').stdout.trim();
+  if (!at) return t.skip('no commit sets the version');
+  const then = versionOf(g('show', `${at}:scripts/integrate`).stdout);
+  if (manifest(SCRIPTS).version > then) return;   // raised in this change (not committed yet)
+  const changed = g('diff', '--name-only', at, '--', 'scripts/integrate', 'scripts/found-bug', 'scripts/mac-stop-hook.sh').stdout.trim();
+  assert.equal(changed, '', `changed since version ${then} was set (${at.slice(0, 12)}): raise CLIENT_SCRIPTS_VERSION in scripts/integrate and scripts/found-bug`);
 });
 
 test('the route needs an integrate client token', async () => {
