@@ -1,0 +1,67 @@
+// Harness v2 step 1 (docs/HARNESS-V2-PLAN.md): one task id joins a request of the owner to everything done for it.
+// The id is handed out with the session's goal (goal-check.js createGoalStore: a new goal = a new task), the integration lane
+// stamps it on every request of that session (`task` on the request, `--task` for a Mac / cloud request), and each step lands
+// as one line of <stateDir>/tasks.jsonl: { at, task, kind, session?, ... }. Kinds: goal, request, lane (a lane state: merged,
+// deployed, returned, ...), live (the running version after a deploy, step 2), reopened (step 3), done (the session's done line).
+// `node scripts/task.js <id>` prints a task's record; it is the durable proof the done check and the owner can read.
+// Append-only: a line is ~300 bytes, a few hundred a day. Switch: manager.json `taskIds: false` stops new ids (server.js).
+import { appendFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomBytes, createHash } from 'node:crypto';
+
+export const FILE_NAME = 'tasks.jsonl';
+export const TASK_RE = /^T-\d{6}-[0-9a-f]{6}$/;
+export const isTaskId = (s) => typeof s === 'string' && TASK_RE.test(s);
+// T-<yymmdd>-<6 hex>: short enough to read aloud on a phone, dated so the owner sees its age
+export function newTaskId(now = Date.now(), rand = () => randomBytes(3).toString('hex')) {
+  return `T-${new Date(now).toISOString().slice(2, 10).replace(/-/g, '')}-${rand()}`;
+}
+
+// Pure: lines -> the task's summary { task, session, goal, requests[], merged[], deployed[], live, reopened, done, events }
+export function summarize(task, events) {
+  const ev = events.filter((e) => e.task === task);
+  const by = (k) => ev.filter((e) => e.kind === k);
+  const lane = by('lane');
+  const reqs = [...new Set([...by('request'), ...lane].map((e) => e.request).filter(Boolean))];
+  const last = (l) => l[l.length - 1] || null;
+  return {
+    task, session: ev.find((e) => e.session)?.session || null, goal: by('goal')[0]?.goal || null, requests: reqs,
+    merged: lane.filter((e) => e.state === 'merged' || e.mergeSha).map((e) => ({ request: e.request, sha: e.mergeSha || null, at: e.at })).filter((x, i, a) => a.findIndex((y) => y.request === x.request) === i),
+    deployed: lane.filter((e) => e.state === 'deployed').map((e) => ({ request: e.request, deploy: e.deploy || null, version: e.version || null, at: e.at })),
+    live: last(by('live')), reopened: by('reopened').length, done: last(by('done')), events: ev.length,
+  };
+}
+
+export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
+  const file = join(stateDir, FILE_NAME);
+  const seen = new Set();   // done lines already recorded (same task + line): the done check sees one turn many times
+  const read = () => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+  function record(task, kind, data = {}) {
+    if (!isTaskId(task) || !kind) return null;
+    const e = { at: new Date(now()).toISOString(), task, kind, ...data };
+    try { mkdirSync(stateDir, { recursive: true }); appendFileSync(file, JSON.stringify(e) + '\n'); } catch (err) { log.error?.('[tasks] record', err.message); return null; }
+    return e;
+  }
+  return {
+    file, record, read,
+    history: (task) => read().filter((e) => e.task === task),
+    summary: (task) => summarize(task, read()),
+    // the done line of a session's task, once per distinct line
+    done(task, { session, line, kind }) {
+      if (!isTaskId(task)) return null;
+      const key = task + createHash('sha1').update(String(line || '')).digest('hex').slice(0, 12);
+      if (seen.has(key)) return null;
+      seen.add(key);
+      if (read().some((e) => e.task === task && e.kind === 'done' && e.line === String(line || '').slice(0, 400))) return null;
+      return record(task, 'done', { session, status: kind, line: String(line || '').slice(0, 400) });
+    },
+    // a lane notice -> one line (the request and what it proves)
+    lane(r, event) {
+      if (!isTaskId(r?.task) || !event?.state) return null;
+      const d = r.deployed || {};
+      return record(r.task, 'lane', { session: r.forSession || r.session || null, request: r.id, repo: r.repo, branch: r.branch, state: event.state,
+        ...(r.mergeSha ? { mergeSha: r.mergeSha } : {}), ...(event.state === 'deployed' ? { deploy: d.id || r.deployId || null, version: d.version || r.deployVersion || null, scope: r.deployScope || null } : {}),
+        ...(r.reason && event.final ? { reason: String(r.reason).slice(0, 200) } : {}) });
+    },
+  };
+}

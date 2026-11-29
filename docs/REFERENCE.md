@@ -2790,6 +2790,20 @@ started answer to the manager". Owner-started sessions behave as before.
   guard is unchanged and nothing closes by itself. With `reflection` or `goalCheck` off there is no such event.
 - **Limits:** `by` is declared by the caller (no login), as for every manager send. Mac sessions are never the manager's.
 
+### Task id (Harness v2 step 1, 2026-11-29)
+
+One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 hex>` (`tasks.js`).
+
+- **Handed out with the goal.** `goal-check.js` `createGoalStore` gives a new goal a new id (`task` in `<state>/goals.json`); the
+  same goal text keeps it. A goal captured before ids existed gets one on first use (`taskOf`).
+- **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
+  `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
+- **Recorded.** Each step is one line of `<state>/tasks.jsonl`: `goal`, `lane` (every lane state of its requests, with the merge
+  sha and the deploy id and version), `done` (the session's done line, once per distinct line, from the goal gate). Steps 2 and 3
+  add `live` and `reopened`.
+- **Read.** `node scripts/task.js <id>` or `--session <name>` (`--json` for the full history).
+- **Switch.** `manager.json` `taskIds: false` stops new ids; requests then carry none (today's behavior).
+
 ### Goal check (owner, 2026-11-11)
 
 Owner: agents say `STATUS: done` and only when the owner asks "did you reach the goal?" do they remember and keep working. This line passed every
