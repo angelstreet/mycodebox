@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A merge wait no longer queues a branch named "is"** — "once the virtual-device branch is merged" was read as a request for the branch "is"; plain words after "branch" are skipped and the name before it is used (bug-9d0ba0cb) · area: integration
+
 - **Suggestion questions in plain words** — when the owner is asked about improvement suggestions, the notification lists each item's own words instead of "should I do 8, 9?". A suggestion that only says a device is already plugged in no longer counts as a physical action for the owner.
 
 - **Fewer suggestions wait on the owner, and approved ones are no longer lost** — when Opus hesitates on an item with no owner floor, Fable answers it, and only a Fable doubt reaches the owner (the parked items get one such pass); approved items of a closed session go to the manager, who starts a builder or records why it is dropped. · area: suggestions

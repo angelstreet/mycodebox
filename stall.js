@@ -560,11 +560,15 @@ function requestHit(text, re) {
 // A STATUS that waits on / blocks on / hands the owner a merge or PR decision: never the owner's, never a deploy wait (the manager hands it to the integration lane).
 export const MERGE_WAIT_RE = /\b(?:merge|merged|merging|PR\s*#?\d+|pull request)\b/i;
 const INTEGRATION_ID_RE = /\bint-[\w-]+/i, DEPLOY_WAIT_RE = /^deploy\b|\bdeploy\s+(?:id\s+)?[\w-]*\d/i;
+const BRANCH_STOP_RE = /^(?:is|was|are|has|had|have|gets?|got|will|would|should|can|could|must|to|and|or|but|in|on|of|for|from|with|into|once|when|that|which|first|now|then|again|being|be|been)$/i;
 export function mergeWaitOf(text) {
   const t = String(text || '');
   if (!MERGE_WAIT_RE.test(t) || INTEGRATION_ID_RE.test(t) || DEPLOY_WAIT_RE.test(t)) return null;
   const pr = /\b(?:PR|pull request)\s*#?(\d+)/i.exec(t);
-  const br = /\bbranch\s+[`'"]?([\w][\w./-]*)/i.exec(t) || /\bmerg(?:e|ing)\s+[`'"]?([\w-]+\/[\w./-]+)/i.exec(t);
+  // "branch X" names X, unless X is a plain word ("the virtual-device branch is merged": bug-9d0ba0cb); then "<name> branch".
+  const after = /\bbranch\s+[`'"]?([\w][\w./-]*)/i.exec(t);
+  const br = (after && !BRANCH_STOP_RE.test(after[1]) ? after : null) || /[`'"]?([\w][\w.-]*[-/][\w./-]*)[`'"]?\s+branch\b/i.exec(t)
+    || /\bmerg(?:e|ing)\s+[`'"]?([\w-]+\/[\w./-]+)/i.exec(t);
   return { pr: pr ? Number(pr[1]) : null, branch: br ? br[1].replace(/[.,;:]+$/, '') : null };
 }
 const requested = (text, re) => { for (const v of [String(text), ...textVariants(text)]) { const k = requestHit(v, re); if (k) return k; } return null; };
