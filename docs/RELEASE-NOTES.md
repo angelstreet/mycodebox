@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Long renders no longer slow down the dashboard and the agents** — a Blender render of product pictures took about 2 of the 6 cores for more than 10 minutes, as much as the dashboard. The CPU placer now puts background renders (Blender, Remotion) last in line, capped at 2 cores; a render still finishes, only later when the box is busy. The placer also loads its own updates by itself, with no manual restart. · area: codebox cpu
+
 - **The dashboard stops re-reading its whole decision log** — the manager log (65 MB) was read and parsed in full about 15 times a minute, about half a second of frozen dashboard each time; it is now read once, then only the new lines. The task scan reads only the newest copy of each task doc, and only when it changed. A test no longer leaves a folder in the home directory on every run. · area: dashboard
 
 - **A merge wait no longer queues a branch named "is"** — "once the virtual-device branch is merged" was read as a request for the branch "is"; plain words after "branch" are skipped and the name before it is used (bug-9d0ba0cb) · area: integration

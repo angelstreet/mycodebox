@@ -97,7 +97,9 @@ parallel `npm test` runs fill it, thread creation fails and agents abort. `scrip
 every 2 s) moves them into three slices: `codebox-core.slice` (the sessions in `CGROUP_CORE`, default
 `manager,mycodebox-v2,mm-manager,ghosty`; no cap), `codebox-sessions.slice` (one `cb-<session>.scope` per session, 6144 tasks)
 and `codebox-tests.slice` (npm test/ci, node --test, pytest, tsc, tesseract, and the integration lane's runs in `cb-lane.scope`;
-2048 tasks, CPU weight 25, `CPUQuota=400%`). The placer reads the tmux server's own cgroup, so it needs no source setting. Processes whose session died
+2048 tasks, CPU weight 25, `CPUQuota=400%`; batch renders such as `blender -b` and `remotion render` go to its `cb-heavy.scope`,
+weight 10 and capped at 2 cores). The placer reads the tmux server's own cgroup, so it needs no source setting. It exits when its
+own file changes, so `Restart=always` loads a deployed change within seconds (before 2026-11-29 that took a `sudo systemctl restart`). Processes whose session died
 land in `cb-orphans.scope`. Install it by copying `systemd/codebox*.slice` and an edited
 `systemd/ghosty-cgroup-placer.service`, then `sudo systemctl daemon-reload && sudo systemctl enable --now
 ghosty-cgroup-placer`. Run `systemd-cgtop -P codebox.slice` to see who holds the tasks, and

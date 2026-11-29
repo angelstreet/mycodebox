@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTest, isLaneHeavy, isStaleScopeError, plan, scopeName, SLICES, sourceOf, blind, LANE_SCOPE, DEFAULT_SOURCE } from '../scripts/cgroup-placer.js';
+import { isTest, isLaneHeavy, isBatchRender, scopeProps, HEAVY_SCOPE, isStaleScopeError, plan, scopeName, SLICES, sourceOf, blind, LANE_SCOPE, DEFAULT_SOURCE } from '../scripts/cgroup-placer.js';
 
 test('isTest judges argv shape, not prompt text', () => {
   for (const c of ['npm test', '/usr/bin/node /usr/local/bin/npm test', 'npm ci --no-audit', 'npm run test',
@@ -88,4 +88,28 @@ test('plan: the lane\'s UI review (vite, esbuild, headless chrome) goes to cb-la
 test('isStaleScopeError: the failed-scope answer is recognised, other errors are not', () => {
   assert.equal(isStaleScopeError({ stderr: 'Call failed: Unit cb-tests.scope was already loaded or has a fragment file.' }), true);
   assert.equal(isStaleScopeError(new Error('Access denied')), false);
+});
+
+test('batch renders (blender -b, remotion render) and their children go to cb-heavy.scope: low weight, 2-core quota', () => {
+  assert.equal(isBatchRender('/home/u/blender/blender -b --factory-startup --python-exit-code 1 --python products.py -- out 60'), true);
+  assert.equal(isBatchRender('blender --background scene.blend -a'), true);
+  assert.equal(isBatchRender('blender scene.blend'), false, 'an interactive Blender stays with its session');
+  assert.equal(isBatchRender('npx remotion render src/index.ts Ep1 out.mp4'), true);
+  assert.equal(isBatchRender('node /w/node_modules/.bin/remotion render Ep1'), true);
+  assert.equal(isBatchRender('npx remotion studio'), false);
+  assert.equal(isBatchRender('claude "run blender -b and remotion render"'), false, 'a prompt naming them is not one');
+  const src = '/system.slice/x.service', sess = `/${SLICES.sessions}/${scopeName('w')}`;
+  const procs = new Map([
+    [10, { ppid: 1, cmd: 'tmux new-session -d', cg: src }],
+    [20, { ppid: 10, cmd: 'bash', cg: sess }], [21, { ppid: 20, cmd: 'claude', cg: sess }],
+    [22, { ppid: 21, cmd: '/opt/blender/blender -b --python products.py', cg: sess }],
+    [23, { ppid: 22, cmd: 'python3 helper.py', cg: sess }],
+    [24, { ppid: 21, cmd: 'npm test', cg: sess }],
+  ]);
+  const got = Object.fromEntries(plan(procs, new Map([[20, 'w']]), new Set([10])).map((m) => [m.pid, `${m.slice}/${m.scope}`]));
+  assert.deepEqual(got, { 22: `${SLICES.tests}/${HEAVY_SCOPE}`, 23: `${SLICES.tests}/${HEAVY_SCOPE}`, 24: `${SLICES.tests}/cb-tests.scope` });
+  procs.get(22).cg = procs.get(23).cg = `/${SLICES.tests}/${HEAVY_SCOPE}`;
+  assert.deepEqual(plan(procs, new Map([[20, 'w']]), new Set([10])).filter((m) => m.scope === HEAVY_SCOPE), [], 'placed once');
+  assert.deepEqual(scopeProps(HEAVY_SCOPE), ['CPUWeight', 't', '10', 'CPUQuotaPerSecUSec', 't', '2000000']);
+  assert.deepEqual(scopeProps('cb-tests.scope'), []);
 });
