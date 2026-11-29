@@ -165,21 +165,6 @@ button{ font-family:inherit; cursor:pointer; }
 .health.inbar{ border-bottom:0; padding:0 4px; background:none !important; flex:0 1 auto; min-width:0; margin-right:auto; }
 .health.inbar.crit{ background:none; }
 
-/* ------------ Attention banner ------------ */
-.attention{
-  display:flex; gap:6px; align-items:center;
-  padding:6px 10px; overflow-x:auto; scrollbar-width:none;
-  background:rgba(255,95,95,0.10);
-  border-top:1px solid rgba(255,95,95,0.35);
-  border-bottom:1px solid rgba(255,95,95,0.35);
-}
-.attention::-webkit-scrollbar{ display:none; }
-.attention .lbl{ color:var(--waiting); font-size:11px; font-weight:700; white-space:nowrap; letter-spacing:.04em; }
-.attention button{
-  background:var(--waiting); color:#1a0606; border:0; border-radius:999px;
-  padding:4px 10px; font-size:11px; font-weight:700; white-space:nowrap;
-}
-
 /* ------------ Tabs ------------ */
 .tabs{
   display:flex; gap:6px; align-items:center;
@@ -660,7 +645,6 @@ body{ display:flex; flex-direction:column; }
   .dot::after, .state.waiting, .card-pane .cell{ animation:none !important; }
 }
 
-
 /* =====================================================================
    DOCK / SIDEBAR / SHEETS  (send-dock worker block — keep at end)
    ===================================================================== */
@@ -1075,7 +1059,6 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
 /* desktop has the switch under the composer, so the one at the top is for phones only, where that line is hidden (owner 2026-11-29) */
 @media (min-width: 721px){ .reader .rd-more[data-act=less], .reader .rd-more[data-act=more]{ display:none; } }
 
-
 /* task document (.md) view: replaces the terminal / reader inside a card until you go back */
 .cell .td{ display:none; }
 .card-pane .cell .h .td{ display:flex; align-items:center; justify-content:center; min-width:34px; height:34px; padding:0 6px; border-radius:8px; background:var(--bg-2); border:1px solid var(--line-2); color:var(--ink-2); font-size:11px; font-weight:700; letter-spacing:.04em; flex-shrink:0; }
@@ -1282,7 +1265,6 @@ button.prio{ cursor:pointer; }
 .session-list .sub .pr .prio{ height:15px; min-width:20px; padding:0 4px; font-size:9.5px; }
 .session-list .sub .sst, .session-list .sub .ag{ min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .session-list .sub .pp{ font-size:9px; padding:1px 5px; }
-.attention .prio{ height:15px; min-width:20px; padding:0 4px; font-size:9.5px; margin-right:5px; }
 .pz{
   flex-shrink:0; min-width:32px; height:30px; padding:0 6px; border-radius:7px; font-size:13px; line-height:1;
   background:var(--bg-3); color:var(--ink-2); border:1px solid var(--line-2);
@@ -1759,16 +1741,6 @@ svg.ico{ display:inline-block; vertical-align:-0.18em; flex-shrink:0; }
 .jfchip{ font-size:10.5px; padding:1px 7px; border-radius:999px; border:1px solid; font-weight:600; }
 .jfchip.warn{ color:var(--accent); border-color:var(--accent); } .jfchip.crit{ color:var(--waiting); border-color:var(--waiting); background:rgba(255,95,95,.1); }
 
-/* deploy banner: a deploy is running / queued / waiting for approval */
-.deployban{ display:flex; gap:6px; align-items:center; padding:6px 10px; overflow-x:auto; scrollbar-width:none; border-top:1px solid; border-bottom:1px solid; }
-.deployban.run{ background:rgba(160,112,255,.12); border-color:rgba(160,112,255,.45); }
-.deployban.wait{ background:rgba(232,154,74,.10); border-color:rgba(232,154,74,.4); }
-.deployban .lbl{ flex-shrink:0; font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--deploy); margin-right:4px; }
-.deployban.wait .lbl{ color:var(--accent); }
-.dchip{ display:inline-flex; align-items:center; gap:6px; flex-shrink:0; background:var(--bg-2); color:var(--ink); border:1px solid rgba(160,112,255,.5); border-radius:999px; padding:4px 11px; font:inherit; font-size:12px; white-space:nowrap; }
-.dchip.queued, .dchip.ask{ border-color:rgba(232,154,74,.55); } .dchip.ask{ color:var(--accent); }
-.dchip i{ font-style:normal; color:var(--ink-2); font-variant-numeric:tabular-nums; }
-.dchip .ico{ color:var(--deploy); } .dchip.queued .ico, .dchip.ask .ico{ color:var(--accent); }
 @keyframes spin{ to{ transform:rotate(360deg); } }
 svg.spin{ animation:spin 1.3s linear infinite; }
 @media (prefers-reduced-motion: reduce){ svg.spin{ animation:none; } }
@@ -2165,8 +2137,6 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 .newsess .nsname .flab{ margin:0; }
 .newsess .nsname input{ flex:1; }
 .title:has(+ .res-toggle){ flex:0 0 auto; }
-.deployban .dblk{ margin-left:auto; flex-shrink:0; display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--muted); white-space:nowrap; padding-left:10px; }
-.deployban .dblk b{ color:var(--accent); font-weight:600; }
 .row-item .l1 .lb{ flex:0 1 auto; min-width:0; overflow:hidden; display:inline-flex; }
 .row-item .l1 .lb .lease{ max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media (max-width:700px){ .row-item .l1 .lb{ display:none; } }
@@ -2216,33 +2186,6 @@ body.res-hidden .topbar .summary{ margin-left:auto; }
    (`li.sidefilt`). The X/Y count and the clear button now live in the top active-
    filters bar; the sidefilt element and its rules are dead. */
 #askPopupPill{ display:flex; align-items:center; gap:6px; }
-/* one permanent row: left half = NEEDS YOU, right half = deploys (never appears / disappears, so nothing jumps) */
-.alertrow{ display:grid; grid-template-columns:1fr 1fr; min-height:36px; }
-.alertrow > *{ min-width:0; box-sizing:border-box; }
-.alertrow .attention{ border-right:1px solid var(--line); }
-.attention .lbl{ background:none; border:1px solid var(--waiting); color:var(--waiting); border-radius:999px; padding:2px 9px; flex-shrink:0; cursor:pointer; font:inherit; font-size:11px; font-weight:700; letter-spacing:.04em; }
-.attention .lbl b{ font-weight:700; margin-left:4px; }
-.attention .lbl.on{ background:var(--waiting); color:#1a0606; }
-.attention.none{ background:none; border-color:var(--line); }
-.attention.none .lbl{ color:var(--ink-3); border-color:var(--line-2); }
-.deployban.idle{ background:none; border-color:var(--line); }
-.deployban.idle .lbl{ color:var(--ink-3); }
-.deployban .dnone{ color:var(--ink-3); font-size:11px; }
-@media (max-width:600px){ .alertrow{ grid-template-columns:1fr; } .alertrow .attention{ border-right:0; } .alertrow .deployban.idle{ display:none; } }
-.deployban.idle{ background:rgba(160,112,255,.08); border-color:rgba(160,112,255,.35); }
-.deployban.idle .lbl{ color:var(--deploy); }
-.alertrow{ grid-template-columns:1fr 1fr 1fr; }
-.leasebar{ display:flex; gap:6px; align-items:center; padding:6px 10px; overflow-x:auto; scrollbar-width:none; border-top:1px solid rgba(232,154,74,.4); border-bottom:1px solid rgba(232,154,74,.4); background:rgba(232,154,74,.07); border-left:1px solid var(--line); }
-.leasebar.idle{ background:none; border-color:var(--line); }
-.leasebar .lbl{ flex-shrink:0; font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--accent); margin-right:4px; }
-.leasebar.idle .lbl{ color:var(--ink-3); }
-.leasebar .dnone{ color:var(--ink-3); font-size:11px; }
-.lchip{ display:inline-flex; align-items:center; gap:5px; flex-shrink:0; background:var(--bg-2); color:var(--ink-2); border:1px solid var(--ink-3); border-radius:999px; padding:3px 10px; font:inherit; font-size:11.5px; cursor:pointer; white-space:nowrap; }
-.lchip b{ color:var(--ink); font-weight:600; }
-.lchip i{ font-style:normal; color:var(--ink-3); font-variant-numeric:tabular-nums; }
-.lchip.blocks{ border-color:var(--accent); background:rgba(232,154,74,.12); }
-@media (max-width:900px){ .alertrow{ grid-template-columns:1fr 1fr; } .leasebar{ grid-column:1 / -1; border-left:0; } }
-@media (max-width:600px){ .alertrow{ grid-template-columns:1fr; } .leasebar.idle{ display:none; } }
 /* compact sidebar: tighter list padding, section headers and row gaps */
 .session-list{ padding:2px 8px 8px; }
 .session-list li.grp{ padding:5px 8px 3px; margin:2px 0 1px; }
@@ -2286,11 +2229,6 @@ body.res-hidden .topbar .summary{ margin-left:auto; }
 .quota.inbar{ padding-top:0; padding-bottom:0; row-gap:0; line-height:13px; }
 @media (max-width: 1600px){ .quota.inbar{ font-size:9.5px; line-height:11px; column-gap:7px; } .quota.inbar b, .quota.inbar small{ font-size:8.5px; letter-spacing:0; } }
 @media (max-width: 1500px){ .quota.inbar{ column-gap:5px; font-size:9px; padding:0; } .quota.inbar .qa-row{ gap:5px; } .quota.inbar .qg, .quota.inbar .qi{ gap:2px; } .quota.inbar b, .quota.inbar small{ font-size:8px; } }
-/* empty states keep their colours (red / purple / amber) */
-.attention.none{ background:rgba(255,95,95,0.10); border-color:rgba(255,95,95,0.35); }
-.attention.none .lbl{ color:var(--waiting); border-color:var(--waiting); }
-.leasebar.idle{ background:rgba(232,154,74,.07); border-color:rgba(232,154,74,.4); }
-.leasebar.idle .lbl{ color:var(--accent); }
 /* parking: Parked and Notes are two separate folds; the live / max line wraps instead of being cut */
 .parkbox .psum{ font-size:11px; color:var(--ink-3); margin:2px 0 4px 22px; white-space:normal; }
 .parkbox .psum.over, .parkbox .pfold.over{ color:var(--accent); }
@@ -2488,7 +2426,6 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 .session-list li.grp:first-child, .session-list li.sidefilt + li.grp{ margin-top:2px; }
 .session-list li.grp:hover{ color:var(--ink); background:var(--bg-3); filter:brightness(1.15); }
 
-
 /* web: the hamburger stays top-left in every state and folds / unfolds the docked list, so the list's own collapse button is gone (no button swapping places) */
 body.side-dockable #menuBtn{ display:inline-flex !important; }
 #sideCollapseBtn{ display:none !important; }
@@ -2590,26 +2527,11 @@ body:not(.res-hidden) .fgrp{ display:none; }
 /* Details log: plain white text on the popup's own background, no grey box */
 #askPopup .ap-det-t{ background:none; border:0; border-top:1px solid var(--line-2); border-radius:0; padding:8px 0 2px; color:#f4f6fa; font-size:13px; line-height:1.5; }
 
-/* NEEDS YOU reads like DEPLOY and LEASES: a plain bold label, then 'none' or the count - no pill border */
-.attention .lbl{ border:0; border-radius:0; padding:0 0 1px; margin-right:4px; background:none; color:var(--waiting); font-size:11px; letter-spacing:.08em; border-bottom:2px solid transparent; }
-.attention .lbl b{ margin-left:6px; }
-.attention .lbl.on{ background:none; color:var(--waiting); border-bottom-color:var(--waiting); }
-.attention.none .lbl{ color:var(--waiting); border-color:transparent; }
-.attention .dnone{ color:var(--ink-3); font-size:11px; }
-.attention .lbl b{ color:var(--ink); font-weight:600; }   /* the count is white; "none" is grey, like DEPLOY and LEASES */
-
 /* bigger popup: the question at the top is shown in full (no clipped line) and set apart from the log by clear borders */
 #askPopup.ap-big .ap-q{ max-height:none; overflow:visible; padding:2px 0 12px; border-bottom:1px solid var(--ink-3); }
 #askPopup .ap-det-t{ border:1px solid var(--ink-3); border-radius:8px; padding:10px 12px; }
 #askPopup.ap-big .ap-det{ margin-top:2px; }
 
-/* alert row: NEEDS YOU takes whatever DEPLOY and LEASES don't need (they shrink to their text while idle), and fades at the edge when its pills overflow */
-@media (min-width: 901px){ .alertrow{ grid-template-columns:minmax(0,1fr) fit-content(32%) fit-content(32%); } }
-.attention.ov{ -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent); }
-
-/* NEEDS YOU "+N" chip and its list */
-.attention button.cut{ display:none; }
-.attention .anmore{ background:none; color:var(--waiting); border:1px dashed var(--waiting); flex-shrink:0; }
 .attnpop{ position:fixed; z-index:75; display:flex; flex-direction:column; gap:6px; padding:8px; background:var(--bg-2); border:1px solid var(--line-2); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.6); max-width:min(320px, calc(100vw - 16px)); }
 /* :where keeps the weight; the copy icon keeps its own neutral style (it showed as a red circle, owner 2026-11-28) */
 .attnpop button:where(:not(.copy-prompt)){ background:var(--waiting); color:#1a0606; border:0; border-radius:999px; padding:4px 10px; font-size:11px; font-weight:700; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -2618,12 +2540,6 @@ body:not(.res-hidden) .fgrp{ display:none; }
 #askPopup .ap-subrow{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
 #askPopup .ap-subrow .ap-topic{ margin-left:auto; }
 
-/* the manager's open questions in the NEEDS YOU strip */
-.attention .qask{ background:none; color:var(--accent); border:1px solid var(--accent); border-radius:999px; padding:3px 10px; font-size:11px; font-weight:700; white-space:nowrap; flex-shrink:0; }
-@media (hover:hover) and (pointer:fine){
-  .attention .qask:hover{ background:rgba(232,154,74,.15); }
-}
-.attention .qask:active{ background:rgba(232,154,74,.15); }
 .attnpop.qpop{ max-width:min(430px, calc(100vw - 16px)); max-height:60vh; overflow-y:auto; gap:10px; }
 .qpop .qrow-audio{ display:flex; align-items:center; gap:6px; }
 .qpop .qrow-audio .copy-prompt{ flex:0 0 auto; }
@@ -2646,8 +2562,6 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .qpop .prkbtns .prk-yes{ border-color:var(--working); color:var(--working); }
 .qpop .prkbtns button:disabled{ opacity:.5; }
 .attnpop .qgo{ background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:6px 10px; font-size:12px; font-weight:600; }
-
-.attention .qask{ display:none; }   /* the old amber '<n> questions' chip: every task is now one plain red chip */
 
 /* ------------ V2 Tasks view (opt-in; GHOSTY_V2=1) ------------ */
 .sheet.tasks{ max-width:min(920px,100%); }
@@ -3059,28 +2973,10 @@ body.fv-page{ margin:0; background:var(--bg); }
   .sheet.platforms .pf-row:not([data-res]) .pf-w{ flex:0 1 auto; overflow-wrap:normal; white-space:nowrap; }
 }
 
-/* owner 2026-11-24: an idle DEPLOY block is hidden, NEEDS YOU is as wide as its chips (never more than 45%), and LEASES gets the rest */
-@media (min-width: 901px){
-  .alertrow{ grid-template-columns:fit-content(45%) minmax(0,1fr); }
-  .alertrow:has(.deployban:not(.idle)){ grid-template-columns:fit-content(45%) fit-content(30%) minmax(0,1fr); }
-  .alertrow .deployban.idle{ display:none; }
-}
-
 /* owner 2026-11-24: card header = text size S/M/L + fullscreen, no "n / N" counter */
 .cell .h .fsz{ flex-shrink:0; min-width:36px; height:30px; padding:0 8px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 .grid-pane .cell .h .fsz{ display:none; }
 .card-pane .cell .h .open{ display:inline-flex; width:36px; height:30px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; align-items:center; justify-content:center; }
-
-/* owner 2026-11-24: NEEDS YOU with nothing to answer is hidden too (like an idle DEPLOY); what is left shares the row: chips-wide blocks first, LEASES takes the rest */
-@media (min-width: 901px){
-  .alertrow{ display:flex; }
-  .alertrow > *{ flex:0 1 auto; min-width:0; }
-  .alertrow .attention{ max-width:45%; }
-  .alertrow .deployban{ max-width:40%; }
-  .alertrow .leasebar{ flex:1 1 0; }
-  /* the quiet suggestions chip is not counted but is drawn in the strip: keep the strip while it is there (2026-11-28) */
-  .alertrow .attention.none:not(:has([data-parked])){ display:none; }
-}
 
 /* owner 2026-11-25: compact Parked list - time since the last message on every row, Resume only on hover (always shown where there is no hover), a search box */
 .parkbox .parkq{ width:100%; box-sizing:border-box; margin:2px 0 4px; padding:3px 8px; height:26px; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:7px; font:inherit; font-size:12px; }
@@ -3098,29 +2994,6 @@ body.fv-page{ margin:0; background:var(--bg); }
 /* owner 2026-11-26 (layout A): one row; LEASES folds to a count + hosts with the detail in a popover, NEEDS YOU gets the free width,
    a section that still scrolls fades at its right edge, an idle block reads as one dim word ("DEPLOY —", "LEASES 0") */
 .lsum{ display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; background:none; color:var(--ink-2); border:1px solid rgba(232,154,74,.55); border-radius:999px; padding:3px 10px; font:inherit; font-size:11.5px; cursor:pointer; white-space:nowrap; }
-.lsum .lbl{ margin:0; }
-.lsum b{ color:var(--ink); font-weight:700; font-variant-numeric:tabular-nums; }
-.lsum .ico{ flex-shrink:0; color:var(--accent); }
-.lsum .lhosts{ min-width:0; overflow:hidden; text-overflow:ellipsis; color:var(--ink-2); }
-.lsum.blocks{ background:rgba(232,154,74,.12); border-color:var(--accent); }
-.lsum[aria-expanded="true"]{ background:rgba(232,154,74,.16); }
-.leasebar.idle .dnone, .deployban.idle .dnone{ font-variant-numeric:tabular-nums; }
-.deployban.ov, .leasebar.ov{ -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent); }
-.attnpop.leasepop{ min-width:220px; max-width:min(380px, calc(100vw - 16px)); max-height:60vh; overflow-y:auto; gap:2px; padding:6px; }
-.attnpop.leasepop .lrow{ display:flex; flex-direction:column; gap:1px; width:100%; background:none; color:var(--ink-2); border:0; border-radius:7px; padding:6px 8px; font-size:12px; font-weight:400; text-align:left; white-space:normal; cursor:pointer; }
-.attnpop.leasepop .lrow:hover{ background:var(--bg-3); }
-.attnpop.leasepop .lrow.blocks{ box-shadow:inset 2px 0 0 var(--accent); }
-.attnpop.leasepop .lr1{ display:flex; gap:10px; align-items:baseline; }
-.attnpop.leasepop .lr1 b{ color:var(--ink); font-weight:600; }
-.attnpop.leasepop .lr1 i{ margin-left:auto; font-style:normal; color:var(--ink-3); font-variant-numeric:tabular-nums; }
-.attnpop.leasepop .lr2{ color:var(--ink-3); font-size:11px; overflow-wrap:anywhere; }
-.leasebar{ overflow:hidden; }
-@media (min-width: 901px){
-  .alertrow .attention{ flex:1 1 auto; max-width:none; }
-  .alertrow .deployban{ flex:0 1 auto; max-width:40%; }
-  .alertrow .leasebar{ flex:0 0 auto; max-width:34%; margin-left:auto; }   /* already compact: never squeezed by the others */
-  .alertrow .attention{ min-width:30%; }
-}
 
 /* Session log sheet */
 .tl-facts{ display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; margin-bottom:14px; }
@@ -3155,3 +3028,47 @@ body.fv-page{ margin:0; background:var(--bg); }
 @supports not selector(:popover-open){ .rd-copy-pop:not([data-open]){ display:none; } }
 @media (hover:hover) and (pointer:fine){ .rd-copy-trigger:hover{ color:var(--accent); border-color:var(--accent); } .rd-copy-pop button:hover:not(:disabled){ background:var(--bg-3); } }
 @media (max-width:720px){ .rd-copy-trigger{ min-inline-size:30px; min-block-size:30px; } }
+
+/* owner 2026-11-29 (mockup /p/topstrip-mockup/, option A): the alert row is four status tiles, always in the same place.
+   Each: a big count, a normal-case name, one line on the most urgent item (ellipsis, never clipped chips); the list is in a dropdown.
+   An idle tile stays, greyed, so nothing jumps; this replaces the 2026-11-24 rules that hid idle blocks. Phones hide the row (2026-11-20). */
+.alertrow.tiles{ display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; padding:6px 10px; min-height:0; font-family:system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.alertrow.tiles > .tile{ --c:var(--ink-3); position:relative; min-width:0; display:flex; padding:0; background:var(--bg-2); border:1px solid var(--line); border-left:3px solid var(--c); border-radius:8px; overflow:hidden; }
+.alertrow.tiles > .tile.ny{ --c:var(--waiting); } .alertrow.tiles > .tile.ny.quiet{ --c:var(--accent); }
+.alertrow.tiles > .tile.dp{ --c:var(--deploy); } .alertrow.tiles > .tile.dp.wait{ --c:var(--accent); }
+.alertrow.tiles > .tile.in{ --c:var(--done); }
+.alertrow.tiles > .tile.ls{ --c:var(--accent); }
+.alertrow.tiles > .tile.idle{ --c:var(--line-2); background:none; }
+.alertrow.tiles > .tile.ny.on{ box-shadow:inset 0 0 0 1px var(--waiting); }
+.tile .th{ flex:1; min-width:0; display:flex; align-items:center; gap:10px; padding:5px 10px 5px 8px; background:none; border:0; color:var(--ink); font:inherit; text-align:left; cursor:pointer; }
+.tile .th:disabled{ cursor:default; }
+@media (hover:hover) and (pointer:fine){ .tile .th:not(:disabled):hover{ background:var(--bg-3); } }
+.tile .th[aria-expanded="true"]{ background:var(--bg-3); }
+.tile .th:focus-visible{ outline:2px solid var(--c); outline-offset:-2px; }
+.tile .tn{ flex:0 0 auto; min-width:24px; text-align:center; font-size:20px; font-weight:700; line-height:1; color:var(--c); font-variant-numeric:tabular-nums; }
+.tile.idle .tn{ color:var(--ink-3); }
+.tile .tt{ flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.tile .tk{ font-size:11px; font-weight:600; color:var(--ink-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tile .tv{ font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tile .tv b{ font-weight:600; }
+.tile .tt i{ font-style:normal; font-variant-numeric:tabular-nums; }
+.tile .tm{ color:var(--ink-3); }
+.tile.idle .tv{ color:var(--ink-3); }
+.tile .tblk{ color:var(--accent); font-weight:600; }
+.tile .tch{ flex:0 0 auto; color:var(--ink-3); }
+.tile .tspin{ display:inline-block; width:9px; height:9px; margin-right:5px; vertical-align:-1px; border:2px solid var(--deploy); border-right-color:transparent; border-radius:50%; animation:spin 1s linear infinite; }
+/* the dropdown under a tile */
+.tilepop{ font-family:system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; position:fixed; z-index:75; display:flex; flex-direction:column; gap:1px; padding:6px; max-width:min(440px, calc(100vw - 16px)); max-height:60vh; overflow-y:auto; background:var(--bg-2); border:1px solid var(--line-2); border-radius:10px; box-shadow:0 10px 28px rgba(0,0,0,.6); }
+.tilepop .trow{ display:flex; align-items:center; gap:10px; width:100%; padding:7px 8px; background:none; border:0; border-radius:7px; color:var(--ink); font:inherit; font-size:12.5px; text-align:left; cursor:pointer; }
+.tilepop .trow:hover, .tilepop .trow:focus-visible{ background:var(--bg-3); outline:0; }
+.tilepop .trow.blocks{ box-shadow:inset 2px 0 0 var(--accent); }
+.tilepop .tw{ flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.tilepop .tw b{ font-weight:600; overflow-wrap:anywhere; }
+.tilepop .tw b i{ font-style:normal; font-weight:400; color:var(--ink-3); font-variant-numeric:tabular-nums; }
+.tilepop .tw span{ color:var(--ink-3); font-size:11.5px; overflow-wrap:anywhere; }
+.tilepop .tgo{ flex:0 0 auto; color:var(--ink-3); }
+.tilepop .tdot{ flex:0 0 auto; width:8px; height:8px; border-radius:50%; background:var(--ink-3); }
+.tilepop .tdot.hot{ background:var(--waiting); } .tilepop .tdot.quiet, .tilepop .tdot.wait, .tilepop .tdot.lease{ background:var(--accent); }
+.tilepop .tdot.run{ background:var(--deploy); } .tilepop .tdot.int{ background:var(--done); }
+.tilepop .tfoot{ margin-top:4px; padding:7px 8px; background:none; border:0; border-top:1px solid var(--line); border-radius:0 0 7px 7px; color:var(--ink-2); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+.tilepop .tfoot:hover{ color:var(--ink); background:var(--bg-3); }

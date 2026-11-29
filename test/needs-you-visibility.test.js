@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noBrowser, runBrowser } from './helpers/browser-python.js';
 
-test('the NEEDS YOU strip is visible exactly when it has something to open', { skip: noBrowser() }, async () => {
+test('the Needs you tile: count, idle state and dropdown items, hidden on a phone', { skip: noBrowser() }, async () => {
   const r = await runBrowser('needs_you_visibility.py');
   assert.equal(r.code, 0, r.out);
 });
