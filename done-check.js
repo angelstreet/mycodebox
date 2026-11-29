@@ -761,6 +761,7 @@ export function createDoneCheck({
           if (first) { st.toldSummary[s.name] = { sig, day, n: 0, baseline: true }; continue; }
           missingSummary.push(s.name);
           if (t?.sig === sig || s.working || s.draft || touched.has(s.name)) continue;
+          if (s.remote) continue;   // another machine's session: listed, but there is no pane to type into, so a send would fail on every tick
           const used = t?.day === day ? t.n : 0;
           if (used >= SUMMARY_PUSHES_PER_DAY) continue;
           if (sm === 'dry') { st.toldSummary[s.name] = { sig, day, n: used, dry: true }; await note({ dry: true, session: s.name, summary: gap }); continue; }

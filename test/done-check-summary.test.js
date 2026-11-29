@@ -108,3 +108,13 @@ test('tick (R): the closing-review push adds no summary ask when the full reply 
   assert.equal(h.sent.length, 1);
   assert.doesNotMatch(h.sent[0][1], /Summary:/);
 });
+
+test('tick (R): a session on another machine is listed, never sent to', async (t) => {
+  let s = [];
+  const h = harness(t, { sessions: () => s });
+  await h.w.tick();   // baseline
+  s = [{ name: 'mac:x', remote: true, text: done('x') }, { name: 'here', text: done('y') }];
+  const r = await h.w.tick();
+  assert.deepEqual(r.missingSummary.sort(), ['here', 'mac:x']);
+  assert.deepEqual(h.sent.map((x) => x[0]), ['here']);
+});

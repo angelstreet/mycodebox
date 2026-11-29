@@ -3218,7 +3218,8 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   STATUS line, at most `SUMMARY_PUSHES_PER_DAY` (2) a day, while idle, no draft, the host quiet. When the closing-review push (C) fires
   for the same line, it carries the ask ("Also: ..."), so the session gets one message. The first run records the lines it finds and
   pushes none (the rollout never reopens an old turn). The manager is not checked. The screen text only raises the doubt: when the session
-  has a conversation file, its full last reply decides (`replyTextOf`, the same source as `GET /api/reply`). `manager.json` `summaryCheck`:
+  has a conversation file, its full last reply decides (`replyTextOf`, the same source as `GET /api/reply`). A session on another machine is
+  listed and never sent to (there is no pane to type into). `manager.json` `summaryCheck`:
   `live` (default since 2026-11-29, owner), `dry` (journal `done-check.jsonl` `summary` only), `off`. `/api/done-check` lists `missingSummary`.
 
 ### Release note and bug record after a code fix (owner, 2026-11-13)
