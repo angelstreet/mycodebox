@@ -102,7 +102,9 @@ weight 10 and capped at 2 cores). The placer reads the tmux server's own cgroup,
 change of the script loads only after `sudo systemctl restart ghosty-cgroup-placer` (a root service never loads checkout code by itself). Processes whose session died
 land in `cb-orphans.scope`. Install it by copying `systemd/codebox*.slice` and an edited
 `systemd/ghosty-cgroup-placer.service`, then `sudo systemctl daemon-reload && sudo systemctl enable --now
-ghosty-cgroup-placer`. Run `systemd-cgtop -P codebox.slice` to see who holds the tasks, and
+ghosty-cgroup-placer`. A host that runs both `ghosty-base-session.service` and `mm-manager-session.service` also copies
+`systemd/mm-manager-session.service.d/` to `/etc/systemd/system/` (then `daemon-reload`, no restart), so the same unit starts the tmux server at
+every boot. Run `systemd-cgtop -P codebox.slice` to see who holds the tasks, and
 `sudo node scripts/cgroup-placer.js --dry-run` to check placements without moving anything. The daily checks compare every installed unit with
 its `systemd/` template (`scripts/installed-copies-check.js`) and report a template line missing on the host, so a merged unit
 change that was never installed shows up the next morning.

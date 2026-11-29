@@ -143,7 +143,7 @@ test('T03: prototype-named sessions are not parked records', async (t) => {
 test('T03: bypass flags are named only in launch-config (the default) and nowhere else in the server, scripts or modules', () => {
   const files = ['server.js', 'parking.js', 'session-directory.js', 'manager.js', 'stall.js', 'deploy-runner.js', 'leases.js', 'handoffs.js',
     ...readdirSync(new URL('scripts', ROOT)).filter((f) => /\.(sh|js|py)$/.test(f)).map((f) => `scripts/${f}`),
-    ...readdirSync(new URL('systemd', ROOT)).map((f) => `systemd/${f}`)];
+    ...readdirSync(new URL('systemd', ROOT), { recursive: true }).filter((f) => !f.endsWith('.d')).map((f) => `systemd/${f}`)];   // drop-in folders (*.d) hold the files
   for (const f of files) assert.doesNotMatch(src(f), BYPASS_RE, f);
   const server = src('server.js');
   assert.match(server, /const AGENT_CMDS = launch\.commands/);
