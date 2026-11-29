@@ -44,3 +44,8 @@ test('app wiring: the working reader repaints on each screen change and adds the
   assert.match(s, /if \(stateOf\(session\) === 'working'\) repaintReader\(session\);/);
   assert.match(s, /if \(text && stateOf\(n\) === 'working'\) \{ const live = liveTailOf\(stripAnsi\(state\.paneText\.get\(n\) \|\| ''\), text\);/);
 });
+
+test('app wiring: a scroll that lands at the bottom does not hold the next live repaint', () => {
+  const s = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(s, /if \(e\.type !== 'scroll' \|\| el\.scrollHeight - el\.scrollTop - el\.clientHeight >= 24\) busy\(\);/);
+});

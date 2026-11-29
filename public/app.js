@@ -3042,7 +3042,9 @@ function paintReader(cell, n, opts = {}) {
       el.scrollTop = el.scrollHeight;
     };
     for (const ev of ['touchstart', 'touchmove', 'wheel', 'scroll']) el.addEventListener(ev, (e) => {
-      busy();
+      // A scroll that ends at the bottom (the reader's own jump after a repaint) is no reading position to protect: marking it busy held the
+      // next live repaint back 1.2 s (owner 2026-11-29: reader behind the terminal).
+      if (e.type !== 'scroll' || el.scrollHeight - el.scrollTop - el.clientHeight >= 24) busy();
       if (e.type === 'scroll') { flushPending(); if (el.scrollTop < 300 && state.replies.get(n)?.fullPartial) loadOlderConversation(n); }
     }, { passive: true });
   }
