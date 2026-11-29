@@ -1259,11 +1259,11 @@ The NEEDS YOU strip, the top counts, the filters and the tab title use that same
 **The status tiles (owner 2026-11-29).** The row under the filters is up to five tiles: Needs you (red), Suggestions (amber), Deploying
 (violet, amber while only queued or waiting for approval), Integration (blue) and Leases (amber). Each shows a count, its name with the extra facts
 (time, `N queued`, `+N more`, `N sessions`) and one line on the most urgent item; a tap opens a dropdown with every item (a row opens what the old
-chip opened: the questions, the card, Platforms, the integration view; the Suggestions tile opens the yes / no list). A tile with nothing in it is
+chip opened: the questions, the card, Platforms, the integration view; the Suggestions tile opens the yes / no list, where the button Opus proposes has the green border and no header or proposal line is shown). The Needs you tile opens the questions themselves (`showNeedsList`, owner 2026-11-29): one header per session (the manager first), each question with its answer buttons, a session stopped without a question as its one line, Open per session and the needs-you filter at the foot. A tile with nothing in it is
 hidden and the others share its room; with nothing anywhere the row is gone. Needs you counts sessions and the manager's questions; the parked
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
-while the page is visible (the lane is not on the status websocket). One toggle in the bar (`#rowsToggle`, chevron next to the bell) folds both
-rows under it, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`). Phones hide both rows (2026-11-20). Builders:
+while the page is visible (the lane is not on the status websocket). One chevron at the right end of the filter row (`#rowsToggle` in `#rowsBar`) folds both
+rows, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`); folded, a thin line keeps the chevron and the tile counts (`#rowsSum`, a click opens). Phones hide both rows (2026-11-20). Builders:
 `public/status-tiles.js`; wiring: `public/app.js` (`setTilePop`, `renderSuggBar`, `applyRows`); tests: `test/status-tiles.test.js`,
 `test/needs-you-visibility.test.js`. Mockup: `/p/topstrip-mockup/` option A.
 

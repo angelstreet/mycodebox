@@ -23,5 +23,6 @@ test('chip lists open items; answering removes them for good, built and duplicat
   l = createSuggestions({ stateDir: dir });   // a restart brings nothing back
   assert.deepEqual(l.chipItems().map((i) => i.n), [2, 3]);
   assert.match(parkedRowsHtml(l.chipItems()), /Not triaged yet/);
+  assert.doesNotMatch(parkedRowsHtml(l.chipItems()), / rec"/);   // not triaged: no proposal, no green button
   assert.doesNotMatch(parkedRowsHtml(l.chipItems()), /Opus proposes/);
 });

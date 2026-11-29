@@ -36,7 +36,7 @@ import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml } from '/parked-view.js';
-import { tileHeadHtml, needsModel, needsRowsHtml, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, suggestionsModel } from '/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, suggestionsModel } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
@@ -1614,7 +1614,7 @@ function renderSummary() {
   document.title = counts.waiting ? `(${counts.waiting}) mycodebox` : 'mycodebox';
 }
 
-document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#attnPop, .anmore')) document.getElementById('attnPop')?.remove(); if (!e.target.closest('#askListPop, [data-mgr], [data-hasq]')) document.getElementById('askListPop')?.remove(); if (!e.target.closest('#parkPop, [data-parked], [data-parked-chip]')) document.getElementById('parkPop')?.remove(); });
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#attnPop, .anmore')) document.getElementById('attnPop')?.remove(); if (!e.target.closest('#askListPop, [data-mgr], [data-hasq], #attention .th')) { document.getElementById('askListPop')?.remove(); document.querySelector('#attention .th')?.setAttribute('aria-expanded', 'false'); } if (!e.target.closest('#parkPop, [data-parked], [data-parked-chip]')) document.getElementById('parkPop')?.remove(); });
 function renderAttention() {
   // the same predicate as the answer popup and the red rows (ask-model.js)
   const waiting = state.sessions.filter((s) => isOwnersTurn(state.status[s.name]))
@@ -1657,18 +1657,11 @@ function renderAttention() {
   el.className = `tile ny${m.idle ? ' idle' : ''}${state.filter.includes('waiting') ? ' on' : ''}`;
   el.dataset.count = String(total);
   el.innerHTML = tileHeadHtml({ count: total, title: 'Needs you', line: m.line, meta: m.meta, idle: m.idle });
-  setTilePop(el, m.idle ? null : () => needsRowsHtml(m.items, { filterOn: state.filter.includes('waiting') }), (pop) => {
-    const head = el.querySelector('.th');
-    for (const b of pop.querySelectorAll('.trow')) {
-      b.onclick = (e) => {
-        e.stopPropagation();
-        closeTilePop();
-        if (b.dataset.mgr) showOwnerAsks(head, 'manager', mgrAsks, `The manager has ${mgrAsks.length} open question${mgrAsks.length === 1 ? '' : 's'} for you. ${mgrAsks.map((q) => { const s = askSummary(q); return `${s.id}: ${s.what}${s.why ? ` Why you: ${s.why}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}`);
-        else { const k = b.dataset.session; if (groups.has(k)) showOwnerAsks(head, k, groups.get(k), audioText(k)); else openCard(k); }
-      };
-    }
-    pop.querySelector('[data-needs]').onclick = () => { closeTilePop(); setFilter(toggleIn(state.filter, 'waiting')); };
-  });
+  // the click opens every question at once, answer buttons included (owner 2026-11-29: "on needs you i want to see directly the list")
+  state.needs = { mgrAsks, groups, waiting: waiting.map((s) => ({ name: s.name, label: label(s.name), sub: line(s.name) })) };
+  setTilePop(el, null);
+  const head = el.querySelector('.th');
+  if (head && !m.idle) head.onclick = (e) => { e.stopPropagation(); closeTilePop(); if (document.getElementById('askListPop')?.dataset.needs) { document.getElementById('askListPop').remove(); head.setAttribute('aria-expanded', 'false'); } else { showNeedsList(head); head.setAttribute('aria-expanded', 'true'); } };
   syncAlertRowVisibility();
 }
 // The Suggestions tile (owner 2026-11-29): the parked suggestions, its dropdown is the yes / no list
@@ -1722,6 +1715,7 @@ function syncAlertRowVisibility() {
   // an idle tile is hidden (owner 2026-11-29: "if nothing running we hide to have more space"); every tile idle: no row at all
   const tiles = [...document.querySelectorAll('#alertRow .tile')];
   $('#alertRow')?.classList.toggle('alert-empty', tiles.every((t) => t.classList.contains('idle')));
+  if (state.rowsFolded) applyRows();   // keep the folded line's counts current
 }
 
 // the lane's dashboard reads need a same-origin signal that plain http (no Sec-Fetch-Site) does not give: integration-routes.js originOf
@@ -1757,6 +1751,39 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) fetc
 // a small panel with the manager's open questions for one session: the text, what it recommends, the options to tap.
 // Its own id (not #attnPop): the strip redraws after each answer and must not close it before the next one.
 const askSent = new Map();   // ask id -> option number sent from this page
+// What the copy icon of a question copies: the full question, numbered options and recommendation as plain text (public/copy-prompt.js)
+const askCopyText = (q) => [q.id, q.question, q.what, q.why, q.options?.length ? q.options.map((o, i) => `${i + 1}. ${o}`).join('\n') : null, q.recommendation ? `Recommends: ${q.recommendation}` : null].filter(Boolean).join('\n');
+// The question rows the owner reads and answers (owner order 2026-10-25: id, what, why him, the recommendation, then the options)
+function askRowsHtml(qs, { copy = true } = {}) {
+  return qs.map((q) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${copy ? copyPromptButtonHtml({ text: askCopyText(q), label: `Copy question ${escapeHtml(q.id)}` }) : ''}<b>${escapeHtml(q.id)}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.rec ? `<div class="qrec">My view: ${escapeHtml(s.rec)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('');
+}
+// The Needs you list (owner 2026-11-29): everything that needs the owner in one popup, opened straight from the tile: the manager's
+// questions, then each waiting session with its questions (or its one line and Open when it stopped without one). Each answer goes to
+// its own session (manager-ask.js answerTarget).
+function showNeedsList(anchor) {
+  document.getElementById('attnPop')?.remove(); document.getElementById('askListPop')?.remove(); document.getElementById('parkPop')?.remove();
+  const n = state.needs || { mgrAsks: [], groups: new Map(), waiting: [] };
+  const secs = [...(n.mgrAsks.length ? [{ sess: 'manager', title: 'manager', qs: n.mgrAsks, sub: '' }] : []),
+    ...n.waiting.map((w) => ({ sess: w.name, title: w.label, qs: n.groups.get(w.name) || [], sub: w.sub }))];
+  const all = secs.flatMap((x) => x.qs);
+  const audio = secs.map((x) => (x.qs.length ? `${x.title} asks: ${x.qs.map((q) => { const s = askSummary(q); return `${s.id}: ${s.what}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}` : `${x.title} needs your answer.`)).join(' ');
+  const has = (k) => state.sessions.some((s) => s.name === k);
+  const pop = document.createElement('div');
+  pop.id = 'askListPop'; pop.className = 'attnpop qpop needslist'; pop.dataset.needs = '1';
+  pop.innerHTML = `<div class="qrow-audio">${audioChipHtml({ text: audio, label: 'Read everything that needs you aloud' })}</div>`
+    + secs.map((x) => `<div class="nlhead"><b>${escapeHtml(x.title)}</b>${x.qs.length ? `<span>${x.qs.length} question${x.qs.length === 1 ? '' : 's'}</span>` : ''}${has(x.sess) ? `<button class="nlopen" data-session="${escapeHtml(x.sess)}">Open</button>` : ''}</div>`
+      + (x.qs.length ? askRowsHtml(x.qs) : `<div class="qrow1 nlstop">${escapeHtml(x.sub || 'Stopped: needs your answer in the session')}</div>`)).join('')
+    + `<button class="nlfilter" data-needs-filter>${state.filter.includes('waiting') ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
+  const r = anchor.getBoundingClientRect();
+  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 600))}px`;
+  document.body.appendChild(pop);
+  const done = () => { pop.remove(); anchor.setAttribute('aria-expanded', 'false'); };
+  for (const b of pop.querySelectorAll('.nlopen')) b.onclick = (e) => { e.stopPropagation(); done(); openCard(b.dataset.session); };
+  pop.querySelector('[data-needs-filter]').onclick = (e) => { e.stopPropagation(); done(); setFilter(toggleIn(state.filter, 'waiting')); };
+  wireAskOptions(pop, all, { statuses: () => state.status, sent: askSent, send: (t, text) => postSend(t, { keys: sanitizeForAgent(text) }),
+    onSent: (t, q) => { toast(`${q.id} sent \u2192 ${displayName(t)}`, 1500); setTimeout(pollOwnerAsks, 1500); } });
+  wireAudioChips(pop);
+}
 function showOwnerAsks(anchor, sess, qs, presetAudioText) {
   document.getElementById('attnPop')?.remove(); document.getElementById('askListPop')?.remove(); document.getElementById('parkPop')?.remove();
   const pop = document.createElement('div');
@@ -1770,13 +1797,12 @@ function showOwnerAsks(anchor, sess, qs, presetAudioText) {
   // Each question row carries a copy icon (see public/copy-prompt.js): tap it to copy the
   // full question + numbered options + recommendation as plain text. The source is
   // computed here so the visual HTML (md-rendered) and the copied text stay in sync.
-  const qsrcs = qs.map((q) => [q.id, q.question, q.what, q.why, q.options?.length ? q.options.map((o, i) => `${i + 1}. ${o}`).join('\n') : null, q.recommendation ? `Recommends: ${q.recommendation}` : null].filter(Boolean).join('\n'));
   // What the owner reads, in the order he asked for (2026-10-25): the id, the one-line what, why it is his,
   // the recommendation. The options come after: they are how he answers.
-  const copyBtn = (q, qi) => copyPromptButtonHtml({ text: qsrcs[qi], label: `Copy question ${escapeHtml(q.id)}` });
+  const copyBtn = (q) => copyPromptButtonHtml({ text: askCopyText(q), label: `Copy question ${escapeHtml(q.id)}` });
   const lone = qs.length === 1;   // one question: its copy icon sits beside play, as in the reader; several keep one per row
   pop.innerHTML = `<div class="qrow-audio">${audioChipHtml({ text: audioText, label: `Read ${displayName(sess)} questions aloud` })}${lone ? copyBtn(qs[0], 0) : ''}</div>`
-    + qs.map((q, qi) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${lone ? '' : copyBtn(q, qi)}<b>${escapeHtml(q.id)}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.rec ? `<div class="qrec">My view: ${escapeHtml(s.rec)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('')
+    + askRowsHtml(qs, { copy: !lone })
     + (exists ? `<button class="qgo" data-session="${escapeHtml(sess)}">Open ${escapeHtml(displayName(sess))}</button>` : '');
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
@@ -1850,6 +1876,9 @@ function applyRows() {
   const t = $('#rowsToggle');
   if (!t) return;
   t.innerHTML = icon(state.rowsFolded ? 'chevron-down' : 'chevron-up', 16);
+  // folded: the counts of the shown tiles stay on the thin line, so a new question is still seen
+  $('#rowsSum').innerHTML = state.rowsFolded ? [...document.querySelectorAll('#alertRow .tile:not(.idle) .th')]
+    .map((h) => `<span>${escapeHtml(h.querySelector('.tn')?.textContent || '')} ${escapeHtml(h.querySelector('.tk')?.firstChild?.textContent?.trim() || '')}</span>`).join(' · ') : '';
   t.title = state.rowsFolded ? 'Show the filters and status rows' : 'Hide the filters and status rows';
   t.setAttribute('aria-expanded', state.rowsFolded ? 'false' : 'true');
 }
@@ -5970,6 +5999,7 @@ function syncByProjectBtn() { $('#sideByProjectBtn')?.classList.toggle('on', sta
 syncByProjectBtn();
 $('#resToggle').onclick = () => { state.resHidden = !state.resHidden; lsSet('ghosty.resHidden', state.resHidden ? '1' : '0'); applyRes(); };
 $('#rowsToggle').onclick = () => { state.rowsFolded = !state.rowsFolded; lsSet('ghosty.rowsFolded', state.rowsFolded ? '1' : '0'); closeTilePop(); applyRows(); };
+$('#rowsSum').onclick = () => $('#rowsToggle').click();   // the folded line opens too
 applyRows();
 $('#wsSelect').onchange = (e) => setFilters({ fProject: e.target.value ? [e.target.value] : [] });
 applyRes();

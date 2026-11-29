@@ -30,15 +30,6 @@ export function needsModel({ waiting = [], mgrAsks = [] }) {
   const line = first ? `<b>${esc(first.name)}</b> · ${esc(first.what)}` : 'Nothing to answer';
   return { count, items, line, meta: more(items.length - 1), idle: !items.length };
 }
-export function needsRowsHtml(items, { filterOn = false } = {}) {
-  const row = (it) => {
-    const attr = it.kind === 'mgr' ? 'data-mgr="1"' : `data-session="${esc(it.session)}"${it.hasq ? ' data-hasq="1"' : ''}`;
-    return `<button class="trow" type="button" ${attr}><span class="tdot hot"></span><span class="tw"><b>${esc(it.name)}</b><span>${esc(it.what)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`;
-  };
-  return items.map(row).join('')
-    + `<button class="tfoot" type="button" data-needs>${filterOn ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
-}
-
 // ---- Suggestions ----
 // parked: GET /api/suggestions/owner .items, the improvement suggestions the Opus triage left to the owner (no session waits on them).
 // Its dropdown is the yes / no list (app.js showParked); name(session) -> the display name

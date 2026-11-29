@@ -1981,7 +1981,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
   :root{ --sidew: 380px; }   /* wide enough for a one-line row: name, priority, agent, age (owner 2026-11-06) */
   body.side-dockable .dock-only{ display:inline-flex; }
   body.side-docked #side{ transform:none; top:calc(var(--top-h) + env(safe-area-inset-top)); width:var(--sidew); max-width:none; padding-top:0; z-index:8; box-shadow:none; }
-  body.side-docked > :is(#quota, #quickRow, #diskBanner, #alertRow, #tabs, #main, #dock){ margin-left:var(--sidew); }
+  body.side-docked > :is(#quota, #quickRow, #rowsBar, #diskBanner, #alertRow, #tabs, #main, #dock){ margin-left:var(--sidew); }
   body.side-docked .side-back, body.side-docked #edgeSwipe{ display:none !important; }
   body.side-docked #menuBtn{ color:var(--accent); }
 }
@@ -2566,7 +2566,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 /* suggestions parked with the owner by the Opus triage (parked-view.js): Yes / No per item */
 .qpop .prkbtns{ display:flex; gap:8px; padding:6px 0 0 14px; }
 .qpop .prkbtns button{ background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:6px 12px; font-size:12px; font-weight:600; min-height:32px; }
-.qpop .prkbtns .prk-yes{ border-color:var(--working); color:var(--working); }
+.qpop .prkbtns button.rec{ border-color:var(--working); color:var(--working); }
 .qpop .prkbtns button:disabled{ opacity:.5; }
 .attnpop .qgo{ background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:6px 10px; font-size:12px; font-weight:600; }
 
@@ -2838,7 +2838,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 @media (max-width:720px){ .uv-th-s, .uv-tr-s{ display:block; } }
 
 /* Read full screen (the card's expand button): the card fills the screen; its header stays, so the same button leaves it. */
-body.reading #topbar, body.reading #health, body.reading #filterBar, body.reading #quickRow, body.reading #alertRow, body.reading #tabs, body.reading #dock{ display:none !important; }
+body.reading #topbar, body.reading #health, body.reading #filterBar, body.reading #quickRow, body.reading #rowsBar, body.reading #alertRow, body.reading #tabs, body.reading #dock{ display:none !important; }
 
 /* a card that is being fitted to its window (hidden for a moment, see layoutTerm): say so instead of showing an empty box */
 .cell[data-settling="1"] .b{ position:relative; }
@@ -3082,5 +3082,24 @@ body.fv-page{ margin:0; background:var(--bg); }
 .tilepop .tfoot:hover{ color:var(--ink); background:var(--bg-3); }
 
 /* owner 2026-11-29: one toggle in the bar folds both rows under it (filter chips + status tiles); phones hide both rows anyway */
+/* the filter row and its fold chevron (owner 2026-11-29) */
+.rowsbar{ display:flex; align-items:center; flex-shrink:0; border-bottom:1px solid var(--line); background:var(--bg); }
+.rowsbar .qrow{ flex:1 1 auto; min-width:0; border-bottom:0; }
+.rows-toggle{ flex-shrink:0; display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; margin:0 8px; border-radius:8px; background:var(--bg-2); color:var(--ink-2); border:1px solid var(--line); cursor:pointer; }
+.rows-toggle:hover{ color:var(--ink); border-color:var(--accent); }
+.rows-sum{ display:none; }
 body.rows-folded #quickRow, body.rows-folded #alertRow{ display:none !important; }
-@media (max-width: 720px){ .rows-toggle{ display:none; } }
+body.rows-folded .rows-sum{ display:flex; gap:6px; flex:1 1 auto; min-width:0; padding:3px 12px; font-size:12px; color:var(--ink-3); white-space:nowrap; overflow:hidden; cursor:pointer; }
+body.rows-folded .rows-toggle{ width:24px; height:22px; margin:2px 8px; }
+@media (max-width: 720px){ .rowsbar{ display:none; } }
+
+/* the Needs you list (owner 2026-11-29): every question at once, under a header per session */
+.attnpop.needslist{ width:min(580px, calc(100vw - 16px)); max-width:none; max-height:75vh; overflow-y:auto; }
+.needslist .nlhead{ display:flex; align-items:center; gap:8px; margin-top:6px; padding:6px 2px 2px; border-top:1px solid var(--line); }
+.needslist .nlhead:first-of-type{ border-top:0; margin-top:0; }
+.needslist .nlhead b{ color:var(--waiting); }
+.needslist .nlhead span{ color:var(--ink-3); font-size:12px; }
+.needslist .nlopen{ margin-left:auto; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:7px; padding:3px 10px; font:inherit; font-size:12px; cursor:pointer; }
+.needslist .nlstop{ color:var(--ink-2); }
+.needslist .nlfilter{ margin-top:6px; padding:7px 4px; background:none; border:0; border-top:1px solid var(--line); color:var(--ink-2); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+.needslist .nlfilter:hover{ color:var(--ink); }

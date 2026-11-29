@@ -33,7 +33,6 @@ for name, size, suggestions, asks, status, visible, count, sugg_visible in CASES
         c.goto()
         tile = c.page.locator('#attention')
         sugg = c.page.locator('#suggBar')
-        pop = c.page.locator('#tilePop')
         items = bool(asks or status)
         try:
             tile.locator('.th').wait_for(state='attached', timeout=60000)
@@ -48,22 +47,27 @@ for name, size, suggestions, asks, status, visible, count, sugg_visible in CASES
                 assert sugg.locator('.tn').text_content() == str(len(suggestions)), sugg.text_content()
             assert tile.locator('.tn').text_content() == count, f'count should be {count}: {tile.text_content()}'
             assert (tile.locator('.th:disabled').count() == 0) == items, f'idle should be {not items}: {tile.inner_html()}'
-            if visible and items:   # the dropdown lists every item
+            if visible and items:   # the click opens the questions themselves, one header per session (owner 2026-11-29)
                 tile.locator('.th').click(timeout=10000)
+                pop = c.page.locator('#askListPop.needslist')
                 pop.wait_for(timeout=10000)
-                rows = lambda: (pop.locator('[data-parked]').count(), pop.locator('[data-mgr]').count(), pop.locator('[data-session]').count())
-                expect = (0, 1 if asks else 0, len(status))   # no suggestions row: they have their own tile
-                for _ in range(100):   # a late first load redraws the open dropdown
+                rows = lambda: (pop.locator('.nlhead').count(), pop.locator('.qopts button').count(), pop.locator('.nlstop').count())
+                expect = ((1 if asks else 0) + len(status), 2 * len(asks), len(status))   # a waiting session with no question shows its stop line
+                for _ in range(100):   # a late first load redraws the list
                     if rows() == expect:
                         break
                     c.page.wait_for_timeout(100)
-                assert rows() == expect, f'rows {rows()} != {expect}: {pop.inner_html()[:200]}'
+                assert rows() == expect, f'rows {rows()} != {expect}: {pop.inner_html()[:300]}'
+                tile.locator('.th').click(timeout=10000)   # a second click closes it
+                c.page.wait_for_timeout(300)
+                assert c.page.locator('#askListPop').count() == 0, 'second click should close the Needs you list'
             # suggestions open from every button that is on screen: the top bar's at both widths, the Suggestions tile where it shows
             buttons = (['#summary [data-parked-chip]'] + (['#suggBar .th'] if sugg_visible else [])) if suggestions else []
             for button in buttons:
                 c.page.locator(button).click(timeout=10000)
                 c.page.wait_for_selector('#parkPop .prk', timeout=10000)
                 assert c.page.locator('#parkPop .prk').count() == len(suggestions), button
+                assert 'Suggestions for you' not in c.page.locator('#parkPop').inner_text(), 'no header text (owner 2026-11-29)'
                 if button == '#suggBar .th':   # a second click closes it
                     c.page.locator(button).click(timeout=10000)
                     c.page.wait_for_timeout(300)
@@ -75,7 +79,7 @@ for name, size, suggestions, asks, status, visible, count, sugg_visible in CASES
         except Exception as e:   # report every case, then fail
             failed.append(name)
             print('FAIL', name, re.sub(r'\s+', ' ', str(e))[:300])
-# one toggle in the bar folds both rows (filter chips and tiles) and the choice survives a reload (owner 2026-11-29)
+# one chevron at the end of the filter row folds both rows (filter chips and tiles) and the choice survives a reload (owner 2026-11-29)
 with live_check(url, viewport=DESKTOP, status=WAITING) as c:
     c.fake('/api/suggestions/owner', {'ok': True, 'items': SUGGESTIONS})
     c.fake('/api/owner-asks', {'ok': True, 'asks': []})
@@ -87,6 +91,7 @@ with live_check(url, viewport=DESKTOP, status=WAITING) as c:
         assert rows() == (True, True), rows()
         c.page.click('#rowsToggle')
         assert rows() == (False, False), f'folded: {rows()}'
+        assert c.page.locator('#rowsToggle').is_visible() and '2' in c.page.locator('#rowsSum').inner_text(), 'folded line keeps the chevron and the counts'
         assert c.page.get_attribute('#rowsToggle', 'aria-expanded') == 'false'
         c.page.reload(); c.page.locator('#rowsToggle').wait_for(timeout=30000); c.page.wait_for_timeout(1000)
         assert rows() == (False, False), f'after reload: {rows()}'

@@ -206,7 +206,10 @@ test('parked items show in the NEEDS YOU strip with Yes / No per item', () => {
   const html = parkedRowsHtml(items, { name: (s) => s.toUpperCase() });
   assert.match(html, /data-s="s1" data-n="4" title="Owner only: money"><b>S1 · 4<\/b> buy a &lt;paid&gt; plan/);
   assert.match(html, /Owner only: money/); assert.match(html, /Opus in doubt: big scope/);
-  assert.match(html, /class="qrec">yes</); assert.doesNotMatch(html, /Opus proposes|Yes, build it/); assert.doesNotMatch(html, /class="qwhy">(Owner only|Opus in doubt)/);
+  assert.doesNotMatch(html, /Suggestions for you|class="qrec"/);
+  assert.match(html, /data-s="s1"[^]*class="prk-yes" data-a="yes">Yes<\/button><button class="prk-no rec"/);   // the proposal is the green button
+  assert.match(html, /data-s="s2"[^]*class="prk-yes rec" data-a="yes"/);
+  assert.doesNotMatch(html, /Opus proposes|Yes, build it/); assert.doesNotMatch(html, /class="qwhy">(Owner only|Opus in doubt)/);
   assert.equal((html.match(/data-a="yes"/g) || []).length, 2);
   assert.equal((html.match(/data-a="no"/g) || []).length, 2);
 });
