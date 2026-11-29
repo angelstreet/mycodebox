@@ -59,6 +59,19 @@ test('closed sessions keep their project across a restart; older ones are learne
   assert.deepEqual(['older', 'mac:old', 'no-record'].map(b.outOfFocus), [true, true, false]);
 });
 
+test('a second caller waits for a lookup already running: it never judges a session before its project is known', async () => {
+  const f = createFocus({ config: () => focusConfig(ON), log: quiet });
+  let release; const slow = new Promise((r) => { release = r; });
+  const backfill = createFocusBackfill({ focus: f, cwdOf: () => '/x', repoOf: async () => { await slow; return 'otherapp'; }, macProjects: async () => new Map(), log: quiet });
+  const first = backfill(['older']);
+  let secondDone = false;
+  const second = backfill(['older']).then(() => { secondDone = true; });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(secondDone, false);
+  release(); await Promise.all([first, second]);
+  assert.equal(f.outOfFocus('older'), true);
+});
+
 test('manager events: parked in their own file while on, delivered when the same stop fires with focus off', async () => {
   assert.deepEqual(eventSessions({ key: 'mac:some-one:needs-manager' }), ['mac:some-one']);
   assert.deepEqual(eventSessions({ key: 'suggestions-owner:s1' }), ['s1']);
@@ -117,7 +130,7 @@ test('server: the other project is absent from Needs you, suggestions, asks, voi
   const base = tmp('focus-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   const repo = (name) => {
-    const dir = join(base, 'repos', `checkout-${name}`);
+    const dir = join(home, 'repos', `checkout-${name}`);
     mkdirSync(dir, { recursive: true });
     execFileSync('git', ['init', '-q', dir]);
     execFileSync('git', ['-C', dir, 'remote', 'add', 'origin', `https://example.test/fake/${name}.git`]);
@@ -130,9 +143,12 @@ test('server: the other project is absent from Needs you, suggestions, asks, voi
   config(true);
   const at = Date.now();
   const parkedItem = (text) => ({ items: [{ n: 1, tier: 'worth', text, at, answer: 'owner', by: 'opus', via: 'triage', proposed: 'yes', why: 'product choice', answeredAt: at }] });
-  writeFileSync(join(state, 'suggestions.json'), JSON.stringify({ since: at - 1000, s: { 'gone-other': parkedItem('split the other page'), 'gone-box': parkedItem('split the box page') } }));
-  // two sessions that closed before the server ever saw them: only their start records say where they ran
-  writeFileSync(join(state, 'session-history.jsonl'), [['gone-other', otherRepo], ['gone-box', boxRepo]].map(([name, cwd]) =>
+  writeFileSync(join(state, 'suggestions.json'), JSON.stringify({ since: at - 1000, s: { 'gone-other': parkedItem('split the other page'), 'gone-box': parkedItem('split the box page'),
+    'removed-other': parkedItem('drop the old page'), 'mac:past-other': parkedItem('sign the build') } }));
+  // a Mac session that is not in memory: only its recorded stop says which project it was
+  writeFileSync(join(state, 'stalls.jsonl'), `${JSON.stringify({ type: 'stall', session: 'mac:past-other', project: 'otherapp', at: new Date(at).toISOString() })}\n`);
+  // sessions that closed before the server ever saw them: only their start records say where they ran; one worktree is removed by now
+  writeFileSync(join(state, 'session-history.jsonl'), [['gone-other', otherRepo], ['gone-box', boxRepo], ['removed-other', `${otherRepo}-removed-task`]].map(([name, cwd]) =>
     JSON.stringify({ schema_version: 1, kind: 'session.started', name, provider: 'claude', model: null, cwd, started_by: 'unknown', prompt_ref: null, handover_ref: null, ts: at - 5000 })).join('\n') + '\n');
   writeFileSync(join(state, 'manager-owner-asks.jsonl'), [['Q1', 'gone-other'], ['Q2', 'gone-box']].map(([id, session]) =>
     JSON.stringify({ at: new Date(at).toISOString(), id, state: 'open', session, question: `Pay the plan for ${session}?`, what: 'a paid plan', why: 'it costs money', floor: 'money', options: ['1 yes', '2 no'], recommendation: '2 - no' })).join('\n') + '\n');
@@ -208,7 +224,7 @@ done
   const off = await until((v) => about(v.voice.items ?? v.voice, 'live-other').length > 0 && about(v.feed, 'live-other').length > 0, 'back in the voice queue and the feed');
   assert.equal(off.status['live-other'].outOfFocus, undefined);
   assert.equal(isOwnersTurn(off.status['live-other']), true);
-  assert.deepEqual(off.suggestions.map((i) => i.session).sort(), ['gone-box', 'gone-other']);
+  assert.deepEqual(off.suggestions.map((i) => i.session).sort(), ['gone-box', 'gone-other', 'mac:past-other', 'removed-other']);
   assert.deepEqual(off.asks.map((a) => a.session).sort(), ['gone-box', 'gone-other']);
   await stop();
   await until((v) => about(v.wakes, 'live-other').length > 0, 'its next stop wakes the manager');

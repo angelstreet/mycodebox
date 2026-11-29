@@ -93,13 +93,11 @@ export function createFocus({ config = () => FOCUS_OFF, managers = () => [], fil
 }
 
 // Sessions that are gone before ghosty ever saw them here (they closed before this ran, or a Mac row lost at a restart):
-// the folder of the start record -> its repo, else the project of the Mac session's last stop record. Each name is looked up once.
+// the folder of the start record -> its repo, else the project of the Mac session's last stop record. Each name is looked up once,
+// and every caller waits for it: a list read while the lookup runs must not judge a session before its project is known.
 export function createFocusBackfill({ focus, cwdOf, repoOf, macProjects, log = console }) {
-  const tried = new Set();
-  return async function backfill(names) {
-    const todo = [...new Set(names.map((n) => String(n || '').replace(/^manager:(?=.)/, '')))].filter((n) => n && !tried.has(n) && !focus.knows(n));
-    if (!todo.length) return;
-    for (const n of todo) tried.add(n);
+  const lookups = new Map();   // name -> the batch that looks it up
+  async function look(todo) {
     try {
       const mac = todo.some((n) => n.startsWith('mac:')) ? await macProjects(new Set(todo.filter((n) => n.startsWith('mac:')))) : new Map();
       for (const name of todo) {
@@ -109,5 +107,11 @@ export function createFocusBackfill({ focus, cwdOf, repoOf, macProjects, log = c
       }
     } catch (e) { log.error?.('[focus] backfill', e.message); }
     focus.flush();
+  }
+  return async function backfill(names) {
+    const asked = [...new Set(names.map((n) => String(n || '').replace(/^manager:(?=.)/, '')))].filter(Boolean);
+    const todo = asked.filter((n) => !lookups.has(n) && !focus.knows(n));
+    if (todo.length) { const batch = look(todo); for (const n of todo) lookups.set(n, batch); }
+    await Promise.all(asked.map((n) => lookups.get(n)));
   };
 }

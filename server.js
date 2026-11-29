@@ -109,6 +109,7 @@ import { WebSocketServer } from 'ws';
 import { spawn, execFile } from 'node:child_process';
 import { readFile, writeFile, stat, readdir, mkdir, open as openFile } from 'node:fs/promises';
 import { appendFile, existsSync, readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { homedir, hostname, loadavg, cpus, tmpdir } from 'node:os';
 import { createLeaseStore, sshRun as leaseRun } from './leases.js';
 import { createLeaseWatch } from './lease-watch.js';
@@ -173,7 +174,7 @@ import { trustFolder, trustClaude } from './trust.js';
 import { sessionDirectory } from './session-directory.js';
 import { createLayoutStore } from './layout.js';
 import { createSessionMeta } from './session-meta.js';
-import { goneCwd, projectCandidates, restoreGoneCwd } from './cwd-gone.js';
+import { goneCwd, projectCandidates, restoreGoneCwd, DELETED_SUFFIX } from './cwd-gone.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
@@ -1126,7 +1127,8 @@ const historyView = createHistoryView({ history, ledgerFile: join(STATE_DIR, 'us
 const focusBackfill = createFocusBackfill({
   focus,
   cwdOf: (name) => history.instances().filter((i) => i.name === name && i.cwd).sort((a, b) => b.start - a.start)[0]?.cwd || null,
-  repoOf: async (cwd) => (await gitInfo(cwd))?.project || null,
+  // a start record keeps the plain path of a worktree that was removed since: marked as gone, its main checkout still names it
+  repoOf: async (cwd) => (await gitInfo(existsSync(cwd) ? cwd : `${cwd}${DELETED_SUFFIX}`))?.project || null,
   macProjects: async (names) => {   // a Mac session no longer in memory: the project its last recorded stop reported
     const out = new Map();
     try {
@@ -1134,7 +1136,7 @@ const focusBackfill = createFocusBackfill({
         if (!line.includes('"session":"mac:') || !line.includes('"project"')) continue;
         try { const r = JSON.parse(line); if (names.has(r.session) && reportedProject(r.project)) out.set(r.session, r.project); } catch { /* damaged line */ }
       }
-    } catch { /* no log yet */ }
+    } catch (e) { if (e.code !== 'ENOENT') throw e; /* no log yet */ }
     return out;
   },
 });
