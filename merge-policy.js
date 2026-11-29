@@ -177,6 +177,25 @@ export function sensitivePath(f) {
   return null;
 }
 
+// Lane control and guards/auth (manager 2026-11-29): files that decide what needs approval, who approves, which session may do
+// what, and how clients authenticate. sensitivePath() never floored them (scripts/integrate merged unapproved in
+// int-1a227efb688ff9702), so a session could change the floor or the approval gate itself without the manager. Exact paths, and
+// only in this product's own repo: another repo with a file of the same name (virtualpytest has scripts/, a merge-policy.js
+// would be ordinary code there) is not floored. Approvable like the infra floor: --approved-by manager --sha <commit>.
+export const LANE_CONTROL_REPOS = ['mycodebox', 'ghosty-sessions'];
+const LANE_CONTROL_FILES = {
+  'lane-control': ['merge-policy.js', 'scripts/merge-eval.js', 'scripts/integrate', 'manager-owned.js'],
+  'guard-auth': ['scripts/session-guard-hook.js', 'scripts/lease-guard-hook.js', 'scripts/install-guard-hooks.js', 'scripts/live-checkout-guard.js',
+    'shared-checkout-guard.js', 'session-delete-guard.js', 'lease-routes.js', 'scripts/lease-token.js', 'client-scripts.js', 'routine-restart.js', 'deploy-live.js'],
+};
+export function laneControlPath(f, names = []) {
+  if (!names.some((n) => LANE_CONTROL_REPOS.includes(n))) return null;
+  for (const [why, list] of Object.entries(LANE_CONTROL_FILES)) if (list.includes(f)) return why;
+  return null;
+}
+// The floor reasons a manager approval (--approved-by manager --sha) clears; every other sensitive kind still returns the request.
+export const APPROVABLE = new Set(['deploy', 'lane-control', 'guard-auth']);
+
 // Repo names the opt-out list is matched against: the toplevel dir (a worktree's own name), the main repo dir behind a
 // worktree, and the origin remote's repo name.
 export async function repoNames(repo, remote = 'origin') {
@@ -690,6 +709,7 @@ export async function gitFacts({ cwd, branch, branchSha = null, target, remote =
   const sc = await scanRange(repo, `${tRef}...${bRef}`, conventionFiles);
   if (sc.error) return { ...out, ok: false, error: sc.error };
   Object.assign(out, sc.facts);
+  for (const f of out.files) { const why = !out.sensitive.some((x) => x.file === f) && laneControlPath(f, names); if (why) out.sensitive.push({ file: f, why }); }
   // what the repo creates, read at the branch tip (the tree those files have once the branch merges): ls-tree / show, no checkout
   const sch = await schemaTables(repo, out.branchSha, schemaPaths);
   out.schemaDirs = sch.dirs;
@@ -697,7 +717,7 @@ export async function gitFacts({ cwd, branch, branchSha = null, target, remote =
   return out;
 }
 
-export const SENS_TEXT = { secret: 'a secret/credential path', migration: 'a migration', sudoers: 'sudoers', systemd: 'a systemd unit', deploy: 'a CI/deploy/infra path', 'secret-content': 'secret-looking content' };
+export const SENS_TEXT = { secret: 'a secret/credential path', migration: 'a migration', sudoers: 'sudoers', systemd: 'a systemd unit', deploy: 'a CI/deploy/infra path', 'lane-control': 'a lane-control file (merge floor, approval, integrate)', 'guard-auth': 'a session guard or auth file', 'secret-content': 'secret-looking content' };
 // Reasons to escalate; empty = the manager may proceed.
 export function mergeFloor(facts, ev, { optOut = [], conventionFiles = MERGE_DEFAULTS.mergeConventionFiles, approveInfra = false, schemaIgnore = [] } = {}) {
   if (!facts) return ['not a git repository or git error'];
@@ -711,7 +731,7 @@ export function mergeFloor(facts, ev, { optOut = [], conventionFiles = MERGE_DEF
   if (outside.length) reasons.push(`conflicts outside convention: ${outside.join(', ')}`);
   if (ev?.state === 'red') reasons.push(`tests reported red: ${ev.quote}`);
   else if (ev?.state !== 'green' && !facts.docsOnly) reasons.push('no green test report on the branch');
-  for (const s of facts.sensitive || []) if (!(approveInfra && s.why === 'deploy')) reasons.push(`touches ${SENS_TEXT[s.why] || 'a sensitive path'}: ${s.file}`);
+  for (const s of facts.sensitive || []) if (!(approveInfra && APPROVABLE.has(s.why))) reasons.push(`touches ${SENS_TEXT[s.why] || 'a sensitive path'}: ${s.file}`);
   if (facts.scanError) reasons.push('diff too large or unreadable to scan');
   for (const f of facts.binary || []) reasons.push(`adds a binary file: ${f}`);
   for (const r of schemaReasons(facts, { schemaIgnore })) reasons.push(r);

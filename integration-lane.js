@@ -17,7 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { readRequests, createRequestWriter, compactRequests } from './integration-log.js';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons } from './merge-policy.js';
+import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons, APPROVABLE, sensitivePath } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
 import { isTaskId } from './tasks.js';
@@ -412,7 +412,7 @@ export const defaultHealth = (base = `http://127.0.0.1:${Number(process.env.PORT
 // a destructive one is returned with the construct that makes it so.
 export async function defaultMergeEval({ cwd, branch, branchSha, target, remote, conventionFiles, approveInfra = false, migrationApplied = false, optOut = [] }) {
   const facts = await gitFacts({ cwd, branch, branchSha, target, remote, conventionFiles });
-  const files = (facts.sensitive || []).filter((s) => s.why === 'deploy').map((s) => s.file);
+  const files = (facts.sensitive || []).filter((s) => APPROVABLE.has(s.why)).map((s) => s.file);
   const rest = mergeFloor(facts, { state: 'green' }, { conventionFiles, approveInfra: true, optOut });
   // image/video files (facts.media) are no floor reason since 2026-11-17; other binaries never merge
   const base = approveInfra ? mergeFloor(facts, { state: 'green' }, { conventionFiles, approveInfra: true, optOut }) : mergeFloor(facts, { state: 'green' }, { conventionFiles, optOut });
@@ -987,7 +987,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
   async function infraAsk(r, c, paths, reasons) {
     const stat = await diffStat(r, c);
-    const reason = `needs manager approval: touches CI/deploy/infra paths: ${paths.join(', ')}`;
+    const what = paths.every((p) => sensitivePath(p) === 'deploy') ? 'CI/deploy/infra paths' : 'CI/deploy/infra, lane-control or guard/auth paths';   // every APPROVABLE kind
+    const reason = `needs manager approval: touches ${what}: ${paths.join(', ')}`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
       item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}` } };
   }
