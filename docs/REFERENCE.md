@@ -2764,6 +2764,17 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   A Fable YES or NO answers it (`by: fable`, the ledger keeps Opus's reason as `opusWhy`). A Fable doubt or error leaves it with the
   owner, marked `fable: doubt` or `fable: error`. A floor item never goes to Fable. Items parked before this rule get the same single
   pass from the 5-minute sweep (`reconsider()`, three sessions per sweep, `via: second-opinion`), and each one is read only once.
+- **Technical doubts go to the manager (owner / manager, 2026-11-29):** Fable tags each doubt `for manager` (a purely technical design,
+  scope, risk or priority call) or `for owner`. A doubt goes to the manager (`answer: manager`, `who: manager`) only with a stated
+  `for manager`, a stated proposal, no floor in the item or in Fable's reason, and no in-person or secret sign (the owner's own Mac, PC,
+  phone, account or time, playing, passwords, approval, spending or cost: `technicalDoubt`). Anything else stays with the owner: no tag,
+  an unparsed line, an error or a timeout. The manager gets one `suggestions-manager:<session>` event and answers with
+  `POST /api/suggestions/manager {session, n, answer: "yes" | "no", why, by: "manager-agent"}` (list: `GET /api/suggestions/manager`).
+  A yes is approved work, a gone session's yes goes to the builder backlog, and each answer is recorded in "Decided for you". The owner can
+  still answer such an item, and the owner's answer wins. Doubts parked before the tag get one more Fable read from `reconsider()`.
+- **Duplicates asked once (owner / manager, 2026-11-29):** two sessions' parked items that ask for the same action (`sameItem`, the same
+  floor or none) are one row in `GET /api/suggestions/owner`. The later item is listed under `also: [{session, n, text}]` and both names
+  show, so one dashboard answer answers both. In doubt they stay apart; the record keeps both items.
 - **Approved items nobody builds (owner, 2026-11-29):** an approved, unbuilt item whose session is gone (closed, or its name reused:
   `drop()` moves it to `backlog` in `suggestions.json`) is in `GET /api/suggestions` `backlog`. The sweep raises one manager event per
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with

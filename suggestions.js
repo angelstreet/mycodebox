@@ -181,6 +181,8 @@ const openOf = (r) => (r?.items || []).filter((i) => !i.answer);
 // An owner-parked item whose proposed answer Opus gave as 'no' is not shown: 'no clear answer' (no verdict line) stays visible.
 const hiddenNo = (i) => i.proposed === 'no' && !i.unclear && i.why !== 'Opus gave no verdict for this item' && i.why !== 'no verdict';
 const ownerOf = (r) => (r?.items || []).filter((i) => i.answer === 'owner');
+// parked with the manager: a purely technical Fable doubt (suggestion-triage.js technicalDoubt, owner / manager 2026-11-29); the manager answers it
+const managerOf = (r) => (r?.items || []).filter((i) => i.answer === 'manager');
 // approved, not built, not dropped
 const unbuiltYes = (i) => i.answer === 'yes' && !i.built && !i.dropped;
 
@@ -208,7 +210,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     for (const [name, r] of Object.entries(st.s)) {
       const items = r.items || [];
       const set = (i, answer, why) => { Object.assign(i, { answer, by: 'session', via: 'reconcile', ...(answer === 'built' ? { built: true } : {}), answeredAt: now(), why }); changed++; note({ session: name, reconciled: i.n, answer }); };
-      const openish = (i) => !i.answer || i.answer === 'owner';
+      const openish = (i) => !i.answer || i.answer === 'owner' || i.answer === 'manager';
       items.forEach((it, k) => {
         const earlier = items.slice(0, k);
         const ref = refOf(it.text);
@@ -251,7 +253,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     // the session says an item is done: it leaves the open list and the owner's list (it was never theirs to answer)
     const markBuilt = (n) => {
       const i = rec(name)?.items.find((x) => x.n === n);
-      if (!i || (i.answer && i.answer !== 'owner')) return;
+      if (!i || (i.answer && i.answer !== 'owner' && i.answer !== 'manager')) return;
       Object.assign(i, { answer: 'built', by: 'session', via: 'listed', built: true, answeredAt: now() });
       note({ session: name, built: n }); marked = true;
     };
@@ -306,7 +308,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   function answer(name, answers, { via = 'dashboard', by = 'owner' } = {}) {
     const r = rec(name);
     const answered = [];
-    for (const i of [...openOf(r), ...(by === 'owner' ? ownerOf(r) : [])]) {
+    for (const i of [...openOf(r), ...(by === 'owner' ? [...ownerOf(r), ...managerOf(r)] : by === 'manager' ? managerOf(r) : [])]) {
       const a = answers?.[i.n];
       if (a !== 'yes' && a !== 'no') continue;
       Object.assign(i, { answer: a, by, via, answeredAt: now() });
@@ -330,8 +332,9 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     const answered = [];
     for (const d of decisions) {
       const i = open.get(d.n);
-      if (!i || !['yes', 'no', 'owner'].includes(d.decision)) continue;
-      Object.assign(i, { answer: d.decision, by: d.fable && d.decision !== 'owner' ? 'fable' : 'opus', via: 'triage', answeredAt: now(), ...(d.fable ? { fable: d.fable } : {}), ...(d.decision === 'owner' ? { proposed: d.proposed, why: d.why, ...(d.unclear ? { unclear: true } : {}), ...(d.floor ? { floor: d.floor } : {}) } : { why: d.why }) });
+      if (!i || !['yes', 'no', 'owner', 'manager'].includes(d.decision)) continue;
+      const parked = d.decision === 'owner' || d.decision === 'manager';
+      Object.assign(i, { answer: d.decision, by: d.fable && !parked ? 'fable' : d.decision === 'manager' ? 'fable' : 'opus', via: 'triage', answeredAt: now(), ...(d.fable ? { fable: d.fable } : {}), ...(d.who ? { who: d.who } : {}), ...(parked ? { proposed: d.proposed, why: d.why, ...(d.unclear ? { unclear: true } : {}), ...(d.floor ? { floor: d.floor } : {}) } : { why: d.why }) });
       answered.push(i);
     }
     if (!answered.length) return { answered, open: openOf(r).length, approved: [] };
@@ -348,19 +351,20 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   function reconsidered(name, decisions = []) {
     const r = rec(name);
     const parked = new Map(ownerOf(r).filter((i) => !i.floor).map((i) => [i.n, i]));
-    const answered = [];
+    const answered = [], toManager = [];
     for (const d of decisions) {
       const i = parked.get(d.n);
       if (!i) continue;
       if (d.decision === 'yes' || d.decision === 'no') { Object.assign(i, { answer: d.decision, by: 'fable', via: 'second-opinion', answeredAt: now(), fable: d.decision, opusWhy: i.why, why: d.why || i.why }); answered.push(i); }
-      else i.fable = d.fable || 'doubt';
+      else if (d.decision === 'manager') { Object.assign(i, { answer: 'manager', by: 'fable', via: 'second-opinion', answeredAt: now(), fable: 'doubt', who: 'manager', proposed: d.proposed || i.proposed, opusWhy: i.why, why: d.why || i.why }); toManager.push(i); }
+      else { i.fable = d.fable || 'doubt'; if (i.fable === 'doubt') i.who = d.who || 'owner'; }   // read once: an untagged doubt stays the owner's, never asked again
     }
     note({ session: name, reconsidered: decisions.map((d) => `${d.n}:${d.decision}`), by: 'fable' });
     save();
-    return { answered };
+    return { answered, toManager };
   }
-  // the parked items Fable has not read yet (no floor): [{ session, items }]
-  const toReconsider = () => Object.entries(st.s).map(([session, r]) => ({ session, items: ownerOf(r).filter((i) => !i.floor && !i.fable) })).filter((x) => x.items.length);
+  // the parked items Fable has not read yet (no floor), and its doubts read before the "for manager" tag (2026-11-29, read once more): [{ session, items }]
+  const toReconsider = () => Object.entries(st.s).map(([session, r]) => ({ session, items: ownerOf(r).filter((i) => !i.floor && (!i.fable || (i.fable === 'doubt' && !i.who))) })).filter((x) => x.items.length);
   // A message that reached the session and was typed by the owner: records it when it reads as an answer. -> answer() result or null
   // opts.question: the session's closing question; bare numbers count as an answer only when it is not a numbered menu
   // The numbers can be the item numbers (the dashboard lists those) or the ones the session showed in its latest list: a reply that reads only one way
@@ -438,9 +442,22 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the owner, across sessions: [{ session, n, text, proposed, why, floor?, at }]
   const ownerItems = () => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i)).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), at: i.answeredAt })));
   // the quiet chip lists the parked items and the ones Opus has not answered yet; built, duplicate and answered items never show
+  // Two sessions that ask the owner for the same action are asked once (owner / manager 2026-11-29): the later one rides on the first row as `also`,
+  // both names visible, and one answer answers both. Only parked items with the same floor (or none) and sameItem() merge; in doubt they stay apart.
+  const mergeTwins = (items) => {
+    const kept = [];
+    for (const it of items) {
+      const twin = kept.find((k) => k.session !== it.session && (k.floor || null) === (it.floor || null) && !(k.also || []).some((a) => a.session === it.session) && sameItem(k.text, it.text));
+      if (twin) (twin.also ||= []).push({ session: it.session, n: it.n, text: it.text });
+      else kept.push({ ...it });
+    }
+    return kept;
+  };
   const chipItems = () => Object.entries(st.s).flatMap(([session, r]) => openOf(r).map((i) => ({ session, n: i.n, text: i.text, open: true, at: i.at })))
-    .concat(ownerItems());
-  return { file, chipItems, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+    .concat(mergeTwins(ownerItems()));
+  // every item parked with the manager: [{ session, n, text, proposed, why, at }]
+  const managerItems = () => Object.entries(st.s).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt })));
+  return { file, chipItems, managerItems, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

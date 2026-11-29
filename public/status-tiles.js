@@ -44,7 +44,7 @@ export function needsModel({ waiting = [], mgrAsks = [] }) {
 export function suggestionsModel(parked = [], { name = (s) => s } = {}) {
   if (!parked.length) return { count: 0, line: 'None left to you', idle: true, key: 'idle' };
   const first = parked[0];
-  const sessions = new Set(parked.map((i) => i.session)).size;
+  const sessions = new Set(parked.flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)])).size;   // a merged row names its twin sessions too
   return { count: parked.length, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: sessions > 1 ? `${sessions} sessions` : '', idle: false,
     key: parked.map((i) => `${i.session}:${i.n}`).join('|') };
 }
