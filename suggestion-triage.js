@@ -36,6 +36,10 @@ const filtersInput = (t, w, at) => {
 // The data that destruction word w (at index at) destroys: DATA_AFTER_RE's match, or null.
 const dataAfter = (t, w, at) => (filtersInput(t, w, at) ? null : DATA_AFTER_RE.exec(t.slice(at + w.length)));
 const maskNonData = (t) => t.replace(DESTROY_RE, (w, at) => (dataAfter(t, w, at) ? w : 'leaves out'));
+// "with the grabber already plugged in", "before the MS2109 is plugged in" describe a device's state, not a hand the owner must lend;
+// "plug the card in" stays a physical floor (2026-11-29: a vpt-stream suggestion went to the owner as owner floor ("plugged")).
+const PLUG_STATE_RE = /\b(?:already|is|are|was|were|stays?|still|been|be|being|remains?|left)\s+(?:(?:not|un)\s*)?plugged\b/gi;
+const maskState = (t) => t.replace(PLUG_STATE_RE, 'connected');
 // The words that make it data deletion ("rm -rf", "drop the users table", "purge the manager-events history"), or null.
 const dataDeletionWords = (t) => {
   const hard = /\brm -rf\b|\bdrop (?:the |a )?(?:table|database|db|column|index)\b/i.exec(t);
@@ -66,7 +70,7 @@ export function floorMatchOf(text) {
     const m = re.exec(t);
     if (m) return { floor: name, rule: `suggestion-triage FLOORS.${name}`, words: String(m[0]).slice(0, 80) };
   }
-  const o = ownerOnly({ text: maskNonData(t) });
+  const o = ownerOnly({ text: maskState(maskNonData(t)) });
   if (!o) return null;
   const words = o.replace(/^owner floor wording: /, '');
   return { floor: `owner floor (${words})`, rule: 'doubt.js ownerOnly (ownerFloorMatch / hardMatch)', words: words.replace(/^"|"$/g, '').slice(0, 80) };

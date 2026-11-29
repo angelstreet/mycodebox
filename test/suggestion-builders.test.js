@@ -124,3 +124,18 @@ test('a reused name moves the old approved work to the backlog instead of losing
   const again = createSuggestions({ stateDir: r.dir });
   assert.deepEqual(again.backlog(() => true).map((x) => x.n), [1]);
 });
+
+test('a device state ("already plugged in") is not the physical floor; asking for a hand still is (2026-11-29, vpt-stream item 1)', async () => {
+  const { floorMatchOf } = await import('../suggestion-triage.js');
+  assert.equal(floorMatchOf("Start G2 now with the grabber already plugged in: read the 345f:2131's video formats. I can start it before the MS2109 is plugged in."), null);
+  assert.match(floorMatchOf('Plug the MS2109 into the USB3 port of vpt-pi4, then start G2.')?.floor || '', /owner floor/);
+  assert.match(floorMatchOf('Ask the owner to replug the grabber.')?.floor || '', /owner floor/);
+});
+
+test('the owner question on suggestions names each item in its own words, not only its number (2026-11-29)', async () => {
+  const { plainSuggestionAsk } = await import('../suggestions.js');
+  const q = 'improvement suggestions above, nothing built — should I do 8, 9?';
+  const out = plainSuggestionAsk(q, [{ n: 8, text: 'Add a small  health line for the grabber' }, { n: 9, text: 'x'.repeat(200) }]);
+  assert.match(out, /^Improvement suggestions, nothing built: yes or no for each\?\n8\. Add a small health line for the grabber\n9\. x{109}…$/);
+  assert.equal(plainSuggestionAsk(q, []), q);
+});

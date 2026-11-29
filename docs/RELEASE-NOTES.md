@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Suggestion questions in plain words** — when the owner is asked about improvement suggestions, the notification lists each item's own words instead of "should I do 8, 9?". A suggestion that only says a device is already plugged in no longer counts as a physical action for the owner.
 - **Fewer suggestions wait on the owner, and approved ones are no longer lost** — when Opus hesitates on an item with no owner floor, Fable answers it, and only a Fable doubt reaches the owner (the parked items get one such pass); approved items of a closed session go to the manager, who starts a builder or records why it is dropped. · area: suggestions
 
 - **Leases name who holds them and which device (owner 2026-11-29)** — each lease row leads with the holding session (a deploy lease: the session that asked for the deploy) and shows the device's name instead of its id; manager questions start with the session they come from and no longer repeat the recommended option as "My view" · area: dashboard UI

@@ -143,7 +143,8 @@ const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integration
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
-import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk } from './suggestions.js';
+import { isReflectionAsk } from './reflection.js';
+import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -4242,7 +4243,7 @@ server.listen(PORT, HOST, async () => {
     },
     managerSessions: loadManagerSessions,
     credits: () => credits.peek(),
-    onOwnerNeeded: (session, stall, reason, state) => notifySession(session, 'asks', [reason, stall.question || stall.case, stall.aiLine ? `AI ${stall.aiLine}` : null].filter(Boolean).join('\n'), { closing: closingTextOf(stall), case: stall.case, question: stall.question || reason, answer: stall.aiLine, status: stall.status, info: stall.status ? stall.question : undefined }, state),
+    onOwnerNeeded: (session, stall, reason, state) => notifySession(session, 'asks', [reason, isReflectionAsk(stall.excerpt || stall.question) ? plainSuggestionAsk(stall.question, suggestions.openOf(session)) : stall.question || stall.case, stall.aiLine ? `AI ${stall.aiLine}` : null].filter(Boolean).join('\n'), { closing: closingTextOf(stall), case: stall.case, question: stall.question || reason, answer: stall.aiLine, status: stall.status, info: stall.status ? stall.question : undefined }, state),
     context: (session) => ({ priority: sessionMeta.priority(session), quota: quotaLine(quota.get()), leases: leasesLine(leaseSource.peek()), deploys: deploysLine(deployRunner.snapshot()) }),
     sendKey: guardSendKey, sendKeys: guardSendKeys, paused: (n) => sessionMeta.isPaused(n),
     policy: (n, agent) => evaluatePolicy({ priority: sessionMeta.priority(n), agent, quota: quota.get(), billing: latest?.status?.[n]?.apiKeyBilling ? 'api_key' : undefined, now: Date.now(), config: policyConfig() }),

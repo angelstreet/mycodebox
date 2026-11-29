@@ -438,3 +438,12 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     .concat(ownerItems());
   return { file, chipItems, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
+
+// The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in
+// its own words. items: the session's open suggestion items ({ n, text }). Pure; unchanged when nothing is open.
+export function plainSuggestionAsk(question, items) {
+  const open = (items || []).filter((i) => i && i.text);
+  if (!open.length) return question;
+  const clip = (t) => { const s = String(t).replace(/\s+/g, ' ').trim(); return s.length > 110 ? `${s.slice(0, 109)}…` : s; };
+  return [`Improvement suggestions, nothing built: yes or no for each?`, ...open.map((i) => `${i.n}. ${clip(i.text)}`)].join('\n');
+}
