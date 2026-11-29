@@ -2376,6 +2376,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   (`t-...`) or lease id is read from the lease view (never `ticket()`, which would collect the reservation) and wakes on granted / dropped / released.
   Staleness sweep: a session whose STATUS waiting is unresolved (no job identified, or the id is not found), whose pane was quiet for 20 min, with
   no live child, gets "nothing you wait on is still running: check the result and continue" once, at most every 30 min; logged as `own_job_stale_nudge`.
+  Restarts (2026-11-29): the watches are saved in `<state>/own-jobs-watched.json`; after a restart the manager re-attaches a saved watch on its
+  first sight of the same stop (same stop key, logged `own_job_restored`), so the wake still comes. A saved watch whose stop changed is dropped.
 - **Parked-session wake** (`own-jobs.js` `park()`; harness review 2026-11-11 Q5 item 5; `manager.json` `parkedWake`: `"off"` (default) | `"dry"` | `"live"`).
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
