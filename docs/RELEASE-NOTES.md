@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Merged changes deploy without a 5-minute pause** — a merged request waited up to 5 minutes for a later request's deploy to carry it, mostly for nothing. It now asks for its own deploy at once, and the deploy queue still combines waiting ones. A merge covered by another deploy is reported deployed only when that deploy's commit contains it; otherwise it is deployed again · area: integration lane
+
 - **A greyed-out play button replaces "no summary yet"** — a reply with nothing to read aloud shows the play button disabled, with the reason in its tooltip · area: dashboard
 
 - **No more waiting to send a second change** — a session waited for its first merge request to finish before it asked for a follow-up change of the same branch. `integrate request` now says to ask at once (it updates a waiting request or queues behind a running one), and for a Mac or cloud request it no longer says the session will be woken: it says where the result is read · area: integration lane

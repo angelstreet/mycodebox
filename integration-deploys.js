@@ -60,10 +60,17 @@ export function createIntegrationDeploys({ registry, sleep = (ms) => new Promise
     try { onRequested?.(id); } catch { /* best effort: the poll still starts it */ }
     return { ok: true, id, sha: sha || null };
   }
+  // -> the list entry of `id`, else null. A covered entry also gets the covering deploy's `coveredRef` / `coveredAgent` (absent when
+  // the list no longer holds it): the registry picks the newest REQUEST, not the newest commit, so the caller checks the ref.
   async function listed(id) {
     const r = await reg(['deploy', 'list', '--json']);
     if (r.code !== 0) return null;
-    try { const j = JSON.parse(r.stdout); return (Array.isArray(j) ? j : j.deploys || []).find((d) => String(d.id) === String(id)) || null; } catch { return null; }
+    try {
+      const j = JSON.parse(r.stdout), all = Array.isArray(j) ? j : j.deploys || [];
+      const d = all.find((x) => String(x.id) === String(id)) || null;
+      const by = d?.coalescedInto ? all.find((x) => String(x.id) === String(d.coalescedInto)) : null;
+      return by ? { ...d, coveredRef: by.ref, coveredAgent: by.agent } : d;
+    } catch { return null; }
   }
   // -> the id of a live-or-done deploy already requested for this agent (a restart between request and the saved id), else null
   async function find({ agent } = {}) {
@@ -100,7 +107,7 @@ export function createIntegrationDeploys({ registry, sleep = (ms) => new Promise
     if (m) return { ok: false, state: m[1] === 'failed' ? 'failed' : 'cancelled', version: null, tail: String(m[2] || '').slice(-1000) };
     return null;
   }
-  // -> { ok, state: 'done'|'failed'|'cancelled'|'timeout'|'unknown', version, tail, error? }
+  // -> { ok, state: 'done'|'failed'|'cancelled'|'timeout'|'unknown', version, tail, error?, coalescedInto?, coveredRef?, coveredAgent? }
   async function wait(id, { timeoutMs = timeoutMin * 60000 } = {}) {
     const t0 = now();
     let misses = 0, seen = null;   // seen: the last listed entry, so a deploy gone from the list still knows its env/scope/agent
@@ -110,7 +117,7 @@ export function createIntegrationDeploys({ registry, sleep = (ms) => new Promise
         misses = 0;
         seen = d;
         const fin = FINAL[String(d.state || '').toLowerCase()];
-        if (fin) return { ok: fin === 'done', state: fin, version: fin === 'done' ? await versionOf({ ...d, id }) : null, tail: String(d.tail || d.error || '').slice(-1000), ...(d.coalescedInto ? { coalescedInto: String(d.coalescedInto), note: `superseded: covered by the newer ${d.scope} deploy ${d.coalescedInto}, which ran instead` } : {}) };
+        if (fin) return { ok: fin === 'done', state: fin, version: fin === 'done' ? await versionOf({ ...d, id }) : null, tail: String(d.tail || d.error || '').slice(-1000), ...(d.coalescedInto ? { coalescedInto: String(d.coalescedInto), coveredRef: d.coveredRef || null, coveredAgent: d.coveredAgent || null, note: `superseded: covered by the newer ${d.scope} deploy ${d.coalescedInto}, which ran instead` } : {}) };
       } else {
         const fin = await finalById(id, seen);   // finished and gone from the list: its result is not a miss
         if (fin) return fin;
