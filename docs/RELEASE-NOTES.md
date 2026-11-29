@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A deploy counts only when the new code runs** — VirtualPyTest deploys now check, after each server and host restart, that the process reports the commit just pushed, and fail when the old one still runs; the lane keeps the answer on the request, and mycodebox's restart check also requires the running commit to contain the merge. A failed check after a deploy reopens the task: the session is told once and its done line is sent back until a later deploy is proven. In plain words: "deployed" now means "running", and a fix that did not land stays with whoever made it · area: harness-v2
+
+- Server tests that start a server against a private tmux socket now pass `TMUX_TMPDIR` to it, so they also run with a private tmux directory (`env -u TMUX TMUX_TMPDIR=$(mktemp -d) npm test`), the safe way after the 2026-11-29 tmux loss. In plain words: the tests can be run fully apart from the live sessions · area: tests
+
 - **Needs you opens the questions directly; cleaner suggestions; the fold chevron sits in the filter row (owner 2026-11-29)** — a click on the Needs you tile shows every question with its answer buttons, grouped by session, with no list of names to go through first; the suggestions list loses its header and the green proposal line, the proposed button is the green one; the chevron that folds the filter chips and tiles is at the end of the filter row, and folded it leaves a thin line with the counts. · area: dashboard
 
 - **Bottom bar and card headers (owner 2026-11-29)** — the voice button sits between Send and Attach; one S / M / L button left of the message box sizes the text of every card and is gone from the card headers; a card that needs you says "need you" in its header instead of showing a dot. · area: dashboard

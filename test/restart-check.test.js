@@ -28,7 +28,7 @@ test('verdict: started after the restart = ok; before = stale; not installed = s
   assert.match(failed.reason, /safe-restart exited 2; still on old code: ghosty-sessions/);
 });
 
-function harness({ reqs, exits = {}, starts = {}, changed = [], now = T0 + 600e3 }) {
+function harness({ reqs, exits = {}, starts = {}, changed = [], now = T0 + 600e3, extra = {} }) {
   const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
   const items = [], calls = { exit: 0 };
   const rc = createRestartCheck({ stateDir: dir,
@@ -38,7 +38,7 @@ function harness({ reqs, exits = {}, starts = {}, changed = [], now = T0 + 600e3
     unitStartMs: async (u) => (u in starts ? starts[u] : null),
     readExit: async (f) => { calls.exit++; return f in exits ? exits[f] : null; },
     managerItem: (e) => { items.push(e); },
-    now: () => now, log: { log() {}, error() {} } });
+    now: () => now, log: { log() {}, error() {} }, ...extra });
   return { rc, dir, items, calls, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 const sd = (o) => ({ live: '/live', prevSha: 'a'.repeat(40), newSha: 'b'.repeat(40), expectedSha: 'b'.repeat(40), restartAt: new Date(T0).toISOString(), ...o });
@@ -155,4 +155,33 @@ test('tick: no retry when a later restart already made the units live', async ()
   const rc = createRestartCheck({ stateDir: dir, listDeployed: async () => reqs, changedPaths: async () => [], unitStartMs: async () => T0 + 60e3,
     readExit: async () => 1, retry: async () => { asked++; return { retried: true, attempt: 1 }; }, now: () => T0 + 600e3, log: { log() {}, error() {} } });
   try { await rc.tick(); assert.equal(asked, 0); } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('tick (Harness v2 step 2): restarted but running a commit without the merge = one not-live item; the result goes to onResult', async () => {
+  const reqs = [{ id: 'int-1', task: 'T-261129-abcdef', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-1.exit' }) }];
+  const seen = [];
+  const h = harness({ reqs, exits: { '/r/int-1.exit': 0 }, starts: { 'ghosty-sessions': T0 + 30e3 },
+    extra: { runningCommit: () => 'f'.repeat(40), contains: async () => false, onResult: (r, v) => seen.push([r.id, v.ok, v.live?.contains]) } });
+  try {
+    const out = await h.rc.tick();
+    assert.equal(out[0].ok, false);
+    assert.match(out[0].reason, /runs ffffffffffff, which does not contain the merged/);
+    assert.equal(h.items.length, 1);
+    assert.deepEqual(seen, [['int-1', false, false]]);
+  } finally { h.cleanup(); }
+});
+
+test('tick: LIVE_CHECK_DRILL added by the merged commit fails this one check on purpose; a deploy that does not touch it passes', async () => {
+  for (const [changed, has, ok] of [[['LIVE_CHECK_DRILL', 'server.js'], true, false], [['server.js'], true, true], [['LIVE_CHECK_DRILL'], false, true]]) {
+    const reqs = [{ id: 'int-1', task: 'T-261129-abcdef', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-1.exit' }) }];
+    const seen = [];
+    const h = harness({ reqs, exits: { '/r/int-1.exit': 0 }, starts: { 'ghosty-sessions': T0 + 30e3 },
+      extra: { changedPaths: async () => changed, hasFile: async () => has, onResult: (r, v) => seen.push(v.ok) } });
+    try {
+      const out = await h.rc.tick();
+      assert.equal(out[0].ok, ok, JSON.stringify({ changed, has }));
+      if (!ok) { assert.equal(out[0].drill, true); assert.match(out[0].reason, /^drill: LIVE_CHECK_DRILL/); }
+      assert.deepEqual(seen, [ok]);
+    } finally { h.cleanup(); }
+  }
 });
