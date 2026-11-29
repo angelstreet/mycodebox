@@ -12,6 +12,8 @@ import { tmp } from './helpers-tmp.js';
 test('registryRefused: only the live state dir, DEPLOY_REGISTRY or GHOSTY_REAL_REGISTRY=1 reach the real registry', () => {
   assert.match(registryRefused({ GHOSTY_STATE_DIR: '/tmp/gtr-x/state' }), /no deploy registry for state dir/);
   assert.equal(registryRefused({}), null);
+  assert.equal(registryRefused({ HOME: join(LIVE_STATE_DIR, '..', '..', '..') }), null, 'the account home is live');
+  assert.match(registryRefused({ HOME: '/tmp/fake-home' }), /no deploy registry/, 'a temp HOME, no GHOSTY_STATE_DIR: ssh would still use the real ~/.ssh');
   assert.equal(registryRefused({ GHOSTY_STATE_DIR: LIVE_STATE_DIR }), null);
   assert.equal(registryRefused({ GHOSTY_STATE_DIR: `${LIVE_STATE_DIR}/` }), null);
   assert.equal(registryRefused({ GHOSTY_STATE_DIR: '/tmp/x', DEPLOY_REGISTRY: '["node","fake.js"]' }), null);

@@ -2,17 +2,20 @@
 // `run(args)` is injected (default: ssh proxmox); returns {code, stdout, stderr}.
 import { execFile } from 'node:child_process';
 import { join, resolve as resolvePath } from 'node:path';
-import { homedir } from 'node:os';
+import { userInfo } from 'node:os';
 
 // The live state dir: the one place whose server may reach the real registry on proxmox without DEPLOY_REGISTRY.
-export const LIVE_STATE_DIR = join(homedir(), '.local', 'state', 'ghosty');
+// From the account (passwd), not $HOME: ssh reads ~/.ssh from the account too, so a temp HOME must not count as live.
+const accountHome = () => { try { return userInfo().homedir; } catch { return null; } };
+export const LIVE_STATE_DIR = join(accountHome() || '/nonexistent', '.local', 'state', 'ghosty');
 // A server or script on any other state dir (a test's temp GHOSTY_STATE_DIR, a branch's tests) and no DEPLOY_REGISTRY gets a
 // registry that refuses every call: 2026-11-29 test servers (temp state, DEFAULT_ENVS, agent manager:deploy) ssh'd to proxmox and
 // finished live VPT deploys as "orphaned" after 10 min. GHOSTY_REAL_REGISTRY=1 is the explicit way for another real instance.
 export function registryRefused(env = process.env) {
   if (env.DEPLOY_REGISTRY || env.GHOSTY_REAL_REGISTRY === '1') return null;
-  const dir = env.GHOSTY_STATE_DIR;
-  if (!dir || resolvePath(dir) === LIVE_STATE_DIR) return null;
+  // the server's own default: GHOSTY_STATE_DIR, else $HOME/.local/state/ghosty (server.js uses homedir(), i.e. $HOME)
+  const dir = env.GHOSTY_STATE_DIR || (env.HOME ? join(env.HOME, '.local', 'state', 'ghosty') : LIVE_STATE_DIR);
+  if (resolvePath(dir) === LIVE_STATE_DIR) return null;
   return `no deploy registry for state dir ${dir}: only ${LIVE_STATE_DIR} reaches proxmox (set DEPLOY_REGISTRY, or GHOSTY_REAL_REGISTRY=1)`;
 }
 
