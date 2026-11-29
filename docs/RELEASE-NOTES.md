@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Tester and code review switches apply without a restart** — `testerWorker` and `codeReviewTrial` in manager.json were read once at start, so a dry to live flip waited for the next restart (a drill request got a dry row). They are now read again whenever the file changes · area: integration lane
+
 - **Lane time counts a resumed request from its last turn** — `scripts/lane-time.mjs` counted a request cut by a restart from its first start, so the old process's held turn inflated the lane time. It now counts from the start of the last turn · area: integration lane
 
 - **Tester: live for some repos only** — the tester after the deploy could only be live everywhere or nowhere. `testerWorker.liveRepos` now limits live testers to the listed repos; the others keep writing dry rows · area: integration lane
