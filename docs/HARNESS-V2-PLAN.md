@@ -83,6 +83,18 @@ with the docs/tests fast lane, UI review runs while queued, never behind a serve
 Second owner example (2026-11-29): a docs-only VirtualPyTest branch from the Mac waited 20+ min behind one request whose
 merge tests ran 26 min (one request at a time per repo; 14 queued). Proposed: docs/tests-only branches merge between runs,
 within 1 min, never behind a running test.
+Big alone, small blends (owner 2026-11-29: "a big task needs to be tested and merged separately, but some small fix, docs, bug
+could blend in"). Today every request is one serial turn, docs and one-line fixes included **live**. Target:
+- Big (a feature, a change across scopes, a migration, or more than about 50 changed code lines): its own turn, its own test
+  run, its own deploy; a failure is its own. Nothing code blends into it.
+- Docs (`.md` only): never wait for a turn. They merge beside a running turn in a second clone, and a turn whose push is beaten
+  by docs its test never opened (recorded at run time, `scripts/doc-reads.py`) pushes without testing again; a doc the test
+  opens or a folder it lists means a new test as today. **Built, in review** (docs side lane, VirtualPyTest only; mycodebox
+  deploys itself, so it stays in the queue).
+- Small fix (one scope, no migration, up to about 50 changed code lines): may share one test run with other small fixes queued
+  at the same time (a batch of at most 5, never with a big one); a failing batch is split in halves until the failing fix is
+  found and returned alone, the others merge. **Proposed, not built.** Cost: a failing batch takes about log2(N) more runs;
+  a fix that passes alone but breaks with another is returned and must be requested again.
 Deploy once (owner 2026-11-29: "5 fixes: merge them one after another, then deploy once"). Today merges stay serial (each fix is
 tested on main with the previous ones in; a failing one is returned alone) **live**; each push asks for its own deploy, and queued
 deploys combine only at the same commit; a host deploy whose hosts a newer queued host deploy covers is cancelled **live**.
