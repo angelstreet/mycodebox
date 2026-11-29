@@ -1898,6 +1898,18 @@ only when `git diff` between the queued merge commit and the real one shows no v
 what is pushed. Otherwise, or after a `cannot`, the slot reviews as before; before it does, any queued review of another
 request is stopped so the slot never waits for the machine lock behind it. A queued `fail` returns the request at its turn.
 
+**Tested while queued** (2026-11-29, repo switch `testWhileQueued: true`, set for virtualpytest): a busy lane (19 requests/h)
+made each request wait for every test ahead of it. A queued request is merged in `<state>/integration/wt/<id>-t` on the
+target plus every request ahead of it (the running one not pushed yet, then the queue order), each with the real merge's rules
+(`mergeOnto`: conventions, union, regenerate), and the repo's `test` runs there under `nice -n 15` with `TEST_SLOTS=1` (a big
+`test-run.js` run starts only when no other big run holds a ticket, so the served request keeps one) and `V2_BASE_SHA` = the
+predicted target. One at a time per repo, beside the worker. A green result is stored as `preTest` { base, head, ahead,
+baseTree, tree }; a red one is never stored. At the turn (step `test`, `info.reused`) it is reused only when the target the
+real merge was made on and the merged tree have exactly the stored tree hashes; otherwise the turn tests as before. The turn
+never waits for its own run still going: it is stopped. A request that ends without a push (returned, cancelled) drops every
+`preTest` built on it and stops those runs. A revert or a `v2/task/*` branch ahead: nothing predicted. Replay of 2026-11-29
+07-12 UTC: 62% of the test runs reusable, median created->done 6.8 -> 2.6 min, p90 14.7 -> 9.5 min (`docs/v2/tasks/test-while-queued.md`).
+
 **A review that did not run** (`cannot`) returns the request without "Fix it on your branch". No `cannot` line from the
 reviewer (crash, timeout, failed export; `broke`) reads "not your branch"; its own `cannot` (no preview, no data) reads
 "fix your code only if the reason names it". Either one, before the merge or on the live pages, records the manager event

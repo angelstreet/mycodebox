@@ -44,3 +44,13 @@ test minutes are then removed from a same-order replay of the lane (replay is cl
 Not reusable is almost always "queue changed too late" (another request arrived or returned ahead of it). Optimistic parts: it
 ignores CPU contention between the pre-run and the served test, and assumes a merge of the same inputs gives the same tree.
 Verdict: worth it for VirtualPyTest under load (busy-hour median -4 min, p90 -5 min); not for mycodebox (switch per repo).
+
+## Step 2: build (branch feat/lane-test-while-queued-20261129)
+
+- `mergeOnto` (the real merge, extracted) builds the predicted tree; `preTest`/`preTestOne`/`queuedTest`/`dropQueuedTests` in
+  `integration-lane.js`; `run()` takes an abort signal; repo switch `testWhileQueued`.
+- Found and fixed while testing: a trigger arriving as a pass ended was lost (preTest and the shipped preReview of `d0892e3`).
+- Tests `test/integration-test-while-queued.test.js` (7): reuse with TEST_SLOTS=1, returned request ahead, target moved,
+  branch moved, red run not reused, turn stops its own run, switch off.
+- After merge: set `testWhileQueued: true` on repos.virtualpytest in `~/.local/state/ghosty/integration.json`, then measure
+  reused share, median and p90 of real requests against the table above.
