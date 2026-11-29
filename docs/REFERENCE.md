@@ -1996,6 +1996,13 @@ guesses it from message text: "accepted as final" written in a message or in a S
 | List | `GET /api/manager/accept-final` |
 | Reopen without a message | `DELETE /api/manager/accept-final/<session>?by=manager-agent` |
 
+**What shows** (2026-11-29, a POST with no message left the card on "needs-manager: record your acceptance"). The status row carries
+`acceptedFinal {at, by}` while the session is not working: it no longer reads as the manager's turn (`needs-manager` stop, or the
+`needs-owner` stop of a manager-started session; a live prompt and open suggestions still do), and the card line reads "accepted as
+final by the manager (the result is not marked passed)" instead of its last STATUS line. A manager-started session with no open
+suggestion also raises `<s>:ready-to-close`, once per acceptance (with open ones: when the last is answered). Nothing closes it.
+The pane and the reader transcript keep the session's own words. A reopen restores the normal state.
+
 **While the record stands** the harness sends the session nothing of the checks below and raises no ask for it:
 
 - done-check, all of it: status-format check, closing review, Verification block, leftovers, goal question, time-box wake and
@@ -2769,7 +2776,7 @@ started answer to the manager". Owner-started sessions behave as before.
   session's later turns do not close it; the owner reads "(from session <s>)". `--session <s>` of such a session is treated the same. Run from such a
   session itself (`CBSESSION_PARENT`), both commands refuse.
 - **Ready to close:** when the reflection is cleared (`no suggestions` on a done line, or every item answered with nothing approved left to build) the
-  manager gets `<s>:ready-to-close` once per round. The manager checks the done line, then closes with `DELETE /api/sessions/<s>?confirm=<s>`; the delete
+  manager gets `<s>:ready-to-close` once per round (an accepted-final result gets it at the acceptance: "Accepted final result"). The manager checks the done line, then closes with `DELETE /api/sessions/<s>?confirm=<s>`; the delete
   guard is unchanged and nothing closes by itself. With `reflection` or `goalCheck` off there is no such event.
 - **Limits:** `by` is declared by the caller (no login), as for every manager send. Mac sessions are never the manager's.
 

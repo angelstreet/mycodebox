@@ -5,7 +5,6 @@
 import { readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Who may accept, and whose text reopens: the owner (the dashboard sends no `by`), the owner's relayed words, the manager. Harness actors never do.
 // What every manager event for a stopped session carries: a decision only typed to the session records nothing, and the checks push on.
 export const acceptHint = (session) => `final? record it: POST /api/manager/accept-final/${session} {"by":"manager-agent"}`;
 // Pure. 2026-11-29: the manager accepted a result in words only, and the done check then told the session to take the moved work back. So its text to a
@@ -14,6 +13,9 @@ export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, acc
   if (by !== 'manager-agent' || payload.key !== undefined || typeof payload.accept_final === 'boolean' || accepted || suggesting || !stop?.doneWithOpen) return '';
   return `${session} is stopped on a done line with open items (${stop.doneWithOpen.join(' · ').slice(0, 200)}). Say what this message is: "accept_final": true if it accepts the result as final (recorded, no check pushes the session again), or "accept_final": false if the session still has work. Nothing was sent.`;
 }
+// The card line of an accepted session: its own last STATUS line ("record your acceptance") read as a wait nobody answered (owner, 2026-11-29).
+export const acceptedLine = (rec) => `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : 'owner'} (the result is not marked passed)`;
+// Who may accept, and whose text reopens: the owner (the dashboard sends no `by`), the owner's relayed words, the manager. Harness actors never do.
 export const isTaskActor = (by) => by === 'owner' || by === 'manager-agent' || /^owner-/.test(String(by || ''));
 // TUI housekeeping typed into a pane is not a task.
 const HOUSEKEEPING = /^\/(?:exit|quit|clear|compact|status|cost|usage|context|model|rename|remote-control)\b/i;
@@ -52,6 +54,13 @@ export function createFinalAccept({ stateDir, now = Date.now, log = console } = 
       save({ ...load(), [name]: rec });
       note({ session: name, type: 'accepted', ...rec });
       return rec;
+    },
+    // true once per acceptance (a reopen drops the record, so a later one counts again)
+    claimReadyToClose(name) {
+      if (!has(name) || load()[name].closeTold) return false;
+      const all = load();
+      save({ ...all, [name]: { ...all[name], closeTold: new Date(now()).toISOString() } });
+      return true;
     },
     // -> true when there was a record to drop
     reopen(name, { by = 'unknown', why = '' } = {}) {

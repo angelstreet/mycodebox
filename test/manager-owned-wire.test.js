@@ -42,7 +42,8 @@ while read -r line; do
   for i in 1 2 3 4 5 6; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done
   clear
   printf '● Turn %s is over.\\n\\n' $n
-  if [ $n = 1 ]; then printf '  STATUS: needs-owner: which of the two layouts should I keep for turn %s?\\n\\n✻ Crunched for 3s\\n\\n' $n
+  if [[ "$line" == *record-it* ]]; then printf '  STATUS: needs-manager: record your acceptance of the partial result\\n\\n✻ Crunched for 3s\\n\\n'
+  elif [ $n = 1 ]; then printf '  STATUS: needs-owner: which of the two layouts should I keep for turn %s?\\n\\n✻ Crunched for 3s\\n\\n' $n
   else printf '  Suggestions:\\n  - add a retry on the walk\\n  - shorter journal rows\\n\\n  STATUS: done — turn-%s finished\\n\\n✻ Crunched for 3s\\n\\n' $n; fi
   box
 done
@@ -113,6 +114,24 @@ done
   assert.match(ready()[0].body, /DELETE \/api\/sessions\/worker-session\?confirm=worker-session/);
   await sleep(4000);
   assert.equal(ready().length, 1, 'once');
+  assert.ok(await row(), 'the session is still there');
+
+  // 2b. 2026-11-29: the acceptance is recorded by POST, with no message. The card no longer reads as the manager's turn or shows the old ask,
+  // and the manager gets ready-to-close again for it (an accepted result never takes the done path), once.
+  assert.equal((await post('/api/send/worker-session', { keys: 'record-it', by: 'manager-agent' })).status, 200);
+  await until(async () => (await row()).stall?.case === 'needs_manager' && (await row()).state === 'done', 'it asks for the acceptance');
+  assert.equal(displayState(await row()), 'manager');
+  const before = ready().length;
+  assert.equal((await post('/api/manager/accept-final/worker-session', { by: 'manager-agent' })).status, 200);
+  await until(async () => (await row()).acceptedFinal?.by === 'manager-agent', 'the row carries the acceptance');
+  card = await row();
+  assert.equal(displayState(card), 'done');
+  assert.match(card.lastTurn.line, /^accepted as final by the manager \(the result is not marked passed\)$/);
+  await until(() => ready().length === before + 1, 'ready-to-close for the accepted result');
+  assert.match(ready().at(-1).body, /accepted as final \(not marked passed\).*DELETE \/api\/sessions\/worker-session\?confirm=worker-session/i);
+  assert.equal((await post('/api/manager/accept-final/worker-session', { by: 'manager-agent' })).status, 200);
+  await sleep(3000);
+  assert.equal(ready().length, before + 1, 'once');
   assert.ok(await row(), 'the session is still there');
 
   // 3. a session this one starts is the manager's too (its name used to be refused as started_by, so nothing was recorded)

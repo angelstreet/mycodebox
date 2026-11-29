@@ -137,7 +137,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, unrecordedAnswerOf } from './final-accept.js';
+import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
@@ -1291,10 +1291,13 @@ function askManager(name, text) {
     .catch((e) => console.error('[manager-owned] event', e.message));
 }
 // A manager-started session that is really done (done accepted, no suggestion open): the manager closes it. Told once; nothing closes by itself.
+// An accepted-final result never takes the done path (no reflection question), so its record is what makes it ready (2026-11-29).
 function noteReadyToClose(name) {
-  if (!managerOwned(name) || !suggestions.claimReadyToClose(name)) return;
-  managerEvents.record({ key: `${name}:ready-to-close`, title: `${name}: done, ready to close (you started it)`,
-    body: `Done accepted, no suggestion open. Check its done line, then close it: DELETE /api/sessions/${name}?confirm=${name} with by "manager". Nothing closes it automatically.`, url: `/?s=${encodeURIComponent(name)}`, priority: 'default' })
+  if (!managerOwned(name)) return;
+  const accepted = finalAccept.has(name);
+  if (accepted ? suggestions.openOf(name).length || !finalAccept.claimReadyToClose(name) : !suggestions.claimReadyToClose(name)) return;
+  managerEvents.record({ key: `${name}:ready-to-close`, title: `${name}: ${accepted ? 'accepted as final' : 'done'}, ready to close (you started it)`,
+    body: `${accepted ? 'Result accepted as final (not marked passed)' : 'Done accepted'}, no suggestion open. Check its ${accepted ? 'last' : 'done'} line, then close it: DELETE /api/sessions/${name}?confirm=${name} with by "manager". Nothing closes it automatically.`, url: `/?s=${encodeURIComponent(name)}`, priority: 'default' })
     .catch((e) => console.error('[manager-owned] event', e.message));
 }
 // What holds a session's done: null | { state: 'open' | 'pending', open?, items? }. text: its closing text. The manager's own sessions are not held.
@@ -2016,6 +2019,8 @@ async function pollOnce() {
     if (stallNow && state === 'done') noteSuggestions(s.name, closingTextOf(stallNow), t.doneAt);
     const held = isAgent && !offline && state !== 'working' ? suggestionHold(s.name, stallNow ? closingTextOf(stallNow) : doneText, t.doneAt) : null;
 
+    const acceptedRec = isAgent && !offline && state !== 'working' ? finalAccept.get(s.name) : null;
+
     // a finished turn that waits for its question: the done check runs early instead of at its next 5-minute tick
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
 
@@ -2036,7 +2041,8 @@ async function pollOnce() {
       ...(held ? { suggestions: held } : {}),
       activity: state === 'working' && !offline ? activityOf(plain, end) : null,
       lastMessage,
-      lastTurn: held && lastTurn?.line ? { ...lastTurn, line: heldLine(held) } : lastTurn,   // the card must not say "STATUS: done" either
+      acceptedFinal: acceptedRec ? { at: acceptedRec.at, by: acceptedRec.by } : null,
+      lastTurn: held && lastTurn?.line ? { ...lastTurn, line: heldLine(held) } : acceptedRec && lastTurn ? { ...lastTurn, line: acceptedLine(acceptedRec) } : lastTurn,   // the card must not say "STATUS: done" (held) or still ask for the acceptance
       replyHash: t.replyHash,
       cwd: meta.cwd, repo: meta.repo, branch: meta.branch, dirty: meta.dirty,
       project: meta.project ?? null, github: !!meta.github, worktree: meta.worktree ?? null,
@@ -3252,6 +3258,7 @@ async function handleHttp(req, res) {
           ? await sendKey(session, String(payload.key))
           : await sendKeys(session, payload.keys || '', payload.enter !== false);
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
+      if (accepting) afterSend(session, () => noteReadyToClose(session));
       afterSend(session, () => { logSend(session, by, payload); answering(); });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(out));
@@ -3527,7 +3534,9 @@ async function handleHttp(req, res) {
       const body = await readJsonBody(req);
       if (typeof body.by !== 'string') throw httpError(400, 'by is required: "manager-agent" or "owner"');
       if (!remote.owns(session) && !(await sessionExists(session))) throw httpError(404, 'no such session');
-      return json(res, 200, { ok: true, session, accepted: acceptFinal(session, actorOf(body), body.note) });
+      const accepted = acceptFinal(session, actorOf(body), body.note);
+      afterSend(session, () => noteReadyToClose(session));
+      return json(res, 200, { ok: true, session, accepted });
     } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
   if (req.method === 'POST' && p.startsWith('/api/manager/cancel/')) {
