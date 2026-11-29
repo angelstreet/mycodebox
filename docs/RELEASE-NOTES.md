@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Integration tile and the integration view work on the plain http address too** — on `http://<tailscale-ip>:7777` the browser sends no same-origin signal, so the lane refused the dashboard's reads and the tile said "Lane unavailable"; the dashboard now marks its reads with a header no other site can send. In plain words: the lane shows on every address you open the dashboard on · area: dashboard
+
 - **The top strip is four status tiles** — Needs you, Deploying, Integration and Leases each have a fixed tile with a count and one readable line; the full list opens under the tile, and a quiet tile stays greyed instead of vanishing. The integration lane shows on the dashboard for the first time. In plain words: the red pills that were cut off and hard to read are gone · area: dashboard
 
 - **The reader shows the question a session is waiting on** — an open question or permission box was missing from the full conversation view, which stopped at the tool's name and looked frozen; it is now shown under the text and follows the terminal · area: reader
