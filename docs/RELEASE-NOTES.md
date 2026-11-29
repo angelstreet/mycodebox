@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Focus projects now also recognises sessions that are already closed** — for a closed Mac session, or one whose work folder was removed, the project was never found, so its items stayed visible; two lists read at once could also show an item before its project was known · area: needs-you
+
 - **A tester's reopen stays open until a tester passes the task** — any later deploy of the task cleared a reopen from the tester, so the developer could close the task without the tester checking again. Only a tester pass closes it now. Also: a bad read of manager.json keeps the last good tester / trial switches instead of the start-time ones, and `liveRepos` may be one name · area: integration lane
 
 - **Tester and code review switches apply without a restart** — `testerWorker` and `codeReviewTrial` in manager.json were read once at start, so a dry to live flip waited for the next restart (a drill request got a dry row). They are now read again whenever the file changes · area: integration lane
