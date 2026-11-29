@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The usage line stays on one line with a fourth status counter** — below 1600 px the counters and system readings sit closer, so an extra "idle" counter no longer wraps the figures at 1440 or 1512 px · area: dashboard
+
 - **A greyed-out play button replaces "no summary yet"** — a reply with nothing to read aloud shows the play button disabled, with the reason in its tooltip · area: dashboard
 
 - **No more waiting to send a second change** — a session waited for its first merge request to finish before it asked for a follow-up change of the same branch. `integrate request` now says to ask at once (it updates a waiting request or queues behind a running one), and for a Mac or cloud request it no longer says the session will be woken: it says where the result is read · area: integration lane
