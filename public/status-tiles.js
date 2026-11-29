@@ -19,26 +19,35 @@ const more = (n) => (n > 0 ? `+${n} more` : '');
 
 // ---- Needs you ----
 // waiting: [{ name, label, sub }] sessions that need the owner (sub: the AI line or ''), already in priority order
-// mgrAsks: the manager's open questions no waiting session carries; parked: suggestions left to the owner (quiet: never counted)
-export function needsModel({ waiting = [], mgrAsks = [], parked = [] }) {
+// mgrAsks: the manager's open questions no waiting session carries. The parked suggestions have their own tile (owner 2026-11-29)
+export function needsModel({ waiting = [], mgrAsks = [] }) {
   const items = [
     ...(mgrAsks.length ? [{ kind: 'mgr', name: 'manager', what: plural(mgrAsks.length, 'question') }] : []),
     ...waiting.map((w) => ({ kind: 'session', name: w.label, session: w.name, what: w.sub || 'needs your answer', hasq: !!w.hasq })),
-    ...(parked.length ? [{ kind: 'parked', name: 'suggestions', what: `${parked.length} left to you` }] : []),
   ];
   const count = waiting.length + mgrAsks.length;
   const first = items[0];
   const line = first ? `<b>${esc(first.name)}</b> · ${esc(first.what)}` : 'Nothing to answer';
-  return { count, items, line, meta: more(items.length - 1), idle: !items.length, quiet: !count && items.length > 0 };
+  return { count, items, line, meta: more(items.length - 1), idle: !items.length };
 }
 export function needsRowsHtml(items, { filterOn = false } = {}) {
   const row = (it) => {
-    const attr = it.kind === 'mgr' ? 'data-mgr="1"' : it.kind === 'parked' ? 'data-parked="1"' : `data-session="${esc(it.session)}"${it.hasq ? ' data-hasq="1"' : ''}`;
-    const dot = it.kind === 'parked' ? 'quiet' : 'hot';
-    return `<button class="trow" type="button" ${attr}><span class="tdot ${dot}"></span><span class="tw"><b>${esc(it.name)}</b><span>${esc(it.what)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`;
+    const attr = it.kind === 'mgr' ? 'data-mgr="1"' : `data-session="${esc(it.session)}"${it.hasq ? ' data-hasq="1"' : ''}`;
+    return `<button class="trow" type="button" ${attr}><span class="tdot hot"></span><span class="tw"><b>${esc(it.name)}</b><span>${esc(it.what)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`;
   };
   return items.map(row).join('')
     + `<button class="tfoot" type="button" data-needs>${filterOn ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
+}
+
+// ---- Suggestions ----
+// parked: GET /api/suggestions/owner .items, the improvement suggestions the Opus triage left to the owner (no session waits on them).
+// Its dropdown is the yes / no list (app.js showParked); name(session) -> the display name
+export function suggestionsModel(parked = [], { name = (s) => s } = {}) {
+  if (!parked.length) return { count: 0, line: 'None left to you', idle: true, key: 'idle' };
+  const first = parked[0];
+  const sessions = new Set(parked.map((i) => i.session)).size;
+  return { count: parked.length, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: sessions > 1 ? `${sessions} sessions` : '', idle: false,
+    key: parked.map((i) => `${i.session}:${i.n}`).join('|') };
 }
 
 // ---- Deploying ----

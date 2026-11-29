@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Suggestions have their own tile, empty tiles are hidden, and one button folds the rows** — the suggestions left to you are a Suggestions tile in the top row (a click opens the yes / no list); a tile with nothing in it is hidden so the others get the room; the chevron next to the bell hides or shows both rows under the bar, the filter chips and the tiles, at once. In plain words: more room for the sessions, and the suggestions are seen at a glance · area: dashboard
+
 - **One task id per goal** — a session's goal now gets an id (`T-<date>-<6 hex>`) that the integration lane stamps on each of the session's requests (`integrate request --task` for a Mac or cloud session), and every lane state, merge, deploy version and the done line lands in `<state>/tasks.jsonl`; `node scripts/task.js <id>` prints it. In plain words: one id shows what was asked, what merged, what deployed and what the session said at the end · area: harness-v2
 - **Harness v2 starting numbers** — `scripts/harness-baseline.js --repo <repo>` saves one dated file per repo: request to merged and deployed (median, slowest 10%), queue wait by deploy scope (a request still queued counts until now), returns, failed deploys, open bugs and repair time, owner asks, and every number the records cannot give yet with its missing event. In plain words: v2 trials are compared with a saved before-picture · area: harness-v2
 - Recording a result as final now shows: the session no longer reads "needs the manager", its card says it was accepted (not passed), and a session the manager started raises ready-to-close. In plain words: an acceptance no longer looks like a question nobody answered. · area: done-check
