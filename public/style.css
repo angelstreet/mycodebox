@@ -1772,6 +1772,8 @@ svg.spin{ animation:spin 1.3s linear infinite; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 #askPopup .ap-name:hover { text-decoration: underline; }
+/* a manager question's "session · Qid" wraps: on a phone a cut name hid the question number */
+#askPopup .ap-name.ap-from { white-space: normal; overflow-wrap: anywhere; }
 #askPopup .ap-prio { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-2); }
 #askPopup .ap-prio.P0 { color: var(--waiting); border-color: var(--waiting); }
 #askPopup .ap-prio.P1 { color: var(--accent); border-color: var(--accent); }
