@@ -149,7 +149,8 @@ A new check in `done-check.js`, built like the bugs-field check (A): a session w
 `MAX_NUDGES_PER_TICK` rules). `running` and `waiting` turns are never pushed: the summary is welcome there but not
 required, and the reader then shows the STATUS card alone. When the closing-review push (G) also fires, it carries the
 summary line too, so a session gets one message, not two. Switch: `manager.json` `summaryCheck: live | dry | off`,
-shipped as `dry` for one day (journal only), then `live`.
+shipped as `dry` first (journal only); `live` by default since 2026-11-29 (owner). The screen text only raises the doubt: a Claude
+session's full last reply decides, because the screen read missed a good summary in 25 of 146 compared trial records.
 
 ### Old sessions and a missing summary
 
@@ -193,7 +194,7 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 | `conversation.js` | `lastReplyText(file)`: the last assistant text of the session file (Claude summary source) |
 | `server.js` | `/api/reply/<s>` adds `summary` and `status`; reads the session file for a Claude session, else `closingLines` of the pane, else `remote.lastText` |
 | `done-check.js` | check (H) "summary missing or too long", message `summaryMessage()`, joined to the closing-review push |
-| `manager.json` switch | `summaryCheck` read by `done-check.js` like `doneCheck`; default `dry` for the first day |
+| `manager.json` switch | `summaryCheck` read by `done-check.js` like `doneCheck`; default `dry` for the first day, `live` since 2026-11-29 |
 | `AGENTS.md` | the rule text below, next to the STATUS table |
 | `scripts/cbsession` | one line in the brief, below "End every turn with one STATUS line" (line 206 today) |
 | `docs/REFERENCE.md`, `docs/MAP.md`, `docs/USAGE.md`, `docs/RELEASE-NOTES.md` | reader views, summary rule, `/api/reply` fields, the new check; MAP row "Browser views, reader" names `public/reader-summary.js` |
@@ -240,7 +241,9 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
    `server`. New sessions start writing summaries; the journal shows how many turns would be pushed.
 2. PR 2 (reader): Brief / All / `>_`, summary card, pinned STATUS, audio from the summary. Deploy `frontend`; headless
    check at 390 px and desktop on the deployed URL.
-3. After one day of `dry` with a push rate under 1 in 5 closing turns: `summaryCheck: live`.
+3. After one day of `dry` with a push rate under 1 in 5 closing turns: `summaryCheck: live`. Turned on 2026-11-29 on the owner's yes. The rate
+   was far above 1 in 5 (329 of 501 closing replies in the conversation files that day had no usable summary, a rough count over every
+   file); the daily limit of 2 per session bounds the cost.
 4. Running sessions need no migration: the rule reaches them through the push on their next closing turn; old turns show
    "No summary in this reply." and read the STATUS aloud.
 

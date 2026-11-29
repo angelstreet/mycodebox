@@ -3196,8 +3196,9 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
 - `done-check.js` (R) `summaryGapOf` / `summaryMessage`: a closing turn with no summary or a too long one gets one push per distinct
   STATUS line, at most `SUMMARY_PUSHES_PER_DAY` (2) a day, while idle, no draft, the host quiet. When the closing-review push (C) fires
   for the same line, it carries the ask ("Also: ..."), so the session gets one message. The first run records the lines it finds and
-  pushes none (the rollout never reopens an old turn). The manager is not checked. `manager.json` `summaryCheck`: `dry` (default,
-  journal `done-check.jsonl` `summary`), `live`, `off`. `/api/done-check` lists `missingSummary`.
+  pushes none (the rollout never reopens an old turn). The manager is not checked. The screen text only raises the doubt: when the session
+  has a conversation file, its full last reply decides (`replyTextOf`, the same source as `GET /api/reply`). `manager.json` `summaryCheck`:
+  `live` (default since 2026-11-29, owner), `dry` (journal `done-check.jsonl` `summary` only), `off`. `/api/done-check` lists `missingSummary`.
 
 ### Release note and bug record after a code fix (owner, 2026-11-13)
 

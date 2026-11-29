@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDoneCheck, summaryGapOf, summaryMessage } from '../done-check.js';
+import { createDoneCheck, summaryGapOf, summaryMessage, summaryModeOf } from '../done-check.js';
 
 const WITH = 'answer\n\nSummary:\n- It works now.\n\nVerification:\n1. pass\n\nSTATUS: done — fixed';
 const done = (x) => `answer\n\nSTATUS: done — ${x}`;
 
-function harness(t, { sessions, summary = 'live', listDone = async () => [] }) {
+function harness(t, { sessions, summary = 'live', listDone = async () => [], replyTextOf }) {
   const dir = mkdtempSync(join(tmpdir(), 'done-check-summary-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [];
-  const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone, listSessions: async () => sessions(), summaryMode: () => summary,
+  const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone, listSessions: async () => sessions(), summaryMode: () => summary, replyTextOf,
     mode: () => 'live', log: { error() {} }, pressure: () => ({ loadPerCore: 0.2, ramAvailPct: 60 }), send: async (n, text) => { sent.push([n, text]); } });
   return { w, dir, sent };
 }
@@ -78,4 +78,33 @@ test('tick (R): a closing-review push carries the summary ask, so the session ge
   assert.match(h.sent[0][1], /Also: your last message has no `Summary:` block/);
   await h.w.tick();
   assert.equal(h.sent.length, 1, 'the summary ask is not sent again for the same line');
+});
+
+test('reminders are live unless manager.json says dry or off', () => {
+  for (const v of [undefined, '', 'live', 'LIVE?']) assert.equal(summaryModeOf(v), 'live');
+  assert.equal(summaryModeOf('dry'), 'dry');
+  assert.equal(summaryModeOf('off'), 'off');
+});
+
+test('tick (R): the full reply decides: a good summary the screen missed is not pushed, a missing one is', async (t) => {
+  let s = [];
+  const full = { cut: WITH, bare: done('really none'), newer: 'on it\n\nSTATUS: running — tests' };
+  const h = harness(t, { sessions: () => s, replyTextOf: async (n) => { if (n === 'broken') throw new Error('unreadable'); return full[n] || ''; } });
+  await h.w.tick();   // baseline
+  s = ['cut', 'bare', 'newer', 'nofile', 'broken'].map((name) => ({ name, text: done(name) }));
+  const r = await h.w.tick();
+  await h.w.tick(); await h.w.tick();
+  assert.deepEqual(r.missingSummary.sort(), ['bare', 'broken', 'nofile'], 'no file or an unreadable one keeps the screen answer');
+  assert.deepEqual(h.sent.map((x) => x[0]).sort(), ['bare', 'broken', 'nofile']);
+});
+
+test('tick (R): the closing-review push adds no summary ask when the full reply has one', async (t) => {
+  let s = [];
+  const row = () => ({ name: 'k', cwd: '/nowhere', text: done('fixed · bugs: none') });
+  const h = harness(t, { sessions: () => s, listDone: async () => s.map(() => row()), replyTextOf: async () => WITH });
+  await h.w.tick();
+  s = [row()];
+  await h.w.tick();
+  assert.equal(h.sent.length, 1);
+  assert.doesNotMatch(h.sent[0][1], /Summary:/);
 });

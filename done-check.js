@@ -266,6 +266,8 @@ export function summaryGapOf(text) {
   return { kind: st.kind, missing: !sm?.lines.length, tooLong: !!sm?.tooLong, lineCount: sm?.lineCount || 0 };
 }
 export const summarySig = (text) => createHash('sha1').update(lastStatusOf(text || '')?.line || '').digest('hex').slice(0, 12);
+// manager.json summaryCheck -> the server's mode. Live since the owner turned the reminders on (2026-11-29, suggestion 16); 'dry' / 'off' switch back.
+export const summaryModeOf = (v) => (v === 'dry' || v === 'off' ? v : 'live');
 export function summaryMessage() {
   return 'Done check: your last message has no `Summary:` block, or it is longer than 10 lines (or a line is over 160 characters). '
     + 'The owner reads only the summary and the STATUS on the phone, and the play button reads only the summary. '
@@ -284,7 +286,8 @@ export function createDoneCheck({
   proofMode = () => 'live', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
   listBlocked: listBlockedAll = async () => [], blockedMode = () => 'dry',   // (I) blocked is not a wait: dry (journal only) until the owner switches manager.json blockedCheck to live
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
-  summaryMode = () => 'dry',   // (R) the owner's summary: manager.json summaryCheck live | dry (default: journal only) | off
+  summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
+  replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
 } = {}) {
   const unaccepted = (list) => async () => (await list()).filter((s) => !finalAccepted(s.name));
   const listDone = unaccepted(listDoneAll), listBlocked = unaccepted(listBlockedAll), listSessions = unaccepted(listSessionsAll);
@@ -297,6 +300,14 @@ export function createDoneCheck({
   async function load() { try { return JSON.parse(await readFile(stFile, 'utf8')); } catch { return { told: {} }; } }
   async function save(st) { await mkdir(stateDir, { recursive: true }); await writeFile(stFile, JSON.stringify(st)); }
   async function note(e) { try { await appendFile(journal, JSON.stringify({ at: new Date(now()).toISOString(), ...e }) + '\n'); } catch {} }
+  // (R) The screen text only raises the doubt: it misses a good summary in about 1 reply in 6 (146 trial records compared, 2026-11-29), so the
+  // full reply decides when there is one. A session with no conversation file keeps the screen's answer.
+  async function summaryGapFor(s) {
+    const onScreen = summaryGapOf(s.text);
+    if (!onScreen) return null;
+    let full = ''; try { full = await replyTextOf(s.name); } catch { /* unreadable: the screen decides */ }
+    return full ? summaryGapOf(full) : onScreen;
+  }
 
   // Commits of a ref not on base (equivalent patches count as merged, stamps ignored). Content that reached main through
   // other commits (a squash, a resolved cherry-pick) counts as merged too: a trial merge into base that is clean and
@@ -450,7 +461,7 @@ export function createDoneCheck({
         if (m === 'dry') { await note({ dry: true, session: s.name, closingReview: 'missing' }); continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         const bugsMissing = !!bugsFieldOf(s.text)?.missing;
-        const sumGap = summaryMode() === 'live' && summaryGapOf(s.text);   // (R) rides on this push: one message, not two
+        const sumGap = summaryMode() === 'live' && await summaryGapFor(s);   // (R) rides on this push: one message, not two
         try {
           await send(s.name, closingReviewMessage({ bugsMissing }) + (sumGap ? ' Also: ' + summaryMessage().replace(/^Done check: /, '') : ''));
           if (sumGap) { const t0 = (st.toldSummary ||= {})[s.name]; st.toldSummary[s.name] = { sig: summarySig(s.text), day, n: (t0?.day === day ? t0.n : 0) + 1 }; }
@@ -744,7 +755,7 @@ export function createDoneCheck({
         for (const n of Object.keys(st.toldSummary)) if (!names.has(n)) delete st.toldSummary[n];
         const first = !st.summarySince;
         for (const s of all) {
-          const gap = summaryGapOf(s.text);
+          const gap = await summaryGapFor(s);
           if (!gap) continue;
           const sig = summarySig(s.text), t = st.toldSummary[s.name];
           if (first) { st.toldSummary[s.name] = { sig, day, n: 0, baseline: true }; continue; }

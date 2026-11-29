@@ -192,8 +192,8 @@ on the live page; device = the result on the device (not "Sent"); deploy = live 
 Independent reviewer: trial on lane, auth, deploy and money paths. In-scope bug stays with its finder to live verification.
 Unrelated urgent bug while the bug drain is dry (120/120 dry runs): the manager names a session. Failed fix already live:
 the task reopens with its owner (repair or `revertOf`, never used yet). Owner answers: today `send-verify.js` retries Enter,
-no exactly-once; proposed: keyed delivery like `pending-wakes.js`. Summary check: `done-check.js` `summaryCheck` is dry by
-default while AGENTS.md says it sends back once; reconcile when step 6 ships.
+no exactly-once; proposed: keyed delivery like `pending-wakes.js`. Summary check: `done-check.js` `summaryCheck` is live by
+default since 2026-11-29 (owner), as AGENTS.md says.
 
 ## 6. Providers and machines
 
