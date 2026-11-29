@@ -14,6 +14,6 @@ export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
   const why = (i) => (i.open ? 'Not triaged yet; no session waits on it' : i.floor ? `Owner only: ${i.floor}` : `Opus in doubt${i.why ? `: ${i.why}` : ''}`);
   // no header and no proposal line (owner 2026-11-29): the button Opus proposes carries the green border, as the Needs you answers do
   const rec = (i, a) => (!i.open && (i.proposed || 'no') === a ? ' rec' : '');
-  return items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.text)}`
+  return items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b>${(i.also || []).map((t) => ` <b>+ ${esc(name(t.session))} · ${esc(t.n)}</b>`).join('')} ${esc(i.text)}`
       + `<div class="prkbtns"><button class="prk-yes${rec(i, 'yes')}" data-a="yes">Yes</button><button class="prk-no${rec(i, 'no')}" data-a="no">No</button></div></div>`).join('');
 }

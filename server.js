@@ -1377,6 +1377,10 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
       .catch((e) => console.error('[triage] decision', e.message));
     if (r.approved.length) await approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).catch((e) => console.error('[suggestions] new round', e.message));
   },
+  // purely technical Fable doubts (owner / manager 2026-11-29): the manager answers them, the owner never sees them (the owner may still answer: theirs wins)
+  managerItems: (name, items) => managerEvents.record({ key: `suggestions-manager:${name}`, title: `${name}: ${items.length} technical suggestion(s) for you to decide (Fable in doubt, no owner floor)`,
+    body: `${items.map((d) => `${d.n}. ${String(d.text).replace(/\s+/g, ' ').slice(0, 160)} | Fable: ${String(d.why || '').slice(0, 100)} | proposes ${d.proposed || '?'}`).join('\n')}\nAnswer each: POST /api/suggestions/manager {"session":"${name}","n":<n>,"answer":"yes"|"no","why":"...","by":"manager-agent"}; list: GET /api/suggestions/manager.`.slice(0, 1800),
+    url: '/', priority: 'default' }).catch((e) => console.error('[triage] manager event', e.message)),
   // the owner rows: one manager event per session (the manager shows them in its needs-you table), never asked again by the session
   ownerItems: (name, rows) => managerEvents.record({ key: `suggestions-owner:${name}`, title: `${name}: ${rows.length} suggestion(s) for the owner (Opus triage; the session does not wait)`,
     body: `| Session | Suggestion | Why you | Opus proposes |\n|---|---|---|---|\n${rows.join('\n')}\nAnswer on the dashboard or GET /api/suggestions/owner; nothing blocks the session.`.slice(0, 1800), url: `/?s=${encodeURIComponent(name)}`, priority: 'default' })
@@ -1451,15 +1455,32 @@ async function answerParked(req, body = {}) {
   const by = actorOf(body), session = String(body.session || ''), n = Number(body.n), a = body.answer;
   if (!fromOwnerUi(req, by)) throw httpError(403, 'only the owner answers a suggestion parked with the owner (dashboard)');
   if (!session || !Number.isInteger(n) || (a !== 'yes' && a !== 'no')) throw httpError(400, 'body: { session, n, answer: "yes" | "no" }');
-  if (!suggestions.chipItems().some((i) => i.session === session && i.n === n)) throw httpError(404, `no parked suggestion ${n} for ${session}`);
-  const r = suggestions.answer(session, { [n]: a }, { by: 'owner', via: 'dashboard' });
+  const row = suggestions.chipItems().find((i) => i.session === session && i.n === n);
+  if (!row) throw httpError(404, `no parked suggestion ${n} for ${session}`);
+  // a merged row (the same action asked by two sessions): one answer answers each twin, and each session hears of it
+  for (const t of row.also || []) await answerParkedItem(t.session, t.n, a, 'owner', 'dashboard');
+  return { ...(await answerParkedItem(session, n, a, 'owner', 'dashboard')), ...(row.also?.length ? { also: row.also.map((t) => ({ session: t.session, n: t.n })) } : {}) };
+}
+// The manager's yes / no to a technical suggestion parked with it (technicalDoubt, owner / manager 2026-11-29). The owner's dashboard may answer it too.
+async function answerManagerParked(req, body = {}) {
+  const by = actorOf(body), session = String(body.session || ''), n = Number(body.n), a = body.answer;
+  const owner = fromOwnerUi(req, by);
+  if (by !== 'manager-agent' && !owner) throw httpError(403, 'only the manager agent (or the owner) answers a suggestion parked with the manager');
+  if (!session || !Number.isInteger(n) || (a !== 'yes' && a !== 'no')) throw httpError(400, 'body: { session, n, answer: "yes" | "no", why, by }');
+  if (!suggestions.managerItems().some((i) => i.session === session && i.n === n)) throw httpError(404, `no suggestion ${n} for ${session} parked with the manager`);
+  const r = await answerParkedItem(session, n, a, owner ? 'owner' : 'manager', 'manager-parked');
+  if (!owner) fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session, decision: `${session}, technical suggestion ${n}: ${a}`, why: String(body.why || 'technical Fable doubt, the manager\'s call (owner / manager 2026-11-29)').slice(0, 300), undo: 'The owner can answer it otherwise; theirs wins.' }).catch(() => {});
+  return r;
+}
+async function answerParkedItem(session, n, a, by, via) {
+  const r = suggestions.answer(session, { [n]: a }, { by, via });
   const it = r.answered[0];
-  logEvent({ type: 'suggestions-answered', session, via: 'dashboard', by: 'owner', answered: [`${n}:${a}`], parked: true });
+  logEvent({ type: 'suggestions-answered', session, via, by, answered: [`${n}:${a}`], parked: true });
   if (a === 'yes' && it) {
     await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => console.error('[suggestions] new round', e.message));
-    const text = `The owner approved your suggestion ${n} (it was parked with the owner): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.`;
+    const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.`;
     try { await harnessSend(session, text); }
-    catch { await managerEvents.record({ key: `suggestions-owner-yes:${session}`, title: `${session}: the owner approved parked suggestion ${n} (pass it on, or start the work)`, body: text, url: '/', priority: 'default' }).catch(() => {}); }
+    catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: text, url: '/', priority: 'default' }).catch(() => {}); }
   }
   return { ok: true, session, n, answer: a, parked: suggestions.ownerItems().length };
 }
@@ -3756,8 +3777,13 @@ async function handleHttp(req, res) {
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
   if (req.method === 'GET' && p === '/api/suggestions/owner') return json(res, 200, { items: suggestions.chipItems() });   // parked with the owner by the Opus triage
+  if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems() });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {
     try { return json(res, 200, await answerParked(req, await readJsonBody(req))); }
+    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
+  if (req.method === 'POST' && p === '/api/suggestions/manager') {
+    try { return json(res, 200, await answerManagerParked(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   if (req.method === 'GET' && p === '/api/suggestions') return json(res, 200, { ...suggestions.list(), backlog: await suggestionBacklog() });

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Technical suggestion doubts go to the manager, and duplicates are asked once** — of the 34 suggestions waiting on the owner, 13 were design or risk calls and 2 were asked twice. Fable now tags each doubt for the manager or the owner. Only a stated, purely technical one with no floor or in-person sign goes to the manager; anything unclear stays with the owner. The same action from two sessions is now one row with both names · area: suggestions
+
 - **A deployed change whose live UI review gave no verdict is no longer left unchecked in silence** — when the review after a deploy cannot run (the preview did not start, the browser crashed, the machine stayed busy) or a restart cut it more than 2 h after the deploy, the manager gets one notice naming the request and the reason. 4 such reviews since 11-01 went unnoticed. Notice only: nothing is retried and the request keeps its state · area: integration lane
 - **A plain "yes" no longer approves suggestions parked with you** — a "yes" typed to answer another question was recorded as approval of four parked items, among them a file deletion and a reversed decision. A parked item now needs its number, "all" or "none" (or the dashboard's per-item answer) · area: suggestions
 
