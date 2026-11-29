@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Menu, shell, ipcMain, session, dialog } = require('electron');
 const path = require('node:path');
 const { parseServerUrl, sameOrigin, loadConfig, saveConfig, sanitizeBounds } = require('./lib/config.cjs');
+const { newWindowRoute, navigationRoute } = require('./lib/links.cjs');
 
 let win = null;
 let cfgFile;
@@ -32,17 +33,16 @@ function createWindow() {
   for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, remember);
   win.on('closed', () => { win = null; });
 
-  // Links to other origins open in the default browser; the window stays on the dashboard.
+  // Clicked web links open in the system browser, the server's own pages included; the window stays on the dashboard.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (cfg.serverUrl && sameOrigin(url, cfg.serverUrl)) return { action: 'allow' };
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    if (newWindowRoute(url) === 'browser') shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    if (url.startsWith('file:')) return;
-    if (cfg.serverUrl && sameOrigin(url, cfg.serverUrl)) return;
+    const route = navigationRoute(url, cfg.serverUrl);
+    if (route === 'app') return;
     e.preventDefault();
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    if (route === 'browser') shell.openExternal(url);
   });
   win.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || code === -3) return;
