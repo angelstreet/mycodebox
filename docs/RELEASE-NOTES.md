@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The cbsession MCP test no longer depends on the host's load** — it asked the live dashboard's session cap, so on a loaded host the start waited until the test timed out; the test now switches the cap off and never calls the live dashboard.
+
+- **The one who asked for a session closes it** — a session the owner asked an agent to start (`cbsession -O`) is now marked as the owner's: the manager is no longer told to close it and cannot delete it; sessions an agent starts on its own stay that agent's to close. In plain words: what you ask for stays until you archive it · area: sessions
+
 - **Integration rows show the integration id (owner 2026-11-29)** — so "integration int-…" in a session's text can be matched to a row; a waiting row reads "#2" and "12m", without the word "queued". · area: dashboard
 
 - **The integration time table shows on the dashboard** — the browser's request for it was refused ("bad token"), so the Integration view showed no times; the dashboard may now read it like the request list. · area: integration view

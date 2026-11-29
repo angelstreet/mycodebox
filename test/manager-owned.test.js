@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
-import { isManagerStarted, childrenOf, createManagerOwned, forManagerSession, ownerAskRoute, MANAGER_RULE } from '../manager-owned.js';
+import { isManagerStarted, childrenOf, createManagerOwned, forManagerSession, ownerAskRoute, MANAGER_RULE, starterCloses } from '../manager-owned.js';
 import { createSessionHistory, validateRecord, fold } from '../session-history.js';
 import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage, isReflectionAsk } from '../reflection.js';
 import { createSuggestions } from '../suggestions.js';
@@ -150,4 +150,11 @@ test('a mockup of a manager-started session goes to the manager, who can object;
   assert.deepEqual([own.body.feedId, own.body.to, feed.length, told.length], [7, undefined, 1, 1]);
   assert.equal((await m.object(own.body.id)).body.text, OBJECT_TEXT);
   assert.deepEqual(typed.map((t) => t[1]), [MANAGER_OBJECT_TEXT, OBJECT_TEXT]);
+});
+
+test('the requester closes (owner 2026-11-29): the manager closes what it started on its own, never what the owner asked for', () => {
+  assert.equal(starterCloses({ owned: true }), true);
+  assert.equal(starterCloses({ owned: true, requestedBy: null }), true);
+  assert.equal(starterCloses({ owned: true, requestedBy: 'owner' }), false);
+  assert.equal(starterCloses({ owned: false }), false);
 });

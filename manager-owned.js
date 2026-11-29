@@ -68,6 +68,10 @@ export function createManagerOwned({ stateDir, history = null, startedBy = null,
 // Who an owner ask belongs to (scripts/manager-ask.js, scripts/owner-ask.js). A session the manager started never files one (caller: its
 // CBSESSION_PARENT); the manager files it, naming that session (--source, or --session). The ask then sits under `manager:<source>`: the
 // source session's later turns never close it (resolveMovedOn) and it shows as the manager's question. -> { session, source } | { refuse }
+// The requester closes (owner 2026-11-29): the manager is told it may close a session it started only when nobody else asked for it.
+// requestedBy 'owner' = the owner explicitly asked for that session: the owner closes or archives it.
+export const starterCloses = ({ owned, requestedBy = null }) => !!owned && requestedBy !== 'owner';
+
 export function ownerAskRoute(owned, { session = '', source = '', caller = '' } = {}) {
   if (caller && owned(caller)) return { refuse: 'the manager started your session: you never ask the owner. End `STATUS: needs-manager: <the owner-only item>`; the manager files it (--source)' };
   const src = String(source || '').trim() || (owned(String(session).trim()) ? String(session).trim() : '');
