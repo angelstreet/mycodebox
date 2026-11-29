@@ -211,6 +211,8 @@ test('overlapping stops of one session: each hook call acts on its own stop only
   assert.match(a2.body.answer, /option 2|recommendation/i);
   const second = remote._sessions.get(r2.body.session);
   assert.equal(second.open.id, r2.body.id);
+  assert.equal(remote.turnAt(r2.body.session), second.last.postedAt, 'the turn identity of a Mac request is its newest posted stop');
+  assert.equal(remote.turnAt('mac:fake-unknown'), null);
   await manager.setManagerConfig({ delayMs: 250 });
 });
 

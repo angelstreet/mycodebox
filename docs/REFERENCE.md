@@ -1259,11 +1259,11 @@ The NEEDS YOU strip, the top counts, the filters and the tab title use that same
 **The status tiles (owner 2026-11-29).** The row under the filters is up to five tiles: Needs you (red), Suggestions (amber), Deploying
 (violet, amber while only queued or waiting for approval), Integration (blue) and Leases (amber). Each shows a count, its name with the extra facts
 (time, `N queued`, `+N more`, `N sessions`) and one line on the most urgent item; a tap opens a dropdown with every item (a row opens what the old
-chip opened: the questions, the card, Platforms, the integration view; the Suggestions tile opens the yes / no list). A tile with nothing in it is
+chip opened: the questions, the card, Platforms, the integration view; the Suggestions tile opens the yes / no list, where the button Opus proposes has the green border and no header or proposal line is shown). The Needs you tile opens the questions themselves (`showNeedsList`, owner 2026-11-29): one header per session (the manager first), each question with its answer buttons, a session stopped without a question as its one line, Open per session and the needs-you filter at the foot. A tile with nothing in it is
 hidden and the others share its room; with nothing anywhere the row is gone. Needs you counts sessions and the manager's questions; the parked
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
-while the page is visible (the lane is not on the status websocket). One toggle in the bar (`#rowsToggle`, chevron next to the bell) folds both
-rows under it, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`). Phones hide both rows (2026-11-20). Builders:
+while the page is visible (the lane is not on the status websocket). One chevron at the right end of the filter row (`#rowsToggle` in `#rowsBar`) folds both
+rows, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`); folded, a thin line keeps the chevron and the tile counts (`#rowsSum`, a click opens). Phones hide both rows (2026-11-20). Builders:
 `public/status-tiles.js`; wiring: `public/app.js` (`setTilePop`, `renderSuggBar`, `applyRows`); tests: `test/status-tiles.test.js`,
 `test/needs-you-visibility.test.js`. Mockup: `/p/topstrip-mockup/` option A.
 
@@ -2813,10 +2813,38 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
 - **Recorded.** Each step is one line of `<state>/tasks.jsonl`: `goal`, `lane` (every lane state of its requests, with the merge
-  sha and the deploy id and version), `done` (the session's done line, once per distinct line, from the goal gate). Steps 2 and 3
-  add `live` and `reopened`.
+  sha and the deploy id and version), `done` (the session's done line, once per distinct line, from the goal gate), `live` (step 2)
+  and `reopened` (step 3).
 - **Read.** `node scripts/task.js <id>` or `--session <name>` (`--json` for the full history).
 - **Switch.** `manager.json` `taskIds: false` stops new ids; requests then carry none (today's behavior).
+
+### Live version check (Harness v2 step 2, 2026-11-29)
+
+A deploy counts only when the restarted process runs the merged commit (`live-version.js`).
+
+- **VirtualPyTest.** `update_core.sh` writes `REVISION` (the commit it pushes; untracked, outside every code id) into the tree
+  before the push. The server and each host read it once at start (`shared/src/lib/utils/running_version.py`) and report it as
+  `running_commit` in `/server/health`, `/host/system/health`, host registration and ping. After each server or host restart the
+  script compares it with the pushed commit and prints `VPT_PROGRESS {"phase":"live","state":"ok|skipped|failed"}`; a mismatch
+  fails that target's health gate, so the deploy fails. A process that reports none (or a bundle with no `REVISION`) is `skipped`,
+  never a failure. Switch: `VPT_LIVE_VERSION_CHECK=0`.
+- **The lane** reads those lines from the deploy log (`deploys.live`, `liveFromLog`) and keeps them on the request as
+  `deployed.live` `{ verdict: match|mismatch|unknown, match[], mismatch[], unknown[] }`; a task gets a `live` event.
+- **mycodebox.** The server reads its commit once at start (`runningCommit` in `/api/health`). `restart-check.js` requires it to
+  contain the merged commit (`git merge-base --is-ancestor`; a later merge running is fine); otherwise the request is "merged but not
+  live" (the usual high manager item) and the task gets a `live` event `mismatch`.
+
+### Failed fix stays with its owner (Harness v2 step 3, 2026-11-29)
+
+- A post-deploy check that fails reopens the task: a lane request that ends `deploy_failed` or `returned_after_deploy`, or a
+  self-deploy that restart-check finds not live. `tasks.reopen` records one `reopened` event per task + request + cause.
+- **One wake.** For a lane failure the lane's own result message is the wake; for a self-deploy not live, the server sends the
+  session one message when the event is new. The same failure never wakes twice (the record is read back after a restart).
+- **No done meanwhile.** The goal gate (`reopenedOf`) sends a done line of a reopened task back once per line, with the cause, until a
+  later request is deployed with no mismatch or a self-deploy is proven live (`tasks.openReopen`).
+- **Drill.** A `LIVE_CHECK_DRILL` file at the repo root, added by the merged commit, fails that one post-deploy check on purpose
+  (mycodebox `restart-check.js`, VirtualPyTest `setup/proxmox/node/lib/live_version.sh`): it proves the reopen and the wake end to end.
+  Only the deploy whose own diff adds it fails, so another session's later merge never does; removing the file is the fix.
 
 ### Goal check (owner, 2026-11-11)
 
@@ -2905,7 +2933,9 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   6 h: each came from a later stop than the one it matched (one asked a different question, one matched a stop 5 h 37 min old); none was waiting for a wake slot, and the manager was not
   down. `manager-events.js` now stamps every `needs-manager` event with `stopTurn` (the time of the session's last finished turn from the reporter; without a
   reporter, the last send to the session). The feed's own 6 h text dedupe and the filter key both include it: re-sends of one stop (re-cut, second code path,
-  server restart) share the turn and wake once; the same words from a later turn wake again. A Mac session has no turn identity and keeps the text rule.
+  server restart) share the turn and wake once; the same words from a later turn wake again. A Mac session's turn is the stop its hook last posted
+  (`remote-stops.js` `turnAt`; looked up by the full `mac:<name>`, from the event key). With no turn known (a session restored or restarted and not yet through a
+  turn or a send, a Mac row after a server restart) the text rule stays.
   Stop keys also drop quotes and backslashes: awk read a key up to the first quote, so `approve "a"` and `approve "b"` were one key.
   The re-wake (`stop-answer.js`, once, after 10 min; on 11-28/29 all 16 reminders got a manager record within 15 min, so there is no second one) had its own
   hole: a manager record up to 2 min before a stop counted as its answer, also when it answered the previous stop of that session seconds earlier. That lead now

@@ -45,7 +45,7 @@ test('server: upload and send answer 507 disk_full; a typed message with an unsa
   const port = await freePort();
   const state = path.join(TMP, 'state'), home = path.join(TMP, 'home');
   fs.mkdirSync(state, { recursive: true }); fs.mkdirSync(home, { recursive: true });
-  const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, FULL_DISK_FLAG: FLAG,
+  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, FULL_DISK_FLAG: FLAG,
     TMUX_BIN: TMUX, TLS_KEY: path.join(TMP, 'none.pem'), TLS_CERT: path.join(TMP, 'none.pem') };
   child = spawn(process.execPath, ['--import', path.join(ROOT, 'test', 'fixtures', 'fake-full-disk.mjs'), 'server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });

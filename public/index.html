@@ -53,10 +53,6 @@
     <button class="newbtn" id="topNewBtn" aria-label="New session" title="New session on codebox: name, model, priority, folder">
       <i data-icon="plus" data-size="15"></i><span>New</span>
     </button>
-    <!-- one toggle folds both rows under the bar, the filter chips and the status tiles (owner 2026-11-29) -->
-    <button class="icon-btn rows-toggle" id="rowsToggle" aria-label="Hide or show the filters and status rows" aria-expanded="true" title="Hide the filters and status rows">
-      <i data-icon="chevron-up" data-size="16"></i>
-    </button>
     <button class="icon-btn" id="alertsBtn" aria-label="Alerts feed" title="Alerts: what the manager and ghosty told you">
       <i data-icon="bell" data-size="18"></i><span class="acount hidden" id="alertsCount"></span>
     </button>
@@ -152,7 +148,13 @@
 
   <!-- filter bar: status / project / agent (funnel button; stays visible while a filter is active) -->
   <div class="filterbar filterpop hidden" id="filterBar"></div>
-  <div class="qrow" id="quickRow" aria-label="Filters"></div>
+  <!-- one chevron at the end of the filter row folds both rows, the filter chips and the status tiles (owner 2026-11-29); folded, a thin
+       line keeps the chevron and the tile counts -->
+  <div class="rowsbar" id="rowsBar">
+    <div class="qrow" id="quickRow" aria-label="Filters"></div>
+    <span class="rows-sum" id="rowsSum"></span>
+    <button class="rows-toggle" id="rowsToggle" type="button" aria-controls="quickRow alertRow" aria-expanded="true" title="Hide the filters and status rows"></button>
+  </div>
 
   <!-- disk-space safety policy: shown while the watched volume is low (reason code disk_low); tap for the detail -->
   <button class="diskan hidden" id="diskBanner" aria-label="Disk space low"></button>

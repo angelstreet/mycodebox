@@ -12,9 +12,8 @@ export function parkedChipHtml(items = []) {
 // One row per item: session, the suggestion, Opus's proposal (green), then Yes / No; why it is the owner's is the row's hover text.
 export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
   const why = (i) => (i.open ? 'Not triaged yet; no session waits on it' : i.floor ? `Owner only: ${i.floor}` : `Opus in doubt${i.why ? `: ${i.why}` : ''}`);
-  return '<div class="qrow1"><b>Suggestions for you</b><div class="qwhy">The Opus triage left these to you. No session waits on them.</div></div>'
-    // short rows (owner 2026-11-28): the reason (a floor, or Opus's doubt) is only the hover text; the green line is Opus's proposal alone
-    + items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.text)}`
-      + `${i.open ? '' : `<div class="qrec">${esc(i.proposed || 'no')}</div>`}`
-      + `<div class="prkbtns"><button class="prk-yes" data-a="yes">Yes</button><button class="prk-no" data-a="no">No</button></div></div>`).join('');
+  // no header and no proposal line (owner 2026-11-29): the button Opus proposes carries the green border, as the Needs you answers do
+  const rec = (i, a) => (!i.open && (i.proposed || 'no') === a ? ' rec' : '');
+  return items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.text)}`
+      + `<div class="prkbtns"><button class="prk-yes${rec(i, 'yes')}" data-a="yes">Yes</button><button class="prk-no${rec(i, 'no')}" data-a="no">No</button></div></div>`).join('');
 }

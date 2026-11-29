@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tileHeadHtml, needsModel, needsRowsHtml, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel } from '../public/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel } from '../public/status-tiles.js';
 
 const pub = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -30,8 +30,6 @@ test('Needs you: manager first, then sessions; suggestions are not in it', () =>
   assert.equal(m.count, 3);
   assert.equal(m.line, '<b>manager</b> · 2 questions'); assert.equal(m.meta, '+1 more');
   assert.deepEqual(m.items.map((i) => i.kind), ['mgr', 'session']);   // the suggestions have their own tile
-  const rows = needsRowsHtml(m.items);
-  assert.match(rows, /data-mgr="1"/); assert.match(rows, /data-session="s1"/); assert.doesNotMatch(rows, /data-parked/); assert.match(rows, /data-needs/);
   const only = needsModel({ parked: [{}] });
   assert.equal(only.count, 0); assert.equal(only.idle, true);
   const none = needsModel({});

@@ -234,7 +234,14 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
 // evaluate() -> null (nothing to say) | { kind: 'ask'|'fix-first'|'reply-rejected'|'accepted'|'reflect'|'capped', message?, reflect?, goal, ... }
 // (`reflect: true`: the message is the reflection question, alone or with the acceptance of the goal reply). It never sends:
 // the caller sends `message` and then calls sent(name, decision) so the state counts it (a failed send is not counted).
-export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, now = Date.now, mode = () => 'live', log = console } = {}) {
+// Harness v2 step 3: the message for a done line on a reopened task
+export function reopenedMessage(ro) {
+  return `Task ${ro.task} was reopened at ${String(ro.at).slice(0, 16)}Z: ${ro.cause}${ro.detail ? ` (${ro.detail})` : ''}${ro.request ? `, request ${ro.request}` : ''}. `
+    + 'A done line is not accepted until a later deploy of the fix is proven live (node scripts/task.js ' + ro.task + '). Fix it on your branch, integrate request it again, '
+    + 'and end on the true word (running / waiting / failed with cause and plan) meanwhile.';
+}
+
+export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, now = Date.now, mode = () => 'live', log = console } = {}) {
   const stFile = join(stateDir, 'goal-check.json');
   const journal = join(stateDir, 'goal-check.jsonl');
   let st = null;
@@ -286,6 +293,13 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     ledger.observe(s.name, s.text, { at: s.doneAt || null });
     const e = (st.s[s.name] ||= {});
     const sig = sigOf(s.text);
+    // Harness v2 step 3: a task reopened by a failed post-deploy check takes no done line until a later deploy is proven live
+    let ro = null; try { ro = reopenedOf(s.name); } catch { ro = null; }
+    if (ro) {
+      const reopenKey = `${sig}|${ro.at}`;
+      if (e.reopenTold === reopenKey) return null;
+      return { kind: 'task-reopened', bounce: true, sig, reopenKey, goal: '', message: reopenedMessage(ro) };
+    }
     let goal = ''; try { goal = String(await goalFor(s.name) || ''); } catch { goal = ''; }
     let parts = []; try { parts = ((await partsOf(s.name)) || []).map(String).slice(0, 8); } catch { parts = []; }
     if (e.reflect && e.reflect.goal !== goal) delete e.reflect;   // another task under the same name
@@ -370,6 +384,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     const e = (st.s[name] ||= {});
     if (d.kind === 'suggestions-open') { e.openTold = d.textSig; await note({ session: name, kind: d.kind }); await save(); return; }
     if (d.kind === 'reflect-missing') return;
+    if (d.kind === 'task-reopened') { e.reopenTold = d.reopenKey; await note({ session: name, kind: d.kind }); await save(); return; }
     if (d.reflect) { markReflected(name, e, d); await note({ session: name, kind: 'reflect', goal: (d.goal || '').slice(0, 160) }); await save(); return; }
     Object.assign(e, { sig: d.sig, at: now(), asked: d.kind !== 'fix-first', accepted: null });   // fix-first: the next done is asked the question afresh
     if (d.bounce) { const b = e.bounces?.day === day() ? e.bounces : (e.bounces = { day: day(), n: 0, reported: false }); b.n += 1; e.total = (e.total || 0) + 1; }

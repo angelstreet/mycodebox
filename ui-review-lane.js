@@ -62,16 +62,38 @@ export function leftoverGroups(prefixes, proc = '/proc') {
   return [...found];
 }
 
-export function createUiReview({ stateDir, git, run, log = () => {} }) {
+// Process groups a lane run started and recorded (integration-lane.js createDefaultRun groupsDir: <pid>.json with the leader's
+// start time) whose leader is still that process and still leads its group. Only these may be stopped: a group found by its
+// command line alone can be an agent's shell running the same vite or gate by hand (an outside killer of a parent ended the tmux
+// server and 27 sessions, 2026-11-29). -> Set of process group ids
+export function recordedGroups(dirs, proc = '/proc') {
+  const found = new Set();
+  for (const dir of dirs) {
+    let names = []; try { names = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)); } catch { continue; }
+    for (const n of names) {
+      const pid = Number(n.slice(0, -5));
+      let rec, st; try { rec = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')); st = fs.readFileSync(path.join(proc, String(pid), 'stat'), 'utf8'); } catch { continue; }
+      const f = st.slice(st.lastIndexOf(')') + 2).split(' ');
+      if (pid > 1 && Number(f[2]) === pid && String(f[19]) === String(rec?.start)) found.add(pid);
+    }
+  }
+  return found;
+}
+
+// groupsDirs: where the runs that start reviews record their groups: the lane's (integration/runs) and the server's own
+// reviewer (integration/runs-ui, never read by the lane's stop at start).
+export function createUiReview({ stateDir, git, run, log = () => {},
+  groupsDirs = [path.join(stateDir, 'integration', 'runs'), path.join(stateDir, 'integration', 'runs-ui')] }) {
   const root = path.join(stateDir, 'integration', 'ui-review');
 
   // A service restart (KillMode=process, so deploys survive it) leaves a running review behind, and the resumed request reuses
   // its paths. Its Vite then saw the tree replaced and wrote a real frontend/node_modules/.vite there, so the new review did
   // not link the packages: "Cannot find package '@vitejs/plugin-react'", twice on 2026-11-28. Nobody reads the old verdict:
-  // stop that whole process group BEFORE any of those paths is touched. -> the groups stopped
+  // stop that whole process group BEFORE any of those paths is touched; only a group a lane run recorded. -> the groups stopped
   async function stopLeftover(id) {
     const wt = path.join(stateDir, 'integration', 'wt', id);
-    const groups = leftoverGroups([path.join(root, id) + path.sep, wt + path.sep, `${wt}-live${path.sep}`]);
+    const mine = recordedGroups(groupsDirs);
+    const groups = leftoverGroups([path.join(root, id) + path.sep, wt + path.sep, `${wt}-live${path.sep}`]).filter((g) => mine.has(g));
     const alive = (g) => { try { process.kill(-g, 0); return true; } catch { return false; } };
     for (const g of groups) { log('ui review', id, `stopping a leftover review (process group ${g})`); try { process.kill(-g, 'SIGKILL'); } catch { /* gone */ } }
     for (let i = 0; i < 200 && groups.some(alive); i++) await new Promise((r) => setTimeout(r, 50));
