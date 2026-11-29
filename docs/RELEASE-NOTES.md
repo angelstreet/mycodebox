@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A text file an agent saved in /tmp opens in the file panel (owner 2026-11-29)** — it said "outside the home folder and the scratchpads", while pictures and pages from /tmp already opened; owner-only (0600) files, secret-looking names and hidden folders stay closed. · area: files
+
 - The Integration view explains each request in plain words: one sentence per row (who asked, where it stands, what comes next, how long it took), and a tap on a request (in the list or the Integration tile) opens it alone with its steps as a plain checklist and why it stopped; on top, integration time per repo for 24 h and 7 days (min, median, average, 90%, max of queue wait, lane work and total) so a slow lane shows at a glance · area: integration view
 - **Leases name who holds them and which device (owner 2026-11-29)** — each lease row leads with the holding session (a deploy lease: the session that asked for the deploy) and shows the device's name instead of its id; manager questions start with the session they come from and no longer repeat the recommended option as "My view" · area: dashboard UI
 - **Each row of the Integration and Leases lists shows how long it has waited** — "4m queued" or "12m processing" on every row, and the Leases list now also shows the claims still in the queue; the time left on a lease moved to the tooltip. · area: dashboard
