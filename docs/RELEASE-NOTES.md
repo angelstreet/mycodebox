@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- A deploy of code already on main no longer waits behind the merges queued before it: the lane takes it with the quick requests, as it needs no merge or test. In plain words: "deploy what is merged" starts in seconds, not after the whole queue. · area: integration lane
+
 - **The reader keeps up with the terminal** — a click on a session shows its conversation at once (it is loaded in the background) and new terminal output reaches it in about a second, not 5 s or more · area: reader
 
 - **A server restart that gave up is tried again** — when the server stayed busy too long, merged changes waited for some later merge to restart it. The restart is now retried up to 3 times before the manager is told · area: integration lane

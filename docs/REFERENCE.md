@@ -2468,6 +2468,9 @@ repository, run by the server in its own clone, one request at a time per repo (
   3. **Fast**: the queued check reads `git diff --name-only <target>...<branch>`; when every changed path is a doc (`isDocFile`) or a test
      file, and the request asks no deploy and is not an unapproved cloud branch, it is `fast`. Read from the paths, never from a label or a
      note. Not for a self-deploy repo (mycodebox: every merge restarts the server); per-repo `fastLane: false` turns it off.
+     Ranked with them (2026-11-29): a request whose commit is already in the target (`inTarget`, set by the queued check, dropped
+     when the branch moves), a deploy scope included: it merges nothing and its deploy runs after the lane (int-1a226c8087e4d22cb, a
+     full deploy of merged code, waited 15 min behind 5 merges).
   4. The rest, oldest first. `position` in the view follows this order.
 
   **Reminders**: an approval ask (`needs_approval`) with no later request of its branch is sent again to the manager at 5 min, then every
