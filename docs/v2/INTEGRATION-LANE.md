@@ -129,7 +129,9 @@ A queued request is picked once it has sat unchanged for `settleMs` (top level i
 ## UI review before the merge (2026-11-25)
 
 A repo with `uiReview` gets a step `ui-review` between the tests and the push for every visual diff, and `ui-review-live`
-after a frontend deploy (state `returned_after_deploy` on a fail). Rules: [REFERENCE](../REFERENCE.md#ui-review-gate-owner-2026-11-25).
+after a frontend deploy (state `returned_after_deploy` on a fail). Since 2026-11-29 a queued visual request is reviewed while
+it waits and its turn reuses that verdict when the merge's visual files are the reviewed ones; `ui-review-live` runs after
+the request is already final `deployed`. Rules: [REFERENCE](../REFERENCE.md#ui-review-gate-owner-2026-11-25).
 
 ## Infra paths and manager approval
 
