@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Lane time counts a resumed request from its last turn** — `scripts/lane-time.mjs` counted a request cut by a restart from its first start, so the old process's held turn inflated the lane time. It now counts from the start of the last turn · area: integration lane
+
 - **Tester: live for some repos only** — the tester after the deploy could only be live everywhere or nowhere. `testerWorker.liveRepos` now limits live testers to the listed repos; the others keep writing dry rows · area: integration lane
 
 - **The restart wait now covers a whole lane turn, and each turn gets its own 8 min** — on 11-29 a restart cut one VirtualPyTest turn's UI review after 2 min, because the 8 min had started counting with the turn before it. Another restart (22:31Z) did not wait at all for a turn that was waiting for its own queued review, and cut that review. Each new in-turn review now gets its own 8 min, at most 2 turns in a row (16 min in all), and a turn is named from the start of its UI review step · area: integration lane

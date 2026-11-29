@@ -133,6 +133,8 @@ Owner: "we are mixing integrating, deploying and testing"; "we cannot block 40 m
 the one delivering code nor code review nor integrating". Measured on 2026-11-29 (virtualpytest, `scripts/lane-time.mjs`):
 232 merges, lane time (turn start to push) median 0.7 min, but the 52 with a UI review had a median of 6.3 min and up to
 85 min (`int-1a2292ba3566daaa1`: 8 restarts, 55 min in the turn, the review re-run each time main moved).
+(A request resumed after a restart counts from its last turn: the cut turn ran on the old process.) With
+`uiReviewInTurn: 'never'` live from 23:12Z, the first 4 virtualpytest merges: median 0.5 min, the 2 with a UI review 0.7 and 0.9 min.
 
 Main is the dev environment. Nothing slow waits in front of the merge. A break is detected, has a named owner, and is fixed
 forward or reverted.
