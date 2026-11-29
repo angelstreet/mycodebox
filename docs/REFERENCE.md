@@ -1422,6 +1422,18 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   **A running lane merge or test is waited for the same way** (2026-11-29, same limit and variable): a process whose cwd is a
   request's own tree `integration/wt/int-<hex>` (the `-q` and `-live` review trees are the UI review's; a deleted tree is not
   counted). A self-deploy restart had killed a VirtualPyTest test, which started over (~3 min lost).
+  **An in-turn lane UI review and a queued self deploy are waited for too** (2026-11-29; five self-deploy restarts in 23 min had
+  each cut one VirtualPyTest turn's review). The lane writes `integration/restart-hold.json` `{pid, at, turnReviews, selfAhead}`:
+  the requests whose `ui-review` step runs now (for the whole step, its wait for its own queued verdict and for the machine
+  lock included) and the self-deploy requests still queued or running. The script reads it only when `pid` is a live
+  `server.js`; it cannot tell = nothing to wait for. Waits, in this order, each with its own deadline: review lock holder
+  (`GHOSTY_REVIEW_WAIT_MIN`), lane merge/test, **turn** (`GHOSTY_TURN_REVIEW_WAIT_MIN`, else `integration.json`
+  `restartTurnReviewWaitMin`, default 8, 0-60) and **gather** (`GHOSTY_RESTART_GATHER_MIN`, else `restartGatherMin`, default
+  10): self deploys queued close together share one restart. A new set of turn ids gets a fresh 8 min, at most 2 turns in a
+  row, so a busy lane cannot hold a restart forever. A turn still running at its deadline is restarted anyway: the log line
+  says `CUT A TURN` and `integration/restart-cuts.jsonl` gets `{at, kind: 'turn-review-cut', ids, waitedMin}`. While it
+  waits the log says `restart pending, not live yet`, and the lane's notice says the merged code is not loaded yet.
+  `GHOSTY_REVIEW_WAIT_MIN=0` turns every lane wait off (restart at once); the deploy guard applies to every restart.
 
 ## Platforms page, lease ownership, waiting for a deploy (TASK-44)
 
@@ -1960,6 +1972,14 @@ target's visual files move. At its turn the gate reuses that verdict (step `ui-r
 only when `git diff` between the queued merge commit and the real one shows no visual file: the verdict still covers exactly
 what is pushed. Otherwise, or after a `cannot`, the slot reviews as before; before it does, any queued review of another
 request is stopped so the slot never waits for the machine lock behind it. A queued `fail` returns the request at its turn.
+
+**Kept verdict after a refused push** (2026-11-29): a turn whose push was refused (main moved) used to review again. Its
+`pass`, `partial` or `skip` (stored as `uiTurn`; `fail` and `cannot` never) is kept when the branch commit is the same, the
+old base is an ancestor of the new target, and every file that landed on main since is a doc (`isDocFile`) not matched by
+`uiReview.paths`, or a path in the repo's `uiReviewKeepAlso` (virtualpytest: `["VERSION.txt"]`) whose content is the
+ordinary version line(s) (`current:<v>` and optional `previous:<v>`, nothing else) at the four commits; and the merge diff
+changes nothing outside those files. The step tail says `reviewed in this turn on main <sha>` and names each allowed
+`uiReviewKeepAlso` file. Anything else, or doubt, reviews again. `uiReviewKeepOnDocs: false` turns it off.
 
 **The turn never waits for the UI review** (2026-11-29, five stages, repo switch `uiReviewInTurn: 'never'`; `wait` or absent: as
 above). A verdict belongs to the branch commit: a queued verdict of the same `branchSha` (`uiPre.head`), an earlier turn's
