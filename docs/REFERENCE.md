@@ -1442,7 +1442,7 @@ rather than clip; the health strip shows its details (`/6`, `20G free`) only on 
 reading after a restart only seeds, it does not alert).
 With two or more Claude accounts the strip shows one entry per account instead of one `CLAUDE` block (owner, 2026-11-28;
 `claudeAccountChips` in `public/usage.js`): `claude` (the default seat), then the others by id. A dot marks the account in use; a
-used-up one has a red name and reads `full`, with the return time above 1780 px (always in the tooltip and the sheet). A standby
+used-up one has a red name and reads `full`, with the return time from 1880 px (always in the tooltip and the sheet). A standby
 account's percentages are its last reading. Only the account in use colours the strip.
 
 **The usage line under the message box.** `GET /api/session-usage/<session>` (`session-usage.js`; `{usage: null}` for MiniMax, a shell or no reply yet) gives `context {used, window, pct}`, `total` and `subagents` token counts and `cachePct` (cache reads over all input). Claude: the conversation file plus `<id>/**.jsonl`, one message counted once, read incrementally; `context.used` is the last main-thread call. The window size comes from the status line, kept in `<state>/context-window/<id>.json`; until it is known the line shows tokens only. It counts the current conversation, not earlier ones of the same tmux session. Codex: the rollout's newest `token_count` (no subagent split; the file is the newest one of the pane's folder, as for park). The browser asks at most every 15 s for the send target only; hidden on phones.

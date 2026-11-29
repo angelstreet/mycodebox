@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The usage figures at the top fit on one line** — the 1 / 2 / 4 / 6 buttons are stacked two by two and "New" has no plus sign on desktop; the "back on" time of a used-up account shows from 1880 px wide, one line holds from about 1440 px, and a window too narrow for one line still wraps instead of cutting · area: dashboard
+
 - **No more "last reply only" bar over the conversation on desktop** — the switch under the message box does the same job, so the top one now shows on phones only · area: dashboard
 
 - **The "go on with a minor choice" rule is under design (2026-11-28).** `ownerStopProceed` is set to `off` (record-only): such a stop reaches the owner again, and the verdict is still recorded for the trial. AGENTS.md no longer tells sessions to go on with a minor choice by themselves.
