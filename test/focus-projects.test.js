@@ -90,6 +90,21 @@ test('manager events: parked in their own file while on, delivered when the same
   assert.equal(await ev.record({ key: 'other:needs-manager', body: 'body other:needs-manager' }), true);
 });
 
+// the checks name themselves first and the session after: every one of those wakes must read the session
+test('manager events: a check that puts its own name first is still about the session after it', async () => {
+  const named = ['done-but-failed', 'done-check', 'done-check-left-cap', 'done-check-eq', 'goal-check', 'goal-check-cap', 'time-box', 'proof-risk', 'reflection-relay',
+    'worker-auto-closed', 'worker-auto-close-kept', 'suggestion-orphan', 'suggestions-answered', 'job:unseen', 'health:session-closed'];
+  const f = createFocus({ config: () => focusConfig(ON), log: quiet });
+  f.observe('other', 'otherapp'); f.observe('box', 'mycodebox');
+  for (const head of named) {
+    assert.equal(f.hidesEvent({ key: `${head}:other` }), true, head);
+    assert.equal(f.hidesEvent({ key: `${head}:box` }), false, head);
+    assert.equal(f.hidesItem({ key: `${head}:other` }), true, head);
+  }
+  assert.deepEqual(eventSessions({ key: 'suggestion-orphan:other:2' }), ['other']);
+  assert.deepEqual(eventSessions({ key: 'done-check:mac:some-one' }), ['mac:some-one']);
+});
+
 test('pushes: a hidden notice is kept but never sent, to push or ntfy, alone or in a digest; focus off serves it again', async () => {
   let cfg = focusConfig(ON);
   const asked = new Map([['Q7', 'other']]);

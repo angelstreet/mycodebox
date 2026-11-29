@@ -32,6 +32,9 @@ export function reportedProject(project, cwd = '') {
   return home && basename(home[1]).toLowerCase() === p.toLowerCase() ? null : p;
 }
 
+// Keys that name the check first and the session after it ("done-but-failed:<session>"); every other key is "<session>:<kind>".
+const CHECK_FIRST = /^(?:(?:suggestions?|goal-check|done-check|worker-auto-close[d]?)(?:-[\w-]+)?|done-but-failed|time-box|proof-risk|reflection-relay|job:unseen|health:session-closed)$/;
+
 // The session(s) a manager event is about. Unknown words are harmless: a name with no known project stays visible.
 export function eventSessions(event) {
   if (typeof event?.session === 'string' && event.session) return [event.session];
@@ -39,7 +42,8 @@ export function eventSessions(event) {
   const mac = parts.indexOf('mac');
   if (mac >= 0 && parts[mac + 1]) return [`mac:${parts[mac + 1]}`];
   if (parts.length < 2) return [];
-  if (/^(?:suggestions?-[\w-]+|goal-check|done-check)$/.test(parts[0])) return [parts[1]];
+  if (CHECK_FIRST.test(parts[0])) return [parts[1]];
+  if (CHECK_FIRST.test(`${parts[0]}:${parts[1]}`) && parts[2]) return [parts[2]];
   return parts[0].split('+');   // "<a>+<b>:overlap"
 }
 
