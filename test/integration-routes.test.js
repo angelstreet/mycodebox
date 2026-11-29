@@ -14,13 +14,13 @@ import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 
 const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '..');
-const REPORTER = 'rep-token-0123456789abcdef', CLIENT = 'integ-token-0123456789abcdef', PLAIN = 'plain-token-0123456789abcdef';
+const REPORTER = 'rep-token-0123456789abcdef', CLIENT = 'integ-token-0123456789abcdef', PLAIN = 'plain-token-0123456789abcdef', MGR = 'mgr-token-0123456789abcdef';
 
 async function boot(w, { laneOpts = {}, cfg = {} } = {}) {
   const stateDir = tmp('lane-api-');
   mkdirSync(join(stateDir, 'leases'));
   const mk = (name, token, extra) => ({ name, sha256: hashToken(token), exemptAgents: [], ...extra });
-  writeFileSync(join(stateDir, 'leases', 'clients.json'), JSON.stringify({ clients: [mk('mac', CLIENT, { integrate: true }), mk('plain', PLAIN, {})] }));
+  writeFileSync(join(stateDir, 'leases', 'clients.json'), JSON.stringify({ clients: [mk('mac', CLIENT, { integrate: true }), mk('plain', PLAIN, {}), mk('mgr', MGR, { integrate: true, manager: true })] }));
   const events = [];
   const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg(cfg) } }, notify: (r, e) => events.push({ ...e, id: r.id }), pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)), ...laneOpts }).start();
   const routes = createIntegrationRoutes({ lane, stateDir, isLoopback, reporterOk: (t) => t === REPORTER, sessionCwd: async (n) => (n === 'sess-in-dev' ? w.dev : null), sessionKnown: async (n) => n !== 'mac-nobody', remoteResolve: (n, c) => (c === 'mac' && n === 'mac:known-abc123' ? n : null) });
@@ -180,6 +180,32 @@ test('CLI: request --wait -> merged exits 0; status and cancel work', async () =
     const wt = await cli(['wait', id], c); assert.equal(wt.code, 0);
     assert.notEqual((await cli(['cancel', id], c)).code, 0);
     assert.match((await cli(['cancel', id], c)).stderr, /only a queued/);
+  } finally { b.close(); }
+});
+
+// Fail closed through the real route and CLI (manager review 2026-11-29): the --sha pin must reach the lane as approveSha, or a
+// re-approval after a push is refused forever, including with the --sha the refusal names.
+test('CLI: returned for approval -> push -> an unpinned approval is refused; --sha <new tip> is accepted and binds it', async () => {
+  const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
+  const b = await boot(w, { laneOpts: { managerItem: () => {}, journal: () => {} } });   // the route's manager-client gate is the one under test
+  try {
+    const c = await cliWorld(w, b);
+    const first = await cli(['request', 'infra', '--wait'], c);
+    assert.equal(first.code, 3, first.stdout + first.stderr); assert.match(first.stdout, /needs manager approval/);
+    w.branch('infra', { 'scripts/update_core.sh': 'echo pushed after the return\n' });
+    const tip = execFileSync('git', ['-C', w.remote, 'rev-parse', 'refs/heads/infra'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(c.env.HOME, 'token'), `${MGR}\n`);
+    const m = { ...c, env: { ...c.env, MYCODEBOX_SESSION: 'mac:known-abc123' } };
+    const unpinned = await cli(['request', 'infra', '--approved-by', 'manager'], m);
+    assert.notEqual(unpinned.code, 0, unpinned.stdout);
+    assert.match(unpinned.stdout + unpinned.stderr, new RegExp(`approval refused: infra on origin is ${tip.slice(0, 12)}.*--sha ${tip.slice(0, 12)}`));
+    assert.equal(b.lane.list({}).filter((x) => x.state === 'queued').length, 0, 'nothing queued');
+    const pinned = await cli(['request', 'infra', '--approved-by', 'manager', '--sha', tip.slice(0, 12)], m);
+    assert.equal(pinned.code, 0, pinned.stdout + pinned.stderr);
+    const id = /Integration (int-\w+) queued/.exec(pinned.stdout)[1];
+    assert.equal(b.lane.get(id).approvedSha, tip, 'the pin reached the lane');
+    const r = await b.lane.wait(id, 30000);
+    assert.equal(r.state, 'merged', JSON.stringify(r)); assert.equal(r.branchSha, tip);
   } finally { b.close(); }
 });
 
