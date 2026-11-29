@@ -2,10 +2,12 @@
 // (owner 2026-11-23: "in Cursor or Claude Code I can click a file to read it; in codebox we don't"). GET /api/file?s=<session>&p=<path>
 // (&b=<folder>: a link inside an open document, resolved beside it first) -> { path, name, text, size, truncated }. Text files only (an extension or name allowlist, no NUL byte), at most 1 MB, under the
 // home folder or the scratchpads and never through a dot folder (files-route.js placeError), never a name that reads like a secret.
+// A file this user owns elsewhere under /tmp opens too (owner 2026-11-29: "if an agent provides me a file I should be able to read
+// it"), unless only its owner may read it (mktemp's 0600: where scripts put private copies).
 // A relative path resolves in the session's folder (files-route.js findInFolder: direct, else a bounded search).
 import { closeSync, openSync, readSync, realpathSync, statSync } from 'node:fs';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
-import { findInFolder, placeError } from './files-route.js';
+import { findInFolder, isOwnTmpFile, placeError } from './files-route.js';
 
 export const TEXT_EXT = new Set(('md markdown txt rst js mjs cjs ts tsx jsx py json jsonl yaml yml sh bash zsh css scss less toml sql go rs java kt '
   + 'c h cc cpp hpp rb ini cfg conf csv tsv log xml vue svelte lua php swift r tex diff patch service').split(' ').map((e) => '.' + e));
@@ -18,7 +20,7 @@ export const MAX_BYTES = 1 << 20;
 const READABLE_DOT = /^\.claude\/(?:skills\/[^/]+\/.+|agents\/[^/]+|projects\/[^/]+\/memory\/[^/]+\.md|CLAUDE\.md)$/;
 
 // path: absolute, ~/..., or relative to cwd (the session's folder) -> { path, name, text, size, truncated } or { status, error }
-export function readViewFile(path, { home, cwd = '', base = '', uid, maxBytes = MAX_BYTES, real = realpathSync, stat = statSync, find = findInFolder, read } = {}) {
+export function readViewFile(path, { home, cwd = '', base = '', uid = process.getuid?.() ?? 0, maxBytes = MAX_BYTES, real = realpathSync, stat = statSync, find = findInFolder, read, tmpDir = '/tmp' } = {}) {
   let p = String(path || '').trim().replace(/^\.\//, '');
   if (!p || p.includes('\0')) return { status: 400, error: 'no path' };
   if (p.startsWith('~/')) p = join(home, p.slice(2));
@@ -34,10 +36,11 @@ export function readViewFile(path, { home, cwd = '', base = '', uid, maxBytes = 
     p = hit;
   }
   let file; try { file = real(resolve(p)); } catch { return { status: 404, error: 'no such file' }; }
-  const bad = placeError(file, { home, uid });
+  let st; try { st = stat(file); } catch { return { status: 404, error: 'no such file' }; }
+  const tmpOwned = isOwnTmpFile(file, st, { uid, tmpDir }) && (st.mode & 0o044) !== 0;
+  const bad = tmpOwned ? null : placeError(file, { home, uid });
   if (bad && !(bad.error === 'hidden folder' && file.startsWith(home + '/') && READABLE_DOT.test(file.slice(home.length + 1)))) return bad;
   if (SECRET_NAME.test(basename(file))) return { status: 403, error: 'the name reads like a secret: not shown' };
-  let st; try { st = stat(file); } catch { return { status: 404, error: 'no such file' }; }
   if (!st.isFile()) return { status: 404, error: 'not a file' };
   const buf = (read || readHead)(file, Math.min(st.size, maxBytes));
   if (buf.includes(0)) return { status: 415, error: 'binary file' };
