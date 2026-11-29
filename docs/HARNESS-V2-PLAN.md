@@ -143,6 +143,7 @@ Records: `requests.jsonl` (seq, priority, steps), `deploys/<id>.log`, lease jour
 | 7 | Trials: code review, handoff, weekly review | lane review step, `cbsession` | 1–6 | section 7 | record-only |
 | 8 | Integration time visible (owner 2026-11-29: "the integrations time statistics should be shown somewhere to see if our min max average integration is good") | `GET /api/integration/stats`, Integration view | 0 | per repo, last 24 h and 7 days: count, merged share, queue wait / lane work / total as min, median, average, 90 %, max, on the dashboard | hide the block |
 | 9 | Suggestions handled, not piled (owner 2026-11-29: "we create tons of suggestions but we don't do the ones that make sense or just ignore the ones that don't") | `suggestions.js`, `suggestion-triage.js`, manager | 1 | every approved item has a builder (session or task) or a recorded drop reason; an item of a closed session no longer waits on the owner; the open count is shown and falls | record-only |
+| 10 | Install impact declared, checked before restart (owner 2026-11-29: "anything that will impact rollout, database, env configuration, services, if an agent edits something impacting the install"; manager go: design only) | `integration-lane.js` (evaluate), release notes, `update_core.sh`, `deploy-live.js` | 2 | see "Install impact" below | record-only |
 
 First demonstration (after step 3): one real small bug per repo, with one task id end to end and one deliberately failing
 post-deploy check returned to the same owner, fixed and verified on the live version.
@@ -150,6 +151,39 @@ post-deploy check returned to the same owner, fixed and verified on the live ver
 Measured 2026-11-29 for step 9 (`/api/suggestions`): 48 items wait on the owner (25 sessions, 34 of them from closed sessions);
 177 approved, 5 marked built, 147 of the approved from sessions already closed; 17 recent triage calls ended in an error. The
 gap is after the answer: nothing carries an approved item to built, and nothing closes an item when its session ends.
+
+### Install impact (step 10, design only, 2026-11-29)
+
+Today the release note and the bug process are rules with checks; install impact is neither. An agent can add a `.env` key, a
+database migration, a systemd unit, a dependency or an install step, get merged and deployed, and the break shows only when a host,
+a fresh install or a client box picks it up. The pieces that exist: migrations are on the hard floor with the additive exception
+(2026-10-21, lab migrations routine 2026-10-18); units and sudoers are on the floor; mycodebox `docs/INSTALL.md` and the VPT
+`.env.example` files are the references, but no rule says to update them and nothing checks that a host has what the code needs.
+
+Design (nothing built, no rule changed until the owner's go on the build):
+
+1. **Detect from the diff, not the label.** The lane's evaluate step classifies changed paths per repo: migrations
+   (`setup/db/migrations/`), settings (`*.env.example`, a new `os.getenv` / `process.env` name), services (unit files, `update_core.sh`,
+   install scripts), dependencies (`package.json`, `requirements*.txt`), proxy (`infra/proxy/`). The class list lives in the repo config.
+2. **Declare it.** A change with install impact carries an `Install impact:` line in its release-note entry: what a new install does
+   and what an update does. A missing line returns the request, like a missing release note.
+3. **Docs ship with it.** The same change updates the install runbook, the update script and, when a customer box needs it, a client
+   patch (`patch/`). A missing one returns the request with the file it expects.
+4. **Check before the restart.** The deploy applies pending additive migrations per environment, in order, and checks each host has
+   every settings name the new code reads (names only, never values). A miss stops that host before its restart, keeps the old code
+   running and reopens the task (step 3's path). A destructive or rewriting migration stays on the hard floor.
+5. **Record-only first.** One week the lane only records what it would have returned; the owner sees the count before it enforces.
+
+Done when (each checked by something other than the builder):
+
+1. Replaying last week's merges in both repos, the classifier names every merge that touched a migration, a settings name, a unit,
+   a dependency or an install script (a list compared by hand against the diffs: 0 missed).
+2. A test request that adds a settings name with no `.env.example` line and no `Install impact:` note is returned by the lane with
+   both reasons (request id).
+3. A test deploy whose new code reads a settings name missing on one lab host stops that host before its restart, the old code keeps
+   running there, and the task reopens once (`integrate status`, `tasks.jsonl`).
+4. An additive migration merged on a branch is applied on each lab database before the code that uses it restarts (deploy log per env).
+5. The record-only week's report (would-return count per repo and class) is published as a page before enforcement is switched on.
 
 ## 5. Checks, bugs, phone
 
