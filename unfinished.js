@@ -63,25 +63,35 @@ export async function withHomeDirs(dirs, home, { fs = { readdir } } = {}) {
 }
 
 // Scan task docs. dirs: [{ path }]. The same doc name in several worktrees is one entry: the newest copy wins.
-export async function scanTaskDocs(dirs, { fs = { readdir, readFile, stat } } = {}) {
+// Every copy is stat'ed first and only the winner is read, and a winner unchanged since the last scan (same path, mtime and size)
+// is not read again: the scan read 518 docs in each of ~134 worktrees, 428 MB per scan (2026-11-29, Fable's codebox review).
+const docCache = new Map();   // file -> { mtimeMs, size, doc }
+export async function scanTaskDocs(dirs, { fs = { readdir, readFile, stat }, cache = docCache } = {}) {
   const best = new Map();
   await Promise.all((dirs || []).map(async (d) => {
     const root = join(d.path, 'docs', 'tasks');
     let names; try { names = await fs.readdir(root); } catch { return; }
-    for (const f of names) {
+    await Promise.all(names.map(async (f) => {
       const m = /^TASK-0*(\d+)[A-Za-z]?[-_.]/i.exec(f);
-      if (!m || !f.endsWith('.md')) continue;
+      if (!m || !f.endsWith('.md')) return;
       const file = join(root, f);
-      try {
-        const st = await fs.stat(file), prev = best.get(f);
-        if (prev && prev.mtimeMs >= st.mtimeMs) continue;
-        const doc = parseTaskDoc(await fs.readFile(file, 'utf8'));
-        if ((best.get(f)?.mtimeMs ?? -1) >= st.mtimeMs) continue;   // another copy won while this one was being read
-        best.set(f, { task: `TASK-${m[1]}`, num: Number(m[1]), file, slug: basename(f, '.md'), dir: d.path, mtimeMs: st.mtimeMs, ...doc });
-      } catch { /* unreadable doc: skip */ }
-    }
+      let st; try { st = await fs.stat(file); } catch { return; }
+      const prev = best.get(f);
+      if (prev && prev.mtimeMs >= st.mtimeMs) return;
+      best.set(f, { f, num: Number(m[1]), file, dir: d.path, mtimeMs: st.mtimeMs, size: st.size });
+    }));
   }));
-  return [...best.values()];
+  const out = (await Promise.all([...best.values()].map(async (w) => {
+    let c = cache.get(w.file);
+    if (!c || c.mtimeMs !== w.mtimeMs || c.size !== w.size) {
+      try { c = { mtimeMs: w.mtimeMs, size: w.size, doc: parseTaskDoc(await fs.readFile(w.file, 'utf8')) }; } catch { return null; }   // unreadable doc: skip
+      cache.set(w.file, c);
+    }
+    return { task: `TASK-${w.num}`, num: w.num, file: w.file, slug: basename(w.f, '.md'), dir: w.dir, mtimeMs: w.mtimeMs, ...c.doc };
+  }))).filter(Boolean);
+  const keep = new Set(out.map((x) => x.file));
+  for (const k of cache.keys()) if (!keep.has(k)) cache.delete(k);
+  return out;
 }
 
 // Pure. docs (scanTaskDocs), instances (session-history fold), live: Set of live session names -> { orphaned, covered, other }.

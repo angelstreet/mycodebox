@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The dashboard stops re-reading its whole decision log** — the manager log (65 MB) was read and parsed in full about 15 times a minute, about half a second of frozen dashboard each time; it is now read once, then only the new lines. The task scan reads only the newest copy of each task doc, and only when it changed. A test no longer leaves a folder in the home directory on every run. · area: dashboard
+
 - **A merge wait no longer queues a branch named "is"** — "once the virtual-device branch is merged" was read as a request for the branch "is"; plain words after "branch" are skipped and the name before it is used (bug-9d0ba0cb) · area: integration
 
 - **Suggestion questions in plain words** — when the owner is asked about improvement suggestions, the notification lists each item's own words instead of "should I do 8, 9?". A suggestion that only says a device is already plugged in no longer counts as a physical action for the owner.
