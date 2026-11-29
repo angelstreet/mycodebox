@@ -171,6 +171,12 @@ case "$cmd" in
       fi
       [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$BRANCH" ] && ! git diff --quiet HEAD -- 2>/dev/null && printf 'integrate: note: uncommitted changes in this worktree are not part of the request\n' >&2
     fi
+    # An approval with no local copy of the branch (the manager approves from its own session): read the origin tip it approves,
+    # if this checkout's origin is the requested repo; otherwise the lane binds to the commit it last returned for approval.
+    if [ -n "$APPROVER" ] && [ -z "$_rem" ]; then
+      case "$(basename "$(git remote get-url origin 2>/dev/null)" .git)" in *"$REPO"*)
+        _rem=$(git ls-remote origin "refs/heads/$BRANCH" 2>/dev/null | sed -n '1s/[[:space:]].*//p') ;; esac
+    fi
     SESSION=${MYCODEBOX_SESSION:-}
     [ -n "$SESSION" ] || { [ -n "$TMUX" ] && SESSION=$(tmux display-message -p '#S' 2>/dev/null); }
     # on the Mac the tmux name is a Mac session: the server only accepts `mac:`-prefixed names from a remote client
