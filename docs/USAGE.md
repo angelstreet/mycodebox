@@ -29,7 +29,7 @@ see [docs/skills/codebox-sessions.md](skills/codebox-sessions.md). Past sessions
    Tap the clipboard icon beside the audio controls to choose **Copy reply**, **Copy full session**, or **Copy summary**. The reply stays the latest answer even when earlier conversation is shown. Full session loads the complete transcript; summary copies just the summary lines. A missing summary is unavailable.
 3. Type a reply or choose a quick key. Sending types into the real tmux session. Check the selected target, especially in grid or multi-target mode.
 4. Use filters for project, agent and state. P0/P1/P2 set priority; shared ordering and pins persist on the server, while some display preferences are per device.
-   On phones, the default Tasks filter applies while there are visible sessions with a `TASK-` or `TASK_` prefix. If your filters leave the dashboard or Sessions drawer empty, tap **Clear filters** there.
+   The Tasks filter (sessions with a `TASK-` or `TASK_` prefix) is off by default and does not apply on phones, which list every session that matches the status filter. If your filters leave the dashboard or Sessions drawer empty, tap **Clear filters** there.
 
 Pause sends Escape once and holds automatic replies. Resume clears the hold and sends `continue`; neither is just a visual toggle.
 Killing a session ends its tmux process. Parking is for eligible Claude sessions and is subject to idle, lease and running-job checks.

@@ -113,7 +113,7 @@ const state = {
   filter:     [],               // status values ('waiting', 'working', 'paused'...); cumulative, empty = all
   fProject:   [],               // project values, cumulative
   fAgent:     [],               // agent values, cumulative
-  fTask:      phoneView.matches, // On phones, default to TASK-prefixed sessions when available. The choice persists in localStorage.
+  fTask:      false,            // TASK-prefixed sessions only; a saved choice persists in localStorage
   ws:        new Map(),
   statusWs:  null,
   terms:     new Map(),
@@ -1352,7 +1352,8 @@ function byUrgency(list) {
 }
 // Filters: status (state.filter, also set by the top-bar count chips),
 // project (GitHub repo / folder), agent, and fTask (TASK-prefix only).
-// The Tasks preference defaults on in the phone view.
+// Tasks is off by default and never applies in the phone view: the funnel and its chips are hidden there, so a list
+// cut down to the TASK sessions could not be undone (owner 2026-11-29: "I only see 1 session").
 const LS_FILTERS = 'ghosty.filters';
 const LS_FTASK = 'ghosty.fTask';   // '1' / '0'; absent = use the viewport default
 // Owner 2026-11-12: the GitHub name virtualpytest-internal reads as virtualpytest, and a session in no repo (notes folders,
@@ -1362,7 +1363,7 @@ const FALLBACK_PROJECT = 'virtualpytest';
 function projectOf(n) { const st = state.status[n]; const p = st?.project || st?.repo || (st ? FALLBACK_PROJECT : ''); return PROJECT_ALIAS[p] || p; }
 function isTaskSession(n) { return /^TASK[-_]/i.test(displayName(n)); }
 function taskFilterActive() {
-  return state.fTask && state.sessions.some(({ name }) => !state.layout.hidden.includes(name) && isTaskSession(name));
+  return !phoneView.matches && state.fTask && state.sessions.some(({ name }) => !state.layout.hidden.includes(name) && isTaskSession(name));
 }
 function matchesFilter(n, tasksOnly) {
   if (state.layout.hidden.includes(n)) return false;   // hidden by the owner (sidebar eye button); listed under Hidden in the sidebar footer
