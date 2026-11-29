@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session named with a date keeps its device lease (bug-c7e5b53a)** — `-20261129` at the end of an agent name was read as a process id, and such sessions recorded no real holder; now only a number up to 4194304 can be a pid, and any live tmux session of that name records its pane pid, so closing it frees its leases · area: leases
+
 - **Installed `integrate` copies learn about new options again** — the client scripts' version goes to 12: four changes to `integrate` today (the task id option, the approval pins) kept version 11, so no installed copy was told to update and `integrate request --task` failed as an unknown option. A test now fails when a client script changes without a new version. In plain words: the lane's command line on every machine stays current · area: integration
 
 - **Docs no longer wait behind a code merge (owner / manager 2026-11-29)** — in VirtualPyTest a docs-only request merges beside a running test, in a second copy of the repo; the lane records which docs each test really opens, and a code merge beaten by docs its test never opened goes out without testing again. In plain words: a doc fix lands in about a minute instead of waiting 45 to 90 minutes, and big merges are still tested alone · area: integration

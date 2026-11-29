@@ -140,6 +140,13 @@ const defaultIo = {
   },
 };
 
+// The pid of a codebox:<name>-<pid> agent, or null. A suffix above Linux's PID_MAX_LIMIT (a date such as -20261129) is never a pid (bug-c7e5b53a).
+const PID_MAX = 4194304;
+export function namePid(agent) {
+  const pid = Number(/^codebox:.+-(\d{2,7})$/.exec(agent || '')?.[1]);
+  return pid > 1 && pid <= PID_MAX ? pid : null;
+}
+
 export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEvent, config = {} } = {}) {
   if (!dir) throw new Error('lease service needs a dir');
   const now = () => { const t = nowIn(); if (!Number.isFinite(t)) throw new Error('wall clock is not finite'); return t; };   // wall clock: TTL and display only
@@ -828,7 +835,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     let holderPid = null, holderSrc = null;
     const holderHost = a.holder_host ?? null;
     if (a.holder_pid != null) { holderPid = a.holder_pid; holderSrc = 'claim'; }
-    else { const nm = /^codebox:.+-(\d{2,9})$/.exec(a.agent); if (nm && Number(nm[1]) > 1) { holderPid = Number(nm[1]); holderSrc = 'agent-name'; } }
+    else if (namePid(a.agent)) { holderPid = namePid(a.agent); holderSrc = 'agent-name'; }
     const local = holderSrc === 'agent-name' ? holderHost === os.hostname() : (holderHost == null || holderHost === os.hostname());   // an agent-name pid is probed here only when the client said it is this host's
     const holderStart = holderPid && local ? procStart(holderPid) : null;
     if (holderPid && !local && holderSrc === 'agent-name' && holderHost == null) { holderPid = null; holderSrc = null; }   // host unknown: the reaper cannot know where to look

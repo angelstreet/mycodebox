@@ -482,7 +482,7 @@ def claim_body(a, wait=None):
     if hp > 1:       # the service releases the lease when this pid (on holder_host) is gone; only sent when the caller names a long-lived pid
         body["holder_pid"] = hp
         body["holder_host"] = getattr(a, "holder_host", None) or socket.gethostname()
-    elif re.match(r"^codebox:.+-\d{2,9}$", a.agent):
+    elif name_pid(a.agent):
         body["holder_host"] = getattr(a, "holder_host", None) or socket.gethostname()   # the -<pid> of the agent name belongs to the caller's host
     if not CFG.shadow:
         body["request_id"] = request_id(body)
@@ -625,13 +625,23 @@ def checked_holder_pid(pid, host):
     return pid
 
 
+PID_MAX = 4194304  # Linux PID_MAX_LIMIT: a larger -<digits> suffix (a date such as -20261129) is never a pid (bug-c7e5b53a)
+
+
+def name_pid(agent):
+    """The pid of a codebox:<name>-<pid> agent, or None."""
+    m = re.match(r"^codebox:.+-(\d{2,7})$", agent or "")
+    pid = int(m.group(1)) if m else 0
+    return pid if 1 < pid <= PID_MAX else None
+
+
 def session_holder_pid(agent):
     """The holder of a codebox:<name> claim made on this machine: the pid of that tmux session's first pane (its long-lived shell).
     Closing the session ends it, and lease-holder-reaper.js then frees the lease (owner 2026-11-11: a granted lease must have a holder
-    that proves life). None for other agents, a codebox:<name>-<pid> agent (that pid is already the holder), a forwarded call,
-    no such session, or VPT_LEASE_AUTO_HOLDER=off."""
+    that proves life). A session of exactly that name wins over any trailing digits (a codebox:<name>-<pid> agent has no such
+    session). None for other agents, a forwarded call, no such session, or VPT_LEASE_AUTO_HOLDER=off."""
     name = agent_session(agent)
-    if not name or re.search(r"-\d{2,9}$", name) or os.environ.get("VPT_LEASE_FORWARDED") or os.environ.get("VPT_LEASE_AUTO_HOLDER") == "off":
+    if not name or os.environ.get("VPT_LEASE_FORWARDED") or os.environ.get("VPT_LEASE_AUTO_HOLDER") == "off":
         return None
     r = tmux_q(["list-panes", "-s", "-t", "=" + name, "-F", "#{pane_pid}"])
     pids = [int(x) for x in (r.stdout.split() if r is not None and r.returncode == 0 else []) if x.isdigit() and int(x) > 1]
@@ -2026,7 +2036,7 @@ def with_holder_host(argv):
     if auto:       # the claiming codebox session's pane is the holder: closing the session frees the lease (lease-holder-reaper.js)
         i = argv.index("--") if "--" in argv else len(argv)
         return argv[:i] + ["--holder-pid", str(auto), "--holder-host", socket.gethostname()] + argv[i:]
-    if not named and re.match(r"^codebox:.+-\d{2,9}$", agent):
+    if not named and name_pid(agent):
         i = argv.index("--") if "--" in argv else len(argv)
         return argv[:i] + ["--holder-host", socket.gethostname()] + argv[i:]
     if not named:
