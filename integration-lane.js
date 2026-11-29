@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
-import { readRequests, createRequestWriter } from './integration-log.js';
+import { readRequests, createRequestWriter, compactRequests } from './integration-log.js';
 import { spawn, execFile } from 'node:child_process';
 import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
@@ -568,7 +568,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     let txt = ''; try { txt = fs.readFileSync(file, 'utf8'); } catch { return; }
     const lines = txt.split('\n');
     if (lines[lines.length - 1] === '') lines.pop(); else lines.pop();   // an unterminated last line was never acknowledged
-    for (const [id, r] of readRequests(lines)) reqs.set(id, r);
+    const latest = readRequests(lines);
+    for (const [id, r] of latest) reqs.set(id, r);
+    // before any save of this process (the writer then starts each request on a full line); bug-110e0eb6
+    try { const c = compactRequests(file, latest, { sizeBefore: Buffer.byteLength(txt) }); if (c) log(`compacted ${path.basename(file)}: ${c.before} -> ${c.after} bytes`); } catch (e) { log('compact failed', e.message); }
   }
 
   function transition(r, state, patch = {}, event = {}) {
