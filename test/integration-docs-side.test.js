@@ -40,6 +40,8 @@ for (const [name, change, runs] of [
   ['a code file: tested again', 'echo "export const b = 1;" > b.js', 2],
   ['a new doc in a directory the test lists: tested again', 'echo n > notes/NEW.md', 2],
   ['a new doc in a directory the test never lists: not tested again', 'echo n > docs/NEW.md', 1],
+  ['a deleted doc the test never opens: tested again', 'git rm -q docs/OTHER.md', 2],
+  ['a renamed doc the test never opens: tested again', 'git mv docs/OTHER.md docs/MOVED.md', 2],
 ]) {
   test(`main moves under a passed test by ${name}`, { skip }, async () => {
     const w = makeWorld({ base }); w.branch('feat', { 'feat.js': 'x\n' });

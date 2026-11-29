@@ -1061,6 +1061,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     for (let i = 0; i < parts.length; i += 2) {
       const st = parts[i], f = parts[i + 1];
       if (!f.endsWith('.md') || !isDocFile(f) || read.has(f)) return null;
+      if (st === 'D') return null;   // a deleted (or renamed) doc: an exists / stat check or a link check is not an open (manager)
       if (st !== 'M' && listed.has(path.posix.dirname(f))) return null;
       out.push(f);
     }
