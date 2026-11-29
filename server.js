@@ -1365,6 +1365,7 @@ const suggestionTriageMode = () => { try { return JSON.parse(readFileSync(manage
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
   askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
+  onApproved: (name, approved) => approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }),
   onReconsidered: (name, answered) => {
     if (!answered.length) return;
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
@@ -1395,7 +1396,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   send: async (name, text) => {
     try { await harnessSend(name, text); }
     catch (e) {   // a Mac / remote session has no pane: the manager passes it on with SendMessage
-      await managerEvents.record({ key: `suggestions-triaged:${name}`, title: `${name}: Opus answered its suggestions (pass it on with SendMessage)`, body: text.slice(0, 1800), url: '/', priority: 'default' });
+      await managerEvents.record({ key: `suggestions-triaged:${name}`, title: `${name}: its suggestions were answered (pass it on with SendMessage)`, body: text.slice(0, 1800), url: '/', priority: 'default' });
     }
   } });
 // Needs-owner stops of owner-started sessions are checked first (owner-stop-triage.js, owner / manager 2026-11-28): a technical ask goes to the
@@ -1605,7 +1606,7 @@ const stopStateMode = () => { try { const m = JSON.parse(readFileSync(managerCon
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
 const doneCheck = createDoneCheck({
-  finalAccepted, handedOff,
+  finalAccepted, handedOff, lastMessageAt: (n) => lastSendAt.get(n) ?? null,
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: async (n) => { try { return !!inputBox((await capturePane(n, 30)).split('\n')).draft; } catch { return true; } },

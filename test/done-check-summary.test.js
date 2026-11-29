@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDoneCheck, summaryGapOf, summaryMessage, summaryModeOf } from '../done-check.js';
+import { createDoneCheck, summaryGapOf, summaryMessage, summaryModeOf, SUMMARY_HOLD_MS } from '../done-check.js';
 
 const WITH = 'answer\n\nSummary:\n- It works now.\n\nVerification:\n1. pass\n\nSTATUS: done — fixed';
 const done = (x) => `answer\n\nSTATUS: done — ${x}`;
 
-function harness(t, { sessions, summary = 'live', listDone = async () => [], replyTextOf }) {
+function harness(t, { sessions, summary = 'live', listDone = async () => [], replyTextOf, now, lastMessageAt }) {
   const dir = mkdtempSync(join(tmpdir(), 'done-check-summary-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [];
-  const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone, listSessions: async () => sessions(), summaryMode: () => summary, replyTextOf,
+  const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone, listSessions: async () => sessions(), summaryMode: () => summary, replyTextOf, now, lastMessageAt,
     mode: () => 'live', log: { error() {} }, pressure: () => ({ loadPerCore: 0.2, ramAvailPct: 60 }), send: async (n, text) => { sent.push([n, text]); } });
   return { w, dir, sent };
 }
@@ -117,4 +117,20 @@ test('tick (R): a session on another machine is listed, never sent to', async (t
   const r = await h.w.tick();
   assert.deepEqual(r.missingSummary.sort(), ['here', 'mac:x']);
   assert.deepEqual(h.sent.map((x) => x[0]), ['here']);
+});
+
+test('tick (R): a reminder waits after another message, and is sent later', async (t) => {
+  let s = [], clock = Date.parse('2026-01-10T12:00:00Z'), heard = null;
+  const h = harness(t, { sessions: () => s, now: () => clock, lastMessageAt: () => heard });
+  await h.w.tick();   // baseline
+  s = [{ name: 'a', text: done('one') }];
+  heard = clock - 1000;
+  await h.w.tick();
+  assert.equal(h.sent.length, 0, 'one second after another message: held');
+  clock += SUMMARY_HOLD_MS - 2000;
+  await h.w.tick();
+  assert.equal(h.sent.length, 0);
+  clock += 2000;
+  await h.w.tick();
+  assert.equal(h.sent.length, 1, 'held, not dropped');
 });

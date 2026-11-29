@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A suggestion approved by the later second review now reaches its session** — it was only recorded: no message and no new round, so approved work was missed. A yes now starts the round and tells the session; a no wakes nobody. A summary reminder also waits 2 minutes after another message to that session, then goes out later · area: suggestions
+
 - **The manager answers a duplicated suggestion once** — the manager's list merges two sessions' copies of the same action, as the owner's list already did, and one answer covers both; on 2026-11-29 it had said yes to one copy and no to the other · area: suggestions
 - **The whole UI review now runs under the processor limit** — only its browser and build tools were capped; the review program and what it starts still ran beside the dashboard. The CPU placer now moves them with the tests (4-core cap, lane weight 400). Loads after a restart of the placer service. · area: codebox cpu
 

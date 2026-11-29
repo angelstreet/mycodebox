@@ -2774,6 +2774,9 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   A Fable YES or NO answers it (`by: fable`, the ledger keeps Opus's reason as `opusWhy`). A Fable doubt or error leaves it with the
   owner, marked `fable: doubt` or `fable: error`. A floor item never goes to Fable. Items parked before this rule get the same single
   pass from the 5-minute sweep (`reconsider()`, three sessions per sweep, `via: second-opinion`), and each one is read only once.
+  A YES from that later pass is delivered like any approval (since 2026-11-29, before that it was only recorded): a new round
+  (`approvedRound`) and a message to the session with the yes items only; a Mac or closed session becomes a manager event. A NO
+  sends nothing.
 - **Technical doubts go to the manager (owner / manager, 2026-11-29):** Fable tags each doubt `for manager` (a purely technical design,
   scope, risk or priority call) or `for owner`. A doubt goes to the manager (`answer: manager`, `who: manager`) only with a stated
   `for manager`, a stated proposal, no floor in the item or in Fable's reason, and no in-person or secret sign (the owner's own Mac, PC,
