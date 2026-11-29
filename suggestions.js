@@ -366,7 +366,11 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // The numbers can be the item numbers (the dashboard lists those) or the ones the session showed in its latest list: a reply that reads only one way
   // takes that one; one that reads both ways, differently, records nothing and comes back as { numbering: { items, shown } } so the owner is asked.
   function ownerMessage(name, text, opts = {}) {
-    const r = rec(name), open = [...openOf(r), ...((opts.by || 'owner') === 'owner' ? ownerOf(r) : [])].map((i) => i.n), t = unpasted(text), bare = bareNumbersOk(opts.question);
+    const r = rec(name), t = unpasted(text), bare = bareNumbersOk(opts.question);
+    // a parked item is never asked again, so a plain "yes" typed later answers some other question: it takes numbers, "all" or "none"
+    // (2026-11-29: a "yes" to one file deletion was recorded as the owner's yes to four parked items)
+    const names = /\d|\b(all|everything|none)\b/i.test(t);
+    const open = [...openOf(r), ...((opts.by || 'owner') === 'owner' && names ? ownerOf(r) : [])].map((i) => i.n);
     // a reply that also names items already closed ("yes 1 2 3, no 4" when 1-3 were reported built) answers the open ones; the closed are ignored
     const onlyOpen = (m) => { if (!m) return null; const o = Object.fromEntries(Object.entries(m).filter(([n]) => open.includes(Number(n)))); return Object.keys(o).length ? o : null; };
     const a = answersOf(t, open, { bare });
