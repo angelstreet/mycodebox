@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- The dashboard no longer re-captures a session's screen when nothing was printed in it since the last capture (tmux window activity, a full capture every 30 s anyway): most of the ~10 tmux processes a second it started for idle sessions. · area: host
+- New command `codebox-spawns` (`scripts/codebox-spawns.js`): which short-lived processes load the box and who starts them, by group and command, over a few seconds. `top` and `ps` never show them and codebox has no tracing tools. · area: host
+- A self-deploy's result says the change is not live until the restart, and `integrate status <id>` shows "live HH:MM:SS" once the restart check saw ghosty-sessions start on it. · area: integration
+
 - **The reader shows a reply as soon as the terminal does (owner 2026-11-29)** — Claude saves a reply to its session file only after the tool call that follows it, up to 3 s later; while a session works, the reader now adds the reply text already on screen and swaps in the saved copy when it arrives. In plain words: no more waiting in the reader for what the terminal already shows · area: dashboard
 
 - **Installed `integrate` copies learn about new options again** — the client scripts' version goes to 12: four changes to `integrate` today (the task id option, the approval pins) kept version 11, so no installed copy was told to update and `integrate request --task` failed as an unknown option. A test now fails when a client script changes without a new version. In plain words: the lane's command line on every machine stays current · area: integration

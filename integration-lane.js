@@ -2362,6 +2362,15 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return out;
     },
     get: (id) => (reqs.has(id) ? view(reqs.get(id)) : null),
+    // The self-deploy's restart really happened (restart-check.js saw ghosty-sessions start after it): r.times.liveAt = that start,
+    // so `integrate status` says when the new code went live instead of only "restart scheduled" (2026-11-29: a load measurement
+    // ran 5 min on the old code). Set once. -> boolean
+    markLive(id, atMs) {
+      const r = reqs.get(id);
+      if (!r || !Number.isFinite(atMs) || r.times?.liveAt) return false;
+      r.times = r.times || {}; r.times.liveAt = new Date(atMs).toISOString(); persist(r);
+      return true;
+    },
     retryRestart,
     // Newest first. state: one state or a comma list or an array.
     list({ repo, state, limit = 50 } = {}) {

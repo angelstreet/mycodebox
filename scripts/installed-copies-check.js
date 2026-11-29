@@ -16,6 +16,7 @@ export const ENTRIES = [
   { name: 'integrate', repo: 'scripts/integrate', installed: '.local/bin/integrate' },
   { name: 'found-bug', repo: 'scripts/found-bug', installed: '.local/bin/found-bug' },
   { name: 'cbsession', repo: 'scripts/cbsession', installed: '.local/bin/cbsession' },
+  { name: 'codebox-spawns', repo: 'scripts/codebox-spawns.js', installed: '.local/bin/codebox-spawns' },
 ];
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 
