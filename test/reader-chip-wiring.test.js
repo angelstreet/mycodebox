@@ -27,16 +27,16 @@ test('the reader play chip reads the Summary: lines only, never the STATUS line 
   const body = src.slice(start, src.indexOf('\n}\n', start));
   assert.match(body, /const spoken = spokenSummaryOf\(c\?\.summary\);/);
   assert.doesNotMatch(body, /spokenStatusOf|Read status aloud/);
-  assert.match(body, /audioChipHtml\(\{ text: spoken, label: 'Read summary aloud' \}\)/);
+  assert.match(body, /\{ text: spoken, label: 'Read summary aloud' \}/);
 });
 
-test('a reply without a summary shows the "no summary yet" hint where the play chip would be', () => {
+test('a reply without a summary shows a disabled play button, no text hint (owner 2026-11-29)', () => {
   const start = src.indexOf('function paintReader(');
   const body = src.slice(start, src.indexOf('\n}\n', start));
-  assert.match(body, /spoken \? audioChipHtml\(\{ text: spoken, label: 'Read summary aloud' \}\) : NO_SUMMARY_HINT/);
-  assert.match(body, /NO_SUMMARY_HINT = '<span class="rd-nosum"[^']*>no summary yet<\/span>'/);
-  const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'style.css'), 'utf8');
-  assert.match(css, /\.reader \.rd-actions \.rd-nosum\{/);
+  assert.match(body, /audioChipHtml\(spoken \? \{ text: spoken, label: 'Read summary aloud' \} : \{ label: 'No summary to read aloud', off: /);
+  assert.doesNotMatch(src, /no summary yet|rd-nosum/);
+  const chip = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'audio-chip.js'), 'utf8');
+  assert.match(chip, /if \(off\) return `<span class="audio-chip off" data-wired="1"[^\n]*<button class="ac-play"[^\n]* disabled>/);
 });
 
 test('scripts/reader-audio-check.js answers the writes in the browser and skips without playwright-core', async () => {

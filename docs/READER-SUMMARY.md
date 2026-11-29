@@ -174,7 +174,7 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
   spoken ? audioChipHtml({ text: spoken, label: 'Read summary aloud' }) : ''}</div>`;
 ```
 
-- No summary in the turn: no play button, a muted "no summary yet" hint in its place. The STATUS headline is not read either.
+- No summary in the turn: the play button is shown disabled, with no text (owner, 2026-11-29). The STATUS headline is not read either.
 - Browser proof after a deploy: `scripts/reader-audio-check.js <baseUrl> <session>` (REFERENCE).
 - Step 2: the chip moves into the summary card header (mockup); "Copy reply" stays in the All view.
 - `tts.js`, `audio-chip.js` and the `/api/tts` routes do not change: a summary of 10 lines of 160 characters is at most
