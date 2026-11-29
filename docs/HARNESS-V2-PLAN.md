@@ -141,9 +141,15 @@ Records: `requests.jsonl` (seq, priority, steps), `deploys/<id>.log`, lease jour
 | 5 | Priority, ageing, `--after`, scope from files | `integration-lane.js` `queueOrder`, `session-cap.js` | 1 | replay last week: urgent first, none waits > 2 h; scope matches 50 merges | FIFO by setting |
 | 6 | Owner answer delivered once; phone summary | `owner-asks.js`, `pending-wakes.js`, `push.js` | 1 | next real question: one push, one delivery | old path |
 | 7 | Trials: code review, handoff, weekly review | lane review step, `cbsession` | 1–6 | section 7 | record-only |
+| 8 | Integration time visible (owner 2026-11-29: "the integrations time statistics should be shown somewhere to see if our min max average integration is good") | `GET /api/integration/stats`, Integration view | 0 | per repo, last 24 h and 7 days: count, merged share, queue wait / lane work / total as min, median, average, 90 %, max, on the dashboard | hide the block |
+| 9 | Suggestions handled, not piled (owner 2026-11-29: "we create tons of suggestions but we don't do the ones that make sense or just ignore the ones that don't") | `suggestions.js`, `suggestion-triage.js`, manager | 1 | every approved item has a builder (session or task) or a recorded drop reason; an item of a closed session no longer waits on the owner; the open count is shown and falls | record-only |
 
 First demonstration (after step 3): one real small bug per repo, with one task id end to end and one deliberately failing
 post-deploy check returned to the same owner, fixed and verified on the live version.
+
+Measured 2026-11-29 for step 9 (`/api/suggestions`): 48 items wait on the owner (25 sessions, 34 of them from closed sessions);
+177 approved, 5 marked built, 147 of the approved from sessions already closed; 17 recent triage calls ended in an error. The
+gap is after the answer: nothing carries an approved item to built, and nothing closes an item when its session ends.
 
 ## 5. Checks, bugs, phone
 
