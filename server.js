@@ -136,6 +136,7 @@ import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf 
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
+import { createCodeReviewTrial } from './code-review-trial.js';
 import { liveFromLog, readCommit } from './live-version.js';
 import { createDashboardLoad } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
@@ -1304,6 +1305,19 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   reopen: (task, o) => tasks.reopen(task, o),
   record: (task, kind, data) => tasks.record(task, kind, data),
   log: { error: (...a) => console.error(...a) } });
+// Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.
+// manager.json `codeReviewTrial`: { mode: off (default) | dry | report, repos, model (fable), maxPerDay (40), risky }.
+const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => managerConfig().codeReviewTrial,
+  diffOf: async (r) => {
+    const clone = loadIntegrationConfig(STATE_DIR).repos[r.repo]?.clone;
+    if (!clone) return { error: `no clone for ${r.repo}` };
+    const g = async (args) => (await exec('git', ['-C', clone, ...args], { maxBuffer: 64 * 1024 * 1024, timeout: 60000 })).stdout;
+    const range = [`${r.mergeSha}^1`, r.mergeSha];
+    return { files: (await g(['diff', '--name-only', ...range])).split('\n').filter(Boolean), stat: await g(['diff', '--stat', ...range]), diff: await g(['diff', ...range]) };
+  },
+  ask: (prompt, { model, system }) => askOpusOnAccounts(prompt, { model, system, accounts: () => usableAccounts(STATE_DIR),
+    onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'code-review-trial'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the code review trial' }).catch(() => {}); } }),
+  send: (name, text) => harnessSend(name, text), log: { error: (...a) => console.error(...a) } });
 const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
   onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), source: e.source }) });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
@@ -3810,6 +3824,7 @@ async function handleHttp(req, res) {
     try { return json(res, 200, closeSuggestion(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }   // every suggestion and the owner's yes / no (suggestions.js)
+  if (req.method === 'GET' && p === '/api/code-review/rows') return json(res, 200, { ok: true, rows: codeReviewTrial.read().slice(-200) });   // code review trial rows (code-review-trial.js)
   if (p === '/api/tester/verdict' || p === '/api/tester/runs') {   // stage 5 tester (tester-worker.js): loopback only (scripts/tester-verdict)
     if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: 'loopback only' });
     if (req.method === 'GET' && p === '/api/tester/runs') return json(res, 200, { ok: true, rows: testerWorker.read().slice(-200) });
@@ -4021,6 +4036,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
       if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) tasks.reopen(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
       if (e?.final) testerWorker.onLane(r, e).catch((err) => console.error('[tester]', err.message));
+      if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
     return integrationHooks.notify(r, e);
   }, taskOf: (s) => (s ? goals.taskOf(s) : null), log: (...a) => console.error('[integration]', ...a),
