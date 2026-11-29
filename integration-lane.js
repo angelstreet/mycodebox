@@ -246,10 +246,27 @@ const ENV_KEEP = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'L
   'XDG_RUNTIME_DIR', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME']);
 // NODE_TEST_CONTEXT would turn a nested `node --test` into a child reporter of ours (exit 0 on red): never pass it on.
 export const scrubEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([k, v]) => v != null && k !== 'NODE_TEST_CONTEXT' && (ENV_KEEP.has(k) || /^(LC_|NODE_)/.test(k))));
+// A process's start time in clock ticks since boot (/proc/<pid>/stat field 22) and its process group (field 5): with the
+// pid they name one process, never a later one that reused the pid. null when the process is gone or there is no /proc.
+export function procIdentity(pid) {
+  try {
+    const f = fs.readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^[^]*\) /, '').split(' ');
+    return { pgid: Number(f[2]), start: f[19] };
+  } catch { return null; }
+}
 // run(cmd, { cwd, timeoutMs, env, onData }) -> { code, out, timedOut }. `sh -c`, own process group so a timeout kills the tree.
-export function createDefaultRun() {
+// groupsDir: every group this run starts is recorded there (<pid>.json: leader start time, server pid) until it ends, so a
+// later server stops only groups a lane run started (stopOwnLeftRuns), never a process found by where it runs.
+export function createDefaultRun({ groupsDir = null } = {}) {
   return (cmd, { cwd, timeoutMs = 30 * 60_000, env, onData, signal } = {}) => new Promise((resolve) => {
     const child = spawn('sh', ['-c', cmd], { cwd, env: { ...scrubEnv(), ...(env || {}) }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const rec = groupsDir && child.pid ? path.join(groupsDir, `${child.pid}.json`) : null;
+    if (rec) {
+      const id = procIdentity(child.pid);
+      // recorded only while the leader leads its own group: the group is then exactly what this spawn made
+      if (id && id.pgid === child.pid) { try { fs.mkdirSync(groupsDir, { recursive: true }); fs.writeFileSync(rec, JSON.stringify({ start: id.start, server: process.pid })); } catch { /* not recorded: never stopped later */ } }
+    }
+    child.on('close', () => { if (rec) try { fs.rmSync(rec, { force: true }); } catch { /* gone */ } });
     let out = '', timedOut = false;
     child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
     const take = (s) => { out = (out + s).slice(-200_000); try { onData?.(s); } catch { /* observer */ } };
@@ -286,6 +303,23 @@ export function createGithubCi({ exec = (argv, o) => new Promise((resolve) => {
       return 'success';
     },
   };
+}
+// Stop the process groups recorded in groupsDir by an earlier server's runs; drop records that no longer name a live leader.
+// A group is signalled only when its leader has the recorded start time and is still its group's leader. -> groups stopped.
+export function stopOwnLeftRuns(groupsDir, { log = () => {}, self = process.pid, kill = (g, s) => process.kill(-g, s) } = {}) {
+  let names; try { names = fs.readdirSync(groupsDir).filter((n) => /^\d+\.json$/.test(n)); } catch { return 0; }
+  let n = 0;
+  for (const name of names) {
+    const pid = Number(name.slice(0, -5)), file = path.join(groupsDir, name);
+    let rec; try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { rec = null; }
+    if (rec && rec.server === self) continue;   // this server's own run
+    const id = procIdentity(pid);
+    if (rec && id && pid > 1 && id.pgid === pid && String(id.start) === String(rec.start)) {
+      try { kill(pid, 'SIGTERM'); n += 1; log('stopped a lane run left by the previous server', pid); } catch { /* already gone */ }
+    }
+    try { fs.rmSync(file, { force: true }); } catch { /* gone */ }
+  }
+  return n;
 }
 export const RESTART_RETRIES = 3;
 // Files of the lease registry (it runs on its own host, outside the ghosty deploy); a change to one installs via scripts/registry-install.sh.
@@ -360,7 +394,7 @@ export function sessionUsage({ stateDir, session, worktree = null, from, to }) {
 
 const TASK_BRANCH_RE = /^v2\/task\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
 
-export function createIntegrationLane({ stateDir, config = null, git = createDefaultGit(), run = createDefaultRun(), ci = null,
+export function createIntegrationLane({ stateDir, config = null, git = createDefaultGit(), groupsDir = stateDir ? path.join(stateDir, 'integration', 'runs') : null, run = createDefaultRun({ groupsDir }), ci = null,
   taskGrant = null, taskOf = () => null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
   // Approval identity (2026-10-20): only a manager session may pass --approved-by / --migration-applied. `managerSessions` is a
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
@@ -1978,20 +2012,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
 
   // The service restarts with KillMode=process (sessions survive it), so the old server's lane runs keep going in
   // <state>/integration/wt: their result goes nowhere and they slow the run that replaces them (a VirtualPyTest test ran
-  // twice at once after a restart, 2026-11-29). At start this server has no run of its own yet: stop their process groups.
-  function stopOrphanRuns() {
-    let root; try { root = fs.realpathSync(path.join(dir, 'wt')) + path.sep; } catch { return 0; }
-    const pgid = (p) => Number(fs.readFileSync(`/proc/${p}/stat`, 'utf8').replace(/^[^]*\) /, '').split(' ')[2]);
-    let own = 0; try { own = pgid('self'); } catch { return 0; }   // no /proc: nothing to look at
-    const groups = new Set();
-    for (const p of fs.readdirSync('/proc')) {
-      if (!/^\d+$/.test(p)) continue;
-      try { if (fs.readlinkSync(`/proc/${p}/cwd`).startsWith(root)) { const g = pgid(p); if (g > 1 && g !== own) groups.add(g); } } catch { /* gone or not ours */ }
-    }
-    for (const g of groups) { try { process.kill(-g, 'SIGTERM'); log('stopped a lane run left by the previous server', g); } catch { /* already gone */ } }
-    return groups.size;
-  }
-
+  // twice at once after a restart, 2026-11-29). Stop only groups a lane run recorded (createDefaultRun groupsDir) whose
+  // leader is the same process (start time) and still leads that group, started by another server. Never a parent, never a
+  // group found by its cwd: an outside killer that signalled a parent ended the tmux server and 27 sessions (2026-11-29).
+  function stopOrphanRuns() { return groupsDir ? stopOwnLeftRuns(groupsDir, { log }) : 0; }
   return {
     // Load the log and resume: running requests continue, queued ones start. Safe to call once.
     start() {
