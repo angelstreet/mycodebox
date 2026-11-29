@@ -153,7 +153,8 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     // an answer or new work ends in a new turn, so the same words are then a new request for this dedupe and the wake filter's (2026-11-29: 8 never woke).
     if (turnOf && cls.session && /(^|:)needs-manager$/.test(cls.kind)) {
       let id = null;
-      try { id = turnOf(cls.session); } catch (e) { console.error('[manager-events] turnOf', e.message); }
+      // the name comes from the key: cls.session is only "mac" on mac:<name>
+      try { id = turnOf(event.key.replace(/:needs-manager$/, '')); } catch (e) { console.error('[manager-events] turnOf', e.message); }
       if (Number.isFinite(id) && id > 0) rec.stopTurn = id;
     }
     // a session's question: the manager reads "in doubt: ask Opus" with the command (doubt.js); absent on owner-floor asks

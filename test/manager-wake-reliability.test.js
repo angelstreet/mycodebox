@@ -54,8 +54,16 @@ test('after new work, a different request with the same first 40 characters wake
   assert.equal(await stop(760, 'run the line above in a terminal on your machine, then reply with the user name'), 1);
 });
 
+test('a Mac session is looked up by its full name: the same words from its next posted turn wake again', async () => {
+  const { stop, turns } = chain({ turns: { 'mac:fake-b': 1000 } });
+  assert.equal(await stop(0, ASK, 'mac:fake-b'), 1);
+  assert.equal(await stop(30, ASK, 'mac:fake-b'), 0);
+  turns['mac:fake-b'] = 2000;
+  assert.equal(await stop(600, ASK, 'mac:fake-b'), 1);
+});
+
 test('a quoted word near the start does not merge two different requests', async () => {
-  const { stop } = chain();   // no turn identity (a Mac session): the text alone decides
+  const { stop } = chain();   // no turn identity known: the text alone decides
   assert.equal(await stop(0, 'approve "alpha" merge into main'), 1);
   assert.equal(await stop(60, 'approve "beta" deploy to the lab host'), 1);
 });

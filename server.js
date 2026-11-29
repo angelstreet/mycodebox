@@ -890,7 +890,8 @@ const wakeAnnotateEvent = (event, cls) => {
 };
 const wakesView = createWakesView({ stateDir: STATE_DIR });
 const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent,
-  turnOf: (name) => reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null });   // no reporter (Codex, MiniMax): the last send to the session
+  // a Mac session: the turn its hook posted. No reporter (Codex, MiniMax): the last send to the session
+  turnOf: (name) => (name.startsWith('mac:') ? remote.turnAt(name) : reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null) });
 const crashResumeStates = new Map();
 const crashResumeKnown = new Map();
 // The last Claude conversation of a session, read from Claude's own project transcripts (crash-resume.js).
