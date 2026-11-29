@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
-import { classifyRisk, logicLinesOf, proofGapOf, proofGapMessage, screenshotPathsOf, deployedUrlsOf, declaredRiskOf } from '../proof-risk.js';
+import { classifyRisk, logicLinesOf, proofGapOf, ofThisRound, proofGapMessage, screenshotPathsOf, deployedUrlsOf, declaredRiskOf } from '../proof-risk.js';
 import { createDoneCheck } from '../done-check.js';
 
 const F = 'frontend/src/Page.tsx';
@@ -82,5 +82,29 @@ test('done-check (P): one push, then a distinct second miss goes to the manager 
   assert.equal(h.events.length, 1); assert.match(h.events[0].key, /^proof-risk:a$/);
   for (const [txt, over] of [[line(), {}], [line('playwright'), { proofMode: () => 'dry' }], [line('playwright'), { proofMode: () => 'off' }]]) {
     const x = harness(txt, [over.proofMode ? fix : ui()], over); await x.w.tick(); assert.equal(x.sent.length, 0);
+  }
+});
+
+// ---- only this round's changes (suggestion 13, 2026-11-29) ----
+const START = '2026-11-25T10:30:00.000Z';
+const logicUi = (over) => ui({ patch: patch('+  if (x) y();'), ...over });
+
+test('ofThisRound: only a change merged before the round started is dropped; unknown start or merge time keeps everything', () => {
+  const all = [logicUi({ id: 'old', mergedAt: '2026-11-25T09:59:00Z' }), logicUi({ id: 'new', mergedAt: '2026-11-25T10:40:00Z' }), logicUi({ id: 'untimed', mergedAt: null })];
+  assert.deepEqual(ofThisRound(all, START).map((i) => i.id), ['new', 'untimed']);
+  for (const since of [undefined, null, '', 'not a date']) assert.equal(ofThisRound(all, since).length, 3, `start ${since}: the wider check`);
+});
+
+test('done-check (P) by round: an earlier round asks nothing; a new round closed without its own proof is asked; no start keeps the wider check', async () => {
+  const old = logicUi({ id: 'old', mergedAt: '2026-11-25T09:59:00Z' }), mine = logicUi({ id: 'new', mergedAt: '2026-11-25T10:40:00Z' });
+  for (const [ints, entry, pushes, why] of [
+    [[old], { since: START }, 0, 'web change of an earlier round only'],
+    [[old, mine], { since: START }, 1, 'this round merged a web change and gives no proof'],
+    [[old], { source: 'handover', at: START }, 1, 'no round start: the capture time is not one'],
+    [[old], null, 1, 'no stored goal'],
+  ]) {
+    const h = harness(line('playwright'), ints, { goalEntryOf: () => entry });
+    await h.w.tick();
+    assert.equal(h.sent.length, pushes, why);
   }
 });

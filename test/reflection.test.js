@@ -504,3 +504,31 @@ test('open suggestions are told first: no proof, review or load gate holds the p
   assert.equal(r.sent.length, 2, 'answered: the other checks read it again');
   assert.match(r.sent[1][1], /closing review/i);
 });
+
+test('a new round starts when the round before it was closed; a second approval mid-round moves nothing; a never-closed round has no start', async () => {
+  const dir = tmp('round-start-'), goals = createGoalStore({ stateDir: dir });
+  const approved = [{ n: 1, text: 'add a retry' }], ledger = { newRound() {} };
+  let closed = null;
+  const gate = { closedAt: async () => closed, drop: async () => { closed = null; } };
+  assert.equal((await approvedRound({ goals, gate, ledger, name: 'a', approved })).since, undefined, 'nothing stored before: unknown');
+  goals.forget('a'); goals.capture('a', `Goal: ${GOAL}`, 'cbsession');
+  assert.equal((await approvedRound({ goals, gate, ledger, name: 'a', approved })).since, undefined, 'the first round was never accepted: its work still counts');
+  closed = '2026-11-29T10:00:00.000Z';
+  assert.equal((await approvedRound({ goals, gate, ledger, name: 'a', approved })).since, '2026-11-29T10:00:00.000Z');
+  assert.equal((await approvedRound({ goals, gate, ledger, name: 'a', approved: [{ n: 2, text: 'shorter rows' }] })).since, '2026-11-29T10:00:00.000Z', 'approved mid-round');
+});
+
+test('closedAt: the real gate gives the accepted done turn time, and nothing while the round is open', async () => {
+  const dir = tmp('closed-at-'), goals = createGoalStore({ stateDir: dir });
+  goals.capture('a', `Goal: ${GOAL}\nDone when:\n1. ${PARTS[0]}\n2. ${PARTS[1]}`, 'cbsession');
+  const r = rig({ goalOf: async () => goals.get('a')?.goal || '', partsOf: async () => goals.get('a')?.parts || [] });
+  const dc = r.check({ goalEntryOf: (n) => goals.get(n) });
+  assert.equal(await r.gate.closedAt('a', goals.get('a').goal), null);
+  r.turn(VERIFIED); await dc.tick();
+  const at = await r.gate.closedAt('a', goals.get('a').goal);
+  assert.ok(Date.parse(at) > 0, String(at));
+  assert.equal(await r.gate.closedAt('a', 'another goal'), null);
+  r.turn(ANSWER); r.read(ANSWER);
+  const entry = await approvedRound({ goals, gate: r.gate, ledger: r.ledger, name: 'a', approved: r.ledger.ownerMessage('a', 'only 2').approved });
+  assert.equal(entry.since, at);
+});
