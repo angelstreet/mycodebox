@@ -1,0 +1,35 @@
+// Has the RUNNING dashboard loaded a request's merged code? Asked each time a result is written or read, from the commit this
+// process started on (RUNNING_COMMIT). A self-deploy is "deployed" before its restart runs, and times.liveAt exists only once
+// restart-check.js saw and passed that restart, so neither answers it (2026-11-29: live checks ran against the old code).
+export const MERGED_STATES = ['merged', 'deployed', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy'];
+const sha12 = (s) => String(s || '').slice(0, 12);
+
+const WHY_NOT = {
+  scheduled: '; restart pending, do not check it live yet',
+  coalesced: '; restart pending, do not check it live yet',
+  launch_failed: '; the restart did not launch',
+  skipped: '; docs only, no restart',
+};
+
+// Pure: loaded true | false | null (not known). -> the sentence for `integrate status` and the result message
+export function dashboardText({ id, loaded, running, startedAt, sha, restart }) {
+  if (loaded === null) return `Running dashboard: unknown whether it has loaded the merged code ${sha12(sha)}.`;
+  const runs = `runs ${sha12(running)}${Number.isFinite(startedAt) ? `, started ${new Date(startedAt).toISOString().slice(11, 19)} UTC` : ''}`;
+  if (loaded) return `Running dashboard: has loaded the merged code (${runs}).`;
+  const again = restart === 'skipped' ? '' : ` Read again: integrate status ${id}.`;
+  return `Running dashboard: has NOT loaded the merged code ${sha12(sha)} (${runs}${WHY_NOT[restart] || ''}).${again}`;
+}
+
+// liveCheckoutOf(repoKey) -> the checkout the dashboard runs from, null for any other repo ; running() -> sha | null ;
+// contains(dir, newer, older) -> true | false | null. -> async (request) => { loaded, running, sha, text } | null (not the dashboard's repo, or nothing merged)
+export function createDashboardLoad({ liveCheckoutOf, running, startedAt = null, contains }) {
+  return async function dashboardLoad(r) {
+    const sha = r && MERGED_STATES.includes(r.state) ? r.deploySha || r.sha : null;
+    const live = sha ? liveCheckoutOf(r.repo) : null;
+    if (!live) return null;
+    const run = running() || null;
+    let loaded = null;
+    if (run) { try { loaded = run === sha ? true : await contains(live, run, sha); } catch { loaded = null; } }
+    return { loaded, running: run, sha, text: dashboardText({ id: r.id, loaded, running: run, startedAt, sha, restart: r.selfDeploy?.restart }) };
+  };
+}

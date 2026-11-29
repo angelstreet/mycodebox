@@ -135,8 +135,11 @@ import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf 
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { liveFromLog, readCommit } from './live-version.js';
+import { createDashboardLoad } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
 const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
+const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
+const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
@@ -2148,7 +2151,7 @@ function poll() {
 // ---------------------------------------------------------------------------
 
 const getLeases = (force) => leaseSource.get(force);
-const leasesPayload = (v) => (v.ok ? { type: 'leases', leases: labelLeases(v.leases), waiters: v.waiters, hostname: hostname() } : { type: 'leases', error: v.error });
+const leasesPayload = (v) => (v.ok ? { type: 'leases', leases: labelLeases(v.leases), waiters: v.waiters, queue: labelLeases(v.queue), hostname: hostname() } : { type: 'leases', error: v.error });
 
 // Per-session WebSocket fan-out
 const wsBySession = new Map(); // session -> Set<ws>
@@ -3246,7 +3249,7 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/leases') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    { const v = await getLeases(); res.end(JSON.stringify(v.ok ? { ok: true, leases: labelLeases(v.leases), waiters: v.waiters, hostname: hostname() } : v)); }
+    { const v = await getLeases(); res.end(JSON.stringify(v.ok ? { ok: true, leases: labelLeases(v.leases), waiters: v.waiters, queue: labelLeases(v.queue), hostname: hostname() } : v)); }
     return;
   }
   if (req.method === 'GET' && p === '/api/leases/view') {   // the Leases view: authority, held leases (mode, holder, ttl, idle), tickets, deploy queue, shadow disagreements
@@ -3925,7 +3928,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
 const nightlyUiReview = createNightlyUiReview({ stateDir: STATE_DIR, config: () => loadIntegrationConfig(STATE_DIR), review: uiReviewer.review,
   event: (ev) => Promise.resolve(managerEvents.record(ev)), log: (...a) => console.error('[ui-review]', ...a) });
 if (!process.env.GHOSTY_NO_UI_REVIEW_NIGHTLY) nightlyUiReview.start();
-const integrationRoutes = createIntegrationRoutes({ deployLive, lane: integrationLane, stateDir: STATE_DIR, isLoopback, reporterOk: (t) => reporter.tokenOk(t),
+const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, lane: integrationLane, stateDir: STATE_DIR, isLoopback, reporterOk: (t) => reporter.tokenOk(t),
   sessionCwd: async (name) => (await listPanes()).get(name)?.cwd || null,
   sessionKnown: async (name) => (await listPanes()).has(name),   // --for <session>: a live tmux session
   remoteResolve: (name, client) => remote.resolveFor(name, client),
@@ -3945,6 +3948,7 @@ const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'le
 // deploys: request + wait through the same deploy registry as the runner. integrationOwnJobs is set when own-jobs starts (it forgets a session we just told).
 let integrationOwnJobs = null;
 const integrationNotify = createIntegrationNotify({
+  dashboardLoad: (r) => dashboardLoad(r),
   liveTruth: (r) => deployLive.forRequest(r),   // a deployed request whose host restart is deferred is told as NOT live
   status: (session) => latest?.status?.[session],
   isRemote: (session) => remote.owns(session),
@@ -4156,7 +4160,7 @@ server.listen(PORT, HOST, async () => {
     startedAt: async (pids) => { const m = new Map(); try { for (const l of (await exec('ps', ['-o', 'pid=,etimes=', '-p', pids.join(',')])).stdout.split('\n')) { const x = l.trim().split(/\s+/); if (x.length === 2) m.set(Number(x[0]), Date.now() - Number(x[1]) * 1000); } } catch {} return m; },
     liveTruth: ({ request, deployId }) => (request ? deployLive.forRequest(request) : deployLive.forDeploy(deployId)),   // deployed but not live yet = still waiting
     deployState: (id) => { const d = (deployRunner.snapshot().deploys || []).find((x) => String(x.id) === String(id)); return d ? { state: d.state, finished: d.finished ? d.finished * (d.finished < 1e12 ? 1000 : 1) : null } : null; },
-    integrationState: async (id) => integrationLane.get(id),   // the lane's request (GET /api/integration/requests/:id)
+    integrationState: async (id) => { const r = integrationLane.get(id), d = r && await dashboardLoad(r); return d ? { ...r, dashboard: d } : r; },   // the lane's request (GET /api/integration/requests/:id)
     scriptRun: createScriptRunSource({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '', teamId: process.env.VPT_TEAM_ID || '' }),   // platform run rows, read-only GET (same key as Jev)
     leaseState: async (id, kind) => {   // read-only view: leaseService.ticket() would refresh the poll clock and collect the reservation
       const v = await leaseSource.view(false);
@@ -4296,7 +4300,7 @@ server.listen(PORT, HOST, async () => {
     retry: (id) => integrationLane.retryRestart(id),
     runningCommit: () => RUNNING_COMMIT,
     hasFile: async (live, sha, file) => { try { await exec('git', ['-C', live, 'cat-file', '-e', `${sha}:${file}`], { timeout: 10000 }); return true; } catch { return false; } },
-    contains: async (live, newer, older) => { try { await exec('git', ['-C', live, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } },
+    contains: gitContains,
     onResult: (r, v) => {
       tasks.live(r, { verdict: v.ok ? 'match' : v.live?.contains === false ? 'mismatch' : 'failed', running: v.live?.running || null, reason: v.reason || null });
       const up = v.ok && Date.parse(v.units?.find((u) => u.unit === 'ghosty-sessions')?.startedAt || '');
