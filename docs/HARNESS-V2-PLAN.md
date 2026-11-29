@@ -70,6 +70,10 @@ holder sees the impact; no stop/relaunch orchestration. Today vs target:
 - Non-repeatable proof run: protected only on a P0 lease (≤ 10 min, then the deploy goes ahead and the lease says so) **proposed**.
 - Required lane tests: kept.
 
+Owner example (2026-11-29): a one-line VirtualPyTest frontend fix (no server/host impact) queued 9th, about 5 min of UI review
+then behind 8 serial merges, about 8 min in all. Today one FIFO queue for all kinds **live**. Proposed: frontend-only changes batch
+with the docs/tests fast lane, UI review runs while queued, never behind a server or host deploy; target request to live < 5 min.
+
 Scope from changed files (proposed; explicit `--deploy` may only widen):
 
 | Paths | Scope | Restarts |
