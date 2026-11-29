@@ -159,7 +159,7 @@ export function resolveConfig(cfg) {
 //   claudeRateLimits : { used_percentage, resets_at } from claude-rate-limits.json seven_day window, or null
 //   now              : ms epoch used for the plan-week and pro-rated efficiency; defaults to Date.now()
 // Returns the scorecard object.
-export function buildScorecard({ ledgerRows = [], stallRecs = [], eventRecs = [], runs = [], config = {}, from, to, deployList = null, claudeRateLimits = null, now = Date.now(), actionRecs = [], regretRecs = [], roundtripRecs = [] } = {}) {
+export function buildScorecard({ ledgerRows = [], stallRecs = [], eventRecs = [], runs = [], config = {}, from, to, deployList = null, claudeRateLimits = null, now = Date.now(), actionRecs = [], regretRecs = [], roundtripRecs = [], askRecs = [] } = {}) {
   const { scoreWeights, planBudget, managerSessions } = resolveConfig({ config });
   const cost = {
     session: emptyBucket(),
@@ -443,7 +443,27 @@ export function buildScorecard({ ledgerRows = [], stallRecs = [], eventRecs = []
     router: routerSection({ stallRecs, from, to }),
     wakeShadow: wakeShadowSection({ eventRecs, stallRecs, from, to }),
     waste: wasteSection({ ledgerRows, from, to }),
+    opus: opusSection({ askRecs, eventRecs, from, to }),
   };
+}
+
+// In doubt, ask Opus (doubt.js, owner 2026-11-26): how often the harness showed a doubt, how often Opus was asked, what it decided.
+// A doubt is a jev-ask `stop` row with in_doubt (manager-asks.jsonl) or a question event carrying the hint (askOpus). One stop can show
+// both and an ask is not tied to its doubt, so no "followed" rate is computed. Asks the owner floor stopped before the model are `floored`.
+// suggestion-triage and owner-stop checks are not counted: the server runs those, they are not the manager following the hint.
+export function opusSection({ askRecs = [], eventRecs = [], from, to } = {}) {
+  const inWin = (r) => { const t = Date.parse(r?.at); return (from == null || t >= from) && (to == null || t < to); };
+  const out = { doubts: { stops: 0, events: 0 }, asked: 0, floored: 0, verdicts: { answer: 0, owner: 0, error: 0 } };
+  for (const e of eventRecs) if (e?.askOpus && inWin(e)) out.doubts.events++;
+  for (const r of askRecs) {
+    if (!inWin(r)) continue;
+    if (r.point === 'stop' && r.in_doubt) out.doubts.stops++;
+    if (r.point !== 'opus') continue;
+    if (r.source === 'floor' && !r.opus_reply) { out.floored++; continue; }   // never sent; with opus_reply the floor overrode a real answer
+    out.asked++;
+    if (Object.hasOwn(out.verdicts, r.verdict)) out.verdicts[r.verdict]++;
+  }
+  return out;
 }
 
 export function ownerStepIns(recs = [], from, to) {
@@ -571,7 +591,7 @@ export function wakeShadowSection({ eventRecs = [], stallRecs = [], from, to } =
 }
 
 // Build one scorecard per UTC day in the window [now-days*DAY_MS, now], oldest first.
-export function scorecardDays({ ledgerRows = [], stallRecs = [], eventRecs = [], runs = [], config = {}, days = 7, now = Date.now(), deployList = null, claudeRateLimits = null, actionRecs = [], regretRecs = [], roundtripRecs = [] } = {}) {
+export function scorecardDays({ ledgerRows = [], stallRecs = [], eventRecs = [], runs = [], config = {}, days = 7, now = Date.now(), deployList = null, claudeRateLimits = null, actionRecs = [], regretRecs = [], roundtripRecs = [], askRecs = [] } = {}) {
   const out = [];
   for (let i = days - 1; i >= 0; i--) {
     const to = Math.floor((now - i * DAY_MS) / DAY_MS) * DAY_MS + DAY_MS * (i === 0 ? 1 : 1);   // end of that UTC day
@@ -579,7 +599,7 @@ export function scorecardDays({ ledgerRows = [], stallRecs = [], eventRecs = [],
     const day = Math.floor((now - i * DAY_MS) / DAY_MS);
     const from = day * DAY_MS;
     const end = from + DAY_MS;
-    out.push(buildScorecard({ ledgerRows, stallRecs, eventRecs, runs, config, from, to: end, deployList, claudeRateLimits, now, actionRecs, regretRecs, roundtripRecs }));
+    out.push(buildScorecard({ ledgerRows, stallRecs, eventRecs, runs, config, from, to: end, deployList, claudeRateLimits, now, actionRecs, regretRecs, roundtripRecs, askRecs }));
   }
   return out;
 }
@@ -661,7 +681,7 @@ export function foldRuns(lines) {
 export async function loadScorecard({ from, to, env = process.env, fsLib = fs, deployList = null } = {}) {
   const dir = stateDir(env);
   const since = Date.parse(from) - LOOKBACK_MS;
-  const [ledgerRows, stallRecs, runsLines, eventsNow, eventsOld, claudeRateLimits, actionRecs, regretRecs, roundtripRecs] = await Promise.all([
+  const [ledgerRows, stallRecs, runsLines, eventsNow, eventsOld, claudeRateLimits, actionRecs, regretRecs, roundtripRecs, askRecs] = await Promise.all([
     readJsonl(join(dir, 'usage-ledger.jsonl'), { silent: true, since }).catch(() => []),
     readJsonl(join(dir, 'stalls.jsonl'), { silent: true, since }).catch(() => []),
     readJsonl(join(dir, 'manager-runs.jsonl'), { silent: true }).catch(() => []),
@@ -671,11 +691,12 @@ export async function loadScorecard({ from, to, env = process.env, fsLib = fs, d
     readJsonl(join(dir, 'manager-actions.jsonl'), { silent: true }).catch(() => []),
     readJsonl(join(dir, 'manager-regret.jsonl'), { silent: true }).catch(() => []),
     readJsonl(join(dir, 'owner-roundtrips.jsonl'), { silent: true }).catch(() => []),
+    readJsonl(join(dir, 'manager-asks.jsonl'), { silent: true, since }).catch(() => []),
   ]);
   const eventRecs = [...eventsOld, ...eventsNow];
   const runs = foldRuns(runsLines);
   const config = await readConfig(env, fsLib);
-  return buildScorecard({ ledgerRows, stallRecs, eventRecs, runs, config, from, to, deployList, claudeRateLimits, actionRecs, regretRecs, roundtripRecs });
+  return buildScorecard({ ledgerRows, stallRecs, eventRecs, runs, config, from, to, deployList, claudeRateLimits, actionRecs, regretRecs, roundtripRecs, askRecs });
 }
 
 // days=1..30. Returns { today, days: [oldest..today] } for the UI.
@@ -687,7 +708,7 @@ export const sinceFilter = (recs, since) => {
 export async function loadScorecardDays({ days = 7, env = process.env, fsLib = fs, deployList = null, stalls = null } = {}) {
   const dir = stateDir(env);
   const since = Date.now() - (days + 8) * DAY_MS;
-  const [ledgerRows, stallRecs, runsLines, eventsNow, eventsOld, claudeRateLimits, actionRecs, regretRecs, roundtripRecs] = await Promise.all([
+  const [ledgerRows, stallRecs, runsLines, eventsNow, eventsOld, claudeRateLimits, actionRecs, regretRecs, roundtripRecs, askRecs] = await Promise.all([
     readJsonl(join(dir, 'usage-ledger.jsonl'), { silent: true, since }).catch(() => []),
     stalls ? stalls().then((recs) => sinceFilter(recs, since)).catch(() => []) : readJsonl(join(dir, 'stalls.jsonl'), { silent: true, since }).catch(() => []),
     readJsonl(join(dir, 'manager-runs.jsonl'), { silent: true }).catch(() => []),
@@ -697,11 +718,12 @@ export async function loadScorecardDays({ days = 7, env = process.env, fsLib = f
     readJsonl(join(dir, 'manager-actions.jsonl'), { silent: true }).catch(() => []),
     readJsonl(join(dir, 'manager-regret.jsonl'), { silent: true }).catch(() => []),
     readJsonl(join(dir, 'owner-roundtrips.jsonl'), { silent: true }).catch(() => []),
+    readJsonl(join(dir, 'manager-asks.jsonl'), { silent: true, since }).catch(() => []),
   ]);
   const eventRecs = [...eventsOld, ...eventsNow];
   const runs = foldRuns(runsLines);
   const config = await readConfig(env, fsLib);
-  const all = scorecardDays({ ledgerRows, stallRecs, eventRecs, runs, config, days, now: Date.now(), deployList, claudeRateLimits, actionRecs, regretRecs, roundtripRecs });
+  const all = scorecardDays({ ledgerRows, stallRecs, eventRecs, runs, config, days, now: Date.now(), deployList, claudeRateLimits, actionRecs, regretRecs, roundtripRecs, askRecs });
   return { today: all[all.length - 1], days: all };
 }
 

@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { normalizeUsage, addTokens } from './turn-meter.js';
 import { endsHandedOver } from './stall.js';
+import { maskedJson } from './mask-keys.js';
 
 export const TOKEN_HEADER = 'x-ghosty-reporter-token';
 export const TEXT_MAX = 8 * 1024;
@@ -65,7 +66,7 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
   function flush() {
     if (!saveTimer) return writing;
     clearTimeout(saveTimer); saveTimer = null;
-    const data = JSON.stringify({ v: 1, sessions: Object.fromEntries([...sessions].map(([n, s]) => [n, Object.fromEntries(SAVED.map((k) => [k, s[k]]))])) });
+    const data = maskedJson({ v: 1, sessions: Object.fromEntries([...sessions].map(([n, s]) => [n, Object.fromEntries(SAVED.map((k) => [k, s[k]]))])) });
     writing = writing.then(async () => { await writeFile(`${sessionsFile}.tmp`, data, { mode: 0o600 }); await rename(`${sessionsFile}.tmp`, sessionsFile); })
       .catch((e) => console.error('[reporter] save', e.message));
     return writing;

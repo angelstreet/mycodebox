@@ -147,6 +147,17 @@ export function g8Summary(days) {
   return { ...t, autonomyPct: p(t.autonomous, t.decisions), regretPct: p(t.regretLabelled, t.autonomous), guessPct: p(t.regretGuess, t.autonomous) };
 }
 
+// Opus row (in doubt, ask Opus): counts summed over the days shown. Null when no day has any (an older server, or nothing happened). Pure.
+export function opusSummary(days) {
+  const t = { doubtStops: 0, doubtEvents: 0, asked: 0, floored: 0, answer: 0, owner: 0, error: 0 };
+  for (const o of (Array.isArray(days) ? days : []).map((d) => d && d.opus).filter(Boolean)) {
+    t.doubtStops += o.doubts?.stops || 0; t.doubtEvents += o.doubts?.events || 0;
+    t.asked += o.asked || 0; t.floored += o.floored || 0;
+    for (const k of ['answer', 'owner', 'error']) t[k] += o.verdicts?.[k] || 0;
+  }
+  return Object.values(t).some(Boolean) ? t : null;
+}
+
 export function managerBlockHtml(score, days, { fmtTok, fmtUsd, costOrNull, bugs } = {}) {
   if (!score) return '';
   const tok = fmtTok || ((n) => `${Math.round(n || 0)}`);
@@ -185,6 +196,8 @@ export function managerBlockHtml(score, days, { fmtTok, fmtUsd, costOrNull, bugs
     <div class="urow jev"><div class="u1"><b>Jev</b><span class="grow"></span><b class="tk">${pct(consulted.share)} consulted</b></div><div class="u2">consulted ${consulted.count || 0} of ${perf.stops || 0} stops${consulted.ambiguousShare != null ? ` · ${pct(consulted.ambiguousShare)} of ambiguous` : ''} · errors ${pct(jev.errorRate)} · agreement ${pct(jev.agreement)} · p50 ${jev.p50ms != null ? jev.p50ms + 'ms' : '—'}${Number.isFinite(jev.overridden) && jev.overridden ? ` · ${jev.overridden} overridden by forbidden` : ''}</div></div>
     ${(() => { const g = g8Summary(days); if (!g) return ''; const f = (n) => (n == null ? '—' : `${n} %`);
       return `<div class="urow g8"><div class="u1"><b>Autonomy</b><span class="grow"></span><b class="tk">${f(g.autonomyPct)}</b></div><div class="u2">${g.autonomous} of ${g.decisions} stops handled without you (target &ge; 80 %) &middot; regret ${f(g.regretPct)} (${g.regretLabelled} marked wrong, target &le; 5 %) &middot; guess ${f(g.guessPct)} (pause / &ldquo;no, stop&rdquo; heuristic)</div></div>`; })()}
+    ${(() => { const o = opusSummary(days); if (!o) return '';
+      return `<div class="urow opus"><div class="u1"><b>Opus (${days.length} d)</b><span class="grow"></span><b class="tk">${o.asked} asked</b></div><div class="u2" style="white-space:normal">doubts shown: ${o.doubtStops} stops, ${o.doubtEvents} questions &middot; Opus decided: ${o.answer} answer, ${o.owner} owner, ${o.error} failed${o.floored ? ` &middot; ${o.floored} kept for the owner without asking` : ''}</div></div>`; })()}
     ${bugs ? `<div class="urow bugs"><div class="u1"><b>Bugs (${bugs.days} d)</b><span class="grow"></span><b class="tk">${bugs.filed} filed</b></div><div class="u2">${bugs.fixedByFinder} fixed by the finder &middot; ${bugs.fixedByWorker} by a worker &middot; ${bugs.open} open${bugs.whyMissing ? ` &middot; ${bugs.whyMissing} filed without a reason` : ''}</div></div>` : ''}
     <div class="urow"><div class="u1"><b>Performance</b><span class="grow"></span><b class="tk">${perf.stops || 0} stops</b></div><div class="u2">${perf.stops ? `${perf.resolved || 0} resolved (${pct(perf.resolvedFast != null && perf.stops ? perf.resolvedFast / perf.stops : null)} &le;5min) · ${perf.auto || 0} auto · ${perf.escalated || 0} escalated · median ${perf.medianTtrSec != null ? perf.medianTtrSec + 's' : '—'} · p90 ${perf.p90TtrSec != null ? perf.p90TtrSec + 's' : '—'}${perf.judgeMean != null ? ` · judge mean ${(perf.judgeMean).toFixed(2)}` : ''}${perf.agreement != null ? ` · agreement ${pct(perf.agreement)}` : ''}` : 'no stops today'}</div></div>
   </div></div>`;
