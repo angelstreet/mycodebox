@@ -66,6 +66,20 @@ test('fast: requests whose changed paths are only docs or tests go before code, 
   assert.deepEqual(off.lane.queueOrder('env-a'), ids2);
 });
 
+test('a request whose commit is already in the target goes with the fast ones; it loses that when the branch moves', async () => {
+  const w = makeWorld();
+  w.branch('code', { 'src.js': 'x\n' });
+  git(w.remote, 'branch', 'landed', 'main');   // a deploy of merged code: nothing to merge
+  const { lane } = mk(w);
+  const code = add(lane, 'code'), landed = add(lane, 'landed'); await lane.idle();
+  assert.deepEqual(lane.queueOrder('env-a'), [landed, code]);
+  assert.equal(lane.get(landed).inTarget.sha, git(w.remote, 'rev-parse', 'main').trim());
+  w.branch('landed', { 'src3.js': 'x\n' });
+  add(lane, 'landed'); await lane.idle();   // the coalesce re-runs the queued check
+  assert.equal(lane.get(landed).inTarget, undefined);
+  assert.deepEqual(lane.queueOrder('env-a'), [code, landed]);
+});
+
 test('fast never starves the others: a request passed over 3 times goes next; the order of the real runs', async () => {
   const w = makeWorld();
   w.branch('code', { 'src.js': 'x\n' });

@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- A deploy of code already on main no longer waits behind the merges queued before it: the lane takes it with the quick requests, as it needs no merge or test. In plain words: "deploy what is merged" starts in seconds, not after the whole queue. · area: integration lane
 - **The Mac app builds again** — GitHub no longer starts the macos-14 build machine, so the desktop app is now built on macos-15 · area: desktop app
 
 - The integration lane's request log is compacted to one line per request when the lane starts (453 MB down to 40 MB), so a restart reads less and the disk stops filling. In plain words: the lane's history file no longer grows forever. · area: integration lane

@@ -425,7 +425,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const hasPriority = (x) => !!x.priority && !x.priority.used && !x.priority.stale;
   const isFast = (x) => !!x.fast && !x.deployScope && !(isCloudRequest(x) && !x.approvedBy);
   function queueOrder(repo) {
-    const rank = (x) => (hasPriority(x) ? 0 : (passedOver.get(x.id) || 0) >= FAST_PASS_MAX ? 1 : isFast(x) ? 2 : 3);
+    // a request whose commit is already in the target (a deploy of merged code) takes ~2 s of the lane: it goes with the fast ones,
+    // a deploy scope included (int-1a226c8087e4d22cb waited 15 min behind 5 merges, 2026-11-29); the deploy runs in the tail
+    const rank = (x) => (hasPriority(x) ? 0 : (passedOver.get(x.id) || 0) >= FAST_PASS_MAX ? 1 : (isFast(x) || x.inTarget) ? 2 : 3);
     return [...reqs.values()].filter((x) => x.repo === repo && x.state === 'queued').sort((a, b) => rank(a) - rank(b) || a.seq - b.seq);
   }
   // ---- approval reminders (manager 2026-11-28: a held cloud fix waited 20 min on a busy manager) ---------------------------
@@ -1699,8 +1701,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         c.remote, `refs/heads/${c.target}`, `refs/heads/${r.branch}`]);
       if (f.code !== 0 || !(await have(tips.target)) || !(await have(tips.branch))) return;
     }
-    // already merged (nothing to merge), or not answerable
-    if ((await G(r, c, ['merge-base', '--is-ancestor', tips.branch, tips.target])).code !== 1) return;
+    // already merged (nothing to merge: picked early, queueOrder), or not answerable
+    const anc = (await G(r, c, ['merge-base', '--is-ancestor', tips.branch, tips.target])).code;
+    if (anc === 0) { if (r.inTarget?.sha !== tips.branch && mine()) { r.inTarget = { sha: tips.branch, at: iso() }; persist(r); kick(r.repo); } return; }
+    if (r.inTarget) { delete r.inTarget; persist(r); }
+    if (anc !== 1) return;
     // queue order: "fast" is read from the changed paths of this tip
     if (c.fastLane !== false && c.deploy?.kind !== 'self') {
       const nm = await G(r, c, ['diff', '--name-only', `${tips.target}...${tips.branch}`]);
