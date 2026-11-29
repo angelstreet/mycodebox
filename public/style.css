@@ -2687,6 +2687,9 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .vv-hint{ min-height:22px; font-size:16px; color:var(--ink-2); text-align:center; }
 
 /* Leases view (leases-view.js) */
+.iv-stats-wrap{ overflow-x:auto; } .iv-stats{ width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.iv-stats th,.iv-stats td{ padding:3px 6px; text-align:right; white-space:nowrap; } .iv-stats th:first-child,.iv-stats td:first-child,.iv-stats td:nth-child(2){ text-align:left; }
+.iv-stats tr.is-first td{ border-top:1px solid var(--line-2); } .iv-stats .dim{ opacity:.65; font-size:11px; }
 .lv-env{ margin-bottom:14px; } .lv-h{ display:flex; align-items:center; gap:6px; margin:10px 0 6px; font-size:13px; }
 .lv-row{ display:flex; flex-wrap:wrap; gap:3px 12px; background:var(--bg-3); border:1px solid var(--line-2); border-left:4px solid var(--working); border-radius:10px; padding:9px 11px; margin-bottom:6px; font-size:12px; min-width:0; }
 .lv-row.pin, .lv-row.observe{ border-left-color:var(--idle); } .lv-row.ticket{ border-left-color:var(--waiting); } .lv-row.idle{ border-left-color:var(--waiting); }

@@ -4843,9 +4843,16 @@ async function openIntegrationView() {
     body.closest('.sheet').classList.add('history');
     foot.classList.remove('hidden');
     foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
-    const v = { data: null, armed: null, timer: null, poll: null };
-    const paint = () => { body.innerHTML = v.data ? iv.viewHtml(v.data, { now: Date.now(), armed: v.armed }) : '<div class="sheet-empty">loading…</div>'; };
+    const v = { data: null, armed: null, timer: null, poll: null, stats: null, statsAt: 0, sv: null };
+    const paint = () => { body.innerHTML = v.data ? (v.stats && v.sv ? v.sv.statsHtml(v.stats) : '') + iv.viewHtml(v.data, { now: Date.now(), armed: v.armed }) : '<div class="sheet-empty">loading…</div>'; };
+    // integration time (owner 2026-11-29): fetched once a minute, not on every 4 s poll
+    const loadStats = async () => {
+      if (Date.now() - v.statsAt < 60_000) return;
+      v.statsAt = Date.now();
+      try { v.sv ||= await import('/integration-stats.js'); const r = await fetch('/api/integration/stats', { headers: DASH_HDR }); if (r.ok) v.stats = await r.json(); } catch { /* the queue view still shows */ }
+    };
     const load = async () => {
+      await loadStats();
       try { const r = await fetch('/api/integration/requests?limit=100', { headers: DASH_HDR }); v.data = r.ok ? await r.json() : { ok: false, error: `integration lane unavailable (HTTP ${r.status})` }; } catch (e) { v.data = { ok: false, error: `integration lane unavailable: ${e.message}` }; }
       if (body.isConnected && !v.armed) paint();
     };
