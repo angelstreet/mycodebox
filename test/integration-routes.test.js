@@ -356,3 +356,53 @@ test('external origin: --mac label or an unknown --for marks the request; ack is
     assert.equal(ack.status, 403);
   } finally { b.close(); }
 });
+
+// A Mac session ended "waiting: integration <id>, then I will re-request with the second commit" (2026-11-29): the output says to request at
+// once, and an external request is never told that the lane wakes it.
+const FOLLOWUP = /New commit on the same branch: push it and run integrate request again at once, do not wait for this one \(a queued request is updated; behind a running one the new request queues\)\./;
+const WAKES = /[Tt]he lane wakes you/;
+
+test('CLI: a local request says a follow-up commit is requested at once, and the lane wakes the session', async () => {
+  const w = makeWorld(); w.branch('feat', { 'new.js': 'x\n' });
+  const b = await boot(w, { cfg: { test: 'fake' }, laneOpts: { run: () => new Promise(() => {}) } });
+  try {
+    const home = tmp('lane-cli-local-');
+    mkdirSync(join(home, 'st'), { recursive: true }); writeFileSync(join(home, 'st', 'reporter.token'), `${REPORTER}\n`);
+    const c = { cwd: w.dev, env: { HOME: home, MYCODEBOX_URL: b.base, GHOSTY_STATE_DIR: join(home, 'st'), MYCODEBOX_SESSION: 'local-s' } };
+    const r = await cli(['request', 'feat'], c);
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, FOLLOWUP); assert.match(r.stdout, WAKES); assert.doesNotMatch(r.stdout, /External request/);
+    const id = /Integration (int-\w+) queued/.exec(r.stdout)[1];
+    const s = await cli(['status', id], c);
+    assert.match(s.stdout, FOLLOWUP); assert.match(s.stdout, WAKES);
+    // the follow-up the text promises: behind a running request it is a second entry
+    for (let i = 0; i < 100 && b.lane.get(id).state !== 'running'; i++) await new Promise((res) => setTimeout(res, 50));
+    assert.equal(b.lane.get(id).state, 'running');
+    const next = await cli(['request', 'feat'], c);
+    assert.notEqual(/Integration (int-\w+) queued/.exec(next.stdout)[1], id, next.stdout);
+    const again = await cli(['request', 'feat'], c);
+    assert.match(again.stdout, /coalesced with the queued request/); assert.match(again.stdout, FOLLOWUP);
+  } finally { b.close(); }
+});
+
+test('CLI: a --mac / external request says nobody wakes that session and where the result is read', async () => {
+  const w = makeWorld(); w.branch('feat', { 'new.js': 'x\n' });
+  const b = await boot(w, { cfg: { test: 'fake' }, laneOpts: { run: () => new Promise(() => {}) } });
+  try {
+    const c = await cliWorld(w, b);
+    // with --mac, then a client request without it (external all the same, labelled by the client name)
+    for (const [args, label] of [[['request', 'feat', '--mac', 'mac-label'], 'mac-label'], [['request', 'feat'], '(?:mac-label|mac)']]) {
+      const r = await cli(args, c);
+      assert.equal(r.code, 0, r.stdout + r.stderr);
+      const id = /Integration (int-\w+) (?:queued|updated)/.exec(r.stdout)[1];
+      assert.match(r.stdout, FOLLOWUP);
+      assert.match(r.stdout, new RegExp(`External request \\(${label}\\): the lane wakes no Mac or cloud session by itself\\.`));
+      assert.ok(r.stdout.includes(`<state>/integration/external-results/${id}.txt`), r.stdout);
+      assert.ok(r.stdout.includes(`integrate status ${id}`) && r.stdout.includes(`integrate wait ${id}`), r.stdout);
+      assert.doesNotMatch(r.stdout, WAKES); assert.doesNotMatch(r.stdout, /STATUS: waiting/);
+      const s = await cli(['status', id], c);
+      assert.match(s.stdout, new RegExp(`External request \\(${label}\\)`)); assert.match(s.stdout, FOLLOWUP);
+      assert.doesNotMatch(s.stdout, WAKES); assert.doesNotMatch(s.stdout, /STATUS: waiting/);
+    }
+  } finally { b.close(); }
+});

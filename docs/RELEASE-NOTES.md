@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No more waiting to send a second change** — a session waited for its first merge request to finish before it asked for a follow-up change of the same branch. `integrate request` now says to ask at once (it updates a waiting request or queues behind a running one), and for a Mac or cloud request it no longer says the session will be woken: it says where the result is read · area: integration lane
+
 - **The usage figures at the top fit on one line** — the 1 / 2 / 4 / 6 buttons are stacked two by two and "New" has no plus sign on desktop; the "back on" time of a used-up account shows from 1880 px wide, one line holds from about 1440 px, and a window too narrow for one line still wraps instead of cutting · area: dashboard
 
 - **No more "last reply only" bar over the conversation on desktop** — the switch under the message box does the same job, so the top one now shows on phones only · area: dashboard

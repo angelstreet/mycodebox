@@ -16,11 +16,13 @@
 #   integrate cancel <id>                                                                only while it is still queued
 #   integrate self-update                                                                fetch the current scripts/integrate + scripts/found-bug from the dashboard host (same token), verify the sha256,
 #                                                                                        install into ${MYCODEBOX_BIN_DIR:-~/.local/bin} atomically (old copy kept as <name>.bak); idempotent
+# A new commit on a branch already requested: push it and run `integrate request` again at once. A queued request is updated;
+# behind a running one the new request queues. A --mac / external request wakes no Mac or cloud session (see its output).
 # Where: URL and token from ~/.config/mycodebox/config (url = ...) and ~/.config/mycodebox/token (a client added with
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=10  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=11  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -101,6 +103,13 @@ self_update() {
   fi
   [ "$_chg" = 1 ] || printf 'client scripts are current (version %s)\n' "$_ver"
   case ":$PATH:" in *":$_bin:"*) ;; *) printf 'note: %s is not on PATH\n' "$_bin" ;; esac
+}
+
+# Nobody has to wait before requesting a follow-up commit (a Mac session did, 2026-11-29): only a QUEUED request is coalesced.
+FOLLOWUP='New commit on the same branch: push it and run integrate request again at once, do not wait for this one (a queued request is updated; behind a running one the new request queues).'
+# external_note ID LABEL: a Mac / cloud request, so never say the lane wakes the reader (external-result.js).
+external_note() {
+  printf 'External request (%s): the lane wakes no Mac or cloud session by itself. The final result is written on codebox to <state>/integration/external-results/%s.txt and the manager relays it. To read it yourself: integrate status %s, or run ONE integrate wait %s in the background (run_in_background) so that your harness wakes you.\n' "$2" "$1" "$1" "$1"
 }
 
 # Print a request's outcome and exit with its code.
@@ -188,7 +197,11 @@ case "$cmd" in
     else
       printf 'Integration %s queued for %s (position %s).\n' "$ID" "$(val repo)" "$(val position)"
     fi
-    [ -n "$(val forSession)" ] && printf 'The result goes to %s (and to you).\n' "$(val forSession)"
+    EXT=$(val external)
+    if [ -n "$(val forSession)" ]; then
+      _you=' (and to you)'; [ -n "$EXT" ] && _you=''
+      printf 'The result goes to %s%s.\n' "$(val forSession)" "$_you"
+    fi
     _fn=$(val forNote); [ -n "$_fn" ] && printf '%s\n' "$_fn"
     if [ "$(val approvalIgnored)" = 1 ]; then
       printf 'approval ignored: only the manager can approve\n'
@@ -197,13 +210,24 @@ case "$cmd" in
     # drift: the lane tells us the current client-script version; one line, never blocking
     _sv=$(val clientScripts); case "$_sv" in ""|*[!0-9]*) ;; *) [ "$_sv" -gt "$CLIENT_SCRIPTS_VERSION" ] && printf 'client scripts are old (v%s, server v%s): run integrate self-update\n' "$CLIENT_SCRIPTS_VERSION" "$_sv" ;; esac
     command -v found-bug >/dev/null 2>&1 || printf 'found-bug is not installed here: run integrate self-update (then found-bug --help)\n'
+    printf '%s\n' "$FOLLOWUP"
     if [ "$WAIT" = 1 ]; then do_wait "$ID" 60; fi
-    printf 'Integration %s queued. Keep working on anything that does not depend on it; end the turn with STATUS: waiting: integration %s only when nothing else is left. The lane wakes you: never poll integrate status (one integrate wait %s in the background if you must block).\n' "$ID" "$ID" "$ID" ;;
+    if [ -n "$EXT" ]; then
+      external_note "$ID" "$EXT"
+    else
+      printf 'Integration %s queued. Keep working on anything that does not depend on it; end the turn with STATUS: waiting: integration %s only when nothing else is left. The lane wakes you: never poll integrate status (one integrate wait %s in the background if you must block).\n' "$ID" "$ID" "$ID"
+    fi ;;
   status)
     if [ -n "$1" ]; then
       api GET "/api/integration/requests/$(urlenc "$1")?format=kv"; [ "$CODE" = 200 ] || fail_http
       printf '%s\n' "$(val text)"; _r=$(val reason); [ -n "$_r" ] && printf 'reason: %s\n' "$_r"; _tl=$(val timeline); [ -n "$_tl" ] && printf 'timeline: %s\n' "$_tl"; tail_of
-      [ "$(val final)" = true ] || printf 'Not final yet: do not poll status. Run ONE integrate wait %s in the background (run_in_background), or end the turn with STATUS: waiting: integration %s (the lane wakes you).\n' "$1" "$1"
+      if [ "$(val final)" != true ]; then
+        _ext=$(val external)
+        if [ -n "$_ext" ]; then printf 'Not final yet: do not poll status.\n'; external_note "$1" "$_ext"
+        else printf 'Not final yet: do not poll status. Run ONE integrate wait %s in the background (run_in_background), or end the turn with STATUS: waiting: integration %s (the lane wakes you).\n' "$1" "$1"
+        fi
+        printf '%s\n' "$FOLLOWUP"
+      fi
     else
       api GET "/api/integration/requests?limit=10&format=kv"; [ "$CODE" = 200 ] || fail_http
       tail_of

@@ -132,6 +132,9 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   leases you need); a docs-only or already-pushed integration never blocks device or validation work. Only when nothing is left that
   does not depend on the result, end the turn with `STATUS: waiting: integration <id>` (the lane wakes you with the result); if you must block on it, use one `integrate wait <id>` (run_in_background), never poll `integrate status` in a loop (each poll is a model call: token audit 2026-11-28); a returned
   request is fixed on your branch and requested again.
+  A new commit on the same branch never waits for the running request: push it and run `integrate request` again at once
+  (a queued request is updated; behind a running one the new request queues). Never `STATUS: waiting` in order to re-request later.
+  A `--mac` / external request wakes no Mac or cloud session by itself: its output says where the result is read.
   Never ask the owner, or end a turn waiting on anyone, for a merge or PR decision: run `integrate request`, then continue, or `STATUS: waiting: integration <id>` if nothing else is left.
   See [docs/REFERENCE.md](docs/REFERENCE.md) "Integration lane".
   **Fingerprint algorithm floor (owner 2026-11-22):** the VirtualPyTest lane returns any change to the paths in `scripts/review/fingerprint_algorithm_paths.txt` unless the manager or owner approved it (`--approved-by manager`, never self-approved) and the diff or `--note` carries a passing (`**PASS**` first line) no-regression retest report (`docs/agent/navigation/retest-reports/`, modop `docs/agent/navigation/FINGERPRINT_RETEST.md`).
