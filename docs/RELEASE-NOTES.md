@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The lane turn no longer waits for the UI review (`uiReviewInTurn: 'never'`, five stages)** — on 11-29 a request with a visual diff spent a median 6.3 min in the turn (max 85 min), mostly its UI review, re-run each time main moved. The verdict now belongs to the branch commit: one made while queued counts whatever landed since; with none ready the merge goes ahead and the pushed merge is reviewed after. A late fail reopens the task with its developer (`returned_after_deploy`, the merge stays). Default `wait` keeps the old behaviour · area: integration lane
+
 - **A suggestion approved by the later second review now reaches its session** — it was only recorded: no message and no new round, so approved work was missed. A yes now starts the round and tells the session; a no wakes nobody. A summary reminder also waits 2 minutes after another message to that session, then goes out later · area: suggestions
 
 - **The manager answers a duplicated suggestion once** — the manager's list merges two sessions' copies of the same action, as the owner's list already did, and one answer covers both; on 2026-11-29 it had said yes to one copy and no to the other · area: suggestions

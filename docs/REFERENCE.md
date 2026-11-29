@@ -1924,6 +1924,17 @@ only when `git diff` between the queued merge commit and the real one shows no v
 what is pushed. Otherwise, or after a `cannot`, the slot reviews as before; before it does, any queued review of another
 request is stopped so the slot never waits for the machine lock behind it. A queued `fail` returns the request at its turn.
 
+**The turn never waits for the UI review** (2026-11-29, five stages, repo switch `uiReviewInTurn: 'never'`; `wait` or absent: as
+above). A verdict belongs to the branch commit: a queued verdict of the same `branchSha` (`uiPre.head`), an earlier turn's
+(`uiTurn`) or an earlier late one (`uiBranch`) counts at the turn whatever moved on the target since (step `ui-review`,
+`info.branch`; the queued review is not run again because main moved). None ready: the step records `pending`, the merge goes
+ahead, and after the push `lateReview` takes the queued review still running for this request, or reviews the pushed merge in
+`wt/<id>-l` at the queued machine priority. Its verdict is kept as `uiBranch` { branchSha, u, at, from }. A late `fail` turns
+the final request into `returned_after_deploy` (`lateCause: ui_review_late`, the merge stays), which reopens the task with its
+developer (`tasks.reopen`, server notify); a late `cannot` is a `liveUnchecked` notice. A restart leaves `uiLate: 'pending'`
+and start() runs it again within 2 h of the push. In this mode the turn stops no queued review of another request and nothing
+of it holds `restart-hold.json` (no review runs in the turn).
+
 **Tested while queued** (2026-11-29, repo switch `testWhileQueued: true`, set for virtualpytest): a busy lane (19 requests/h)
 made each request wait for every test ahead of it. A queued request is merged in `<state>/integration/wt/<id>-t` on the
 target plus every request ahead of it (the running one not pushed yet, then the queue order), each with the real merge's rules
@@ -1954,6 +1965,7 @@ reviewer (crash, timeout, failed export; `broke`) reads "not your branch"; its o
 | Where | What | A fail |
 |---|---|---|
 | lane, after tests, before the push | request diff touches `uiReview.paths` (tests and `.md` do not count) | `returned`, `outcome: ui_review`; the table goes to the session; digest only, the owner is not told |
+| lane, after the push (`uiReviewInTurn: 'never'`, no verdict of the branch commit ready at the turn) | the pushed merge, or the queued review still running | final state becomes `returned_after_deploy` (`lateCause: ui_review_late`, the merge stays); the task is reopened with its developer |
 | lane, after a deploy whose scope is in `liveScopes` | same paths; runs after the request is already final `deployed` (the requester and `integrate wait` are told at the deploy) | state `returned_after_deploy` (the merge stays), a second final line to the session |
 | nightly, first tick after 03:00 UTC | key pages, new findings only | manager event `ui-review:nightly:<day>` |
 | a `needs-owner` stop on something visual (`ui-review-ask.js`; the manager's `asks` alert of a finished turn) | the `.html` / `.svg` files the text names, else the session's branch (pictures are evidence, never the deliverable; a mockup shown only as a picture or artifact is asked for its HTML) | owner push held, table sent to the session; after 2 rounds the owner is pushed with "STILL FAILING"; a review that cannot run never swallows the ask |
