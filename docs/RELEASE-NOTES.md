@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Integration rows show the integration id (owner 2026-11-29)** — so "integration int-…" in a session's text can be matched to a row; a waiting row reads "#2" and "12m", without the word "queued". · area: dashboard
+
 - **The integration time table shows on the dashboard** — the browser's request for it was refused ("bad token"), so the Integration view showed no times; the dashboard may now read it like the request list. · area: integration view
 
 - **No "Sent: option N" line under an answered question (owner 2026-11-29)** — the picked option's colour already says it; sending and failure messages stay. · area: dashboard

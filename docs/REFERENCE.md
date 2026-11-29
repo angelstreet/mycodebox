@@ -1264,7 +1264,7 @@ chip opened: the questions, the card, Platforms, the integration view; the Sugge
 hidden and the others share its room; with nothing anywhere the row is gone. Needs you counts sessions and the manager's questions; the parked
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
 while the page is visible (the lane is not on the status websocket). Each row of the Integration and Leases dropdowns carries one time (owner 2026-11-29),
-`12m processing` or `4m queued` (`waitText`): a request since it started or was queued, a lease since it was granted; the Leases dropdown also lists the queued claims
+`12m processing` or `4m queued` (`waitText`; a waiting Integration row shows the bare `4m`, its place `#2` and, on its own line, its integration id): a request since it started or was queued, a lease since it was granted; the Leases dropdown also lists the queued claims
 (`queue` in `GET /api/leases` and the websocket payload) with the time since their ticket. The time left on a lease is in the row's tooltip. The counts still count held leases only. One chevron at the right end of the filter row (`#rowsToggle` in `#rowsBar`) folds both
 rows, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`); folded, a thin line keeps the chevron and the tile counts (`#rowsSum`, a click opens). Phones hide both rows (2026-11-20). Builders:
 `public/status-tiles.js`; wiring: `public/app.js` (`setTilePop`, `renderSuggBar`, `applyRows`); tests: `test/status-tiles.test.js`,
