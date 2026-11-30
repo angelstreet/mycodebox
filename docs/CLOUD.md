@@ -165,6 +165,11 @@ tmux, prints the session URL and appends one line to `$GHOSTY_STATE_DIR/cloud-se
 own branch and codebox missed it (2026-11-28). Run it once per task for parallel agents. Interactive alternative: type
 `claude --cloud "task"` in a terminal. From a phone or browser: claude.ai/code on the default login.
 
+From the dashboard (owner 2026-11-30): **New session > cloud** (Claude only) starts the same thing for the chosen project and model; the first
+message is the task (required; attached files stay on codebox and are refused), the name becomes the label, the project's current branch must be
+pushed as is. `POST /api/cloud-sessions` (`cloud-launch.js`) runs `cloud-start` and logs `by: dialog`; the left panel lists those of the last
+7 days as `cloud:<label>` (a click opens it on claude.ai), like `mac:` for the Mac sessions. The hand-off to the lane is still by hand.
+
 Where they show up: the dashboard's **Cloud** view (More menu > Cloud, `/?cloud=1`: each session started with `cloud-start`, its task, a link
 to it on claude.ai and its hand-off integration, read-only), the claude.ai/code sidebar of the default login (owner, phone app too), the URL
 printed by `cloud-start`, and `cloud-sessions.jsonl`. They are not tmux cards. The hand-off shows when the request used `--mac cloud-<label>`
