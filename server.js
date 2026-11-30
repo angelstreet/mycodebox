@@ -4990,6 +4990,8 @@ for (const s of ['SIGINT', 'SIGTERM']) {
   process.on(s, async () => {
     console.log(`[ghosty] ${s}, shutting down`);
     wss.clients.forEach((c) => c.close());
+    // nor in the middle of an archive (parking.js idle)
+    if (!(await parking.idle())) console.error('[ghosty] an archive is still running; restarting anyway');
     // never exit between a paste and its Enter: the message would stay typed and unsent in that session's box
     if (!(await sendJournal.idle())) console.error(`[ghosty] ${sendJournal.typing()} send(s) still typing; finished after the restart (send-journal)`);
     await reporter.flush();
