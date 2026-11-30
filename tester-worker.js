@@ -557,16 +557,29 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
   }
 
-  // a tester of this session's own code waits for a restart, or started (within TESTER_RUNS_MS) and gave no verdict yet
-  const underTest = (name, rows) => pendingLoads(rows).some((w) => (w.lane?.forSession || w.lane?.session) === name)
-    || rows.some((x) => x.kind === 'run' && x.developer === name && x.mode === 'live' && (x.started || x.starting) && now() - Date.parse(x.at) < TESTER_RUNS_MS
-      && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
+  // the latest run of each request this session developed whose code no tester judged: no verdict on it, none from a tester started
+  // later for this developer's work on the task (an older tester's late verdict did not see this code). No time limit
+  const unjudged = (name, rows) => {
+    const runs = rows.filter((x) => x.kind === 'run' && x.developer === name && x.mode === 'live');
+    const judged = (x) => rows.some((v) => v.kind === 'verdict' && v.request === x.request);
+    return [...new Map(runs.map((x) => [x.request, x])).values()].filter((u) => !u.skipped && (u.started || u.starting || u.error) && !judged(u)
+      && !runs.some((x) => x.task === u.task && x.request !== u.request && rows.indexOf(x) > rows.indexOf(u) && judged(x)));
+  };
+  // a tester of this session's own code waits for a restart, or its code is unjudged
+  const underTest = (name, rows) => pendingLoads(rows).some((w) => (w.lane?.forSession || w.lane?.session) === name) || unjudged(name, rows).length > 0;
 
-  // the latest run of each request this session developed that got no verdict, none later on its task either, and was not reported yet
-  const unjudged = (name, rows) => [...new Map(rows.filter((x) => x.kind === 'run' && x.developer === name && x.mode === 'live').map((x) => [x.request, x])).values()]
-    .filter((u) => !u.skipped && (u.started || u.starting || u.error)
-      && !rows.some((y) => y.kind === 'unjudged' && y.request === u.request)
-      && !rows.some((y) => y.kind === 'verdict' && (y.request === u.request || (y.task === u.task && Date.parse(y.at) > Date.parse(u.at)))));
+  // the manager hears once per request: at once for a tester that did not start, after TESTER_RUNS_MS for one that says nothing
+  async function flagUnjudged(rows) {
+    for (const dev of new Set(rows.filter((x) => x.kind === 'run' && String(x.developer || '').startsWith(TESTER_PREFIX)).map((x) => x.developer))) {
+      for (const u of unjudged(dev, rows)) {
+        if (rows.some((y) => y.kind === 'unjudged' && y.request === u.request) || (!u.error && now() - Date.parse(u.at) < TESTER_RUNS_MS)) continue;
+        try {
+          await onUntested({ developer: dev, request: u.request, task: u.task, tester: u.tester, promptFile: u.promptFile || null, why: u.error ? `the tester did not start: ${u.error}` : 'the tester gave no verdict' });
+          write({ kind: 'unjudged', request: u.request, task: u.task, developer: dev });
+        } catch (e) { log.error?.('[tester] unjudged', e.message); }   // next tick
+      }
+    }
+  }
 
   // Each verdict posted by a tester session -> close it once CLOSE_AFTER_MS old. closeSession(name) is the server's guarded killSession:
   // it throws { status: 409 } when the guard refuses and 404 when the session is gone. Rows: `closed` (how: closed | gone),
@@ -575,8 +588,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   // suggestion open") after the verdict and after its latest goal, CLOSE_AFTER_MS old. A goal taken after that (approved suggestions:
   // a later round) makes it a working session again. Without a round-done (reflection off, a stuck goal check): SETTLE_MAX_MS after the
   // verdict, no suggestion open and no later goal. (2026-11-30: closing on the verdict alone cut later rounds short.)
-  // A tester that developed code also stays while a tester of that code is due or at work, and while that one's reopen is open: the reopen
-  // wakes this session. Once it is closed, a later round-done or SETTLE_MAX_MS after the last verdict on its code (a reopened done is not
+  // A tester that developed code also stays while a tester of that code is due or the code is unjudged, and while that one's reopen is open:
+  // the reopen wakes this session. Once it is closed, a later round-done or SETTLE_MAX_MS after the last verdict on its code (a reopened done is not
   // always asked the reflection again, so no new round-done may come).
   function settled(name, v, rows) {
     if (openSuggestionsOf(name) > 0 || underTest(name, rows)) return false;
@@ -600,6 +613,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     closing = true;
     const out = [];
     try {
+      await flagUnjudged(read());
       const rows = read();
       // a close is final unless the session was brought back (resumed) and settled again: a round-done after the close
       const done = new Set(rows.filter((x) => x.kind === 'closed' && !rows.some((y) => y.kind === 'round-done' && y.tester === x.tester && Date.parse(y.at) > Date.parse(x.at))).map((x) => `${x.tester}|${x.request}`));
@@ -609,13 +623,6 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
         // a newer run of the same tester name (a later round reusing it) is not this verdict's session: leave it
         if (rows.some((x) => x.kind === 'run' && x.tester === name && x.request !== v.request && Date.parse(x.at) > Date.parse(v.at))) { done.add(key); continue; }
         if (!settled(name, v, rows)) continue;
-        // its code that no tester judged (the wait ran out, a failed start): the manager hears before the session goes
-        try {
-          for (const u of unjudged(name, rows)) {
-            await onUntested({ developer: name, request: u.request, task: u.task, tester: u.tester, why: u.error ? `the tester did not start: ${u.error}` : 'the tester gave no verdict' });
-            write({ kind: 'unjudged', request: u.request, task: u.task, developer: name });
-          }
-        } catch (e) { log.error?.('[tester] unjudged', e.message); continue; }
         let how = null, err = null;
         try {
           if (await sessionGone(name)) how = 'gone';
