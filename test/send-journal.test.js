@@ -4,9 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createSendJournal, boxContent, matchDraft, promptDraft, typedDraft, queueEventOf } from '../send-journal.js';
+import { createSendJournal, boxContent, matchDraft, promptDraft, typedDraft, queueEventOf, tellUnsent } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
 import { confirmDelivered, verifyDelivered } from '../send-verify.js';
+import { createManagerEvents } from '../manager-events.js';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 // pane shapes as captured from Claude Code 2.1.332 on a 90-column tmux pane
 const RULE = '─'.repeat(90);
@@ -208,6 +212,81 @@ test('promptDraft: an emptied box reads as submitted, not as unreadable', async 
 
 test('a queue entry whose text stayed in the box is not logged as delivered', () => {
   assert.deepEqual(['resubmitted', 'gone', 'edited', 'stuck'].map(queueEventOf), ['send-queued-delivered', 'send-queued-delivered', 'send-queued-unsent', 'send-queued-unsent']);
+});
+
+// the notice's three routes as fakes; `sessions` are the live tmux sessions
+function routes({ sessions = ['builder', 'target'], fail = null } = {}) {
+  const got = { feed: [], event: [], wake: [], logs: [] };
+  const take = (name) => (x) => { if (fail === name) throw new Error(`${name} down`); got[name].push(x); };
+  return { got, deps: { managers: ['manager-agent', 'mm-manager'], exists: async (s) => sessions.includes(s), feed: take('feed'), event: take('event'), wake: take('wake'), log: (l) => got.logs.push(l) } };
+}
+const dropped = (by, extra) => ({ session: 'target', by, queueId: 'q-1', keys: 'please merge\nthe sample branch', ...extra });
+
+test('unsent notice: a session sender gets a kept wake naming the target and the message; the feed records it', async () => {
+  const { got, deps } = routes();
+  assert.deepEqual(await tellUnsent(dropped('builder'), deps), ['feed', 'session']);
+  assert.equal(got.wake.length, 1);
+  assert.deepEqual([got.wake[0].session, got.wake[0].key, got.wake[0].by], ['builder', 'send-unsent:q-1', 'harness']);
+  assert.match(got.wake[0].text, /to target was NOT sent.*"please merge the sample branch"/);
+  assert.doesNotMatch(got.wake[0].text, /\n/);
+  assert.match(got.feed[0].title, /not sent: target/);
+  assert.match(got.feed[0].body, /From builder: "please merge the sample branch"/);
+  assert.equal(got.event.length, 0);
+});
+
+test('unsent notice: a manager sender gets one manager event that is written and passes the wake filter', async () => {
+  for (const by of ['manager-agent', 'mm-manager']) {
+    const { got, deps } = routes({ sessions: ['mm-manager', 'target'] });
+    assert.deepEqual(await tellUnsent(dropped(by), deps), ['feed', 'manager']);
+    assert.equal(got.wake.length, 0);
+    const dir = tmp('unsent-events-');
+    const events = createManagerEvents({ stateDir: dir, managerSessions: () => ['mm-manager'] });
+    assert.equal(await events.record(got.event[0]), true);
+    const line = readFileSync(join(dir, 'manager-events.jsonl'), 'utf8');
+    const out = execFileSync('bash', [fileURLToPath(new URL('../scripts/manager-event-filter.sh', import.meta.url))], { input: line, encoding: 'utf8', env: { ...process.env, GHOSTY_STATE_DIR: dir } });
+    const passed = JSON.parse(out.trim());
+    assert.equal(passed.d, false, 'a wake of its own');
+    assert.match(passed.l.title, /^target: your queued message was not sent$/);
+    assert.match(passed.l.body, /q-1 to target not sent.*please merge the sample branch/);
+  }
+});
+
+test('unsent notice: the owner, an automatic sender, a gone or mac: session and a send to itself get the feed only', async () => {
+  for (const by of ['owner', null, 'harness', 'gone-session', 'mac:laptop', 'target']) {
+    const { got, deps } = routes();
+    assert.deepEqual(await tellUnsent(dropped(by), deps), ['feed'], String(by));
+    assert.deepEqual([got.feed.length, got.event.length, got.wake.length], [1, 0, 0], String(by));
+  }
+});
+
+test('unsent notice: a failing route does not stop the others, and a long message is cut', async () => {
+  const { got, deps } = routes({ fail: 'feed' });
+  assert.deepEqual(await tellUnsent(dropped('builder', { keys: 'x'.repeat(2000) }), deps), ['session']);
+  assert.ok(got.wake[0].text.length < 500);
+  assert.ok(got.logs.some((l) => l.type === 'send-unsent-notice-failed' && l.route === 'feed'));
+});
+
+test('unsent notice: the kept wake reaches an idle sender once, and the server sends it only for a dropped queue entry someone added to', async () => {
+  const sent = [];
+  const wakes = createPendingWakes({ canSend: () => true, send: async (s, text) => { sent.push([s, text]); } });
+  const { deps } = routes();
+  await tellUnsent(dropped('builder'), { ...deps, wake: (w) => wakes.add(w) });
+  await wakes.sweep(); await wakes.sweep();
+  wakes.stop();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], 'builder');
+  // settleDelivery lives in server.js (it listens on import): run its source with fakes
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const body = src.slice(src.indexOf('function settleDelivery('), src.indexOf('\n}\n', src.indexOf('function settleDelivery(')) + 3);
+  for (const outcome of ['resubmitted', 'gone', 'not_typed', 'stuck', 'edited']) {
+    for (const [queueId, queued] of [['q-1', true], ['q-1', false], [null, false]]) {
+      const told = [];
+      const settle = new Function('logEvent', 'promptSenders', 'pendingWakes', 'sendQueue', 'queueEventOf', 'tellUnsent', 'MANAGER_ACTOR', 'loadManagerSessions', 'sessionExists', 'push', 'managerEvents', `${body}\nreturn settleDelivery;`)(
+        () => {}, { note() {} }, { delivered() {}, add() {} }, { cancel: () => queued }, queueEventOf, async (r) => { told.push(r.by); }, 'manager-agent', () => [], async () => true, {}, {});
+      settle(dropped('builder', { queueId }), outcome);
+      assert.equal(told.length, outcome === 'edited' && queued ? 1 : 0, `${outcome} ${queueId} ${queued}`);
+    }
+  }
 });
 
 test('a draft is seen on the live pane, whatever the session status knows (bug-959ac0b2)', () => {
