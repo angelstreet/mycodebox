@@ -13,6 +13,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { waitServer } from './helpers/wait-server.js';
+import { dashboardHeaders } from './helpers/dashboard.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'diskguard-')));
@@ -53,7 +54,7 @@ async function boot({ diskGuard }) {
   child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
   const api = async (method, p, body) => {
-    const r = await fetch(`${base}${p}`, { method, headers: { origin: base, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(`${base}${p}`, { method, headers: { ...dashboardHeaders(base), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, body: await r.json().catch(() => null) };
   };
   await waitServer(base, () => log);

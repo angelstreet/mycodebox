@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { waitServer } from './helpers/wait-server.js';
 import { isDiskFull, failureOf } from '../disk-error.js';
+import { dashboardHeaders } from './helpers/dashboard.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'diskfull-')));
@@ -52,7 +53,7 @@ test('server: upload and send answer 507 disk_full; a typed message with an unsa
   const base = `http://127.0.0.1:${port}`;
   await waitServer(base, () => log);
   const post = async (p, body, type = 'application/json') => {
-    const r = await fetch(`${base}${p}`, { method: 'POST', headers: { origin: base, 'content-type': type }, body: type === 'application/json' ? JSON.stringify(body) : body });
+    const r = await fetch(`${base}${p}`, { method: 'POST', headers: { ...dashboardHeaders(base), 'content-type': type }, body: type === 'application/json' ? JSON.stringify(body) : body });
     return { status: r.status, body: await r.json() };
   };
 

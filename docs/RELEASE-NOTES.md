@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A script that leaves out its name is no longer taken for you** — a send with no sender name counts as yours only when the dashboard itself made it (a real browser on this dashboard's page; the origin header alone, a copied browser name alone and a headless browser do not count). Anything else is logged as `unnamed`: it waits while your unsent text is in the box, closes no question of yours, answers no suggestion and accepts no result. The voice answer route follows the same rule · area: dashboard
+
 - **A server deploy now also waits for a deploy of the Pis that run a secondary server (and the other way round)** — they share one code tree there; the box list is the `serverBoxes` key of manager.json per environment (default vpt-pi1 and vpt-pi4) · area: deploy
 
 - **A host deploy no longer blocks a server deploy of the same environment** — the deploy queue now has one lane per target (server, frontend, each host); a full deploy waits for all of them and holds them; `perTargetQueues: false` in manager.json restores the two lanes per environment · area: deploy

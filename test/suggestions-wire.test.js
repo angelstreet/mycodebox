@@ -12,6 +12,7 @@ import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { hashToken } from '../lease-routes.js';
 import { waitServer } from './helpers/wait-server.js';
+import { dashboardHeaders } from './helpers/dashboard.js';
 
 const MAC = 'tok-wire-0123456789abcdef';   // leak-scan: allow (fake test token)
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -65,7 +66,7 @@ done
   const feed = async () => (await (await fetch(`${url}/api/push/feed?since=0`)).json()).items;
   const row = async () => (await (await fetch(`${url}/api/sessions`)).json()).status['worker-session'];
   const until = async (ok, what) => { for (let i = 0; i < 80; i++) { if (await ok()) return; await sleep(500); } throw new Error(`${what}\n${JSON.stringify(await row())}\n${log.slice(-3000)}\n${execFileSync(tmuxBin, ['capture-pane', '-p', '-t', 'worker-session'])}`); };
-  const dashboard = { origin: url };
+  const dashboard = dashboardHeaders(url);
 
   assert.equal((await post('/api/send/worker-session', { keys: 'start the task' }, dashboard)).status, 200);
   await until(async () => (await record())?.items.length === 2, 'the list above the done line is recorded');
@@ -143,6 +144,7 @@ done
   assert.equal((await finals())[mac.session].by, 'manager-agent');
   assert.equal((await post(path, { keys: 'no all', by: 'manager-agent' }, dashboard)).status, 409);
   assert.equal((await post(path, { keys: 'no all' })).status, 409, 'not a browser');
+  assert.equal((await post(path, { keys: 'no all' }, { origin: url })).status, 409, 'an Origin header alone is not the dashboard');
   assert.equal((await post(path, { keys: 'please rebase' }, dashboard)).status, 400);
   const ok = await post(path, { keys: 'no all' }, dashboard);
   assert.deepEqual([ok.status, ok.body.recorded, ok.body.open], [200, true, 0]);

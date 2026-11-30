@@ -379,9 +379,9 @@ test('R8-r3-2: a settled, escalated live menu raises the asks alert with the sto
   assert.ok(item, 'a voice item'); assert.deepEqual(feedActions(item), [{ action: 'recommended', title: 'Do recommended' }]);
   const sent = [];
   const voice = createVoice({ status: async () => ({ lv1: stOf() }), ownerAsks: async () => [], managerSessions: () => ['mgr'], send: async (x) => { sent.push(x); }, logChoice: async () => {}, digestSources: async () => ({}) });
-  const stale = await voice.answer({ id: item.id.replace(/:[0-9a-f]{8}$/, ':deadbeef'), option: 1, via: 'notification' });
+  const stale = await voice.answer({ id: item.id.replace(/:[0-9a-f]{8}$/, ':deadbeef'), option: 1, via: 'notification' }, { owner: true });
   assert.equal(stale.status, 409);
-  const ok = await voice.answer({ id: item.id, option: item.options.find((o) => o.recommended).n, via: 'notification' });
+  const ok = await voice.answer({ id: item.id, option: item.options.find((o) => o.recommended).n, via: 'notification' }, { owner: true });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.deepEqual(sent, [{ session: 'lv1', answer: { key: '1' }, by: 'owner-voice' }]);
   await cfg({ autoSend: true });

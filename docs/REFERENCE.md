@@ -341,8 +341,8 @@ shadow only: it never changes a reply, push, hold or wake, uses the same daily J
 scorecard's `router` section per day compares it with the rules. Off: `POST /api/manager {"routerShadow":false}`.
 
 **Who acted (`by`).** `POST /api/send/:session`, `/api/send-many`, `/api/manager/label`, `/api/session-meta/:session`
-and `/api/deploys/:id/approve|cancel` take an optional `by` (string, 1..40 characters; default `owner`, which is what
-the UI means). The manager agent passes `by: "manager-agent"`. It is logged in `stalls.jsonl` (`{type:'send'|
+and `/api/deploys/:id/approve|cancel` take an optional `by` (string, 1..40 characters). On the send routes a missing `by` is `owner`
+only for the dashboard itself, else `unnamed` (below); on the other routes it is `owner`. The manager agent passes `by: "manager-agent"`. It is logged in `stalls.jsonl` (`{type:'send'|
 'pause'|'resume'|'priority'|'deploy_action', by}`, and `by` on `label` records) and shown on the lines of the manager
 panel log.
 
@@ -399,9 +399,14 @@ functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `own
   and Ctrl-C pass. A send with `accept_final: true` is refused too (409; record it with `POST /api/manager/accept-final/:session`).
 The `continue` that Resume types is the dashboard's word, not the owner's, so it waits too (`by:"resume"`).
 Owner sends (what the owner types or taps in the dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
-Who is the owner here: a send with `by:"owner"`, or one with no `by` from a browser (user-agent `Mozilla/`). A POST that names no one and is not a
-browser (`curl`, a script) is held like any automatic send; its attribution elsewhere is unchanged. An `Origin` header alone proves nothing: the
-manager scripts send one. A script names itself anyway (`manager-watch`, `manager-fresh`; a test reads `scripts/` for this). `manager-fresh.sh`
+**Who a request is from** (`api-extras.js` `senderOf`, every route that types for a request: send, send-many, "Decided for you" revert, mockup
+objection, park and account swap): its `by`; with none, `owner` only for the dashboard itself (`fromDashboard`: a browser user agent that is not
+headless **and** an `Origin` equal to the `Host`; neither alone, since the manager scripts sent the `Origin` header from `curl`). Anything else is
+`unnamed`, which is an automatic sender everywhere, not only for the hold: it needs a live agent pane, is logged and queued (`when:"idle"`) as
+`unnamed`, closes no owner ask, answers no suggestion and cannot `accept_final`. `POST /api/voice/answer` takes no `by`: from the dashboard (voice
+view, notification button) it is `owner-voice` and types as the owner; from anything else it is `unnamed`, is not recorded as the owner's choice,
+and gets 409 while the box holds unsent text. There is no login: a program that copies both headers, or sends `by:"owner"`, still passes as the
+owner for the hold. A script names itself anyway (`manager-watch`, `manager-fresh`; a test reads `scripts/` for this). `manager-fresh.sh`
 cancels a held `/exit` and exits 3 (nothing restarted: delivered later it would end the manager with nothing to relaunch it); a held nudge or
 kickoff stays queued. The open-suggestions note is never appended to a bare `/exit` or `/quit`.
 Paths that type with tmux itself check too:
@@ -1151,7 +1156,7 @@ and to the feed. The interactive manager runs the same checks with
 (continue, menu, AI reply, info, merge, push, deploy), newest first, with a one-line why, the evidence and a revert:
 `GET /api/manager/decided?hours=24|since=<iso>&limit=100` -> `{ items: [{ id, at, session, kind, what, why, evidence,
 revert: { label, text }, url }], summary: { count, byKind, text } }`. `POST /api/manager/decided/:id/revert` sends the
-revert text for a merge, push or deploy to the session, once per item, through the guarded send path as the caller's actor (`by`, default `owner`); 409 when the session has not finished its turn, shows a menu, has a draft, or the item was already reverted;
+revert text for a merge, push or deploy to the session, once per item, through the guarded send path as the caller's actor (`by`; without one `owner` only for the dashboard itself; a text held on a draft answers `sent:false, queued:true`); 409 when the session has not finished its turn, shows a menu, has a draft, or the item was already reverted;
 other kinds return a correction draft instead. A merge the integration lane made (journal source `integration-lane`: records `lane-merge-<request>` per verdict in `merge-decisions.jsonl`, `lane-deploy-<request>` per deploy; they are decided items on their own) is reverted by the lane, session or not: the response is `{ enqueued: <request id> }` and the lane runs `git revert -m 1` on the merge commit, tests and pushes it. The manager's `merge_handoff` is logged as an `answer` (case `merge_wait`) joined to the lane's verdict record; it needs `autoSend`, `mergeDecisions`, no owner draft and the hourly cap, and `mergeOptOut` reaches the lane's own evaluation (and `scripts/merge-eval.js`). The dashboard view is in the More menu (`/?decided=1`, Revert needs a
 second tap, Correct opens the session with the draft). Once a day at `decidedDigestHour` (18, in `pushTimezone`) a
 digest-tier push "Decided for you today: N" carries the summary; voice mode speaks the same summary.
@@ -3042,7 +3047,7 @@ reflection reply.
   `refOf`) are never items; a reworded line (`sameItem`: the opening clause's word stems) is the same item; an item the session reports
   "built and merged" / "already built" (`saysBuilt`) is closed as `built` by the session, never open and never the owner's; a reply naming
   closed items as well ("yes 1 2 3, no 4" with 1-3 built) answers the open ones. At start `reconcile()` applies these rules to items recorded
-  before them (journal `reconciled`). It counts when it comes from the dashboard, phone or desktop app (a browser request with no `by`), a voice
+  before them (journal `reconciled`). It counts when it comes from the dashboard, phone or desktop app (`fromDashboard` above, no `by` or `by:"owner"`), a voice
   answer, or is typed into the session (terminal or Remote Control: a reporter prompt this server did not type, not a peer message, hook or
   notification; Mac: the Stop hook's `last_prompt`). A Mac row has no pane: a dashboard yes / no is recorded (nothing is typed) and the
   manager gets `suggestions-answered:<session>` to pass your words on with `SendMessage`.
