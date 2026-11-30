@@ -93,5 +93,7 @@ test('server wiring: both typing functions ask the hold, and every call names wh
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(src, /async function sendKeys[^\n]*\n(?:[^\n]*\/\/[^\n]*\n)*\s*const parked = await draftHold\.text\(/);
   assert.match(src, /async function sendKey\([^\n]*\n[^\n]*await draftHold\.key\(/);
+  assert.equal((src.match(/sendKeys\(session, 'continue', true, \{ by: resumeBy \}\)/g) || []).length, 2);   // Resume is not the owner typing
+  assert.match(src, /const resumeBy = by === 'owner' \? 'resume' : by;/);
   assert.match(src, /function logSend\([^\n]*\n[^\n]*draftHold\.wasHeld\(/);
 });

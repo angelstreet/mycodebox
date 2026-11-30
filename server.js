@@ -2898,6 +2898,7 @@ async function setSessionMeta(session, body) {
   const changed = sessionMeta.set(session, body || {});
   if (changed.priority) logEvent({ type: 'priority', session, by, priority: changed.priority });
   const released = body?.paused === false && releaseHold(session);   // Resume also clears the manager's quota hold
+  const resumeBy = by === 'owner' ? 'resume' : by;   // 'continue' is the dashboard's word, not the owner's: it waits for a typed draft too
   if (changed.paused === true) {
     cancelAuto(session, 'paused by owner');
     logEvent({ type: 'pause', session, by });
@@ -2905,9 +2906,9 @@ async function setSessionMeta(session, body) {
     catch (e) { sessionMeta.set(session, { paused: false }); throw e; }
   } else if (changed.paused === false) {
     logEvent({ type: 'resume', session, by });
-    await sendKeys(session, 'continue', true, { by });
+    await sendKeys(session, 'continue', true, { by: resumeBy });
   } else if (released) {
-    await sendKeys(session, 'continue', true, { by });
+    await sendKeys(session, 'continue', true, { by: resumeBy });
   }
   latest = null;
   return { ok: true, session, priority: sessionMeta.priority(session), paused: sessionMeta.isPaused(session), held: heldOf(session), changed };
