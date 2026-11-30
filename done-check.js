@@ -266,7 +266,7 @@ export function uncommittedOf(porcelain) {
 // `Summary:` and 1 to 10 short lines before `Verification:` and the STATUS. The reader shows it and the play button reads it. Pure.
 export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-starter', 'needs-owner']);
 export const SUMMARY_PUSHES_PER_DAY = 2;
-export const SUMMARY_HOLD_MS = 2 * 60000;   // no reminder right after another message, dashboard or not (job notice, peer): the two compete for the agent (2026-11-29/30)
+export const MESSAGE_HOLD_MS = 2 * 60000;   // no done-check message right after another message, dashboard or not (job notice, peer): the two compete for the agent (2026-11-29/30)
 // -> null (nothing to ask: no closing STATUS of those kinds, or a good summary) | { kind, missing, tooLong, lineCount }
 export function summaryGapOf(text) {
   const st = lastStatusOf(text || '');
@@ -302,7 +302,7 @@ export function createDoneCheck({
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
-  lastMessageAt = () => null,   // (R) when the dashboard last sent this session anything (ms), null when it has not
+  lastMessageAt = () => null,   // when a message last reached this session (ms): a dashboard send, a job notice or a peer; null when unknown
 } = {}) {
   const failedDone = (s, goal) => (testerDoneOf(s.name, s.text)?.ok ? null : doneButFailedOf(s.text, goal));   // a tester reporting what failed did its job
   const unaccepted = (list) => async () => (await list()).filter((s) => !skipSession(s.name) && !finalAccepted(s.name));
@@ -428,11 +428,20 @@ export function createDoneCheck({
       const m = mode();
       if (m === 'off') return (last = { at: now(), mode: m, checked: 0, findings: [] });
       const touched = new Set();   // sessions pushed in this tick: (F)/(G) wait for the next tick rather than type a second message
+      // MESSAGE_HOLD_MS: true while another message is too fresh. The tick then comes back when the first hold ends, not up to pollMs later.
+      let retryAt = 0;
+      const justHeard = (n) => {
+        const at = lastMessageAt(n);
+        if (at == null || now() - at >= MESSAGE_HOLD_MS) return false;
+        retryAt = Math.min(retryAt || Infinity, at + MESSAGE_HOLD_MS);
+        return true;
+      };
       // draftNow is the live pane read, last before typing (s.draft is cached and lags). A held send throws, so nothing is recorded as told
       // and a later tick sends it.
       const send = async (n, x) => {
         touched.add(n);
         if (await heldByDraft(draftNow, n)) throw new Error('held: something is typed in the input box, or the pane cannot be read');
+        if (justHeard(n)) throw new Error('held: another message just reached the session');
         return sendRaw(n, x);
       };
       let sessions = await listDone();
@@ -811,8 +820,7 @@ export function createDoneCheck({
           if (s.remote) continue;   // another machine's session: listed, but there is no pane to type into, so a send would fail on every tick
           const used = t?.day === day ? t.n : 0;
           if (used >= SUMMARY_PUSHES_PER_DAY) continue;
-          const heard = lastMessageAt(s.name);
-          if (heard != null && now() - heard < SUMMARY_HOLD_MS) continue;   // not recorded as told: a later tick asks
+          if (justHeard(s.name)) continue;   // not recorded as told: a later tick asks
           if (sm === 'dry') { st.toldSummary[s.name] = { sig, day, n: used, dry: true }; await note({ dry: true, session: s.name, summary: gap }); continue; }
           if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
           try { await send(s.name, summaryMessage()); st.toldSummary[s.name] = { sig, day, n: used + 1 }; nudged++; await note({ session: s.name, summary: gap }); }
@@ -843,6 +851,7 @@ export function createDoneCheck({
           if (m === 'dry') continue;
           const room = quiet && nudged < MAX_NUDGES_PER_TICK, askRoom = askQuiet && asks < MAX_ASKS_PER_TICK;
           if (!room && !askRoom) continue;   // nothing is recorded until it is sent: a later tick asks
+          if (justHeard(s.name)) continue;   // before evaluate(): it counts the missing-reflection reminder as asked, so a held send would lose it
           let d = null;
           try { d = await goalGate.evaluate(rowsPass ? { ...s, verified: true } : s); } catch (e) { log.error?.('[done-check] goal gate', s.name, e.message); }
           if (!d) continue;
@@ -854,6 +863,7 @@ export function createDoneCheck({
         }
       }
       await save(st);
+      if (retryAt) soon(Math.max(0, retryAt - now()));
       return (last = { at: now(), mode: m, checked: sessions.length, goalCheck, doneButFailed, proofWithoutEvidence: noEvidence, shipOffers, waitingWhileEquivalentFree: waitEq, missingBugsField: missing, missingClosingReview: missingReview, missingSummary, summaryMode: sm, findings: findings.map(({ name, text }) => ({ name, text })), held: quiet ? null : 'host busy' });
     } catch (e) {
       log.error?.('[done-check]', e.message);
@@ -862,10 +872,13 @@ export function createDoneCheck({
   }
 
   // a session has just finished and waits for its question: one early check, never closer than SOON_GAP_MS to the last one
-  let soonTimer = null;
+  let soonTimer = null, soonDue = 0;
   function soon(delayMs = SOON_MS) {
-    if (soonTimer) return;
-    soonTimer = setTimeout(() => { soonTimer = null; tick(); }, Math.max(delayMs, (last.at || 0) + SOON_GAP_MS - now()));
+    const wait = Math.max(delayMs, (last.at || 0) + SOON_GAP_MS - now()), due = now() + wait;
+    if (soonTimer && soonDue <= due) return;   // one pending check, the earliest wins: a hold's retry must not push a finished turn's question back
+    clearTimeout(soonTimer);
+    soonDue = due;
+    soonTimer = setTimeout(() => { soonTimer = null; tick(); }, wait);
     soonTimer.unref?.();
   }
   return {

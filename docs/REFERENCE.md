@@ -2538,6 +2538,12 @@ check, and none while the session works or the host is busy (load above 1.5 per 
 `manager.json` `doneCheck`: `"dry"` (journal `done-check.jsonl` only) or `"off"`; default live. `GET /api/done-check`
 shows the last check and its findings.
 
+**Message hold (2026-11-30).** No done-check message goes to a session within 2 minutes (`MESSAGE_HOLD_MS`) of the last
+message it received (which records count: [READER-SUMMARY](READER-SUMMARY.md)): the two compete for the agent's attention.
+This covers every reminder and question the done check types, the goal check and open-suggestions messages included. A held
+message is not recorded as sent (the log shows `held: another message just reached the session`); the check runs again when
+the hold ends, never closer than 60 s to the last run, and sends it if the other checks (idle, no draft, quiet host) still allow.
+
 **Another session's work is not counted (2026-11-30).** A name in the closing text is only a candidate: the screen also shows
 command output (a tester was told to merge the developer's branch it had listed). A named path or branch is skipped when there
 is evidence it is another session's: the path, or the worktree the branch is checked out in, is the folder another live session
