@@ -1416,7 +1416,11 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   requestOf: (id) => integrationLane.get(id),
   reopen: (task, o) => tasks.reopen(task, o),
   record: (task, kind, data) => tasks.record(task, kind, data),
+  deferredOf: (task) => tasks.deferred(task),
+  everDeferred: (task) => tasks.everDeferred(task),
   log: { error: (...a) => console.error(...a) } });
+// a deferred line whose day came gets its tester even when the task is not deployed again
+setInterval(() => testerWorker.onDue(tasks.read()).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
 // Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.
 // manager.json `codeReviewTrial`: { mode: off (default) | dry | report, repos, model (fable), maxPerDay (40), risky }.
 const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => liveManagerKey('codeReviewTrial'),
@@ -1600,6 +1604,13 @@ function closeSuggestion(req, body = {}) {
   if (!it) throw httpError(404, `no approved, unbuilt suggestion ${n} for ${session}`);
   logEvent({ type: 'suggestion-closed', session, n, outcome, by, why: why.slice(0, 200) });
   return { ok: true, session, n, outcome };
+}
+function deferLine(res, req, body = {}) {
+  const by = actorOf(body);
+  if (by !== 'manager-agent' && !fromOwnerUi(req, by)) throw httpError(403, 'only the manager agent or the owner defers a task line');
+  const r = testerWorker.defer({ ...body, by });
+  if (r.body.ok) logEvent({ type: 'task-line-deferred', task: r.body.task, line: r.body.line, until: r.body.until, by });
+  return json(res, r.status, r.body);
 }
 async function answerParked(req, body = {}) {
   const by = actorOf(body), session = String(body.session || ''), n = Number(body.n), a = body.answer;
@@ -4040,6 +4051,10 @@ async function handleHttp(req, res) {
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }   // every suggestion and the owner's yes / no (suggestions.js)
   if (req.method === 'GET' && p === '/api/code-review/rows') { const all = codeReviewTrial.read(), done = new Set(all.filter((x) => !x.pending).map((x) => x.request)); return json(res, 200, { ok: true, rows: all.filter((x) => !x.pending || !done.has(x.request)).slice(-200) }); }   // code review trial rows (code-review-trial.js)
+  if (req.method === 'POST' && p === '/api/tester/defer') {   // a "Done when" line that waits on a date (tester-worker.js defer)
+    try { return await deferLine(res, req, await readJsonBody(req)); }
+    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
   if (p === '/api/tester/verdict' || p === '/api/tester/runs') {   // stage 5 tester (tester-worker.js): loopback only (scripts/tester-verdict)
     if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: 'loopback only' });
     if (req.method === 'GET' && p === '/api/tester/runs') return json(res, 200, { ok: true, rows: testerWorker.read().slice(-200) });

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A task line that waits on a date can be deferred** — the manager or owner sets the date: until then no tester tests or reopens it, from then it is tested again; the daily checks now refuse unknown options and `--help` runs nothing · area: harness
+
 - **A session waiting on the manager no longer reads "offline"** — its row in the session list shows how long it has been quiet · area: ui
 
 - **On a phone, back opens the session list** — the card with the list open is home: the app opens on it, back on a card shows the list, back there says "press back again to exit" · area: ui

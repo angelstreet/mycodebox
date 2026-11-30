@@ -6,13 +6,16 @@
 //              saw pass: that closes an earlier tester reopen of the same line, nothing else does
 // Afterwards the session that posted it may add dated notes (`--note`, a later check); a note is its own row and changes nothing else.
 // The tester posts it with scripts/tester-verdict (POST /api/tester/verdict, loopback). It must not be the developer session.
+// A line that only waits on a date is deferred by the manager or the owner (`defer`, scripts/tester-defer): until that day the brief
+// marks it, a reopen for it is refused, a pass does not close it, and a run whose every line is deferred starts no tester. From the day,
+// `onDue` (a server tick) starts one tester for it when no deploy has started one since.
 // Mode in manager.json `testerWorker.mode` (or a bare string): 'dry' (default: one row per due request in <state>/tester/runs.jsonl,
 // nothing started), 'live' (starts the tester session with cbsession), 'off'; `testerWorker.liveRepos` [names] limits live to those
 // repos, the others stay dry. `testerWorker.dirs` { repo: main checkout } names
 // where a tester of that repo starts (cbsession makes its own worktree); a repo without one is skipped with a row that says so.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isTaskId as isTask } from './tasks.js';
+import { isTaskId as isTask, deferDay, dueDeferrals, DEFER_MAX_DAYS } from './tasks.js';
 import { lastStatus } from './status-honesty.js';
 
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
@@ -31,7 +34,10 @@ export function notDue(r, e) {
   return '';
 }
 
-export const testerName = (r) => `${TESTER_PREFIX}${String(r.id).replace(/^int-/, '').slice(-10)}`;
+// the id of a dated run (onDue): the deployed request plus the day, with a tester name of its own
+const DUE_ID = /-due-(\d{4}-\d{2}-\d{2})$/;
+export const testerName = (r) => { const id = String(r.id), due = DUE_ID.exec(id)?.[1];
+  return `${TESTER_PREFIX}${id.replace(DUE_ID, '').replace(/^int-/, '').slice(-10)}${due ? `-due-${due.slice(5)}` : ''}`; };
 
 // Pure. What replaces the task-line checks on a tester's done line (bug-ff51720d: the brief quotes the tested task's "Done when" lines, so the
 // done check took them for the tester's own and a correct `reopen` could never end done). The recorded verdict is the fact:
@@ -50,17 +56,25 @@ export function testerDoneMessage(t) {
     + ' The tested task\'s "Done when" lines need not pass for your done. One push only.';
 }
 
+const oneLine = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+// Pure: the lines of a run that a task's active deferrals cover -> [{ line, text, until }]
+export const heldLines = (lineTexts = [], deferrals = []) => lineTexts.flatMap((text, i) => {
+  const d = deferrals.find((x) => x.line === String(i + 1) && oneLine(x.lineText) === oneLine(text));
+  return d ? [{ line: String(i + 1), text, until: d.until }] : [];
+});
+
 // Pure: the tester's brief
-export function testerBrief(r, { goal = '', parts = [], url = '' } = {}) {
+export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [] } = {}) {
   const dev = r.forSession || r.session;
-  const lines = parts.length ? parts.map((p, i) => `${i + 1}. ${p}`).join('\n') : '(none recorded: test the goal itself, as one line)';
+  const mark = (i) => { const d = deferred.find((x) => x.line === String(i + 1)); return d ? `[DEFERRED until ${d.until}: do not test it, never reopen for it] ` : ''; };
+  const lines = parts.length ? parts.map((p, i) => `${i + 1}. ${mark(i)}${p}`).join('\n') : '(none recorded: test the goal itself, as one line)';
   return `You are the TESTER of task ${r.task}, not its developer (${dev}). Do not edit, commit or push code; do not message ${dev}.
 
 Goal of the task: ${goal || '(not recorded)'}
 Done when:
 ${lines}
-
-What landed: integration ${r.id}, ${r.repo} ${r.branch} merged as ${String(r.mergeSha || '').slice(0, 12)}${r.state === 'deployed' ? `, deployed (${r.deployScope || 'deploy'})` : ', merged (no deploy)'}.
+${deferred.length ? 'A DEFERRED line waits on its date (set by the manager or the owner): leave it out; `pass` means every other line holds.\n' : ''}
+What landed: integration ${r.id}, ${r.repo} ${r.branch || ''} merged as ${String(r.mergeSha || '').slice(0, 12)}${r.state === 'deployed' ? `, deployed (${r.deployScope || 'deploy'})` : ', merged (no deploy)'}.
 
 Do this:
 1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
@@ -79,7 +93,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, requestOf = () => null, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -88,7 +102,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   const runOf = (request) => read().filter((x) => x.request === request && x.kind === 'run').at(-1) || null;
 
   // the lane's final notice -> a row (dry / skipped) or a started tester (live); once per request
-  async function onLane(r, e) {
+  async function onLane(r, e, given = null) {
     const m = mode(r?.repo);
     if (m === 'off' || !e?.final) return null;
     const why = notDue(r, e);
@@ -98,10 +112,13 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     let base = { kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: dev, tester: name, state: r.state, mergeSha: r.mergeSha || null };
     const cwd = dirOf(r.repo);
     if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
-    let g = { goal: '', parts: [] };
-    try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
-    const brief = testerBrief(r, g);
-    base = { ...base, lineTexts: (g.parts || []).length ? g.parts : [g.goal].filter(Boolean) };   // the numbering the verdict speaks of
+    let g = given || { goal: '', parts: [] };
+    if (!given) try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
+    const lineTexts = (g.parts || []).length ? g.parts : [g.goal].filter(Boolean);   // the numbering the verdict speaks of
+    const deferred = heldLines(lineTexts, deferredOf(r.task));
+    const brief = testerBrief(r, { ...g, deferred });
+    base = { ...base, goal: String(g.goal || '').slice(0, 600), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) };
+    if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);
     // the row comes first: a self deploy restarts this server while cbsession is still starting the tester (bug-f5c9906e)
@@ -112,6 +129,23 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       await startSession({ name, cwd, promptFile });
     } catch (err) { return write({ ...base, mode: 'live', started: false, error: String(err?.message || err).slice(0, 300) }); }
     return write({ ...base, mode: 'live', started: true, parts: (g.parts || []).length, promptFile });
+  }
+
+  // A deferred line whose day has come: one tester per task, unless a run of the task started on or after that day (a deploy's, or this
+  // one's). It gets the wording of the run the line was deferred from: the developer's stored goal may be a later round by then.
+  async function onDue(events = []) {
+    const out = [];
+    for (const d of dueDeferrals(events, deferDay(now()))) {
+      const rows = read().filter((x) => x.kind === 'run' && x.task === d.task);
+      if (rows.some((x) => deferDay(Date.parse(x.at)) >= d.until)) continue;
+      const from = rows.filter((x) => x.request === d.request).at(-1);
+      if (!from?.lineTexts?.length) continue;
+      const r = { id: `${d.request.replace(DUE_ID, '')}-due-${d.until}`, task: d.task, repo: from.repo, session: from.developer,
+        state: from.state, deployScope: from.deployScope || (from.state === 'deployed' ? 'deploy' : null), mergeSha: from.mergeSha };
+      const row = await onLane(r, { final: true }, { goal: from.goal || '', parts: from.lineTexts });
+      if (row) out.push(row);
+    }
+    return out;
   }
 
   // a later check by whoever posted the verdict: a `note` row beside it. No task event, no reopen, no wake
@@ -148,6 +182,10 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     // refusing there would lose a real failure
     if (v === 'reopen' && !(/^[1-9]\d*$/.test(line) && (!run.lineTexts?.length || Number(line) <= run.lineTexts.length))) return { status: 400, body: { ok: false, error: run.lineTexts?.length ? `--line takes one line number of the brief, 1 to ${run.lineTexts.length}` : '--line takes one line number of the brief (1, 2, ...)' } };
     if (v === 'found-bug' && !bug) return { status: 400, body: { ok: false, error: 'found-bug names the bug id (--bug <id>)' } };
+    // deferred when the tester was briefed, or since: it was not asked to test them
+    const held = [...(run.deferred || []), ...heldLines(run.lineTexts, deferredOf(run.task))].filter((d, i, a) => a.findIndex((x) => x.line === d.line) === i);
+    const waits = v === 'reopen' && held.find((d) => d.line === line);
+    if (waits) return { status: 409, body: { ok: false, error: `line ${line} is deferred until ${waits.until}: it cannot be reopened (pass = every other line holds; found-bug for something else)` } };
     const passed = [];
     if (b.passed != null && String(b.passed).trim()) {
       if (v !== 'found-bug') return { status: 400, body: { ok: false, error: '--passed goes with found-bug only (pass already says every line; reopen names the failing one)' } };
@@ -159,7 +197,10 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     }
     if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
     const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}), proof: proof.slice(0, 2000), mode: run.mode });
-    record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed } : {}), proof: proof.slice(0, 300) });
+    // on a task with deferrals a pass names what it covered and what it left out (tasks.js openReopen / dueDeferrals)
+    const scope = v === 'pass' && everDeferred(run.task) ? { covered: (run.lineTexts || []).map((text, i) => ({ line: String(i + 1), text })).filter((c) => !held.some((d) => d.line === c.line)),
+      ...(held.length ? { deferred: held.map(({ line: n, text }) => ({ line: n, text })) } : {}) } : {};
+    record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed } : {}), ...scope, proof: proof.slice(0, 300) });
     let reopened = null;
     if (v === 'reopen') {
       reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', line, lineText: run.lineTexts?.[Number(line) - 1] || null, detail: `Done when line ${line}: ${proof}` });
@@ -171,6 +212,30 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return { status: 200, body: { ok: true, verdict: row, reopened: !!reopened } };
   }
 
+  // POST /api/tester/defer (the server lets only the manager agent or the owner in) -> { status, body }. The line is named by a tester
+  // run's request and its number there. `session` is where the command ran: the task's developer and testers are refused.
+  function defer(b = {}) {
+    const bad = (error, status = 400) => ({ status, body: { ok: false, error } });
+    const run = runOf(String(b.request || ''));
+    if (!run) return bad(`no tester run for ${b.request}`, 404);
+    const from = String(b.session || '');
+    if (from === run.developer || from.startsWith(TESTER_PREFIX)) return bad('the developer and testers cannot defer a line', 403);
+    const line = String(b.line ?? '').trim(), lineText = /^[1-9]\d*$/.test(line) ? run.lineTexts?.[Number(line) - 1] : null;
+    if (!lineText) return bad(`line takes a line number of that run, 1 to ${run.lineTexts?.length || 0}`);
+    const until = b.clear === true ? null : String(b.until || '');
+    const why = oneLine(b.why);
+    if (until !== null) {
+      const t = /^\d{4}-\d{2}-\d{2}$/.test(until) ? Date.parse(`${until}T00:00:00Z`) : NaN;
+      if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== until) return bad('until is a date, YYYY-MM-DD (or clear)');
+      const today = deferDay(now());
+      if (until <= today || t - Date.parse(`${today}T00:00:00Z`) > DEFER_MAX_DAYS * 86400000) return bad(`until is after today and at most ${DEFER_MAX_DAYS} days away`);
+      if (why.length < 10) return bad('why is required: what the line waits for');
+    }
+    const row = record(run.task, 'deferred', { line, lineText, until, request: run.request, by: String(b.by || ''), ...(why ? { why: why.slice(0, 300) } : {}) });
+    if (!row) return bad('the deferral could not be recorded', 500);
+    return { status: 200, body: { ok: true, task: run.task, line, until } };
+  }
+
   // a done line of a tester this worker started -> testerDone(); null for any other session. `entry` is the session's stored goal: one with
   // `since` is a later round of its own (approved suggestions), judged by its own lines like any session.
   function doneOf(name, text, entry = null) {
@@ -180,5 +245,5 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
   }
 
-  return { file, read, onLane, verdict, runOf, doneOf };
+  return { file, read, onLane, onDue, verdict, defer, runOf, doneOf };
 }
