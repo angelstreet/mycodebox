@@ -135,6 +135,8 @@ done
   assert.equal((await post('/api/send/kid', { keys: 'go on' }, dashboard)).status, 200);
   const before = (await feed()).length;
   await until(async () => (await feed()).slice(before).some((x) => new RegExp(`\\bkid\\b.*which of the two layouts should I keep for turn ${nextTurn}\\?`).test(`${x.title} ${x.body}`)), 'the owner hears of it (a push or the digest)', 200);
+  // the row is the last poll's: it can trail the feed on a loaded host, so wait for it before reading
+  await until(async () => (await row()).stall?.escalatedTo === 'owner', 'the card shows the escalation');
   card = await row();
   assert.equal(card.stall.escalatedTo, 'owner');
   assert.equal(isOwnersTurn(card), true);
@@ -212,6 +214,9 @@ done
   assert.ok(Date.now() - typedAt >= 28_000, `not before the time out (${Date.now() - typedAt} ms)`);
   assert.deepEqual(fallbacks().map((e) => [e.session, e.starter, e.to]), [['kid', 'lead', 'owner']]);
   assert.match(fallbacks()[0].why, /did not answer within/);
+  // the row is the last poll's: it can trail the feed on a loaded host, so wait for it before reading
+  const ownersCard = async () => { const c = await row(); return !c.starter && isOwnersTurn(c); };
+  await until(ownersCard, "the card is the owner's after the time out");
   let card = await row();
   assert.equal(card.starter, undefined); assert.equal(isOwnersTurn(card), true);
   await sleep(4000);
@@ -226,6 +231,7 @@ done
   assert.deepEqual(fallbacks().slice(1).map((e) => [e.session, e.why]), [['kid', 'delivery to the starter failed']]);
   assert.ok(Date.parse(fallbacks()[1].at) - t2 < 18_000, 'at once, not after the time out');
   assert.doesNotMatch(typed(), /turn 2\?/);
+  await until(ownersCard, "the card is the owner's after the failed delivery");
   card = await row();
   assert.equal(isOwnersTurn(card), true);
 });
