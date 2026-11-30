@@ -59,7 +59,13 @@ test('merge, pull, check: the request is done, persisted and told BEFORE the res
   assert.equal(a.lane.markLive(id, up), true); assert.equal(a.lane.markLive(id, up + 5000), false, 'set once');
   assert.equal(a.lane.get(id).times.liveAt, '2026-11-29T15:19:16.000Z');
   assert.equal(lastRecord(a.stateDir, id).times.liveAt, '2026-11-29T15:19:16.000Z', 'persisted');
-  assert.match(integrationText(a.lane.get(id)), /Live since 15:19:16 UTC \(ghosty-sessions restarted\)\./);
+  const first = (x) => integrationText(x).split('\n')[0];
+  assert.match(first(a.lane.get(id)), /\), live since 15:19:16 UTC \(ghosty-sessions restarted\)\./);
+  assert.doesNotMatch(first(a.lane.get(id)), /restart (scheduled|pending)|Not live/);
+  // as `integrate status` reads it, with the running dashboard's statement added
+  const withDash = first({ ...a.lane.get(id), dashboard: { text: 'Running dashboard: has loaded the merged code.' } });
+  assert.match(withDash, /live since 15:19:16 UTC.*Running dashboard: has loaded/);
+  assert.doesNotMatch(withDash, /restart (scheduled|pending)/);
   assert.match(timeline(a.lane.get(id)).text, /live 15:19:16/);
   assert.equal(a.lane.markLive('int-nope', up), false);
 });
@@ -186,6 +192,8 @@ test('a pending safe-restart waiter is not joined by a second one: the new deplo
   assert.equal(r2.state, 'deployed'); assert.equal(r2.selfDeploy.restart, 'coalesced'); assert.equal(r2.selfDeploy.restartWaiter, id1);
   assert.equal(r2.selfDeploy.expectedSha, w.main()); assert.equal(w.liveHead(), w.main(), 'the latest sha is what the pending waiter restarts into');
   assert.match(integrationText(r2), new RegExp(`restart pending \\(coalesced with ${id1}\\)`));
+  const live = integrationText({ ...r2, times: { ...r2.times, liveAt: '2026-11-29T15:19:16.000Z' } }).split('\n')[0];
+  assert.match(live, /live since 15:19:16 UTC/); assert.doesNotMatch(live, /restart pending/);
   assert.equal(lastRecord(a.stateDir, id2).selfDeploy.restartWaiter, id1);
 });
 test('a waiter that exited or whose process is gone does not block a new launch', async () => {

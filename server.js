@@ -45,7 +45,7 @@
 //   GET  /api/decisions?usage=&ok=&has_outcome=&min_conf=&limit=&offset= → Jev decisions, newest first (the server's log, else the manager's own; /?decisions=1)
 //   GET  /api/manager/review?limit → unlabelled stops, newest first, + counts (the swipe page, /?review=1)
 //   GET  /api/voice/queue       → {items}: open needs-you stops + ledger asks, P0 first then oldest, each with a spoken `script` and options (voice.js)
-//   POST /api/voice/answer      → {id, transcript?|option?, confirm?, pending?, via?}: map a spoken answer to an option of the still-open item and send it as by 'owner-voice'
+//   POST /api/voice/answer      → {id, transcript?|option?, confirm?, pending?, via?}: map a spoken answer to an option of the still-open item and send it (from the dashboard as 'owner-voice'; from a script as 'unnamed', 409 on a draft)
 //   GET  /api/voice/digest?minutes=60 → {text, parts}: deterministic spoken summary (<= 900 chars) of what happened
 //   GET  /api/manager/log?limit → last stall / outcome records (stalls.jsonl)
 //   GET  /api/manager/merge-decisions?limit=50 → newest journal lines first, kind merge only (alias; the journal is manager-decisions.jsonl + the round-7 merge-decisions.jsonl)
@@ -112,7 +112,7 @@ import { readFile, writeFile, stat, readdir, mkdir, open as openFile } from 'nod
 import { appendFile, existsSync, readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir, hostname, loadavg, cpus, tmpdir } from 'node:os';
-import { createLeaseStore, sshRun as leaseRun, registryRefused } from './leases.js';
+import { createLeaseStore, sshRun as leaseRun, registryRefused, markCopy } from './leases.js';
 import { createLeaseWatch } from './lease-watch.js';
 import { createHolderReaper } from './lease-holder-reaper.js';
 import { createLeaseClientSync } from './lease-client-sync.js';
@@ -132,7 +132,7 @@ import { createSessionNotes, carryNotes, hookDelivers } from './session-notes.js
 import { createOverlapGuard, DEFAULT_IGNORE } from './overlap-guard.js';
 import { createProgressWatch } from './progress-watch.js';
 import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.js';
-import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled } from './found-bugs.js';
+import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf } from './goal-check.js';
@@ -164,7 +164,7 @@ import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudge
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
-import { checksSkip, noticeSkip, itemSession } from './check-guard.js';
+import { checksSkip, noticeSkip, itemSession, managerSkip, managerSkipEvent } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -225,7 +225,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
-import { headlessResizeRefused, footerModelOf, actorOf, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
+import { headlessResizeRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, deleteVerdict } from './session-delete-guard.js';
 import { appendJsonLine } from './jsonl-append.js';
@@ -240,7 +240,7 @@ import { appendRegret, readRegrets, effectiveRegrets, regretKey } from './regret
 import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
-import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision } from './owner-asks.js';
+import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
 import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
@@ -260,10 +260,11 @@ import { readCloudSessions } from './cloud-sessions.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts } from './stop-state.js';
-import { createVoice, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
+import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
 const PORT = Number(process.env.PORT || 7777);
+markCopy();   // before anything reads the registry: a server that is not the running service never reaches the lab lease host (leases.js)
 const launch = launchConfig();
 const HOST = launch.host;
 for (const warning of launchWarnings()) console.warn(`[launch] ${warning}`);
@@ -490,12 +491,9 @@ async function sendKey(session, key, { by = null } = {}) {
 }
 
 const typedByServer = createTypedLog();   // everything this server types, whoever asked for it (suggestions.js: the rest is the owner's)
-// For the draft hold only: the owner is named, or is a browser. A script's POST that names no one would otherwise count as the owner
-// (actorOf) and type onto a person's unsent text, as manager-watch.sh and manager-fresh.sh did (2026-11-30).
-const holdActor = (req, payload) => (payload.by || /Mozilla\//.test(String(req.headers['user-agent'] || '')) ? actorOf(payload) : null);
-async function sendKeys(session, keys, enter = true, origin = {}) {   // origin: { by, queueId, holdBy }; no `by` = automatic
+async function sendKeys(session, keys, enter = true, origin = {}) {   // origin: { by, queueId }; no `by` = automatic. A request's `by` is senderOf().
   // before the notes: a held message keeps them for the day it is typed
-  const parked = await draftHold.text(session, { by: origin.holdBy === undefined ? origin.by : origin.holdBy, keys: String(keys || ''), enter, queueId: origin.queueId });
+  const parked = await draftHold.text(session, { by: origin.by, keys: String(keys || ''), enter, queueId: origin.queueId });
   if (parked) return parked;
   // parked notes go along with a real message when the session's agent has no hook that takes them (session-notes.js)
   const st = latest?.status?.[session];
@@ -984,7 +982,7 @@ const wakeAnnotateEvent = (event, cls) => {
   }));
 };
 const wakesView = createWakesView({ stateDir: STATE_DIR });
-const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent,
+const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, skip: managerSkipEvent,
   // a Mac session: the turn its hook posted. No reporter (Codex, MiniMax): the last send to the session
   turnOf: (name) => (name.startsWith('mac:') ? remote.turnAt(name) : reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null) });
 const crashResumeStates = new Map();
@@ -1487,7 +1485,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   onReconsidered: (name, answered) => {
     if (!answered.length) return;
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
-      why: 'An Opus doubt with no owner floor gets one Fable read; only a Fable doubt reaches the owner (owner 2026-11-29).', undo: `Answer the item on the dashboard, or tell the manager.` }).catch((e) => console.error('[triage] decision', e.message));
+      why: 'Owner rule 2026-11-30: Opus (then Fable on a doubt) decides every technical suggestion; only a new feature, a visible frontend add or remove, or a real owner floor reaches the owner.', undo: `Answer the item on the dashboard, or tell the manager.` }).catch((e) => console.error('[triage] decision', e.message));
   },
   // on a Claude account with headroom (claude-accounts.js usableAccounts: active first, used-up ones skipped), the next one once on a limit error; the binary is found outside the service's PATH (claudeBin)
   ask: (prompt) => askOpusOnAccounts(prompt, { accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage' }).catch(() => {}); } }),
@@ -1560,8 +1558,8 @@ async function tellBacklog() {
   const fresh = (await suggestionBacklog()).filter((b) => !b.told);
   if (!fresh.length) return;
   for (const b of fresh.slice(0, 10)) {
-    await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
-      body: `Approved (${b.by || '?'}), never built: ${b.text.slice(0, 300)}\nStart a builder for it, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
+    await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
+      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
       url: '/', priority: 'low' }).catch(() => {});
   }
   suggestions.backlogTold(fresh.slice(0, 10));
@@ -1661,9 +1659,9 @@ function ownerAnswered(name, text, via, by = 'owner') {
   }
   if (r.approved.length) approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).catch((e) => console.error('[suggestions] new round', e.message));
 }
-// A send through the API. The owner is a browser request with no `by` (the dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
+// A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.
-const fromOwnerUi = (req, by) => by === DEFAULT_ACTOR && !!(req.headers.origin || req.headers['sec-fetch-site']);
+const fromOwnerUi = (req, by) => by === DEFAULT_ACTOR && fromDashboard(req.headers);
 function guardOwnerChoice(req, session, by, payload) {
   const open = suggestions.openOf(session);
   if (!open.length || fromOwnerUi(req, by)) return payload;
@@ -2229,7 +2227,7 @@ async function pollOnce() {
     if (heldNow) pendingDone.add(s.name); else pendingDone.delete(s.name);
     // a needs-owner stop of an owner-started session: checked before the owner hears of it (owner-stop-triage.js); a new turn drops the old check
     const stopLine = doneText ? lastStatus(doneText) : null;
-    if (stopLine?.kind === 'needs-owner' && !managerOwned(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
     else if (state === 'working' || (state === 'done' && doneText)) ownerStopTriage.clear(s.name);
 
     // Notifications: transitions only, never on first sight.
@@ -2623,7 +2621,17 @@ async function killSession(name, confirm, { by = 'unknown', guard = true, meta =
   managerForget(name);
   sessionMeta.reset(name);
   latest = null;
+  if (by !== 'parking') await dropAsksOfStopped(name, 'stopped');   // a park says so itself: an account swap parks too and must keep its asks
   return { ok: true, name };
+}
+// A stopped or archived session leaves NEEDS YOU (owner 2026-11-30). The manager is told, so a question that still matters is asked again from its own session.
+async function dropAsksOfStopped(name, how) {
+  try {
+    for (const a of await closeAsksOfStopped(join(STATE_DIR, 'manager-owner-asks.jsonl'), name, { how })) {
+      await managerEvents.record({ key: `${name}:owner-ask-dropped:${a.id}`, title: `${name} ${how}: owner ask ${a.id} removed unanswered`,
+        body: `${a.id}${a.floor ? ` (${a.floor})` : ''} left NEEDS YOU because ${name} was ${how}. Nothing was approved. If the owner still has to answer it, file it again from your own session.`, url: '/', priority: 'default' });
+    }
+  } catch (e) { console.error('[owner-asks] drop on stop', name, e.message); }
 }
 
 // ---------------------------------------------------------------------------
@@ -2752,7 +2760,7 @@ async function autoParkTick() {
   const managers = new Set(loadManagerSessions());
   await autoParkArchived({
     panes: rows, tailOf: readTail, factsOf: parkFacts, checks: (f) => parking.checks(f), seen: autoParkSeen, skip: (n) => managers.has(n),
-    park: (n) => parkSession(n), cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
+    park: async (n) => { const out = await parkSession(n); await dropAsksOfStopped(n, 'archived'); return out; }, cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
     notice: async ({ session, parked, reasons }) => push.record({ title: parked ? `Archived in Claude, parked: ${session}` : `Archived in Claude, not parked yet: ${session}`, body: parked ? 'Done and no lease: parked (Resume brings it back).' : reasons.join('; ').slice(0, 300), url: `/?s=${encodeURIComponent(session)}`, tag: 'auto-park' }),
   });
 }
@@ -3007,7 +3015,7 @@ async function guardedSend(session, payload) {
 }
 
 async function sendMany(sessions, payload, req) {
-  const by = actorOf(payload);
+  const by = senderOf(req.headers, payload);
   if (payload.accept_final !== undefined) throw httpError(400, 'accept_final is per session: use POST /api/send/:session or /api/manager/accept-final/:session');
   if (!Array.isArray(sessions) || !sessions.length || sessions.length > 50) throw httpError(400, 'sessions must be a non-empty array (max 50)');
   if (payload.key === undefined && typeof payload.keys !== 'string') throw httpError(400, 'keys (string) or key required');
@@ -3020,8 +3028,8 @@ async function sendMany(sessions, payload, req) {
       const mine = guardOwnerChoice(req, session, by, payload);
       requireFinalWord(session, by, mine);
       const out = mine.key !== undefined
-        ? await sendKey(session, String(mine.key), { by: holdActor(req, payload) })
-        : await sendKeys(session, mine.keys, mine.enter !== false, { by, holdBy: holdActor(req, payload) });
+        ? await sendKey(session, String(mine.key), { by })
+        : await sendKeys(session, mine.keys, mine.enter !== false, { by });
       afterSend(session, () => { logSend(session, by, mine); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
     } catch (err) {
@@ -3329,7 +3337,7 @@ async function handleHttp(req, res) {
   if (mo) {   // the owner's "object" tap on a mockup in the feed: the session is told to wait for the owner's notes
     try {
       const b = await readJsonBody(req);
-      const r = await mockups.object(mo[1], { by: actorOf(b || {}) });
+      const r = await mockups.object(mo[1], { by: senderOf(req.headers, b) });
       return json(res, r.status, r.body);
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
@@ -3356,7 +3364,7 @@ async function handleHttp(req, res) {
     return;
   }
   if (p.startsWith('/api/voice/')) {
-    const r = await voice.route({ method: req.method, path: p, query: url.searchParams, readBody: () => readJsonBody(req) });
+    const r = await voice.route({ method: req.method, path: p, query: url.searchParams, readBody: () => readJsonBody(req), owner: fromDashboard(req.headers) });
     if (r) return json(res, r.status, r.body);
   }
   if (req.method === 'GET' && p === '/api/owner-asks') {   // the manager's open questions for the owner (NEEDS YOU strip)
@@ -3551,7 +3559,7 @@ async function handleHttp(req, res) {
       return json(res, err.status || 400, { ok: false, error: err.status ? err.message : 'bad json' });
     }
     try {
-      const by = actorOf(payload);
+      const by = senderOf(req.headers, payload);
       const when = payload.when === undefined || payload.when === null ? null : String(payload.when);
       if (remote.owns(session)) return json(res, 200, answerRemote(req, session, by, payload));
       if (!(await sessionExists(session))) throw httpError(404, 'no such session');
@@ -3579,14 +3587,13 @@ async function handleHttp(req, res) {
       }
       // queued, the acceptance would be reopened by its own delivery: refuse instead, nothing recorded
       if (accepting && by !== 'owner' && await boxHasText(session)) throw httpError(409, "a person's unsent text is in the input box: record it with POST /api/manager/accept-final/:session");
-      const holdBy = holdActor(req, asked);
       const hadFinal = accepting && finalAccept.has(session);
       if (accepting) acceptFinal(session, by, payload.keys);
       let out;
       try {
         out = payload.key !== undefined
-          ? await sendKey(session, String(payload.key), { by: holdBy })
-          : await sendKeys(session, payload.keys || '', payload.enter !== false, { by, holdBy });
+          ? await sendKey(session, String(payload.key), { by })
+          : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
       afterSend(session, () => { logSend(session, by, payload); answering(); });
@@ -3724,7 +3731,7 @@ async function handleHttp(req, res) {
       try {
         await diskGuard.assertStart('Resuming a session');
         const body = await readJsonBody(req);
-        return json(res, 200, await swapClaudeAccount(decodeURIComponent(m[1]), String(body?.account || ''), actorOf(body) || 'owner', { force: body?.safe !== true, ownerAsked: holdActor(req, body || {}) === 'owner' }));
+        return json(res, 200, await swapClaudeAccount(decodeURIComponent(m[1]), String(body?.account || ''), actorOf(body) || 'owner', { force: body?.safe !== true, ownerAsked: senderOf(req.headers, body) === 'owner' }));
       } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, reasons: err.reasons }); }
     }
   }
@@ -3745,10 +3752,13 @@ async function handleHttp(req, res) {
       try {
         // A resume starts a new agent and writes more to the disk: it is refused while the disk is low. Parking frees space.
         if (m[2] === 'resume') await diskGuard.assertStart('Resuming a session');
-        if (m[2] === 'park' && name.startsWith('mac:')) { const had = remote.drop(name); return json(res, 200, { ok: true, removed: true, remote: true, existed: had }); }   // a Mac session has no tmux pane: Park removes its row
+        if (m[2] === 'park' && name.startsWith('mac:')) { const had = remote.drop(name); await dropAsksOfStopped(name, 'archived'); return json(res, 200, { ok: true, removed: true, remote: true, existed: had }); }   // a Mac session has no tmux pane: Park removes its row
         let force = false, ownerAsked = false;
-        if (m[2] === 'park') { const b = await readJsonBody(req).catch(() => ({})); force = b?.force === true; ownerAsked = holdActor(req, b || {}) === 'owner'; }   // the dashboard button sends force (owner-initiated)
-        return json(res, 200, m[2] === 'park' ? await parkSession(name, { force, ownerAsked }) : await resumeSession(name));
+        if (m[2] === 'park') { const b = await readJsonBody(req).catch(() => ({})); force = b?.force === true; ownerAsked = senderOf(req.headers, b) === 'owner'; }   // the dashboard button sends force (owner-initiated)
+        if (m[2] !== 'park') return json(res, 200, await resumeSession(name));
+        const out = await parkSession(name, { force, ownerAsked });
+        await dropAsksOfStopped(name, 'archived');
+        return json(res, 200, out);
       }
       catch (err) { return json(res, err.status || 500, { ok: false, error: err.message, reasons: err.reasons, ...(err.reason ? { reason: err.reason } : {}) }); }
     }
@@ -3937,7 +3947,7 @@ async function handleHttp(req, res) {
     try {
       const id = decodeURIComponent(rv[1]);
       const b = await readJsonBody(req);
-      const by = actorOf(b || {});
+      const by = senderOf(req.headers, b);
       const item = await decidedItem(id);
       const exists = item ? await sessionExists(item.session) : false;
       const st = exists && ['merge', 'push', 'deploy'].includes(item.kind) ? (await poll()).status?.[item.session] : null;
@@ -3950,10 +3960,10 @@ async function handleHttp(req, res) {
         return json(res, 200, { ok: true, enqueued: q.id, repo: q.repo, session: item.session });
       }
       await assertAgentPane(item.session, by);   // the same guarded send path as every other owner send
-      await sendKeys(item.session, plan.send, true, { by });
+      const out = await sendKeys(item.session, plan.send, true, { by });
       logSend(item.session, by, { keys: plan.send });
       await logRevert({ id, session: item.session, by });
-      return json(res, 200, { ok: true, sent: true, session: item.session, text: plan.send });
+      return json(res, 200, { ok: true, sent: !out?.queued, ...(out?.queued ? { queued: true, held: out.held } : {}), session: item.session, text: plan.send });
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   if (req.method === 'GET' && p === '/api/manager/events') {   // tail of manager-events.jsonl (newest last); a freshly-started manager agent catches up
@@ -3999,11 +4009,11 @@ async function handleHttp(req, res) {
     // loopback (codebox), or a Mac/cloud client with an `integrate` bearer token (same tokens as scripts/integrate): file + list only
     const loop = isLoopback(req.socket.remoteAddress), remoteClient = loop ? null : integrationRoutes.bugClient(req);
     if (!loop && !remoteClient) return json(res, 403, { ok: false, error: 'loopback only, or a bearer token of an integrate client (lease-token.js add <name> --integrate)' });
-    if (remoteClient && !((req.method === 'GET' && p === '/api/bugs') || (req.method === 'POST' && (p === '/api/bugs' || /^\/api\/bugs\/[^/]+\/claim$/.test(p))))) return json(res, 403, { ok: false, error: 'a remote client may only file, list and claim bugs' });
+    if (remoteClient && !((req.method === 'GET' && p === '/api/bugs') || (req.method === 'POST' && (p === '/api/bugs' || /^\/api\/bugs\/[^/]+\/(claim|note)$/.test(p))))) return json(res, 403, { ok: false, error: 'a remote client may only file, list, claim and add a note to bugs' });
     try {
       if (req.method === 'GET' && p === '/api/bugs') {
         const q = url.searchParams, bugs = await foundBugs.list({ limit: Number(q.get('limit')) || 100, offset: Number(q.get('offset')) || 0, state: q.get('state') || '' });   // ?state=open|fixed|duplicate..&limit=&offset= page back (bug-6829b74a)
-        if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(bugs.map((b) => `${b.id}  ${b.resolved ? `[${b.state}] ` : ''}${b.claim ? `[claimed by ${b.claim.by} until ${b.claim.until.slice(11, 16)} UTC] ` : ''}${b.blocking ? 'BLOCKING ' : ''}${b.session}: ${b.title}`).join('\n') + (bugs.length ? '\n' : '')); }
+        if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(bugsText(bugs)); }
         return json(res, 200, { ok: true, bugs, counts: await foundBugs.counts() });
       }
       if (req.method === 'POST' && p === '/api/bugs') { const b = await readJsonBody(req); if (remoteClient && b && typeof b === 'object') b.session = sessionOfRequest(remoteClient, b.session);   // a remote report is always its client's own session
@@ -4019,6 +4029,8 @@ async function handleHttp(req, res) {
       // fix claim (found-bug --claim <id> [--release]): 409 when another session holds it; a remote client always acts as mac-<client>
       const cm = p.match(/^\/api\/bugs\/([^/]+)\/claim$/);
       if (cm && req.method === 'POST') { const b = await readJsonBody(req); const sess = sessionOfRequest(remoteClient, b?.session); const r = await foundBugs.claim(decodeURIComponent(cm[1]), { session: sess, release: !!b?.release }); return json(res, r.ok ? 200 : r.claimedBy ? 409 : r.error === 'no such bug' ? 404 : 400, r); }
+      const nm = p.match(/^\/api\/bugs\/([^/]+)\/note$/);   // found-bug --note: open bugs only; a remote client always signs as mac-<client>
+      if (nm && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.note(decodeURIComponent(nm[1]), { text: b?.text, by: sessionOfRequest(remoteClient, b?.session) }); return json(res, r.ok ? 200 : r.error === 'no such bug' ? 404 : 400, r); }
       const km = p.match(/^\/api\/bugs\/([^/]+)\/checked$/);   // possibly-fixed bug checked against main: it still reproduces, a worker may take it
       if (km && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.checked(decodeURIComponent(km[1]), b?.by); return json(res, r.ok ? 200 : 404, r); }
       const rm = p.match(/^\/api\/bugs\/([^/]+)\/resolve$/);
@@ -4140,9 +4152,13 @@ const voice = createVoice({
   send: async ({ session, answer, by }) => {
     if (!(await sessionExists(session))) throw httpError(404, 'no such session');
     await assertAgentPane(session, by);
-    const out = answer.key != null ? await sendKey(session, String(answer.key), { by: 'owner' }) : await sendKeys(session, answer.text || '', true, { by: 'owner' });   // voice: the owner speaking
+    const owner = by === VOICE_BY;   // the owner speaking; anything else is a script (voice.js)
+    // refused, not queued: voice.js tells its caller what happened, and a held answer would be reported as sent
+    if (!owner && await liveDraft(session)) throw httpError(409, "a person's unsent text is in the input box; nothing was sent");
+    const typedBy = owner ? 'owner' : by;
+    const out = answer.key != null ? await sendKey(session, String(answer.key), { by: typedBy }) : await sendKeys(session, answer.text || '', true, { by: typedBy });
     logSend(session, by, answer.key != null ? { key: answer.key } : { keys: answer.text });
-    if (answer.key == null) ownerAnswered(session, answer.text || '', 'voice');   // a spoken answer is the owner's
+    if (owner && answer.key == null) ownerAnswered(session, answer.text || '', 'voice');   // a spoken answer is the owner's
     return out;
   },
   logChoice: logOwnerChoice,
@@ -4617,7 +4633,7 @@ server.listen(PORT, HOST, async () => {
   leaseWatch.start();
   holderReaper.start();
   // the installed vpt-lease clients (codebox, registry host) follow scripts/vpt-lease of the deployed main (lease-client-sync.js; GHOSTY_LEASE_CLIENT_SYNC=off)
-  setTimeout(() => { createLeaseClientSync({ root: dirname(fileURLToPath(import.meta.url)), stateDir: STATE_DIR, record: (e) => managerEvents.record(e) }).sync().catch((e) => console.error('[lease-client-sync]', e.message)); }, 30000).unref?.();
+  setTimeout(() => { createLeaseClientSync({ root: dirname(fileURLToPath(import.meta.url)), stateDir: STATE_DIR, record: (e) => managerEvents.record(e) }).sync().then((r) => console.log(`[lease-client-sync] ${r.skipped ? `skipped: ${r.skipped}` : r.results.map((x) => `${x.target} ${x.state}`).join(', ')}`)).catch((e) => console.error('[lease-client-sync]', e.message)); }, 30000).unref?.();
   leaseNudge.start();
   ciWatch.start();
   rulesWatch.start();

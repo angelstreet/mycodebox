@@ -21,8 +21,9 @@ const LIST = [
   'Recommendation: 1. Should I do them?', '',
   `STATUS: needs-manager: ${ASK_WORDS} — should I do 1?`,
 ].join('\n');
-// What Opus would answer: it says YES to the floor items on purpose, to prove the floors win over it.
-const OPUS = ['1: YES - cheap test, closes a real race', '2: DOUBT proposed yes - large scope, product choice', '3: NO - churn with no value',
+// What Opus would answer: it says YES to the floor items on purpose: with no second model to confirm, a keyword-flagged YES stays with the owner.
+// Item 2 is a new feature: OWNER (owner rule 2026-11-30).
+const OPUS = ['1: YES - cheap test, closes a real race', '2: OWNER feature proposed yes - large scope, product choice', '3: NO - churn with no value',
   '4: YES - better errors', '5: YES - good publicity', '6: YES - saves space'].join('\n');
 const t0 = Date.parse('2026-11-27T09:00:00Z');
 
@@ -66,7 +67,7 @@ test('a worthy suggestion is answered yes without the owner, and the verdict is 
   assert.match(r.sent[0].text, /NO, do not build: 3\./);
 });
 
-test('a doubtful suggestion reaches the owner as a table row, and the session does not wait on it', async () => {
+test('a new-feature suggestion reaches the owner as a table row, and the session does not wait on it', async () => {
   const r = rig();
   r.ledger.observe('s1', LIST);
   await r.tri.triage('s1');
@@ -75,12 +76,12 @@ test('a doubtful suggestion reaches the owner as a table row, and the session do
   // the owner row: 4 columns, with Opus's proposed answer
   const row = r.owner[0].rows.find((x) => x.includes('2. rework'));
   assert.equal(row.split('|').length - 2, 4);
-  assert.match(row, /Opus in doubt: large scope/); assert.match(row, /\| yes \|$/);
+  assert.match(row, /new feature: large scope/); assert.match(row, /\| yes \|$/);
   // nothing holds the session any more: no open item, its done is not held, the goal check does not push it
   assert.equal(r.ledger.openOf('s1').length, 0);
   assert.notEqual(r.ledger.hold('s1', 'STATUS: done — x')?.state, 'open');   // only the approved item 1 is work (a new round), not item 2
   // with nothing approved, the done is not held at all
-  const q = rig({ reply: { ok: true, text: '1: NO - x\n2: DOUBT proposed yes - y\n3: NO - z' } });
+  const q = rig({ reply: { ok: true, text: '1: NO - x\n2: OWNER feature proposed yes - y\n3: NO - z' } });
   q.ledger.observe('s2', LIST);
   await q.tri.triage('s2');
   assert.equal(q.ledger.hold('s2', 'STATUS: done — x'), null);
@@ -308,7 +309,7 @@ const COC = {
 };
 
 test('coc-daily-20261127 transcript: only item 1 stays open and reaches the owner; references and built items never do', async () => {
-  const r = rig({ reply: { ok: true, text: '1: DOUBT proposed yes - spends money on the owner\'s key\n2: YES - x\n3: YES - x\n4: YES - x\n5: YES - x' } });
+  const r = rig({ reply: { ok: true, text: '1: OWNER floor proposed yes - spends money on the owner\'s key\n2: YES - x\n3: YES - x\n4: YES - x\n5: YES - x' } });
   let t = t0;
   for (const turn of [COC.first, COC.t0849, COC.t0853, COC.t0904, COC.t0908]) r.ledger.observe('coc', turn, { at: (t += 60000) });
   const items = r.ledger.get('coc').items;
@@ -317,7 +318,7 @@ test('coc-daily-20261127 transcript: only item 1 stays open and reaches the owne
   await r.tri.triage('coc');
   assert.equal(r.prompts.length, 1);
   assert.doesNotMatch(r.prompts[0], /^\d+\. .*(?:none left except|same item as)/m);
-  // item 1 reaches the owner on Opus's doubt (its "spends money" lies past the 300 characters the ledger keeps, as live)
+  // item 1 reaches the owner as Opus's floor item (its "spends money" lies past the 300 characters the ledger keeps, as live)
   assert.deepEqual(r.ledger.ownerItems().map((i) => [i.session, i.n, i.proposed]), [['coc', 1, 'yes']]);
   assert.equal(r.owner[0].rows.length, 1);
 });
@@ -352,21 +353,20 @@ test('the live coc-daily ledger of 2026-11-27 is cleaned at start: built / dupli
 });
 
 // ---- owner 2026-11-27: "in suggestions i dont want to see the ones Opus said no" ----
-test('an item Opus proposes no is answered no and hidden, only recorded; a proposed-yes or unclear one shows', async () => {
+test('an item Opus proposes no is answered no and hidden, only recorded; a doubt is decided, never the owner\'s (owner rule 2026-11-30)', async () => {
   const r = rig({ reply: { ok: true, text: '1: YES - ok\n2: DOUBT proposed no - not worth it\n3: DOUBT proposed yes - maybe\n4: DOUBT proposed no - skip, money anyway\n5: DOUBT - cannot tell\n6: NO - x' } });
   r.ledger.observe('s1', LIST);
   await r.tri.triage('s1');
   const by = Object.fromEntries(r.ledger.get('s1').items.map((i) => [i.n, i]));
   assert.equal(by[2].answer, 'no'); assert.equal(by[2].by, 'opus');   // told no like any no
   assert.equal(by[4].answer, 'no');   // a floor item Opus proposes no is a no too
-  assert.equal(by[3].answer, 'owner'); assert.equal(by[3].proposed, 'yes');
-  assert.equal(by[5].answer, 'owner');   // no stated proposal = no clear answer: the owner sees it
-  assert.deepEqual(r.ledger.chipItems().map((i) => i.n).sort(), [3, 5]);
-  assert.deepEqual(r.ledger.ownerItems().map((i) => i.n).sort(), [3, 5]);
-  assert.deepEqual(r.owner[0].ds.map((d) => d.n).sort(), [3, 5]);
+  assert.equal(by[3].answer, 'yes');   // no second model here: Opus's stated proposal decides
+  assert.equal(by[5].answer, 'no');    // no stated proposal: not built
+  assert.deepEqual(r.ledger.chipItems(), []);
+  assert.deepEqual(r.ledger.ownerItems(), []);
+  assert.equal(r.owner.length, 0);
   assert.match(r.sent[0].text, /NO, do not build: 2\. rework/);
-  assert.doesNotMatch(r.sent[0].text, /With the owner, NOT for you:[^.]*2\./);
-  // recorded in manager-asks.jsonl
+  assert.doesNotMatch(r.sent[0].text, /With the owner, NOT for you/);
   const rec = asks(r.dir).find((a) => a.point === 'suggestion-triage' && a.n === 2);
   assert.equal(rec.verdict, 'no'); assert.equal(rec.opus, 'doubt'); assert.equal(rec.proposed, 'no'); assert.equal(rec.source, 'opus');
 });

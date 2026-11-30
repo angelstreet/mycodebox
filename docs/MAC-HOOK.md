@@ -127,7 +127,7 @@ A bump rule for authors: change `scripts/integrate` or `scripts/found-bug` => ra
 keeps them equal), so every client warns until it has updated.
 
 `found-bug --title T --why-not-fixed <large|other-area|host-or-device|credentials|owner-floor|live-session-task|fixing-now> --reason "one line" [--error "exact text"] [--repro R] [--blocking yes|no]` posts to `POST /api/bugs` over the tailnet with the
-bearer token (since `CLIENT_SCRIPTS_VERSION=2` (owner, 2026-11-11) `--why-not-fixed` + `--reason` are required: without them the tool exits 2 with "Fix it yourself now (small + you have the repro)..."; an old copy that sends neither is still accepted and the record is stored with `why:"missing"`; run `found-bug --self-update`) (a remote client may only file and list: `--resolve`, `fixed` and `remove` are codebox-only). `GHOSTY_URL` overrides the
+bearer token (since `CLIENT_SCRIPTS_VERSION=2` (owner, 2026-11-11) `--why-not-fixed` + `--reason` are required: without them the tool exits 2 with "Fix it yourself now (small + you have the repro)..."; an old copy that sends neither is still accepted and the record is stored with `why:"missing"`; run `found-bug --self-update`) (a remote client may only file, list, claim and add a note (`found-bug --note <id> "text"`, open bugs only): `--resolve`, `fixed` and `remove` are codebox-only). `GHOSTY_URL` overrides the
 URL (default: `url` in the config, else loopback `http://127.0.0.1:7777`). Without a `--session` / tmux session the report is named
 `mac-<client name>`. If the manager is unreachable the record is appended to `<state>/found-bug-queue.jsonl`
 (`GHOSTY_STATE_DIR`, default `~/.local/state/ghosty`), the exit code is 5, and the next `found-bug` call or `found-bug --flush` posts

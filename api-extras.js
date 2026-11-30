@@ -16,6 +16,21 @@ export function actorOf(body) {
   return v.trim();
 }
 
+export const UNNAMED_ACTOR = 'unnamed';
+// The dashboard itself: a person's browser posting from this dashboard's own page. Both signs together, as each alone was a script:
+// manager-watch.sh set the Origin header from curl. A headless browser is automation, never the owner. There is no login, so a program
+// that copies both still passes: this stops a script that left its name out, not one that imitates the dashboard.
+export function fromDashboard(headers = {}) {
+  const ua = String(headers['user-agent'] || '');
+  if (!/Mozilla\//.test(ua) || /HeadlessChrome/i.test(ua)) return false;
+  try { return new URL(headers.origin).host === headers.host; } catch { return false; }
+}
+// Who a request comes from, on every route that can type into a pane: its `by`, else the owner only for the dashboard itself.
+export function senderOf(headers, body) {
+  if (body?.by !== undefined && body.by !== null) return actorOf(body);
+  return fromDashboard(headers) ? DEFAULT_ACTOR : UNNAMED_ACTOR;
+}
+
 // ---- Pane process-tree: which agent (if any) is the pane running? ----
 // Pure (no I/O). Server.js feeds processTable() into agentFromTree() via liveAgentOf();
 // the policy layer below treats its `{agent, cmd}` return as "live" and its `null` as "no agent".
