@@ -76,11 +76,14 @@ const PASSES = [
   'echo "never pgrep x | xargs kill"',
   '# kill $(pgrep node)\nls',
   `ssh lab-box 'kill $(pgrep ffmpeg)'`,   // another box: not this host's processes
-  `W=/home/u/wt-mine; ps -ef | grep -F "$W/node_modules" | awk '{print $2}' | xargs kill`,
-  'W=/home/u/wt-mine; kill $(pgrep -f "${W}/server.js")',
-  'W="$PWD"; kill $(pgrep -f "$W/x")',
-  'W=$(pwd); kill $(pgrep -f "$W/x")',
-  'W=/home/u/wt-mine; S="$W/server.js"; pkill -f "$S"',
+  `W=/home/u/wt-mine; ps -ef | grep -F "\${W:?}/node_modules" | awk '{print $2}' | xargs kill`,
+  'W=/home/u/wt-mine; kill $(pgrep -f "${W:?}/server.js")',
+  'W="$PWD"; kill $(pgrep -f "${W:?}/x")',
+  'W=$(pwd); kill $(pgrep -f "${W:?}/x")',
+  'W=/home/u/wt-mine; S="${W:?}/server.js"; pkill -f "${S:?}"',
+  'S=/tmp/scratch-x; pkill -f "^python3 ${S:?}/srv.py"',
+  'pkill -f /home/u/wt-mine/$name', 'pkill -f "$(pwd)/x"', 'kill $(pgrep -f "${PWD}/x")', 'cd frontend && pkill -f "$PWD/node_modules"',
+  'cd /home/u/wt-mine && kill $(pgrep -f "$PWD/x")', "pkill -f '/home/u/wt-mine/x$'",
   'pkill -HUP -P $$', 'pkill -TERM -f /home/u/wt-mine/x',
   'while read p; do kill $p; done < <(pgrep -P $$)',
   'mapfile -t a < <(pgrep -f /home/u/wt-mine/s); kill "${a[@]}"',
@@ -105,28 +108,27 @@ const NEVER_SET = [
 ];
 
 test('a variable that may be empty or unset at the search is not the own folder', () => {
-  const kills = ['kill $(pgrep -f "$W")', 'pgrep -f "$W" | xargs kill'];
+  const kills = ['$W', '${W}', '${W:?}'].flatMap((w) => [`kill $(pgrep -f "${w}")`, `pgrep -f "${w}" | xargs kill`, `pkill -f "${w}/node"`]);
   for (const k of kills) for (const before of [...LOST, ...NEVER_SET]) assert.ok(killFromSearch(before + k, { cwd }), before + k);
   // another shell does not get a variable that is not exported
   for (const k of kills) for (const c of [`W=${OWN}; bash -c '${k}'`, `W=${OWN}; bash <<'E'\n${k}\nE`]) assert.ok(killFromSearch(c, { cwd }), c);
-  assert.ok(killFromSearch(`W=${OWN}; unset W; pkill -f "$W"`, { cwd }));
 });
 
 test('a plain statement outside every block still sets the own folder', () => {
   for (const c of [
-    `export W=${OWN}; kill $(pgrep -f "$W")`, `cd ${OWN}\nW=${OWN}\nkill $(pgrep -f "$W")`, `set -e; cd x && ls; W=${OWN}; pgrep -f "$W" | xargs kill`,
-    `W=${OWN} && kill $(pgrep -f "$W")`, `# note\nW=${OWN}\nfor p in $(pgrep -f "$W/x"); do kill $p; done`,
+    `export W=${OWN}; kill $(pgrep -f "\${W:?}")`, `cd ${OWN}\nW=${OWN}\nkill $(pgrep -f "\${W:?}")`, `set -e; cd x && ls; W=${OWN}; pgrep -f "\${W:?}" | xargs kill`,
+    `W=${OWN} && kill $(pgrep -f "\${W:?}")`, `# note\nW=${OWN}\nfor p in $(pgrep -f "\${W:?}/x"); do kill $p; done`,
     // real commands: the replayed one (rewritten with `cd x || exit 1`, then a subshell), and an assignment after a closed subshell, block or loop
-    `cd ${OWN} || exit 1; W=$PWD\n( cd frontend && true ) &\nfor p in $(ps -eo pid,args | grep -F "$W/node_modules" | awk '{print $1}'); do kill $p; done`,
-    `(sleep 60) & mp=$!; sleep 1; W=$PWD; for p in $(pgrep -f "$W/marker"); do kill $p; done`,
-    `if [ -d x ]; then echo; fi; for i in $(seq 3); do echo "$i)"; done; { echo; }; W=${OWN}; kill $(pgrep -f "$W")`,
-    `W=${OWN}; while read p; do kill $p; done < <(pgrep -f "$W/x")`, `W=${OWN}; unset X; read -r Y < f; printf '%s\\n' "$W"; kill $(pgrep -f "$W")`,
+    `cd ${OWN} || exit 1; W=$PWD\n( cd frontend && true ) &\nfor p in $(ps -eo pid,args | grep -F "\${W:?}/node_modules" | awk '{print $1}'); do kill $p; done`,
+    `(sleep 60) & mp=$!; sleep 1; W=$PWD; for p in $(pgrep -f "\${W:?}/marker"); do kill $p; done`,
+    `if [ -d x ]; then echo; fi; for i in $(seq 3); do echo "$i)"; done; { echo; }; W=${OWN}; kill $(pgrep -f "\${W:?}")`,
+    `W=${OWN}; while read p; do kill $p; done < <(pgrep -f "\${W:?}/x")`, `W=${OWN}; unset X; read -r Y < f; printf '%s\\n' "$W"; kill $(pgrep -f "\${W:?}")`,
   ]) assert.equal(killFromSearch(c, { cwd }), null, c);
 });
 
 // suggestion 3 (2026-11-30): `cd x && W=$PWD` was trusted on later lines, where a failed cd leaves W empty
 test('a variable set behind a step that can fail counts only on the same && chain', () => {
-  const kills = ['kill $(pgrep -f "$W/x")', 'pgrep -f "$W/x" | xargs kill'];
+  const kills = ['kill $(pgrep -f "${W:?}/x")', 'pgrep -f "${W:?}/x" | xargs kill'];
   for (const k of kills) {
     for (const before of [
       `cd ${OWN} && W=$PWD\n`, `cd ${OWN} && W=${OWN}; `, `mkdir -p d && W=${OWN}\n`, `set -e; cd x && W=$PWD\n`, `X=$(false) && W=${OWN}\n`,
@@ -138,8 +140,53 @@ test('a variable set behind a step that can fail counts only on the same && chai
       `cd ${OWN} || exit 1; W=$PWD; `, `cd ${OWN} || exit 1\nW=$PWD\n`, `cd ${OWN} || { echo no; exit 1; }\nW=${OWN}\n`, `A=1 && W=${OWN}\n`,
     ]) assert.equal(killFromSearch(before + k, { cwd }), null, before + k);
   }
-  const loop = `cd ${OWN} && W=$PWD && for p in $(pgrep -f "$W/x"); do kill $p; done`;
+  const loop = `cd ${OWN} && W=$PWD && for p in $(pgrep -f "\${W:?}/x"); do kill $p; done`;
   assert.equal(killFromSearch(loop, { cwd }), null);
+});
+
+// the reopen of T-261130-acc90c (2026-11-30): 21 commands still allowed, because the reader missed a block or a change by a computed name
+test('the reopen cases are refused however the search writes the variable', () => {
+  const never = [`function cleanup {\n W=${OWN}\n}\n`, `if(( 0 )); then\n echo hi\n W=${OWN}\nfi\n`, `if(test -d /nonexistent); then\n W=${OWN}\nfi\n`,
+    `while(false); do :; W=${OWN}; done; `, `until(true); do :; W=${OWN}; done; `, `for((i=0;i<0;i++)); do :; W=${OWN}; done; `, `coproc { :; W=${OWN}; }; `,
+    `coproc job { :; W=${OWN}; }; `];
+  const lost = ['read -aW </dev/null', 'read -raW </dev/null', 'unset {W,Z}', 'N=W; unset $N', 'N=W; printf -v "$N" %s ""', 'N=W; printf -v"$N" x', 'declare -n R=W; R=',
+    'local -n R=W; R=', 'f(){ unset "$1"; }; f W', 'f() { read -r "$1"; }; f W', 'trap "unset W" DEBUG', "trap 'W=' EXIT", 'X=unset; $X W', '"$X" W', '{unset,W}',
+    'export "$N="', '(( $N = 0 ))',
+    'coproc W { sleep 1; }', 'exec {W}>/dev/null', 'for((W=0;W<1;W++)); do :; done', '$(echo unset) W', '`echo unset` W'].map((change) => `W=${OWN}; ${change}; `);
+  for (const w of ['$W', '${W}', '${W:?}']) {
+    const rows = [...never, ...lost].map((before) => `${before}kill $(pgrep -f "${w}")`);
+    for (const before of ['unset W; ', 'W=; ']) rows.push(`W=${OWN}; ${before}pkill -f "${w}/"`, `W=${OWN}; ${before}pkill -f "${w}/node"`);
+    rows.push(`(W=${OWN}); pkill -f "${w}/node"`, `false && W=${OWN}; pkill -f "${w}/"`);
+    for (const c of rows) assert.ok(killFromSearch(c, { cwd }), c);
+  }
+});
+
+test('a plain, braced or unset-only form of a variable is not enough: it must be written ${W:?}', () => {
+  for (const w of ['$W', '${W}', '${W?}', '${W:-}', '${W:=node}', '${W%/*}']) {
+    for (const c of [`W=${OWN}; kill $(pgrep -f "${w}/x")`, `W=${OWN}; pkill -f "${w}/x"`, `W=${OWN}; ps -ef | grep -F "${w}/x" | awk '{print $2}' | xargs kill`]) {
+      assert.ok(killFromSearch(c, { cwd }), c);
+    }
+  }
+  // the pkill rule's any-path allowance is not a search's own folder, and an unset one never counts
+  for (const c of ['S=/tmp/lane-state-x; kill $(pgrep -f "${S:?}/x")', 'S=/tmp/x; unset S; pkill -f "${S:?}/x"', 'S=$(mktemp -d); pkill -f "${S:?}/x"', 'S=node; pkill -f "${S:?}"']) assert.ok(killFromSearch(c, { cwd }), c);
+  // a value built from an unguarded variable, a variable this command never set, and a path that starts with one
+  for (const c of [`W=${OWN}; S="$W/server.js"; pkill -f "\${S:?}"`, 'pkill -f "${HOME:?}/node"', 'pkill -f "$HOME/wt/mine/x"', 'pkill -f $DIR/node',
+    'pkill -f "$(cat f)/x"', 'pkill -f "`cat f`/x"', 'kill $(pgrep -f "/home/u/$x")']) assert.ok(killFromSearch(c, { cwd }), c);
+});
+
+test('$PWD and $(pwd) count only while nothing in the command can empty, unset or move them', () => {
+  const uses = ['pkill -f "$PWD/"', 'pkill -f "$PWD/node"', 'kill $(pgrep -f "$PWD")', 'pgrep -f "${PWD:?}/x" | xargs kill', 'W=$PWD; pkill -f "${W:?}/node"', 'pkill -f "$(pwd)/node"'];
+  for (const use of uses) {
+    for (const before of ['PWD=; ', 'unset PWD; ', 'unset -v PWD\n', 'PWD=/; ', 'export PWD=; ', 'read -r PWD < f; ', 'printf -v PWD x; ', 'declare PWD=; ', 'N=PWD; unset $N; ',
+      'source ./env.sh; ', 'cd /; ', 'cd; ', 'cd ..; ', 'cd a/../..; ', 'cd - ; ', 'cd /tmp && ', 'cd "$D" && ', 'builtin cd /; ', 'command cd /; ', 'CDPATH=/; cd tmp; ', 'pushd /tmp; ', 'popd; ']) assert.ok(killFromSearch(before + use, { cwd }), before + use);
+    for (const before of ['', 'cd frontend && ', `cd ${OWN}/f && `, 'cd ~/virtualpytest && ', 'unset X; ', 'trap "rm -f x.tmp" EXIT; ']) {
+      // `cd x && W=$PWD; ..` is the && chain rule's: the cd can fail and leave W unset on the next statement
+      if (use.startsWith('W=') && before.startsWith('cd ')) continue;
+      assert.equal(killFromSearch(before + use, { cwd }), null, before + use);
+    }
+  }
+  assert.ok(killFromSearch(`ssh codebox 'pkill -f "$PWD/x"'`, { cwd }));   // there it is the home folder
+  assert.ok(killFromSearch('kill $(pgrep -f "${PWD%/*/*}")', { cwd }));
 });
 
 test('a kill of searched pids is refused', () => {
@@ -185,6 +232,9 @@ test('the guard names the rule and the way out; the owner override switches it o
   const r = guardCommand(INCIDENT, { cwd });
   assert.equal(r.rule, 'kill-search');
   assert.match(r.why, /SEPARATE command `kill <pid> <pid>`/);
+  // the message says how to write the folder form, and that form passes
+  assert.match(r.why, /`W=\/home\/<user>\/<worktree>; pkill -f "\$\{W:\?\}\/server\.js"`/);
+  assert.equal(killFromSearch('W=/home/u/wt-mine; pkill -f "${W:?}/server.js"', { cwd }), null);
   assert.equal(guardCommand(INCIDENT, { cwd, override: 'kill-search' }), null);
 });
 
@@ -193,6 +243,8 @@ test('as the installed hook runs it: the incident command gets a deny, a literal
   const run = (command) => execFileSync(process.execPath, [hook], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: 'utf8' });
   assert.equal(JSON.parse(run(INCIDENT)).hookSpecificOutput.permissionDecision, 'deny');
   assert.equal(run('kill 1234'), '');
+  assert.match(run('W=/home/u/wt-mine; unset W; pkill -f "$W/node"'), /"deny"/);
+  assert.equal(run('W=/home/u/wt-mine; pkill -f "${W:?}/node"'), '');
 });
 
 test('a killall or an unscoped pkill run by xargs is refused: the piped words are not readable (bug-2102de98)', () => {

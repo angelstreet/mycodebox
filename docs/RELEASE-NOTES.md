@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The stop-command guard no longer takes a folder variable on trust** — a folder kept in a variable now counts only when written so the shell itself refuses it if empty, and not at all when the command could change it in a way the guard cannot read; 21 command forms that could have stopped other sessions' programs are now refused · area: session guard
+
 - **Testers only test, then close** — a tester session that gave its verdict is no longer asked for improvement ideas or handed approved ones to build, so testers stop turning into builders and piling up · area: tester
 
 - **The kill guard sees through more command forms** — `xargs -rn 1 killall`, `xargs ionice -c3 killall` and `stdbuf -o0 pkill node` used to slip past the check that blocks killing every session's processes · area: session guard
