@@ -6,6 +6,7 @@
 //   scripts/tester-verdict --request <int-id> --note "<later check>"   (after your verdict; adds a dated note, changes nothing)
 // --waiting <n,n>: lines that need another request of the task that has not landed (the brief lists them); they are tested later.
 // --landed-fault "<why>": needed to reopen while such a request is open: what is wrong in the landed change by itself.
+// --confirms <task id,...>: with a pass, when the brief names a LINKED FIX and you saw that failure gone: closes that task's reopen.
 // --passed: the "Done when" lines you saw pass next to the other bug; it closes an earlier reopen of those lines.
 // The tester is the tmux session it runs in (--by overrides); the developer session is refused. Loopback: GHOSTY_URL or 127.0.0.1:$PORT|7777.
 import { execFileSync } from 'node:child_process';
@@ -14,14 +15,14 @@ const a = process.argv.slice(2), o = {};
 for (let i = 0; i < a.length; i++) { const m = /^--([a-z-]+)$/.exec(a[i]); if (!m) continue; o[m[1]] = a[i + 1]; i++; }
 const noting = a.includes('--note');
 if (!o.request || (!o.verdict && !noting) || (noting && !o.note) || o.help !== undefined) {
-  console.error('usage: tester-verdict --request <int-id> --verdict pass|reopen|found-bug [--line <n>] [--bug <id>] [--passed <n,n>] [--waiting <n,n>] [--landed-fault "<why>"] --proof "<evidence>" [--by <session>]\n       tester-verdict --request <int-id> --note "<later check>" [--by <session>]');
+  console.error('usage: tester-verdict --request <int-id> --verdict pass|reopen|found-bug [--line <n>] [--bug <id>] [--passed <n,n>] [--waiting <n,n>] [--landed-fault "<why>"] [--confirms <task id>] --proof "<evidence>" [--by <session>]\n       tester-verdict --request <int-id> --note "<later check>" [--by <session>]');
   process.exit(2);
 }
 let by = o.by || process.env.TESTER_SESSION || '';
 if (!by && process.env.TMUX) { try { by = execFileSync('tmux', ['display-message', '-p', '#S'], { encoding: 'utf8' }).trim(); } catch { /* none */ } }
 const url = `${(process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '')}/api/tester/verdict`;
 const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ request: o.request, verdict: o.verdict, line: o.line, bug: o.bug, passed: o.passed, waiting: o.waiting, landedFault: o['landed-fault'], proof: o.proof, note: o.note, by }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+  body: JSON.stringify({ request: o.request, verdict: o.verdict, line: o.line, bug: o.bug, passed: o.passed, waiting: o.waiting, landedFault: o['landed-fault'], confirms: o.confirms, proof: o.proof, note: o.note, by }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
 const text = await res.text();
 console.log(text);
 process.exit(res.ok ? 0 : 1);

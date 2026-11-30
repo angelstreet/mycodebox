@@ -19,6 +19,7 @@ import { join, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFailedOf, markCut, CUT_MARK, proofWithoutEvidenceOf, doneWithOpenOf, verificationOf } from './status-honesty.js';
 import { TESTER_PREFIX } from './tester-worker.js';
+import { followUpHint } from './tasks.js';
 import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
 import { createSuggestions, answersOf, roundLineOf } from './suggestions.js';
@@ -328,7 +329,7 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
 export function reopenedMessage(ro) {
   return `Task ${ro.task} was reopened at ${String(ro.at).slice(0, 16)}Z: ${ro.cause}${ro.detail ? ` (${ro.detail})` : ''}${ro.request ? `, request ${ro.request}` : ''}. `
     + 'A done line is not accepted until a later deploy of the fix is proven live (node scripts/task.js ' + ro.task + '). Fix it on your branch, integrate request it again, '
-    + 'and end on the true word (running / waiting / failed with cause and plan) meanwhile.';
+    + 'and end on the true word (running / waiting / failed with cause and plan) meanwhile. ' + followUpHint(ro.task);
 }
 
 export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, testerDoneOf = () => null, now = Date.now, mode = () => 'live', log = console } = {}) {

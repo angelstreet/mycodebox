@@ -41,7 +41,7 @@ import { opsAsk, systemWaitKind } from './ops-ask.js';
 import { selfAsk, answerSelf } from './self-check.js';
 import { mockupRule, WINDOW_DEFAULT_MIN } from './mockups.js';
 import { actorOf } from './api-extras.js';
-import { keepDiskKeys } from './config-write.js';
+import { keepDiskKeys, writeFileAtomic } from './config-write.js';
 import { jevAgreesOwner } from './public/ask-model.js';
 import { AI_MODES, AI_NEVER_CASES, REVIEWER_SYSTEM, createBudget, callReviewer, reviewerUrl } from './triage.js';
 import { createPromptSource } from './prompts.js';
@@ -144,11 +144,15 @@ let handedOff = () => new Set();   // injected: (session) -> bug ids another liv
 let ownerChoice = () => false;   // (suggestions.js) the session has suggestions only the owner may answer, or the question is open
 const OWNER_CHOICE = 'the owner has suggestions to answer';
 let managerStarted = () => false;   // (manager-owned.js)
-export async function initManager({ managerStarted: managerStartedDep, onJudgeDown, managerSessions, credits, onOwnerNeeded, sendKey, sendKeys, paused, policy, heldStore, onHold, context, onHandoff = () => {}, onMergeDecision: mergeHook, onMergeCancelled: cancelHook, mergeJev: mergeJevFn, decideContext: decideCtx, onDigest: digestHook, onNotice, leaseView, onStatus, onManagerItem, hasOpenAsk, onAskMovedOn, ownJobs: ownJobsDep, integration: integrationDep, readyStore, stopFacts: stopFactsDep, finalAccepted: finalAcceptedDep, ownerChoice: ownerChoiceDep, handedOff: handedOffDep } = {}) {
+let starterOf = () => null;   // the live spawner a session answers to (manager-owned.js routeOf, owner 2026-11-30)
+let onStarterItem = () => {};
+export async function initManager({ managerStarted: managerStartedDep, starterOf: starterOfDep, onStarterItem: starterItemDep, onJudgeDown, managerSessions, credits, onOwnerNeeded, sendKey, sendKeys, paused, policy, heldStore, onHold, context, onHandoff = () => {}, onMergeDecision: mergeHook, onMergeCancelled: cancelHook, mergeJev: mergeJevFn, decideContext: decideCtx, onDigest: digestHook, onNotice, leaseView, onStatus, onManagerItem, hasOpenAsk, onAskMovedOn, ownJobs: ownJobsDep, integration: integrationDep, readyStore, stopFacts: stopFactsDep, finalAccepted: finalAcceptedDep, ownerChoice: ownerChoiceDep, handedOff: handedOffDep } = {}) {
   finalAccepted = finalAcceptedDep || (() => false);
   ownerChoice = ownerChoiceDep || (() => false);
   handedOff = handedOffDep || (() => new Set());
   managerStarted = managerStartedDep || (() => false);
+  starterOf = starterOfDep || (() => null);
+  onStarterItem = starterItemDep || (() => {});
   await mkdir(STATE_DIR, { recursive: true });
   try {
     const saved = JSON.parse(await readFile(CONFIG_FILE, 'utf8'));
@@ -160,7 +164,7 @@ export async function initManager({ managerStarted: managerStartedDep, onJudgeDo
       if (saved.pushDecisions === undefined) config.pushDecisions = true;
       if (saved.deployDecisions === undefined) config.deployDecisions = true;
       config.autonomyVersion = 1;
-      try { await writeFile(CONFIG_FILE, JSON.stringify(config, null, 2)); } catch (e) { console.error('[manager] migrate', e.message); }
+      try { await writeFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2)); } catch (e) { console.error('[manager] migrate', e.message); }
       // one feed notice, once: the owner learns what switched on and where the switches are
       try { onNotice?.('Autonomy on (round 8): auto-answer, recommended option, merge/push/deploy decisions; switches in the manager sheet'); } catch (e) { console.error('[manager] notice', e.message); }
     }
@@ -313,7 +317,7 @@ export async function setManagerConfig(b = {}) {
   }
   let disk = null;
   try { disk = JSON.parse(await readFile(CONFIG_FILE, 'utf8')); } catch { /* no file yet, or unreadable: the copy in memory is written */ }
-  await writeFile(CONFIG_FILE, JSON.stringify(keepDiskKeys({ before, after: config, disk }), null, 2));
+  await writeFileAtomic(CONFIG_FILE, JSON.stringify(keepDiskKeys({ before, after: config, disk }), null, 2));
   return managerConfig();
 }
 
@@ -409,6 +413,15 @@ export function hookLost(name, id, reason) {
   if (w.stall) escalate(name, w.last?.state || 'done', w.stall, id, reason);
   return true;
 }
+// A stop routed to the session's starter that the starter did not answer (time out), could not get (delivery failed) or lost (starter gone)
+// takes today's route, once (starter-pending.js, owner 2026-11-30): the manager for a chain it started, else the owner. false: no such stop now.
+export function starterFallback(name, id, reason) {
+  const w = watch.get(name);
+  if (!w || !id || w.pending?.id !== id || !w.stall) return false;
+  escalatedStops.delete(id); managerStops.delete(id);   // escalated to the starter: a first escalation again, so the manager event or the push goes out
+  escalate(name, w.last?.state || 'done', w.stall, id, reason, null, { noStarter: true });
+  return true;
+}
 // Merge and push are evaluated for local sessions only: a Mac session's branch is not visible here (docs/MAC-HOOK.md). Deploy reads origin and stays.
 export const REMOTE_GIT_WHY = "evaluated only for local sessions: the Mac's branch is not visible here";
 const remoteEscalation = (kind, s) => ({ verdict: 'escalate', reasons: [REMOTE_GIT_WHY], rationale: REMOTE_GIT_WHY, question: `${kind[0].toUpperCase()}${kind.slice(1)}?`, facts: { ok: false, error: REMOTE_GIT_WHY, repoName: s.project || null, files: [] }, tests: { state: 'unknown' }, decision: { source: 'floor', choice: 'escalate', confidence: 1, decision_id: null } });
@@ -447,7 +460,7 @@ const managerStops = new Set();    // the subset escalated to the manager: a lea
 // Who this stop id was escalated to: 'manager' for an ops stop (lease / deploy), 'owner' for an owner item, null when it was not escalated yet.
 const escalatedTargetOf = (id) => (id == null ? null : managerStops.has(id) ? 'manager' : escalatedStops.has(id) ? 'owner' : null);
 // A merge or push in the stop keeps it with the owner when the policy escalated it; a deploy (queue, approval, lease) goes to the manager.
-function escalate(name, state, final, id, reason, aiLine = null) {
+function escalate(name, state, final, id, reason, aiLine = null, { noStarter = false } = {}) {
   if (isManagerSession(name)) return;   // never an owner stop, never pushed
   if (finalAccepted(name)) return;   // accepted while this stop was still being decided
   const firstEscalation = !escalatedStops.has(id);
@@ -455,6 +468,16 @@ function escalate(name, state, final, id, reason, aiLine = null) {
   // no topic guard (a push/merge word in the ask must not hand it back to the owner), and no owner fallback at all.
   const tech = technicalStop(final);
   if (final.systemWait === 'owner-answer') { try { final = { ...final, ownerAskOpen: !!hasOpenAskHook(name) }; } catch { /* no ledger: a real blocker */ } }
+  // a session spawned by a live agent session answers to that spawner (owner 2026-11-30): its needs-starter, needs-owner and needs-manager stops, a live prompt,
+  // anything that would reach the owner or the manager as a question, goes to the spawner's pane. A system wait (deploy, lease, own job) stays below.
+  const starter = !isPaused(name) && final.case !== 'error' && !systemWaitKind(final) && (final.case === 'needs_manager' || toOwnerCase(final)) && !noStarter ? starterOf(name) : null;
+  if (starter) {
+    escalatedStops.add(id); if (escalatedStops.size > 500) escalatedStops.delete(escalatedStops.values().next().value);
+    managerStops.add(id); if (managerStops.size > 500) managerStops.delete(managerStops.values().next().value);   // not the owner's: never pushed, not in NEEDS YOU
+    logLater({ type: 'escalated', id, session: name, case: final.case, reason, target: 'starter', starter });
+    if (firstEscalation) { try { onStarterItem({ session: name, starter, id, case: final.case, question: String(final.starterAsk || final.managerAsk || final.question || '').slice(0, 400) }); } catch (e) { console.error('[manager] starter item', e.message); } }
+    return;
+  }
   const sysKind = systemWaitKind(final);   // waiting / blocked on a deploy, lease, integration or a ledger ask: never the owner's (owner, 2026-10-31)
   const routed = sysKind || (tech.technical === 'yes' ? 'technical-item' : final.case === 'needs_manager' ? 'manager-item'
     : config.opsToManager !== false && (!final.topics?.merge || final.case === 'merge_wait') && !final.topics?.push ? opsAsk(final) : null);

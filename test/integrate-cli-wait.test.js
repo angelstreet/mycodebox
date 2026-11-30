@@ -45,3 +45,13 @@ test('integrate wait ends on SIGTERM instead of polling on', async () => {
     assert.ok(r.code === 143 || r.signal === 'SIGTERM', `code ${r.code} signal ${r.signal}: ${r.out}`);
   } finally { f.close(); }
 });
+
+test('integrate request: an ignored task id is said, with how to file under it', async () => {
+  const kv = 'id=int-x\nposition=1\nrepo=env-a\ntask=T-261129-aaaaaa\nignoredTask=T-261129-bbbbbb\ncoalesced=1\n';
+  const f = await fake((req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end(kv); });
+  try {
+    const r = await run(['request', 'feat', '--repo', 'env-a', '--task', 'T-261129-bbbbbb', '--no-push-check'], f.env).done;
+    assert.match(r.out, /Task T-261129-bbbbbb ignored: the queued request keeps T-261129-aaaaaa/, r.out);
+    assert.match(r.out, /integrate cancel int-x, then request again with --task T-261129-bbbbbb/, r.out);
+  } finally { f.close(); }
+});

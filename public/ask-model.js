@@ -31,6 +31,7 @@ export function isOwnersTurn(st) {
   // The manager started it, so the manager answers it, except a step only the owner can do (owner 2026-11-30: "if it needs me should see
   // needs-owner and need you"). With a question already filed ('ask') the list holds that question (unattachedAsks), not a second row.
   if (st.managerStarted) return st.ownerStep === 'line' && st.state === 'done' && displayState(st) === 'waiting';
+  if (st.starter) return false;   // its live spawner answers it (owner 2026-11-30, manager-owned.js routeOf)
   if (st.ownerStop === 'pending' || st.ownerStop === 'manager' || st.ownerStop === 'proceed') return false;   // a needs-owner stop Opus is checking, a technical one the manager answers, or a minor one the session goes on with (owner-stop-triage.js)
   if (st.suggestions?.state === 'triaging' && st.state !== 'waiting') return false;   // Opus is answering its suggestions (suggestion-triage.js)
   // open suggestions never open a popup or fill NEEDS YOU (owner 2026-11-27): they are a quiet chip (parked-view.js), a yes / no each
@@ -40,7 +41,7 @@ export function isOwnersTurn(st) {
   if (st.state !== 'done' || !needsOwner(st)) return false;
   // "STATUS: needs-owner" is the agent's own word: no AI reviewer has to confirm it (there is none after a restart, or with triage off).
   // A needs-owner line that is really a merge or system wait stays with the manager's rules above.
-  if (st.stall?.status === 'needs-owner' && st.stall.case !== 'merge_wait' && !st.stall.systemWait) return true;
+  if ((st.stall?.status === 'needs-owner' || st.stall?.status === 'needs-starter') && st.stall.case !== 'merge_wait' && !st.stall.systemWait) return true;
   return !!st.triage && st.triage.state !== 'pending';
 }
 
@@ -68,6 +69,13 @@ export function unattachedAsks(asks, statuses, sessions) {
 export function needsOwnerNow(name, statuses, sessions, asks = []) {
   if (isOwnersTurn((statuses || {})[name])) return true;
   return name === 'manager' && unattachedAsks(asks, statuses, sessions).length > 0;
+}
+
+// THE colour of a session on every surface (dot, card outline, badge, filters and counts, sort order, tile grid, bottom selector, phone):
+// 'waiting' (red, needs you) whenever needsOwnerNow says so, else displayState. One rule: on 2026-11-30 the badge and the sort order read
+// displayState alone, so an owner-started needs-owner stop was red in the list and "done" in its badge (test/needs-you-one-rule.test.js).
+export function shownState(name, statuses, sessions, asks = []) {
+  return needsOwnerNow(name, statuses, sessions, asks) ? 'waiting' : displayState((statuses || {})[name]);
 }
 
 // The live queue: every session that needs the owner now, P0 first (the strip's order), then the

@@ -21,6 +21,13 @@ test('server: accept_final on the manager send keeps the session quiet, a later 
   const base = tmp('final-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', routerShadow: false, wakeShadow: false }));
+  // a lane repo with an empty origin: a request for a branch that is not on it comes back `returned`, before any deploy
+  const origin = join(base, 'origin.git'), clone = join(base, 'clone');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
+  execFileSync('git', ['clone', '-q', origin, clone], { stdio: 'ignore' });
+  execFileSync('git', ['-C', clone, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'init']);
+  execFileSync('git', ['-C', clone, 'push', '-q', 'origin', 'HEAD:main']);
+  writeFileSync(join(state, 'integration.json'), JSON.stringify({ settleMs: 0, repos: { scratch: { clone } } }));
   const socket = `finalwire${process.pid}`, tmuxBin = join(bin, 'tmux');
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   // each line typed to the stand-in agent starts a turn; it works for 4 s and ends on a question for the owner that names the turn
@@ -102,6 +109,18 @@ done
   assert.equal(verdict.body.reopened, true, JSON.stringify(verdict.body));
   assert.deepEqual(await accepted(), {});
   await until(() => asks().length === asked + 1, 'the stop after the tester reopen is a new ask');
+
+  // a merge returned before any deploy reopens no task, yet asks for a fix: the real lane's notice lifts the record
+  await sleep(6000);
+  assert.equal((await post('/api/send/partial-session', { keys: 'Final, stop here.', by: 'manager-agent', accept_final: true })).status, 200);
+  await sleep(6000);
+  assert.ok((await accepted())['partial-session']);
+  const res = await fetch(`${url}/api/integration/requests`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ghosty-reporter-token': readFileSync(join(state, 'reporter.token'), 'utf8').trim() },
+    body: JSON.stringify({ repo: 'scratch', branch: 'feat/not-pushed', session: 'partial-session' }) });
+  const merge = { status: res.status, body: await res.text() };
+  assert.ok(merge.status < 300, JSON.stringify(merge));
+  await until(() => lines('accepted-final.jsonl').some((e) => e.type === 'reopened' && /^integration int-\w+ returned$/.test(e.why || '')), 'the returned merge lifts the record');
+  assert.deepEqual(await accepted(), {});
 
   // 2026-11-29: a done line with open items. The manager's event names the call, and its typed answer must say whether it accepts.
   await sleep(6000);

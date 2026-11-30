@@ -27,7 +27,7 @@ with `cloud-start`.
 |---|---|
 | Read and edit the code of the branch | Read `.env`, the state dir, `~/.ssh`, `~/.config` or any secret: none is in the VM |
 | Install packages from public registries (npm, PyPI, GitHub) | Reach the dashboard, the lane, the tailnet, lab hosts, devices, databases or production servers |
-| Run unit tests, typecheck, lint (`npm test`; VirtualPyTest `pytest tests/rollout tests/shared`, `tsc`) | Deploy, restart a service, take a lease, run a device or a validation, query or migrate a DB |
+| Run unit tests, typecheck, lint (mycodebox: only the touched files, `npm test -- test/<name>.test.js`; VirtualPyTest `pytest tests/rollout tests/shared`, `tsc`) | Deploy, restart a service, take a lease, run a device or a validation, query or migrate a DB |
 | Run several sessions in parallel, each in its own VM | Run `integrate`, `found-bug` or any ghosty API (none is reachable) |
 | Push its own `claude/<slug>` branch | Push `main` (branch-protected) or anyone else's branch |
 | Answer follow-up messages; be taken over locally (`claude --teleport`) | Tests that need a live service, a device, a GPU or a real key: run those on codebox after the hand-off |
@@ -131,7 +131,8 @@ parked on usage limits and their environments would be personal to them anyway. 
   (VirtualPyTest: about 90 s). Leave *Network access* on Limited + package managers, *Environment variables* and
   *Network secrets* empty.
 - Repo setup scripts: `scripts/cloud-setup.sh` in each repo. mycodebox: Node 24 like codebox (the VM ships 22; the binary comes from the
-  `node-linux-<arch>` npm package, the npm registry being allowed), then `npm ci` (then `npm test`). VirtualPyTest:
+  `node-linux-<arch>` npm package, the npm registry being allowed), then `npm ci`; after it, test only the files you
+  touch, by name: `npm test -- test/<name>.test.js`. VirtualPyTest:
   a venv in `~/.venvs/vpt-cloud` with the server + host requirements and pytest, and `frontend/node_modules` with the
   CI's vitest/testing-library extras (then `pytest tests/rollout tests/shared`, `tsc --noEmit`).
 
@@ -184,7 +185,8 @@ branch runs on codebox until the manager has read the diff and approved that com
 `integrate request claude/fix-foo --repo ... --mac cloud-fix-foo --approved-by manager` from the manager's own session (the same
 flag from any other session is ignored, and the return says so: ask the manager). The ask comes with an Opus summary and
 risk flags of the diff, which only advise (2026-11-28). Then it merges, tests and deploys
-as for any branch (add `--deploy ...` when needed). The result is written to
+as for any branch, except that its install and tests run in a sandbox (2026-11-30, `sandboxCmd` in `integration-lane.js`):
+bubblewrap, home dir and `/tmp` hidden, no network for the tests, `npm ci --ignore-scripts`; no sandbox on the host = not run (add `--deploy ...` when needed). The result is written to
 `<state>/integration/external-results/<id>.txt` and raised as the manager event `<id>:external-result`; the manager
 relays it and acks (`integrate ack <id>`), else the owner is pushed after 10 min. A returned request is fixed by a
 follow-up message to the same cloud session, which pushes the same branch again; then request it again.

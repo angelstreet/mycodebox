@@ -7,6 +7,7 @@
 //                    endedAt (ISO, on final), createdAt/startedAt/updatedAt (ISO), live { step, tail } (while running) };
 // the session side reads different names — `normRequest(r)` maps the lane shape onto the names below.
 import { pendingText, liveAfterSkipText } from './deploy-live.js';
+import { followUpHint } from './tasks.js';
 export const FINAL_STATES = ['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled'];
 export const isFinal = (state) => FINAL_STATES.includes(state);
 
@@ -134,6 +135,7 @@ export function integrationText(r) {
   const [first, ...rest] = t.split('\n');   // the first line is all that `integrate status` and the feed show
   return [`${first} ${r.dashboard.text}`, ...rest].join('\n');
 }
+const hint = (r) => (followUpHint(r.task) ? ` ${followUpHint(r.task)}` : '');
 function stateText(r) {
   if (!r || !isFinal(r.state)) return null;
   const n = normRequest(r);
@@ -154,7 +156,7 @@ function stateText(r) {
       if (none) return `Integration ${id}: ${none}; redeployed ${one(n.target) || 'the target'} as ${one(n.version) || 'the same version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}, with no new code of yours.${sup}`;
       return `Integration ${id}: merged ${where(n)}, deployed ${one(n.version) || 'the new version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}${liveSuffix(n, id)}.${sup}`;
     case 'returned_after_deploy':
-      return `Integration ${id}: merged ${where(n)}${n.state === 'returned_after_deploy' && (n.deployed || n.selfDeploy) ? ' and deployed' : ''}, then returned to you: ${reason.replace(/[.\s]+$/, '')}. The merge stays live: fix it on a new commit and run integrate request again.\n${tailLines(n.tail, UI_LINES)}`;
+      return `Integration ${id}: merged ${where(n)}${n.state === 'returned_after_deploy' && (n.deployed || n.selfDeploy) ? ' and deployed' : ''}, then returned to you: ${reason.replace(/[.\s]+$/, '')}. The merge stays live: fix it on a new commit and run integrate request again.${hint(r)}\n${tailLines(n.tail, UI_LINES)}`;
     case 'returned': {
       const t = tailLines(n.tail, n.outcome === 'ui_review' ? UI_LINES : undefined);
       const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : n.outcome === 'needs_approval' ? approvalNext(n) : n.outcome === 'main_red_stopped' ? 'Nothing to fix on your branch: request it again once main is green, no rebase or force-push needed.' : n.outcome === 'main_red' ? 'Nothing to fix on your branch and nothing to do: the lane queues it again by itself when main moves (you are woken with that result); do not rebase, force-push or request it again.' : 'Fix it on your branch and run integrate request again.';
@@ -162,7 +164,7 @@ function stateText(r) {
     }
     case 'merged_ci_red': return `Integration ${id}: merged ${where(n)} but CI is red (${reason.replace(/[.\s]+$/, '')}). The merge stays on ${one(n.target) || 'the target'}; the manager decides, do not revert it yourself.`;
     case 'merged_ci_superseded': return `Integration ${id}: merged ${where(n)}, but its CI run was superseded by ${sha12(n.supersededBy) || 'a newer commit'} on ${one(n.target) || 'the target'}. CI runs on the newer tip: nothing to fix, do not branch again.${n.deployHeld ? ' The deploy you asked for waits for the newer tip CI.' : ''}`;
-    case 'deploy_failed': return `Integration ${id}: merged ${where(n)} but the ${sd ? 'live ghosty ' : ''}${scopeOf(n) ? `${scopeOf(n)} ` : ''}deploy failed (${reason.replace(/[.\s]+$/, '')}). The manager decides what happens next.${rollback}`;
+    case 'deploy_failed': return `Integration ${id}: merged ${where(n)} but the ${sd ? 'live ghosty ' : ''}${scopeOf(n) ? `${scopeOf(n)} ` : ''}deploy failed (${reason.replace(/[.\s]+$/, '')}). The manager decides what happens next.${rollback}${hint(r)}`;
     case 'cancelled': return `Integration ${id} cancelled.`;
     default: return null;
   }
@@ -200,7 +202,8 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
       if (!request || !isFinal(request.state)) return { told: false };
       if (request.state === 'deployed') { try { const t = await liveTruth(request); if (t) request = { ...request, liveTruth: t }; } catch { /* no statement: the plain text */ } }
       try { const d = await dashboardLoad(request); if (d) request = { ...request, dashboard: d }; } catch { /* no statement */ }
-      const key = `${request.id}:${request.state}`;
+      // the outcome counts: a main-red return restated as main_red_stopped is a new instruction, not a repeat
+      const key = `${request.id}:${request.state}:${request.outcome || ''}`;
       if (done.has(key)) return { told: false, dup: true };
       done.add(key);
       if (done.size > 2000) done.delete(done.values().next().value);

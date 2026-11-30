@@ -29,15 +29,16 @@ import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName } from '/platforms.js';
-import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge } from '/state.js';
+import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
-import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
+import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
+import { buildStep } from '/build-reload.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
 import { linkFilePaths, linkUrls } from '/file-links.js';
@@ -266,9 +267,9 @@ const readyChipHtml = (n) => {
 const prioBadgeHtml = (n) => `<button class="prio ${prioOf(n)}" data-prio="${escapeHtml(n)}" aria-label="Priority ${prioOf(n)}, tap to change" title="Priority ${prioOf(n)}">${prioOf(n)}</button>${readyChipHtml(n)}`;
 // Visual state: a session blocked on a deploy shows purple ('deploy'); a live needs-you prompt always wins.
 // Pure helper lives in /state.js so the top-bar summary and the status filter can reuse it.
-const vstateOf = (name) => displayStateOf(name, state.status);
+const vstateOf = (name) => shownState(name, state.status, state.sessions, state.ownerAsks);   // the one colour rule (ask-model.js shownState)
 // what the lists show: a session whose stop needs the owner (the NEEDS YOU strip / answer popup) reads as 'waiting' everywhere, so the lists and the strip agree
-const listStateOf = (name) => (needsOwnerNow(name, state.status, state.sessions, state.ownerAsks) ? 'waiting' : displayStateOf(name, state.status));
+const listStateOf = vstateOf;
 const deployWaitTip = (name) => state.status[name]?.deployWait?.text || '';
 const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
 // filter bar: open by default on desktop, hidden by default on phones; the first tap on the funnel makes it your choice
@@ -328,12 +329,13 @@ function stateText(name) {
   if (s === 'done') return `done ${fmtShort(st.doneAt ? (now - st.doneAt) / 1000 : idleFor)}`;
   if (s === 'waiting') return `needs you ${fmtDur(idleFor)}`;
   if (s === 'idle')    return `idle ${fmtDur(idleFor)}`;
-  if (s === 'manager') return `manager ${fmtDur(idleFor)}`;   // it fell through to 'offline' (owner 2026-11-30)
+  if (s === 'manager') return `manager ${fmtDur(idleFor)}`;
+  if (s === 'starter') return `starter ${fmtDur(idleFor)}`;   // it fell through to 'offline' (owner 2026-11-30)
   return 'offline';
 }
 
 // the states a card header says in words, with the same wording for both (owner 2026-11-30)
-const CARD_WORDS = { waiting: 'needs you', manager: 'needs manager' };
+const CARD_WORDS = { waiting: 'needs you', manager: 'needs manager', starter: 'needs starter' };
 function stateBadgeHtml(name) {
   const s = listStateOf(name);
   const tip = s === 'deploy' ? ` data-wd="${escapeHtml(state.status[name].deployWait.id || '')}" title="${escapeHtml(deployWaitTip(name))}"` : '';
@@ -1106,6 +1108,7 @@ function connectStatus() {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === 'status') {
+        onBuild(msg.build);
         state.status = msg.status;
         closeStale();
         for (const [name, e] of state.terms) {
@@ -1625,11 +1628,12 @@ function onHealth(h) {
 function renderSummary() {
   // Count sessions by display state so a session waiting on a deploy shows up
   // under its own violet 'waiting deploy' chip, not under working/done/idle.
-  const counts = { waiting: 0, manager: 0, deploy: 0, done: 0, working: 0, idle: 0, offline: 0, paused: 0 };
+  const counts = { waiting: 0, manager: 0, starter: 0, deploy: 0, done: 0, working: 0, idle: 0, offline: 0, paused: 0 };
   for (const s of state.sessions) counts[filterStateOf(s.name)]++;
   const chips = [
     ['waiting', counts.waiting, 'need you'],
     ['manager', counts.manager, 'waiting on the manager'],
+    ['starter', counts.starter, 'waiting on the session that started it'],
     ['deploy',  counts.deploy,  'waiting deploy'],
     ['done',    counts.done,    'done'],
     ['working', counts.working, 'working'],
@@ -1999,7 +2003,7 @@ function renderQuickRow() {
   const all = state.sessions.map((s) => s.name);
   const cnt = (pred) => all.filter(pred).length;
   const chip = (g, v, inner, n) => `<button class="qchip${(state[g] || []).includes(v) ? ' on' : ''}" data-g="${g}" data-v="${escapeHtml(v)}">${inner}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
-  const states = ['waiting', 'manager', 'deploy', 'done', 'working', 'idle', 'offline', 'paused'].filter((k) => cnt((n) => filterStateOf(n) === k));
+  const states = ['waiting', 'manager', 'starter', 'deploy', 'done', 'working', 'idle', 'offline', 'paused'].filter((k) => cnt((n) => filterStateOf(n) === k));
   const agents = ['claude', 'codex', 'minimax'].filter((x) => all.some((n) => agentOf(n) === x));
   const projects = [...new Set(all.map(projectOf))].sort((x, y) => (x === '') - (y === '') || x.localeCompare(y));
   const html = `<button class="qchip${anyFilter() ? '' : ' on'}" data-g="" data-v="">all</button>` +
@@ -2032,7 +2036,7 @@ function renderFilterBar() {
     `<button class="fchip ${cls}${(val === null ? !(state[group] || []).length : (state[group] || []).includes(val)) ? ' on' : ''}" data-g="${group}" data-v="${val ?? ''}">${label}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
   // 'waiting deploy' sits next to the other states: it is the violet display state a session shows
   // while its status has deployWait (and the raw state isn't waiting/offline). 'manager' is a STATUS needs-manager stop.
-  const states = ['waiting', 'manager', 'deploy', 'done', 'working', 'idle', 'offline'];
+  const states = ['waiting', 'manager', 'starter', 'deploy', 'done', 'working', 'idle', 'offline'];
   const projects = [...new Set(all.map(projectOf))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
   const agents = ['claude', 'codex', 'minimax'].filter((a) => all.some((n) => agentOf(n) === a));
   // fTask is a single boolean, not a multi-select group; render its own chip with data-g='fTask' and no data-v.
@@ -2716,8 +2720,9 @@ function syncAsk(cell, n) {
 }
 // Why the card reads "needs manager". The header already says who, so the line is the reason only; the whole text is in the tooltip.
 function syncManagerWhy(el, n) {
-  const why = listStateOf(n) === 'manager' ? managerReasonOf(state.status[n]) : '';
+  const why = ['manager', 'starter'].includes(listStateOf(n)) ? managerReasonOf(state.status[n]) : '';
   el.classList.toggle('hidden', !why);
+  el.classList.toggle('starter', listStateOf(n) === 'starter');
   if (el.title !== why) { el.title = why; el.textContent = why.replace(/^needs the manager: /, ''); }
 }
 function prefillDock(n, text) {
@@ -6486,42 +6491,52 @@ async function promptInstall() {
   if (choice?.outcome === 'accepted') toast('installing…');
 }
 
+// ---------- reload onto new code ----------
+// A new service worker, or a deploy that changed the served files (/ws/status `build`, public/build-reload.js), reloads the page ONCE,
+// unless the owner is typing or has a popup Reply open: then a toast, and the reload on tap.
+let swReloading = false;             // guard against reload loops (controllerchange can fire more than once)
+let swReloadToast = null;              // the persistent "New version — tap to reload" toast element
+function showReloadToast() {
+  if (swReloadToast) return;
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'toast-reload';
+  el.style.cssText = 'position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:9999;background:#222;color:#fff;border:none;border-radius:8px;padding:8px 14px;font:13px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:.95';
+  el.textContent = 'New version — tap to reload';
+  el.setAttribute('aria-label', 'New version available, tap to reload');
+  el.onclick = () => { el.remove(); swReloadToast = null; swReloading = true; window.location.reload(); };
+  document.body.appendChild(el);
+  swReloadToast = el;
+}
+function tryReload() {
+  if (swReloading) return;
+  const inputEl = els.sendInput;
+  const inputText = inputEl ? inputEl.value : '';
+  const inputFocused = !!inputEl && document.activeElement === inputEl;
+  const popupEl = document.getElementById('askPopup');
+  // "Popup Reply open" = the popup is visible (not hidden/minimised). The popup uses the
+  // 'hidden' class when minimised; offsetParent is null when display:none.
+  const popupReplyOpen = !!popupEl && !popupEl.classList.contains('hidden') && popupEl.offsetParent !== null;
+  const g = reloadGuard({ inputText, inputFocused, popupReplyOpen, coarse: window.matchMedia('(pointer: coarse)').matches });
+  if (g.shouldReload) { swReloading = true; try { sessionStorage.setItem('ghosty.buildReloadAt', String(Date.now())); } catch {} window.location.reload(); }
+  else if (g.showToast) showReloadToast();
+}
+// The files the server serves changed since this page loaded them (2026-11-30: a tab open across the owner-step fix drew a needs-owner stop teal).
+let loadedBuild = '';
+function onBuild(incoming) {
+  let lastReloadAt = 0;
+  try { lastReloadAt = Number(sessionStorage.getItem('ghosty.buildReloadAt')) || 0; } catch {}
+  const step = buildStep({ loaded: loadedBuild, incoming, lastReloadAt });
+  loadedBuild = step.loaded;
+  if (step.reload) tryReload();
+}
+
 // ---------- service worker ----------
 if ('serviceWorker' in navigator) {
   // The phone app kept running old JS after a deploy: the SW did skipWaiting + clients.claim, but
   // the page never reloaded, so the owner still saw the pre-deploy UI hours later. Poll for updates
-  // every 5 min and on every visibilitychange, and reload ONCE on controllerchange — unless the
-  // owner is typing or has a popup Reply open, in which case show a toast and reload on tap.
-  let swReloading = false;             // guard against reload loops (controllerchange can fire more than once)
-  let swReloadToast = null;              // the persistent "New version — tap to reload" toast element
+  // every 5 min and on every visibilitychange, and reload ONCE on controllerchange (tryReload above).
   const hadControllerAtLoad = !!navigator.serviceWorker.controller;   // skip the first controllerchange (the SW we just registered)
-
-  const showReloadToast = () => {
-    if (swReloadToast) return;
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'toast-reload';
-    el.style.cssText = 'position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:9999;background:#222;color:#fff;border:none;border-radius:8px;padding:8px 14px;font:13px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:.95';
-    el.textContent = 'New version — tap to reload';
-    el.setAttribute('aria-label', 'New version available, tap to reload');
-    el.onclick = () => { el.remove(); swReloadToast = null; swReloading = true; window.location.reload(); };
-    document.body.appendChild(el);
-    swReloadToast = el;
-  };
-
-  const tryReload = () => {
-    if (swReloading) return;
-    const inputEl = els.sendInput;
-    const inputText = inputEl ? inputEl.value : '';
-    const inputFocused = !!inputEl && document.activeElement === inputEl;
-    const popupEl = document.getElementById('askPopup');
-    // "Popup Reply open" = the popup is visible (not hidden/minimised). The popup uses the
-    // 'hidden' class when minimised; offsetParent is null when display:none.
-    const popupReplyOpen = !!popupEl && !popupEl.classList.contains('hidden') && popupEl.offsetParent !== null;
-    const g = reloadGuard({ inputText, inputFocused, popupReplyOpen, coarse: window.matchMedia('(pointer: coarse)').matches });
-    if (g.shouldReload) { swReloading = true; window.location.reload(); }
-    else if (g.showToast) showReloadToast();
-  };
 
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' })
