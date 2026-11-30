@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A left process no longer stalls a test run after its plugin tests** — the runner waits 5 s for plugin-test output after an exit, then goes on to its cleanup, and ends plugin tests that ignore a cut. · area: tests
+
+- **A tester is shown the right merge when another session built the item** — the brief also searches under the other session's suggestion number when the duplicate-work check matched the two items. · area: harness
+
 - **Only the owner answers a permission prompt or a person-only confirm, whatever the path** — the plan approval prompt now counts, a confirm asked in a finished reply is protected too, scripts on the voice answer are refused, and the server's own automatic messages wait until a permission prompt is gone instead of typing into it · area: sessions
 
 - **The kill guard also stops a broad `pkill` or `killall` run through `find -exec`** — `find . -exec pkill node \;` used to slip past and could end other sessions' processes (suggestion 1) · area: session guard

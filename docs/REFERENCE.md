@@ -2405,7 +2405,12 @@ brief says so and lists the merged requests of the task, plus the developer's me
 filed under another task id (a developer passed the earlier round's `--task`). The newest 12 are shown, oldest first, with commit
 subjects; the newest 30 are searched. For a `suggestion <n> - ...` line it names the merge and commit whose message says
 `suggestion <n>` (or `suggestions 1 and 3`); any other line, or no hit, reads "no merge matched". The round's approval message
-asks the developer to write that. **Limit:** this reads commit messages: it points to a place and proves nothing, it can match a
+asks the developer to write that. **Another session's number:** the work of a line can carry another number, when another
+session built it as its own suggestion and the developer reported that commit. The duplicate-work check's matches are saved
+on the later item (`sameAs` in `suggestions.json`); for such a line the brief also searches what the other session landed since
+its approval, under ITS number, and says whose number it is (a model's reading). These merges are in the line's row only: the
+skip rules never see them. A pair that check did not match, or matched before this was saved, is not found.
+**Limit:** this reads commit messages: it points to a place and proves nothing, it can match a
 commit that only mentions the number (another session's same number too, if merged for this task), and docs-only merges carry no
 merge-to-line meaning of their own. Quoted with `>`. Code: `landedFor` (integration-lane.js), `namingRow` / `landedText`
 (tester-worker.js). Tests: `test/tester-brief-landed.test.js`, `test/integration-lane-task.test.js`. How often the briefs testers
@@ -4103,6 +4108,8 @@ fails; any other run (a cloud VM, another machine) prints `SKIPPED, not checked`
 such plugin, changed or not, so the daily run on main (`scripts/full-suite-check.js`) sees a break that no plugin change caused
 (a Claude Code upgrade). There a failed, skipped or not runnable plugin run is a `full-suite:red` finding that names it, with its
 failing tests. Not run when test files are named on the command line.
+A process the plugin tests leave behind can hold their output pipes: 5 s after `claude` exits (`PLUGIN_DRAIN_MS`) the runner
+drops the pipes, with whatever had not arrived, and goes on to the leftover sweep. A `claude` still running 5 s after a cut gets SIGKILL.
 
 `GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window. It exists so a server
 test can prove "no new ask" without waiting a minute (`test/final-accept-wire.test.js`); the live service does not set it.
