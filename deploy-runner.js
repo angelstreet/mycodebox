@@ -12,7 +12,7 @@ import { recordSkipped } from './deploy-live.js';   // live truth: which hosts t
 import { mkdir, readFile, writeFile, appendFile, stat, open } from 'node:fs/promises';
 import { createWriteStream, openSync, closeSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { registryRefused } from './leases.js';
+import { registryRefused, customRegistry } from './leases.js';
 import { autoApproveClients } from './lease-routes.js';
 export { registryRefused, LIVE_STATE_DIR } from './leases.js';
 
@@ -90,10 +90,11 @@ export const OWNER_TOKEN_FILE = '~/.config/vpt-lease/owner-token';
 export const remoteLeaseCmd = (args) => `${args[0] === 'deploy' && args[1] === 'approve' ? `VPT_LEASE_TOKEN_FILE=${OWNER_TOKEN_FILE} ` : ''}~/bin/vpt-lease ${args.map(shq).join(' ')}`;
 
 export function defaultRegistry() {
+  const refuse = (why) => async () => ({ code: 1, stdout: '', stderr: why });
   const refused = registryRefused();
-  if (refused) return async () => ({ code: 1, stdout: '', stderr: refused });
-  const custom = process.env.DEPLOY_REGISTRY;
-  const argvPrefix = custom ? JSON.parse(custom) : null;
+  if (refused) return refuse(refused);
+  let argvPrefix;   // null = not set. "null", "0" and other non-commands refuse: they must not read as "use ssh"
+  try { argvPrefix = customRegistry(); } catch (e) { return refuse(e.message); }
   // returns {code, stdout, stderr}
   return (args, { stdin, timeout = 15000 } = {}) => new Promise((resolve) => {
     const [cmd, ...pre] = argvPrefix || ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', 'proxmox'];

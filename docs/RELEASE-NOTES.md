@@ -8,6 +8,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **The manager and automatic messages never send what you were typing** — with your half-written text in the box, their message now waits and arrives alone once the box is empty, even when it was sent to go at once; their Enter or number key is refused. Your own sends and answers to menus work as before · area: sessions
 - Fix: a queued message was typed several times (up to 10) when poll ticks piled up behind a slow poll: the send queue now runs one tick at a time, so each entry is delivered once (bug-d5153e57, there since the queue shipped on 2026-10-20) · area: server
+
+- **The sender is told when a queued message is dropped** — if someone adds to a half-delivered queued message it is never sent; the manager or the sending session now gets a notice naming the target and the message, and the dashboard feed records it · area: sessions
+
+- **A failed check closes once a tester sees that point pass** — when the tester confirms the point and reports a separate bug, naming the passed point now closes the old failed check; without naming it, it stays open · area: sessions
+- **A test copy of the dashboard can no longer slip through to the real reservation list with an empty setting** — a setting of "null" or "0" is now refused, and the merge evaluation tool on a test copy without a fake list contacts neither the real list nor the live dashboard by itself · area: leases
+- **A tester can no longer fail a point that does not exist** — a mistyped point number is now refused, so the failed check is saved with the right wording and can be closed later · area: sessions
 - **A queued or automatic message no longer sends what you were typing** — in a new or busy session, your half-written text is now seen and the message waits until the box is empty · area: sessions
 
 - **A test copy of the dashboard no longer reaches the real lab reservation list** — with a fake list configured, the lease reads and releases, the bug intake, the bug drain a blocking bug starts and the lease statistics now use the fake or nothing · area: leases
