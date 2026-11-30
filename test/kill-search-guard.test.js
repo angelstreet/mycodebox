@@ -90,6 +90,40 @@ const PASSES = [
   'echo "< <(pgrep x)"; kill $SERVER_PID',
 ];
 
+// suggestion 1 (2026-11-30): the own-folder variable was trusted although it could be emptied again, or never set in this shell
+const OWN = '/home/u/wt-mine';
+const LOST = [
+  'unset W', 'unset -v W', 'builtin unset W', 'declare W=', 'declare W=/tmp', "printf -v W %s ''", 'W+=x', 'W=$(echo)', 'W=`echo /tmp`',
+  'mapfile W < f', 'getopts ab W', '. ./env.sh', 'source env.sh', 'eval "$CFG"', '(( W = 0 ))', '(( W++ ))',
+].map((change) => `W=${OWN}; ${change}; `);
+const NEVER_SET = [
+  `W=${OWN} true; `, `(W=${OWN}); `, `( cd x; W=${OWN} ); `, `false && W=${OWN}; `, `true || W=${OWN}; `, `if false; then W=${OWN}; fi; `,
+  `if false\nthen\nW=${OWN}\nfi\n`, `for i in; do W=${OWN}; done; `, `while false; do :; W=${OWN}; done; `, `f() { :; W=${OWN}; }; `,
+  `{ :; W=${OWN}; } | cat; `, `case x in y) :; W=${OWN};; esac; `, `W=${OWN} | cat; `, `echo | W=${OWN}; `, `W=${OWN} & `,
+  `X=$(:; W=${OWN}); `, `if true; then :; if x; then :; fi; W=${OWN}; fi; `, `( (true); W=${OWN} ); `, `( case x in y) :;; esac; W=${OWN} ); `, `cd x && grep -q y f && W=${OWN}; `, `x || cd y && W=${OWN}; `,
+  `echo $(W=${OWN}); `, `bash -c 'W=${OWN}'; `,
+];
+
+test('a variable that may be empty or unset at the search is not the own folder', () => {
+  const kills = ['kill $(pgrep -f "$W")', 'pgrep -f "$W" | xargs kill'];
+  for (const k of kills) for (const before of [...LOST, ...NEVER_SET]) assert.ok(killFromSearch(before + k, { cwd }), before + k);
+  // another shell does not get a variable that is not exported
+  for (const k of kills) for (const c of [`W=${OWN}; bash -c '${k}'`, `W=${OWN}; bash <<'E'\n${k}\nE`]) assert.ok(killFromSearch(c, { cwd }), c);
+  assert.ok(killFromSearch(`W=${OWN}; unset W; pkill -f "$W"`, { cwd }));
+});
+
+test('a plain statement outside every block still sets the own folder', () => {
+  for (const c of [
+    `export W=${OWN}; kill $(pgrep -f "$W")`, `cd ${OWN}\nW=${OWN}\nkill $(pgrep -f "$W")`, `set -e; cd x && ls; W=${OWN}; pgrep -f "$W" | xargs kill`,
+    `W=${OWN} && kill $(pgrep -f "$W")`, `# note\nW=${OWN}\nfor p in $(pgrep -f "$W/x"); do kill $p; done`,
+    // real commands: the replayed one (`cd x && W=$PWD`, then a subshell), and an assignment after a closed subshell, block or loop
+    `cd ${OWN} && W=$PWD\n( cd frontend && true ) &\nfor p in $(ps -eo pid,args | grep -F "$W/node_modules" | awk '{print $1}'); do kill $p; done`,
+    `(sleep 60) & mp=$!; sleep 1; W=$PWD; for p in $(pgrep -f "$W/marker"); do kill $p; done`,
+    `if [ -d x ]; then echo; fi; for i in $(seq 3); do echo "$i)"; done; { echo; }; W=${OWN}; kill $(pgrep -f "$W")`,
+    `W=${OWN}; while read p; do kill $p; done < <(pgrep -f "$W/x")`, `W=${OWN}; unset X; read -r Y < f; printf '%s\\n' "$W"; kill $(pgrep -f "$W")`,
+  ]) assert.equal(killFromSearch(c, { cwd }), null, c);
+});
+
 test('a kill of searched pids is refused', () => {
   for (const c of REFUSED) assert.ok(killFromSearch(c, { cwd }), c);
 });

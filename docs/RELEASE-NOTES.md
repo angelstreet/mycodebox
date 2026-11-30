@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The kill guard trusts a folder variable only when it surely still holds your folder** — a variable that was emptied again, or set where the setting does not carry over (a subshell, a skipped branch, another shell), no longer lets a search-and-kill through · area: session guard
+
 - **The backup kill guard no longer blocks plain text** — a script being written or a message that only mentions `pkill` or `killall` passes, while commands a shell really runs are still checked; the backup is now version-controlled and tested (suggestion 1) · area: session guard
 
 - **A left process no longer stalls a test run after its plugin tests** — the runner waits 5 s for plugin-test output after an exit, then goes on to its cleanup, and ends plugin tests that ignore a cut. · area: tests
