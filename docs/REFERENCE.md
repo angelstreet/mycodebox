@@ -371,12 +371,14 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
   send-queue entry is removed, so the message is not typed twice; the kept wake is removed too, except on `stuck`. A removed queue entry is
   logged `send-queued-delivered`, or `send-queued-unsent` when the text is still in the box (`edited`, `stuck`). While a record is unsettled (max 2 min after the send) the queue
   does not type into that session;
-- **the sender is told** when such an entry is removed as `edited` or `stuck`, because it will not be retried (`tellUnsent`). Each notice says why;
+- **the sender is told** when recovery ends a queued message as `edited` or `stuck`, because it will not be retried (`tellUnsent`). This holds with
+  or without a restart: without one the queue already removed the entry when it typed it (and logged `send-queued-delivered`). Each notice says why;
   for `stuck` it says to check the box before sending again, as a later Enter may still submit that text. The dashboard feed always
   records it (target, sender, message cut to 160 characters, why). A manager sender (`manager-agent` or a name in `managerSessions`) also gets the
   event `<target>:send-unsent`, which wakes it; a live session named in `by` gets a kept wake (typed directly, never queued). The owner, automatic
   senders, `mac:` senders, a gone session and a send to itself have the feed only. A kept wake is dropped after its two timed attempts, like any
-  other. No notice for the other outcomes, nor for a send that was not queued. Logged `send-unsent-notice` (`told`: the routes that took it).
+  other. No notice for the other outcomes, nor for a send that was not queued. Nor when, with no restart, text is
+  added after the send's Enter was pressed and not taken: recovery counts that record as taken and reports no outcome. Logged `send-unsent-notice` (`told`: the routes that took it).
 - `node scripts/send-drill.mjs` reruns the restart cases against a **real** Claude Code (own server, temp state, private tmux socket; PASS or
   FAIL per case, exit 1 on a failure). Run it after a Claude Code upgrade or a change to the send path; it makes small model calls, so it is
   not part of `npm test`. `--only case,case`, `--cols N`, `--root <checkout>`.
@@ -390,6 +392,18 @@ could submit a draft typed in a fresh session, together with the message. `when:
 kept wakes (also on their timeout path) and integration, lease-nudge, lease-watchdog and lease-service notes now read the whole box
 (`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out; a menu's cursor row is not a draft) and wait while it holds
 text or the pane cannot be read.
+**Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
+box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
+(`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
+(Backspace). In a colour capture of Claude's own box (`❯` and a no-break space) only dim text is a placeholder, so typed words such as `Try "..."`
+or `Message the team` are a draft; the word list (`PLACEHOLDERS` in `stall.js`) still applies to other agents' boxes and plain captures. `#` and
+`&` keep the `❯` prompt and were already seen.
+**Codex and MiniMax boxes (2026-11-30).** A Codex (0.172.0) draft was never seen: its box has no rules. It is now the bold `›` or `!` that is the
+last thing in column 0, with its indented rows; a blank row and the footer follow, except on a tall draft, which scrolls and hides it. Its dim
+placeholder and a numbered menu's cursor are not drafts. In a MiniMax (0.6.3) box, words on the placeholder list are a placeholder only when drawn
+coloured, as MiniMax draws its own; typed words keep the default colour. A draft below an empty first row is read too. A new agent version that
+draws its box differently needs its shape captured again (type into your own scratch session, never a person's). Only the hold's reading changed:
+send recovery still reads rows of a Codex or MiniMax box as before.
 
 **No manager or automatic send lands on a person's text (2026-11-30, `draft-hold.js`).** This covers sends without `when` too: both typing
 functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `owner`, and a call that names no one, with text in the box:
@@ -1537,6 +1551,13 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   **A running lane merge or test is waited for the same way** (2026-11-29, same limit and variable): a process whose cwd is a
   request's own tree `integration/wt/int-<hex>` (the `-q` and `-live` review trees are the UI review's; a deleted tree is not
   counted). A self-deploy restart had killed a VirtualPyTest test, which started over (~3 min lost).
+  **Except one just started** (2026-11-30): a tree whose oldest process is younger than `GHOSTY_LANE_YOUNG_S` seconds (default
+  60, 0-600, 0 = wait for every one) is not waited for and starts over after the restart; the log names it (`not waiting for a
+  lane test just started`). A `git` process in the tree is waited for at any age, an older test in any tree still is, and the
+  deploy guard is unchanged. Before this the wait could starve: mycodebox tests ran back to back with seconds between them,
+  which a 15 s poll missed; the 10 min of `--wait` went on deploy-busy polls before the lane limit (40 min) ran out; and
+  each retry waiter started the limits again. After 3 retries nothing waits any more: the manager item is raised and the code
+  stays unloaded until a later mycodebox merge starts a new waiter (3 retries again) or someone runs the script.
   **An in-turn lane UI review and a queued self deploy are waited for too** (2026-11-29; five self-deploy restarts in 23 min had
   each cut one VirtualPyTest turn's review). The lane writes `integration/restart-hold.json` `{pid, at, turnReviews, selfAhead}`:
   the requests whose `ui-review` step runs now (for the whole step, its wait for its own queued verdict and for the machine
@@ -1971,7 +1992,7 @@ The full scoring report, tool score and proposals are a script: [`scripts/v2-sco
 ```
 
 - `server.js` keeps an in-memory cache of the last pane for every session.
-- WebSocket clients (`/ws/:session`) get the latest snapshot each tick.
+- WebSocket clients (`/ws/:session`) get a snapshot when the screen changed. The poll that finds the change sends it, once, whether the 1 s tick or a request asked for the poll (`sendChanged`).
 - `/ws/status` broadcasts status pills to everyone (drives the UI colours).
 - `POST /api/send/:session` runs `tmux send-keys -l "..."` then `Enter`.
 
@@ -2164,13 +2185,29 @@ of it holds `restart-hold.json` (no review runs in the turn).
 made each request wait for every test ahead of it. A queued request is merged in `<state>/integration/wt/<id>-t` on the
 target plus every request ahead of it (the running one not pushed yet, then the queue order), each with the real merge's rules
 (`mergeOnto`: conventions, union, regenerate), and the repo's `test` runs there under `nice -n 15` with `TEST_SLOTS=1` (a big
-`test-run.js` run starts only when no other big run holds a ticket, so the served request keeps one) and `V2_BASE_SHA` = the
+`test-run.js` run may take only the shared ticket, never the lane's, so the served request keeps one) and `V2_BASE_SHA` = the
 predicted target. One at a time per repo, beside the worker. A green result is stored as `preTest` { base, head, ahead,
 baseTree, tree }; a red one is never stored. At the turn (step `test`, `info.reused`) it is reused only when the target the
 real merge was made on and the merged tree have exactly the stored tree hashes; otherwise the turn tests as before. The turn
 never waits for its own run still going: it is stopped. A request that ends without a push (returned, cancelled) drops every
 `preTest` built on it and stops those runs. A revert or a `v2/task/*` branch ahead: nothing predicted. Replay of 2026-11-29
 07-12 UTC: 62% of the test runs reusable, median created->done 6.8 -> 2.6 min, p90 14.7 -> 9.5 min (`docs/v2/tasks/test-while-queued.md`).
+
+<a id="test-tickets-the-lanes-own"></a>
+**Test tickets: the lane's own** (2026-11-30). A `test-run.js` run of 40 files or more (`BIG_RUN`) holds a ticket, a file `slot-N` in `<tmp>/mycodebox-test-slots`; there are
+2 (`TEST_SLOTS`), the owner's cap on big runs (2026-10-20, unchanged). Since 2026-11-30 the last one is the lane's. The lane
+sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on a run while queued; `test-run.js` does not hand
+it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
+state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
+queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
+`TEST_SLOTS=1` nothing is reserved. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
+`slot-1` is free) instead of an empty place: a checkout made before the reservation reads no pid there, so it neither opens the slot nor takes it over, and only a lane run does. Without the mark (before
+the first lane run, after a reboot, after a lane run that was killed) such a checkout can still take either slot until it has
+merged main; the lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
+`waiting for a ticket: ...` and then `got a ticket after N s`. Going back to a `test-run.js` without the mark: delete
+`<tmp>/mycodebox-test-slots/slot-1` if it reads `lane-reserved`, or the lane keeps only the shared slot. Measured on 2026-11-30 before the change (68 green mycodebox lane
+test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
+of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
 
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
@@ -2659,6 +2696,11 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   Restarts (2026-11-29): the watches are saved in `<state>/own-jobs-watched.json`; after a restart the manager re-attaches a saved watch on its
   first sight of the same stop (same stop key, logged `own_job_restored`), so the wake still comes. A saved watch whose stop changed is dropped.
 - **Parked-session wake** (`own-jobs.js` `park()`; harness review 2026-11-11 Q5 item 5; `manager.json` `parkedWake`: `"off"` (default) | `"dry"` | `"live"`).
+  An integration, deploy, script run or bug already over when the session stopped gets ONE wake after the grace ("..., already before you stopped
+  (your STATUS still waits on it)"), once per session and id: the session did not know (2026-11-30). A due wake that waits (`busy`, `cannot-type`)
+  or is dropped because the session moved on writes `parked_wake_held` once per stop and reason; still held after `heldAlertMin` (15) it writes
+  `parked_wake_stuck` and a manager event `<session>: wake held N min`. `scripts/harness-health-check.js` counts sent / held / stuck / lost per day
+  and raises `harness-health:parked-wake-held` when any is stuck or lost.
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
   that came free, one P3 session yielded to a P1 CI claim and never retried, and lane results were dropped after `pending-wakes` gave up.
@@ -2671,7 +2713,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   must still hold after `parkGraceMin` (3) so the primary path (lane notify, pending wake, the agent's own background task) goes first. With no
   change, the stop's **maximum age** (`parkMaxAgeMin`, 180) is the backstop. Then ONE wake per stop, `by: harness`, through the same gates as a
   manager reply: still stopped on the same stop id (`stillStopped`), `canType` (finished turn, not paused, no draft, under the hourly cap), no live
-  background work, at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
+  background work for at most `busyHoldMin` (10) minutes (2026-11-30: two stuck subagents' shells kept a pane "busy" from 07:20 and its integration
+  wake was skipped all morning, the age backstop too), at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
   "harness: <what changed> at HH:MM UTC while you were parked on STATUS <blocked|waiting>. Re-check and continue; if it still blocks you, end with
   a STATUS that names the id you wait on." (age: "... parked for N h and nothing you named changed ..." plus the `vpt-lease claim <env> --any`
   hint when a device is named). Journal in `stalls.jsonl`: `parked_watch` (deps), `parked_wake` (live) or `parked_wake_dry` (dry: the text it
@@ -2757,6 +2800,12 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Worktree prune** (manager, 2026-11-10, idea bug-37d626f1): `scripts/worktree-prune.js` is a dry run by default over the worktrees of `~/virtualpytest` and `~/ghosty-sessions` (`--repo DIR` repeats, `--no-fetch` skips the `git fetch` of origin refs, `--min-age-h` default 12). REMOVE = clean (untracked caches count as dirty-safe only when gitignored; a non-ignored `node_modules` is KEEP because git would refuse removal) + nothing ahead of `origin/main` (patch-equivalent squash/cherry-picked commits count as merged) + no pane/process cwd (tmux + `/proc/*/cwd`) + no live session name match + no open integration request or lease naming the branch + last change older than 12 h. Everything else is KEEP with the reason; shared checkouts and customer/`demo`/`promo` worktrees are always KEEP. The dry run writes `$GHOSTY_STATE_DIR/worktree-prune/plan-<time>.json` and prints its sha256; `--apply --plan <file> --sha <sha>` refuses a wrong sha, a plan over 24 h old, or any item that changed (head sha, no longer REMOVE), then runs `git worktree remove` WITHOUT `--force`, `git branch -d` (merged only) and `git worktree prune`, logging path, branch and tip sha per removal to `$GHOSTY_STATE_DIR/worktree-prune.jsonl` (recreate a branch with `git branch <name> <sha>`). The manager reads the dry-run list before any apply. Test: `test/worktree-prune.test.js`.
 - **Settle skip for a quiet branch (2026-11-03).** The 60 s settle window (`settleMs`) only debounces a session that re-requests commit after commit. The first request of a branch with no request of its own in the last 10 min (`DEFAULT_SETTLE_QUIET_MS`, lane option `settleQuietMs`, 0 = always settle) is picked at once; a re-request inside that window settles as before (since 2026-11-28 only where the hold saves a run, next bullet). Measured before: median created-to-started 60 s for every scope.
 - **Hold only where it saves a run (2026-11-28).** A re-sent branch is held only when the lane waits for CI (`ci: github`), a `settleMs` is configured (repo or top level), or a workflow on the target (read from the clone's `origin/<target>`) has a `push` trigger. Only two workflows count as not starting on a push: no `push` event, or a tag filter with no branch filter. Branch and path filters are not evaluated; an unreadable file or any git error keeps the hold. The check runs beside the worker after each enqueue and coalesce and clears `settleUntil`. On 2026-11-28 this keeps the hold for virtualpytest and evolai and drops it for mycodebox, website and evolai_app (48 h before: a re-send was folded into a held request 2 times in 56 for mycodebox). A queued request still takes a re-send. Since 2026-11-29 virtualpytest has `settleMs: 0` in `integration.json`: the lane waits for no CI there and `regression.yml` throttles push runs itself, so the 60 s hold only cost time (5 re-sends that morning).
+  The owner approved the removal on 2026-11-30 (integration-speed suggestion 9), knowing the downside: some re-sends now start their own run.
+  Count them with `node scripts/hold-extra-runs.js [--list]` (read-only; default VirtualPyTest since the switch, 2026-11-29 10:52 Zurich): a
+  request sent under 60 s after an earlier one of the same branch that had already started; "extra push" = both reached the target. It is a
+  lower bound (a re-send folded into a queued request restarts the hold, and only the first send time is kept). A push is not always a CI run:
+  `regression.yml` keeps only the newest pending run per ref and starts the heavy jobs at most once an hour. To undo: remove
+  `repos.virtualpytest.settleMs` from `<state>/integration.json` (the lane reads it again for the next request).
 - **Docs-only fast path (owner 2026-11-14).** A merge whose files are all docs (`isDocFile` in `merge-policy.js`: `*.md`, `docs/` non-code, convention files such as `VERSION.txt` ignored; markdown read at run time is **not** a doc, `isRuntimeDoc`: VirtualPyTest `backend_server/src/agent/skills/{definitions,templates}/`, `features/<name>/skills/` and `features/<name>/lib/knowledge.md`, `README.md` excepted, so a skill-only merge deploys and owes a release note, owner/manager 2026-11-28; `docs/**`, which `read_doc` serves, stays on the fast path) ends `merged` right after the push: no CI wait and no registry deploy, even with `--deploy` (reason `docs-only: deploy <scope> skipped (the next code deploy carries it)`). A self deploy (mycodebox) pulls the live checkout and skips the syntax check and the restart when the pulled range is docs-only (`selfDeploy.restart: 'skipped'`). Measured on int-1a1d97e6aef011feb (VirtualPyTest, `--deploy host`, docs plus one code file): queue 0 s, merge+test+push 27 s, host deploy 3 min 44 s; a docs-only request now ends at the push (~30 s). `scripts/cbsession` gives a docs* name / docs/ branch a 30 min box and a "no lease, no deploy" line.
 - **Deploy starts at once (2026-11-03).** The lane's deploy adapter calls `deployRunner.tick()` right after `deploy request` (`onRequested`), so the runner approves and starts the deploy without waiting for its 30 s poll (`DEPLOY_POLL_MS`, kept as the fallback; the tick is overlap-guarded).
 - **Has the running dashboard loaded the merge? (2026-11-29)** Once the restart check has set `times.liveAt`, the first line shows
@@ -3080,6 +3129,10 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
   `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
   manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
+  A `why` over 300 characters (`CLOSE_WHY_MAX`) is refused with 400 and closes nothing: it used to be cut without a word, which lost
+  the test evidence at its end (2026-11-30).
+  Related, integration lane: every approval command it prints (return, reminder, push-after-read refusal of the lane and of
+  `integrate`) repeats the request's `--deploy <scope>`: the approval is a new request and inherits none (`deployFlag`).
 - **Built needs evidence (owner, 2026-11-30):** an accepted done alone marks nothing built. When the reflection question follows it,
   an approved item becomes `built` (with `proof: {at, line, done}`) only if it is a Done-when line of the accepted goal and that line's
   `Verification:` row is `pass` (`suggestions.js` `provenItems`). Any other item approved before that done (never sent, beyond a round's

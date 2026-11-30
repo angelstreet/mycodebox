@@ -23,10 +23,15 @@ export const ENTERED_MS = 2 * 60 * 1000;
 
 const BOX_RULE = /^[─━]{4,}/;                  // column 0: rule-like lines inside a pasted text are indented by the box
 const GLYPH = /^[❯›>]\s?/;
+// Claude's shell mode swaps the prompt for '!' and a no-break space (2.1.332). It is kept in what is read: the box runs whatever is typed
+// there as a shell command, so it is not an ordinary box even when empty, and our own '!cmd' still reads as ours.
+const SHELL_GLYPH = /^!(?:\s|$)/;
 
 // The WHOLE content of the input box (every wrapped row, dim suggestion text left out): '' when empty, null when no box can be read.
 // stall.js inputBox() reads the first row only, within the last 14 lines: too little to say a box is ours and nothing else.
-export function boxContent(rawLines) {
+export const boxContent = (rawLines) => liveBox(rawLines)?.text ?? null;
+// -> { text, prompt: the box's first row as drawn (colour codes removed), shell } or null
+function liveBox(rawLines) {
   const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
   while (plain.length && !plain[plain.length - 1]) plain.pop();
   const rules = [];
@@ -34,10 +39,12 @@ export function boxContent(rawLines) {
   for (let k = rules.length - 1; k > 0; k--) {
     const top = rules[k - 1], bottom = rules[k];
     if (plain.length - bottom > 14) break;     // too far above the bottom to be the live box
-    if (!GLYPH.test(plain[top + 1] || '') || top + 1 >= bottom) continue;
-    return rawLines.slice(top + 1, bottom)
-      .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return n ? t : t.replace(GLYPH, ''); })
+    const shell = SHELL_GLYPH.test(plain[top + 1] || '');
+    if (!(shell || GLYPH.test(plain[top + 1] || '')) || top + 1 >= bottom) continue;
+    const text = rawLines.slice(top + 1, bottom)
+      .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return n ? t : t.replace(shell ? SHELL_GLYPH : GLYPH, ''); })
       .map((l) => l.trim()).filter(Boolean).join('\n');
+    return { text: shell ? `!${text}` : text, prompt: stripAnsi(rawLines[top + 1]), shell };
   }
   return null;
 }
@@ -85,11 +92,64 @@ export function promptDraft(pane) {
   return boxContent(rows) ?? inputBox(rows).draft;
 }
 
+// Codex (0.172.0) draws no rules around its box: a bold '›' ('!' in shell mode) in column 0 that is the LAST thing in column 0 (output starts
+// there too, the draft's other rows and the footer are indented). The footer follows a blank row; a tall draft scrolls and hides it.
+const CODEX_GLYPH = /^(?:\x1b\[[0-9;]*m)*\x1b\[1m(?:\x1b\[(?:3\d|9\d|38;[0-9;]+)m)*[›!]/;
+const joined = (rawRows, glyph) => rawRows
+  .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return (n ? t : t.replace(glyph, '')).trim(); })
+  .filter(Boolean).join('\n');
+function codexBox(rawLines) {
+  const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
+  while (plain.length && !plain[plain.length - 1]) plain.pop();
+  const i = plain.findLastIndex((l) => /^\S/.test(l));
+  if (i < 0 || !CODEX_GLYPH.test(rawLines[i])) return null;
+  const gap = plain.lastIndexOf('');
+  const text = joined(rawLines.slice(i, gap > i && plain.length - gap <= 5 ? gap : plain.length), /^[›!]/);
+  return plain[i].startsWith('!') ? `!${text}` : text;
+}
+
+// MiniMax's box has indented rules: every row of it, for a draft whose first row is empty.
+function indentedBox(rawLines) {
+  const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
+  while (plain.length && !plain[plain.length - 1]) plain.pop();
+  const rules = plain.flatMap((l, n) => (/^\s+[─━]{4,}/.test(l) ? [n] : []));
+  const [top, bottom] = rules.slice(-2);
+  if (bottom === undefined || plain.length - bottom > 14 || !/^\s+›(?:\s|$)/.test(plain[top + 1])) return null;
+  const text = joined(rawLines.slice(top + 1, bottom), /^\s*›/);
+  return text && !PLACEHOLDERS.test(text) ? text : null;
+}
+
+// MiniMax (0.6.3) colours its own placeholder; typed words keep the default colour, also with the cursor on the first one. A row the word
+// list set aside but not drawn that way was typed. Only a colour capture can tell: a plain one is left to the list.
+function typedLookalike(rawLines) {
+  const end = rawLines.findLastIndex((l) => stripAnsi(l).trim()) + 1;   // a fresh pane has blank rows below the box
+  for (let i = end - 1; i >= 0 && i >= end - 20; i--) {
+    const m = /^((?:\x1b\[[0-9;]*m|\s)*[❯›>])(.*)$/.exec(rawLines[i]);
+    if (!m) continue;
+    const words = stripAnsi(m[2]).trim();
+    if (!rawLines[i].includes('\x1b[') || !PLACEHOLDERS.test(words)) return null;
+    const lead = /^(?:\x1b\[[0-9;]*m|\s)*/.exec(m[2].replace(/^(?:\x1b\[(?:0|39|49)?m|\s)+/, ''))[0];
+    return /\x1b\[(?:2|3[0-7]|38;[0-9;]+|9[0-7])m/.test(lead) ? null : words;
+  }
+  return null;
+}
+
 // Is something typed in the box right now? Asked before a queued send, a kept wake, an integration or lease note and (draft-hold.js) any non-owner send is typed. Read off the live pane: status.stall exists only after a finished
 // turn, so a draft in a fresh or working session was invisible and got submitted with the delivery (bug-959ac0b2, 2026-11-30).
 export function typedDraft(pane) {
   const rows = String(pane).split('\n');
-  const row = inputBox(rows).draft, box = boxContent(rows);
+  const live = liveBox(rows), box = live?.text ?? null;
+  const codex = live ? null : codexBox(rows);
+  if (codex !== null) {
+    if (/^\d{1,2}[.)]\s/.test(codex) && menuOptions(rows.map(stripAnsi)).length > 1) return null;   // an approval menu's cursor
+    return codex || null;
+  }
+  // shell mode first: inputBox() does not know its prompt and would read an older row
+  if (live?.shell) return box;
+  // Claude draws its own placeholder dim, so in a colour capture of its box ('❯' and a no-break space) what is left was typed, even
+  // words that look like a placeholder (a draft starting 'Message' or 'Try "' was submitted, 2026-11-30)
+  if (box && live.prompt.startsWith('❯\u00a0') && rows.some((l) => l.includes('\x1b['))) return box;
+  const row = inputBox(rows).draft ?? (box === null ? typedLookalike(rows) ?? indentedBox(rows) : null);
   // without a box of its own (two rules), a numbered row among other numbered rows is a menu's cursor
   if (row) return box === null && /^\d{1,2}[.)]\s/.test(row) && menuOptions(rows.map(stripAnsi)).length > 1 ? null : row;
   return box && !PLACEHOLDERS.test(box) ? box : null;   // a tall draft, or one that starts on its second row

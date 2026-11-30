@@ -62,7 +62,7 @@ if (command === 'systemctl') console.log('0');
   }
   const result = spawnSync('/bin/bash', [resolve('scripts/safe-restart.sh'), ...args], {
     env: { PATH: `${dir}:/usr/bin:/bin`, LANG: 'C.UTF-8', GHOSTY_STATE_DIR: dir, UI_REVIEW_STATE_DIR: dir, FAKE_DIR: dir,
-      GHOSTY_URL: 'http://localhost:7777', ...env }, encoding: 'utf8', timeout: 60000,   // several fake commands start per wait loop; 5 s was too tight under a loaded run
+      GHOSTY_URL: 'http://localhost:7777', GHOSTY_LANE_YOUNG_S: '0', ...env }, encoding: 'utf8', timeout: 60000,   // several fake commands start per wait loop; 5 s was too tight under a loaded run
   });
   assert.ifError(result.error);
   let calls = [];
@@ -500,6 +500,51 @@ test('a review past its cap does not end the wait for a served lane test, which 
   assert.equal(sleeps(r), 4 + 12);
   assert.equal(restarts(r).length, 1);
 });
+
+// 2026-11-30: one lane test after the next kept every waiter busy and merged code was not loaded for over an hour.
+test('a lane test just started is not waited for (it starts over); an older one still is', async (t) => {
+  const dir = tempDir(t);
+  await fakeLaneWork(t, dir, 'int-abc');
+  const young = invoke(t, [response()], [], 0, { dir, env: { GHOSTY_LANE_YOUNG_S: undefined } });   // the default, 60 s
+  assert.deepEqual([young.status, sleeps(young), restarts(young).length], [0, 0, 1], young.stderr);
+  assert.match(young.stderr, /not waiting for a lane test just started \(it starts over\): int-abc \(\d+ s\)/);
+  await new Promise((r) => setTimeout(r, 1200));
+  const old = invoke(t, [response()], [], 0, { dir, env: { GHOSTY_LANE_YOUNG_S: '1', GHOSTY_LANE_WAIT_MIN: '1', FAKE_FRESH: '1' } });
+  assert.match(old.stderr, /a lane merge or test is running, waiting up to 1 min/);
+  assert.equal(sleeps(old), 4);
+});
+
+test('an old lane test is waited for even when a newer one runs beside it; a young git command is waited for too', async (t) => {
+  const dir = tempDir(t);
+  await fakeLaneWork(t, dir, 'int-aaa');
+  await new Promise((r) => setTimeout(r, 2200));
+  await fakeLaneWork(t, dir, 'int-bbb');
+  const mixed = invoke(t, [response()], [], 0, { dir, env: { GHOSTY_LANE_YOUNG_S: '2', GHOSTY_LANE_WAIT_MIN: '1', FAKE_FRESH: '1' } });
+  assert.match(mixed.stderr, /a lane merge or test is running/);
+  const dir2 = tempDir(t); const cwd = join(dir2, 'integration', 'wt', 'int-ccc'); mkdirSync(cwd, { recursive: true });
+  spawnSync('/usr/bin/git', ['init', '-q'], { cwd });
+  const g = spawn('/usr/bin/git', ['cat-file', '--batch'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] });   // stays until its stdin closes
+  t.after(() => g.kill('SIGKILL'));
+  await new Promise((r) => g.once('spawn', r));
+  const git = invoke(t, [response()], [], 0, { dir: dir2, env: { GHOSTY_LANE_YOUNG_S: '600', GHOSTY_LANE_WAIT_MIN: '1', FAKE_FRESH: '1' } });
+  assert.match(git.stderr, /a lane merge or test is running/);
+});
+
+test('a young lane test never gets the restart past the deploy guard', async (t) => {
+  const dir = tempDir(t);
+  await fakeLaneWork(t, dir, 'int-abc');
+  const r = invoke(t, [response(snapshot({ running: { test: 'test-deploy' } }))], [], 0, { dir, env: { GHOSTY_LANE_YOUNG_S: '60' } });
+  assert.notEqual(r.status, 0);
+  assert.equal(restarts(r).length, 0);
+});
+
+for (const bad of ['-1', '601', 'abc']) {
+  test(`rejects GHOSTY_LANE_YOUNG_S=${bad}`, (t) => {
+    const r = invoke(t, [response()], [], 0, { env: { GHOSTY_LANE_YOUNG_S: bad } });
+    assert.equal(r.status, 2);
+    assert.equal(r.calls.length, 0);
+  });
+}
 
 for (const bad of ['-1', '121', 'abc']) {
   test(`rejects GHOSTY_LANE_WAIT_MIN=${bad}`, (t) => {

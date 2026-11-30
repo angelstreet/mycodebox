@@ -29,7 +29,7 @@ async function stop(name, body, until) {
 
 test('merge_wait with a lane repo: enqueues, tells the session the id, never asks the owner', async () => {
   await stop('mw1', 'Pushed v2/x.\nSTATUS: waiting — your merge decision on PR #22 (branch v2/x)', (r) => r.type === 'merge_handoff');
-  assert.deepEqual(enq[0], { repo: 'mycodebox', branch: 'v2/x', session: 'mw1', by: 'manager' });
+  assert.deepEqual(enq[0], { repo: 'mycodebox', branch: 'v2/x', session: 'mw1', by: 'manager', handoff: true });
   await wait(50);
   assert.match(sent.find((x) => x.name === 'mw1').text, /queued integration int-fake01.*STATUS: waiting: integration int-fake01 only when nothing else is left/);
   assert.equal(pushes.length, 0);
@@ -77,3 +77,21 @@ test('a branch the lane just answered "already in the target" is not queued agai
     assert.equal(e.type, 'merge_handoff_skipped'); assert.equal(enq.length, n);
   } finally { listed = []; }
 });
+
+test('a branch with a queued request is not queued again: the session is told that request (2026-11-30)', async () => {
+  repo = 'mycodebox';
+  listed = [{ id: 'int-queued1', branch: 'v2/q', state: 'queued' }, { id: 'int-revert1', branch: 'v2/r', state: 'queued', revertOf: 'abc' }, { id: 'int-running1', branch: 'v2/r', state: 'running' }];
+  const n = enq.length;
+  try {
+    const e = await stop('mw-q', 'Pushed v2/q.\nSTATUS: waiting — your merge decision on PR #40 (branch v2/q)', (r) => r.type === 'merge_handoff_skipped');
+    assert.equal(e.reason, 'already queued (int-queued1)');
+    await wait(50);
+    assert.equal(enq.length, n, 'nothing enqueued');
+    assert.match(sent.find((x) => x.name === 'mw-q').text, /already queued as integration int-queued1.*STATUS: waiting: integration int-queued1 only/);
+    assert.deepEqual(log().find((r) => r.type === 'answer' && r.session === 'mw-q').decision_ids, ['lane-merge-int-queued1']);
+    // a queued revert or a running request is not this branch's queued request: handed off as before
+    await stop('mw-r', 'Pushed v2/r.\nSTATUS: waiting — your merge decision on PR #41 (branch v2/r)', (r) => r.type === 'merge_handoff');
+    assert.equal(enq.length, n + 1);
+  } finally { listed = []; }
+});
+

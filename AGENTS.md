@@ -107,7 +107,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   server tests fail on "Cannot find package 'ws'", which reads like a real failure.
   Never symlink `node_modules` from another checkout: `npm ci` empties the link's target (2026-11-28, it crash-looped the live
   dashboard); `cbsession` copies it.
-  At most two big test runs share the host: a third waits for a ticket (owner, 2026-10-20; `scripts/test-run.js`).
+  At most two big test runs share the host: a third waits for a ticket (owner, 2026-10-20; `scripts/test-run.js`). One of the
+  two is the integration lane's, so sessions' big runs take turns on the other ([REFERENCE](docs/REFERENCE.md#test-tickets-the-lanes-own)).
 - Tests must not touch live state: point `GHOSTY_STATE_DIR` at a temp directory, and never write the live
   `layout.json`.
 - A headless browser never resizes a live pane (2026-11-27): the server refuses `POST /api/resize/<s>` from a `HeadlessChrome` user agent except for

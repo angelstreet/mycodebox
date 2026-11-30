@@ -306,7 +306,7 @@ test('unsent notice: a failing route does not stop the others, and a long messag
   assert.ok(got.logs.some((l) => l.type === 'send-unsent-notice-failed' && l.route === 'feed'));
 });
 
-test('unsent notice: the kept wake reaches an idle sender once, and the server sends it only for a queue entry removed without being submitted', async () => {
+test('unsent notice: the kept wake reaches an idle sender once, and the server sends it for every queued message left unsubmitted', async () => {
   const sent = [];
   const wakes = createPendingWakes({ canSend: () => true, send: async (s, text) => { sent.push([s, text]); } });
   const { deps } = routes();
@@ -324,7 +324,8 @@ test('unsent notice: the kept wake reaches an idle sender once, and the server s
       const settle = new Function('logEvent', 'promptSenders', 'pendingWakes', 'sendQueue', 'queueEventOf', 'tellUnsent', 'MANAGER_ACTOR', 'loadManagerSessions', 'sessionExists', 'push', 'managerEvents', `${body}\nreturn settleDelivery;`)(
         () => {}, { note() {} }, { delivered() {}, add() {} }, { cancel: () => queued }, queueEventOf, async (r, why) => { told.push(why); }, 'manager-agent', () => [], async () => true, {}, {});
       settle(dropped('builder', { queueId }), outcome);
-      assert.deepEqual(told, (outcome === 'edited' || outcome === 'stuck') && queued ? [outcome] : [], `${outcome} ${queueId} ${queued}`);
+      // queued=false with a queueId is the no-restart case: the queue removed the entry when it typed it
+      assert.deepEqual(told, (outcome === 'edited' || outcome === 'stuck') && queueId ? [outcome] : [], `${outcome} ${queueId} ${queued}`);
     }
   }
 });
@@ -338,6 +339,62 @@ test('a draft is seen on the live pane, whatever the session status knows (bug-9
   assert.equal(typedDraft(pane('❯\u00a0')), null);
   assert.equal(typedDraft(pane('❯\u00a0\x1b[2mTry "fix the tests"\x1b[0m')), null);
   assert.equal(typedDraft(pane('❯\u00a0Try "fix the tests"')), null);
+});
+
+test('Claude shell mode: the box is read and held, also when empty; our own !command still reads as ours', () => {
+  // the row as Claude 2.1.332 draws it: '!' and a no-break space between pink rules
+  const rule = `\x1b[38;5;211m${'─'.repeat(40)}`;
+  const shell = (row, older = []) => [...older, rule, `!\u00a0\x1b[39m${row}`, rule, '\x1b[39m  \x1b[38;5;211m! for shell mode'].join('\n');
+  assert.equal(typedDraft(shell('echo PERSON-UNSENT')), '!echo PERSON-UNSENT');
+  // an older prompt row above the box is not read in its place
+  assert.equal(typedDraft(shell('rm -r build', ['─'.repeat(40), '❯\u00a0'])), '!rm -r build');
+  // empty: whatever is typed there runs as a shell command
+  assert.equal(typedDraft(shell('\x1b[2m\x1b[39mTry\x1b[0m \x1b[2m"create a util"\x1b[0m')), '!');
+  assert.equal(promptDraft(shell('echo hi')), '!echo hi');
+  assert.equal(matchDraft(boxContent(shell('echo hi').split('\n')), '!echo hi'), 'ours');
+  // output starting with '!' that is no box
+  assert.equal(typedDraft(['! warning: low disk', '$ '].join('\n')), null);
+});
+
+test('words typed in a Claude box are a draft even when they look like a placeholder; the dim placeholder is not', () => {
+  const rule = `\x1b[38;5;244m${'─'.repeat(40)}`;
+  const box = (row, glyph = '❯\u00a0') => [rule, `\x1b[39m${glyph}${row}`, rule].join('\n');
+  for (const words of ['Try "fix the tests"', 'Message the team that the build is red', 'Implement {feature}']) assert.equal(typedDraft(box(words)), words, words);
+  assert.equal(typedDraft(box('\x1b[2mTry "create a util logging.py"\x1b[0m')), null);
+  // other agents' placeholders are not drawn dim by every version: still read as placeholders
+  assert.equal(typedDraft(box('Ask Mcode anything', '> ')), null);
+});
+
+test('Codex box (no rules): typed words are a draft in every shape; the dim placeholder, a menu and old output are not', () => {
+  // rows as Codex 0.172.0 draws them
+  const glyph = '\x1b[1m›\x1b[0m\x1b[39m\x1b[49m ', shellGlyph = '\x1b[1m\x1b[38;5;9m!\x1b[0m\x1b[39m\x1b[49m ';
+  const footer = ['', '  \x1b[38;5;223mGPT-6.1-Sol high\x1b[39m · \x1b[38;5;151m~/work', '  ← for agents · ? for shortcuts'];
+  const codex = (...box) => ['  >_ OpenAI Codex (v0.172.0)', '', ...box, ...footer].join('\n');
+  assert.equal(typedDraft(codex(`${glyph}my own words`)), 'my own words');
+  assert.equal(typedDraft(codex(`${glyph}Try "this"`)), 'Try "this"');
+  assert.equal(typedDraft(codex(`${glyph}first line`, '  second line')), 'first line\nsecond line');
+  assert.equal(typedDraft(codex(glyph.trimEnd(), '  only on row two')), 'only on row two');
+  assert.equal(typedDraft(codex(`${shellGlyph}echo unsent`)), '!echo unsent');
+  assert.equal(typedDraft(codex(shellGlyph.trimEnd())), '!');
+  assert.equal(typedDraft(codex(`${glyph}\x1b[2mAsk Codex to do anything\x1b[0m`)), null);
+  // a tall draft scrolls inside the box and hides the footer
+  assert.equal(typedDraft([`${glyph}row26`, '  row27', '  row28', '', ''].join('\n')), 'row26\nrow27\nrow28');
+  // an older message above output that starts in column 0 is not the box
+  assert.equal(typedDraft([`${glyph}an older message`, '', '• Done.', '  details', ...footer].join('\n')), null);
+  assert.equal(typedDraft(['  Switch to another model?', '', `${glyph}1. Switch`, '  2. Keep current model', '', '  enter select · esc back'].join('\n')), null);
+});
+
+test('MiniMax box: words that look like a placeholder, and a draft below an empty first row, are drafts', () => {
+  const rule = `  \x1b[38;2;102;102;102m${'─'.repeat(40)}`;
+  const glyph = '\x1b[39m  \x1b[1m\x1b[38;2;104;192;255m› \x1b[0m\x1b[39m\x1b[49m ', cursor = '\x1b[7m \x1b[0m';
+  const mcode = (...box) => [rule, ...box, rule, '\x1b[39m  work │ Full access │ ✦ M3'].join('\n');
+  for (const words of ['Message the team the build is red', 'Try "this"', 'Ask Mcode why', 'Implement {feature}']) assert.equal(typedDraft(mcode(`${glyph}${words}${cursor}`)), words, words);
+  // the cursor moved onto the first typed letter: still the default colour
+  assert.equal(typedDraft(mcode(`${glyph}\x1b[7mT\x1b[0mry "this"`)), 'Try "this"');
+  // its own placeholder: the cursor on the first letter, all of it grey
+  assert.equal(typedDraft(mcode(`${glyph}\x1b[7m\x1b[38;2;173;173;173mA\x1b[0m\x1b[38;2;173;173;173m\x1b[49msk Mcode to do anything\x1b[39m`)), null);
+  assert.equal(typedDraft(mcode(`${glyph}${cursor}`, '\x1b[39m     only on row two')), 'only on row two');
+  assert.equal(typedDraft(`${mcode(`${glyph}Message Bob`)}${'\n'.repeat(40)}`), 'Message Bob');   // box near the top of a tall pane
 });
 
 test('the immediate retry presses Enter only for this send\'s own pasted block', async () => {
