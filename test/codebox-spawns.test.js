@@ -7,6 +7,12 @@ test('commandKey folds one loop into one row', () => {
   assert.equal(commandKey('tmux capture-pane -t =s1: -p -e -S -300', '/home/u'), 'tmux capture-pane -t =s1: -p -e');
   assert.equal(commandKey('', '/home/u'), '');
 });
+test('commandKey names a node --test child; its zero coverage thresholds are not coverage', () => {
+  const child = '/h/node/bin/node --test-coverage-functions=0 --test-concurrency=3 --test-coverage-lines=0 --test-isolation=process test/a.test.js';
+  assert.equal(commandKey(child, '/h'), '~/node/bin/node [node --test file]');
+  assert.equal(commandKey(`${child} --experimental-test-coverage`, '/h'), '~/node/bin/node [node --test file] (coverage on)');
+  assert.equal(commandKey('node --test test/a.test.js', '/h'), 'node --test test/a.test.js');
+});
 test('parseStat reads a name with spaces and parentheses', () => {
   assert.deepEqual(parseStat('42 (tmux: client (x)) S 7 42 42 0'), { comm: 'tmux: client (x)', ppid: 7 });
   assert.equal(parseStat('garbage'), null);

@@ -2005,6 +2005,11 @@ never waits for its own run still going: it is stopped. A request that ends with
 `preTest` built on it and stops those runs. A revert or a `v2/task/*` branch ahead: nothing predicted. Replay of 2026-11-29
 07-12 UTC: 62% of the test runs reusable, median created->done 6.8 -> 2.6 min, p90 14.7 -> 9.5 min (`docs/v2/tasks/test-while-queued.md`).
 
+**Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
+coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
+in its command line: Node forwards its zero default thresholds. Coverage is on only with `--experimental-test-coverage` (the child
+then has `NODE_V8_COVERAGE` set). `codebox-spawns` shows such a child as `node [node --test file]`.
+
 **The whole test output is kept** (2026-11-29, a red run's saved tail named no failing test and had no totals). Each lane test
 run writes everything it printed, URL credentials masked, to `<state>/integration/test-logs/<id>.log` (a run while queued:
 `<id>.queued.log`), mode 600, ending `[lane: exit N]`; the newest 60 files are kept, one over 20 MB is cut and gets the end of

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **`codebox-spawns` no longer makes test runs look like coverage runs** — every `node --test` child starts with Node's zero coverage thresholds, so the largest test group read as "coverage is on". It is off (only `--experimental-test-coverage` turns it on); the child now shows as `node [node --test file]`. · area: host
+
 - **A tester's reopen stays open until a tester passes the task** — any later deploy of the task cleared a reopen from the tester, so the developer could close the task without the tester checking again. Only a tester pass closes it now. Also: a bad read of manager.json keeps the last good tester / trial switches instead of the start-time ones, and `liveRepos` may be one name · area: integration lane
 
 - **Tester and code review switches apply without a restart** — `testerWorker` and `codeReviewTrial` in manager.json were read once at start, so a dry to live flip waited for the next restart (a drill request got a dry row). They are now read again whenever the file changes · area: integration lane
