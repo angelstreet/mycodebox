@@ -3003,9 +3003,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
   no rebase. A run with one named failure of the branch's own is returned as before (the whole-command limit is below). Tests: `test/integration-lane-main-red.test.js`.
 - **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
-  command as `test`: keep the two the same when `test` changes. In that whole-command form the lane compares failures only when both
-  runs name pytest tests; otherwise (the shell check, an unnamed failure) it cannot tell them apart: a branch's own failure on an
-  already red main is returned `main_red`, and shows as the branch's own once main is green. VirtualPyTest's
+  command as `test`: keep the two the same when `test` changes. When they are the same plain `a && b && c` chain (no quotes, `;`, `||`,
+  pipe, redirect or grouping), both runs print `[lane step N]` before each step (`testCmd`), and `main_red` needs the branch and the
+  target to stop at the **same step**; another step is the branch's own and returned as tests red. Within one step the lane compares
+  failures only when both runs name pytest tests; otherwise (an unnamed failure, or a command that is not marked) it cannot tell them
+  apart: a branch's own failure there on an already red main is returned `main_red`, and shows as the branch's own once main is green.
+  VirtualPyTest's
   `lane_guards.py` already lets a test that also fails on the target through, so main red there means an earlier step or a broken run.
   A compound `baseTest` takes no file names: nothing may append any to it.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view
