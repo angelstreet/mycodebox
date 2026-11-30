@@ -4,6 +4,7 @@
 // still refused HANDBACK_MS later, raises one manager event. No finished tester stays open silently.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
 import { createTesterWorker, testerName, testerBrief, CLOSE_AFTER_MS, HANDBACK_MS, SETTLE_MAX_MS } from '../tester-worker.js';
 
 const RUNS_MS = 6 * 3600e3;   // tester-worker.js TESTER_RUNS_MS
@@ -16,13 +17,13 @@ const PROOF = '1. screenshot /tmp/ok.png shows X';
 const req = (x = {}) => ({ id: 'int-1a2290000000abcde', repo: 'mycodebox', branch: 'feat/x', state: 'deployed', deployScope: 'server', task: TASK, session: 'dev-1', mergeSha: 'a'.repeat(40), ...x });
 const refused = (msg) => Object.assign(new Error(msg), { status: 409 });
 
-async function world({ close, start, verdict = 'pass', accepted, refusedDone } = {}) {
+async function world({ close, start, mode = () => 'live', verdict = 'pass', accepted, refusedDone } = {}) {
   const stateDir = tmp('tester-close-');
   const tasks = createTasks({ stateDir });
   let t = Date.parse('2026-11-30T12:00:00Z');
   const building = new Set(), unaccepted = [];
   const untested = [], closes = [], sent = [], events = [], silent = [], open = new Set(), goalAt = {}, openSugg = {}, doneAt = {}, idle = {};
-  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', now: () => t,
+  const w = createTesterWorker({ stateDir, mode, dirOf: () => '/tmp/checkout', now: () => t,
     goalOf: async () => ({ goal: 'G', parts: ['the page shows X'] }),
     startSession: async (o) => { await start?.(o, w, (ms) => { t += ms; }); open.add(o.name); goalAt[o.name] = new Date(t).toISOString(); },
     closeSession: async (name) => { closes.push(name); if (close) await close(name); open.delete(name); return { ok: true, name }; },
@@ -479,4 +480,13 @@ test('underway(): a tester is listed from its start until its verdict, for the t
   assert.deepEqual(x.w.underway().testers.map((t) => [t.tester, t.developer, t.repo, t.request]), [[x.name, 'dev-1', 'mycodebox', req().id]]);
   assert.equal((await x.w.verdict({ request: req().id, verdict: 'pass', by: x.name, proof: PROOF })).status, 200);
   assert.deepEqual(x.w.underway(), { testers: [], waiting: [] });
+});
+
+test('underway(): a queued tester of a repo switched off since is not listed as waiting', async () => {
+  let off = false;
+  const x = await world({ verdict: null, mode: () => (off ? 'off' : 'live') });
+  appendFileSync(x.w.file, `${JSON.stringify({ kind: 'wait-load', at: '2026-11-30T12:00:00.000Z', request: 'int-queued', repo: 'mycodebox', lane: { session: 'dev-2' } })}\n`);
+  assert.deepEqual(x.w.underway().waiting.map((w) => w.request), ['int-queued']);
+  off = true;
+  assert.deepEqual(x.w.underway().waiting, []);
 });

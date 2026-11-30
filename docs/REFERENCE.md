@@ -1485,7 +1485,7 @@ hidden and the others share its room; with nothing anywhere the row is gone. Nee
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
 while the page is visible (the lane is not on the status websocket). Testing (owner 2026-11-30) is polled with it, from `GET /api/tester/open`
 (`testerWorker.underway()`): `testers`, each started with no verdict on its latest run and not closed, and `waiting`, the merges whose tester
-has not started yet. A tester whose session is gone is left out, except for the first 10 min of its start. A row
+has not started yet. A tester whose session is gone is left out, except for the first 10 min of its start; a queued one of a repo whose testers are switched off since (`offRepos`) is left out. A row
 leads with the session whose work is tested, then its repo and `testing` (its session works), `starting`, `no verdict yet` (stopped without one)
 or `waiting to start` (the dashboard has not loaded the code yet, or the tester's start is still in the queue), and the tester's name; a tap opens the tester's card (not while it is `starting`). The lane's own test run after a mycodebox deploy is not in it. Each row of the Integration and Leases dropdowns carries one time (owner 2026-11-29),
 `12m processing` or `4m queued` (`waitText`; a waiting Integration row shows the bare `4m`, its place `#2` and, on its own line, its integration id): a request since it started or was queued, a lease since it was granted; the Leases dropdown also lists the queued claims
