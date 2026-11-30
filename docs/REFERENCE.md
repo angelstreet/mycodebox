@@ -2300,6 +2300,11 @@ the line does (a caller, a config) starts no tester.
   deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass
   (a failed deploy excepted, below).
 - No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
+  **Except a docs or test only merge** (suggestion 1 of tester-c6c62bbdb6, 2026-11-30: int-1a22da6a7699b3c47 changed one test line
+  and got a tester only because another was out): when git shows no file outside `docs/`, `test/` and `*.md` changed, here and in
+  any failed deploy it carries, it is skipped although a tester is out. The rest of this list still applies, a standing pass included.
+  The tester still out is not answered by the skip: its request stays unjudged, also if it ends with no verdict, and a later merge
+  with code gets a tester again.
 - git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
   nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
 - The merge adds no code file (owner-approved 2026-11-30): a new file, empty or renamed included, outside those three starts a

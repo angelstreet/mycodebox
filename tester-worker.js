@@ -269,10 +269,10 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
       const why = await lineFilesWhy(r, cwd, lineTexts.filter((_, i) => !deferred.some((d) => d.line === String(i + 1))), rows, passRun);
       if (why) return why;
-      if (pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)) return null;   // another tester waits for a restart
-      // a tester started (or that failed to start) since the passing one and gave no verdict: what it was to look at is still open
-      const since = rows.slice(rows.indexOf(passRun) + 1);
-      if (since.some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request))) return null;
+      // another tester waits for a restart, or one started (or failed to start) since the passing one and gave no verdict: what it is to
+      // look at stays open, so only a merge that changes no code may go without one (that tester's own run row stays unjudged)
+      const stillOut = pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)
+        || rows.slice(rows.indexOf(passRun) + 1).some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
       const requests = requestsOf(r.task);
       // a deploy that failed since the pass: its merge got no tester and ships with this deploy, so it must be unrelated too. Only a
       // deploy of the same repo that covers its scope carries it; anything else cannot be told
@@ -282,10 +282,11 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       let a = null;
       for (const mergeSha of [...carried.map((q) => q.mergeSha), r.mergeSha]) {
         a = await relate({ cwd, mergeSha, passSha: passRun.mergeSha, testedShas });
-        if (a?.related !== false) return null;
+        if (a?.related !== false || (stillOut && a.codeFree !== true)) return null;
       }
       const also = carried.length ? ` (so does the failed deploy it carries: ${[...failed].join(', ')})` : '';
-      return `unrelated merge: every line that is not deferred passed (${passRequest}) and ${a.why}${also}`;
+      const out = stillOut ? `; another tester is still out, and no code changed here (docs or tests only)` : '';
+      return `unrelated merge: every line that is not deferred passed (${passRequest}) and ${a.why}${also}${out}`;
     } catch (e) { log.error?.('[tester] related', e.message); return null; }
   }
 
