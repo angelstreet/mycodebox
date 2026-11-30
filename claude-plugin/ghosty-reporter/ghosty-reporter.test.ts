@@ -14,13 +14,13 @@ const settle = () => new Promise<void>((r) => setTimeout(r, 30))
 type Sent = { url: string; headers: Record<string, string>; body: any }
 
 // The world beneath the plugin: env, clock, tmux, token file, ghosty. Returns what ghosty received.
-function world(on: any, opts: { down?: boolean; env?: Record<string, string>; noToken?: boolean; notes?: { id: string; text: string }[]; tmux?: string; receiveOk?: (e: any) => any; slow?: Promise<void> } = {}) {
+function world(on: any, opts: { down?: boolean; env?: Record<string, string>; noToken?: boolean; notes?: { id: string; text: string }[]; tmux?: string; runs?: string[][]; receiveOk?: (e: any) => any; slow?: Promise<void> } = {}) {
   const sent: Sent[] & { attempts?: number; clock?: any } = []
   sent.attempts = 0
   mock.env(on, { ...ENV, ...(opts.env ?? {}) })
   const clock = mock.clock(on, { now: 1_000_000 })
   sent.clock = clock
-  on('process.run', async (_$: any, e: any) => ({ value: { exitCode: 0, stdout: e.argv?.[0] === 'tmux' ? `${opts.tmux ?? 'my-session'}\n` : '', stderr: '' } }))
+  on('process.run', async (_$: any, e: any) => (opts.runs?.push(e.argv), { value: { exitCode: 0, stdout: e.argv?.[0] === 'tmux' ? `${opts.tmux ?? 'my-session'}\n` : '', stderr: '' } }))
   on('fs.read', async () => { if (opts.noToken) throw new Error('ENOENT'); return { value: 'tok-123\n' } })
   // the engine's own bottoms: what each event answers when nobody above changes it
   on('turn.complete', async (_$: any, e: any) => ({ text: e.answer }))
@@ -284,6 +284,22 @@ test('leaseReleaseArgv: only for a tmux session that really ended, with a safe n
   expect(leaseReleaseArgv('s', 'clear')).toBeNull()
   expect(leaseReleaseArgv('s', 'resume')).toBeNull()
   expect(leaseReleaseArgv("a b; rm -rf /", 'logout')).toBeNull()
+})
+
+test('session end: an interactive tmux session releases its leases; a headless child in the same pane does not (bug-9f650428)', async ($, on) => {
+  const runs: string[][] = []
+  world(on, { tmux: 'parent-session', runs })
+  await $.session.start({ surface: 'cli', isInteractive: false, cwd: '/w' } as any)
+  await $.session.end({ reason: 'other', sessionId: 'child' } as any)
+  expect(runs.filter(a => a[0] === 'ssh')).toEqual([])
+})
+
+test('session end: the pane\'s own interactive session releases its leases', async ($, on) => {
+  const runs: string[][] = []
+  world(on, { tmux: 'parent-session', runs })
+  await $.session.start({ surface: 'cli', isInteractive: true, cwd: '/w' } as any)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's' } as any)
+  expect(runs.filter(a => a[0] === 'ssh').map(a => a[a.length - 1])).toEqual(['~/bin/vpt-lease release --agent codebox:parent-session --by session-end --reason session-ended'])
 })
 
 test('session.send reports peer.send with capped text and passes through', async ($, on) => {

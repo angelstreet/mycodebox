@@ -97,7 +97,10 @@ async function notesAfterTool<R extends { additionalContext?: string[] }>($: any
 }
 
 // Fail open: no tmux, no ssh, no proxmox, a slow answer: the lease then simply stays (ghosty releases it later when the session is gone).
+// A headless child (`claude -p` run by a script or by ghosty from inside a session's pane) inherits TMUX and would release
+// the parent session's leases when it exits (bug-9f650428); only the pane's own interactive session releases them.
 async function releaseLeases($: any, reason: unknown): Promise<void> {
+  if (state.headless) return
   try {
     const argv = leaseReleaseArgv((await identity($)).session, reason)
     if (!argv) return
