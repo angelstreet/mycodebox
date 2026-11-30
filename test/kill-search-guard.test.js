@@ -174,6 +174,25 @@ test('a plain, braced or unset-only form of a variable is not enough: it must be
     'pkill -f "$(cat f)/x"', 'pkill -f "`cat f`/x"', 'kill $(pgrep -f "/home/u/$x")']) assert.ok(killFromSearch(c, { cwd }), c);
 });
 
+// a value filled in never supplies the `/` the written pattern lacks (`S=/` would match nearly every process)
+test('pkill: a pattern that is only a variable or $PWD is refused, whatever it holds', () => {
+  for (const set of ['', 'S=/; ', 'S=/tmp/x; ', 'W=$PWD; ', 'W=$PWD; S="${W:?}"; ']) for (const pat of ['$PWD', '${PWD}', '$(pwd)', '${PWD:?}', '${S:?}', '${W:?}', '${S:?}node', 'node$PWD', '$PWD|node', '${S:?}.*']) {
+    assert.ok(killFromSearch(`${set}pkill -f "${pat}"`, { cwd }), `${set}${pat}`);
+  }
+  // a variable that holds an own path typed out brings its slash, as `$S` did before
+  assert.equal(killFromSearch('S=/home/u/wt-mine/server.js; pkill -f "${S:?}"', { cwd }), null);
+});
+
+// tester-ef60c40c11 suggestion 1: an empty W shrinks the pattern to /x
+test('pkill: a variable that was never set, or set behind a cd that can fail, is refused; the rewrite the message names passes', () => {
+  for (const w of ['$W', '${W:?}']) for (const before of ['', 'cd /nope && W=$PWD\n', 'cd /nope && W=$PWD; ', 'cd nope && W=$PWD\n']) {
+    assert.ok(killFromSearch(`${before}pkill -f "${w}/x"`, { cwd }), `${before}${w}`);
+  }
+  const { why } = guardCommand('cd nope && W=$PWD\npkill -f "$W/x"', { cwd });
+  assert.match(why, /`cd <folder> \|\| exit 1; W=\$PWD; pkill -f "\$\{W:\?\}\/server\.js"`/);
+  assert.equal(killFromSearch('cd /home/u/wt-mine || exit 1; W=$PWD; pkill -f "${W:?}/server.js"', { cwd }), null);
+});
+
 test('$PWD and $(pwd) count only while nothing in the command can empty, unset or move them', () => {
   const uses = ['pkill -f "$PWD/"', 'pkill -f "$PWD/node"', 'kill $(pgrep -f "$PWD")', 'pgrep -f "${PWD:?}/x" | xargs kill', 'W=$PWD; pkill -f "${W:?}/node"', 'pkill -f "$(pwd)/node"'];
   for (const use of uses) {

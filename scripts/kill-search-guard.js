@@ -98,6 +98,9 @@ function sure(text, vars) {
   const at = t.search(UNKNOWN);
   return at < 0 ? t : t.slice(0, at);
 }
+// is there a `/` typed in the text, or in a `${S:?}` of it that holds an own path with a typed one (`S=/home/u/wt/s.js`)?
+const typedSlash = (text, typed) => text.includes('/') || [...text.matchAll(GUARDED)].some(([, name]) => typed?.has(name));
+
 const ownWord = (words, vars, cwd) => words.some((w) => ownPath(sure(w, vars), cwd));
 
 // how many `if` / loop / `case` / `{` blocks a simple command opens (+) or closes (-): keywords count only where the shell reads them
@@ -210,6 +213,7 @@ function pwdMoved(list, vars, cwd) {
 // trusted `$PWD` stands for there
 function ownVars(list, end, cwd, counts = (v) => ownPath(v, cwd)) {
   const vars = new Map(), other = new Set();
+  vars.typed = new Set();
   if (hiddenChange(list)) return vars;
   const here = cwd.length > 1 ? cwd : '/home/session/folder';
   if (!list[end]?.remote && !pwdMoved(list, Object.assign(new Map(), { pwd: here }), cwd)) vars.pwd = here;
@@ -217,8 +221,10 @@ function ownVars(list, end, cwd, counts = (v) => ownPath(v, cwd)) {
   for (const { assign, value } of list.slice(0, end)) {
     if (!assign || other.has(assign)) continue;
     const v = sure(value, vars);
+    const typed = ownPath(v, cwd) && typedSlash(value, vars.typed);
     if (!changedElsewhere(list, assign) && counts(v)) vars.set(assign, v);
     else { other.add(assign); vars.delete(assign); }
+    if (typed && vars.has(assign)) vars.typed.add(assign); else vars.typed.delete(assign);
   }
   // `$(..)` commands come last in `list`, so the text decides too: used before it is first set, it was something else (or empty) there
   for (const name of vars.keys()) { const used = list.text.search(new RegExp(`\\$\\{?${name}\\b`)); if (used >= 0 && used < list.text.search(new RegExp(`\\b${name}=`))) vars.delete(name); }
@@ -307,7 +313,8 @@ export function killFromSearch(cmd, { cwd = '' } = {}) {
     if (bin !== 'pkill') continue;
     // this rule takes any path written out, so also one in a `${S:?}` the command surely set (a scratch folder under /tmp)
     const { scoped, patterns } = selection(args), vars = ownVars(list, i, cwd, (v) => v.includes('/'));
-    if (!scoped && !(patterns.length && patterns.every((p) => sure(p, vars).includes('/')))) return { pkill: `pkill ${args.join(' ')}`.trim() };
+    // the `/` must be typed (typedSlash) AND stand in the trusted part: a bare `"$PWD"` or `"${S:?}"` (S=/) brings none of its own
+    if (!scoped && !(patterns.length && patterns.every((p) => typedSlash(p, vars.typed) && sure(p, vars).includes('/')))) return { pkill: `pkill ${args.join(' ')}`.trim() };
   }
   const kill = unnamedKill(list), search = kill && hostSearch(list, cwd);
   return search ? { kill, search } : null;
