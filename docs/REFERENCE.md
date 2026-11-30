@@ -3407,12 +3407,18 @@ Config is `<state>/manager.json`, read live (no restart):
 "focusProjects": { "on": true, "projects": ["mycodebox", "virtualpytest*"], "assign": { "<session>": "<project>" } }
 ```
 
-**Switch off:** set `"on": false` (or remove the key). Example: `cd ~/.local/state/ghosty && jq '.focusProjects.on=false' manager.json > manager.json.new && mv manager.json.new manager.json`.
+**Chip** (2026-11-30): while focus is on, the top bar shows "Focus on · N hidden" (a phone shows the icon and N). N counts what is kept out of Needs you right now: open questions, parked suggestions and sessions stopped waiting for the owner (not held feed notices, not manager wakes).
+Tapping it lists them, read only, with **Turn focus off** (two taps). `GET /api/focus` -> `{ on, items }`. `POST /api/focus` `{ "on": false }` is the owner's dashboard only; it sets `focusProjects.on` and no other key, read at the moment of the write. The dashboard has no switch-on: set `"on": true` in the file.
+A manager-settings save (`POST /api/manager`) keeps what the file says now for every key it did not change (`config-write.js`; before, it wrote back the copy read at server start).
+
+**Switch off by hand:** set `"on": false` (or remove the key). Example: `cd ~/.local/state/ghosty && jq '.focusProjects.on=false' manager.json > manager.json.new && mv manager.json.new manager.json`.
 
 - `projects`: git origin repo names, case ignored; a trailing `*` is a prefix (satellite repos). On with an empty list counts as off.
-- A session's project, first hit wins: `assign`; what ghosty saw while it ran (origin repo of the pane's folder; a Mac session's reported project; a home, Desktop or Downloads folder is none), kept in `<state>/session-projects.json`
+- A session's project, first hit wins: `assign`; the project declared at its start (below); what ghosty saw while it ran (origin repo of the pane's folder; a Mac session's reported project; a home, Desktop or Downloads folder is none), kept in `<state>/session-projects.json`
   because asks and suggestions outlive sessions; for an older one, the folder of its start record, or a Mac session's last stop record. The session name is never read.
-- **No known project = visible.** A session started in a home folder or on a Mac outside a repo needs an `assign` entry to be hidden; `assign` also overrides a repo that does not say what the work is.
+- **Declared at start** (2026-11-30): `cbsession -P <project>`, or `project` on `POST /api/sessions` and `POST /api/history/started` (a repo name; anything else is refused). For a start in a folder that names no repo. Kept in `<state>/session-declared-projects.json` with the tmux start time, so it outlives the session.
+  A later session under the same name never inherits it: every reported start replaces or clears it, and a newer tmux session nobody reported drops it at the next poll. A restore that makes a new tmux session also drops it (the session is then visible).
+- **No known project = visible.** A session started in a home folder or on a Mac outside a repo, with nothing declared, needs an `assign` entry to be hidden; `assign` also overrides a repo that does not say what the work is.
 - The manager's own sessions are never hidden. An ask filed as `manager:<session>` counts as that session's.
 - Hidden for another project's session: card Needs you state, counts and chips (`outOfFocus` on the status row), `GET /api/suggestions/owner` (before twins are merged, so an in-focus twin stays), the voice queue, the push feed,
   Web Push, ntfy and the digest (the item is stored, not sent), and `GET /api/owner-asks` (`focusHidden` lists the ids, so `manager-ask.js` still files the ask and says the owner does not see it). The card itself stays on the board.
