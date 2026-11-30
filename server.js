@@ -134,7 +134,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
-import { createGoalGate, createGoalStore, approvedRound, worthAGoal } from './goal-check.js';
+import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
@@ -783,17 +783,22 @@ const digestCache = new Map();  // since -> { at, body } for GET /api/manager/sc
 async function gitInfo(cwd) {
   const gone = goneCwd(cwd);
   if (!gone) return gitInfoAt(cwd);
+  let failed = false;
   for (const c of projectCandidates(gone, HOME)) {
     if (!existsSync(c)) continue;
     const g = await gitInfoAt(c);
+    failed ||= !!g.failed;
     if (g.project) return { ...g, repo: basename(gone), worktree: basename(gone), branch: null, dirty: null, gone: true };
   }
-  return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null, gone: true };
+  return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null, gone: true, failed };
 }
+
+// Git's own answer that there is nothing to read. Any other error (timeout, spawn failure, a broken read) says nothing about the project.
+const gitSaidNo = (e) => typeof e?.code === 'number' && /not a git repository|ambiguous argument 'HEAD'|no such remote/i.test(e.stderr || '');
 
 async function gitInfoAt(cwd) {
   try {
-    const run = (args) => exec('git', ['-C', cwd, ...args], { timeout: 4000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).then((r) => r.stdout.trim());
+    const run = (args) => exec('git', ['-C', cwd, ...args], { timeout: 4000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } }).then((r) => r.stdout.trim());
     const [top, gitDir, commonDir, branch] = (await run(['rev-parse', '--path-format=absolute',
       '--show-toplevel', '--git-dir', '--git-common-dir', '--abbrev-ref', 'HEAD'])).split('\n');
     let dirty = false;
@@ -805,13 +810,13 @@ async function gitInfoAt(cwd) {
       const m = url.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/);
       if (m) { project = m[2]; github = true; }
       else project = basename(url.replace(/\.git\/?$/, ''));
-    } catch {}
+    } catch (e) { if (!gitSaidNo(e)) throw e; }   // no remote: the folder names it below; a failed read must not
     // linked worktree: its git dir lives under the main repo's .git/worktrees/
     const worktree = gitDir && commonDir && gitDir !== commonDir ? basename(top) : null;
     if (!project) project = basename(worktree ? dirname(commonDir) : top);
-    return { repo: basename(top), project, github, worktree, branch: branch === 'HEAD' ? null : branch, dirty };
-  } catch {
-    return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null };
+    return { repo: basename(top), project, github, worktree, branch: branch === 'HEAD' ? null : branch, dirty, failed: false };
+  } catch (e) {
+    return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null, failed: !gitSaidNo(e) };
   }
 }
 
@@ -823,7 +828,7 @@ async function getMeta(session, cwd) {
     fresh.busy = true;
     metaCache.set(session, fresh);
     const job = (cwd ? gitInfo(cwd) : Promise.resolve({ repo: null, branch: null, dirty: null }))
-      .then((g) => { Object.assign(fresh, g, { cwd, at: Date.now(), busy: false }); });
+      .then((g) => { Object.assign(fresh, g.failed && fresh.at ? {} : g, { cwd, at: Date.now(), busy: false }); });   // a failed re-read keeps what was read
     if (!m || m.cwd !== cwd || !m.at) await job;   // first sight: wait once so the first payload is complete
     m = fresh;
   }
@@ -1347,7 +1352,10 @@ const testerCfg = () => { const t = liveManagerKey('testerWorker'); return typeo
 const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   mode: (repo) => { const c = testerCfg(); if (c.mode === 'off') return 'off'; if (c.mode !== 'live') return 'dry'; const only = typeof c.liveRepos === 'string' ? [c.liveRepos] : c.liveRepos; return !Array.isArray(only) || only.includes(repo) ? 'live' : 'dry'; },
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
-  goalOf: async (dev) => { const g = goals.get(dev); return { goal: g?.goal || '', parts: g?.parts || [] }; },
+  goalOf: async (dev) => {   // the whole "Done when" lines, not the goal check's labels
+    const g = goals.get(dev), inst = history.instances().filter((i) => i.name === dev).sort((a, b) => (b.start || 0) - (a.start || 0))[0];
+    return { goal: g?.goal || '', parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf)) };
+  },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
     await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: 180000 });
@@ -2252,7 +2260,7 @@ async function pollOnce() {
       lastTurn: held && lastTurn?.line ? { ...lastTurn, line: heldLine(held) } : acceptedRec && lastTurn ? { ...lastTurn, line: acceptedLine(acceptedRec) } : lastTurn,   // the card must not say "STATUS: done" (held) or still ask for the acceptance
       replyHash: t.replyHash,
       cwd: meta.cwd, repo: meta.repo, branch: meta.branch, dirty: meta.dirty,
-      project: meta.project ?? null, github: !!meta.github, worktree: meta.worktree ?? null,
+      project: meta.project ?? null, projectUnread: meta.failed || undefined, github: !!meta.github, worktree: meta.worktree ?? null,
       contextLeft: t.contextLeft, model: t.model,
       lease: leaseFor(s.name, sessionNames),
       deployWait: deployWaitFor(s.name, sessionNames, stallOf(s.name)),
@@ -2299,7 +2307,7 @@ async function pollOnce() {
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
   for (const [k, v] of Object.entries(status)) {
     if (k.startsWith('mac:')) focus.observe(k, reportedProject(v.project, v.cwd));
-    else if (v.state !== 'offline') focus.observe(k, v.project);   // an offline row names no project: keep what was seen
+    else if (v.state !== 'offline' && !v.projectUnread) focus.observe(k, v.project);   // offline or a failed lookup names no project: keep what was seen
     if (focus.outOfFocus(k)) v.outOfFocus = true;   // not the owner's turn, not in the voice queue (public/ask-model.js, voice.js)
   }
   // sessions that are gone but still have something open: learn their project before a push or a wake about them is judged

@@ -75,31 +75,46 @@ export function evidenceOf(text) { const t = String(text || ''); return EVIDENCE
 
 // Pure. The task's numbered parts ("1. ...", "2) ...") from the first prompt: the first list of 2..8 consecutive items starting at 1 that is
 // not the cbsession preamble's own steps. Each part is its label (text before a colon, when short) or its first 120 characters.
+// taskLinesOf: the same list uncut, wrapped lines joined on (the tester judges the whole line, not its label).
 const PREAMBLE_STEP = /\b(?:first command|read the handover|write a short summary|then do the work|ask the owner only)\b/i;
-export function taskPartsOf(prompt) {
+const oneLine = (item) => unmark(item.join(' ')).replace(/\s+/g, ' ').trim();
+const labelOf = (item) => { const t = unmark(item[0]).replace(/\s+/g, ' '); const c = /^(.{6,60}?):\s/.exec(t); return (c ? c[1] : t).slice(0, 120); };
+const wraps = (line) => /^\s{2,}\S/.test(line || '') && !/^\s*(?:\(?\d+[.)]|[-*•])\s/.test(line);
+export const taskPartsOf = (prompt) => listOf(prompt).map(labelOf);
+export const taskLinesOf = (prompt) => listOf(prompt).map((i) => oneLine(i).slice(0, 2000));
+// A goal stored before `lines` was kept: they come from the first of its prompts that gives the very same labels, else none.
+export function fullLinesOf(entry, texts = []) {
+  const parts = entry?.parts || [];
+  if (entry?.lines?.length === parts.length) return entry.lines;
+  for (const t of texts) if (parts.length && JSON.stringify(taskPartsOf(t)) === JSON.stringify(parts)) return taskLinesOf(t);
+  return parts;
+}
+// the list's items, each as its first line plus the indented lines that wrap it
+function listOf(prompt) {
   const lines = String(prompt || '').split('\n');
   // a `Done when:` block wins (harness-done-honest 2026-11-11): its numbered or bulleted items are the parts, each judged on its own evidence
   const dw = lines.findIndex((l) => /^\s*(?:[*_#>\s-]*)done[ -]when\b[^:]*:/i.test(l));
   if (dw >= 0) {
     const items = [];
     const inline = lines[dw].replace(/^[^:]*:\s*/, '').trim();
-    if (inline) items.push(inline);
+    if (inline) items.push([inline]);
     for (let j = dw + 1; j < lines.length && items.length < 8; j++) {
       const m = /^\s*(?:\(?\d+[.)]|[-*•])\s+(.+)$/.exec(lines[j]);
-      if (m) items.push(m[1].trim()); else if (!lines[j].trim() && items.length) break; else if (lines[j].trim() && !/^\s{2,}\S/.test(lines[j])) { if (items.length) break; }
+      if (m) items.push([m[1].trim()]); else if (!lines[j].trim() && items.length) break; else if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim()); else if (lines[j].trim() && !/^\s{2,}\S/.test(lines[j])) { if (items.length) break; }
     }
-    if (items.length) return items.map((x) => { const t = unmark(x).replace(/\s+/g, ' '); const c = /^(.{6,60}?):\s/.exec(t); return (c ? c[1] : t).slice(0, 120); });
+    if (items.length) return items;
   }
   for (let i = 0; i < lines.length; i++) {
     if (!/^\s*\(?1[.)]\s+\S/.test(lines[i])) continue;
     const items = [];
     for (let j = i, n = 1; j < lines.length && items.length < 8; j++) {
       const m = new RegExp(`^\\s*\\(?${n}[.)]\\s+(.+)$`).exec(lines[j]);
-      if (m) { items.push(m[1].trim()); n++; continue; }
+      if (m) { items.push([m[1].trim()]); n++; continue; }
       if (/^\s*\(?\d+[.)]\s/.test(lines[j]) || (!lines[j].trim() && !/^\s+\S|^\s*\(?\d+[.)]\s/.test(lines[j + 1] || ''))) break;   // another list, or the list ended
+      if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim());
     }
-    if (items.length < 2 || items.some((x) => PREAMBLE_STEP.test(x))) continue;
-    return items.map((x) => { const t = unmark(x).replace(/\s+/g, ' '); const c = /^(.{6,60}?):\s/.exec(t); return (c ? c[1] : t).slice(0, 120); });
+    if (items.length < 2 || items.some((x) => PREAMBLE_STEP.test(x[0]))) continue;
+    return items;
   }
   return [];
 }
@@ -211,7 +226,7 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
       if (prev && !MACHINE_TEXT_RE.test(String(prev.goal || '')) && !(explicit && !prev.explicit)) return prev;   // a stored machine message is replaced by the first real prompt
       // the same goal text replacing a machine message keeps its task; another goal is another task
       const task = newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined);
-      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
+      all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), lines: goalOnly ? [] : taskLinesOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
       const keys = Object.keys(all);
       for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete all[k];   // bounded
       try { mkdirSync(stateDir, { recursive: true }); writeFileSync(file, JSON.stringify(all)); } catch { /* best effort */ }
