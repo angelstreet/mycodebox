@@ -115,9 +115,10 @@ test('who sent a request: its name, else the owner only for the dashboard itself
 test('server wiring: every route that types for a request names its sender with senderOf', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   for (const [route, re] of [
-    ['send', /p\.startsWith\('\/api\/send\/'\)\) \{[\s\S]{0,500}?const by = senderOf\(req\.headers, payload\);/],
-    ['send-many', /async function sendMany\([^\n]*\n\s*const by = senderOf\(req\.headers, payload\);/],
-    ['mockup objection', /mockups\.object\(mo\[1\], \{ by: senderOf\(req\.headers, b\) \}\)/],
+    ['checked sender', /async function whoSends\(req, body\) \{\n\s*const claimed = senderOf\(req\.headers, body\)/],   // senderOf, then the caller's pane (sender-verify.js)
+    ['send', /p\.startsWith\('\/api\/send\/'\)\) \{[\s\S]{0,500}?const \{ by, sender \} = await whoSends\(req, payload\);/],
+    ['send-many', /async function sendMany\([^\n]*\n\s*const \{ by, sender \} = await whoSends\(req, payload\);/],
+    ['mockup objection', /mockups\.object\(mo\[1\], \{ by: \(await whoSends\(req, b\)\)\.by \}\)/],
     ['revert', /const by = senderOf\(req\.headers, b\);\n\s*const item = await decidedItem/],
     ['voice', /voice\.route\([^\n]*owner: fromDashboard\(req\.headers\)/],
   ]) assert.match(src, re, route);
@@ -139,7 +140,8 @@ test('every script that posts to the send API names itself, and the one that typ
   const senders = readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile())
     .map((f) => [f.name, readFileSync(new URL(f.name, dir), 'utf8')])
     .filter(([, t]) => /curl[^\n]*-X POST[^\n]*\/api\/send|api\(f'\/api\/send/.test(t));
-  assert.deepEqual(senders.map(([n]) => n).sort(), ['manager-fresh.sh', 'manager-watch.sh', 'mm-manager-wake.py']);
+  // session-guard-hook.js posts nothing: its refusal text shows the command, so the `by` check below holds it to the same rule
+  assert.deepEqual(senders.map(([n]) => n).sort(), ['manager-fresh.sh', 'manager-watch.sh', 'mm-manager-wake.py', 'session-guard-hook.js']);
   for (const [name, text] of senders) {
     const posts = text.split('\n').filter((l) => /-X POST[^\n]*\/api\/send|api\(f'\/api\/send/.test(l));
     for (const l of posts) assert.match(l, /['"]by['"]\s*:/, `${name}: ${l.slice(0, 120)}`);
