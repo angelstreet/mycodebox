@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Close reasons that were cut at 300 characters are whole again** — before the over-long reason was refused, it was cut with no mark. The dashboard restores those once, on start, from the suggestion journal, which kept them in full · area: manager
+
 - **A tester closes itself after its verdict** — testers stayed open after posting their verdict until someone closed them by hand; the harness now closes each one 5 minutes after the verdict, hands a refused close (unsaved work, a lease) back to the tester once, and tells the manager once if it is still refused 15 minutes later · area: tester
 
 - **The answer popup offers the real choices** — a question ending in a list like "[1 paid account / 2 free / 3 later]" now gets one button per option that replies with its number, instead of "Yes, continue" · area: sessions

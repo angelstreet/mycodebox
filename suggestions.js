@@ -236,6 +236,20 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     catch (e) { log.error?.('[suggestions] save', e.message); }
   }
   if (fresh) save();
+  // once: close reasons the old code cut at 300 (bug-761c92fc) are put back from the journal, which kept them whole. Only a stored 300 with a
+  // longer journal text that starts with it changes: a whole reason of exactly 300 stays.
+  if (!st.cutWhys) {
+    const cut = [...Object.entries(st.s).flatMap(([session, r]) => (r.items || []).map((i) => [session, i])), ...(st.backlog || []).map((i) => [i.session, i])]
+      .filter(([, i]) => i.closeWhy?.length === 300);
+    let rows = [], restored = 0;
+    if (cut.length) try { rows = readFileSync(journal, 'utf8').split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); } catch {}
+    for (const [session, i] of cut) {
+      const full = rows.findLast((e) => e.session === session && e.n === i.n && e.closed && String(e.why).length > 300 && String(e.why).startsWith(i.closeWhy))?.why;
+      if (full) { i.closeWhy = full; restored++; }
+    }
+    st.cutWhys = now();   // written with the next save; until then the same pass finds the same file
+    if (restored) { save(); log.log?.(`[suggestions] restored ${restored} close reason(s) cut at 300`); }
+  }
   // Items recorded before the reference / built rules (2026-11-27): a line pointing at an earlier item is a duplicate, an item the session reported
   // built (itself, or a later line naming it) is built. Only open or owner-parked items change; idempotent, run at start. -> number of items changed
   function reconcile() {

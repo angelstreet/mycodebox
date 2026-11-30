@@ -1,6 +1,6 @@
 // The tester judges whole "Done when" lines, not the goal check's short labels. Fake names only.
 import { test } from 'node:test';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
@@ -88,4 +88,19 @@ test('a goal stored at the old 300 limit says it was cut in the tester brief; ot
   assert.equal(quotedGoalOf({ goal: old, at: OLD_GOAL_UNTIL }), old);   // stored under the longer limit
   assert.equal(quotedGoalOf({ goal: old.slice(1), at }), old.slice(1));
   assert.equal(quotedGoalOf(null), '');
+});
+
+test('close reasons the old code cut at 300 are restored from the journal once; others stay (bug-761c92fc)', () => {
+  const stateDir = tmp('close-why-old-'), file = join(stateDir, 'suggestions.json');
+  const full = 'the whole reason '.repeat(30).trim(), cut = full.slice(0, 300), whole = 'y'.repeat(300);
+  writeFileSync(file, JSON.stringify({ since: 1, cutMarked: 2, other: 'kept', s: { 'zz-dev': { items: [{ n: 1, text: 'a', closeWhy: cut }, { n: 2, text: 'b', closeWhy: whole }, { n: 3, text: 'c', closeWhy: 'short' }] } },
+    backlog: [{ session: 'zz-gone', n: 1, text: 'd', closed: true, closeWhy: cut }] }));
+  const row = (session, n, why) => JSON.stringify({ session, n, closed: 'built', why });
+  writeFileSync(join(stateDir, 'suggestions.jsonl'), ['not json', row('zz-dev', 1, full), row('zz-dev', 2, whole), row('zz-gone', 1, full)].join('\n') + '\n');
+  createSuggestions({ stateDir, log: {} });
+  const d = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(d.s['zz-dev'].items.map((i) => i.closeWhy), [full, whole, 'short']);
+  assert.equal(d.backlog[0].closeWhy, full);
+  assert.equal(d.other, 'kept');
+  assert.ok(d.cutWhys);
 });
