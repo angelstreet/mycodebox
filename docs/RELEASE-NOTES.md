@@ -8,6 +8,11 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A closed session no longer comes back as a second, unknown one in the history** — a status check that started before the close could add it again; two tests that failed now and then are fixed, one because of this bug and one that relied on a three second timer (suggestion 4) · area: sessions
 
+- **The duplicate-work warning names every matching session** — it named only one, so a session could check the wrong one and build a fix that another was about to ship · area: harness
+
+- **A checked fix no longer leaves the older task reopened because another line waits** — a tester that holds a line can still confirm a linked fix, if it says why that fix has already landed and needs nothing that is still on its way (suggestion 1) · area: testers
+
+- **No more "held" badge on a session card** — a session the manager holds for quota shows only its Resume button; the hold itself works as before. · area: sessions
 - **A session can no longer close another as the owner** — a close sent from a session's own terminal is recorded and judged as that session, whatever name it gives, like a send already is · area: sessions
 
 - **Manager questions say what you decide and what happens if you do nothing, and no codes slip through** — both lines now show on the question card, the list, the phone alert and read-aloud; ids in the answer choices and harness or machine words are sent back · area: needs-you

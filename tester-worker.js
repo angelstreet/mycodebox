@@ -199,8 +199,10 @@ LINKED FIX: this task is linked as the fix of ${linked.length === 1 ? 'a failure
 ${linked.map((l) => `> ${l.fixes}, "Done when" line ${l.line}: ${markCut(oneLine(l.lineText), 2000)}
 ${l.failures.map((f, i) => `>   failure ${i + 1} of ${l.failures.length} (${f.at}, ${f.request}): ${markCut(oneLine(f.proof), PROOF_MAX)}`).join('\n')}`).join('\n')}
 Check each failure above on live dev as well: confirming a task closes every failure listed under it. For a task whose failures you all
-saw gone, add --confirms <its task id> (several: comma separated) to a pass that holds no line, and name the evidence for each failure in
---proof. One of its failures still there, or not checked: leave that task's id out and say so in --proof.
+saw gone, add --confirms <its task id> (several: comma separated) to a pass, and name the evidence for each failure in --proof. A pass
+that holds a line (--waiting) can confirm too, only for a fix that has landed and needs none of the unlanded requests: say why with
+--fix-landed "<what landed carries the fix, and why it needs none of them>". One of its failures still there, not checked, or its fix
+waiting on an unlanded request: leave that task's id out and say so in --proof.
 ` : '';
   return `You are the TESTER of task ${r.task}, not its developer (${dev}). Do not edit, commit or push code; do not message ${dev}.
 
@@ -333,8 +335,8 @@ export function createTesterWorker({
     proof: read().find((v) => v.kind === 'verdict' && v.task === task && v.request === o.request)?.proof || o.detail || '' }));
   const linkedOf = (task) => openLinksOf(task).map(({ link: l, reopens }) => ({ fixes: l.fixes, line: l.line, lineText: l.lineText, by: l.by,
     failures: failuresOf(l.fixes, reopens) }));
-  const closeLinked = (l, from, session, request, upTo) => record(l.fixes, 'linked-pass',
-    { from, session, request, line: l.line, lineText: l.lineText, ...(upTo ? { upTo } : {}) });
+  const closeLinked = (l, from, session, request, upTo, fixLanded) => record(l.fixes, 'linked-pass',
+    { from, session, request, line: l.line, lineText: l.lineText, ...(upTo ? { upTo } : {}), ...(fixLanded ? { fixLanded } : {}) });
 
   const releasedOf = (task) => eventsOf(task).filter((e) => e.kind === 'part-released').map((e) => e.part);
   const unlandedOf = (task, request) => openParts(requestsOf(task), { except: baseId(request), released: releasedOf(task) });
@@ -552,13 +554,17 @@ export function createTesterWorker({
     }
     const confirms = numbers(b.confirms), links = confirms.length ? linkedOf(run.task) : [];
     if (confirms.length) {
-      if (v !== 'pass' || waiting.length || held.length) return { status: 400, body: { ok: false, error: '--confirms goes with a pass that holds and defers no line' } };
+      if (v !== 'pass' || held.length) return { status: 400, body: { ok: false, error: '--confirms goes with a pass that defers no line' } };
       const unknown = confirms.find((id) => !links.some((l) => l.fixes === id));
       if (unknown) return { status: 409, body: { ok: false, error: `${unknown} has no open reopen linked to ${run.task}: post without it (linked now: ${links.map((l) => l.fixes).join(', ') || 'none'})` } };
     }
+    // next to a held line the harness cannot tell which request carries the linked fix: the tester says why it is in what landed
+    const fixLanded = confirms.length && waiting.length ? oneLine(b.fixLanded).slice(0, 600) : '';
+    if (confirms.length && waiting.length && fixLanded.length < 10) return { status: 400, body: { ok: false, unlanded,
+      error: `this pass holds a line and ${unlanded.map(partText).join('; ')} has not landed: --confirms needs --fix-landed "<what landed carries the fix, and why it needs none of the unlanded requests>". If the fix waits on one of them, post without --confirms` } };
     if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
     const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}),
-      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), ...(confirms.length ? { confirms } : {}), proof, mode: run.mode });
+      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), ...(confirms.length ? { confirms } : {}), ...(fixLanded ? { fixLanded } : {}), proof, mode: run.mode });
     // on a task with deferred or held lines a pass names what it covered and what it left out (tasks.js openReopen / dueDeferrals / pendingHolds)
     const out = [...held, ...waiting].filter((d, i, a) => a.findIndex((x) => x.line === d.line) === i);
     const scope = v === 'pass' && (waiting.length || everDeferred(run.task) || eventsOf(run.task).some((e) => e.kind === 'held'))
@@ -577,7 +583,7 @@ export function createTesterWorker({
     const closed = links.filter((l) => confirms.includes(l.fixes));
     // only what was open when this tester was briefed (its first run row): a failure seen since stays open and is listed as still open
     const briefed = closed.length ? read().find((x) => x.kind === 'run' && x.request === request && x.tester === by)?.at : null;
-    for (const l of closed) closeLinked(l, run.task, by, request, briefed);
+    for (const l of closed) closeLinked(l, run.task, by, request, briefed, fixLanded);
     // a pass that did not confirm a linked failure leaves that task reopened: the tester is told in the reply
     const stillOpen = v === 'pass' ? [...new Set(linkedOf(run.task).map((l) => l.fixes))] : [];
     let reopened = null;

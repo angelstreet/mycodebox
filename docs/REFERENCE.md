@@ -2227,8 +2227,12 @@ event on the fixing task with the reopened line and its wording. **The link alon
   reopen opens it again. A tester's close also leaves open a failure recorded after it was briefed (`upTo` on the row; the
   reply's `closedLinked` names the requests it closed). A pass without `--confirms` leaves it open and the reply lists it (`linkedStillOpen`). While a link
   is open, no merge of the fixing task is skipped as unrelated.
-- `--confirms` is refused with `reopen` or `found-bug`, with a held or deferred line (400), and for a task with no open linked
+- `--confirms` is refused with `reopen` or `found-bug`, with a deferred line (400), and for a task with no open linked
   reopen (409); nothing is recorded then.
+- A pass that holds a line (`--waiting`) can confirm too (2026-11-30: a landed, checked fix stayed reopened only because an
+  unrelated line was held). The harness cannot tell which request carries a linked fix, so the tester adds `--fix-landed
+  "<what landed carries the fix, and why it needs none of the unlanded requests>"` (`fixLanded`, kept on the verdict and the
+  `linked-pass` row). Without it: 400, nothing recorded. A fix that waits on an unlanded request is not confirmed.
 - Linked after the fixing task already passed: that tester was never shown the failure, so the developer's link records only.
   The manager's or the owner's link (`--by manager-agent`) closes the reopen with that pass, if it is later than the reopen,
   held and deferred nothing, and the fixing task has no open reopen of its own.
@@ -3544,12 +3548,15 @@ Two sessions built the same checklist message at once and found out from merge c
   The duplicate check runs beside it: no answer or message waits on it.
 - **What is compared:** each approved item against other sessions' suggestions approved **before** it that are not recorded as built, or
   were built in the last 24 h (dropped and refused items never). Only the later session is told, so two never both stand down. A word
-  match keeps the 15 likeliest per item and one Sonnet call says which, if any, is about the same problem. Words alone do not decide:
+  match keeps the 15 likeliest per item and one Sonnet call names **every one** that is about the same problem (until 2026-11-30 it named
+  one: a session was pointed to one of two that were building its fix, and the other one landed). Words alone do not decide:
   the real pair scored 0.21 in a replay where 0.2 flagged 63 of 365 approvals, and its two sessions proposed different remedies.
-- **What the session gets:** one message naming the other session, its item, and whether it is recorded as built. It is a model's reading:
-  the session looks for that work first, and builds what theirs does not cover. A session with no pane becomes a manager event.
+- **What the session gets:** one message naming each matching session, its item, and whether it is recorded as built. It is a model's
+  reading: the session looks for each one's work first, and builds what theirs does not cover. A session with no pane becomes a manager event.
 - **How good it is (replay of 2026-11-30):** it finds the known pairs. It flagged 7 of 36 items in the 25 latest approval rounds, and
-  raised one wrong match in 3 repeats of one round, so treat a warning as "look first", never as "stop".
+  raised one wrong match in 3 repeats of one round, so treat a warning as "look first", never as "stop". Naming every match, old and new
+  wording run once each on the 20 latest approved items: 11 items flagged with 11 names before, 13 with 19 after, no earlier name lost;
+  some added names are only loosely related.
 - **Not covered:** work that is not an approved suggestion (a brief, a filed bug: `found-bug --claim` covers bugs; edits to one file:
   the overlap guard).
 - **Record:** actions log `suggestion-dup-check` (`items`, `compared`, `matches` as `<n>=<session>:<n>`) or `suggestion-dup-error`.
