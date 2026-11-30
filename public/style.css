@@ -3101,6 +3101,7 @@ body.fv-page{ margin:0; background:var(--bg); }
 .alertrow.tiles > .tile.sg{ --c:var(--accent); }
 .alertrow.tiles > .tile.dp{ --c:var(--deploy); } .alertrow.tiles > .tile.dp.wait{ --c:var(--accent); }
 .alertrow.tiles > .tile.in{ --c:var(--done); }
+.alertrow.tiles > .tile.ts{ --c:var(--working); }
 .alertrow.tiles > .tile.ls{ --c:var(--accent); }
 /* owner 2026-11-29: an empty tile is hidden so the others get its room; nothing at all hides the row */
 .alertrow.tiles > .tile.idle{ display:none; }
@@ -3136,7 +3137,7 @@ body.fv-page{ margin:0; background:var(--bg); }
 .tilepop .tgo{ flex:0 0 auto; color:var(--ink-3); }
 .tilepop .tdot{ flex:0 0 auto; width:8px; height:8px; border-radius:50%; background:var(--ink-3); }
 .tilepop .tdot.hot{ background:var(--waiting); } .tilepop .tdot.quiet, .tilepop .tdot.wait, .tilepop .tdot.lease{ background:var(--accent); }
-.tilepop .tdot.run{ background:var(--deploy); } .tilepop .tdot.int{ background:var(--done); }
+.tilepop .tdot.run{ background:var(--deploy); } .tilepop .tdot.int{ background:var(--done); } .tilepop .tdot.test{ background:var(--working); }
 .tilepop .tfoot{ margin-top:4px; padding:7px 8px; background:none; border:0; border-top:1px solid var(--line); border-radius:0 0 7px 7px; color:var(--ink-2); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
 .tilepop .tfoot:hover{ color:var(--ink); background:var(--bg-3); }
 

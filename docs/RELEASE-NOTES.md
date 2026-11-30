@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The top bar shows the tests under way** — a Testing tile beside Integration counts the testers with no verdict yet and the ones waiting for a restart, leads with the session being tested, and lists them per project; a tap opens the tester. · area: dashboard
 - **Suggestion follow-ups no longer stall during busy deploy hours** — retries, plain wording, reminders and unbuilt-work messages waited for five minutes without a restart; they now also run shortly after a start when due, without repeating messages or model calls · area: suggestions
 
 - **Testers only test, then close** — a tester session that gave its verdict is no longer asked for improvement ideas or handed approved ones to build, so testers stop turning into builders and piling up · area: tester
