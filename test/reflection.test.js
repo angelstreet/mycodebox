@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { createGoalGate, reflectionEligible } from '../goal-check.js';
-import { createDoneCheck } from '../done-check.js';
+import { createDoneCheck, MESSAGE_HOLD_MS } from '../done-check.js';
 import { createFinalAccept } from '../final-accept.js';
 import { isReflectionAsk, reflectionQuestion, ASK_WORDS } from '../reflection.js';
 import { roundLineOf, provenItems, ambiguousAnswer, bareNumbersOk, createSuggestions, suggestionsIn, saysNoSuggestions, answersOf, isOwnerTyped, createTypedLog } from '../suggestions.js';
@@ -301,6 +301,20 @@ test('a reply that answers neither way is asked once more and stays not done', a
   assert.equal(r.sent.length, 2);
   assert.match(r.sent[1][1], /your reply does not answer the reflection question, so you are not done/);
   assert.deepEqual(r.hold(silent), { state: 'pending' });
+});
+
+test('the second reflection question is not used up when it cannot be typed: a later check sends it (suggestion 1)', async () => {
+  const r = rig({ parts: PARTS });
+  r.turn(VERIFIED); r.read(VERIFIED); await r.dc.tick();
+  const silent = 'All good.\n' + VERIFIED;
+  // a message reaches the session after the early hold check, while the gate is deciding
+  let asks = 0;
+  const held = r.check({ lastMessageAt: () => (asks++ ? r.now() : null), log: { error() {} } });
+  r.turn(silent); r.read(silent); await held.tick(); held.stop();
+  assert.equal(r.sent.length, 1, 'held at the send');
+  r.advance(MESSAGE_HOLD_MS); await r.dc.tick(); await r.dc.tick();
+  assert.equal(r.sent.length, 2);
+  assert.match(r.sent[1][1], /your reply does not answer the reflection question/);
 });
 
 test('the dashboard: open suggestions read as the owner\'s turn, a pending reflection question still reads done (not green), workers too', () => {
