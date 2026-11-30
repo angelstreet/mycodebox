@@ -536,7 +536,8 @@ migration, customer data"), a `--why` of more than one line, a bare internal id 
 changes nothing** ("keep it as it is", "change nothing", "leave as is", "no change", "do nothing"): there is nothing for the
 owner to decide, so the manager decides it and journals it with `owner-ask.js decide`. Every route into the ledger runs it:
 `scripts/owner-ask.js ask`, `scripts/manager-ask.js ask` (the same flags: `--what`, `--options`, `--recommend` or
-`--recommendation`, `--floor`, `--why`), and the guard's auto-registration. A refused ask writes nothing and exits 2.
+`--recommendation`, `--floor`, `--why`, `--if-nothing`), and the guard's auto-registration. Since 2026-11-30 the gate also needs a
+`--if-nothing` line, options that say what they do and no code words ([READER-SUMMARY](READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)). A refused ask writes nothing and exits 2.
 
 **A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
 GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
@@ -1078,6 +1079,8 @@ would auto-answer (all safety gates above already passed), the policy decides `a
 A hold is stored in `sessions.json` as `held:{by:'manager',reason,at}`, separate from the owner's `paused`,
 
 ### Needs-owner stops are checked first (owner / manager 2026-11-28)
+
+A stop that is the owner's must also be in plain words, or it is sent back first ([READER-SUMMARY](READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)).
 
 Owner: "sometimes when technical i should not be asked to make decision"; "if sonnet hesitate he should ask opus, if opus hesitate should ask
 fable, only then it comes to me if technical". A session the owner started that ends `STATUS: needs-owner: <ask>` is checked by the server

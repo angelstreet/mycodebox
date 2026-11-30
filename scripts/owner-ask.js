@@ -6,7 +6,8 @@
 // Usage:
 //   node scripts/owner-ask.js ask --session <s> --question "<plain words>" \
 //          --what "<2-4 lines: what it is, where, what each option does>" \
-//          --options "1 ...|2 ..." --recommend <n> --floor <floor> --why "<why you>" [--source <session the manager started>]
+//          --options "1 ...|2 ..." --recommend <n> --floor <floor> --why "<why you>" --if-nothing "<what happens with no answer>"
+//          [--source <session the manager started>]
 //   node scripts/owner-ask.js decide --session <s> --decision "<what was decided>" --why "<reason>" --undo "<how to revert>"
 //   node scripts/owner-ask.js help
 //
@@ -17,6 +18,7 @@
 //   - there is no valid floor, or the wording names no risk of that floor
 //   - --why is not one plain line that says what could be lost, exposed or restarted (a list of technical terms
 //     is refused: it tells the owner nothing)
+//   - there is no --if-nothing line, an option does not say what it does, or the wording holds code words (2026-11-30)
 //   - the recommended option changes nothing ("keep it as it is", "change nothing", "do nothing"): there is
 //     nothing for the owner to decide, so decide it yourself and journal it with "owner-ask.js decide"
 //
@@ -39,7 +41,8 @@
 //     --what "The build runner's hosting invoice is overdue and unpaid; the account is suspended in 3 days.
 // Option 1 pays it now and the subscription continues. Option 2 does nothing and the account is suspended." \
 //     --options "1 pay the 40 EUR invoice now|2 let it lapse and lose the account" --recommend 1 \
-//     --floor money --why "It spends the owner's money: the account could be suspended and the builds stop."
+//     --floor money --why "It spends the owner's money: the account could be suspended and the builds stop." \
+//     --if-nothing "The account is suspended in 3 days and builds stop."
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -72,7 +75,8 @@ function help() {
   return `usage:
   node scripts/owner-ask.js ask --session <s> --question "<plain words>" \\
                           --what "<2-4 lines: what it is, where, what each option does>" \\
-                          --options "1 ...|2 ..." --recommend <n> --floor <floor> --why "<why you>"
+                          --options "1 ...|2 ..." --recommend <n> --floor <floor> --why "<why you>" \\
+                          --if-nothing "<what happens if the owner does not answer>"
   node scripts/owner-ask.js decide --session <s> --decision "<what was decided>" --why "<reason>" --undo "<how to revert>"
 
 floors (the only reasons a question may reach the owner):
@@ -81,6 +85,8 @@ floors (the only reasons a question may reach the owner):
 the gate refuses (owner, 2026-10-25):
   - an ask under any floor that has the owner add, enter, copy or provide a secret, without --searched "<setting
     names> looked for in <places>" and --why-not-reuse "<why no existing copy can be used>" (names and places, never a value)
+  - no --if-nothing, an option that does not say what it does, or code words (commands, files, setting names,
+    "deploy", "branch", "lease"): everyday words only (owner 2026-11-30)
   - a --why that is not one plain line naming what could be lost, exposed or restarted
   - a recommended option that changes nothing ("keep it as it is", "change nothing", "do nothing"):
     decide it yourself and journal it with "owner-ask.js decide"
@@ -109,7 +115,7 @@ async function main() {
     const r = await fileAsk(ASKS_FILE, {
       session: route.session, source: route.source, question: f.question, what: f.what, options: opts(f),
       recommend: f.recommend || f.recommendation, recommendation: f.recommendation || f.recommend,
-      floor: f.floor, why: f.why, supersedes: f.supersedes,
+      floor: f.floor, why: f.why, ifNothing: f['if-nothing'], supersedes: f.supersedes,
       searched: f.searched, whyNotReuse: f['why-not-reuse'],
     });
     if (!r.ok) fail(r.why);

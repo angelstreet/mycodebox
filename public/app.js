@@ -1681,7 +1681,7 @@ function renderAttention() {
   const mgrAsks = unattachedAsks(state.ownerAsks, state.status, state.sessions);
   // the parked suggestions are never counted as "needs you" (owner 2026-11-27): they have their own tile (renderSuggBar)
   const total = names.length + mgrAsks.length;
-  const line = (n) => { const a = state.status[n]?.triage?.ai; return a ? (a.proposed_reply ? `AI: \u201c${a.proposed_reply}\u201d` : 'AI: needs you') : ''; };
+  const line = (n) => { if (state.status[n]?.ownerAsk) return state.status[n].ownerAsk; const a = state.status[n]?.triage?.ai; return a ? (a.proposed_reply ? `AI: \u201c${a.proposed_reply}\u201d` : 'AI: needs you') : ''; };
   const label = (k) => (k === 'owner-direct' || k === 'owner' ? 'for you' : displayName(k));
   // TTS text for the chip (Q94=2, every surface gets the audio chip). Reads aloud what the
   // chip's title would show on hover — for waiting sessions that's the AI line, for sessions
@@ -2735,7 +2735,7 @@ function syncManagerWhy(el, n) {
   const why = ['manager', 'starter'].includes(listStateOf(n)) ? managerReasonOf(state.status[n]) : '';
   el.classList.toggle('hidden', !why);
   el.classList.toggle('starter', listStateOf(n) === 'starter');
-  if (el.title !== why) { el.title = why; el.textContent = why.replace(/^needs the manager: /, ''); }
+  if (el.title !== why) { el.title = why; el.textContent = why.replace(/^for the manager, not for you: /, 'Not for you (manager): '); }
 }
 function prefillDock(n, text) {
   focusSession(n);

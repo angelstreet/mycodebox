@@ -1610,6 +1610,8 @@ const ownerStopTriageMode = () => { try { return readManagerConfig().ownerStopTr
 // from "Decided for you" (owner 2026-11-28). manager.json `ownerStopProceed` live (default) | off.
 const ownerStopProceedMode = () => { try { return readManagerConfig().ownerStopProceed === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
 const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, proceedMode: ownerStopProceedMode, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
+  rewrite: (session, text) => harnessSend(session, text),   // an owner's stop not in plain words goes back first (plain-ask.js)
+  canRewrite: (session) => !finalAccepted(session),   // an accepted final result is over: no message may start it again
   ask: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage' }).catch(() => {}); } }),
   askSecond: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage (Fable)' }).catch(() => {}); } }),
   toManager: ({ session, question, why, source }) => {
@@ -2227,7 +2229,10 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   // The agent's STATUS verdict + what the turn took (elapsed, tokens) + its own info, first in the body so every cut keeps it.
   const lt = turnMeter.get(session);
   const turn = suggestions.openOf(session).length ? null : lt && meta?.status ? { ...lt, status: meta.status, info: meta.info ?? lt.info } : lt;   // no "STATUS: done" line over open suggestions
-  const line = turn ? statusMeterLine(turn) : null;
+  // the owner's stop in plain words replaces the technical STATUS line in the push (plain-ask.js)
+  const plain = waiting || kind === 'done' ? ownerStopTriage.plainOf(session) : '';
+  if (plain) body = plain;
+  const line = turn && !plain ? statusMeterLine(turn) : null;
   if (line) body = [line, body && !/^\s*[*_`]*STATUS:/i.test(String(body)) ? body : null].filter(Boolean).join('\n');   // a body that is the STATUS line itself is replaced by the metered one
   const vi = waiting ? voiceItemOf(session, kind, stateHint) : null;   // a stop the owner can answer by voice / from the notification buttons
   alert(`${session}:${kind}`, {
@@ -2420,7 +2425,11 @@ async function pollOnce() {
     if (heldNow) pendingDone.add(s.name); else pendingDone.delete(s.name);
     // a needs-owner stop of an owner-started session: checked before the owner hears of it (owner-stop-triage.js); a new turn drops the old check
     const stopLine = doneText ? lastStatus(doneText) : null;
-    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !starterOf(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    const suggLine = stopLine?.kind === 'needs-owner' && /^improvement suggestions\b/i.test(stopLine.text || '');
+    const step = doneText && managerOwned(s.name) ? ownerStep(s.name, stallOf(s.name)) : false;
+    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !starterOf(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !suggLine) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    // a person-only step of a manager-started session reaches the owner too: the same plain-words rule
+    else if (step === 'line' && stopLine) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText, direct: true });
     else if (state === 'working' || (state === 'done' && doneText)) ownerStopTriage.clear(s.name);
 
     // Notifications: transitions only, never on first sight.
@@ -2475,7 +2484,9 @@ async function pollOnce() {
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
       ...(() => { const st = starterOf(s.name); return st ? { starter: st } : {}; })(),   // its live spawner answers it (owner 2026-11-30): never the owner's turn
-      ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
+      // 'pending' (Opus checks it) | 'manager' (technical) | 'rewrite' (back for plain words) | 'answered' (its suggestion line is answered): not the owner's turn
+      ...(() => { const v = suggLine && suggestions.allAnswered(s.name) ? 'answered' : ownerStopTriage.stateOf(s.name); return v ? { ownerStop: v } : {}; })(),
+      ...(ownerStopTriage.plainOf(s.name) ? { ownerAsk: ownerStopTriage.plainOf(s.name) } : {}),   // what the owner reads instead of the STATUS line
       ...(() => { const f = standbyFlagsOf(s.name); return { managerSession: loadManagerSessions().includes(s.name) || f.standby, standby: f.standby, hidden: f.hidden }; })(),   // operational manager stops are not NEEDS YOU; a standby in shadow is hidden entirely
       stall: stallOf(s.name),
       triage: triageOf(s.name),
