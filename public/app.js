@@ -35,7 +35,7 @@ import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
-import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
+import { parkedRowsHtml, parkedNoteHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { buildStep } from '/build-reload.js';
@@ -1737,7 +1737,7 @@ function showParked(anchor) {
   const project = tileProject('sg');
   const m = suggestionsModel(state.parked || [], { undelivered: state.undelivered || [], project, projectFor: projectOf });
   pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
-    ? (m.shown.length ? parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
+    ? (m.shown.length ? parkedNoteHtml(m.shown) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
     : noneForHtml(project));
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
@@ -5884,7 +5884,7 @@ async function pollParked() {
     const j = await r.json();
     const items = j.items || [], undelivered = j.undelivered || [];
     const lostKey = JSON.stringify(undelivered.map((i) => [i.session, i.n, i.by]));
-    const key = JSON.stringify(items.map((i) => [i.session, i.n]));
+    const key = JSON.stringify(items.map((i) => [i.session, i.n, i.plain || '']));
     if (key === state.parkedKey && lostKey === state.undeliveredKey) return;
     state.parkedKey = key; state.parked = items;
     state.undeliveredKey = lostKey; state.undelivered = undelivered;

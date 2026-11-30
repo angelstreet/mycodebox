@@ -5,18 +5,26 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // items: GET /api/suggestions/owner .items -> the strip chip, or '' when none.
 export function parkedChipHtml(items = []) {
   if (!items.length) return '';
-  const title = items.map((i) => `${i.session} ${i.n}. ${i.text}`).join('\n');
+  const title = items.map((i) => `${i.session} ${i.n}. ${i.plain || i.text}`).join('\n');
   return `<button data-parked="1" title="${esc(title)}">suggestions · ${items.length}</button>`;
 }
 
 // One row per item: session, the suggestion, Opus's proposal (green), then Yes / No; why it is the owner's is the row's hover text.
 export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
+  // the everyday-words text when there is one (suggestion-plain.js); the session's own words stay in the hover text
+  const said = (i) => i.plain || i.text;
   const why = (i) => (i.open ? 'Not triaged yet; no session waits on it' : i.floor ? `Owner only: ${i.floor}` : `Opus in doubt${i.why ? `: ${i.why}` : ''}`);
   // no header and no proposal line (owner 2026-11-29): the button Opus proposes carries the green border, as the Needs you answers do
   const rec = (i, a) => (!i.open && (i.proposed || 'no') === a ? ' rec' : '');
-  return items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b>${(i.also || []).map((t) => ` <b>+ ${esc(name(t.session))} · ${esc(t.n)}</b>`).join('')} ${esc(i.text)}`
+  return items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(i.plain ? `${why(i)}\n${i.text}` : why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b>${(i.also || []).map((t) => ` <b>+ ${esc(name(t.session))} · ${esc(t.n)}</b>`).join('')} ${esc(said(i))}`
+      + (i.open && items.some((x) => !x.open) ? '<div class="undnote">Still being sorted: it may be built without you</div>' : '')
       + `<div class="prkbtns"><button class="prk-yes${rec(i, 'yes')}" data-a="yes">Yes</button><button class="prk-no${rec(i, 'no')}" data-a="no">No</button></div></div>`).join('');
 }
+
+// One line above the rows that wait for the owner: what each answer does, and what happens with none. A list still being sorted has none,
+// as such an item may be approved without the owner.
+export const parkedNoteHtml = (items = []) => (items.some((i) => !i.open)
+  ? '<div class="prknote">Yes: it gets built. No: it is dropped. If you do nothing: it is not built and nothing waits for you.</div>' : '');
 
 // Approved for a Mac session, with no confirmation that it arrived (suggestions.js undelivered). The row says who approved it; an approval that
 // is not the owner's takes the owner's Yes (keep) or No (drop), as nothing has reached the session yet (owner 2026-11-30).

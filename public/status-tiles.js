@@ -73,7 +73,7 @@ export function suggestionsModel(parked = [], { name = (s) => s, undelivered = [
   const first = shown[0] || lost[0];
   if (!first) return { ...base, ...noneFor(project, rows.length) };
   const sessions = new Set(shown.flatMap(sessionsIn)).size;
-  return { ...base, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: lost.length ? `${lost.length} not delivered` : (sessions > 1 ? `${sessions} sessions` : '') };
+  return { ...base, line: `<b>${esc(name(first.session))}</b> · ${esc(first.plain || first.text)}`, meta: lost.length ? `${lost.length} not delivered` : (sessions > 1 ? `${sessions} sessions` : '') };
 }
 
 // ---- Deploying ----

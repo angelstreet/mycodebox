@@ -151,6 +151,7 @@ const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
 const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
+import { PLAIN_SYSTEM } from './suggestion-plain.js';
 import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
@@ -1589,6 +1590,8 @@ const startRound = (name, approved) => { void dupCheck.check(name, approved); re
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
   askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
+  // the owner reads a suggestion in everyday words (suggestion-plain.js)
+  askPlain: (prompt) => askOpusOnAccounts(prompt, { system: PLAIN_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-plain'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion plain words' }).catch(() => {}); } }),
   onApproved: startRound,
   onReconsidered: (name, answered) => {
     if (!answered.length) return;
@@ -4974,7 +4977,7 @@ server.listen(PORT, HOST, async () => {
   setInterval(() => wakeOutcomeTick().catch((e) => console.error('[wake-outcome]', e.message)), 60000).unref?.();
   setInterval(() => { try { suggestionTriage.sweep(); } catch (e) { console.error('[triage] sweep', e.message); } }, 5 * 60000).unref?.();
   // parked items from before the Fable step get one Fable read, three sessions per sweep; approved items whose session is gone go to the manager once each
-  setInterval(() => { suggestionTriage.reconsider().then(() => suggestionTriage.recheck()).catch((e) => console.error('[triage] reconsider', e.message)).then(remindUndelivered).catch((e) => console.error('[suggestions] remind', e.message)); tellBacklog().catch((e) => console.error('[suggestions] backlog', e.message)); }, 5 * 60000).unref?.();   // a triage that errored is retried, not left unanswered
+  setInterval(() => { suggestionTriage.reconsider().then(() => suggestionTriage.recheck()).then(() => suggestionTriage.plain()).catch((e) => console.error('[triage] reconsider', e.message)).then(remindUndelivered).catch((e) => console.error('[suggestions] remind', e.message)); tellBacklog().catch((e) => console.error('[suggestions] backlog', e.message)); }, 5 * 60000).unref?.();   // a triage that errored is retried, not left unanswered
   setInterval(quotaTick, 60000);
   setInterval(() => {   // tell the owner before the window is gone: one session past sharePct of the window's calls
     try {

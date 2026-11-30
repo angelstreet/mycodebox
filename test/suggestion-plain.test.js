@@ -1,0 +1,56 @@
+// Suggestions left to the owner are shown in everyday words (suggestion 1 of tester-7e196cb92e, 2026-11-30). All names are fakes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { plainGaps, writePlain } from '../suggestion-plain.js';
+import { createSuggestions } from '../suggestions.js';
+import { createSuggestionTriage } from '../suggestion-triage.js';
+import { parkedRowsHtml, parkedNoteHtml } from '../public/parked-view.js';
+
+const TECH = 'add a --json switch to server.js so the harness reads ownerStop from the lane';
+const PLAIN = 'Add a button that shows what the system decided for you today.';
+
+test('a text with code words, or too short, is refused', () => {
+  assert.match(plainGaps(TECH), /technical words/);
+  assert.match(plainGaps('Do it'), /too short/);
+  assert.equal(plainGaps(PLAIN), '');
+});
+
+test('a refused text is sent back to its writer once, with what was wrong', async () => {
+  const prompts = [];
+  const r = await writePlain([{ n: 1, text: TECH }], async (p) => { prompts.push(p); return { ok: true, text: prompts.length === 1 ? `1: ${TECH}` : `1: ${PLAIN}` }; });
+  assert.deepEqual(r.texts, { 1: PLAIN });
+  assert.match(prompts[1], /was refused: technical words/);
+  const never = await writePlain([{ n: 1, text: TECH }], async () => ({ ok: true, text: `1: ${TECH}` }));
+  assert.deepEqual(never.texts, {});
+});
+
+test('an owner item gets its everyday text in the ledger and in the list; its own words stay in the hover text', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ledger = createSuggestions({ stateDir: dir });
+  ledger.observe('zz-a', `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
+  assert.equal(ledger.openOf('zz-a').length, 1);
+  let reply = { ok: false, error: 'limit' };
+  const triage = createSuggestionTriage({ stateDir: dir, ledger, askPlain: async () => reply, ask: async () => ({ ok: true, text: '1: OWNER feature proposed yes - new' }),
+    send: async () => {}, apply: async (n, d) => { ledger.triaged(n, d); } });
+  await triage.triage('zz-a');
+  await triage.plain();
+  for (let i = 0; i < 4; i++) await triage.plain();   // a writer that cannot be reached costs no try
+  assert.equal(ledger.toPlain().length, 1);
+  reply = { ok: true, text: `1: ${PLAIN}` };
+  assert.deepEqual(await triage.plain(), ['zz-a']);
+  const items = ledger.ownerItems();
+  assert.equal(items[0].plain, PLAIN);
+  const html = parkedRowsHtml(items);
+  assert.match(html, new RegExp(`</b> ${PLAIN.replace('.', '\\.')}`));
+  assert.match(html, /title="[^"]*--json switch/);
+  assert.match(parkedNoteHtml(items), /If you do nothing: it is not built/);
+  assert.equal(ledger.toPlain().length, 0);
+});
+
+test('a list still being sorted does not promise that nothing is built', () => {
+  assert.equal(parkedNoteHtml([{ session: 's', n: 1, text: 't', open: true }]), '');
+});
