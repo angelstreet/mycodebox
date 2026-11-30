@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester is shown where each line's work landed** — its brief lists the merges made for the task and by its developer, and names the one for a suggestion when a commit message says so, so work merged earlier is not judged missing · area: testing
+
 - **The answer popup offers the real choices** — a question ending in a list like "[1 paid account / 2 free / 3 later]" now gets one button per option that replies with its number, instead of "Yes, continue" · area: sessions
 
 - **The feed says when a queued message could not be confirmed** — when mycodebox gives up without knowing the result, you can check the session instead of seeing nothing · area: sessions

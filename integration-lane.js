@@ -3052,6 +3052,23 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       }
       return out;
     },
+    // (tester-worker.js) what landed for a task: its merged requests, and the developer's merged since `sinceMs` whatever task they carry
+    // (2026-11-30: a developer passed the earlier round's --task, and the tester was not shown the merge with the work).
+    // -> oldest first [{ id, repo, branch, task, mergeSha, commits: [{ sha, message }] }]; commits = what the merge brought into its target
+    async landedFor({ task = null, session = null, sinceMs = null } = {}) {
+      const mergedAt = (r) => Date.parse(r.times?.mergedAt || r.endedAt || '') || 0;
+      const mine = [...reqs.values()].filter((r) => r.mergeSha && !r.revertOf && !['returned_after_deploy', 'cancelled'].includes(r.state)
+        && ((task && r.task === task) || (session && sinceMs != null && (r.forSession || r.session) === session && mergedAt(r) >= sinceMs)))
+        .sort((a, b) => mergedAt(a) - mergedAt(b)).slice(-30);
+      const out = [];
+      for (const r of mine) {
+        const c = repoCfg(r.repo);
+        const g = c && r.targetBase ? await git(['log', '--no-merges', '--format=%H%x1f%B%x1e', '-n', '30', `${r.targetBase}..${r.mergeSha}`], { cwd: c.clone }) : null;
+        const commits = g?.code === 0 ? g.out.split('\x1e').map((x) => x.trim()).filter(Boolean).map((x) => { const [sha, message = ''] = x.split('\x1f'); return { sha, message }; }) : [];
+        out.push({ id: r.id, repo: r.repo, branch: r.branch, task: r.task || null, mergeSha: r.mergeSha, commits });
+      }
+      return out;
+    },
     config: () => cfgAll(),
     repoKeys: () => Object.keys(cfgAll().repos),
 
