@@ -1970,7 +1970,8 @@ a verdict for a request with no row is taken from its own tester (`tester-<id ta
 a passed line next to another bug left the reopen open), never by a deploy or a live match alone. The line must have the same number
 and the same wording as in the reopening run (a later round has its own "line 1"); a plain `found-bug` closes nothing, and neither
 does a reopen recorded before this change, or one from a rebuilt row (no wording kept: only a `pass`). With two lines reopened,
-each closes on its own. `--passed` is refused on `pass` and `reopen`, and for a number that is not a line of the brief. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
+each closes on its own. `--passed` is refused on `pass` and `reopen`, and for a number that is not a line of the brief. `reopen --line` takes one line number of the brief the same way (2026-11-30: a typo saved
+no wording, so `--passed` could not close it); a run with no recorded lines checks the number's form only. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
 "dirs": { "<repo>": "<main checkout>" }, "model": "sonnet", "liveRepos": ["<repo>"] }`; with `liveRepos`, `live` applies to those
 repos only and the others stay `dry`. Read live (no restart: the file is parsed again when it changes). Default `dry`: one row per due request with `wouldStart`, nothing
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the

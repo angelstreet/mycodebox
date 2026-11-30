@@ -198,6 +198,25 @@ test('found-bug closes an earlier tester reopen only for a line it records as pa
   assert.equal(wrong.status, 400); assert.match(wrong.body.error, /found-bug only/);
 });
 
+test('reopen takes only a line number of the brief; a run with no recorded lines checks the form only', async () => {
+  const proof = '2. ran it on live dev: fails';
+  const x = world('live');
+  await x.w.onLane(req(), FINAL);
+  const post = (line) => x.w.verdict({ request: req().id, verdict: 'reopen', line, proof, by: testerName(req()) });
+  for (const bad of ['3', '0', '02', '2.', '1,2', 'two']) {
+    const r = await post(bad);
+    assert.equal(r.status, 400, bad); assert.match(r.body.error, /line number of the brief, 1 to 2/);
+  }
+  assert.equal(x.tasks.openReopen(TASK), null); assert.equal(x.sent.length, 0); assert.equal(x.w.read().filter((r) => r.kind === 'verdict').length, 0);
+  assert.equal((await post(' 2 ')).status, 200);
+  assert.equal(x.tasks.openReopen(TASK).line, '2'); assert.equal(x.tasks.openReopen(TASK).lineText, 'npm test passes');
+  const none = world('live', { goalOf: async () => ({ goal: '', parts: [] }) });
+  await none.w.onLane(req(), FINAL);
+  const bad = await none.w.verdict({ request: req().id, verdict: 'reopen', line: 'two', proof, by: testerName(req()) });
+  assert.equal(bad.status, 400); assert.match(bad.body.error, /1, 2, \.\.\./);
+  assert.equal((await none.w.verdict({ request: req().id, verdict: 'reopen', line: 4, proof, by: testerName(req()) })).status, 200);
+});
+
 test('passing one reopened line leaves another line\'s tester reopen open; a good deploy still closes no tester reopen', () => {
   const t = createTasks({ stateDir: tmp('tasks-passed-') });
   t.reopen(TASK, { request: 'int-1', cause: 'tester', line: '1', lineText: 'one' });
