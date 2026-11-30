@@ -230,7 +230,7 @@ import { cachedScorecard } from './scorecard.js';
 import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './deploy-runner.js';
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
 import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
-import { ownerPeer, localRule } from './owner-peer.js';
+import { ownerPeer, localRule, approvedDevices } from './owner-peer.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -1801,7 +1801,7 @@ function fromOwnerScreen(req) {
   if (!ownerScreens.has(req)) {
     let r = { ok: false };
     if (fromDashboard(req.headers)) {
-      r = ownerPeer({ remoteAddress: req.socket.remoteAddress, remotePort: req.socket.remotePort, localPort: req.socket.localPort, headers: req.headers }, { rule: OWNER_LOCAL, loopbackOnly: isLoopback(HOST) || HOST === 'localhost' });
+      r = ownerPeer({ remoteAddress: req.socket.remoteAddress, remotePort: req.socket.remotePort, localPort: req.socket.localPort, headers: req.headers }, { rule: OWNER_LOCAL, loopbackOnly: isLoopback(HOST) || HOST === 'localhost', approved: approvedDevices(join(STATE_DIR, 'owner-devices.json')) });
       if (Date.now() - (ownerPeerLogged.get(r.why) || 0) > 60_000) { ownerPeerLogged.set(r.why, Date.now()); console.log(`[owner-screen] ${r.ok ? 'counted' : 'NOT counted'} as the owner's dashboard: ${r.why}`); }
     }
     ownerScreens.set(req, r.ok);

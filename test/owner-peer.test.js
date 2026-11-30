@@ -2,17 +2,35 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, readFileSync, existsSync } from 'node:fs';
-import { ownerPeer, peerUids, localRule } from '../owner-peer.js';
+import { ownerPeer, peerUids, localRule, approvedDevices } from '../owner-peer.js';
 import { start } from '../scripts/test-dashboard.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
 
 const own = new Set(['192.0.2.10', '2001:db8::10']);
-const judge = (remoteAddress, { xff, uids = [1000], rule = 'auto', loopbackOnly = false } = {}) => ownerPeer(
-  { remoteAddress, remotePort: 5000, localPort: 7777, headers: xff ? { 'x-forwarded-for': xff } : {} }, { rule, loopbackOnly, own, uids: () => uids }).ok;
+const verdict = (remoteAddress, { xff, uids = [1000], rule = 'auto', loopbackOnly = false, approved } = {}) => ownerPeer(
+  { remoteAddress, remotePort: 5000, localPort: 7777, headers: xff ? { 'x-forwarded-for': xff } : {} }, { rule, loopbackOnly, own, uids: () => uids, approved });
+const judge = (...a) => verdict(...a).ok;
 
-test('another machine is the owner screen; this host is only through a root proxy naming another machine', () => {
-  assert.equal(judge('192.0.2.99'), true);
-  assert.equal(judge('::ffff:192.0.2.99'), true);
+test('another machine connecting directly counts only when it is an approved device', () => {
+  const approved = approvedDevices('f', () => JSON.stringify({ '192.0.2.50': 'phone', '2001:DB8::50': 'laptop' }));
+  assert.equal(judge('192.0.2.99'), false, 'no list');
+  assert.equal(judge('192.0.2.99', { approved }), false);
+  assert.equal(judge('192.0.2.99', { approved, xff: '192.0.2.50' }), false, 'naming an approved device in a header');
+  assert.equal(judge('192.0.2.99', { approved, uids: [0] }), false);
+  assert.equal(judge('192.0.2.50', { approved }), true);
+  assert.equal(judge('::ffff:192.0.2.50', { approved }), true);
+  assert.equal(judge('2001:db8::50', { approved }), true);
+  assert.match(verdict('192.0.2.99', { approved }).why, /192\.0\.2\.99.*not an approved device/);
+  assert.equal(judge('127.0.0.1', { approved: approvedDevices('f', () => '{"127.0.0.1":"x"}') }), false, 'a list entry never lets this host in');
+  assert.equal(judge('192.0.2.10', { approved: approvedDevices('f', () => '{"192.0.2.10":"x"}') }), false);
+});
+
+test('the device list: missing, broken or the wrong shape approves nothing', () => {
+  for (const text of ['', 'null', '["192.0.2.50"]', '"x"', '{']) assert.equal(approvedDevices('f', () => text).size, 0, text);
+  assert.equal(approvedDevices('/nonexistent/owner-devices.json').size, 0);
+});
+
+test('this host counts only through a root proxy naming another machine', () => {
   for (const a of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '192.0.2.10', '::ffff:192.0.2.10', '2001:DB8::10']) {
     assert.equal(judge(a), false, a);
     assert.equal(judge(a, { xff: '192.0.2.99' }), false, `${a}: a script forging the proxy header`);
