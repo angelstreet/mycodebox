@@ -60,7 +60,11 @@ const readJson = (p, d) => { try { return JSON.parse(readFileSync(p, 'utf8')); }
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const st = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local/state/ghosty');
   // no tester state here (a test's temp HOME, a box without testers): nothing to explain, and the host's tmux is not read
-  if (!existsSync(join(st, 'tester'))) { console.log(JSON.stringify({ summary: 'no tester state on this box', report: '- skipped', findings: [], results: [] })); process.exit(0); }
+  if (!existsSync(join(st, 'tester'))) console.log(JSON.stringify({ summary: 'no tester state on this box', report: '- skipped', findings: [], results: [] }));
+  else main(st);
+}
+
+function main(st) {
   let rows = [];
   try { rows = readFileSync(join(st, 'tester', 'runs.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch {}
   let open = [];
