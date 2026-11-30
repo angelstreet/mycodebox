@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A mycodebox deploy no longer fails when two git fetches collide** — the live checkout's fetch is tried again after a ref-lock race instead of refusing the deploy · area: integration
+
 - **A session waiting on its integration hears the result within a minute** — a result kept back because the session read as busy now goes in once the session has sat idle at its prompt for a minute, instead of after 5; a held one is logged with the reason · area: integration
 
 - **Copied browser details no longer make a script count as you** — a script on the dashboard's own machine that faked them closed a money question; an answer or approval now counts only from another device, directly or through Tailscale's proxy (a browser on that machine itself needs `GHOSTY_OWNER_LOCAL=allow`) · area: needs-you
