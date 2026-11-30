@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session can no longer close another as the owner** — a close sent from a session's own terminal is recorded and judged as that session, whatever name it gives, like a send already is · area: sessions
+
 - **Manager questions say what you decide and what happens if you do nothing, and no codes slip through** — both lines now show on the question card, the list, the phone alert and read-aloud; ids in the answer choices and harness or machine words are sent back · area: needs-you
 
 - **The test after a deploy now finishes even when the dashboard restarts** — each restart used to start it over, so with frequent deploys many changes waited a long time with no result; now the next start picks up the same run and saves what it found (suggestion 2) · area: testing

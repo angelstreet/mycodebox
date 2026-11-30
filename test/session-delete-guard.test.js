@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { callerOf, deleteVerdict } from '../session-delete-guard.js';
+import { callerOf, closeCaller, deleteVerdict } from '../session-delete-guard.js';
+import { recordedSender } from '../sender-verify.js';
 import { appendJsonLine, oneJsonLine } from '../jsonl-append.js';
 import { classifyTrigger } from '../manager-wakes.js';
 import { ownerStepIns } from '../scorecard.js';
@@ -71,4 +72,15 @@ test('ownerStepIns counts only answered owner stops in the window', () => {
   const r = (by, at, resolution = 'answered') => ({ by, at, resolution });
   const recs = [r('owner', '2026-11-10T10:00:00Z'), r('owner-voice', '2026-11-10T11:00:00Z'), r('manager', '2026-11-10T12:00:00Z'), r('unknown', '2026-11-10T12:00:00Z'), r('owner', '2026-11-10T13:00:00Z', 'superseded'), r('owner', '2026-11-12T10:00:00Z')];
   assert.equal(ownerStepIns(recs, Date.parse('2026-11-10T00:00:00Z'), Date.parse('2026-11-11T00:00:00Z')), 2);
+});
+
+test('closeCaller: a local pane cannot close as the owner; it is recorded as itself and judged so (2026-11-30)', () => {
+  const found = { session: 'codebox-storage', sessions: ['codebox-storage', 'zz-close-dirty'] };
+  const rec = (c, f) => recordedSender(c, f);
+  assert.deepEqual(closeCaller('owner', found, rec), { by: 'codebox-storage', from: 'codebox-storage', claimed: 'owner' });
+  assert.deepEqual(closeCaller('unknown', found, rec), { by: 'codebox-storage', from: 'codebox-storage', claimed: 'unknown' });
+  assert.deepEqual(closeCaller('codebox-storage', found, rec), { by: 'codebox-storage', from: 'codebox-storage' }, 'its own name is kept: a starter still closes its child');
+  assert.deepEqual(closeCaller('owner', null, rec), { by: 'owner' }, 'not a local pane (the dashboard over the tailnet): as claimed');
+  const v = deleteVerdict({ name: 'zz-close-dirty', by: closeCaller('owner', found, rec).by, facts: { unmerged: true } });
+  assert.equal(v.allow, false, 'the owner claim no longer lifts the unmerged-work refusal');
 });
