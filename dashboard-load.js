@@ -40,3 +40,16 @@ export function refreshDashboardSentence(text, now) {
   const t = String(text || '');
   return now && DASH_SENTENCE.test(t) ? t.replace(DASH_SENTENCE, () => now) : t;
 }
+
+// request(id) -> the lane's request | null ; dashboardLoad(r) -> { text } | null. -> async (text, id?) => the text with its sentence read again
+// now. `id`: the request, else the first request id the text names. Not a lane text, an unknown request, nothing known now: the text as is.
+// Used where a lane notice is typed later than it was written: a kept wake and a send parked in the send queue (suggestion 5).
+export function createFreshDashboardText({ request, dashboardLoad }) {
+  return async function freshDashboardText(text, id = null) {
+    if (!/Running dashboard: /.test(String(text || ''))) return text;
+    const rid = id || /\b(int-[0-9a-f]{6,})\b/.exec(text)?.[1];
+    const r = rid ? request(rid) : null;
+    const d = r ? await dashboardLoad(r) : null;
+    return refreshDashboardSentence(text, d?.text);
+  };
+}

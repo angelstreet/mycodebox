@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A merge result held behind a draft or a permission prompt is checked again too** — when it is finally typed it says whether the dashboard runs the new code now, not what was true when it was held · area: integration
+
 - **Testers only test, then close** — a tester session that gave its verdict is no longer asked for improvement ideas or handed approved ones to build, so testers stop turning into builders and piling up · area: tester
 
 - **The kill guard sees through more command forms** — `xargs -rn 1 killall`, `xargs ionice -c3 killall` and `stdbuf -o0 pkill node` used to slip past the check that blocks killing every session's processes · area: session guard
