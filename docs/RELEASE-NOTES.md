@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Test sessions no longer reach the manager** — a throwaway test session now adds nothing to the manager's event feed, so the manager is not woken or reminded about it, and its stops make no model call; a bug it files is still sent · area: manager
+
+- **An open bug can get a note** — `found-bug --note <id> "text"` adds what was learned (manual steps, a new clue) without resolving the bug; `found-bug list` and the bug-drain worker show it (installed copies: `found-bug --self-update`) · area: bugs
+
+- **A test copy of the dashboard cannot reach the lab lease host** — only the running service reads the lab lease registry or installs the lease client there; a copy started from the main code, by hand or with the old override switch is refused · area: lease
+
 - **A script that leaves out its name is no longer taken for you** — a send with no sender name counts as yours only when the dashboard itself made it (a real browser on this dashboard's page; the origin header alone, a copied browser name alone and a headless browser do not count). Anything else is logged as `unnamed`: it waits while your unsent text is in the box, closes no question of yours, answers no suggestion and accepts no result. The voice answer route follows the same rule · area: dashboard
 
 - **The load check and a live deploy say what they mean** — `codebox-spawns` states that its counts are minimums (`at least N`, `--json` field `note`), and once a self-deploy is live the first line of `integrate status` shows "live since HH:MM:SS UTC" in place of "restart pending" / "restart scheduled". · area: host

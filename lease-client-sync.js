@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { isLiveDashboard } from './leases.js';
 
 export const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 const shq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
@@ -41,12 +42,14 @@ const run = (cmd, args, { input, timeoutMs = 30000 } = {}) => new Promise((resol
   if (input != null) c.stdin.end(input); else c.stdin.end();
 });
 
-export function createLeaseClientSync({ root, stateDir, home = os.homedir(), exec = run, record = async () => {}, log = console, now = () => new Date(), enabled = () => process.env.GHOSTY_LEASE_CLIENT_SYNC !== 'off' } = {}) {
+export function createLeaseClientSync({ root, stateDir, home = os.homedir(), exec = run, record = async () => {}, log = console, now = () => new Date(), enabled = () => process.env.GHOSTY_LEASE_CLIENT_SYNC !== 'off', live = () => isLiveDashboard() } = {}) {
   const repoFile = path.join(root, 'scripts', 'vpt-lease');
   const journal = (line) => { try { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'lease-client-sync.jsonl'), JSON.stringify(line) + '\n'); } catch { /* audit only */ } };
 
-  // Only the live checkout on main with an unmodified client installs: a worktree or a dev server never does.
+  // Only the live dashboard (the service process, on the live state dir) installs, from main with an unmodified client: a worktree,
+  // a test server or a copy run from a main checkout never does, and never opens ssh to the lease host (owner 2026-11-30).
   async function eligible() {
+    if (!live()) return 'not the live dashboard';
     const b = await exec('git', ['-C', root, 'symbolic-ref', '--short', '-q', 'HEAD']);
     if (b.code !== 0 || b.stdout.trim() !== 'main') return 'not on main';
     const d = await exec('git', ['-C', root, 'diff', '--quiet', 'HEAD', '--', 'scripts/vpt-lease']);

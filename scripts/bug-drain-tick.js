@@ -41,7 +41,7 @@ const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
 
 // Hard floor by subject (manager, 2026-11-11: a worker must never start on sudo / cron / units / hypervisor hosts / host config / secrets / DNS / firewall / data deletion / DB work).
 const FLOOR = /\b(sudo|sudoers|cron|crontab|cron ?jobs?|systemd|systemctl|units?\s+(?:file|on)|proxmox\d*|hypervisor|docker\s+(?:daemon|socket)|dockerd|nginx|host[- ]?config|\.env|secrets?|dns|firewall|iptables|ufw|credentials?|delet\w+\s+(?:of\s+)?(?:the\s+)?(?:data|database|db)|(?:db|database)\s+(?:migration|repair)s?|corrupt\w*\s+(?:heap|pages?|table|index|database|db)|(?:heap|index)\s+pages?|pg_\w+|vacuum|reindex|postgres(?:ql)?|sqlite|wal\s+(?:file|corrupt\w*)|migrations?\s+(?:of|on)\s+(?:the\s+)?(?:db|database))\b/i;
-export const fullText = (b) => [b.title, b.endpoint, b.repro, b.error, b.workaround, b.reason].filter(Boolean).join(' ');
+export const fullText = (b) => [b.title, b.endpoint, b.repro, b.error, b.workaround, b.reason, ...(b.notes || []).map((n) => n.text)].filter(Boolean).join(' ');
 // Hosts a bug is about; a worker needs a lease/inventory entry to reach one.
 const HOST = /\b(vpt-(?:pi|mf|lenovo|wise|nipogi|windows)\d*|host-clone-\d+|labox-(?:web|backend|dongle|mobile|tablet)|runner-\d+)\b/gi;
 export const hostsOf = (b) => [...new Set((fullText(b).match(HOST) || []).map((h) => h.toLowerCase()))];
@@ -174,7 +174,7 @@ Bug ${b.id}, filed by ${b.session} at ${b.at}${b.blocking ? ' (BLOCKING)' : ''}:
 - repro: ${b.repro || '-'}
 - error: ${b.error || '-'}
 - workaround: ${b.workaround || '-'}
-- filed because: ${b.why || '-'} ${b.reason || ''}
+- filed because: ${b.why || '-'} ${b.reason || ''}${(b.notes || []).map((n) => `\n- note by ${n.by} at ${n.at}: ${n.text.replace(/\n/g, '\n  ')}`).join('')}
 
 Rules:
 1. First command: \`found-bug --claim ${b.id}\`. Exit 3 means someone else is fixing it: stop with STATUS: done only if nothing else is asked, else \`STATUS: blocked: claimed\`.
