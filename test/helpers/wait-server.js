@@ -7,7 +7,8 @@ export async function waitServer(url, log = () => '', { timeoutMs } = {}) {
   const limit = timeoutMs ?? (Number(process.env.TEST_START_TIMEOUT_MS) || 60000);
   const t0 = Date.now();
   for (;;) {
-    try { if ((await fetch(`${url}/api/sessions`)).ok) return; } catch { /* not up yet */ }
+    // not kept: the caller's next request must not land on a connection the server is about to drop as idle
+    try { if ((await fetch(`${url}/api/sessions`, { headers: { connection: 'close' } })).ok) return; } catch { /* not up yet */ }
     const waited = Date.now() - t0;
     if (waited > limit) throw new Error(`server did not start after ${waited} ms (limit ${limit} ms):\n${typeof log === 'function' ? log() : log}`);
     await sleep(100);
