@@ -17,13 +17,19 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
+// The digest leaves on a once-a-minute timer and never in the owner's quiet hours: with the default hours a night run could not hear it at all.
+const ALWAYS_AWAKE = { pushAwakeFrom: '00:00', pushAwakeTo: '24:00', pushDigestMinutes: 0.05 };
+const DIGEST_SENT_MS = 65_000;   // one tick of that timer, plus a margin
+// A new connection for every request: the digest wait is longer than the server's 5 s idle limit (starter-route-wire.test.js).
+const CLOSE = { connection: 'close' };
+const get = (u) => fetch(u, { headers: CLOSE });
 const cleanups = [];
 after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 
 test('server: priority changes on the starter while its child stops: the stop still goes to the starter, never the owner or the manager', { timeout: 280_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
-  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, pushDigestMinutes: 0.05 }));
+  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, ...ALWAYS_AWAKE }));
   writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now() } }));
   writeFileSync(join(state, 'suggestions.json'), JSON.stringify({ since: 1, s: { kid: { asked: { at: 1, sig: 'earlier-done' }, items: [] } } }));
   const socket = `starterrace${process.pid}`, tmuxBin = join(bin, 'tmux');
@@ -63,14 +69,17 @@ done
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   await waitServer(`${url}`, () => log);
   await sleep(4000);
-  const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-  const record = async () => (await (await fetch(`${url}/api/suggestions`)).json()).sessions.kid;
-  const feed = async () => (await (await fetch(`${url}/api/push/feed?since=0`)).json()).items;
-  const row = async () => (await (await fetch(`${url}/api/sessions`)).json()).status.kid;
+  const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...CLOSE, ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  const record = async () => (await (await get(`${url}/api/suggestions`)).json()).sessions.kid;
+  const feed = async () => (await (await get(`${url}/api/push/feed?since=0`)).json()).items;
+  const row = async () => (await (await get(`${url}/api/sessions`)).json()).status.kid;
   const jsonl = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');
   const until = async (ok, what) => { for (let i = 0; i < 80; i++) { if (await ok()) return; await sleep(500); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
-  const ownerHeard = async () => (await feed()).filter((x) => /^kid (needs you|asks you)/.test(x.title));
+  // anything that names the child, in any field: a grouped digest is titled "1 item for you" and names it only further in
+  const namesKid = (x) => /\bkid\b/.test(JSON.stringify(x));
+  const ownerHeard = async () => (await feed()).filter(namesKid);
+  const digestWaiting = () => (existsSync(join(state, 'push-digest.json')) ? JSON.parse(readFileSync(join(state, 'push-digest.json'), 'utf8')).pending.filter(namesKid) : []);
   const managerHeard = () => jsonl('manager-events.jsonl').filter((e) => /^kid:/.test(e.key));
   const dashboard = { origin: url };
   await until(async () => (await row())?.starter === 'lead', 'kid answers to lead');
@@ -82,9 +91,11 @@ done
   await sleep(30000);
   spam = false; await loop;
   await until(() => /kid \(you started it\) needs you/.test(typed()), 'the stop reaches lead');
-  await sleep(8000);   // past a 3 s digest: an owner item would be in the feed by now
+  // a digest tier notice reaches the feed only when the digest leaves: look after that; nothing may still be queued either
+  await sleep(DIGEST_SENT_MS);
   assert.ok(hits > 50, `the churn ran (${hits} changes)`);
   assert.deepEqual(await ownerHeard(), [], 'the owner heard nothing of kid');
+  assert.deepEqual(digestWaiting(), [], 'nothing of kid waits for the next digest');
   assert.deepEqual(managerHeard().map((e) => e.key), [], 'the manager heard nothing of kid');
   assert.deepEqual(jsonl('stalls.jsonl').filter((e) => e.type === 'starter-fallback'), [], 'no fallback: the starter is not gone');
   const c = await row(); assert.equal(c.starter, 'lead'); assert.notEqual(c.stall?.escalatedTo, 'owner'); assert.equal(isOwnersTurn(c), false);
