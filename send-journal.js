@@ -31,7 +31,14 @@ const LIVE_PROMPT = /^[❯!]\u00a0/;           // as the live box draws it (an e
 // The WHOLE content of the input box (every wrapped row, dim suggestion text left out): '' when empty, null when no box can be read.
 // stall.js inputBox() reads the first row only, within the last 14 lines: too little to say a box is ours and nothing else.
 export const boxContent = (rawLines) => liveBox(rawLines)?.text ?? null;
-// -> { text, prompt: the box's first row as drawn (colour codes removed), shell } or null
+// A capture without a tall command list: the rows under Claude's live box when it sits more than 14 rows up. The dashboard's pane readers
+// (bodyEnd, bodyLines, inputBox) look 14 lines back; with the list left in, a finished turn read idle and lost its stop and saved draft flag.
+export function withoutCommandList(pane) {
+  const lines = String(pane || '').split('\n');
+  const box = liveBox(lines);
+  return box?.far ? lines.slice(0, box.bottom + 1).join('\n') : pane;
+}
+// -> { text, prompt: the box's first row as drawn (colour codes removed), shell, bottom, far } or null
 function liveBox(rawLines) {
   const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
   while (plain.length && !plain[plain.length - 1]) plain.pop();
@@ -49,7 +56,7 @@ function liveBox(rawLines) {
     const text = rawLines.slice(top + 1, bottom)
       .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return n ? t : t.replace(shell ? SHELL_GLYPH : GLYPH, ''); })
       .map((l) => l.trim()).filter(Boolean).join('\n');
-    return { text: shell ? `!${text}` : text, prompt: stripAnsi(rawLines[top + 1]), shell };
+    return { text: shell ? `!${text}` : text, prompt: stripAnsi(rawLines[top + 1]), shell, bottom, far };
   }
   return null;
 }

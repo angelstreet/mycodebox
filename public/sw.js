@@ -1,7 +1,7 @@
 // Ghosty Sessions — service worker
 // Cache the shell so the PWA launches offline (and reloads fast over Tailscale).
 
-const SHELL_CACHE = 'ghosty-shell-v250';
+const SHELL_CACHE = 'ghosty-shell-v251';
 const SHELL_FILES = [
   '/',
   '/index.html',
@@ -55,6 +55,7 @@ const SHELL_FILES = [
   '/disk-banner.js',
   '/ask-popup.js',
   '/sw-update.js',
+  '/build-reload.js',
   '/page-preview.html',
   '/page-preview.css',
   '/page-preview.js',

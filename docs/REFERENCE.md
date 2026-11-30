@@ -404,6 +404,9 @@ typed command. Rows are no longer counted for Claude's live box: farther up, it 
 space and every row under it is indented (output and a shell write in column 0, so a left-behind box stays ignored).
 The saved draft flag (`stall.draft`: cards, send queue, automatic decisions, done check) uses the same reader: `manager.js` hands `typedDraft`
 to `classifyStall` as `readDraft` (`send-journal.js` imports `stall.js`, so it cannot be imported there). Offline callers keep `inputBox`.
+The dashboard's other pane readers (`bodyEnd`, `bodyLines`) look 14 lines back too: with a tall list open a finished turn read `idle` and lost
+its stop and flag (seen live, 23 rows under the box). The status tick now cuts the list first (`withoutCommandList`), so state, closing text and
+stop id stay as with the list closed.
 **Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
 box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
 (`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
@@ -1390,6 +1393,7 @@ Claude session on the box loads. It is an **observer** (one exception: [session 
 untouched, reports after that with an 800 ms bound, swallows every error and prints nothing. If ghosty is
 down the session behaves as without the plugin (one failed try, then 30 s of silence; a send that only answered late ends that silence,
 so a slow cold start does not lose the first turn).
+Two things are retried: the fact that a message arrived (`heard` below) and the end of the session's turn (`late` below).
 
 **Install for all sessions** (owner action, one line in `~/.claude/settings.json`; the plugin is not part of the
 settings otherwise):
@@ -1417,8 +1421,10 @@ event) plus the Claude session id and cwd; a session outside tmux is ignored.
 |---|---|---|
 | `session.start` / `session.end` (`session.start`, `session.end`) | reason | session is `live` / not |
 | `prompt` (`prompt.submit`) | the submitted text (exact, 8 KB cap), `synthetic` for engine-raised prompts such as a finished background task | the owner's reply in the stall `outcome` (`via: "reporter"`); a prompt after a stall also counts as the session moving on |
+| `heard` (retry of a `prompt` or `peer.recv` that was skipped or failed) | `ago`: ms since the message arrived | only when the session last [received a message](READER-SUMMARY.md); nothing else of the session changes. Sent 2, 7, 17, 37 and 77 s after the loss, until one answers, also during the 30 s quiet period; never for a headless run |
 | `turn.end` (`turn.complete`) | the final answer (exact), reason, usage; subagent turns carry `agentId` and are ignored as the session's turn | closing text of the stall classifier |
 | `stop` (`classic.Stop`) | `last_assistant_message`, `backgroundWork` = background tasks in flight | `background_wait` when > 0 and the turn does not end on a hand-over STATUS line (below); artifact live-update monitors are not counted |
+| `late` (retry of the session's own `turn.end` or `stop` that was skipped or failed; `of` names which) | that event's payload plus `ago`: ms since the turn ended | applied as of when the turn ended, and the two join into one turn. **Ignored** once anything newer is known: a later prompt, message, turn or permission prompt, the session's end, another conversation, or that report already there. Same retry times as `heard`; the plugin gives up as soon as a message reaches the session or it ends; never for a subagent or a headless run |
 | `notes.take` / `notes.ack` (`prompt.submit`, `classic.PostToolUse(Failure)`) | the ids delivered | answers the parked [session notes](#session-notes-owner-2026-11-26); this is the one place the plugin is not a pure observer (it adds `context` to the prompt or tool result) |
 | `waiting` (`classic.PermissionRequest`, `classic.Notification` except idle / auth) | message | marks the session `waiting` even when the pane regex missed it, while the pane stays still |
 | `agents` (`agent.spawn`, `classic.SubagentStart/Stop`, `classic.TeammateIdle`, after `turn.complete`) | `$.agent.list()`: id, type, status, description, sent only when it changed | subagent count + statuses in the ⚡ tooltip |
@@ -1499,7 +1505,8 @@ that ended on a hand-over STATUS line, so it cannot overrule that line. `summary
 the status payload).
 
 Develop / test the plugin: `claude plugin validate claude-plugin/ghosty-reporter` and
-`claude plugin test claude-plugin/ghosty-reporter` (tests in `ghosty-reporter.test.ts`); ghosty side: `npm test`.
+`claude plugin test claude-plugin/ghosty-reporter` (tests in `ghosty-reporter.test.ts`); ghosty side: `npm test`, which
+also runs the plugin tests when a plugin file changed (see "Changed-only selection", plugin tests).
 
 ## Central lease service (round 10, owner 2026-10-14)
 
@@ -2515,6 +2522,12 @@ raises nothing by itself: the old stop is not re-read. A verdict that reopens no
 leaves the record, and the manager may accept again afterwards. Before this, a session reopened 7 minutes after its acceptance
 ended `needs-manager` and no event reached the manager (`stalls.jsonl`: `final_accepted_quiet`).
 
+Two notices that give new work without a reopen drop it too, before they are sent (`laneAsksWork`): a merge `returned` before any
+deploy (every outcome but `main_red`, which says "nothing to do" because the lane queues it again; `main_red_stopped` asks for a
+new request), and the tester's "lines held" notice when a part it waits on was returned or failed. Information leaves the record:
+held lines whose parts are only queued or running, and `merged`, `deployed`, `cancelled`, `merged_ci_red` and
+`merged_ci_superseded`. The lane tells a request once per state and outcome, so `main_red_stopped` after `main_red` is sent.
+
 **Not recording it is hard to do by accident (2026-11-29).** A session was told "accepted" in words, without `accept_final`; the next
 done-check told it to take back bugs the manager had moved to another session. So:
 
@@ -3488,6 +3501,10 @@ started answer to the manager". Owner-started sessions behave as before.
   escalated to the owner is a manager item (`manager.js` `escalate`); no "is done" push for a turn that ends `needs-*`; the status row carries
   `managerStarted`, so it is never in the voice queue, and it shows as **manager** and stays out of NEEDS YOU and the answer popup except for
   an owner step (next item). Health, bug and hold notices are unchanged.
+- **One colour rule on every surface** (owner 2026-11-30): `public/ask-model.js` `shownState` (needs you when `needsOwnerNow`, else
+  `displayState`) colours the dot, card outline, badge, filters and counts, sort order, tile grid, bottom selector and phone view; `app.js`
+  calls nothing else. An open tab reloads onto a deploy: `/ws/status` status messages carry `build` (`frontend-build.js`, a fingerprint of
+  the served files) and the page reloads once when it changes (`public/build-reload.js`, the same typing guard as a new service worker).
 - **A step only the owner can do is "needs you"** (owner 2026-11-30: "if it needs me should see needs-owner and need you"; `owner-step.js`,
   status row `ownerStep`). "needs manager" means the manager has something left to do. It applies to such a session stopped on `needs-owner`
   or `needs-manager`:
@@ -3496,7 +3513,7 @@ started answer to the manager". Owner-started sessions behave as before.
     Once all covering questions are closed it reads manager again. A stop already on screen at a server restart has no start time: then
     only an open question counts, on a `needs-owner` stop or a line that says "owner".
   - `line`: none covers it and the `needs-owner` line is plainly person-only (their own Apple ID or account sign-in, their own device,
-    unplug / by hand, an SMS code, a QR code). The card reads needs you and the session itself is a NEEDS YOU / popup row. Not when the
+    unplug / by hand, an SMS code, a QR code, a payment: a price or paying for an account / plan / licence). The card reads needs you and the session itself is a NEEDS YOU / popup row. Not when the
     needs-owner check (`ownerStop`) judged the line technical or is still reading it.
   - Unchanged: a technical stop, a `needs-manager` stop with no question, a live prompt, open suggestions and an accepted result stay the
     manager's. No push and no voice item is added. Not covered: wording outside the person-only list reads manager until the question is filed.
@@ -3781,6 +3798,14 @@ each script it runs by its file name. Non-Python files there, sub-folders and ev
 A change that adds or edits any `test/*.test.js` also runs `test/health-watch.test.js` (owner-approved 2026-11-30): it reads every test and
 script for temp folder prefixes missing from `TMP_PREFIXES` (`scripts/health-watch.js`) and no test names it, so a new prefix passed its own
 run and turned main red for the next branch.
+**Plugin tests** (2026-11-30): a changed file under `claude-plugin/<name>/`, in a folder with its own `*.test.ts`, also runs
+`claude plugin test claude-plugin/<name>` after the node tests, in sessions and in the integration lane; a failure makes
+`npm test` fail (180 s limit per plugin). Node cannot run them, and nothing did, so a test that times out reached main. `claude`
+is `CLAUDE_BIN`, else found on `PATH`, else `~/.local/bin` (the lane's service `PATH` does not have it). Without it a lane run
+fails; any other run (a cloud VM, another machine) prints `SKIPPED, not checked` and goes on. `npm run test:full` runs every
+such plugin, changed or not, so the daily run on main (`scripts/full-suite-check.js`) sees a break that no plugin change caused
+(a Claude Code upgrade). There a failed, skipped or not runnable plugin run is a `full-suite:red` finding that names it, with its
+failing tests. Not run when test files are named on the command line.
 
 `GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window. It exists so a server
 test can prove "no new ask" without waiting a minute (`test/final-accept-wire.test.js`); the live service does not set it.
