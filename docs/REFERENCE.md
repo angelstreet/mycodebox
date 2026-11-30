@@ -1389,6 +1389,7 @@ Claude session on the box loads. It is an **observer** (one exception: [session 
 untouched, reports after that with an 800 ms bound, swallows every error and prints nothing. If ghosty is
 down the session behaves as without the plugin (one failed try, then 30 s of silence; a send that only answered late ends that silence,
 so a slow cold start does not lose the first turn).
+One thing is retried: the fact that a message arrived (`heard` below).
 
 **Install for all sessions** (owner action, one line in `~/.claude/settings.json`; the plugin is not part of the
 settings otherwise):
@@ -1416,6 +1417,7 @@ event) plus the Claude session id and cwd; a session outside tmux is ignored.
 |---|---|---|
 | `session.start` / `session.end` (`session.start`, `session.end`) | reason | session is `live` / not |
 | `prompt` (`prompt.submit`) | the submitted text (exact, 8 KB cap), `synthetic` for engine-raised prompts such as a finished background task | the owner's reply in the stall `outcome` (`via: "reporter"`); a prompt after a stall also counts as the session moving on |
+| `heard` (retry of a `prompt` or `peer.recv` that was skipped or failed) | `ago`: ms since the message arrived | only when the session last [received a message](READER-SUMMARY.md); nothing else of the session changes. Sent 2, 7, 17, 37 and 77 s after the loss, until one answers, also during the 30 s quiet period; never for a headless run |
 | `turn.end` (`turn.complete`) | the final answer (exact), reason, usage; subagent turns carry `agentId` and are ignored as the session's turn | closing text of the stall classifier |
 | `stop` (`classic.Stop`) | `last_assistant_message`, `backgroundWork` = background tasks in flight | `background_wait` when > 0 and the turn does not end on a hand-over STATUS line (below); artifact live-update monitors are not counted |
 | `notes.take` / `notes.ack` (`prompt.submit`, `classic.PostToolUse(Failure)`) | the ids delivered | answers the parked [session notes](#session-notes-owner-2026-11-26); this is the one place the plugin is not a pure observer (it adds `context` to the prompt or tool result) |

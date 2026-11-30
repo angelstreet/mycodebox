@@ -11,6 +11,9 @@ const SEND_MS = 800        // longest a hook waits for ghosty
 const SEND_END_MS = 300    // session.end shares a short wall-clock bound
 const LEASE_MS = 2500      // longest session.end waits for the lease release (ssh to proxmox)
 const DOWN_MS = 30_000     // after a failed send, stay quiet this long
+// A lost "a message reached this session" report lets the summary reminder land on top of that message: told again in the
+// background, 2, 7, 17, 37 and 77 s later, all inside ghosty's 2 min hold (done-check.js SUMMARY_HOLD_MS).
+const HEARD_RETRY_MS = [2000, 5000, 10_000, 20_000, 40_000]
 const NOTES_EVERY_MS = 60_000   // after a tool call, ask for parked notes at most this often (ghosty's guards run once a minute)
 
 type State = { ident: Identity | null; tmuxTried: number; downUntil: number; lastAgents: string; url: string; headless: boolean; notesAt: number }
@@ -71,6 +74,24 @@ async function report($: any, event: string, data: Record<string, unknown> = {},
     if (!ok) { late = true; state.downUntil = now + DOWN_MS }
     return ok ? ok.text : null
   } catch { return null }
+}
+
+// A report of an arriving message (`prompt`, `peer.recv`). When it was skipped (quiet period) or failed, only the fact and
+// its age are retried, as `heard`: the full event told late would restart ghosty's picture of the turn. The retries are
+// outside the quiet period, which stays as it is for everything a hook waits on.
+async function reportMessage($: any, event: string, data: Record<string, unknown>): Promise<void> {
+  try {
+    const at = await $.clock.now()
+    if ((await report($, event, data)) !== null || state.headless) return
+    const id = await identity($)
+    if (!id.session) return
+    for (const wait of HEARD_RETRY_MS) {
+      await $.clock.sleep(wait)
+      const now = await $.clock.now()
+      const sent = send($, payload('heard', id, now, { ago: now - at })).then(() => true, () => false)
+      if (await Promise.race([sent, $.clock.sleep(SEND_MS).then(() => false, () => false)])) return
+    }
+  } catch { /* silent */ }
 }
 
 // Notes ghosty parked for this session (a rules change, an overlap: things that must not start a turn of their own).
@@ -143,7 +164,7 @@ export const register: Register = (on, options) => {
     const out = await next(notes.length ? { ...e, context: [...(e.context ?? []), ...notes.map(n => n.text)] } : e)
     if (notes.length && out.drop === undefined) void report($, 'notes.ack', { ids: notes.map(n => n.id) })
     // headless / origin: only a person's own prompt may count as the owner's words (suggestions.js fromPerson)
-    void report($, 'prompt', { text: cap(e.text), midTurn: e.turnId !== undefined, synthetic: isSynthetic(e.text), headless: state.headless, origin: e.origin?.kind })
+    void reportMessage($, 'prompt', { text: cap(e.text), midTurn: e.turnId !== undefined, synthetic: isSynthetic(e.text), headless: state.headless, origin: e.origin?.kind })
     return out
   })
 
@@ -192,7 +213,7 @@ export const register: Register = (on, options) => {
     const out = await next(e)
     if (e.agentId) return out
     if (e.origin?.kind !== 'peer' && e.origin?.kind !== 'peer-send-message') return out
-    void report($, 'peer.recv', { text: cap(e.text), kind: e.origin.kind })
+    void reportMessage($, 'peer.recv', { text: cap(e.text), kind: e.origin.kind })
     return out
   })
 
