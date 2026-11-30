@@ -341,7 +341,7 @@ test('concurrent writes leave a file where every line parses', async () => {
   // the same through the public writer, two asks in flight at once
   const two = join(await mkdtemp(join(tmpdir(), 'owner-ask-pair-')), 'manager-owner-asks.jsonl');
   const { fileAsk } = await import('../owner-asks.js');
-  const ask = { question: 'Pay the synthetic invoice or cancel the synthetic subscription?', what: 'Synthetic what.', options: ['1 pay it now', '2 cancel it today'], recommend: '1', floor: 'money', ifNothing: 'Nothing changes until you answer.', why: 'It spends the owner money.' };
+  const ask = { question: 'Pay the synthetic invoice or cancel the synthetic subscription?', what: 'A synthetic invoice is due.', options: ['1 pay it now', '2 cancel it today'], recommend: '1', floor: 'money', ifNothing: 'Nothing changes until you answer.', why: 'It spends the owner money.' };
   await Promise.all([fileAsk(two, { ...ask, session: 'manager:a' }), fileAsk(two, { ...ask, session: 'manager:b' })]);
   const pair = await readFile(two, 'utf8');
   assert.equal(parseable(pair).length, 2, 'both records are whole');

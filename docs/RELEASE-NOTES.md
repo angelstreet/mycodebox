@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The plain-words rule is counted, and a manager question must open with a full sentence** — a count of questions sent back, fixed or shown as written reports itself after a week; the one description line your card shows must make sense alone · area: needs-you
+
 - **Linking a fix says when the task id is missing** — a session with no task of its own was told that two task ids must differ; it is now told to name the task with `--task` · area: harness
 
 - **A final report is no longer read as new suggestions** — lines such as "Suggestion 1: built and live." started a new list, so the report's own sentences came back as five suggestions to judge · area: harness

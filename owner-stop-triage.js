@@ -23,6 +23,7 @@ import { ownerOnly } from './doubt.js';
 import { floorMatchOf } from './suggestion-triage.js';
 
 export const FILE_NAME = 'owner-stop-triage.jsonl';
+export const PLAIN_FILE = 'plain-words.jsonl';   // one row per outcome of the plain-words rule (scripts/plain-words-count.js)
 
 // Approvals the owner keeps whatever their topic. A confirmation a tool accepts only from a person is never typed by the manager.
 const RESERVED = [
@@ -122,8 +123,8 @@ const REWRITES = 2;
 export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', proceedMode = () => 'live', toManager = () => {}, proceed = () => {}, decided = () => {}, rewrite = null, canRewrite = () => true, rewriteMs = 15 * 60000, timeoutMs = 240000, now = Date.now, log = console } = {}) {
   const sentBack = new Map();   // session -> { day, n }: send-backs for plain words
   const stops = new Map();   // session -> { key, question, verdict: 'pending'|'manager'|'owner', why, waiters: [fn], answered }
-  const record = (e) => {
-    try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, FILE_NAME), JSON.stringify({ at: new Date(now()).toISOString(), ...e }) + '\n'); }
+  const record = (e, file = FILE_NAME) => {
+    try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, file), JSON.stringify({ at: new Date(now()).toISOString(), ...e }) + '\n'); }
     catch (err) { log.error?.('[owner-stop-triage] record', err.message); }
   };
   const settle = (name, st, verdict, fields) => {
@@ -144,22 +145,28 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
   const run = (waiters) => { for (const w of waiters) { try { w(); } catch (e) { log.error?.('[owner-stop-triage] resume', e.message); } } };
   // The owner's stop must be readable by the owner (plain-ask.js, owner 2026-11-30): one that is not goes back to its session, at most
   // REWRITES times a day. It fails toward the owner: no send, no new answer in time, or the limit reached = shown as written.
-  const release = (name, st, why) => {
+  const outcome = (name, st, kind, why) => record({ session: name, key: st.key, outcome: kind, ...(why ? { why } : {}) }, PLAIN_FILE);
+  const release = (name, st, why, kind = 'as-written') => {
     if (stops.get(name) !== st || st.verdict !== 'rewrite') return;
     clearTimeout(st.rewriteTimer);
     st.verdict = 'owner';
-    record({ session: name, key: st.key, verdict: 'owner', source: 'plain-words', why });
+    record({ session: name, key: st.key, verdict: 'owner', source: 'plain-words', why: why || 'rewritten in plain words' });
+    outcome(name, st, kind, why);
     run(st.waiters.splice(0));
   };
   function sendBack(name, st, waiters) {
     const plain = checkPlainAsk(st.context);
-    if (plain.ok) { st.plain = plainAskText(plain.ask); sentBack.delete(name); return false; }
+    // a good rewrite usually arrives as a new stop (the new turn cleared the old one): the send-back it answers is remembered by session
+    if (plain.ok) { st.plain = plainAskText(plain.ask); outcome(name, st, sentBack.delete(name) ? 'fixed' : 'passed'); return false; }
     const day = new Date(now()).toISOString().slice(0, 10), t = sentBack.get(name);
     const n = t?.day === day ? t.n : 0;
-    if (!rewrite || !canRewrite(name) || name.includes(':') || n >= REWRITES) return false;   // a Mac / cloud row has no pane to send to
+    // a Mac / cloud row has no pane to send to
+    const cannot = n >= REWRITES ? 'sent back twice today already' : !rewrite || name.includes(':') ? 'no pane to send to' : !canRewrite(name) ? 'its result is already accepted' : '';
+    if (cannot) { outcome(name, st, 'as-written', cannot); return false; }
     sentBack.set(name, { day, n: n + 1 });
     st.verdict = 'rewrite'; st.waiters = waiters;
     record({ session: name, key: st.key, question: st.question.slice(0, 600), verdict: 'rewrite', gaps: plain.gaps });
+    outcome(name, st, 'sent-back');
     st.rewriteTimer = setTimeout(() => release(name, st, 'no rewritten answer in time'), rewriteMs);
     st.rewriteTimer.unref?.();
     Promise.resolve().then(() => rewrite(name, rewriteMessage(plain.gaps)))
@@ -173,7 +180,7 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
     if (cur && cur.key === key) {
       // the same STATUS line again, now with the plain block: the owner's, shown
       const plain = cur.verdict === 'rewrite' ? checkPlainAsk(context) : null;
-      if (plain?.ok) { cur.plain = plainAskText(plain.ask); sentBack.delete(name); release(name, cur, 'rewritten in plain words'); }
+      if (plain?.ok) { cur.plain = plainAskText(plain.ask); sentBack.delete(name); release(name, cur, '', 'fixed'); }
       return cur;
     }
     clearTimeout(cur?.rewriteTimer);

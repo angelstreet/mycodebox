@@ -23,7 +23,7 @@ const ask = (n, { at = `2026-10-2${n}T10:00:00.000Z`, session = 'S', state = 'op
   recommendation: '1', floor: 'money', what: 'Synthetic what.', why: 'Synthetic why.', state,
 });
 // the gate flags every filed question carries (owner, 2026-10-25): no floor, no question for the owner
-const ASK_FLAGS = ['--what', 'Synthetic what.', '--options', '1 do the first thing|2 do the second thing', '--if-nothing', 'Nothing changes until you answer.', '--recommend', '1',
+const ASK_FLAGS = ['--what', 'A synthetic invoice is due.', '--options', '1 do the first thing|2 do the second thing', '--if-nothing', 'Nothing changes until you answer.', '--recommend', '1',
   '--floor', 'money', '--why', "It spends the owner's money, so it is the owner's decision."];
 const ledgerIn = async (tag, lines) => {
   const file = join(tmp(`e22-${tag}-`), 'manager-owner-asks.jsonl');
@@ -54,7 +54,7 @@ test('a stop id closes nothing: the question stays open and no supersede record 
 test('a question that names the older one (supersedes) replaces it and names it', async () => {
   const file = await ledgerIn('replace', [JSON.stringify(ask(1, { session: 'S' }))]);
   const filed = await fileAsk(file, {
-    session: 'S', question: 'Synthetic second question?', what: 'Synthetic what.',
+    session: 'S', question: 'Synthetic second question?', what: 'A synthetic invoice is due.',
     options: ['1 do it now', '2 do not do it'], ifNothing: 'Nothing changes until you answer.', recommend: '1', floor: 'money', why: 'It spends the owner money.', supersedes: ['Q1'],
   });
   assert.equal(filed.ok, true, JSON.stringify(filed));
@@ -78,7 +78,7 @@ test('an owner_fact question does not supersede a permission question; it does s
 // older one open; the same question reworded closes it.
 test('a different question of the same session does not close the older one; the same question reworded does', async () => {
   const file = await ledgerIn('different', [JSON.stringify(ask(1, { session: 'S' }))]);
-  const base = { session: 'S', what: 'Synthetic what.', options: ['1 do it now', '2 do not do it'], ifNothing: 'Nothing changes until you answer.', recommend: '1', floor: 'money', why: 'It spends the owner money.' };
+  const base = { session: 'S', what: 'A synthetic invoice is due.', options: ['1 do it now', '2 do not do it'], ifNothing: 'Nothing changes until you answer.', recommend: '1', floor: 'money', why: 'It spends the owner money.' };
   const other = await fileAsk(file, { ...base, question: 'A completely different question?' });
   assert.equal(other.ok, true, JSON.stringify(other));
   assert.deepEqual((await readOpenAsks(file)).map((a) => a.id).sort(), ['Q1', other.id].sort(), 'both stay open');

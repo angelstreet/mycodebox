@@ -143,5 +143,5 @@ async function stale(f) {
 }
 
 const f = flags(process.argv.slice(2));
-if (f.help) { console.log('usage: manager-ask --session S --question Q --what W --options "1 ..|2 .." --recommendation "1 - why" --floor F --why "why you" --if-nothing "what happens with no answer" [--source <session you started>] [--jev J] [--searched "names + places" --why-not-reuse "why"] [--supersedes Q1,Q2] | --resolve Q<n> --answer A | --stale [hours]'); process.exit(0); }
+if (f.help) { console.log('usage: manager-ask --session S --question Q --what "first line: one whole sentence, the card shows only it" --options "1 ..|2 .." --recommendation "1 - why" --floor F --why "why you" --if-nothing "what happens with no answer" [--source <session you started>] [--jev J] [--searched "names + places" --why-not-reuse "why"] [--supersedes Q1,Q2] | --resolve Q<n> --answer A | --stale [hours]'); process.exit(0); }
 await (f.stale ? stale(f) : f.resolve ? resolve(f) : ask(f));

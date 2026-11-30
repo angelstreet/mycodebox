@@ -47,7 +47,7 @@ test('owner-ask gate refuses a routine host_units ask and still accepts a real o
   const routine = checkAsk({ ...base, question: 'May I do this?', what: ROUTINE, why: 'It installs a systemd unit on a host.' });
   assert.equal(routine.ok, false);
   assert.match(routine.why, /routine/);
-  const real = checkAsk({ ...base, question: 'May I edit sudoers on the test runner machines?', what: 'It adds a sudoers line on the runner VMs.', why: 'sudoers is a host unit floor item.' });
+  const real = checkAsk({ ...base, question: 'May I edit sudoers on the test runner machines?', what: 'The change adds a sudoers line on the runner VMs.', why: 'sudoers is a host unit floor item.' });
   assert.equal(real.ok, true);
 });
 
