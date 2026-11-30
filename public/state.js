@@ -6,8 +6,8 @@
 // always wins) or 'offline'. Pure: no globals, no DOM, used from app.js and
 // unit-tested in test/state.test.js.
 
-export const STATE_RANK = { waiting: 0, manager: 1, deploy: 2, done: 3, working: 4, idle: 5, offline: 6 };
-export const STATE_LABEL = { working: 'working', waiting: 'needs you', manager: 'manager', deploy: 'waiting deploy', done: 'done', idle: 'idle', offline: 'offline' };
+export const STATE_RANK = { waiting: 0, manager: 1, starter: 1, deploy: 2, done: 3, working: 4, idle: 5, offline: 6 };
+export const STATE_LABEL = { working: 'working', waiting: 'needs you', manager: 'manager', starter: 'its starter', deploy: 'waiting deploy', done: 'done', idle: 'idle', offline: 'offline' };
 
 // True when the turn ended but the session still has work coming:
 //  - Claude's Stop hook reported background tasks or scheduled crons (status.reporter),
@@ -64,7 +64,9 @@ export function displayState(status) {
   // Its stop is a step only the owner can do (owner 2026-11-30): it reads 'needs you'. 'manager' means the manager has something left to do.
   if (status && isOwnerStep(status)) return 'waiting';
   // Anything else of a session the manager started is the manager's: its prompt, technical needs-owner line or open suggestions.
-  if (status?.managerStarted && s !== 'offline' && (s === 'waiting' || (s !== 'working' && (status.suggestions?.state === 'open' || (!accepted && status.stall?.status === 'needs-owner'))))) return 'manager';
+  if (status?.managerStarted && s !== 'offline' && (s === 'waiting' || (s !== 'working' && (status.suggestions?.state === 'open' || (!accepted && (status.stall?.status === 'needs-owner' || status.stall?.status === 'needs-starter')))))) return 'manager';
+  // A session spawned by a live agent session (status.starter, owner 2026-11-30) waits on that spawner: its prompt, any needs-* line or open suggestions.
+  if (status?.starter && s !== 'offline' && (s === 'waiting' || (s !== 'working' && (status.suggestions?.state === 'open' || (!accepted && /^needs-(?:owner|manager|starter)$/.test(status.stall?.status || '')))))) return 'starter';
   // A finished turn that still waits on a scheduled wakeup (/loop, ScheduleWakeup) or on background tasks is not "done": it shows as working (green)
   if (s === 'done' && isLoopWaiting(status)) s = 'working';
   // A script-wrapped `claude -p` / `sleep` child in the pane means the pane is still doing work, even when the raw
@@ -104,6 +106,7 @@ export function isRoutineAlert(item) {
 // Why a session reads 'manager': the STATUS needs-manager text, or "said done, not fully confirmed: ..." for a done with open items.
 // '' when the session is not a manager item or the server sent no reason (2026-11-28, triage: the card said manager without why).
 export function managerReasonOf(status) {
+  if (status && displayState(status) === 'starter') { const q = String(status.stall?.starterAsk || status.stall?.managerAsk || status.stall?.question || '').replace(/\s+/g, ' ').trim(); return `needs ${status.starter}${q ? `: ${q}` : ''}`; }
   if (!status || displayState(status) !== 'manager') return '';
   const a = String(status.stall?.managerAsk || '').replace(/\s+/g, ' ').trim();
   return a ? `needs the manager: ${a}` : '';
