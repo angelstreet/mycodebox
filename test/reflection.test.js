@@ -585,3 +585,17 @@ test('closedAt: the real gate gives the accepted done turn time, and nothing whi
   const entry = await approvedRound({ goals, gate: r.gate, ledger: r.ledger, name: 'a', approved: r.ledger.ownerMessage('a', 'only 2').approved });
   assert.equal(entry.since, at);
 });
+
+test('a report on approved items ("Suggestion 1: built and live.") opens no list; a real "Suggestion 1: fix ..." still does', () => {
+  const report = `**Suggestion 1: built and live.** A tester can now hold one line and still confirm a linked fix.
+
+**Suggestion 2: no second fix.** Other sessions fixed this first:
+- **Cause:** the test reused an idle connection.
+- **Fix:** each request opens a new connection.
+
+Summary:
+This is live.`;
+  assert.deepEqual(suggestionsIn(report), []);
+  assert.deepEqual(suggestionsIn('Suggestion 3: already fixed by others:\n- the cause'), []);
+  assert.deepEqual(suggestionsIn('Suggestion 1: fix the slow test.').map((x) => x.text), ['fix the slow test.']);
+});
