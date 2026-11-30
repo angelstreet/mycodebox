@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Fewer good manager questions refused** — a first line such as "This week the invoice is overdue" was refused for starting with "This"; only an opening that points at something unnamed is refused now · area: needs-you
+
 - **A session started by another one keeps its starter right after a dashboard restart** — the first status check had nothing earlier to read, so every starter counted as gone for that check (suggestion 1) · area: harness
 
 - **One session fixes a shared failed test run** — when one run returns several merges, one live session is named to fix it and the others are told to wait · area: integration

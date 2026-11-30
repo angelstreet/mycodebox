@@ -64,5 +64,6 @@ test('the first line of a manager question must make sense on its own', async ()
   assert.deepEqual(of('The hosting invoice is overdue today.\nIt is the yearly one.'), { ok: true });
   assert.match(of('Overdue invoice.\nThe hosting one, due since Monday.').why, /too short/);
   assert.match(of('The company that hosts the site wants\nits yearly invoice paid this week.').why, /not a whole sentence/);
-  for (const w of ['It is still overdue since last Monday.', 'This replaces the earlier invoice question I asked.']) assert.match(of(w).why, /does not show/, w);
+  for (const w of ['This week the hosting invoice is overdue.', 'This is about the lab router.', 'These two lab phones need a new cable.', 'That payment card on the hosting account expired.']) assert.deepEqual(of(w), { ok: true }, w);
+  for (const w of ['It is still overdue since last Monday.', 'This replaces the earlier invoice question I asked.', 'This is still overdue since Monday.', 'This question follows the one about invoices.', 'This is about the same invoice as before.', "That's the invoice from last week again."]) assert.match(of(w).why, /does not show/, w);
 });
