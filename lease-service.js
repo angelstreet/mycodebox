@@ -116,19 +116,36 @@ const independentScopes = (a, b) => (a === 'frontend' && b === 'host') || (a ===
 // `boxes`: the boxes that run a secondary server (share the code tree with the host there): a server deploy also takes their host target,
 // a host deploy reaching one (or every host) also takes `server`.
 export const DEFAULT_SERVER_BOXES = { 'node1-vpt': ['vpt-pi1', 'vpt-pi4'] };
+// Rolling host deploy (TASK-276 G1 gap, 2026-11-30): a RUNNING host deploy no longer holds the hosts it reported done (`doneHosts`,
+// deploy.releaseHosts): `host:*` becomes `host:*!a,b` (every host but those), a named done host is dropped, and `server` is dropped
+// once every secondary-server box it reaches is done. Before, a deploy of every host held `server` for its whole run (10-20 min), so
+// a server deploy waited behind it although vpt-pi1 and vpt-pi4 were long finished.
 const deployTargets = (d, boxes = []) => {
   const bx = boxes.map((b) => String(b).toLowerCase());
   if (d.scope === 'full') return ['server', 'frontend', 'host:*'];
   if (d.scope === 'server') return ['server', ...bx.map((b) => `host:${b}`)];
   if (d.scope === 'host') {
+    const done = d.state === 'running' && d.doneHosts?.length ? d.doneHosts.map((h) => String(h).toLowerCase()) : [];
     const hs = d.hosts?.length ? d.hosts.map((h) => String(h).toLowerCase()) : null;
-    return [...(hs ? hs.map((h) => `host:${h}`) : ['host:*']), ...((hs ? hs.some((h) => bx.includes(h)) : bx.length) ? ['server'] : [])];
+    const reach = hs ? bx.filter((b) => hs.includes(b)) : bx;
+    const hostT = hs ? hs.filter((h) => !done.includes(h)).map((h) => `host:${h}`) : [done.length ? `host:*!${[...new Set(done)].sort().join(',')}` : 'host:*'];
+    return [...hostT, ...(reach.some((b) => !done.includes(b)) ? ['server'] : [])];
   }
   return [d.scope];
 };
+// `host:*!a,b` = every host except a and b. Two "every host" targets always overlap.
+export const hostTargetsHit = (x, y) => {
+  const star = (t) => t === 'host:*' || t.startsWith('host:*!');
+  const but = (t) => (t.startsWith('host:*!') ? t.slice(7).split(',') : []);
+  if (!x.startsWith('host:') || !y.startsWith('host:')) return false;
+  if (star(x) && star(y)) return true;
+  if (star(x)) return !but(x).includes(y.slice(5));
+  if (star(y)) return !but(y).includes(x.slice(5));
+  return x === y;
+};
 export const deploysIndependent = (a, b, perTarget = true, boxes = []) => {
   if (!perTarget) return independentScopes(a.scope, b.scope);
-  const hit = (x, y) => x === y || (x.startsWith('host:') && y.startsWith('host:') && (x === 'host:*' || y === 'host:*'));
+  const hit = (x, y) => x === y || hostTargetsHit(x, y);
   return !deployTargets(a, boxes).some((x) => deployTargets(b, boxes).some((y) => hit(x, y)));
 };
 // Scopes whose queued requests of one env collapse into the newest (host requests carry host lists and catch-up semantics: never merged here).
