@@ -4154,7 +4154,7 @@ async function handleHttp(req, res) {
     try {
       const id = decodeURIComponent(rv[1]);
       const b = await readJsonBody(req);
-      const by = senderOf(req.headers, b);
+      const { by, sender } = await whoSends(req, b);
       const item = await decidedItem(id);
       const exists = item ? await sessionExists(item.session) : false;
       const st = exists && ['merge', 'push', 'deploy'].includes(item.kind) ? (await poll()).status?.[item.session] : null;
@@ -4168,7 +4168,7 @@ async function handleHttp(req, res) {
       }
       await assertAgentPane(item.session, by);   // the same guarded send path as every other owner send
       const out = await sendKeys(item.session, plan.send, true, { by });
-      logSend(item.session, by, { keys: plan.send });
+      logSend(item.session, by, { keys: plan.send }, { sender });
       await logRevert({ id, session: item.session, by });
       return json(res, 200, { ok: true, sent: !out?.queued, ...(out?.queued ? { queued: true, held: out.held } : {}), session: item.session, text: plan.send });
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }

@@ -436,13 +436,13 @@ functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `own
   and Ctrl-C pass. A send with `accept_final: true` is refused too (409; record it with `POST /api/manager/accept-final/:session`).
 The `continue` that Resume types is the dashboard's word, not the owner's, so it waits too (`by:"resume"`).
 Owner sends (what the owner types or taps in the dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
-**The sender of a note is checked** (2026-11-30, `sender-verify.js`, `test/sender-verify.test.js`; send, send-many and mockup objection only).
-For a loopback request the server finds the connecting process (`ss`) and walks up to the `tmux` pane it runs in. A caller found in a session
+**The sender of a note is checked** (2026-11-30, `sender-verify.js`, `test/sender-verify.test.js`; send, send-many, mockup objection and "Decided for you" revert).
+For a request from this machine (any 127/8 address, `::1` or one of its own interface addresses; the revert route too) the server finds the connecting process (`ss`) and walks up to the `tmux` pane it runs in. A caller found in a session
 cannot be recorded as `owner`, `unnamed`, a `mac:` session or another live session, and only a configured manager session can be
 `manager-agent`: it is recorded under its own session name (the reply carries `by` and `claimed`), so copied browser headers no longer count
 as the owner's screen. Its own name and script labels (`manager-watch`) stay. The journal's `send` / `send-queued` line has `from` (the found
 session) and `claimed` (when replaced). **Not verified, the claim is kept:** the browser through the tailnet proxy, services, a detached job
-(no pane above it), another box, a local process that goes through the proxy address, a client that hangs up before the answer, the name of a
+(no pane above it), another box, a local process that goes through the tailnet serve URL or another proxy, a client that hangs up before the answer, the name of a
 session that is no longer live, and any failure of `ss` / `tmux`. It is attribution, not authentication.
 
 **Who a request is from** (`api-extras.js` `senderOf`, every route that types for a request: send, send-many, "Decided for you" revert, mockup

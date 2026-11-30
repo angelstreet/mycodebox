@@ -37,6 +37,12 @@ test('only a loopback caller with a pane above it is found; any failure leaves i
   const ppidOf = async (p) => ({ 30: 20, 20: 10, 10: 1 })[p];
   assert.deepEqual(await localSender(sock, { exec, ppidOf }), { session: 'demo work', sessions: ['demo work'] });
   assert.equal(await localSender({ ...sock, remoteAddress: '192.0.2.7' }, { exec, ppidOf }), null);
+  // every address of this box counts, not only 127.0.0.1: another 127/8 one, the address the server was reached on, an interface's own
+  for (const [from, to, own] of [['127.0.0.2', '127.0.0.1', []], ['192.0.2.7', '::ffff:192.0.2.7', []], ['192.0.2.7', '192.0.2.9', ['192.0.2.7']]]) {
+    const run = async (bin) => (bin === 'ss' ? `ESTAB 0 0 ${from}:5000 ${to}:7777 users:(("curl",pid=30,fd=5))\n` : '10 demo work\n');
+    assert.equal((await localSender({ ...sock, remoteAddress: from, localAddress: to }, { exec: run, ppidOf, own: () => own }))?.session, 'demo work', from);
+  }
+  assert.equal(await localSender({ ...sock, remoteAddress: '127.0.0.2' }, { exec, ppidOf }), null, "another address's line is not this caller");
   assert.equal(await localSender(sock, { exec, ppidOf: async () => 1 }), null, 'no pane above it');
   assert.equal(await localSender(sock, { exec: async () => { throw new Error('timed out'); }, ppidOf }), null);
 });
