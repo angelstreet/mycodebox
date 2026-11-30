@@ -11,7 +11,7 @@ import { createManagerRotation, RETRY_MS, BUSY_RETRY_MS } from '../manager-rotat
 const NOW = Date.parse('2026-11-26T11:00:00Z');
 const WEEK_RESET = (NOW + 2 * 86400e3) / 1000;
 
-async function setup(t, { week = {}, logins = ['team1', 'team2'], exit = () => 0, set = {} } = {}) {
+async function setup(t, { week = {}, logins = ['team1', 'team2'], exit = () => 0, said = '', set = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'mgr-rot-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const accounts = ['default', 'team1', 'team2'].map((id) => ({ id, label: id, ...(id === 'default' ? {} : { configDir: join(dir, id) }) }));
   for (const id of ['team1', 'team2']) { mkdirSync(join(dir, id)); if (logins.includes(id)) writeFileSync(join(dir, id, '.credentials.json'), '{}'); }
@@ -22,7 +22,7 @@ async function setup(t, { week = {}, logins = ['team1', 'team2'], exit = () => 0
   const m = createClaudeAccounts({ file: join(dir, 'claude-accounts.json'), stateDir: dir, home: dir, now: () => clock.t });
   await m.refresh();
   const restarts = [], alerts = [], records = [];
-  const rot = createManagerRotation({ accounts: m, now: () => clock.t, restart: async (s, env) => { restarts.push([s, env]); return exit(restarts.length); }, alert: async (key, a) => alerts.push({ key, ...a }), record: async (e) => records.push(e) });
+  const rot = createManagerRotation({ accounts: m, now: () => clock.t, restart: async (s, env) => { restarts.push([s, env]); return { code: exit(restarts.length), reason: said }; }, alert: async (key, a) => alerts.push({ key, ...a }), record: async (e) => records.push(e) });
   const tick = async (row, opts) => { const r = await rot.tick('manager', { agent: 'claude', claudeAccount: 'default', state: 'idle', ...row }, opts); await r.job; return r; };
   return { m, usage, clock, tick, restarts, alerts, records };
 }
@@ -67,14 +67,15 @@ test('an account without a login is skipped; a not-idle exit retries soon, a fai
 
 test('a limit restart that cannot type /exit is told once, retried, and told again only after a new stop', async (t) => {
   let code = 3;
-  const e = await setup(t, { exit: () => code });
+  const e = await setup(t, { exit: () => code, said: '/exit refused, nothing typed, not restarted: {"ok":false}' });
   await e.tick({}, { limitStop: true });
   e.clock.t += BUSY_RETRY_MS;
   await e.tick({}, { limitStop: true });
   assert.equal(e.restarts.length, 2);
   assert.equal(e.alerts.length, 1);
   assert.match(e.alerts[0].title, /stopped on its limit and not restarted/);
-  assert.match(e.alerts[0].body, /unsent text.*Send or delete/);
+  assert.match(e.alerts[0].body, /^The restart script says: \/exit refused, nothing typed/);
+  assert.doesNotMatch(e.alerts[0].body, /usually|unsent text/);
   code = 0; e.clock.t += BUSY_RETRY_MS;
   await e.tick({}, { limitStop: true });
   code = 3; e.clock.t += RETRY_MS;

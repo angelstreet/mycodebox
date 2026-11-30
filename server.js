@@ -196,7 +196,7 @@ import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
 import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
-import { createManagerRotation, parisTime } from './manager-rotation.js';
+import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
@@ -2869,7 +2869,7 @@ const managerRotation = createManagerRotation({
   record: (e) => managerEvents.record({ ...e, at: new Date().toISOString() }),
   restart: (session, env) => new Promise((done) => {
     execFile(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'manager-fresh.sh'), [], { timeout: 5 * 60e3, env: { ...process.env, ...env, PATH: `${dirname(process.execPath)}:${process.env.PATH || '/usr/bin:/bin'}`, GHOSTY_URL: `http://127.0.0.1:${PORT}` } },
-      (err, stdout, stderr) => { console.log(`[manager-rotation] ${session}: ${`${stdout} ${stderr}`.trim().slice(-300)}`); done(err ? (Number.isInteger(err.code) ? err.code : 1) : 0); });
+      (err, stdout, stderr) => { console.log(`[manager-rotation] ${session}: ${`${stdout} ${stderr}`.trim().slice(-300)}`); done(restartResult(err, stdout)); });
   }),
 });
 const claudeRotation = createClaudeRotation({
