@@ -42,20 +42,24 @@ For each NEW item, say whether one of its CANDIDATES is about the same problem: 
 would very likely change the same code and settle the other. This holds even when the two propose different remedies (for one failed upload, one says
 "raise the size limit" and the other "warn about the limit before the upload starts") or describe different symptoms.
 Sharing only a topic, a file, a tool or a feature is NOT enough: two separate gaps in it are not the same problem.
-Reply with exactly one line per NEW item, nothing else: "<new n>: SAME <candidate letter> - <why, max 20 words>" or "<new n>: NONE".`;
+Judge every candidate on its own: several can match one NEW item, and each of them must be named. Do not stop at the first or the best.
+Reply with nothing but these lines. For each NEW item, one line for EVERY matching candidate: "<new n>: SAME <candidate letter> - <why, max 20 words>".
+For a NEW item with no match, the one line "<new n>: NONE".`;
 
 const clip = (t, n) => { const s = String(t || '').replace(/\s+/g, ' '); return s.length > n ? `${s.slice(0, n)} …` : s; };
 const letter = (k) => String.fromCharCode(65 + k);
 // Pure. rows: [{ n, text, candidates }]
 export const promptOf = (rows) => rows.map((r) => [`NEW ${r.n}: ${clip(r.text, 500)}`, 'CANDIDATES:', ...r.candidates.map((c, k) => `  ${letter(k)}. ${clip(c.text, 400)}`)].join('\n')).join('\n\n');
-// Pure. -> [{ n, text, other: candidate, why }] for the lines that name a listed candidate
+// Pure. -> [{ n, text, other: candidate, why }], one for every listed candidate a line names, whether on its own line or as "SAME A, C"
 export function parseReply(reply, rows) {
   const out = [];
   for (const line of String(reply || '').split('\n')) {
-    const m = /^\W*(?:NEW\s+)?(\d{1,3})\s*[:.)-]\s*\**\s*SAME\b\**\s*(?:as\s+)?\(?([A-Z])\b\)?\s*[-:—–]*\s*(.*)$/.exec(line.trim());
+    const m = /^\W*(?:NEW\s+)?(\d{1,3})\s*[:.)-]\s*\**\s*SAME\b\**\s*(?:as\s+)?\(?([A-Z]\b(?:\s*(?:,|&|\+|\/|and\b)\s*[A-Z]\b)*)\)?\s*[-:—–]*\s*(.*)$/.exec(line.trim());
     const row = m && rows.find((r) => r.n === Number(m[1]));
-    const other = row?.candidates[m[2].charCodeAt(0) - 65];
-    if (other && !out.some((x) => x.n === row.n)) out.push({ n: row.n, text: row.text, other, why: m[3].trim().slice(0, 200) });
+    for (const l of row ? m[2].match(/[A-Z]/g) : []) {
+      const other = row.candidates[l.charCodeAt(0) - 65];
+      if (other && !out.some((x) => x.n === row.n && x.other === other)) out.push({ n: row.n, text: row.text, other, why: m[3].trim().slice(0, 200) });
+    }
   }
   return out;
 }
@@ -63,8 +67,10 @@ export function parseReply(reply, rows) {
 const ago = (at, now) => { const min = Math.max(1, Math.round((now - at) / 60000)); return min < 90 ? `${min} min ago` : `${Math.round(min / 60)} h ago`; };
 export function dupMessage(matches, { now = Date.now() } = {}) {
   const row = (m) => `Your ${m.n} looks like suggestion ${m.other.n} of session ${m.other.session}, approved before yours (${ago(m.other.answeredAt, now)}), ${m.other.built ? 'recorded as built' : 'not recorded as built, so it may be in progress'}: "${clip(m.other.text, 300)}"${m.why ? ` (${m.why})` : ''}.`;
-  return `Duplicate-work check on your approved suggestion(s): another session has an approved fix for what looks like the same problem. ${matches.map(row).join(' ')} `
-    + 'This is a model\'s reading, not a proof: before you build, look for that session\'s work (origin/main, its branch, the session itself). If theirs covers your item, do not build a second copy: '
+  const sessions = [...new Set(matches.map((m) => m.other.session))];
+  const many = sessions.length > 1;
+  return `Duplicate-work check on your approved suggestion(s): ${many ? `${sessions.length} other sessions have approved fixes` : 'another session has an approved fix'} for what looks like the same problem${many ? ` (${sessions.join(', ')})` : ''}. ${matches.map(row).join(' ')} `
+    + `This is a model\'s reading, not a proof: before you build, look for ${many ? 'the work of EACH of these sessions, since any one of them may be the one that lands' : 'that session\'s work'} (origin/main, its branch, the session itself). If theirs covers your item, do not build a second copy: `
     + 'report your line with their commit as evidence, or as not checked while theirs has not landed. If something of yours is left over, or the problems differ, build that and say why in one line.';
 }
 

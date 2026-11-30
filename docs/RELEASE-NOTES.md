@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The duplicate-work warning names every matching session** — it named only one, so a session could check the wrong one and build a fix that another was about to ship · area: harness
+
 - **A checked fix no longer leaves the older task reopened because another line waits** — a tester that holds a line can still confirm a linked fix, if it says why that fix has already landed and needs nothing that is still on its way (suggestion 1) · area: testers
 
 - **No more "held" badge on a session card** — a session the manager holds for quota shows only its Resume button; the hold itself works as before. · area: sessions
