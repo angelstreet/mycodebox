@@ -2462,6 +2462,9 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 @media (min-width: 721px){
   .card-pane .cell .h .age:not(:empty){ display:inline-block; order:3; margin-left:auto; flex-shrink:0; white-space:nowrap; font-size:12px; color:var(--ink-2); font-variant-numeric:tabular-nums; }
 }
+.card-pane .cell.hd-1 .h .agent-model{ display:none; }
+.card-pane .cell.hd-2 .h .proj{ display:none; }
+.card-pane .cell.hd-3 .h .age:not(:empty){ display:none; }
 
 /* nav list: the PAUSED badge sits at the right edge of the row's second line */
 .session-list .sub .pp{ margin-left:auto; }
