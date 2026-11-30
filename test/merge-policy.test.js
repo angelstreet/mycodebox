@@ -844,3 +844,16 @@ test('lane-control / guard-auth floor (manager 2026-11-29): each listed file flo
   const v = await gitFacts({ cwd: makeRepo({ name: 'virtualpytest', files }), branch: 'feat' });
   assert.deepEqual(v.sensitive, []); assert.deepEqual(mergeFloor(v, testEvidence(GREEN), {}), []);
 });
+
+test('guard-auth lists every rule module the session guard hook loads (manager 2026-11-30: kill-search and send-keys guards merged unheld)', async () => {
+  const { laneControlPath } = await import('../merge-policy.js');
+  const { readFileSync } = await import('node:fs');
+  const { dirname, join, normalize } = await import('node:path');
+  // the hook, every module it imports, and what a *guard* module among them imports in turn (a helper like api-extras.js is not a rule)
+  const HOOK = 'scripts/session-guard-hook.js';
+  const imports = (f) => [...readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').matchAll(/^import [^;]*? from '(\.{1,2}\/[^']+)'/gm)].map(([, rel]) => normalize(join(dirname(f), rel)));
+  const rules = new Set([HOOK, ...imports(HOOK)]);
+  for (const f of rules) if (/guard/.test(f)) for (const g of imports(f)) if (/guard/.test(g)) rules.add(g);
+  assert.ok(rules.has('scripts/kill-search-guard.js') && rules.has('scripts/send-keys-guard.js'), [...rules].join(' '));
+  assert.deepEqual([...rules].filter((f) => laneControlPath(f, ['mycodebox']) !== 'guard-auth'), [], 'add these to LANE_CONTROL_FILES guard-auth in merge-policy.js');
+});

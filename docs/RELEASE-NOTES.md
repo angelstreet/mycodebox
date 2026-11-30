@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Changes to the kill and send-keys guards now wait for the manager's approval** — like the other session guard files; a test fails if a new guard module is left off that list · area: integration lane
+
 - **The kill guard also stops `killall` and `pkill` run through `xargs`** — `pgrep ... | xargs killall` used to slip past the check that blocks killing every session's processes · area: session guard
 
 - **The delayed-starter test runs in about half the time** — it no longer waits for the once-a-minute notice timer, still checks that you receive nothing, and its last step now proves you hear of the new question, not an earlier one (suggestion 1) · area: tests

@@ -183,9 +183,11 @@ export function sensitivePath(f) {
 // only in this product's own repo: another repo with a file of the same name (virtualpytest has scripts/, a merge-policy.js
 // would be ordinary code there) is not floored. Approvable like the infra floor: --approved-by manager --sha <commit>.
 export const LANE_CONTROL_REPOS = ['mycodebox', 'ghosty-sessions'];
+// guard-auth: every rule module scripts/session-guard-hook.js loads, also through another guard module (test/merge-policy.test.js checks it)
 const LANE_CONTROL_FILES = {
   'lane-control': ['merge-policy.js', 'scripts/merge-eval.js', 'scripts/integrate', 'manager-owned.js'],
   'guard-auth': ['scripts/session-guard-hook.js', 'scripts/lease-guard-hook.js', 'scripts/install-guard-hooks.js', 'scripts/live-checkout-guard.js',
+    'scripts/send-keys-guard.js', 'scripts/kill-search-guard.js',
     'shared-checkout-guard.js', 'session-delete-guard.js', 'lease-routes.js', 'scripts/lease-token.js', 'client-scripts.js', 'routine-restart.js', 'deploy-live.js'],
 };
 export function laneControlPath(f, names = []) {
