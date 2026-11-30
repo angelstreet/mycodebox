@@ -7,7 +7,9 @@ import http from 'node:http';
 import { hashToken } from '../lease-routes.js';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createFinalAccept, isTaskMessage, acceptedLine } from '../final-accept.js';
+import { createFinalAccept, isTaskMessage, acceptedLine, unmuteOnReopen } from '../final-accept.js';
+import { createTasks } from '../tasks.js';
+import { createTesterWorker, testerName } from '../tester-worker.js';
 import { displayState } from '../public/state.js';
 import { createDoneCheck } from '../done-check.js';
 
@@ -151,4 +153,43 @@ test('the shown state of an accepted result is not the manager\'s turn; ready-to
   assert.deepEqual([s.claimReadyToClose('w'), s.claimReadyToClose('w')], [true, false]);
   s.reopen('w', { by: 'owner' }); s.accept('w', { by: 'manager-agent' });
   assert.equal(s.claimReadyToClose('w'), true);
+});
+
+// 2026-11-30: accepted at 13:55, reopened by its tester at 14:02, its needs-manager stop at 14:03 was logged `final_accepted_quiet`.
+test('a tester reopen drops the record before the wake; only a stop after it reaches the manager or the owner', async () => {
+  const dir = tmp('ghosty-final-tester-'), tasks = createTasks({ stateDir: dir }), atWake = [];
+  const reopen = unmuteOnReopen((task, o) => tasks.reopen(task, o), (n, by, why) => store.reopen(n, { by, why }));
+  const w = createTesterWorker({ stateDir: dir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'g', parts: ['x is live'] }),
+    reopen, record: (task, kind, data) => tasks.record(task, kind, data), sendToSession: async (n) => { atWake.push([n, store.has(n)]); } });
+  const merged = { id: 'int-1a2290000000abcde', repo: 'mycodebox', branch: 'feat/x', state: 'deployed', deployScope: 'server', task: 'T-261130-abc123', session: 'redo', mergeSha: 'a'.repeat(40) };
+  await w.onLane(merged, { final: true, state: 'deployed' });
+
+  const OLD = 'STATUS: done — x · closing review: docs none needed · leftovers none · unverified desktop app · bugs: none';
+  store.accept('redo', { by: 'manager-agent' }); manager.quietAccepted('redo');
+  items.length = 0; asks.length = 0;
+  await stopOn('redo', OLD, 50_000);
+  const r = await w.verdict({ request: merged.id, verdict: 'reopen', line: 1, by: testerName(merged), proof: 'line 1 is not met on live dev' });
+  assert.equal(r.body.reopened, true);
+  assert.equal(store.has('redo'), false);
+  assert.deepEqual(atWake, [['redo', false]], 'dropped before the wake is typed');
+  assert.match(readFileSync(join(stateDir, 'accepted-final.jsonl'), 'utf8'), /"session":"redo","type":"reopened","by":"tester"/);
+
+  tick('redo', 'done', pane(OLD), 60_000); tick('redo', 'done', pane(OLD), 62_000);
+  await wait(500);
+  assert.deepEqual([items, asks], [[], []], 'the unchanged old done line raises nothing');
+
+  await stopOn('redo', 'STATUS: needs-manager: allow the fix of the reopened task', 70_000);
+  assert.deepEqual(items, ['redo']);
+  await stopOn('redo', 'STATUS: needs-owner: the reviewer sign-in needs a credential, 1 = give it / 2 = leave', 80_000);
+  assert.deepEqual(asks, ['redo']);
+
+  // the same reopen again is not new work: a record made since stays
+  store.accept('redo', { by: 'manager-agent' });
+  assert.equal(reopen('T-261130-abc123', { session: 'redo', request: merged.id, cause: 'tester' }), null);
+  assert.equal(store.has('redo'), true);
+});
+
+test('server.js: every harness reopen of a task goes through unmuteOnReopen', () => {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.equal(src.match(/tasks\.reopen\(/g).length, 1, 'only the wrapped one');
 });

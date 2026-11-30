@@ -106,6 +106,21 @@ export const quotedGoalOf = (entry) => {
   const g = String(entry?.goal || '');
   return g.length === OLD_GOAL_MAX && String(entry?.at || '') < OLD_GOAL_UNTIL ? `${g}${CUT_MARK}` : g;
 };
+// A whole list written on one line ("1. a. 2. b. 3. c") was stored as one item, so a tester could not pass or reopen a part (2026-11-30).
+// Split only at the next number in turn, in the first one's style, after punctuation: "move to phase 2. Then" stays whole.
+function splitInline(text) {
+  const first = /^(\(?)1([.)])\s+/.exec(text);
+  if (!first) return null;
+  const items = [];
+  let rest = text.slice(first[0].length);
+  for (let n = 2; n <= 8; n++) {
+    const m = new RegExp(`(?<=[.;!?,:|/)\\]])\\s+${first[1] ? '\\(' : ''}${n}\\${first[2]}\\s+(?=\\S)`).exec(rest);
+    if (!m) break;
+    items.push([rest.slice(0, m.index).replace(/\s*[|/]$/, '')]);
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return items.length ? [...items, [rest]] : null;
+}
 // the list's items, each as its first line plus the indented lines that wrap it
 function listOf(prompt) {
   const lines = String(prompt || '').split('\n');
@@ -115,10 +130,12 @@ function listOf(prompt) {
     const items = [];
     const inline = lines[dw].replace(/^[^:]*:\s*/, '').trim();
     if (inline) items.push([inline]);
+    let firstRaw = inline;   // the first item with its number, for splitInline
     for (let j = dw + 1; j < lines.length && items.length < 8; j++) {
       const m = /^\s*(?:\(?\d+[.)]|[-*•])\s+(.+)$/.exec(lines[j]);
-      if (m) items.push([m[1].trim()]); else if (!lines[j].trim() && items.length) break; else if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim()); else if (lines[j].trim() && !/^\s{2,}\S/.test(lines[j])) { if (items.length) break; }
+      if (m) { if (!items.length) firstRaw = lines[j].trim().replace(/^[-*•]\s+/, ''); items.push([m[1].trim()]); } else if (!lines[j].trim() && items.length) break; else if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim()); else if (lines[j].trim() && !/^\s{2,}\S/.test(lines[j])) { if (items.length) break; }
     }
+    if (items.length === 1) return splitInline(unmark([firstRaw, ...items[0].slice(1)].join(' ')).trim()) || items;
     if (items.length) return items;
   }
   for (let i = 0; i < lines.length; i++) {
@@ -224,6 +241,25 @@ export function roundListText(entry) {
   const lines = entry?.lines || [];
   if (!lines.length) return '';
   return `This round's "Done when" list is already recorded (${lines.length} line(s)). Open with exactly these, same numbers, and give one Verification row per line; your own checks go into a row's evidence, not into new lines: ${lines.map((l, i) => `${i + 1}. ${markCut(l, 160)}`).join(' | ')}`;
+}
+
+// Pure. The messages that start an approved round (suggestion-triage.js sessionMessage / reconsideredMessage, server.js answerParkedItem) and the
+// list alone (the follow-up to an owner's or manager's typed yes) must carry roundListText. The actions log keeps only a message's first 200
+// characters and the list comes last, so each send line records it (tester-e9538e9d11 suggestion 7, 2026-11-30).
+const ROUND_MSG_RE = /^\s*(?:Your improvement suggestions were triaged by [\s\S]*?\bYES, build now:|The (?:owner|manager) approved your suggestion \d+ \(it was parked|A second review approved your parked improvement suggestion)/;
+const ROUND_HEAD_RE = /This round's "Done when" list is already recorded \((\d+) line\(s\)\)/;
+// -> {} (no list expected, none there) | { checklist: true, checklistLines: n } | { checklist: false } (missing, or not all its lines are there)
+export function checklistFields(text) {
+  const t = String(text || ''), head = ROUND_HEAD_RE.exec(t);
+  if (!head) return ROUND_MSG_RE.test(t) ? { checklist: false } : {};
+  const n = Number(head[1]), rest = t.slice(head.index + head[0].length);
+  let at = 0;
+  for (let k = 1; k <= n; k++) {
+    const m = new RegExp(`${k === 1 ? ': ' : ' \\| '}${k}\\. `).exec(rest.slice(at));
+    if (!m) return { checklist: false };
+    at += m.index + m[0].length;
+  }
+  return { checklist: true, checklistLines: n };
 }
 
 // Pure. Is this prompt a task a goal check can quote? Not a command, a yes / no, or a few words of steering ("continue", "ok do it").

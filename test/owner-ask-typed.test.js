@@ -17,7 +17,7 @@ const now = new Date('2026-11-29T15:00:00.000Z');
 test('a bare "1" from the owner closes the one open ask its stop names, with the option label', async () => {
   for (const text of ['1', ' 1 ', '1.', 'option 1']) {
     const f = seed([ask(1), ask(2)]);
-    const r = await recordOwnerTyped(f, { session: 'S1', text, now, stop: { status: 'needs-owner', excerpt: 'STATUS: needs-owner: Q1 — 1 do it / 2 hold', at: T0 } });
+    const r = await recordOwnerTyped(f, { ownerScreen: true, session: 'S1', text, now, stop: { status: 'needs-owner', excerpt: 'STATUS: needs-owner: Q1 — 1 do it / 2 hold', at: T0 } });
     assert.deepEqual(r, { id: 'Q1', option: 1, label: '1 - do it' }, text);
     assert.deepEqual(await ids(f), ['Q2']);
     const last = (await readLedger(f)).records.at(-1);
@@ -27,9 +27,9 @@ test('a bare "1" from the owner closes the one open ask its stop names, with the
 
 test('the needs-owner stop the ask was filed during counts without the id; a needs-manager stop must name it', async () => {
   const f = seed([ask(1)]);
-  assert.equal((await recordOwnerTyped(f, { session: 'S1', text: '2', now, stop: { status: 'needs-owner', excerpt: 'needs the owner', at: T0 } }))?.id, 'Q1');
+  assert.equal((await recordOwnerTyped(f, { ownerScreen: true, session: 'S1', text: '2', now, stop: { status: 'needs-owner', excerpt: 'needs the owner', at: T0 } }))?.id, 'Q1');
   const g = seed([ask(1)]);
-  assert.equal((await recordOwnerTyped(g, { session: 'S1', text: '1', now, stop: { status: 'needs-manager', excerpt: 'Q1 filed for the owner', at: T0 } }))?.id, 'Q1');
+  assert.equal((await recordOwnerTyped(g, { ownerScreen: true, session: 'S1', text: '1', now, stop: { status: 'needs-manager', excerpt: 'Q1 filed for the owner', at: T0 } }))?.id, 'Q1');
 });
 
 test('nothing is guessed: another question since, two open asks, an option out of range or no stop close nothing', async () => {
@@ -43,7 +43,7 @@ test('nothing is guessed: another question since, two open asks, an option out o
     [[ask(1)], '4', { status: 'needs-owner', excerpt: 'Q1', at: T0 }, /not one of the 3 options/],
   ]) {
     const f = seed(rows);
-    const r = await recordOwnerTyped(f, { session: 'S1', text, now, stop });
+    const r = await recordOwnerTyped(f, { ownerScreen: true, session: 'S1', text, now, stop });
     assert.match(r?.unmatched || '', why); assert.ok(r.ids.includes('Q1'));
     assert.ok((await ids(f)).includes('Q1'), 'still open');
   }
@@ -52,9 +52,10 @@ test('nothing is guessed: another question since, two open asks, an option out o
 test('not the owner, not a bare option, or no ask for the session: null, ledger untouched', async () => {
   const f = seed([ask(1)]);
   const stop = { status: 'needs-owner', excerpt: 'Q1', at: T0 };
-  assert.equal(await recordOwnerTyped(f, { session: 'S1', by: 'manager-agent', text: '1', stop, now }), null);
-  assert.equal(await recordOwnerTyped(f, { session: 'S1', text: '1 but wait', stop, now }), null);
-  assert.equal(await recordOwnerTyped(f, { session: 'S9', text: '1', stop, now }), null);
+  assert.equal(await recordOwnerTyped(f, { ownerScreen: true, session: 'S1', by: 'manager-agent', text: '1', stop, now }), null);
+  assert.equal(await recordOwnerTyped(f, { ownerScreen: true, session: 'S1', text: '1 but wait', stop, now }), null);
+  assert.equal(await recordOwnerTyped(f, { ownerScreen: true, session: 'S9', text: '1', stop, now }), null);
+  assert.equal(await recordOwnerTyped(f, { session: 'S1', by: 'owner', text: '1', stop, now }), null, 'by "owner" alone is not the owner screen');
   assert.equal((await readLedger(f)).records.length, 1);
 });
 

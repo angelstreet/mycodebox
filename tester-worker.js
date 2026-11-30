@@ -30,6 +30,8 @@ import { standingPass, touchesTested } from './tester-related.js';
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
 export const TESTER_PREFIX = 'tester-';
 export const NOTE_MAX = 2000;
+// a longer proof is refused, never cut: a silent cut lost the end of a tester's last line (2026-11-30)
+export const PROOF_MAX = 2000;
 // a tester with no verdict after this long no longer counts as the one that will judge held lines (its time box)
 const TESTER_RUNS_MS = 6 * 3600e3;
 export const LOAD_LATE_MS = 3600e3;
@@ -165,7 +167,7 @@ Do this:
 1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
    per the vpt-headless-verify skill for a web page). Keep the proof: a screenshot path, a command and its output, a run id.
    A line you cannot check from here: say why, it is not a pass.
-2. End with exactly one verdict, posted once:
+2. End with exactly one verdict, posted once (--proof at most ${PROOF_MAX} characters; a longer one is refused):
    scripts/tester-verdict --request ${r.id} --verdict pass --proof "<per line: n. evidence>"
    scripts/tester-verdict --request ${r.id} --verdict reopen --line <n> --proof "<what failed, with the evidence>"
    scripts/tester-verdict --request ${r.id} --verdict found-bug --bug <found-bug id> [--passed <n,n>] --proof "<evidence>"
@@ -373,6 +375,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!run) return { status: 404, body: { ok: false, error: `no tester run for ${request}` } };
     if (!by || by === run.developer) return { status: 403, body: { ok: false, error: 'the verdict comes from the tester, never from the developer session' } };
     if (proof.length < 10) return { status: 400, body: { ok: false, error: 'proof is required (per line: what you ran or looked at, and what it showed)' } };
+    if (proof.length > PROOF_MAX) return { status: 400, body: { ok: false, error: `proof is ${proof.length} characters, the limit is ${PROOF_MAX}: nothing was recorded. Shorten it and post again; more detail goes in a --note after the verdict` } };
     if (v === 'reopen' && !line) return { status: 400, body: { ok: false, error: 'reopen names the "Done when" line that is not met (--line <n>)' } };
     // a mistyped number saves no wording, so no --passed could ever close that reopen. A run with no recorded lines checks the form only:
     // refusing there would lose a real failure
@@ -409,7 +412,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     }
     if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
     const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}),
-      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), proof: proof.slice(0, 2000), mode: run.mode });
+      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), proof, mode: run.mode });
     // on a task with deferred or held lines a pass names what it covered and what it left out (tasks.js openReopen / dueDeferrals / pendingHolds)
     const out = [...held, ...waiting].filter((d, i, a) => a.findIndex((x) => x.line === d.line) === i);
     const scope = v === 'pass' && (waiting.length || everDeferred(run.task) || eventsOf(run.task).some((e) => e.kind === 'held'))
@@ -427,7 +430,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       const fault = unlanded.length ? `Wrong in what landed (other requests are still open): ${landedFault.slice(0, 600)}\n` : '';
       reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', line, lineText: run.lineTexts?.[Number(line) - 1] || null, detail: `Done when line ${line}: ${proof}` });
       if (reopened) {
-        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof.slice(0, 1200)}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
+        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
         catch (e) { log.error?.('[tester] wake', e.message); }
       }
     }

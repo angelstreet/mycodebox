@@ -4,7 +4,7 @@
 // nothing here types into a session.
 //
 // Per session: { sessionId, cwd, reporterSeenAt, live, lastTurn {text, at, reason, backgroundWork, ...},
-//                waiting {message, kind, at}, lastPrompt {text, at}, agents[] }
+//                waiting {message, kind, at}, lastPrompt {text, at}, heardAt, agents[] }
 // The facts are saved to <state>/reporter-sessions.json (0600) and restored by init(), so a ghosty restart does not forget a session's
 // background tasks and scheduled wakeups. A pending permission prompt and the subagent list are not: they may have changed while it was down.
 
@@ -23,7 +23,7 @@ const PEER_DEDUPE_MS = 120_000;       // a recv that repeats a send within 2 min
 const LIVE_MS = 10 * 60 * 1000;       // a reporter that was silent this long is not "live" (turns can be long: any event refreshes it)
 const SAVE_MS = 500;                  // events come in bursts (turn.end + stop + agents): one write per burst
 const RESTORE_MAX_MS = 24 * 3600 * 1000;   // an older saved session is dropped: its tmux name may belong to something else by now
-const SAVED = ['sessionId', 'cwd', 'reporterSeenAt', 'live', 'lastTurn', 'meter', 'lastPrompt', 'takesNotes', 'headless'];
+const SAVED = ['sessionId', 'cwd', 'reporterSeenAt', 'live', 'lastTurn', 'meter', 'lastPrompt', 'heardAt', 'takesNotes', 'headless'];
 const MERGE_MS = 15000;               // turn.end (turn.complete) and stop (Stop hook) of the same turn arrive within this
 
 // Claude Code lists its own artifact live-update monitors as background tasks. They never end and nobody waits on them, so they are not
@@ -128,6 +128,7 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
       case 'notes.take': s.takesNotes = true; break;   // this plugin's prompt hook delivers parked notes (session-notes.js)
       case 'notes.ack': break;
       case 'prompt':
+        s.heardAt = t;   // any prompt reached it, a background task's notice too: the summary reminder holds after it
         // A turn is metered from the prompt that starts it; a prompt typed mid-turn joins the running one.
         if (ev.midTurn !== true || !s.meter || s.meter.endAt) s.meter = { startAt: t, endAt: null, tokens: null, durationMs: null };
         if (ev.synthetic === true) break;   // a background task waking the session, not the owner: not a reply
@@ -177,6 +178,7 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
       case 'peer.recv': {
         const text = str(ev.text, PEER_TEXT_MAX);
         if (!text) return { ok: true, ignored: 'empty peer text' };
+        s.heardAt = t; save();   // also when the feed drops it as a duplicate of the send: the session still got it
         if (isDupPeer(text, t)) return { ok: true, ignored: 'duplicate peer' };
         return { ok: true, peer: { type: 'peer', from: null, to: ev.session, text, at: new Date(t).toISOString() } };
       }
@@ -214,6 +216,9 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
     if (paneChangedAt && paneChangedAt > w.at + 3000) return null;   // the pane moved on: it was answered
     return w;
   }
+
+  // When a prompt or another session's message last reached it, however it got there (ms epoch), or null.
+  const messageAt = (name) => sessions.get(name)?.heardAt ?? null;
 
   // The latest prompt text the owner submitted after `since` (ms epoch).
   function promptSince(name, since) {
@@ -292,5 +297,5 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
   // true = the agent's own hook delivers parked notes, so ghosty never appends them to a message
   const takesNotes = (name) => !!sessions.get(name)?.takesNotes;
 
-  return { init, flush, tokenOk, ingest, takesNotes, summary, detail, meterOf, turnForStop, handedOverTurn, waitingNow, promptSince, activityOf, prune, lastActivity, liveOf: (n) => liveOf(sessions.get(n)), attached: (n) => attached(sessions.get(n)), tokenFile };
+  return { init, flush, tokenOk, ingest, takesNotes, summary, detail, meterOf, turnForStop, handedOverTurn, waitingNow, promptSince, messageAt, activityOf, prune, lastActivity, liveOf: (n) => liveOf(sessions.get(n)), attached: (n) => attached(sessions.get(n)), tokenFile };
 }

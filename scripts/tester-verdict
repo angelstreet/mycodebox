@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The tester's verdict for one integration (stage 5, tester-worker.js): pass | reopen | found-bug, with proof.
-//   scripts/tester-verdict --request <int-id> --verdict pass --proof "1. ... 2. ..."
+//   scripts/tester-verdict --request <int-id> --verdict pass --proof "1. ... 2. ..."   (at most 2000 characters; longer is refused)
 //   scripts/tester-verdict --request <int-id> --verdict reopen --line <n> --proof "..."
 //   scripts/tester-verdict --request <int-id> --verdict found-bug --bug <bug id> [--passed <n,n>] --proof "..."
 //   scripts/tester-verdict --request <int-id> --note "<later check>"   (after your verdict; adds a dated note, changes nothing)
