@@ -89,9 +89,18 @@ function factsOfCommit(c) {
   if (!f || f.subject !== c.subject || f.when !== c.at) commitFacts.set(c, f = { subject: c.subject, when: c.at, at: Date.parse(c.at), low: String(c.subject).toLowerCase(), words: words(c.subject) });
   return f;
 }
+// The same for a bug's title: each open one is compared again on every list. The words depend on the text alone and are only read.
+// Emptied when full, so titles no longer listed go.
+const TITLES_MAX = 20000;
+const titles = new Map();
+function titleWords(title) {
+  let w = titles.get(title);
+  if (!w) { if (titles.size >= TITLES_MAX) titles.clear(); titles.set(title, w = words(title)); }
+  return w;
+}
 export function possiblyFixedOf(b, commits) {
   if (IDEA.test(b.title)) return null;
-  const since = Date.parse(b.at), tw = words(b.title);
+  const since = Date.parse(b.at), tw = titleWords(b.title);
   for (const c of commits || []) {
     const f = factsOfCommit(c);
     if (!(f.at > since)) continue;

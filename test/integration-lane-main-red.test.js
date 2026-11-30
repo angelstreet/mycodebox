@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createIntegrationLane, failingFiles, pytestFailures, testFailure, baseTestCmd, baseWholeCmd, MAIN_RED_MAX_MS } from '../integration-lane.js';
+import { createIntegrationLane, failingFiles, pytestFailures, testFailure, baseTestCmd, baseWholeCmd, steppedCmd, failedStep, testCmd, MAIN_RED_MAX_MS } from '../integration-lane.js';
 import { integrationText } from '../integration-notify.js';
 import { git } from './helpers-git.js';
 import { join } from 'node:path';
@@ -48,7 +48,7 @@ test('main red: returned as main_red, not the branch\'s fault; queued again by i
   const r = await go(lane, { branch: 'feat', session: 's1', note: 'n' });
   assert.equal(r.state, 'returned', JSON.stringify(r.reason));
   assert.equal(r.outcome, 'main_red');
-  assert.match(r.reason, /^main is red: the 1 failing test \(main broke\) fail on main [0-9a-f]{12} without this branch/);
+  assert.match(r.reason, /^main is red: the failing test \(main broke\) fails on main [0-9a-f]{12} without this branch/);
   assert.equal(r.mainRed.targetSha, redMain); assert.deepEqual(r.mainRed.files, ['t/red.test.js']);
   assert.ok(r.steps.some((s) => s.name === 'base-test'), 'the failing files ran on main alone');
   assert.equal(w.main(), redMain, 'nothing merged');
@@ -286,3 +286,32 @@ test('a manager-approved branch returned main_red is queued again with its appro
   assert.equal(r2.state, 'merged', JSON.stringify(r2.reason)); assert.equal(r2.approvedBy, 'manager'); assert.equal(r2.approvedSha, r.approvedSha);
   await lane.idle(); lane.stop();
 });
+
+test('steppedCmd: only a plain && chain is marked; failedStep is the last marker printed', () => {
+  assert.equal(steppedCmd('make a && make b'), "echo '[lane step 1]' && make a && echo '[lane step 2]' && make b");
+  for (const c of ['make a', 'sh -c "a && b" && c', 'a || b && c', 'a; b && c', 'a | b && c', 'a & b && c', '(a && b) && c', 'a\nb && c', 'a > log && b', SH]) assert.equal(steppedCmd(c), c, c);
+  assert.equal(failedStep('[lane step 1]\nx\n[lane step 2]\nboom\n'), 2);
+  assert.equal(failedStep('no marker'), null);
+  assert.equal(testCmd({ test: 'a && b', baseTest: 'a && b' }), steppedCmd('a && b'));
+  assert.equal(testCmd({ test: 'a && b', baseTest: 'c && d' }), 'a && b', 'another baseTest: its steps are not this command\'s');
+  assert.equal(testCmd({ test: 'a && b' }), 'a && b');
+});
+
+// A compound shell check like VirtualPyTest's: a branch broken at one step while main is broken at another is the branch's own.
+for (const [name, mainBreaks, branchBreaks, mainRed] of [
+  ['the branch fails an earlier step than the red main', 'b', 'a', false],
+  ['the branch fails the same step as the red main', 'b', null, true],
+]) {
+  test(`main red, whole command by step: ${name}`, async () => {
+    const CMD = 'sh a.sh && sh b.sh';
+    const w = makeWorld({ base: { 'a.sh': 'true\n', 'b.sh': 'true\n', 'VERSION.txt': '1\n' } });
+    w.moveMain({ [`${mainBreaks}.sh`]: 'exit 1\n' }, 'main goes red');
+    w.branch('feat', branchBreaks ? { [`${branchBreaks}.sh`]: 'exit 1\n' } : { 'new.js': 'x\n' });
+    const lane = mk(w, { test: CMD, baseTest: CMD });
+    const r = await go(lane, { branch: 'feat' });
+    assert.equal(r.state, 'returned');
+    assert.equal(r.outcome === 'main_red', mainRed, `${r.reason}\n${r.tail}`);
+    if (!mainRed) assert.match(r.reason, /^tests red/);
+    await lane.idle(); lane.stop();
+  });
+}

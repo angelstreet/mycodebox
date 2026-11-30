@@ -155,3 +155,39 @@ test('worker: a self deploy skips an unrelated merge without waiting for the res
   await w.onLoaded();
   assert.equal(started.length, 3);
 });
+
+// 2026-11-30: a merge that began to wait before the first pass got its own tester after it, though it changed nothing tested
+const waiting = () => {
+  const stateDir = tmp('related-d-'), tasks = createTasks({ stateDir }), started = [];
+  const o = { loaded: false, related: false, doubt: false };
+  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
+    startSession: async (x) => { started.push(x.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), loadedOf: async () => ({ loaded: o.loaded }),
+    requestsOf: () => [], relate: async () => { if (o.doubt) throw new Error('cannot tell'); return { related: o.related, why: 'no tested line' }; }, log: { error() {} } });
+  const land = (n, restart = 'scheduled') => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40), selfDeploy: { restart } }, { final: true, state: 'deployed' });
+  // 1 is tested at once, 2 starts waiting before 1 has its verdict
+  const overlap = async () => { const first = await land(1, 'skipped'); assert.equal((await land(2)).kind, 'wait-load'); return () => w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: '1. seen on live dev' }); };
+  return { w, o, started, overlap };
+};
+
+test('worker: a waiting tester asks the skip rule again when due, past its own wait row', async () => {
+  const t = waiting(), passFirst = await t.overlap();
+  await passFirst();
+  assert.deepEqual(await t.w.onLoaded(), []);   // still waits: nothing is decided before the restart is in
+  t.o.loaded = true;
+  const [row] = await t.w.onLoaded();
+  assert.equal(row.unrelated, true);
+  assert.match(row.skipped, /unrelated merge/);
+  assert.equal(t.started.length, 1);
+  assert.deepEqual(await t.w.onLoaded(), []);   // the skip row answers the wait
+});
+
+test('worker: a waiting tester still starts on any doubt: no verdict yet, a tested line changed, git cannot tell', async () => {
+  for (const set of [{ noVerdict: true }, { related: true }, { doubt: true }]) {
+    const t = waiting(), passFirst = await t.overlap();
+    if (!set.noVerdict) await passFirst();
+    Object.assign(t.o, { loaded: true, related: !!set.related, doubt: !!set.doubt });
+    const [row] = await t.w.onLoaded();
+    assert.equal(row.started, true, JSON.stringify(set));
+    assert.equal(t.started.length, 2, JSON.stringify(set));
+  }
+});

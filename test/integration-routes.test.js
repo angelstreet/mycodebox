@@ -432,3 +432,25 @@ test('CLI: a --mac / external request says nobody wakes that session and where t
     }
   } finally { b.close(); }
 });
+
+test('CLI: an earlier task of the session is refused with the way out, and --follow-up reaches the lane', async () => {
+  const w = makeWorld(); w.branch('feat', { 'new.js': 'x\n' });
+  const OLD = 'T-261129-aaaaaa', NOW = 'T-261130-bbbbbb';
+  const b = await boot(w, { cfg: { test: 'fake' }, laneOpts: { run: () => new Promise(() => {}), taskOf: () => NOW, staleTask: () => NOW } });
+  try {
+    const c = await cliWorld(w, b);
+    const no = await cli(['request', 'feat', '--task', OLD], { ...c, env: { ...c.env } });
+    // a client token is external: the id it names is taken as named
+    assert.equal(no.code, 0, no.stdout + no.stderr);
+    const home = tmp('lane-cli-stale-');
+    mkdirSync(join(home, 'st'), { recursive: true }); writeFileSync(join(home, 'st', 'reporter.token'), `${REPORTER}\n`);
+    const local = { cwd: w.dev, env: { HOME: home, MYCODEBOX_URL: b.base, GHOSTY_STATE_DIR: join(home, 'st'), MYCODEBOX_SESSION: 'local-s' } };
+    w.branch('two', { 'two.js': 'x\n' });
+    const r = await cli(['request', 'two', '--task', OLD], local);
+    assert.equal(r.code, 1, r.stdout + r.stderr);
+    assert.match(r.stdout + r.stderr, /earlier task of this session.*--follow-up/s);
+    const yes = await cli(['request', 'two', '--task', OLD, '--follow-up'], local);
+    assert.equal(yes.code, 0, yes.stdout + yes.stderr);
+    assert.match(yes.stdout, new RegExp(`Task ${OLD} `));
+  } finally { b.close(); }
+});

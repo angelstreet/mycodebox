@@ -26,7 +26,7 @@ async function world({ close, verdict = 'pass' } = {}) {
     goalAtOf: (name) => goalAt[name] || null, openSuggestionsOf: (name) => openSugg[name] || 0,
     onCloseRefused: async (x) => { events.push(x); },
     sendToSession: async (n, text) => { sent.push([n, text]); },
-    reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data), log: { error: () => {} } });
+    reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data), eventsOf: (task) => tasks.history(task), log: { error: () => {} } });
   const name = testerName(req());
   await w.onLane(req(), { final: true, state: 'deployed' });
   const tick = (ms) => { t += ms; };
@@ -35,7 +35,7 @@ async function world({ close, verdict = 'pass' } = {}) {
   const r = await w.verdict(body);
   assert.equal(r.status, 200, r.body.error);
   tick(1000);                                                       // the done line comes after the verdict
-  return { w, closes, sent, events, open, goalAt, openSugg, tick, name, iso: () => new Date(t).toISOString() };
+  return { w, tasks, closes, sent, events, open, goalAt, openSugg, tick, name, iso: () => new Date(t).toISOString() };
 }
 
 test('a settled verdict closes its tester through closeSession, once', async () => {
@@ -162,4 +162,51 @@ test('a tester resumed after its close is closed again after its new round-done'
   x.tick(CLOSE_AFTER_MS);
   await x.w.onClose();
   assert.deepEqual(x.closes, [x.name, x.name]);
+});
+
+// A tester that ships approved improvement code is a developer too (2026-11-30)
+test('code a tester ships from an approved round gets its own tester; the ordinary testing round gets none', async () => {
+  const x = await world();
+  const own = (extra) => req({ session: x.name, mergeSha: 'b'.repeat(40), ...extra });
+  const rows = () => x.w.read().filter((r) => r.kind === 'run' && r.developer === x.name);
+  const testing = own({ id: 'int-2b3300000000aaaaa', task: 'T-261130-bbbbbb' });
+  x.tasks.record(testing.task, 'goal', { session: x.name, source: 'cbsession' });             // its testing brief
+  x.tasks.record(testing.task, 'goal', { session: 'dev-1', source: 'suggestions' });          // another session's round on the task is not its own
+  assert.equal(await x.w.onLane(testing, { final: true }), null);
+  assert.deepEqual(rows(), []);
+  const built = own({ id: 'int-2b3300000000bbbbb', task: 'T-261130-cccccc' });
+  x.tasks.record(built.task, 'goal', { session: x.name, source: 'suggestions' });
+  const row = await x.w.onLane(built, { final: true });
+  assert.equal(row.started, true);
+  assert.notEqual(row.tester, x.name);
+  // the new tester's own testing round is excluded again
+  x.tasks.record('T-261130-dddddd', 'goal', { session: row.tester, source: 'cbsession' });
+  assert.equal(await x.w.onLane(req({ id: 'int-2b3300000000ccccc', task: 'T-261130-dddddd', session: row.tester }), { final: true }), null);
+  // a verdict whose run row was lost is still taken for such a request
+  const lost = own({ id: 'int-2b3300000000ddddd', task: built.task });
+  const y = createTesterWorker({ stateDir: tmp('tester-close-'), mode: () => 'live', requestOf: () => lost, eventsOf: (t) => x.tasks.history(t), record: () => null, log: { error: () => {} } });
+  assert.equal((await y.verdict({ request: lost.id, verdict: 'pass', by: testerName(lost), proof: PROOF })).status, 200);
+});
+
+test('a tester whose own code is under test stays open, and after a reopen until its next accepted done', async () => {
+  const x = await world();
+  const built = req({ id: 'int-2b3300000000bbbbb', task: 'T-261130-cccccc', session: x.name, mergeSha: 'b'.repeat(40) });
+  x.tasks.record(built.task, 'goal', { session: x.name, source: 'suggestions' });
+  x.tick(60e3);
+  const row = await x.w.onLane(built, { final: true });
+  x.tick(1000);
+  x.w.roundDone(x.name);                                           // its improvement round is done while the new tester still works
+  x.tick(CLOSE_AFTER_MS);
+  assert.deepEqual(await x.w.onClose(), []);
+  const v = await x.w.verdict({ request: built.id, verdict: 'reopen', line: '1', by: row.tester, proof: PROOF });
+  assert.equal(v.body.reopened, true);
+  assert.ok(x.sent.some(([n]) => n === x.name));
+  x.open.delete(row.tester);
+  x.tick(SETTLE_MAX_MS * 2);                                       // the older round-done does not count any more
+  assert.ok(!(await x.w.onClose()).some((r) => r.tester === x.name));
+  assert.ok(!x.closes.includes(x.name));
+  x.w.roundDone(x.name);                                           // fixed and accepted
+  x.tick(CLOSE_AFTER_MS);
+  await x.w.onClose();
+  assert.ok(x.closes.includes(x.name));
 });
