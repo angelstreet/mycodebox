@@ -148,7 +148,7 @@ A new check in `done-check.js`, built like the bugs-field check (A): a session w
 `tooLong`, gets **one** push per distinct STATUS line, at most 2 a day, only while idle (same `quiet` and
 `MAX_NUDGES_PER_TICK` rules). `running` and `waiting` turns are never pushed: the summary is welcome there but not
 required, and the reader then shows the STATUS card alone. When the closing-review push (G) also fires, it carries the
-summary line too, so a session gets one message, not two. The separate reminder waits 2 minutes (`SUMMARY_HOLD_MS`) after the
+summary line too, so a session gets one message, not two. The separate reminder, like every done-check message (below), waits 2 minutes (`MESSAGE_HOLD_MS`) after the
 session last received anything, and a later tick sends it. Two records count, the later one wins: what the dashboard sent
 (`<state>/last-send.json`, `last-send.js`), and what the session's `ghosty-reporter` plugin saw arrive (`reporter.messageAt`, kept in
 `<state>/reporter-sessions.json`): every submitted prompt, including a background-job notice or one typed in the terminal or Remote Control,
