@@ -3011,9 +3011,7 @@ promptSenders.seed(LOG_FILE).catch(() => {});
 // not answers to a stop, and the owner round-trip counters must not count them.
 async function harnessSend(name, text) {
   noCheckIn(name);
-  const spawner = starterOf(name);
-  if (spawner) text = forStarterSession(text, spawner);   // needs-starter (owner 2026-11-30)
-  else if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
+  const sp = starterOf(name); text = sp ? forStarterSession(text, sp) : managerOwned(name) ? forManagerSession(text) : text;   // needs-starter / needs-manager
   const r = await sendKeys(name, text, true, { by: 'harness' });
   if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
   logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200) });
