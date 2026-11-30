@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The task-doc buttons stop re-reading every session file** — every 30 s the dashboard read the newest 3 MB of each session's conversation file to find the task docs it wrote (the largest disk reader left: about 140 MB in 3 minutes over 19 sessions); it now reads only what was appended, and an unchanged file not at all, with the same result · area: dashboard
+
 - **A right panel on the single card** — on a computer with one card on screen, a panel that closes to a thin strip shows the session's summary, every manager decision (this session or all), your prompts (a click moves the conversation there), its files and its links · area: dashboard
 
 - **A waiting session is woken when what it waits on is done, even with background shells open** — a session sat all morning on "waiting" for an integration that was already live: shells of two stuck subagents made it look busy and every wake was skipped silently. A busy pane now delays a wake 10 min at most, a wait that was already over when the session stopped is told once, and a wake held 15 min goes to the manager and to the daily health check · area: manager
