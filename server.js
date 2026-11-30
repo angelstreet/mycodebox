@@ -2380,9 +2380,18 @@ async function pollOnce() {
 let latest = null; // { at, sessions, status }
 let lastPolled = null; // the last poll's status, kept when `latest` is cleared: enough to find a session's file without waiting on a new poll
 let inflight = null;
+// The poll that finds a changed screen sends it to the viewers, whoever asked for the poll. It stores the new text, so no later poll
+// sees that change: when only tick() sent it, a change found by a request's poll never reached an open card (2026-11-30).
+function sendChanged(names) {
+  for (const name of names) {
+    const c = lastSnapshots.get(name);
+    if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
+  }
+}
 function poll() {
   if (inflight) return inflight;
-  inflight = pollOnce().then((r) => { for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
+  inflight = pollOnce().then((r) => { sendChanged(r.changedSessions);
+    for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
     latest = lastPolled = { at: Date.now(), ...r }; return latest; })
     .finally(() => { inflight = null; });
   return inflight;
@@ -4415,7 +4424,7 @@ server.on('upgrade', (req, socket, head) => {
 const macPanes = new Map();
 async function tick() {
   try {
-    const { status, changedSessions } = await poll();
+    const { status } = await poll();   // changed screens are already sent (sendChanged)
     if (crashResumeEnabled()) await crashResumer.tick(Object.keys(status));
     if (quotaResumeEnabled()) await quotaResumer.tick(Object.keys(status)).catch((e) => console.error('[quota-resume]', e.message));
     await claudeLimitTick(status).catch((e) => console.error('[claude-accounts]', e.message));
@@ -4424,10 +4433,6 @@ async function tick() {
     for (const name of remote.names()) {   // a Mac session's card follows its stops
       const pane = remote.paneText(name);
       if (pane && macPanes.get(name) !== pane) { macPanes.set(name, pane); broadcast(name, { type: 'snapshot', session: name, pane }); }
-    }
-    for (const name of changedSessions) {
-      const c = lastSnapshots.get(name);
-      if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
     }
     transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.
