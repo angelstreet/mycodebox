@@ -13,13 +13,15 @@ export const DEFAULT_SINCE = '2026-11-30T19:00:00Z';   // rows exist only from t
 // Pure. A question is one (session, text key): the same stop checked again counts once. A send-back with no outcome row of its own is
 // closed by the session's next 'fixed' / 'as-written' row; with none, the session never asked again.
 export function count(rows, { sinceMs }) {
-  const out = { passed: [], sentBack: 0, fixed: 0, asWrittenAfter: [], asWrittenNever: [], again: 0, noAnswer: [], managerRefused: [] };
+  const out = { passed: [], sentBack: 0, fixed: 0, asWrittenAfter: [], asWrittenNever: [], again: 0, toManager: [], noAnswer: [], managerRefused: [] };
   const seen = new Set(), open = new Map();   // session -> its send-back still waiting for an outcome
   for (const r of rows) {
     if (!(Date.parse(r.at) >= sinceMs)) continue;
     if (r.outcome === 'sent-back') {
       if (open.has(r.session)) out.again++;
       out.sentBack++; open.set(r.session, r);
+    } else if (r.outcome === 'to-manager') {
+      if (open.delete(r.session)) out.toManager.push(r.session);
     } else if (r.outcome === 'refused') out.managerRefused.push(`${r.session}: ${r.why}`);
     else {
       const id = `${r.session} ${r.key}`, back = open.delete(r.session);
@@ -37,10 +39,11 @@ export function count(rows, { sinceMs }) {
 export function report(c) {
   const list = (title, a) => (a.length ? [`${title}:`, ...a.slice(0, 15).map((x) => `- ${x}`)] : []);
   return [
-    `sessions' questions: sent back for plainer wording: ${c.sentBack}; then written plainly: ${c.fixed}; sent back a second time: ${c.again}; shown as written after a send-back: ${c.asWrittenAfter.length}; no later question: ${c.noAnswer.length}`,
+    `sessions' questions: sent back for plainer wording: ${c.sentBack}; then written plainly: ${c.fixed}; sent back a second time: ${c.again}; shown as written after a send-back: ${c.asWrittenAfter.length}; went to the manager after a send-back: ${c.toManager.length}; no later question: ${c.noAnswer.length}`,
     `shown as written with no send-back: ${c.asWrittenNever.length}; plain at the first try: ${c.passed.length}`,
     `manager questions refused for their wording: ${c.managerRefused.length}`,
     ...list('shown as written after a send-back', c.asWrittenAfter), ...list('shown as written with no send-back', c.asWrittenNever),
+    ...list('went to the manager after a send-back', c.toManager),
     ...list('no later question', c.noAnswer), ...list('manager questions refused', c.managerRefused),
   ].join('\n');
 }

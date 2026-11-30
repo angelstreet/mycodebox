@@ -134,6 +134,11 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
     record({ session: name, key: st.key, question: st.question.slice(0, 600), verdict, ...fields });
     const waiters = st.waiters.splice(0);
     if (verdict === 'manager') {
+      // a rewrite that goes to the manager has answered its send-back: its own outcome, never 'fixed' later (plain-words-count.js
+      // counts the row only after a send-back, read from the file, so a restart in between loses nothing). The day's limit stays.
+      outcome(name, st, 'to-manager');
+      const back = sentBack.get(name);
+      if (back) back.answered = true;
       try { toManager({ session: name, question: st.question, why: st.why, source: st.source }); } catch (e) { log.error?.('[owner-stop-triage] manager', e.message); }
       try { decided({ session: name, question: st.question, why: st.why, kind: 'routed' }); } catch (e) { log.error?.('[owner-stop-triage] decided', e.message); }
     } else if (verdict === 'proceed') {
@@ -157,7 +162,13 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
   function sendBack(name, st, waiters) {
     const plain = checkPlainAsk(st.context);
     // a good rewrite usually arrives as a new stop (the new turn cleared the old one): the send-back it answers is remembered by session
-    if (plain.ok) { st.plain = plainAskText(plain.ask); outcome(name, st, sentBack.delete(name) ? 'fixed' : 'passed'); return false; }
+    if (plain.ok) {
+      st.plain = plainAskText(plain.ask);
+      const back = sentBack.get(name);
+      sentBack.delete(name);
+      outcome(name, st, back && !back.answered ? 'fixed' : 'passed');
+      return false;
+    }
     const day = new Date(now()).toISOString().slice(0, 10), t = sentBack.get(name);
     const n = t?.day === day ? t.n : 0;
     // a Mac / cloud row has no pane to send to

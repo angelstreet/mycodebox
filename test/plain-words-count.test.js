@@ -67,3 +67,43 @@ test('the first line of a manager question must make sense on its own', async ()
   for (const w of ['This week the hosting invoice is overdue.', 'This is about the lab router.', 'These two lab phones need a new cable.', 'That payment card on the hosting account expired.']) assert.deepEqual(of(w), { ok: true }, w);
   for (const w of ['It is still overdue since last Monday.', 'This replaces the earlier invoice question I asked.', 'This is still overdue since Monday.', 'This question follows the one about invoices.', 'This is about the same invoice as before.', "That's the invoice from last week again."]) assert.match(of(w).why, /does not show/, w);
 });
+
+test('a rewrite that goes to the manager is counted on its own, also over a restart; the day limit stays (suggestion 1)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-ask-count-'));
+  let reply = 'OWNER - x';
+  const make = () => createOwnerStopTriage({ stateDir: dir, ask: async () => ({ ok: true, text: reply }), rewrite: async () => {} });
+  let t = make();
+  const stop = async (name, question, context = 'technical') => {
+    t.check(name, { question, context });
+    await new Promise((r) => setTimeout(r, 20));
+    t.clear(name);
+  };
+  await stop('routed', 'first wording');
+  await stop('restarted', 'first wording');
+  reply = 'MANAGER - technical';
+  await stop('routed', 'second wording');
+  await stop('never-back', 'a technical call');   // routed with no send-back: not in the week's count
+  t = make();                                     // the restart forgets the send-back; the file does not
+  await stop('restarted', 'second wording');
+  const first = count(rowsOf(dir), { sinceMs: 0 });
+  assert.deepEqual(first.toManager, ['routed', 'restarted']);
+  assert.deepEqual(first.noAnswer, []);
+  assert.match(report(first), /sent back for plainer wording: 2;.*went to the manager after a send-back: 2; no later question: 0/);
+
+  reply = 'OWNER - x';
+  t = make();
+  await stop('limit', 'a');
+  reply = 'MANAGER - technical';
+  await stop('limit', 'b');
+  reply = 'OWNER - x';
+  await stop('limit', 'c', PLAIN);                // the send-back was already answered: plain at once, not 'fixed'
+  assert.deepEqual(rowsOf(dir).filter((r) => r.session === 'limit').map((r) => r.outcome), ['sent-back', 'to-manager', 'passed']);
+  for (const q of ['d', 'e']) await stop('capped', q);
+  reply = 'MANAGER - technical';
+  await stop('capped', 'f');
+  reply = 'OWNER - x';
+  await stop('capped', 'g');                      // two send-backs today: going to the manager does not reset that
+  assert.deepEqual(rowsOf(dir).filter((r) => r.session === 'capped').map((r) => r.outcome), ['sent-back', 'sent-back', 'to-manager', 'as-written']);
+  const c = count(rowsOf(dir), { sinceMs: 0 });
+  assert.equal(c.fixed, 0);
+});
