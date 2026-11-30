@@ -12,6 +12,16 @@ test('a live CLI permission menu at the bottom of the pane is a permission promp
   assert.equal(permissionPrompt("Run this command?\n❯ 1. Yes\n  2. Yes, and don't ask again\n  3. No\nEsc to cancel"), 'a permission prompt');
 });
 
+test('a menu whose cursor was moved off option 1 is still a permission prompt (tester-3eb945285b)', () => {
+  const move = (menu, to) => menu.replace(/^ ❯ /m, '   ').replace(new RegExp(`^ +(?=${to}\\. )`, 'm'), ' ❯ ');
+  const plan = [' Would you like to proceed?', '', ' ❯ 1. Yes, and bypass permissions', '   2. Yes, and manually approve edits', '   3. No, keep planning'].join('\n');
+  for (const menu of [MENU, plan]) for (const to of [2, 3]) {
+    assert.match(move(menu, to), new RegExp(`❯ ${to}\\. `));
+    assert.equal(permissionPrompt(move(menu, to)), 'a permission prompt', `cursor ${to}`);
+  }
+  assert.equal(permissionPrompt("  Would you like to run the following command?\n\n  $ rm -rf x\n\n  1. Yes, proceed (y)\n› 2. No (esc)"), 'a permission prompt');
+});
+
 test("the agent's own question, a plain menu, or a prompt scrolled away is not one", () => {
   assert.equal(permissionPrompt('● Tests pass.\n\n  Do you want to proceed with the deploy?\n\n  STATUS: needs-owner: deploy now?\n──\n❯ \n──'), null);
   assert.equal(permissionPrompt('Which layout?\n❯ 1. The grid (recommended)\n  2. The list'), null);
