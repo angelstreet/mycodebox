@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Merged worktrees are cleaned up again** — a lane change had turned two of the cleanup's settings into comment text, so every merged worktree was left in place · area: integration lane
+
 - **One more test tmux server is cleaned up, and the cleanup cannot reach the live one** — the send-keys guard test's server no longer outlives a cut-off run, the guard test now catches that setup, and the cleanup ends a server by its exact socket · area: tests
 
 - **A finished session keeps its five-minute wait when another one closes just before it** — closing one cleared the idle time the check reads, so a session more than an hour past its verdict was closed at once (suggestion 4) · area: harness
