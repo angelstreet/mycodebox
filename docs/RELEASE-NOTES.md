@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester is closed only once it is finished** — the first version closed a tester 5 minutes after its verdict, which cut short testers building approved suggestions and told six of them to discard edits; it now waits until the done is accepted and no suggestion is open, and a later round closes after its own done · area: tester
+
 - **A tester's proof is no longer cut without a word** — a proof over 2,000 characters is refused with its length, nothing is recorded, and the developer gets an accepted proof whole when a task is reopened · area: harness
 
 - **A password cannot slip into an owner question beside a sign-in step** — the own sign-in exception accepts only listed on-device steps and done / later answers; any other wording, and a request for a phone passcode, is checked as a secret request · area: sessions
