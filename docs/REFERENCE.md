@@ -351,7 +351,8 @@ Enter right after the last chunk could land while the TUI was still flushing it,
 `sendKeys` waits until the pane has stopped changing (250 ms quiet, bounded at `400 + 300 ms x chunks`, max 8 s), presses Enter, then
 checks the composer and presses Enter once more if our text is still there (`send-verify.js`). The reply waits for that check and says
 so: `{ok, sent:<lines>, submitted:true}`, or `{ok, sent:true, submitted:false}` when the text never left the composer (event
-`send-unsubmitted`). Short text keeps the old 80 ms path with a background check and no `submitted` field. A draft that is not ours is never
+`send-unsubmitted`). An empty composer counts as submitted only when it was seen holding our text before the Enter; else the reply has no
+`submitted` field and the send journal keeps the record for its next check. Short text keeps the old 80 ms path with a background check and no `submitted` field. A draft that is not ours is never
 touched; Esc/Ctrl-C (`key`) sends are unchanged.
 
 **A delivery is never left typed and unsent (2026-11-30, `send-journal.js`).** A send is paste, wait, Enter; two messages stayed in the input
