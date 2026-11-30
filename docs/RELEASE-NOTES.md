@@ -6,6 +6,9 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A restart no longer cuts the wait before a summary reminder** — the time of each session's last message is now kept, so the reminder still waits its 2 minutes after a deploy · area: sessions
+- **Follow-ups with a date now start by themselves** — a task due on a date wakes the manager that day; the missing-summary count uses it and leaves out testers' practice sessions · area: manager
+
 - **No more "last reply only" bar on phones** — the bar pinned over the conversation is gone; "earlier conversation" still shows when only the last reply is loaded, and desktop keeps its switch under the composer · area: dashboard
 
 - **A tester can add a later check to its verdict** — a dated note sits beside the result without changing it, so the record no longer stays at "not checked"; new testers are told how · area: tester

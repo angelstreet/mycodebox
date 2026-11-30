@@ -1,0 +1,50 @@
+#!/usr/bin/env node
+// Daily check (scripts/daily-checks.js protocol; built in): a task due on a date wakes the manager by itself from that day on.
+// The list is private, <state>/dated-tasks.json: { "tasks": [ { "id", "due": "YYYY-MM-DD", "title", "body", "command": [..]? } ] }.
+// A due task is a finding every day (the runner debounces it) until its row is removed, so a missed wake is not a lost task.
+// "command" is run only once the task is due and its output goes in the daily report. --today YYYY-MM-DD previews another day.
+// Prints ONE JSON object on the last line: { summary, report, findings }.
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const zurichDay = (now = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(now);
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const valid = (t) => t && typeof t.id === 'string' && t.id && DAY.test(t.due) && Number.isFinite(Date.parse(t.due)) && typeof t.title === 'string';
+
+const runCommand = (command) => {
+  const r = spawnSync(command[0], command.slice(1), { encoding: 'utf8', timeout: 120000, maxBuffer: 8 * 1024 * 1024 });
+  return r.status === 0 ? r.stdout.trim() : `command failed (${r.error?.code || `exit ${r.status}`}): ${String(r.stderr || '').trim().slice(-500)}`;
+};
+
+// -> { summary, report, findings }. A row that cannot be read is a finding too: a task must not vanish on a typo.
+export function checkDated({ tasks = [], today = zurichDay(), run = runCommand } = {}) {
+  const findings = [], lines = [];
+  tasks.forEach((t, i) => {
+    if (!valid(t)) {
+      findings.push({ key: `dated:invalid:${i}`, title: 'A dated task cannot be read', body: `Row ${i + 1} of dated-tasks.json needs id, due (YYYY-MM-DD) and title.` });
+      return;
+    }
+    const due = today >= t.due;
+    lines.push(`- ${t.id}: due ${t.due} (${due ? 'DUE' : 'waiting'}) ${t.title}`);
+    if (!due) return;
+    findings.push({ key: `dated:${t.id}`, title: t.title, body: `Due ${t.due}. ${t.body || ''} Remove the row from dated-tasks.json when done.` });
+    if (Array.isArray(t.command) && t.command.length) lines.push('', '```', run(t.command), '```', '');
+  });
+  return { summary: `${tasks.length} dated task(s), ${findings.length} due or unreadable`, report: lines.join('\n'), findings };
+}
+
+export function loadTasks(path) {
+  let raw; try { raw = readFileSync(path, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  const tasks = JSON.parse(raw).tasks;
+  if (!Array.isArray(tasks)) throw new Error('dated-tasks.json has no "tasks" list');
+  return tasks;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const i = process.argv.indexOf('--today');
+  const stateDir = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
+  console.log(JSON.stringify(checkDated({ tasks: loadTasks(join(stateDir, 'dated-tasks.json')), ...(i > 0 ? { today: process.argv[i + 1] } : {}) })));
+}
