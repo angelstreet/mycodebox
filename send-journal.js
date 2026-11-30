@@ -8,8 +8,11 @@ import { randomUUID } from 'node:crypto';
 import { stripAnsi, inputBox, menuOptions, PLACEHOLDERS } from './stall.js';
 
 export const TTL_MS = 24 * 3600 * 1000;
-// "[Pasted text #1]" does not show its content, so it counts as ours only shortly after we pasted.
+// "[Pasted text #1]" does not show its content, so it counts as ours only shortly after we pasted: when we saw our own placeholder before the
+// Enter, only that exact one (Claude Code never reuses a number within a session); when the process died before seeing it, a matching line
+// count is all there is, so only for a moment (a restart takes seconds).
 export const PLACEHOLDER_MS = 10 * 60 * 1000;
+export const UNSEEN_PASTE_MS = 60 * 1000;
 export const UNREADABLE_MS = 10 * 60 * 1000;   // no box to read for this long (a shell, a menu): forget the record, type nothing
 export const BLOCK_MS = 2 * 60 * 1000;         // how long an unexamined record keeps the send queue from typing on top of it
 // A person can type the same short words themselves ("continue", "1"), and after an Enter of ours the same text in the box later is likely a
@@ -91,15 +94,24 @@ const PASTE_ONLY = /^\[Pasted text #\d+(?: \+(\d+) lines)?\]$/;
 
 // 'ours'  the box holds exactly what we typed          'mixed' our text plus something else (a person added to it)
 // 'other' the box holds something else, or nothing
-export function matchDraft(box, text, { ageMs = 0 } = {}) {
+// The box is one placeholder, alone, with the line count our text would collapse to -> that placeholder, else null.
+export function pasteLabel(box, text) {
+  const label = String(box || '').trim(), m = label.match(PASTE_ONLY);
+  return m && Number(m[1] || 0) === String(text).replace(/\n+$/, '').split('\n').length - 1 ? label : null;
+}
+
+// 'paste' is the placeholder seen for this delivery before its Enter, null when none was seen.
+export function matchDraft(box, text, { ageMs = 0, paste = null } = {}) {
   const have = squash(box), want = squash(text);
   if (!have || !want) return 'other';
   if (have === want) return 'ours';
   const images = (s) => s.replace(/\[Image#\d+\]/g, '\u0001');
   const wantImages = squash(String(text).replace(IMAGE_PATH, '\u0001'));
   if (wantImages.includes('\u0001') && images(have) === wantImages) return 'ours';
-  const paste = String(box).trim().match(PASTE_ONLY);
-  if (paste) return ageMs <= PLACEHOLDER_MS && Number(paste[1] || 0) === String(text).replace(/\n+$/, '').split('\n').length - 1 ? 'ours' : 'other';
+  if (PASTE_ONLY.test(String(box).trim())) {
+    const label = pasteLabel(box, text);
+    return label && (paste ? label === paste && ageMs <= PLACEHOLDER_MS : ageMs <= UNSEEN_PASTE_MS) ? 'ours' : 'other';
+  }
   if (have.includes(want.slice(0, 40)) || /\[Pastedtext#\d+/.test(have)) return 'mixed';
   return 'other';
 }
@@ -111,7 +123,7 @@ export function matchDraft(box, text, { ageMs = 0 } = {}) {
 //   'not_typed'   it never reached the box (deliver again is safe)
 export function createSendJournal({ file = null, now = Date.now, capture, pressEnter, exists = async () => true,
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)), onResolved = () => {}, log = () => {}, stableMs = 600, graceMs = 1500 } = {}) {
-  let records = [];   // { id, session, text, keys, by, queueId, at, touched, phase: typing|pasted|entered, resubmitted }
+  let records = [];   // { id, session, text, keys, by, queueId, at, touched, phase: typing|pasted|entered, resubmitted, paste? }
   const live = new Set();   // ids a send of THIS process is still typing or checking: the sweep leaves them alone
   let sweeping = null;
   const save = () => {
@@ -141,7 +153,7 @@ export function createSendJournal({ file = null, now = Date.now, capture, pressE
     const box = await readBox(r.session);
     // no box to read (another agent's screen, a menu): after our own Enter there is nothing left to check
     if (box === null) { if ((r.phase === 'entered' && !orphans.has(r.id)) || age > UNREADABLE_MS) drop(r.id); return; }
-    const m = matchDraft(box, r.text, { ageMs: age });
+    const m = matchDraft(box, r.text, { ageMs: age, paste: r.paste });
     if (m !== 'ours') {
       if (r.resubmitted) return resolve(r, 'resubmitted');
       // the normal end: our Enter took it. After a restart, say so, or the send queue would deliver it a second time
@@ -166,6 +178,15 @@ export function createSendJournal({ file = null, now = Date.now, capture, pressE
       return id;
     },
     pasted(id) { mark(id, { phase: 'pasted' }); },
+    // a capture taken between our paste and our Enter: remember which placeholder is ours. The latest non-empty box wins, so one that turns
+    // out not to be alone (somebody's own placeholder was there before ours rendered) is forgotten again.
+    shown(id, pane) {
+      const r = find(id);
+      const box = r && boxContent(String(pane).split('\n'));
+      if (!box) return;
+      const paste = pasteLabel(box, r.text);
+      if (paste !== (r.paste ?? null)) mark(id, { paste });
+    },
     entered(id) { mark(id, { phase: 'entered' }); },
     // this process saw the text leave the box
     done(id) { drop(id); },

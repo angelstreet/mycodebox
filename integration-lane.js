@@ -447,6 +447,15 @@ export function sessionUsage({ stateDir, session, worktree = null, from, to }) {
 
 const TASK_BRANCH_RE = /^v2\/task\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
 
+// `git worktree add` writes a placeholder HEAD before the real one, and a fetch running at that moment (a review after the push adds its
+// worktree while the next turn fetches) fails on it: "bad object worktrees/<id>/HEAD". It is gone a moment later: run the call again.
+const HALF_WORKTREE_RE = /bad object (?:\S*\/)?worktrees\/[^\s/]+\/HEAD/;
+export async function retryHalfWorktree(run, { tries = 5, waitMs = 300, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let x = await run();
+  for (let i = 1; i < tries && x.code !== 0 && HALF_WORKTREE_RE.test(`${x.err}\n${x.out}`); i++) { await sleep(waitMs); x = await run(); }
+  return x;
+}
+
 export function createIntegrationLane({ stateDir, config = null, git = createDefaultGit(), groupsDir = stateDir ? path.join(stateDir, 'integration', 'runs') : null, run: runGiven = null, ci = null,
   taskGrant = null, taskOf = () => null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
   // Approval identity (2026-10-20): only a manager session may pass --approved-by / --migration-applied. `managerSessions` is a
@@ -758,7 +767,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   }
   class Ret extends Error { constructor(reason, tail = '', extra = {}) { super(reason); this.reason = reason; this.tail = tail; this.extra = extra; } }
 
-  const G = (r, c, args, o) => git(args, { cwd: c.clone, timeoutMs: 120_000, ...o });
+  const G = (r, c, args, o) => retryHalfWorktree(() => git(args, { cwd: c.clone, timeoutMs: 120_000, ...o }));
   const ident = ['-c', 'user.name=mycodebox-lane', '-c', 'user.email=lane@mycodebox.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
 
   async function fetch(r, c) {
