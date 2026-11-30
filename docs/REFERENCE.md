@@ -2063,6 +2063,14 @@ tester's done check, and nobody is woken. The tester's brief names the command. 
 posted the verdict (403), no verdict for the request (404), an empty note or one over 2000 characters, or a note sent with a
 verdict field (400).
 
+**A tester does not fix what it files** (owner-approved 2026-11-30). For a bug filed by a `tester-` session this replaces
+fix-first. No send-back, sweep or `fixing-now` follow-up goes to it (`testerFiled`, `found-bugs.js`), the done-with-open push and
+the goal check's fix-first never tell it to claim or fix, its brief says so, and `found-bug` answers "sent to another session".
+Right after the filing, blocking or not, the server runs `bug-drain-tick.js --bug <id>`: the drain holds nothing for the live
+tester and may start a worker; when it starts none (dry mode, floor, quota) the manager gets one `bug-drain-cannot:<id>` line
+(normal priority unless blocking) saying to give the bug to another session. No line once another session has claimed it.
+`GHOSTY_BUG_DRAIN_ON_BLOCKING=0` switches off this run too. A tester in an approved suggestions round is routed the same way.
+
 **A tester's own done** (bug-ff51720d, 2026-11-30): its brief quotes the tested task's "Done when" lines, so they are stored as
 its parts, but they are what it tests. For a tester this worker started live, the done checks (done-check and goal gate,
 `testerWorker.doneOf`) use the recorded verdict instead: the done line is accepted when it names it (`tester verdict <verdict>`),
