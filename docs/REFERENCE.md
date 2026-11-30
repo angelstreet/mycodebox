@@ -2690,6 +2690,11 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   Restarts (2026-11-29): the watches are saved in `<state>/own-jobs-watched.json`; after a restart the manager re-attaches a saved watch on its
   first sight of the same stop (same stop key, logged `own_job_restored`), so the wake still comes. A saved watch whose stop changed is dropped.
 - **Parked-session wake** (`own-jobs.js` `park()`; harness review 2026-11-11 Q5 item 5; `manager.json` `parkedWake`: `"off"` (default) | `"dry"` | `"live"`).
+  An integration, deploy, script run or bug already over when the session stopped gets ONE wake after the grace ("..., already before you stopped
+  (your STATUS still waits on it)"), once per session and id: the session did not know (2026-11-30). A due wake that waits (`busy`, `cannot-type`)
+  or is dropped because the session moved on writes `parked_wake_held` once per stop and reason; still held after `heldAlertMin` (15) it writes
+  `parked_wake_stuck` and a manager event `<session>: wake held N min`. `scripts/harness-health-check.js` counts sent / held / stuck / lost per day
+  and raises `harness-health:parked-wake-held` when any is stuck or lost.
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
   that came free, one P3 session yielded to a P1 CI claim and never retried, and lane results were dropped after `pending-wakes` gave up.
@@ -2702,7 +2707,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   must still hold after `parkGraceMin` (3) so the primary path (lane notify, pending wake, the agent's own background task) goes first. With no
   change, the stop's **maximum age** (`parkMaxAgeMin`, 180) is the backstop. Then ONE wake per stop, `by: harness`, through the same gates as a
   manager reply: still stopped on the same stop id (`stillStopped`), `canType` (finished turn, not paused, no draft, under the hourly cap), no live
-  background work, at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
+  background work for at most `busyHoldMin` (10) minutes (2026-11-30: two stuck subagents' shells kept a pane "busy" from 07:20 and its integration
+  wake was skipped all morning, the age backstop too), at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
   "harness: <what changed> at HH:MM UTC while you were parked on STATUS <blocked|waiting>. Re-check and continue; if it still blocks you, end with
   a STATUS that names the id you wait on." (age: "... parked for N h and nothing you named changed ..." plus the `vpt-lease claim <env> --any`
   hint when a device is named). Journal in `stalls.jsonl`: `parked_watch` (deps), `parked_wake` (live) or `parked_wake_dry` (dry: the text it
