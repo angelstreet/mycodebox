@@ -272,7 +272,8 @@ length, and only the manager's questions had a wording gate, with no "if you do 
   reads (question, what, why you, do-nothing, each choice). The question card, the Needs you list, the push text, copy and read-aloud show
   `You decide: ...` (the question itself) and `If you do nothing: ...` on their own lines (`askSummary` in `public/manager-ask.js`; fixed 2026-11-30 after the first version kept only the first line of "what").
 - **First line of "what"** (2026-11-30): the card shows only that line, so the gate wants one whole sentence there: at least 4 words, ending on
-  the line, not opening with "It", "This", "These", "Also", "See" or the like.
+  the line, not opening with "It", "Also", "See" or the like, nor with a "this" / "that" that names nothing ("This is overdue", "This replaces ..."). "This week
+  the invoice is overdue" and "This is about the lab router." pass.
 - **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`, and
   `refused` for a manager question). `node scripts/plain-words-count.js [--since <ISO time>]` prints the totals; a send-back is `fixed` also when the
   rewrite arrives as a new stop. A one-week count is a dated task (due 2026-12-07).

@@ -544,11 +544,13 @@ export function checkAsk({ question, what, options, recommend, floor, why, searc
 // Plain words the owner can answer (owner 2026-11-30, the same rule as a session's stop, plain-ask.js). Checked last, so an ask that
 // fails an older rule is told that rule first.
 // The card shows only the first line of `what` (askSummary), so that line must be a whole sentence that needs nothing around it.
+// "This week the invoice is overdue" names its subject; "This is overdue", "This replaces ..." and "It ..." do not.
+const POINTS_BACK = /^(?:(?:it|they|also|and|but|so|same|as (?:said|above|below)|see)\b|(?:this|that|these|those)(?!\s+is about (?:the|a|an) (?!same\b))(?:\s+(?:is|are|was|were|has|have|will|would|can|could|may|must|should|replaces?|supersedes?|updates?|adds?|follows?|asks?|concerns?|comes?|means?|needs?|question|ask|one)\b|['’]|[,.:;]))/i;
 function firstLineGap(what) {
   const line = what.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
   if (line.split(/\s+/).length < 4) return 'is too short to say what happened';
   if (!/[.!?]["')\]]*$/.test(line)) return 'is not a whole sentence (it must end on that line)';
-  if (/^(?:it|this|that|these|those|they|also|and|but|so|same|as (?:said|above|below)|see)\b/i.test(line)) return 'starts by pointing at something the card does not show';
+  if (POINTS_BACK.test(line)) return 'starts by pointing at something the card does not show';
   return '';
 }
 function checkPlainWording({ q, w, y, opts, ifNothing }) {
