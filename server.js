@@ -164,6 +164,7 @@ import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
+import { paneClockMs } from './pane-clock.js';
 import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
@@ -677,11 +678,7 @@ function doneClockMs(lines, end, now) {
     if (!m) continue;
     let h = Number(m[1]);
     if (m[3]) h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0);
-    const d = new Date(now);
-    d.setHours(h, Number(m[2]), 0, 0);
-    let ms = d.getTime();
-    if (ms > now + 60000) ms -= 86400000;
-    return ms;
+    return paneClockMs(h, Number(m[2]), now);
   }
   return null;
 }
