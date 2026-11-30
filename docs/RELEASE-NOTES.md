@@ -8,6 +8,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **An open session card no longer misses a screen update** — when a request (not the 1 s refresh) was first to read a changed screen, an open card kept the old text until the screen changed again; every read now sends what it finds, once, and without waiting for the other 1 s jobs · area: dashboard
 
+- **Piped script output is no longer cut off** — `codebox-spawns --json` lost everything past the first 64–128 KB when another program read it, so the JSON did not parse; the same early exit cut long output from the leak scan, the docs check, the task record, the page list and four replay / score scripts · area: host
+
+- Suggestions of a closed or archived session are removed from the Suggestions list, including ones already stuck there; nothing is approved. · area: manager
+
+- **Old cut goals now say so in the tester brief** — goals saved before 2026-11-30 were cut at 300 characters without a mark, and testers were still handed them as whole; the brief now ends such a goal with `… [cut]` (the lost words are gone, the stored goal is unchanged) · area: tester
+
 - **`page rm <slug>` removes one page, and nothing else** — `rm` joins `page remove`; a second argument now removes nothing (it was silently ignored) and a slug whose folder is a link or a file is refused · area: pages
 
 - **An approved suggestion only counts as built when there is proof** — an accepted "done" used to mark every approved suggestion as built, including one that never reached its session. Now it must be a checked line of the finished work; otherwise it stays open and the manager is told once. · area: suggestions

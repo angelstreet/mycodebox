@@ -2042,7 +2042,9 @@ texts, else the labels), the integration id, branch
 and merge commit. No limit on this wording cuts silently (2026-11-30): a suggestion item is kept up to 1500 characters
 (`ITEM_MAX`, it was 300), and text past that, past the 2000 of a goal or line, past the 300 of a goal taken from a first line, or a
 120-character label standing in for its line, carries `… [cut]` (`markCut`, status-honesty.js). Items saved at the old 300 are
-marked once (`cutMarked` in suggestions.json); lines a round had already captured before this stay as they were.
+marked once (`cutMarked` in suggestions.json); lines a round had already captured before this stay as they were. A goal stored
+at the old 300 (before 2026-11-30 08:00Z) keeps its text in goals.json and is marked when the brief quotes it (`quotedGoalOf`,
+goal-check.js).
 The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
 with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows):
 
@@ -2706,6 +2708,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   for a hardware step (pair, press, plug, power-cycle; `owner_action` / `owner_decision`, no forbidden or hard topic) is answered "The owner is at the
   device until HH:MM: retry the step yourself; stop after 2 failures." through the normal manager gates; the third ask in the window escalates.
   The decided-for-you view lists these as kind `ready`. A chip "ready HH:MM" shows beside the priority badge.
+
+**Its suggestions go too (owner 2026-11-30)**: the same Kill / Park / archive closes every unanswered suggestion of the session (not triaged yet, or parked with the owner or the manager; ledger answer `closed`, via `session-stopped` / `session-archived`, nothing approved). Approved work it never built stays in the backlog. `GET /api/suggestions/owner` and `/manager` list only sessions that run (tmux session or Mac row), so one that ended without a recorded stop (`/exit`, an older close) shows nothing; nothing is written for those, and a session lost in a crash shows its items again once it runs. This replaces "the item stays an open owner item" for a stopped session.
 
 ## Unfinished work (owner, 2026-10-28)
 
