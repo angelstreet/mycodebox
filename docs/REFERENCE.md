@@ -3626,9 +3626,11 @@ reflection reply.
     Only an owner verdict changes anything: the approval is withdrawn, the item waits for the owner's yes / no (also when the proposed answer is
     no, and also while the Mac session is not listed; stopping the session still removes it), and the manager gets
     `suggestion-recalled:<s>:<n>`: do not pass it on. Any other verdict leaves the approval. A failed model call is tried at the next sweep.
+    The model is not shown a task the harness wrote from the approval itself (it read that as the owner's request, first live run 2026-11-30).
   - **Reminder** (approved suggestion 21, 2026-11-30): 3 h after its approval, an item still undelivered gets one manager event
     `suggestion-undelivered:<session>` (one per session, `server.js` `remindUndelivered`, same sweep), once per item. An item still to be
     rechecked is held back; the owner's yes on a dashboard row starts the 3 h again.
+    When the session reported done since the approval, the title says so: it may have arrived and be built, so check before sending.
 
 ### Sessions an agent session started (owner, 2026-11-30)
 

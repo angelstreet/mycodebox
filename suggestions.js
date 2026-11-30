@@ -199,7 +199,11 @@ const hiddenNo = (i) => !i.reopened && i.proposed === 'no' && !i.unclear && i.wh
 const RULE = '2026-11-30';
 // when that rule went live: a model's approval before it was made under the old one
 const RULE_SINCE = Date.parse('2026-11-30T09:09:33Z');
-const oldRuleYes = (i) => (i.by === 'opus' || i.by === 'fable') && i.rule !== RULE && (i.answeredAt || 0) < RULE_SINCE;
+// RECHECK marks a finished recheck. The first one showed the model a task written from its own approval, so those items are checked once more.
+const RECHECK = 2;
+const oldRuleYes = (i) => (i.by === 'opus' || i.by === 'fable') && i.recheck !== RECHECK && (i.answeredAt || 0) < RULE_SINCE;
+// The session's last done line after an approval (task ledger rows). An approval can have arrived and be built with nobody confirming it.
+export const doneSince = (events, session, at) => events.filter((e) => e.kind === 'done' && e.session === session && Date.parse(e.at) > (at || 0)).at(-1) || null;
 const ownerOf = (r) => (r?.items || []).filter((i) => i.answer === 'owner');
 // parked with the manager: a purely technical Fable doubt (suggestion-triage.js technicalDoubt, owner / manager 2026-11-29); the manager answers it
 const managerOf = (r) => (r?.items || []).filter((i) => i.answer === 'manager');
@@ -566,7 +570,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     for (const d of decisions) {
       const w = waiting().find((x) => x.session === session && x.i.n === d.n && oldRuleYes(x.i));
       if (!w) continue;
-      if (d.decision !== 'owner') { w.i.rule = RULE; continue; }
+      if (d.decision !== 'owner') { Object.assign(w.i, { rule: RULE, recheck: RECHECK }); continue; }
       let i = w.i;
       if (w.gone) {   // the owner's list is read from the session's record, not from the backlog
         const r = ensure(session);
@@ -574,7 +578,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
         r.items.push(i = { n: d.n, text: w.i.text, tier: w.i.tier });
         st.backlog.splice(st.backlog.indexOf(w.i), 1);
       }
-      Object.assign(i, { approvedBy: w.i.by, approvedAt: w.i.answeredAt, answer: 'owner', by: 'opus', via: 'recheck', answeredAt: now(), rule: RULE, reopened: true,
+      Object.assign(i, { approvedBy: w.i.by, approvedAt: w.i.answeredAt, answer: 'owner', by: 'opus', via: 'recheck', answeredAt: now(), rule: RULE, recheck: RECHECK, reopened: true,
         ownerKind: d.ownerKind || 'floor', proposed: d.proposed, why: d.why, ...(d.floor ? { floor: d.floor } : {}) });
       delete i.remindedAt; delete i.missed; delete i.backlogTold;
       recalled.push(i);

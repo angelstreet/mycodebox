@@ -209,7 +209,11 @@ export const askOpusOnAccounts = (prompt, { accounts, onLimit, ...opts } = {}) =
 
 // ledger: suggestions.js; ask(prompt) -> { ok, text } (Opus); send(name, text) -> Promise (to the session); apply(name, decisions) records yes / no
 // in the ledger (the server's path, with approvedRound); ownerItems(name, rows, decisions) tells the manager the owner rows; mode() 'live' | 'off'.
+// A session building an approved round has that round as its task. A model judging those items would read its own approval as the owner's request.
+const ROUND_TASK_RE = /^build the approved improvement suggestions\b/i;
+
 export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, onRecalled = () => {}, onApproved = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
+  const askedTask = async (s) => { const g = String((await goalOf(s)) || ''); return ROUND_TASK_RE.test(g) ? '' : g; };
   const running = new Map();   // session -> promise (one triage at a time per session)
   const record = (e) => {
     try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, 'manager-asks.jsonl'), JSON.stringify({ at: new Date(now()).toISOString(), point: 'suggestion-triage', ...e }) + '\n'); }
@@ -226,7 +230,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     if (!doubts.length) return decisions;
     const tierOf = new Map((ledger.get?.(name)?.items || []).map((i) => [i.n, i.tier]));
     let f = { ok: false, error: 'no second model' };
-    if (askSecond) { try { f = await askSecond(promptOf(doubts.map((d) => ({ ...d, tier: tierOf.get(d.n) })), { session: name, goal: await goalOf(name), context: ledger.get?.(name)?.context || '' })); } catch (e) { f = { ok: false, error: e.message }; } }
+    if (askSecond) { try { f = await askSecond(promptOf(doubts.map((d) => ({ ...d, tier: tierOf.get(d.n) })), { session: name, goal: await askedTask(name), context: ledger.get?.(name)?.context || '' })); } catch (e) { f = { ok: false, error: e.message }; } }
     const fv = f?.ok ? parseVerdicts(f.text, doubts) : {};
     return decisions.map((d) => {
       if (!secondable(d)) return d;
@@ -240,7 +244,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
   async function run(name) {
     const items = ledger.openOf(name);
     if (!items.length || mode() !== 'live') return { skipped: true };
-    const r = await ask(promptOf(items, { session: name, goal: await goalOf(name), context: ledger.get?.(name)?.context || '' }));
+    const r = await ask(promptOf(items, { session: name, goal: await askedTask(name), context: ledger.get?.(name)?.context || '' }));
     if (!r?.ok) {   // no verdict: the old flow stands (the manager / owner answers)
       record({ session: name, verdict: 'error', error: r?.error || 'no reply', items: items.map((i) => i.n), ...(r?.account ? { account: r.account } : {}) });
       logEvent({ type: 'suggestion-triage-error', session: name, error: String(r?.error || '').slice(0, 200) });
@@ -295,7 +299,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
   // Items already answered once, judged again (Opus, then the second model for its doubts) and recorded under `via`. -> decisions, or null on an error
   async function judge(session, items, via) {
     const p = (async () => {
-      const r = await ask(promptOf(items, { session, goal: await goalOf(session), context: ledger.get?.(session)?.context || '' }));
+      const r = await ask(promptOf(items, { session, goal: await askedTask(session), context: ledger.get?.(session)?.context || '' }));
       if (!r?.ok) return { error: r?.error || 'no reply' };
       return { decisions: await second(session, decide(items, parseVerdicts(r.text, items))), account: r.account };
     })();
