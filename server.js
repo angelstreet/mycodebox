@@ -1393,6 +1393,10 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   closeSession: (name) => killSession(name, name, { by: 'tester-worker', meta: { why: 'tester verdict recorded' } }),
   goalAtOf: (name) => goals.get(name)?.at || null,   // a goal captured after the verdict = a later round at work
   // when the session went idle on a STATUS: done line (null while working or on another word)
+  // when the session went idle on any stop (null while it works): a tester idle with no verdict is nudged, then closed
+  idleAt: (name) => { const st = latest?.status?.[name]; return st?.state === 'done' && st.doneAt ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
+  onSilent: (x) => managerEvents.record({ key: `tester-silent:${x.tester}:${x.request}${x.closed ? ':closed' : ''}`, title: x.closed ? `${x.tester} closed with no verdict for ${x.request}: its code is unjudged` : `${x.tester} idle since ${x.idleSince.slice(11, 16)}Z with no verdict for ${x.request}`, priority: 'default', url: '/',
+    body: x.closed ? `The tester of ${x.task || x.request} (developer ${x.developer || '?'}) never gave a verdict and was closed after 6 h. Start a new tester or judge it yourself.` : `Nudged once; it is closed 6 h after its start if it stays silent.` }),
   idleDoneAt: (name) => { const st = latest?.status?.[name]; if (st?.state !== 'done' || !st.doneAt) return null; return lastStatus(closingTextOf(st.stall) || '')?.kind === 'done' ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
   openSuggestionsOf: (name) => suggestions.openOf(name).length,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',

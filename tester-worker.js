@@ -234,7 +234,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, idleAt = () => null, onSilent = async () => {}, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -666,6 +666,34 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
   }
 
+  // A tester that went quiet without a verdict (died mid-test, stalled on a question): nothing else closes it (2026-11-30). Idle
+  // SETTLE_MAX_MS on its latest run with no verdict: one nudge to give it and one manager event (`silent` row); still idle and no verdict
+  // TESTER_RUNS_MS after the run started: closed (`closed` how: silent), the event says so. Working, or gone, it is left alone.
+  async function closeSilent(rows) {
+    const latestRun = new Map();
+    for (const x of rows) if (x.kind === 'run' && x.mode === 'live' && x.started && String(x.tester || '').startsWith(TESTER_PREFIX)) latestRun.set(x.tester, x);
+    for (const [name, run] of latestRun) {
+      if (rows.some((x) => x.kind === 'verdict' && x.by === name && Date.parse(x.at) >= Date.parse(run.at))) continue;
+      if (rows.some((x) => x.kind === 'closed' && x.tester === name && x.request === run.request)) continue;
+      const idle = Number(idleAt(name)) || 0;
+      if (!idle || now() - idle < SETTLE_MAX_MS) continue;
+      const base = { tester: name, request: run.request, task: run.task, developer: run.developer || null, idleSince: new Date(idle).toISOString() };
+      if (!rows.some((x) => x.kind === 'silent' && x.tester === name && x.request === run.request)) {
+        try {
+          await sendToSession(name, `You have been idle ${Math.round((now() - idle) / 60e3)} min without a verdict for ${run.request}. Give it now (pass or reopen with your evidence, as your brief says), or say in one line what stops you. With no verdict ${TESTER_RUNS_MS / 3600e3} h after your start, the harness closes this session and tells the manager the code is unjudged.`);
+        } catch (e) { log.error?.('[tester] silent nudge', e.message); }
+        try { await onSilent({ ...base, closed: false }); write({ kind: 'silent', ...base }); } catch (e) { log.error?.('[tester] silent', e.message); }
+        continue;
+      }
+      if (now() - Date.parse(run.at) < TESTER_RUNS_MS) continue;
+      let how = null;
+      try { if (await sessionGone(name)) how = 'gone'; else { await closeSession(name); how = 'silent'; } }
+      catch (e) { if (e?.status === 404) how = 'gone'; else { log.error?.('[tester] silent close', name, e?.message); continue; } }
+      write({ kind: 'closed', tester: name, request: run.request, task: run.task, how });
+      if (how === 'silent') { try { await onSilent({ ...base, closed: true }); } catch (e) { log.error?.('[tester] silent', e.message); } }
+    }
+  }
+
   let closing = false;
   async function onClose() {
     if (closing || typeof closeSession !== 'function') return [];
@@ -673,6 +701,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const out = [];
     try {
       await flagUnjudged(read());
+      await closeSilent(read());
       const rows = read();
       // a close is final unless the session was brought back (resumed) and settled again: a round-done after the close
       const done = new Set(rows.filter((x) => x.kind === 'closed' && !rows.some((y) => y.kind === 'round-done' && y.tester === x.tester && Date.parse(y.at) > Date.parse(x.at))).map((x) => `${x.tester}|${x.request}`));
