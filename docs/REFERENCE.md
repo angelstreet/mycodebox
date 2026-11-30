@@ -3695,9 +3695,10 @@ needs-manager, or needs the parent of the session". Rule text: AGENTS.md "Sessio
 STATUS table.
 
 - **Who** (`manager-owned.js` `routeOf`): the recorded starter (`sessions.json` `startedBy`, else `session-history.jsonl` `parent` / `started_by`). A starter
-  that is a live agent session (a status row with an agent, not offline, not a Mac / remote one) is the target. Until the first status check after
-  a dashboard start has ended, "live" means that this same check lists the session with a running pane (`firstPollLive`), so a child names its live starter
-  from the first answer on. A gone starter: the walk goes one step up
+  that is a live agent session (an AI agent, claude / codex / minimax, runs in its tmux pane; not a Mac / remote one) is the target. The process tree
+  under the pane decides (the send guard's `agentFromTree`), never the screen text: a plain terminal, or a pane whose agent has exited, is no starter,
+  because a question typed there goes into its shell. Each status check reads this from its own process list before it builds any row (`agentPanes`),
+  so a child names its live starter from the first answer after a dashboard start; a failed `ps` keeps the previous list. A gone starter: the walk goes one step up
   and repeats; a manager starter makes it the manager's, an owner / dashboard start the owner's. So the manager is the target only for sessions it spawned
   itself, or for a chain it started whose sessions in between are all gone. `isManagerStarted` is "routeOf says manager", so the rules of the next section
   follow.
