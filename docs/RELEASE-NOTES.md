@@ -7,6 +7,21 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **Returned work reaches the manager too** — a merge returned for a fix, or a tester waiting on a returned or failed one, also lifts "accepted as final", so the session's next request for help is not lost. The "main stayed red, request it again" message is no longer dropped as a repeat · area: manager
+- **No more overlap warning for the release notes** — sessions that each added a release note were told to coordinate or wait for one another; the lane keeps both entries, so this file alone no longer counts · area: overlap-guard
+
+- **Four more ways of typing into another session are refused** — the block let the command through behind `timeout` with options or `sudo -u`, inside `$(...)` in quotes, and in a script fed to `bash`; it now refuses these too · area: session-guard
+
+- **Less load from the dashboard and its tests** — the file of a session's conversation is remembered instead of searched for in every project folder each time, bug titles are processed once when matched to merged fixes (same answers; a small extra saving of about 6% on top of the larger fix made the same day), and the restart-safety test uses lightweight shell stand-ins (about 40 CPU seconds a run instead of about 90) · area: performance
+- **Sessions can no longer type notes into each other as if they were you** — a note typed straight into another session's terminal showed up there as your own typing. Claude sessions are now refused that command and told to send the note through the dashboard, which records who sent it. Scripts and other kinds of agent are not covered.
+
+- **A tester is closed only once it is finished** — the first version closed a tester 5 minutes after its verdict, which cut short testers building approved suggestions and told six of them to discard edits; it now waits until the done is accepted and no suggestion is open, and a later round closes after its own done · area: tester
+
+- **A follow-up on a reopened task keeps its ID** — a new session taking one over got a new ID, so the tester checked the new task and the old record never updated; `cbsession -R <task>` now keeps it while the task is reopened · area: tasks
+
+- **The saved draft flag sees a draft above a tall command list** — it read only the last 14 lines, so cards and automatic decisions could treat the box as empty while sends were held; it now uses the same reader as the hold · area: sends
+
+- **The Xcode install question is accepted in its real wording** — the first fix passed only a trimmed copy; and asking to be texted, messaged or read a password or PIN is now checked as a request for a secret · area: sessions
+
 - **A dashboard freeze now leaves a clue** — each logged pause of 0.5 s or more also says how long the main thread ran its own code, did system work or waited for a processor (`userMs`, `sysMs`, `cpuWaitMs`, `majorFaults` in `event-loop-lag.jsonl` and `/api/health`); what is left was blocked · area: dashboard
 
 - **Listing filed bugs no longer stalls the dashboard** — each listing stopped every request for about 0.4 s, because each commit title was split into words again for every open bug; once per commit now, about 0.07 s, with the same marks · area: dashboard

@@ -34,6 +34,12 @@ test('findOverlaps: no overlap, convention files, other repo and same checkout a
   assert.ok(ignorer(['docs/**'])('docs/a/b.md') && !ignorer(['docs/*'])('docs/a/b.md') && ignorer(DEFAULT_IGNORE)('package-lock.json'));
 });
 
+test('findOverlaps: the release notes alone are not an overlap; another shared file still is, and only it is listed', () => {
+  const N = 'docs/RELEASE-NOTES.md';
+  assert.deepEqual(findOverlaps([S('a', 1, { [N]: 'M' }), S('b', 2, { [N]: 'M' })]), []);
+  assert.deepEqual(findOverlaps([S('a', 1, { [N]: 'M', 'x.js': 'M' }), S('b', 2, { [N]: 'M', 'x.js': 'M' })])[0].paths.map((p) => p.path), ['x.js']);
+});
+
 test('message names the other session and paths, and the later one waits', () => {
   const paths = [{ path: F, destructive: true }];
   assert.match(message({ other: 'script-naming', paths, newer: true }), /script-naming also changes scripts\/agent\/vod_radio_offline_check\.py.*one message.*started later.*wait/s);

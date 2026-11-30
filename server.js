@@ -1382,6 +1382,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   sendToSession: (name, text) => harnessSend(name, text),
   // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
   closeSession: (name) => killSession(name, name, { by: 'tester-worker', meta: { why: 'tester verdict recorded' } }),
+  goalAtOf: (name) => goals.get(name)?.at || null,   // a goal captured after the verdict = a later round at work
+  openSuggestionsOf: (name) => suggestions.openOf(name).length,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
@@ -1421,6 +1423,7 @@ const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => 
     onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'code-review-trial'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the code review trial' }).catch(() => {}); } }),
   send: (name, text) => harnessSend(name, text), log: { error: (...a) => console.error(...a) } });
 const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
+  isReopened: (t) => !!tasks.openReopen(t),
   onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), source: e.source }) });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
 function promptTextOf(ref) {
@@ -1458,7 +1461,7 @@ const reflectionMode = () => { try { const m = readManagerConfig().reflection; r
 const goalCheckMode = () => { try { const m = readManagerConfig().goalCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => reflectionMode() === 'live' && goalCheckMode() === 'live',
   // the held "is done" push goes out once nothing is left to answer
-  onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) noteReadyToClose(name); if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
+  onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) { noteReadyToClose(name); testerWorker.roundDone(name); } if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
 // Sessions the manager started (manager-owned.js, owner 2026-11-26): their questions and suggestions are the manager's, never the owner's.
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
 const managerOwned = (name) => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions }))(name);
