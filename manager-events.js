@@ -81,7 +81,7 @@ export function classifyKey(key) {
 //   annotate(event, cls) (optional): async, returns the `jev` value to put on the line (TASK-47 G10, wake-shadow.js) or
 //   undefined for none. It is awaited BEFORE the serialised append chain, so one slow call never blocks other events;
 //   it must answer within its own cap and never throw (a throw / reject is treated as "no annotation").
-export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null } = {}) {
+export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null, skip = null } = {}) {
   const fsp = fsMod || { mkdir, stat, rename, appendFile, readFile, writeFile };
   const file = join(stateDir, FILE_NAME);
   const oldFile = join(stateDir, FILE_NAME_OLD);
@@ -117,6 +117,7 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
   // Pure part: the record, or null for events the feed skips (manager sessions, own alerts, 'done').
   function build(event) {
     if (!event || typeof event !== 'object' || typeof event.key !== 'string') return null;
+    if (skip?.(event)) return null;   // server.js: events about throwaway test sessions (check-guard.js)
     const cls = classifyKey(event.key);
     if (cls.kind === 'agent-skip') return null;
     if (cls.kind === 'done') return null;

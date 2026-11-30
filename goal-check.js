@@ -21,7 +21,7 @@ import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFa
 import { TESTER_PREFIX } from './tester-worker.js';
 import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
-import { createSuggestions, answersOf } from './suggestions.js';
+import { createSuggestions, answersOf, roundLineOf } from './suggestions.js';
 import { createJsonFileCache } from './json-file-cache.js';
 
 export const BOUNCES_PER_DAY = 2;
@@ -86,7 +86,6 @@ export const taskPartsOf = (prompt) => listOf(prompt).map(labelOf);
 export const taskLinesOf = (prompt) => listOf(prompt).map((i) => markCut(oneLine(i), 2000));
 // A goal stored before `lines` was kept: they come from the first of its prompts that gives the very same labels. A suggestions round has no
 // prompt on disk: each line is rebuilt from the ledger item that gives its label (two different matches: keep the label). Else the labels.
-const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/:/g, ' -')}`;
 export function fullLinesOf(entry, texts = [], items = []) {
   const parts = entry?.parts || [];
   if (entry?.lines?.length === parts.length) return entry.lines;
@@ -207,7 +206,7 @@ export async function approvedRound({ goals, gate, ledger, name, approved }) {
   goals.forget(name);
   const entry = goals.capture(name, `Goal: build the approved improvement suggestions (${list.map((i) => i.n).join(', ')}): ${list.map((i) => i.text).join(' / ')}\nDone when:\n${list.map((i, k) => `${k + 1}. ${roundLineOf(i)}`).join('\n')}`, 'suggestions', { since });
   await gate.drop(name);
-  ledger.newRound(name);
+  ledger.newRound(name, list.map((i) => i.n));
   return entry;
 }
 
@@ -292,9 +291,9 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   async function reflection(s, e, { goal, parts, sig }) {
     if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
     if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name), tester: testerDoneOf(s.name, s.text) })) return null;
-    return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: reflectionQuestion({ manager: managerStarted(s.name) }), goal, sig, textSig: textSigOf(s.text), turn: s.text };
+    return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: reflectionQuestion({ manager: managerStarted(s.name) }), goal, parts, sig, textSig: textSigOf(s.text), turn: s.text };
   }
-  const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig, ...(d.doneAt ? { doneAt: d.doneAt } : {}) }; delete e.reflectDue; ledger.asked(name, d.turn); };
+  const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig, ...(d.doneAt ? { doneAt: d.doneAt } : {}) }; delete e.reflectDue; ledger.asked(name, d.turn, { parts: d.parts, doneAt: d.doneAt }); };
   // the caller could not answer (Mac loop guard): the manager relays the question, once
   async function relayReflection(s, e, d) {
     markReflected(s.name, e, d);
@@ -390,7 +389,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
       if (s.canAnswer === false && !s.canReflect) { await relayReflection(s, e, r); return d; }
       if (mode() === 'dry' || reflectMode() === 'dry') { await dry(r); return d; }
       await save();
-      return { ...d, reflect: true, message: r.message, textSig: r.textSig, turn: r.turn };
+      return { ...d, reflect: true, message: r.message, textSig: r.textSig, turn: r.turn, parts, doneAt: r.doneAt };
     }
     if (d.bounce && b.n >= BOUNCES_PER_DAY) {
       Object.assign(e, { sig, at: now() });
