@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=21  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=22  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -226,6 +226,7 @@ case "$cmd" in
       printf 'The result goes to %s%s.\n' "$(val forSession)" "$_you"
     fi
     _fn=$(val forNote); [ -n "$_fn" ] && printf '%s\n' "$_fn"
+    _aa=$(val approvalAhead); [ -n "$_aa" ] && printf '%s\n' "$_aa"
     if [ "$(val approvalIgnored)" = 1 ]; then
       printf 'approval ignored: only the manager can approve\n'
       printf 'The request is queued without an approval; a floor that needed it will return it.\n'
@@ -237,6 +238,8 @@ case "$cmd" in
     if [ "$WAIT" = 1 ]; then do_wait "$ID" 60; fi
     if [ -n "$EXT" ]; then
       external_note "$ID" "$EXT"
+    elif [ -n "$_aa" ]; then
+      printf 'Integration %s queued, but it returns for a manager approval (line above): do not end on STATUS: waiting: integration %s; keep working on anything else, then end STATUS: needs-manager naming %s.\n' "$ID" "$ID" "$ID"
     else
       printf 'Integration %s queued. Keep working on anything that does not depend on it; end the turn with STATUS: waiting: integration %s only when nothing else is left. The lane wakes you: never poll integrate status (one integrate wait %s in the background if you must block).\n' "$ID" "$ID" "$ID"
     fi ;;
