@@ -1392,7 +1392,7 @@ Claude session on the box loads. It is an **observer** (one exception: [session 
 untouched, reports after that with an 800 ms bound, swallows every error and prints nothing. If ghosty is
 down the session behaves as without the plugin (one failed try, then 30 s of silence; a send that only answered late ends that silence,
 so a slow cold start does not lose the first turn).
-One thing is retried: the fact that a message arrived (`heard` below).
+Two things are retried: the fact that a message arrived (`heard` below) and the end of the session's turn (`late` below).
 
 **Install for all sessions** (owner action, one line in `~/.claude/settings.json`; the plugin is not part of the
 settings otherwise):
@@ -1423,6 +1423,7 @@ event) plus the Claude session id and cwd; a session outside tmux is ignored.
 | `heard` (retry of a `prompt` or `peer.recv` that was skipped or failed) | `ago`: ms since the message arrived | only when the session last [received a message](READER-SUMMARY.md); nothing else of the session changes. Sent 2, 7, 17, 37 and 77 s after the loss, until one answers, also during the 30 s quiet period; never for a headless run |
 | `turn.end` (`turn.complete`) | the final answer (exact), reason, usage; subagent turns carry `agentId` and are ignored as the session's turn | closing text of the stall classifier |
 | `stop` (`classic.Stop`) | `last_assistant_message`, `backgroundWork` = background tasks in flight | `background_wait` when > 0 and the turn does not end on a hand-over STATUS line (below); artifact live-update monitors are not counted |
+| `late` (retry of the session's own `turn.end` or `stop` that was skipped or failed; `of` names which) | that event's payload plus `ago`: ms since the turn ended | applied as of when the turn ended, and the two join into one turn. **Ignored** once anything newer is known: a later prompt, message, turn or permission prompt, the session's end, another conversation, or that report already there. Same retry times as `heard`; the plugin gives up as soon as a message reaches the session or it ends; never for a subagent or a headless run |
 | `notes.take` / `notes.ack` (`prompt.submit`, `classic.PostToolUse(Failure)`) | the ids delivered | answers the parked [session notes](#session-notes-owner-2026-11-26); this is the one place the plugin is not a pure observer (it adds `context` to the prompt or tool result) |
 | `waiting` (`classic.PermissionRequest`, `classic.Notification` except idle / auth) | message | marks the session `waiting` even when the pane regex missed it, while the pane stays still |
 | `agents` (`agent.spawn`, `classic.SubagentStart/Stop`, `classic.TeammateIdle`, after `turn.complete`) | `$.agent.list()`: id, type, status, description, sent only when it changed | subagent count + statuses in the ⚡ tooltip |
@@ -1503,7 +1504,8 @@ that ended on a hand-over STATUS line, so it cannot overrule that line. `summary
 the status payload).
 
 Develop / test the plugin: `claude plugin validate claude-plugin/ghosty-reporter` and
-`claude plugin test claude-plugin/ghosty-reporter` (tests in `ghosty-reporter.test.ts`); ghosty side: `npm test`.
+`claude plugin test claude-plugin/ghosty-reporter` (tests in `ghosty-reporter.test.ts`); ghosty side: `npm test`, which
+also runs the plugin tests when a plugin file changed (see "Changed-only selection", plugin tests).
 
 ## Central lease service (round 10, owner 2026-10-14)
 
@@ -3795,6 +3797,14 @@ each script it runs by its file name. Non-Python files there, sub-folders and ev
 A change that adds or edits any `test/*.test.js` also runs `test/health-watch.test.js` (owner-approved 2026-11-30): it reads every test and
 script for temp folder prefixes missing from `TMP_PREFIXES` (`scripts/health-watch.js`) and no test names it, so a new prefix passed its own
 run and turned main red for the next branch.
+**Plugin tests** (2026-11-30): a changed file under `claude-plugin/<name>/`, in a folder with its own `*.test.ts`, also runs
+`claude plugin test claude-plugin/<name>` after the node tests, in sessions and in the integration lane; a failure makes
+`npm test` fail (180 s limit per plugin). Node cannot run them, and nothing did, so a test that times out reached main. `claude`
+is `CLAUDE_BIN`, else found on `PATH`, else `~/.local/bin` (the lane's service `PATH` does not have it). Without it a lane run
+fails; any other run (a cloud VM, another machine) prints `SKIPPED, not checked` and goes on. `npm run test:full` runs every
+such plugin, changed or not, so the daily run on main (`scripts/full-suite-check.js`) sees a break that no plugin change caused
+(a Claude Code upgrade). There a failed, skipped or not runnable plugin run is a `full-suite:red` finding that names it, with its
+failing tests. Not run when test files are named on the command line.
 
 `GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window. It exists so a server
 test can prove "no new ask" without waiting a minute (`test/final-accept-wire.test.js`); the live service does not set it.

@@ -7,6 +7,11 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A message another session typed no longer shows as yours** — a note one session typed straight into another's window showed in your blue, because nothing recorded who sent it. The dashboard now reads who typed from the sessions' own records, recognises a sender tag at the start of a message, and records everything it types itself; such messages show grey with the sender's name. What you type in the dashboard, on the phone, by voice or in a terminal stays blue · area: reader
+- **The daily full check now tests the message reporter too** — its own tests run every day even when nothing in it changed, so a break caused from outside (such as a Claude Code upgrade) is reported by name; a run that skips them no longer counts as green · area: tests
+
+- **A broken reporter test can no longer slip in** — when the message reporter's files change, its own tests now run with the usual test run and before the change is merged, and a failure stops it · area: tests
+
+- **A reply that ends around a restart still reaches the dashboard** — a lost end-of-turn report, with its note on background work still running, is retried for just over a minute and ignored if anything newer has arrived · area: reporter
 
 - **Returned work reaches the manager too** — a merge returned for a fix, or a tester waiting on a returned or failed one, also lifts "accepted as final", so the session's next request for help is not lost. The "main stayed red, request it again" message is no longer dropped as a repeat · area: manager
 

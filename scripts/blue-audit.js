@@ -75,16 +75,16 @@ if (live) {
     }
   }
   console.log(JSON.stringify({ live, sessions: sessions.length, prompts: n, shownBlue: shown, notOwnerStillBlue: bad, bySession: badBy, sig: sigFile }));
-  process.exit(0);
+} else {
+  let blue = 0, notOwnerBlue = 0, rawTotal = 0;
+  const ex = [];
+  for (const p of prompts) {
+    const s = promptSig(p.t), byRaw = s.length >= 16 && [...raw].some((r) => s.startsWith(r) || r.startsWith(s));
+    if (byRaw) rawTotal++;
+    if (aiSenderOf(p.t, aiList)) continue;
+    blue++;
+    if (byRaw) { notOwnerBlue++; ex.push(s.slice(0, 30)); }
+  }
+  console.log(JSON.stringify({ days, files: files.length, prompts: prompts.length, shownBlue: blue, typedRawByAnotherSession: rawTotal, notOwnerStillBlue: notOwnerBlue, sig: sigFile }));
+  if (process.argv.includes('--examples')) for (const e of ex.slice(0, 40)) console.log('  ', e);
 }
-let blue = 0, notOwnerBlue = 0, rawTotal = 0;
-const ex = [];
-for (const p of prompts) {
-  const s = promptSig(p.t), byRaw = s.length >= 16 && [...raw].some((r) => s.startsWith(r) || r.startsWith(s));
-  if (byRaw) rawTotal++;
-  if (aiSenderOf(p.t, aiList)) continue;
-  blue++;
-  if (byRaw) { notOwnerBlue++; ex.push(s.slice(0, 30)); }
-}
-console.log(JSON.stringify({ days, files: files.length, prompts: prompts.length, shownBlue: blue, typedRawByAnotherSession: rawTotal, notOwnerStillBlue: notOwnerBlue, sig: sigFile }));
-if (process.argv.includes('--examples')) for (const e of ex.slice(0, 40)) console.log('  ', e);
