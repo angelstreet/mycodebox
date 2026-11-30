@@ -2254,6 +2254,12 @@ body.res-hidden .topbar .summary{ margin-left:auto; }
 .dock .mic.rec{ background:var(--waiting); border-color:var(--waiting); color:#fff; animation:blink 1s infinite; }
 .dock .mic.busy{ opacity:.5; cursor:progress; }
 .dock .mic.fsz{ color:var(--accent); font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+/* S / M / L: in the dock on desktop, in the card header on phones (same query as phoneView in app.js) */
+.cell .h .fsz{ display:none; }
+@media (max-width: 720px), (hover: none) and (pointer: coarse){
+  .dock .row > #sizeBtn{ display:none; }
+  .cell .h .fsz{ display:inline-block; flex-shrink:0; min-width:36px; height:30px; padding:0 8px; background:var(--bg-3); color:var(--accent); border:1px solid var(--line-2); border-radius:7px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+}
 /* owner 2026-11-29: a card header says "need you" in words, not with a dot */
 .state .ny{ display:none; }
 .cell .h .state.waiting .dot{ display:none; }
@@ -2411,16 +2417,21 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 
 /* phones: the send target gets its own wide slot (full session name) — QF-14 layout:
    row 1 = [toggle] [tchip, fills the row, which forces the wrap]
-   row 2 = [S/M/L] [sendInput] [send] [mic] [attach] (owner 2026-11-29) */
+   row 2 = [sendInput] [send] [mic] [attach] (owner 2026-11-29; S / M / L is in the card header, owner 2026-11-30) */
 @media (max-width: 600px){
   .dock .row{ flex-wrap:wrap; align-items:center; }
   .dock .row > #dockToggle{ order:0; }
   .dock .row > .tchip{ order:1; flex:1 0 calc(100% - 64px); width:auto; max-width:none; min-width:0; }
-  .dock .row > #sizeBtn{ order:2; }
   .dock .row > #sendInput{ order:3; flex:1 1 0; min-width:60px; }
   .dock .row > #sendBtn{ order:4; }
   .dock .row > #micBtn{ order:5; }
   .dock .row > #attachBtn{ order:6; }
+  /* a message past one line: row 1 = [toggle] [tchip] [send] [mic] [attach], row 2 = the box at full width (owner 2026-11-30) */
+  .dock .row.tall > .tchip{ flex:1 1 0; }
+  .dock .row.tall > #sendBtn{ order:2; }
+  .dock .row.tall > #micBtn{ order:3; }
+  .dock .row.tall > #attachBtn{ order:4; }
+  .dock .row.tall > #sendInput{ order:5; flex:1 0 100%; }
   .tchip .tn{ flex:1; }
 }
 

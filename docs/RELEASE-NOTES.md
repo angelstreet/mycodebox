@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session waiting on the manager no longer reads "offline"** — its row in the session list shows how long it has been quiet · area: ui
+
+- **On a phone, back opens the session list** — the card with the list open is home: the app opens on it, back on a card shows the list, back there says "press back again to exit" · area: ui
+
+- **Phones show every session in the list, and give a long message the full width** — a saved top-bar filter no longer drops rows from the Sessions drawer, sessions waiting on the manager have their own count, the S / M / L button is back in the card header, and past one line send / voice / attach move beside the session selector · area: ui
+
 - **A restart no longer cuts the wait before a summary reminder** — the time of each session's last message is now kept, so the reminder still waits its 2 minutes after a deploy · area: sessions
 - **Follow-ups with a date now start by themselves** — a task due on a date wakes the manager that day; the missing-summary count uses it and leaves out testers' practice sessions · area: manager
 

@@ -298,7 +298,7 @@ function fmtShort(sec) {
 //   idle     → time since last output
 // card / board badge: the pulsing dot already says "working", so show only the elapsed time
 // the dot's colour says the state; the badge only carries the time ("7m"), the word is in the tooltip
-function badgeText(name) { return vstateOf(name) === 'deploy' ? '' : stateText(name).replace(/^(working|done|idle|needs you) ?/, ''); }
+function badgeText(name) { return vstateOf(name) === 'deploy' ? '' : stateText(name).replace(/^(working|done|idle|needs you|manager) ?/, ''); }
 function stateText(name) {
   const st = state.status[name] || {};
   const s = vstateOf(name);   // a done session waiting on a loop / wakeup reads as working
@@ -317,6 +317,7 @@ function stateText(name) {
   if (s === 'done') return `done ${fmtShort(st.doneAt ? (now - st.doneAt) / 1000 : idleFor)}`;
   if (s === 'waiting') return `needs you ${fmtDur(idleFor)}`;
   if (s === 'idle')    return `idle ${fmtDur(idleFor)}`;
+  if (s === 'manager') return `manager ${fmtDur(idleFor)}`;   // it fell through to 'offline' (owner 2026-11-30)
   return 'offline';
 }
 
@@ -674,9 +675,9 @@ function setFit(on) {
 const MEDIUM_FONT = matchMedia('(max-width: 720px)').matches ? 11 : 12;
 const sizeLetter = () => state.font > MEDIUM_FONT ? 'L' : state.font < MEDIUM_FONT ? 'S' : 'M';
 function cycleSize() { const l = sizeLetter(); setFont(MEDIUM_FONT + (l === 'M' ? 2 : l === 'L' ? -2 : 0)); }
-function syncSizeBtn() {
+function syncSizeBtn(root) {   // root: a card still being built, not in the document yet
   const l = sizeLetter(), name = { S: 'small', M: 'medium', L: 'large' }[l];
-  for (const b of document.querySelectorAll('.fsz')) { b.textContent = l; b.setAttribute('aria-label', `Text size: ${name}`); }
+  for (const b of (root || document).querySelectorAll('.fsz')) { b.textContent = l; b.setAttribute('aria-label', `Text size: ${name}`); }
 }
 function syncFontUi() {
   syncSizeBtn();
@@ -1598,10 +1599,11 @@ function onHealth(h) {
 function renderSummary() {
   // Count sessions by display state so a session waiting on a deploy shows up
   // under its own violet 'waiting deploy' chip, not under working/done/idle.
-  const counts = { waiting: 0, deploy: 0, done: 0, working: 0, idle: 0, offline: 0, paused: 0 };
+  const counts = { waiting: 0, manager: 0, deploy: 0, done: 0, working: 0, idle: 0, offline: 0, paused: 0 };
   for (const s of state.sessions) counts[filterStateOf(s.name)]++;
   const chips = [
     ['waiting', counts.waiting, 'need you'],
+    ['manager', counts.manager, 'waiting on the manager'],
     ['deploy',  counts.deploy,  'waiting deploy'],
     ['done',    counts.done,    'done'],
     ['working', counts.working, 'working'],
@@ -2163,8 +2165,11 @@ function layoutSide() {
   const rows = new Map([...list.children].filter((li) => li.dataset.session).map((li) => [li.dataset.session, li]));
   const hdrs = state.sideHdr || (state.sideHdr = {});
   const names = state.sessions.map((s) => s.name);            // already pinned-first, then the saved order, then alphabetical
-  const visible = new Set(visibleSessions().map((s) => s.name));
-  const filtered = anyFilter();
+  // phones: the drawer lists every session. The filters apply to the cards only: the funnel and the active-filter chips are hidden there,
+  // so a saved filter dropped rows with nothing saying why (owner 2026-11-30).
+  const phone = phoneView.matches;
+  const visible = new Set(phone ? names.filter((n) => !state.layout.hidden.includes(n)) : visibleSessions().map((s) => s.name));
+  const filtered = !phone && anyFilter();
   $('#sideFilterEmpty').classList.toggle('hidden', !names.length || visible.size > 0 || !filtered);
   const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups)]);
   const groupNames = [...new Set([...manual, ...(L.groupBy === 'project' ? names.map(autoGroupOf) : [])])].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
@@ -2471,6 +2476,7 @@ function buildCell(s) {
       <button class="td hidden" aria-label="Task document" title="Task document (.md)">MD</button>
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
+      <button class="fsz" aria-label="Text size: medium" title="Text size: S / M / L">M</button>
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
@@ -2488,6 +2494,8 @@ function buildCell(s) {
   // QF-12: lock the card so nav taps keep it focused. Click toggles n in state.lockedSessions;
   // the actual focus guard lives in focusSession() so every entry point (list row, tab,
   // dock chip, grid card) is covered by the same check.
+  cell.querySelector('.fsz').onclick = (e) => { e.stopPropagation(); cycleSize(); };
+  syncSizeBtn(cell);
   cell.querySelector('.lk').onclick = (e) => { e.stopPropagation(); setLock(s.name); };
   for (const b of cell.querySelectorAll('.jump button')) {
     b.onclick = (e) => { e.stopPropagation(); jumpTo(cell, s.name, b.dataset.j); };
@@ -5454,8 +5462,20 @@ function openPicker() {
 dk.tchip.onpointerdown = (e) => e.preventDefault();
 dk.tchip.onclick = openPicker;
 
+// Past one line on a narrow phone the box takes the whole row and send / mic / attach move up beside the session selector (owner
+// 2026-11-30). Measured in the narrow layout every time, so a text that fits the wide box does not flip back and forth.
 function autoGrow() {
-  els.sendInput.style.height = 'auto';
+  const t = els.sendInput, row = t.parentElement;
+  row.classList.remove('tall');
+  t.style.height = 'auto';
+  if (t.value && matchMedia('(max-width: 600px)').matches) {
+    const cs = getComputedStyle(t);
+    const oneLine = parseFloat(cs.lineHeight) + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+    if (t.value.includes('\n') || t.scrollHeight > oneLine + parseFloat(cs.lineHeight) / 2) {
+      row.classList.add('tall');
+      t.style.height = 'auto';
+    }
+  }
   els.sendInput.style.height = `${Math.min(els.sendInput.scrollHeight, window.innerHeight * 0.3)}px`;
 }
 
@@ -6156,7 +6176,8 @@ async function voiceDone() {
   } catch (err) { toast(`transcription failed: ${err.message}`, 5000); }
   finally { voice.busy = false; voiceUi(); }
 }
-// one S / M / L button in the dock sizes every card's text (owner 2026-11-29; it was in each card header)
+// one S / M / L size for every card's text: the button is in the dock on desktop (owner 2026-11-29) and in the card header on phones,
+// which show one card (owner 2026-11-30)
 $('#sizeBtn').onpointerdown = (e) => e.preventDefault();
 $('#sizeBtn').onclick = cycleSize;
 syncSizeBtn();
@@ -6300,6 +6321,8 @@ wireFontUi();
 // ---------- Android back button ----------
 // The app is one page, so back would leave it. Keep a sentinel history entry and use each back press
 // to close the topmost thing (sheet, menu, task doc, card view); at the top level, press twice to exit.
+// Phones: the top level is the card with the Sessions drawer open, which is how the owner moves between cards (owner 2026-11-30).
+const drawerIsHome = () => phoneView.matches && !dockMQ.matches;
 function handleBack() {
   if (closeFilePanel()) return true;
   if (sheetEl) { closeSheet(); return true; }
@@ -6307,13 +6330,20 @@ function handleBack() {
   if (mp && !mp.classList.contains('hidden')) { mp.classList.add('hidden'); return true; }
   const pop = $('#fontPop');
   if (pop && !pop.classList.contains('hidden')) { pop.classList.add('hidden'); return true; }
-  if (state.side) { closeSide(); return true; }
+  if (state.side && !drawerIsHome()) { closeSide(); return true; }
   const doc = document.querySelector('.cell.doc-on');
   if (doc) { doc.classList.remove('doc-on'); return true; }
   if (state.reading) { setReading(false); return true; }
+  if (drawerIsHome()) {
+    if (state.side) return false;   // home: the next back press leaves
+    openSide();
+    return true;
+  }
   if (state.mode === 'card' && (!phoneView.matches || state.prevMode === 'list')) { setMode(state.prevMode); return true; }
   return false;
 }
+// the app opens on its home; a link to a given page or session (?review, ?voice, ...) opens on that instead
+if (drawerIsHome() && !location.search) openSide();
 {
   let lastBack = 0;
   history.replaceState({ root: 1 }, '');
