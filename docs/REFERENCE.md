@@ -2325,7 +2325,9 @@ subjects; the newest 30 are searched. For a `suggestion <n> - ...` line it names
 asks the developer to write that. **Limit:** this reads commit messages: it points to a place and proves nothing, it can match a
 commit that only mentions the number (another session's same number too, if merged for this task), and docs-only merges carry no
 merge-to-line meaning of their own. Quoted with `>`. Code: `landedFor` (integration-lane.js), `namingRow` / `landedText`
-(tester-worker.js). Tests: `test/tester-brief-landed.test.js`, `test/integration-lane-task.test.js`.
+(tester-worker.js). Tests: `test/tester-brief-landed.test.js`, `test/integration-lane-task.test.js`. How often the briefs testers
+really got name a merge: `node scripts/landed-match-count.js [--since <ISO>]` (read-only; counts suggestion lines, not whether the
+match is right).
 
 **Earlier verdicts in the brief (owner-approved 2026-11-30).** A later tester of a task gets what the earlier ones posted
 (`earlierVerdicts`, from `runs.jsonl`), oldest first: tester, request and merged commit, verdict, failed / passed / held lines,

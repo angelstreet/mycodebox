@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **How often testers are shown the right merge can be counted** — one read-only command reports how many suggestion lines in real tester briefs name a merge · area: testing
+
 - **Closing a session now removes its worktree when that loses nothing** (merged, nothing unsaved, nothing else using it), and the daily cleanup removes old temporary files, trash older than 14 days and MiniMax task logs older than 30 days, so the coding machine stops filling with leftovers · area: harness
 
 - **Automatic done-check reminders no longer arrive on top of another message** — every reminder and question now waits 2 minutes after the session last received anything, not only the summary reminder, then goes out by itself · area: sessions
