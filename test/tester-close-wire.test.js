@@ -73,7 +73,9 @@ while read -r line; do :; done
   const ready = async (which) => { for (let i = 0; i < 60; i++) { if (await read(which)) return; await sleep(500); } throw new Error(`not read as done: ${which || names}\n${log.slice(-3000)}`); };
   // all at once, in the order of `sessions`. Each verdict is older than the 1 h fallback
   const judge = () => writeFileSync(runs, names.map((n, i) => JSON.stringify({ at: iso(90), kind: 'verdict', by: n, request: `int-${i}`, task: 'T-261130-abc123', mode: 'live', verdict: 'pass' })).join('\n') + '\n');
-  return { ready, judge, who, until, finalize, start };
+  // as the close pass leaves it when it first holds each session back
+  const hold = (min) => writeFileSync(runs, names.map((n, i) => JSON.stringify({ at: iso(min), kind: 'close-unaccepted', tester: n, request: `int-${i}`, task: 'T-261130-abc123' })).join('\n') + '\n', { flag: 'a' });
+  return { ready, judge, hold, state, who, until, finalize, start };
 }
 
 test('server: a builder is released only on an accepted done or a final record, judged on the done on its pane', { timeout: 120_000, skip: !hasTmux && 'no tmux' }, async () => {
@@ -119,4 +121,20 @@ test('server: right after a close, the next session still gets its idle wait', {
   assert.deepEqual(who('closed'), ['tester-idle']);
   await until(() => who('closed').includes('tester-fresh'), 'released once its own wait is over');
   assert.ok(Date.now() - started >= wait - 2000);
+});
+
+test('server: the unaccepted alert says the busy host delayed the done check, from the done check\'s own record', { timeout: 120_000, skip: !hasTmux && 'no tmux' }, async () => {
+  const ago = (min) => Date.now() - min * 60e3;
+  const { ready, judge, hold, until, state } = await boot({ 'tester-busy': { pane: CLEAN, accepted: false }, 'tester-quiet': { pane: CLEAN, accepted: false } }, { closeAfterMs: 1000 });
+  await ready();
+  // held 3 h ago (past the 2 h the harness waits); one of the two also had its checks held back by load since its goal (2 h old)
+  writeFileSync(join(state, 'done-check.json'), JSON.stringify({ told: {}, loadHeld: { 'tester-busy': [ago(100), ago(95)], 'tester-quiet': [ago(200)] } }));
+  judge();
+  hold(180);
+  const alerts = () => { try { return readFileSync(join(state, 'manager-events.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"tester-unaccepted:')).map((l) => JSON.parse(l)); } catch { return []; } };
+  await until(() => alerts().length >= 2, 'both alerts');
+  const body = (n) => alerts().find((e) => e.key.startsWith(`tester-unaccepted:${n}:`)).body;
+  assert.match(body('tester-busy'), /busy host delayed the done check: held 2 time\(s\), \d\d:\d\d-\d\d:\d\d UTC/);
+  assert.match(body('tester-busy'), /accept_final\.$/);   // not cut at the event's 300 characters
+  assert.doesNotMatch(body('tester-quiet'), /busy/);     // a hold from before this goal is not its delay
 });
