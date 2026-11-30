@@ -24,6 +24,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { POLICY_DEFAULTS } from './public/policy.js';
 import { classifyStall, applyJev, wouldSend, outcomeKind, setForbiddenExtra, forbiddenMatch, hardMatch, mergeMatch, pushMatch, deployMatch, topicSplit, deployHint, approvedAction, askHardOf, ownerFloorMatch, HANDOVER_STATUSES } from './stall.js';
+import { typedDraft } from './send-journal.js';
 import { parkGate } from './own-jobs.js';
 import { createJsonlAppendReader } from './json-file-cache.js';
 import { isReflectionAsk } from './reflection.js';
@@ -1512,7 +1513,8 @@ export function observe(s) {
   // Classify only when the pane changed (or the state did, or a report arrived); a still pane gives the same answer.
   const key = `${s.state}|${useReport ? turn.at : ''}|${bgWait}`;
   if (s.changed || !w.cls || w.clsKey !== key) {
-    w.cls = classifyStall({ plain: useReport ? turn.text.split('\n') : s.plain, raw: s.raw, state: s.state, fromReport: useReport, scriptBusy: s.scriptBusy, elsewhere: handedOff(s.name) });
+    w.cls = classifyStall({ plain: useReport ? turn.text.split('\n') : s.plain, raw: s.raw, state: s.state, fromReport: useReport, scriptBusy: s.scriptBusy, elsewhere: handedOff(s.name),
+      readDraft: (rows) => typedDraft(rows.join('\n')) });   // the reader that holds sends, so the saved draft flag and the hold agree
     w.cls.textSource = useReport ? 'reporter' : 'pane';
     if (useReport) w.cls.fullText = turn.text;   // the whole reported turn: the menu decision reads every line of it
     if (bgWait && !HANDOVER_STATUSES.has(w.cls.status)) Object.assign(w.cls, { case: 'background_wait', answer: null, autoCase: undefined, forbidden: null, no_status: false, source: 'rule', backgroundWork: turn.backgroundWork });

@@ -401,6 +401,8 @@ text or the pane cannot be read.
 half the pane (7 rows on a 15-row pane, 22 on 45, 60 on 120; 2.1.332). A box more than 14 rows up was ignored, so a manager send submitted the
 typed command. Rows are no longer counted for Claude's live box: farther up, it is read when its prompt mark is `❯` or `!` with a no-break
 space and every row under it is indented (output and a shell write in column 0, so a left-behind box stays ignored).
+The saved draft flag (`stall.draft`: cards, send queue, automatic decisions, done check) uses the same reader: `manager.js` hands `typedDraft`
+to `classifyStall` as `readDraft` (`send-journal.js` imports `stall.js`, so it cannot be imported there). Offline callers keep `inputBox`.
 **Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
 box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
 (`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
@@ -3450,6 +3452,11 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
 
 - **Handed out with the goal.** `goal-check.js` `createGoalStore` gives a new goal a new id (`task` in `<state>/goals.json`); the
   same goal text keeps it. A goal captured before ids existed gets one on first use (`taskOf`).
+- **A follow-up keeps the id (2026-11-30).** A new session that fixes a reopened task is started with `cbsession -R T-...` (exit 2 when that
+  task has no open reopen). It writes the line `Reopens task: T-...` near the top of the prompt; a brief may carry the line itself, alone on
+  a line. The goal store follows it only while that task has an open reopen, so its requests, tester and verdict land on the old record and a
+  tester `pass` closes the reopen (until then its done line is refused, as for the first session). An id only mentioned in a brief, or on a
+  line naming a task that is not reopened, gives a new id. A later suggestions round gets a new id, as before.
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
 - **Recorded.** Each step is one line of `<state>/tasks.jsonl`: `goal`, `lane` (every lane state of its requests, with the merge
