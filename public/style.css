@@ -1815,6 +1815,7 @@ svg.spin{ animation:spin 1.3s linear infinite; }
 #askPopup .ap-nav:active, #askPopup .ap-x:active { color: var(--ink); }
 #askPopup .ap-q { font-size: 13px; color: var(--ink); line-height: 1.4; max-height: 14em; overflow-y: auto; overflow-wrap: anywhere; }
 #askPopup .ap-q.plain { max-height: 46vh; }   /* the whole plain question is read before answering, down to "If you do nothing" */
+#askPopup .ap-q.whole { max-height: none; overflow: visible; flex-shrink: 0; }   /* a manager question has no box of its own: only the popup scrolls (bug-a7ee2cdb) */
 #askPopup .ap-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 #askPopup .ap-b {
   background: var(--bg-3); border: 1px solid var(--line-2); border-radius: 8px;
