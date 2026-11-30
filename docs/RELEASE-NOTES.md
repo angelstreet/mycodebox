@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The bug list is read from disk only when it changes** — the dashboard read the 1.3 MB bug file in full several times a minute (every list, claim and stop check); it is now parsed again only after a change, and a report written by another process is still seen at once · area: dashboard
+
+- **A pane can be read at any depth up to 10000 lines** — `GET /api/pane/<session>?lines=300` answered 400 (the floor was 1000), so a tester's check for new output always read false; any depth from 1 is accepted now · area: dashboard
+
 - **A needs-you question now hears what you write in its session** — before, only an option tap or a bare number closed it, so a thing already done stayed on screen. Now any message you write there (dashboard, voice or terminal), also up to an hour before the question was filed, is judged by Opus: clearly answered closes it; unsure keeps it, shows "You replied" on its card and wakes the manager at once. A permission question (money, credentials, publishing, deletion, host units and the other floors) is never closed this way, and other agents' sends never count. Switch: `askReply: off` in manager.json · area: owner questions
 
 - **A wrapped STATUS line is read whole, and the card reason clamps cleanly** — a STATUS line over two or three closing rows was read as its first row only, so a needs-manager reason stopped mid-sentence; the card also showed the top of a hidden third line · area: dashboard

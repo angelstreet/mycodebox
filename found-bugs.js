@@ -1,7 +1,7 @@
 // Found-bugs channel (owner, 2026-10-28): a session that hits a bug outside its scope fixes it or files it here; the
 // manager sends a worker. Store: <stateDir>/found-bugs.jsonl (untracked). Pure helpers (redact, detector) + a small store.
-import { appendFile, readFile, mkdir } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { appendFile, mkdir } from 'node:fs/promises';
+import { createJsonFileCache } from './json-file-cache.js';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { TESTER_PREFIX } from './tester-worker.js';
@@ -139,13 +139,13 @@ export const bugsText = (bugs) => bugs.map((b) => `${b.id}  ${b.resolved ? `[${b
 export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.now, proof = null, commits = null } = {}) {
   const file = join(stateDir, FILE_NAME);
   const parse = (text) => text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  async function all() {
-    try { return parse(await readFile(file, 'utf8')); } catch { return []; }
-  }
+  // Parsed again only when the file changes (2026-11-30: the dashboard read this 1.3 MB file in full several times a minute).
+  // Callers get shallow copies of the rows, never the cached objects.
+  const cache = createJsonFileCache(file, { clone: false, parse });
+  const rowsNow = () => { try { return cache.peek().map((r) => ({ ...r })); } catch { return []; } };
+  async function all() { return rowsNow(); }
   // The live claims, read now: for the checks that cannot wait (a stop is classified synchronously; handoff.js).
-  function claimsNow() {
-    try { return claimsOf(parse(readFileSync(file, 'utf8'))); } catch { return new Map(); }
-  }
+  function claimsNow() { return claimsOf(rowsNow()); }
   let chain = Promise.resolve();
   // add(input) -> { ok, duplicate?, bug } | { ok: false, error }. Same title + session inside 24 h is a duplicate (not stored again).
   function add(input) {

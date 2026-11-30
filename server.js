@@ -3700,7 +3700,7 @@ async function handleHttp(req, res) {
   if (req.method === 'GET' && p.startsWith('/api/pane/')) {
     const session = decodeURIComponent(p.slice('/api/pane/'.length));
     const lines = Number(url.searchParams.get('lines') || PANE_LINES);
-    if (!paneLinesOk(lines)) return json(res, 400, { ok: false, error: 'lines 1000-10000 required' });
+    if (!paneLinesOk(lines)) return json(res, 400, { ok: false, error: 'lines 1-10000 required' });
     try { return json(res, 200, { ok: true, pane: remote.owns(session) ? remote.paneText(session) : await capturePane(session, lines), lines }); }
     catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
