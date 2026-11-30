@@ -472,16 +472,47 @@ test('red after the deploy: the pass is reused only when every red test is in a 
       const brief = row.promptFile ? readFileSync(row.promptFile, 'utf8') : '';
       if (!fix) {
         assert.equal(!!row.unrelated, reused, name);
+        if (reused) assert.equal(row.notReused, undefined, name);
+        else assert.match(row.notReused, /^a return after the deploy since the pass is not only red tests in named files: int-0000000000r1$|a red test after the deploy is in the lines' own files \(int-0000000000r1\); changed lines: not asked after a red return$/, name);
         if (reused) assert.match(row.skipped, /unchanged since .*; the red tests after the deploy since are in other files \(int-0000000000r1\)$/);
         assert.doesNotMatch(brief, /DO NOT TEST/, name);
       } else {   // the fix still gets its tester; only the brief differs
         assert.equal(row.started, true, name);
         assert.equal(row.reused, reused ? first.request : undefined, name);
+        assert.equal(!!row.notReused, !reused, name);
         assert.equal(brief.includes(`"pass, reused from ${first.request}"`), reused, name);
         if (reused) assert.ok(brief.includes(`> suggestion 7: commit ${x.work.commit.sha.slice(0, 12)}, ${x.work.id}`));
       }
     }
   }
+});
+
+test('worker: a started tester\'s row says which check stopped the reuse; nothing is said before every line has passed', async () => {
+  const why = async (opts, before = async () => {}) => {
+    const x = world(opts), first = await x.land(1);
+    assert.equal(first.notReused, undefined);   // nothing had passed yet
+    await x.say(first);
+    await before(x);
+    const row = await x.land(2);
+    assert.equal(row.started, true);
+    return row.notReused;
+  };
+  assert.equal(await why({ relate: async () => ({ related: true, why: 'it changes a tested line' }) }),
+    'own files: a line is not a suggestion line, so its files are not known; changed lines: 222222222222 is related: it changes a tested line');
+  assert.match(await why({ relate: async () => { throw new Error('git says no'); } }), /^a check failed: git says no$/);
+  assert.equal(await why({ skipUnrelated: () => false }), 'the skip is switched off (testerWorker.skipUnrelated)');
+  assert.match(await why({}, (x) => x.tasks.reopen('T-261129-abc123', { request: 'int-0000000000r2', cause: 'live-mismatch' })),
+    /^the pass was voided by: reopened live-mismatch \(int-0000000000r2\)$/);
+  const x = world({ relate: async () => ({ related: true, why: 'x' }) });
+  await x.land(1);   // no verdict yet
+  assert.equal((await x.land(2)).notReused, undefined);
+});
+
+test('git: a refusal names its check', async () => {
+  const x = lineRepo(), other = x.merge({ 'app.js': 'z\n' });
+  const said = async (mergeSha, o = {}) => { let why; assert.equal(await x.ask(mergeSha, { ...o, no: (w) => { why = w; } }), null); return why; };
+  assert.equal(await said(other, { proof: '1. seen on live dev' }), 'the passing proof cites no landed work of suggestion 7');
+  assert.equal(await said(x.merge({ 'parser.js': 'q\n' })), "the lines' own files changed since the pass: parser.js");
 });
 
 test('standing pass: a return after the deploy voids unless asked for, and a later pass voids the older ones', () => {

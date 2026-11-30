@@ -25,7 +25,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint, sameFailure } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
-import { standingPass, redElsewhere, touchesTested, lineFilesUnchanged, filesText, namingRow, separateFixes } from './tester-related.js';
+import { standingPass, voidedBy, redElsewhere, touchesTested, lineFilesUnchanged, filesText, namingRow, separateFixes } from './tester-related.js';
 import { laneAsksWork } from './final-accept.js';
 import { waitsOnOther } from './lane-red-run.js';
 
@@ -325,34 +325,47 @@ export function createTesterWorker({
 
   // the passed lines' own files are untouched (tester-related.js); null = cannot say, the rule below decides. Only on one full pass
   // that judged all of them: lines passed piecemeal were each seen on other code
-  async function lineFilesWhy(r, cwd, wanted, rows, passRun) {
+  async function lineFilesWhy(r, cwd, wanted, rows, passRun, no = () => {}) {
+    const refuse = (why) => { no(why); return null; };
     try {
       const v = rows.filter((x) => x.kind === 'verdict' && x.request === passRun.request).at(-1);
-      if (v?.verdict !== 'pass' || v.waiting?.length || !wanted.every((t) => (passRun.lineTexts || []).some((p) => oneLine(p) === oneLine(t)))) return null;
+      if (v?.verdict !== 'pass') return refuse(`the latest passing verdict (${passRun.request}) is not a full pass`);
+      if (v.waiting?.length || !wanted.every((t) => (passRun.lineTexts || []).some((p) => oneLine(p) === oneLine(t)))) return refuse(`the latest pass (${passRun.request}) did not judge every line at once`);
       const landed = (await landedFor(r.task, r.forSession || r.session) || []).filter((m) => m.repo === r.repo);
-      const a = await sameFiles({ cwd, mergeSha: r.mergeSha, passSha: passRun.mergeSha, lines: wanted, landed, proof: v.proof });
+      const a = await sameFiles({ cwd, mergeSha: r.mergeSha, passSha: passRun.mergeSha, lines: wanted, landed, proof: v.proof, no });
       return a && { ...a, request: passRun.request, by: v.by,
         why: `unrelated merge: every line that is not deferred passed (${passRun.request}) and the lines' own code and test files are unchanged since (${filesText(a.files)})` };
-    } catch (e) { log.error?.('[tester] line files', e.message); return null; }
+    } catch (e) { log.error?.('[tester] line files', e.message); return refuse(`git or the lane could not be read: ${e.message}`); }
   }
 
-  // why this merge needs no tester, or null: any open question starts one
+  // why this merge needs no tester, or null: any open question starts one, and seen.notReused says which check it was
   async function unrelatedWhy(r, cwd, lineTexts, deferred, own = null, seen = {}) {
+    const refuse = (why) => { seen.notReused = why; return null; };
     // never for a task with a linked fix to confirm: only a tester can close it
-    if (!skipUnrelated() || !r.mergeSha || linkedOf(r.task).length) return null;
+    if (!skipUnrelated()) return refuse('the skip is switched off (testerWorker.skipUnrelated)');
+    if (!r.mergeSha) return refuse('the request has no merge sha');
+    if (linkedOf(r.task).length) return refuse('a linked fix waits for a tester to confirm it');
     try {
       const rows = read().filter((x) => x.task === r.task);
       const failed = new Set(), red = new Set();
       const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows, failed, red });
       const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
-      if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
+      if (!passRequest) {
+        const by = voidedBy({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
+        return refuse(by ? `the pass was voided by: ${by.kind}${by.cause ? ` ${by.cause}` : ''}${by.request ? ` (${by.request})` : ''}` : 'no pass stands for every line');
+      }
+      if (!passRun?.mergeSha) return refuse(`no run row with a merge sha for the passing request ${passRequest}`);
+      if (passRun.repo !== r.repo) return refuse(`the passing request ${passRequest} is in another repo (${passRun.repo})`);
       const requests = requestsOf(r.task);
       // a return after the deploy keeps a pass only through the lines' own unchanged files, with every red test elsewhere
       const returned = [...red].map((id) => requests.find((q) => q.id === id));
-      if (returned.some((q) => !redElsewhere(q, []))) return null;
+      const unclear = [...red].filter((_, i) => !redElsewhere(returned[i], []));
+      if (unclear.length) return refuse(`a return after the deploy since the pass is not only red tests in named files: ${unclear.join(', ')}`);
+      let ownNo = null;   // which check of the first way (the lines' own files) said no
       const reusable = async () => {
-        const a = await lineFilesWhy(r, cwd, lineTexts.filter((_, i) => !deferred.some((d) => d.line === String(i + 1))), rows, passRun);
-        return a && returned.every((q) => redElsewhere(q, a.files)) ? a : null;
+        const a = await lineFilesWhy(r, cwd, lineTexts.filter((_, i) => !deferred.some((d) => d.line === String(i + 1))), rows, passRun, (why) => { ownNo = why; });
+        if (a && !returned.every((q) => redElsewhere(q, a.files))) { ownNo = `a red test after the deploy is in the lines' own files (${[...red].join(', ')})`; return null; }
+        return a;
       };
       // a deploy that failed since the pass: its merge got no tester and ships with this deploy
       const carried = [...failed].map((id) => requests.find((q) => q.id === id));
@@ -362,27 +375,29 @@ export function createTesterWorker({
         seen.fixes.push(...await separate({ cwd, mergeSha, lines: lineTexts }));
       }
       // a tester for the fix is told to reuse the proof of lines whose files are as they were tested
-      if (seen.fixes.length) { seen.reuse = await reusable(); return null; }
+      if (seen.fixes.length) { seen.reuse = await reusable(); return seen.reuse ? null : refuse(ownNo || 'the lines\' own files could not be shown unchanged'); }
       const same = await reusable();
       const also2 = red.size ? `; the red tests after the deploy since are in other files (${[...red].join(', ')})` : '';
       if (same) return `${same.why}${also2}`;
-      if (red.size) return null;
+      const both = (other) => refuse([ownNo && `own files: ${ownNo}`, `changed lines: ${other}`].filter(Boolean).join('; '));
+      if (red.size) return both('not asked after a red return');
       // another tester waits for a restart, or one started (or failed to start) since the passing one and gave no verdict: what it is to
       // look at stays open, so only a merge that changes no code may go without one (that tester's own run row stays unjudged)
       const stillOut = pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)
         || rows.slice(rows.indexOf(passRun) + 1).some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
       // the failed merge must be unrelated too. Only a deploy of the same repo that covers its scope carries it; else it cannot be told
-      if (carried.some((q) => !(q?.mergeSha && q.repo === r.repo && r.state === 'deployed' && (r.deployScope === 'full' || (r.deployScope || null) === (q.deployScope || null))))) return null;
+      if (carried.some((q) => !(q?.mergeSha && q.repo === r.repo && r.state === 'deployed' && (r.deployScope === 'full' || (r.deployScope || null) === (q.deployScope || null))))) return both(`this request does not carry the failed deploy since the pass (${[...failed].join(', ')})`);
       const testedShas = requests.filter((q) => q.repo === r.repo && q.id !== r.id && q.mergeSha).map((q) => q.mergeSha);
       let a = null;
       for (const mergeSha of [...carried.map((q) => q.mergeSha), r.mergeSha]) {
         a = await relate({ cwd, mergeSha, passSha: passRun.mergeSha, testedShas });
-        if (a?.related !== false || (stillOut && a.codeFree !== true)) return null;
+        if (a?.related !== false) return both(`${mergeSha.slice(0, 12)} is related: ${a?.why || 'no answer'}`);
+        if (stillOut && a.codeFree !== true) return both('another tester is still out and the merge changes code');
       }
       const also = carried.length ? ` (so does the failed deploy it carries: ${[...failed].join(', ')})` : '';
       const out = stillOut ? `; another tester is still out, and no code changed here (docs or tests only)` : '';
       return `unrelated merge: every line that is not deferred passed (${passRequest}) and ${a.why}${also}${out}`;
-    } catch (e) { log.error?.('[tester] related', e.message); return null; }
+    } catch (e) { log.error?.('[tester] related', e.message); return refuse(`a check failed: ${e.message}`); }
   }
 
   // the open reopens this task is linked to fix, with the reopening tester's whole proof (the task event keeps only its start)
@@ -425,7 +440,11 @@ export function createTesterWorker({
     const seen = {};   // the separate bug fixes that kept a passed task from skipping: the brief names them
     const skip = async () => {
       const lineTexts = linesOf(g), deferred = heldLines(lineTexts, deferredOf(r.task));
+      delete seen.notReused;   // asked again after a restart wait: only this answer counts
       const why2 = foreign ? null : await unrelatedWhy(r, cwd, lineTexts, deferred, wait ? r.id : null, seen);
+      if (foreign) seen.notReused = 'a builder\'s code filed under another task: that task\'s pass never saw it';
+      // said only when every line that is not deferred did pass at some time: otherwise there was no proof to reuse
+      if (seen.notReused && !standingPass({ lineTexts, deferred, events: eventsOf(r.task).filter((x) => x.kind === 'tested'), runs: read().filter((x) => x.task === r.task) })) delete seen.notReused;
       if (runOf(r.id)) return null;
       return why2 && write({ ...base, mode: m, started: false, unrelated: true, skipped: why2, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) });
     };
@@ -455,7 +474,7 @@ export function createTesterWorker({
     const unlanded = unlandedOf(r.task, r.id);
     const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }), linked: linkedOf(r.task), landed, same, fixes: seen.fixes || [], reuse: seen.reuse || null });   // g.waited: a later run for held lines
     base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}), ...(unlanded.length ? { unlanded } : {}),
-      ...(seen.fixes?.length ? { separateFixes: seen.fixes.map((x) => x.sha) } : {}), ...(seen.reuse ? { reused: seen.reuse.request } : {}) };
+      ...(seen.fixes?.length ? { separateFixes: seen.fixes.map((x) => x.sha) } : {}), ...(seen.reuse ? { reused: seen.reuse.request } : {}), ...(seen.notReused ? { notReused: markCut(seen.notReused, 500) } : {}) };
     if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);
