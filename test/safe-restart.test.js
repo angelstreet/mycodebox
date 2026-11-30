@@ -62,7 +62,7 @@ if (command === 'systemctl') console.log('0');
   }
   const result = spawnSync('/bin/bash', [resolve('scripts/safe-restart.sh'), ...args], {
     env: { PATH: `${dir}:/usr/bin:/bin`, LANG: 'C.UTF-8', GHOSTY_STATE_DIR: dir, UI_REVIEW_STATE_DIR: dir, FAKE_DIR: dir,
-      GHOSTY_URL: 'http://localhost:7777', GHOSTY_LANE_YOUNG_S: '0', ...env }, encoding: 'utf8', timeout: 60000,   // several fake commands start per wait loop; 5 s was too tight under a loaded run
+      GHOSTY_URL: 'http://localhost:7777', GHOSTY_LANE_YOUNG_S: '0', ...env }, encoding: 'utf8', timeout: 240000,   // several fake commands start per wait loop; a hold test of ~100 polls passed 60 s at load 28-32 (2026-11-30)
   });
   assert.ifError(result.error);
   let calls = [];
