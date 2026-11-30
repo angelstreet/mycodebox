@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A Codex table reads as one table** — the reader now shows a Codex session from Codex's own conversation log, with the text as written and the earlier conversation; before, it was rebuilt from the terminal, which broke tables into separate boxes · area: reader
+
 - **The reused pass survives a cleared red run** — a pass is also kept after the lane has marked an unrelated red test run as cleared; before, the clearing made every later merge test the unchanged line again · area: tester
 
 - **A child's question is not typed into a starter whose agent just quit** — the agent is checked again right before typing; if it is gone, the question goes the fallback way instead of into the plain terminal (suggestion 1) · area: harness

@@ -475,6 +475,7 @@ export const TMP_PREFIXES = [
   'senders-seed-',
   'ownerwords-',
   'plain-ask-',
+  'codex-log-',
   'dc-busy-',
   'plain-sugg-',
   'answer-screen-',
