@@ -9,6 +9,7 @@ import { deriveButtons, needsOwner } from './public/buttons.js';
 import { forbiddenMatch } from './stall.js';
 import { summarize as leaseSummary } from './lease-source.js';
 import { parseReadySpeech } from './ready-window.js';
+import { UNNAMED_ACTOR } from './api-extras.js';
 
 export const VOICE_BY = 'owner-voice';
 const MAX_READ_OPTIONS = 6;
@@ -344,7 +345,10 @@ export function createVoice(deps) {
     return item;
   }
 
-  async function answer(body) {
+  // `owner`: the answer comes from the dashboard itself (voice view, notification button). Any other caller is a script: it is
+  // not recorded as the owner's, and it never types onto unsent text (server.js send).
+  async function answer(body, { owner = false } = {}) {
+    const by = owner ? VOICE_BY : UNNAMED_ACTOR;
     const id = typeof body?.id === 'string' ? body.id : '';
     if (!id) return err(400, { error: 'id required' });
     const items = await queue();
@@ -398,9 +402,9 @@ export function createVoice(deps) {
 
     // 3) send it (the item was re-read just above; the guarded send re-checks the pane)
     const target = option.answer.to || item.session;
-    try { await deps.send({ session: target, answer: option.answer.to ? { text: option.answer.text } : option.answer, by: VOICE_BY }); }
+    try { await deps.send({ session: target, answer: option.answer.to ? { text: option.answer.text } : option.answer, by }); }
     catch (e) { return err(e.status || 500, { status: 'error', say: `I could not send that to ${item.session}. ${String(e.message || '').slice(0, 80)}`, error: e.message }); }
-    try { await deps.logChoice?.({ id: item.stallId || item.askId, session: item.session, kind: item.kind === 'ask' ? 'ledger' : item.questionKind, owner: String(option.id).slice(0, 80) }); } catch { /* logging never blocks the answer */ }
+    if (owner) try { await deps.logChoice?.({ id: item.stallId || item.askId, session: item.session, kind: item.kind === 'ask' ? 'ledger' : item.questionKind, owner: String(option.id).slice(0, 80) }); } catch { /* logging never blocks the answer */ }
     return ok({ status: 'sent', option: option.n, label: option.label, say: item.kind === 'ask' ? `Sent option ${option.n} for ${item.askId} to the manager (${target}).` : `Sent ${option.label} to ${item.session}.` });
   }
 
@@ -420,12 +424,12 @@ export function createVoice(deps) {
   }
 
   // -> { status, body } | null (not a voice route)
-  async function route({ method, path, query, readBody }) {
+  async function route({ method, path, query, readBody, owner = false }) {
     if (!path.startsWith('/api/voice/')) return null;
     try {
       if (method === 'GET' && path === '/api/voice/queue') return ok({ items: await queue() });
       if (method === 'GET' && path === '/api/voice/digest') return ok(await digest(query?.get ? query.get('minutes') : query?.minutes));
-      if (method === 'POST' && path === '/api/voice/answer') return await answer(await readBody());
+      if (method === 'POST' && path === '/api/voice/answer') return await answer(await readBody(), { owner });
     } catch (e) { return err(e.status || (e instanceof SyntaxError ? 400 : 500), { error: e.message }); }
     return err(404, { error: 'no such voice route' });
   }

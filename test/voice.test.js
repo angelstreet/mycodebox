@@ -130,7 +130,7 @@ function rig({ status, asks = [], managers = ['manager'] } = {}) {
   });
   return { v, sent, chosen, st };
 }
-const post = (v, body) => v.route({ method: 'POST', path: '/api/voice/answer', readBody: async () => body });
+const post = (v, body, owner = true) => v.route({ method: 'POST', path: '/api/voice/answer', readBody: async () => body, owner });   // the server says who: the dashboard or a script
 
 test('answer: a spoken number sends the menu key as owner-voice and logs the choice', async () => {
   const { v, sent, chosen } = rig({ status: { alpha: menuStop() } });
@@ -141,6 +141,17 @@ test('answer: a spoken number sends the menu key as owner-voice and logs the cho
   assert.deepEqual(sent, [{ session: 'alpha', answer: { key: '2' }, by: VOICE_BY }]);
   assert.equal(VOICE_BY, 'owner-voice');
   assert.deepEqual(chosen.map((c) => [c.id, c.session, c.owner]), [['st1', 'alpha', 'o2']]);
+});
+
+test('answer: a script (not the dashboard) is sent as "unnamed" and is not logged as the owner\'s choice', async () => {
+  const { v, sent, chosen } = rig({ status: { alpha: menuStop() } });
+  const r = await post(v, { id: ID.a, transcript: 'Option two.' }, false);
+  assert.equal(r.body.status, 'sent');
+  assert.deepEqual(sent, [{ session: 'alpha', answer: { key: '2' }, by: 'unnamed' }]);
+  assert.deepEqual(chosen, []);
+  const bare = await v.route({ method: 'POST', path: '/api/voice/answer', readBody: async () => ({ id: ID.a, option: 2 }) });   // nobody said who: not the owner
+  assert.equal(bare.status, 200);
+  assert.equal(sent[1].by, 'unnamed');
 });
 
 test('answer: a yes-no stop sends the text', async () => {

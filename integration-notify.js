@@ -111,11 +111,14 @@ function approvalNext(n) {
   const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
   return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration).`;
 }
+const liveSince = (n) => `live since ${String(n.times.liveAt).slice(11, 19)} UTC (ghosty-sessions restarted)`;
+// the lane's "restart scheduled / pending" note is stale once the restart is seen: the live time takes its place on the first line
+const selfNote = (n, sd) => (n.times?.liveAt && /^restart /.test(sd.note || '') ? liveSince(n) : sd.note);
 // The restart of a self-deploy comes after this line is sent: say when it happened once known, else where to read it, so a session
 // does not measure the old code (2026-11-29).
 function restartWhen(n, sd, id) {
   if (n.dashboard) return ` ${n.dashboard.text}`;   // dashboard-load.js: read from the running process, not from the restart's plan
-  if (n.times?.liveAt) return ` Live since ${String(n.times.liveAt).slice(11, 19)} UTC (ghosty-sessions restarted).`;
+  if (n.times?.liveAt) return /^restart /.test(sd.note || '') ? '' : ` ${liveSince(n).replace(/^l/, 'L')}.`;   // already said in the note's place
   if (sd.restart !== 'scheduled' && sd.restart !== 'coalesced') return '';
   return ` Not live until the restart: integrate status ${id} shows "live" with its time.`;
 }
@@ -141,7 +144,7 @@ function stateText(r) {
   switch (n.state) {
     case 'merged': if (none) return `Integration ${id}: ${none}.${sup}`;
       return `Integration ${id}: merged ${where(n)}.${sup}`;
-    case 'deployed': if (sd) return `Integration ${id}: merged ${where(n)}, deployed live ghosty at ${sha12(sd.newSha)} (was ${sha12(sd.prevSha)})${sd.note ? `, ${one(sd.note)}` : ''}.${restartWhen(n, sd, id)}${rollback}${sup}`;
+    case 'deployed': if (sd) return `Integration ${id}: merged ${where(n)}, deployed live ghosty at ${sha12(sd.newSha)} (was ${sha12(sd.prevSha)})${sd.note ? `, ${one(selfNote(n, sd))}` : ''}.${restartWhen(n, sd, id)}${rollback}${sup}`;
       if (none) return `Integration ${id}: ${none}; redeployed ${one(n.target) || 'the target'} as ${one(n.version) || 'the same version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}, with no new code of yours.${sup}`;
       return `Integration ${id}: merged ${where(n)}, deployed ${one(n.version) || 'the new version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}${liveSuffix(n, id)}.${sup}`;
     case 'returned_after_deploy':

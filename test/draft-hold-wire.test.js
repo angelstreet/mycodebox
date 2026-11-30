@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
+import { BROWSER_UA } from './helpers/dashboard.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,10 +19,12 @@ const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catc
 const cleanups = [];
 after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 
-test('server: an unnamed script send is held on a typed draft; the browser and by:"owner" type as before', { timeout: 120_000, skip: !hasTmux && 'no tmux' }, async () => {
+test('server: a nameless send is held on a typed draft unless the dashboard itself sent it; the dashboard and by:"owner" type as before', { timeout: 120_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('hold-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin'), got = join(base, 'got');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
-  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: false, aiTriage: 'off', routerShadow: false, wakeShadow: false }));
+  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: false, aiTriage: 'off', routerShadow: false, wakeShadow: false, managerSessions: ['box'] }));
+  // an open owner question, so the voice route has something to answer (its answer is typed into the manager's pane: the box)
+  writeFileSync(join(state, 'manager-owner-asks.jsonl'), `${JSON.stringify({ id: 'Q1', state: 'open', at: new Date().toISOString(), session: 'asker', question: 'Which colour for the card?', options: ['Blue', 'Red'], floor: 'owner_fact' })}\n`);
   const socket = `holdwire${process.pid}`, tmuxBin = join(bin, 'tmux');
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   // the box always shows a person's unsent text; every line that is submitted is logged
@@ -42,8 +45,8 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> '${got}'; box; done
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   await waitServer(url, () => log);
   await sleep(1500);
-  const post = (body, agent) => new Promise((done, fail) => {
-    const r = request(`${url}/api/send/box`, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, 'user-agent': agent } }, (res) => {
+  const post = (body, agent, { origin = url, path = '/api/send/box' } = {}) => new Promise((done, fail) => {
+    const r = request(`${url}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}), 'user-agent': agent } }, (res) => {
       let t = ''; res.on('data', (d) => { t += d; }); res.on('end', () => done({ status: res.statusCode, body: JSON.parse(t) }));
     });
     r.on('error', fail); r.end(JSON.stringify(body));
@@ -53,11 +56,43 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> '${got}'; box; done
   // what manager-watch.sh and manager-fresh.sh sent: an Origin header, curl, no name
   for (const keys of ['Watchdog nudge', '/exit']) assert.equal((await post({ keys }, 'curl/8.0')).body.held, 'draft', keys);
   assert.equal((await post({ key: 'Enter' }, 'curl/8.0')).status, 409);
-  assert.equal((await post({ keys: 'from the manager', by: 'manager-agent' }, 'Mozilla/5.0')).body.held, 'draft', 'a named sender is held whatever it runs on');
+  // the other ways a nameless caller can look: no Origin at all, a copied browser user agent, a headless browser
+  assert.equal((await post({ keys: 'plain curl' }, 'curl/8.0', { origin: null })).body.held, 'draft');
+  assert.equal((await post({ keys: 'copied user agent' }, BROWSER_UA, { origin: null })).body.held, 'draft');
+  assert.equal((await post({ keys: 'headless run' }, 'Mozilla/5.0 HeadlessChrome/141.0.0.0')).body.held, 'draft');
+  // the queue is full (5) now: more is refused, never typed
+  assert.equal((await post({ keys: 'one too many' }, 'curl/8.0')).status, 409);
+  assert.equal((await post({ key: 'Enter' }, BROWSER_UA, { origin: null })).status, 409);
+  const queue = async () => (await (await fetch(`${url}/api/send-queue?session=box`)).json()).entries;
+  const emptyQueue = async () => { for (const e of await queue()) await fetch(`${url}/api/send-queue/${e.id}`, { method: 'DELETE' }); };
+  assert.deepEqual([...new Set((await queue()).map((e) => e.by))], ['unnamed']);
+  await emptyQueue();
+  assert.equal((await post({ keys: 'from the manager', by: 'manager-agent' }, BROWSER_UA)).body.held, 'draft', 'a named sender is held whatever it runs on');
+  // send-many, same rule per session
+  const many = await post({ sessions: ['box'], keys: 'nameless to many' }, 'curl/8.0', { path: '/api/send-many' });
+  assert.equal(many.body.results[0].held, 'draft', JSON.stringify(many.body));
+  // when:"idle" from a nameless caller is queued under "unnamed", so its delivery is held too
+  assert.deepEqual([...new Set((await queue()).map((e) => e.by))].sort(), ['manager-agent', 'unnamed']);
+  await emptyQueue();
+  const idle = await post({ keys: 'later please', when: 'idle' }, 'curl/8.0');
+  assert.equal(idle.body.queued, true, JSON.stringify(idle.body));
+  assert.deepEqual((await queue()).map((e) => e.by), ['unnamed']);
   assert.deepEqual(await submitted(), []);
-  assert.equal((await post({ keys: 'typed on the dashboard' }, 'Mozilla/5.0')).body.held, undefined);
+  // a nameless script is not recorded as the owner anywhere, and cannot accept a result in the owner's place
+  assert.equal((await post({ keys: 'final, stop here', accept_final: true }, 'curl/8.0')).status, 403);
+  // the voice route: a script is refused on a draft; the dashboard's own answer is typed
+  const voice = { id: 'ask:Q1', option: 1, confirm: true };
+  const scripted = await post(voice, 'curl/8.0', { path: '/api/voice/answer' });
+  assert.equal(scripted.status, 409, JSON.stringify(scripted.body));
+  assert.match(scripted.body.error, /unsent text/);
+  assert.deepEqual(await submitted(), []);
+  const spoken = await post(voice, BROWSER_UA, { path: '/api/voice/answer' });
+  assert.equal(spoken.body.status, 'sent', JSON.stringify(spoken.body));
+  assert.equal((await post({ keys: 'typed on the dashboard' }, BROWSER_UA)).body.held, undefined);
   assert.equal((await post({ keys: 'typed by the owner tool', by: 'owner' }, 'curl/8.0')).body.held, undefined);
   const lines = await submitted();
-  assert.equal(lines.length, 2, JSON.stringify(lines));
-  assert.match(lines.join('|'), /typed on the dashboard.*typed by the owner tool/);
+  assert.equal(lines.length, 3, JSON.stringify(lines));
+  assert.match(lines.join('|'), /Answer: Q1 1.*typed on the dashboard.*typed by the owner tool/);
+  const logged = readFileSync(join(state, 'stalls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.type === 'send');
+  assert.deepEqual(logged.map((e) => e.by), ['owner-voice', 'owner', 'owner']);
 });

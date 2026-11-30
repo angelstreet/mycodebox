@@ -22,8 +22,9 @@ Goal: hear what needs you, answer by voice, keep the fleet moving without lookin
 2. **Spoken answers** (`POST /api/voice/answer`): the transcript is matched to an option of the item. It understands numbers and words
    ("two", "option 2", "the second one"), "recommended", yes and no, "wait", "skip", "next", "repeat", "stop", "what happened" and
    "confirm" / "cancel". "One or two" is not understood and nothing is sent. The item is re-read first; if the stop changed or went away the
-   answer is refused (409). A session with a draft in its input box is never typed into. The answer is sent as actor `owner-voice` and logged as
-   an owner choice, like a popup tap. A ledger ask is sent to the manager session as `Answer: <Qid> <n>` and confirmed aloud as "Sent option 1 for Q12 to the manager (<session>)"; a ledger question about a sensitive topic needs "confirm" whatever the option says.
+   answer is refused (409). A session with a draft in its input box is never typed into. From the dashboard (voice view or notification button) the answer is sent as actor `owner-voice` and logged as
+   an owner choice, like a popup tap; from any other caller it is `unnamed`, not logged as your choice, and refused (409) while the box holds
+   unsent text (REFERENCE "Who a request is from"). A ledger ask is sent to the manager session as `Answer: <Qid> <n>` and confirmed aloud as "Sent option 1 for Q12 to the manager (<session>)"; a ledger question about a sensitive topic needs "confirm" whatever the option says.
 3. **Confirm for sensitive topics**: an option that touches deploy, push, delete, credentials, money or customers is not sent until you say
    "confirm". Say "cancel" to drop it. This is the spoken twin of the double tap.
 4. **Spoken digest** (`GET /api/voice/digest?minutes=60`, or say "what happened"): open items, sessions that finished a turn, sessions started

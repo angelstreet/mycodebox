@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
+import { dashboardHeaders } from './helpers/dashboard.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(tmp('send-confirm-'));
@@ -52,7 +53,7 @@ test('server: a long send is submitted:true only when the box was seen holding i
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
   await waitServer(base, () => log);
-  const send = async (s) => (await fetch(`${base}/api/send/${s}`, { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ keys: 'sample message line one\nsample line two' }) })).json();
+  const send = async (s) => (await fetch(`${base}/api/send/${s}`, { method: 'POST', headers: { ...dashboardHeaders(base), 'content-type': 'application/json' }, body: JSON.stringify({ keys: 'sample message line one\nsample line two' }) })).json();
   const journal = () => JSON.parse(fs.readFileSync(path.join(state, 'send-journal.json'), 'utf8')).records.map((r) => r.session);
 
   const seen = await send('shows');

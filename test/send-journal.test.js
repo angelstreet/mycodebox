@@ -264,7 +264,7 @@ const dropped = (by, extra) => ({ session: 'target', by, queueId: 'q-1', keys: '
 
 test('unsent notice: a session sender gets a kept wake naming the target and the message; the feed records it', async () => {
   const { got, deps } = routes();
-  assert.deepEqual(await tellUnsent(dropped('builder'), deps), ['feed', 'session']);
+  assert.deepEqual(await tellUnsent(dropped('builder'), 'edited', deps), ['feed', 'session']);
   assert.equal(got.wake.length, 1);
   assert.deepEqual([got.wake[0].session, got.wake[0].key, got.wake[0].by], ['builder', 'send-unsent:q-1', 'harness']);
   assert.match(got.wake[0].text, /to target was NOT sent.*"please merge the sample branch"/);
@@ -277,7 +277,7 @@ test('unsent notice: a session sender gets a kept wake naming the target and the
 test('unsent notice: a manager sender gets one manager event that is written and passes the wake filter', async () => {
   for (const by of ['manager-agent', 'mm-manager']) {
     const { got, deps } = routes({ sessions: ['mm-manager', 'target'] });
-    assert.deepEqual(await tellUnsent(dropped(by), deps), ['feed', 'manager']);
+    assert.deepEqual(await tellUnsent(dropped(by), 'edited', deps), ['feed', 'manager']);
     assert.equal(got.wake.length, 0);
     const dir = tmp('unsent-events-');
     const events = createManagerEvents({ stateDir: dir, managerSessions: () => ['mm-manager'] });
@@ -294,23 +294,23 @@ test('unsent notice: a manager sender gets one manager event that is written and
 test('unsent notice: the owner, an automatic sender, a gone or mac: session and a send to itself get the feed only', async () => {
   for (const by of ['owner', null, 'harness', 'gone-session', 'mac:laptop', 'target']) {
     const { got, deps } = routes();
-    assert.deepEqual(await tellUnsent(dropped(by), deps), ['feed'], String(by));
+    assert.deepEqual(await tellUnsent(dropped(by), 'edited', deps), ['feed'], String(by));
     assert.deepEqual([got.feed.length, got.event.length, got.wake.length], [1, 0, 0], String(by));
   }
 });
 
 test('unsent notice: a failing route does not stop the others, and a long message is cut', async () => {
   const { got, deps } = routes({ fail: 'feed' });
-  assert.deepEqual(await tellUnsent(dropped('builder', { keys: 'x'.repeat(2000) }), deps), ['session']);
+  assert.deepEqual(await tellUnsent(dropped('builder', { keys: 'x'.repeat(2000) }), 'edited', deps), ['session']);
   assert.ok(got.wake[0].text.length < 500);
   assert.ok(got.logs.some((l) => l.type === 'send-unsent-notice-failed' && l.route === 'feed'));
 });
 
-test('unsent notice: the kept wake reaches an idle sender once, and the server sends it only for a dropped queue entry someone added to', async () => {
+test('unsent notice: the kept wake reaches an idle sender once, and the server sends it only for a queue entry removed without being submitted', async () => {
   const sent = [];
   const wakes = createPendingWakes({ canSend: () => true, send: async (s, text) => { sent.push([s, text]); } });
   const { deps } = routes();
-  await tellUnsent(dropped('builder'), { ...deps, wake: (w) => wakes.add(w) });
+  await tellUnsent(dropped('builder'), 'edited', { ...deps, wake: (w) => wakes.add(w) });
   await wakes.sweep(); await wakes.sweep();
   wakes.stop();
   assert.equal(sent.length, 1);
@@ -322,9 +322,9 @@ test('unsent notice: the kept wake reaches an idle sender once, and the server s
     for (const [queueId, queued] of [['q-1', true], ['q-1', false], [null, false]]) {
       const told = [];
       const settle = new Function('logEvent', 'promptSenders', 'pendingWakes', 'sendQueue', 'queueEventOf', 'tellUnsent', 'MANAGER_ACTOR', 'loadManagerSessions', 'sessionExists', 'push', 'managerEvents', `${body}\nreturn settleDelivery;`)(
-        () => {}, { note() {} }, { delivered() {}, add() {} }, { cancel: () => queued }, queueEventOf, async (r) => { told.push(r.by); }, 'manager-agent', () => [], async () => true, {}, {});
+        () => {}, { note() {} }, { delivered() {}, add() {} }, { cancel: () => queued }, queueEventOf, async (r, why) => { told.push(why); }, 'manager-agent', () => [], async () => true, {}, {});
       settle(dropped('builder', { queueId }), outcome);
-      assert.equal(told.length, outcome === 'edited' && queued ? 1 : 0, `${outcome} ${queueId} ${queued}`);
+      assert.deepEqual(told, (outcome === 'edited' || outcome === 'stuck') && queued ? [outcome] : [], `${outcome} ${queueId} ${queued}`);
     }
   }
 });
@@ -377,4 +377,30 @@ test('pasteOf() gives the recorded placeholder; server wiring: both retries get 
   assert.match(s, /otherPaste\(d, pasteTextOf\(text\), sendJournal\.pasteOf\(entry\)\)/);
   assert.match(s, /confirmDelivered\(\{ text, seen, foreign,/);
   assert.match(s, /verifyDelivered\(\{ text, foreign,/);
+});
+
+test('unsent notice: a stuck message says Enter did not submit it and to check the box before sending it again', async () => {
+  const { got, deps } = routes();
+  assert.deepEqual(await tellUnsent(dropped('builder'), 'stuck', deps), ['feed', 'session']);
+  for (const text of [got.wake[0].text, got.feed[0].body]) {
+    assert.match(text, /pressing Enter did not submit it/);
+    assert.doesNotMatch(text, /someone added/);
+  }
+  assert.match(got.wake[0].text, /to target was NOT sent.*"please merge the sample branch".*before sending it again: the text may still be in its box/);
+  await tellUnsent(dropped('manager-agent'), 'stuck', deps);
+  assert.match(got.event[0].body, /q-1 to target not sent, Enter did not submit it: "please merge the sample branch"/);
+});
+
+test('unsent notice: a real stuck recovery of a queued send reaches its sender', async () => {
+  const { got, deps } = routes();
+  const r = rig({ screen: pane(wrap(MSG)), swallow: true });
+  const outcomes = [];
+  const journal = createSendJournal({ now: () => r.t, capture: async () => r.screen, exists: async () => true, sleep: async (ms) => { r.t += ms; }, pressEnter: async () => { r.enters++; },
+    onResolved: (rec, outcome) => { outcomes.push(outcome); return tellUnsent(rec, outcome, deps); } });
+  const id = journal.begin({ session: 'target', text: MSG, by: 'builder', queueId: 'q-7' });
+  journal.pasted(id); journal.release(id);
+  for (let i = 0; i < 3; i++) { r.t += 10_000; await journal.sweep(); }
+  assert.deepEqual(outcomes, ['stuck']);
+  assert.equal(r.enters, 1);
+  assert.deepEqual(got.wake.map((w) => [w.session, w.key]), [['builder', 'send-unsent:q-7']]);
 });

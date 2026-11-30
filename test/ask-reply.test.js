@@ -146,5 +146,6 @@ test('verdict lines are read strictly and the message is data for the model', ()
 test('only the owner paths of the server feed the check', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.equal((src.match(/askReply\.heard\(/g) || []).length, 4);
-  assert.match(src, /function ownerSpoke\([^)]*\) \{\n  if \(payload\.key !== undefined \|\| !fromOwnerUi\(req, by\) \|\| \/HeadlessChrome\//);
+  assert.match(src, /function ownerSpoke\([^)]*\) \{\n  if \(payload\.key !== undefined \|\| !fromOwnerUi\(req, by\)\) return;/);
+  assert.match(src, /if \(owner && answer\.key == null\) \{ ownerAnswered[^\n]*askReply\.heard/);
 });
