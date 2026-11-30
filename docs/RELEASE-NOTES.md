@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **"Not live yet" no longer gives a false end time, and the waiting line names what holds it** — a lease a long run keeps renewing is shown as held since a time with no end, instead of an expiry that keeps moving; a waiting session is asked to name the catch-up deploy and the lease in its STATUS line · area: integration
+
 - **Close a stuck tester reopen with evidence** — the owner or the manager can now close a tester's reopen that no tester can clear any more (mycodebox testers are off), by writing what shows the line holds; a deploy alone still never clears it · area: tester
 
 - **Start a session in the cloud from New session** — a cloud switch in the New session dialog starts a Claude cloud session for the chosen project; cloud sessions started that way show in the left panel as cloud:<name> · area: cloud

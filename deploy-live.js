@@ -48,6 +48,15 @@ export function readSkipped(dir, id) {
   try { const j = JSON.parse(readFileSync(skippedFile(dir, id), 'utf8')); return Array.isArray(j.hosts) ? j : null; } catch { return null; }
 }
 
+// A lease that heartbeats or renews (a nightly run: ttl 10 min, renewed every minute for hours) has an expiry that moves forward: it is
+// not the time the lease ends, so the text never quotes it as one (2026-11-30: "until ~21:19 UTC", still held at 22:00).
+export function renewing(l, now = Date.now()) {
+  if (!l) return false;
+  if (l.lastHeartbeatAt || l.lastHb || l.heartbeat_s) return true;
+  const since = ms(l.since), ttl = Number(l.ttl_min ?? l.ttlMin);
+  return !!(since && ttl > 0 && now - since > (ttl + 1) * 60000);
+}
+
 // ---- the truth (pure) --------------------------------------------------------------------------------------------------------------
 // records: [{ env, hosts, at }]; deploys: the registry's deploy rows (queued / running carry `hosts`, `blocking`); leases: normalized lease rows
 // ({ agent, resources, ttlLeftMin, kind, mode }); at: now (ms). -> { state, hosts: [...], skipped: [host] }
@@ -67,7 +76,8 @@ export function liveTruth({ records = [], deploys = null, leases = [], now = Dat
     const lease = blocking || (leases || []).find((l) => l && l.agent && !/^(update_core|integration|manager:deploy)/.test(l.agent)
       && (l.resources || []).some((r) => String(r) === h || String(r).startsWith(`${h}/`)) && l.mode !== 'shared');
     const untilMs = blocking ? ms(blocking.expires_at ?? blocking.expires) : lease && Number.isFinite(lease.ttlLeftMin) ? now + lease.ttlLeftMin * 60000 : null;
-    hosts.push({ host: h, holder: lease ? one(lease.agent).slice(0, 80) : null, until: untilMs || null, catchUp: catchUp ? String(catchUp.id) : null, running: catchUp?.state === 'running', gaveUp });
+    hosts.push({ host: h, holder: lease ? one(lease.agent).slice(0, 80) : null, lease: lease?.id ? one(lease.id) : null, until: untilMs || null, since: lease ? ms(lease.since) : null,
+      renewing: renewing(lease, now), catchUp: catchUp ? String(catchUp.id) : null, running: catchUp?.state === 'running', gaveUp });
   }
   return hosts.length ? { state: 'pending', hosts, skipped } : { state: 'live', hosts: [], skipped };
 }
@@ -75,10 +85,17 @@ export function liveTruth({ records = [], deploys = null, leases = [], now = Dat
 // the words for a session / the scan: `NOT live yet on vpt-pi1: restart deferred (lease X, until ~21:24 UTC)`
 export function pendingText(t) {
   if (!t || t.state !== 'pending' || !t.hosts?.length) return '';
-  const why = (h) => (h.gaveUp ? 'catch-up gave up after 3 tries' : h.running ? 'catch-up deploy running' : h.holder ? `lease ${h.holder}${h.until ? `, until ~${hhmm(h.until)}` : ''}` : `waiting for its catch-up deploy${h.catchUp ? ` ${h.catchUp}` : ''}`);
+  const held = (h) => (h.renewing ? `${h.since ? `, held since ${hhmm(h.since)}` : ''}, renewed while its run goes on: no end time` : h.until ? `, until ~${hhmm(h.until)}` : '');
+  const why = (h) => (h.gaveUp ? 'catch-up gave up after 3 tries' : h.running ? 'catch-up deploy running' : h.holder ? `lease ${h.holder}${held(h)}` : `waiting for its catch-up deploy${h.catchUp ? ` ${h.catchUp}` : ''}`);
   const names = t.hosts.map((h) => h.host).join(', ');
   return t.hosts.length === 1 ? `NOT live yet on ${names}: restart deferred (${why(t.hosts[0])})`
     : `NOT live yet on ${names}: restart deferred (${t.hosts.map((h) => `${h.host}: ${why(h)}`).join('; ')})`;
+}
+// the STATUS line a waiting session is told to write: it names what really holds the wait. `catch-up <id>`, not `deploy <id>`: job-refs.js
+// would read a deploy id and follow the catch-up instead of the integration.
+export function waitLine(waitId, t) {
+  const h = (t?.hosts || []).find((x) => x.catchUp || x.lease) || null;
+  return `STATUS: waiting: ${waitId}${h?.catchUp ? ` · catch-up ${h.catchUp}` : ''}${h?.lease ? ` · lease ${h.lease}` : ''}`;
 }
 export const liveAfterSkipText = (t) => (t?.state === 'live' && t.skipped?.length ? `now live on every host: the deferred restart of ${t.skipped.join(', ')} ran` : '');
 
@@ -99,7 +116,7 @@ export function claimMessage(items) {
   const first = items[0];
   const waitId = first.deployId ? `deploy ${first.deployId}` : `integration ${first.id}`;
   return `Done check: ${items.map(one1).join('; ')}. Your closing text says it is deployed / live: it is not on ${items.flatMap((i) => i.truth.hosts.map((h) => h.host)).filter((x, k, a) => a.indexOf(x) === k).join(', ')} yet. `
-    + `Reword it (code merged and synced; the restart waits for the lease) and end on STATUS: waiting: ${waitId}; the harness wakes you the moment it is live.`;
+    + `Reword it (code merged and synced; the restart waits for the lease) and end on ${waitLine(waitId, first.truth)}; the harness wakes you the moment it is live.`;
 }
 
 // ---- the service -------------------------------------------------------------------------------------------------------------------

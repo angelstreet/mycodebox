@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { recordSkipped, readSkipped, liveTruth, pendingText, claimsLive, claimMessage, createDeployLive, GRACE_MS } from '../deploy-live.js';
+import { recordSkipped, readSkipped, liveTruth, pendingText, claimsLive, claimMessage, createDeployLive, GRACE_MS, renewing, waitLine } from '../deploy-live.js';
+import { jobRefs, waitsOnOwnJob } from '../job-refs.js';
 import { createIntegrationNotify, integrationText, integrationNotice } from '../integration-notify.js';
 import { createOwnJobs } from '../own-jobs.js';
 import { createDoneCheck } from '../done-check.js';
@@ -14,6 +15,7 @@ const NOW = 1_800_000_000_000;
 const catchUp = (over = {}) => ({ id: 'cu1', env: 'node1-vpt', purpose: 'catch-up for d1: skipped vpt-pi1', state: 'queued', hosts: ['vpt-pi1'],
   blocking: [{ agent: 'codebox:TASK-9', expires_at: new Date(NOW + 40 * 60000).toISOString() }], ...over });
 const rec = (over = {}) => ({ env: 'node1-vpt', hosts: ['vpt-pi1'], at: NOW - 10 * 60000, ...over });
+const REQ0 = { id: 'int-7', session: 'w1', branch: 'feat/x', target: 'main', state: 'deployed', sha: 'a'.repeat(40), deployId: 'd1', deployed: { id: 'd1', version: 'v9', env: 'node1-vpt', scope: 'host' } };
 const tmpDir = (t) => { const d = mkdtempSync(join(tmpdir(), 'deploy-live-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
 
 test('a deploy that skipped nothing is live; a skipped host with an active catch-up is pending with its holder and end time', () => {
@@ -39,6 +41,38 @@ test('it flips to live when the catch-up is gone; a fresh record has a grace whi
   assert.equal(liveTruth({ records: [rec({ at: NOW - GRACE_MS - 1 })], deploys: [], now: NOW }).state, 'live');
   assert.equal(liveTruth({ records: [rec()], deploys: null, now: NOW }).state, 'unknown');
   assert.equal(liveTruth({ records: [rec()], deploys: [catchUp({ env: 'other-env' })], now: NOW }).state, 'live', 'another env catch-up does not hold this host');
+});
+
+test('suggestion 2: a renewing lease (heartbeat, or held past its ttl) is never quoted with an end time', () => {
+  const hhmm = (t) => new Date(t).toISOString().slice(11, 16);
+  // the nightly run of 2026-11-30: ttl 10 min, heartbeat every minute, held 50 min
+  const nightly = { id: '4ea6297a', agent: 'deployment:nightly-x', resources: ['vpt-pi1/device4'], since: new Date(NOW - 50 * 60000).toISOString(), ttl_min: 10, ttlLeftMin: 9, lastHeartbeatAt: new Date(NOW - 30000).toISOString(), mode: 'exclusive' };
+  const t = liveTruth({ records: [rec()], deploys: [catchUp({ blocking: [] })], leases: [nightly], now: NOW });
+  const h = t.hosts[0];
+  assert.deepEqual([h.lease, h.renewing], ['4ea6297a', true]);
+  assert.equal(pendingText(t), `NOT live yet on vpt-pi1: restart deferred (lease deployment:nightly-x, held since ${hhmm(NOW - 50 * 60000)} UTC, renewed while its run goes on: no end time)`);
+  assert.doesNotMatch(pendingText(t), /until/);
+  // the deploy row's blocking lease view carries the same fields
+  assert.match(pendingText(liveTruth({ records: [rec()], deploys: [catchUp({ blocking: [{ ...nightly, expires_at: new Date(NOW + 9 * 60000).toISOString() }] })], now: NOW })), /no end time\)$/);
+  // no heartbeat but held past its ttl (legacy rows: since in epoch seconds): renewed too
+  assert.equal(renewing({ since: (NOW - 30 * 60000) / 1000, ttlMin: 10 }, NOW), true);
+  // a lease inside its first ttl and never renewed keeps its end time
+  assert.equal(renewing({ since: new Date(NOW - 5 * 60000).toISOString(), ttl_min: 45 }, NOW), false);
+  assert.equal(renewing(null, NOW), false);
+});
+
+test('suggestion 3: the waiting line names the catch-up and the lease, and the wait parsers still follow the integration', () => {
+  const nightly = { id: '4ea6297a', agent: 'deployment:nightly-x', resources: ['vpt-pi1/device4'], ttlLeftMin: 9, mode: 'exclusive' };
+  const t = liveTruth({ records: [rec()], deploys: [catchUp({ id: 'ea2893a7', blocking: [] })], leases: [nightly], now: NOW });
+  const line = waitLine('integration int-7', t);
+  assert.equal(line, 'STATUS: waiting: integration int-7 · catch-up ea2893a7 · lease 4ea6297a');
+  assert.equal(waitLine('integration int-7', { state: 'pending', hosts: [] }), 'STATUS: waiting: integration int-7');
+  const refs = jobRefs(line.replace(/^STATUS: waiting: /, ''), 'waiting');
+  assert.deepEqual([refs.integration, refs.deploy], ['int-7', null], 'the integration stays the job, the catch-up is not read as a deploy id');
+  assert.equal(waitsOnOwnJob(line.replace(/^STATUS: waiting: /, ''), 'waiting'), true);
+  assert.equal(claimsLive(`merged, the restart waits for the lease\n${line}`), false, 'the done-check reads it as a deploy wait');
+  assert.match(integrationText({ ...REQ0, liveTruth: t }), /end on STATUS: waiting: integration int-7 · catch-up ea2893a7 · lease 4ea6297a and you are woken/);
+  assert.match(claimMessage([{ id: 'int-7', deployId: null, truth: t }]), /end on STATUS: waiting: integration int-7 · catch-up ea2893a7 · lease 4ea6297a;/);
 });
 
 test('recordSkipped / readSkipped round-trip for the deploy and the requests it closed; bad ids are refused', (t) => {
