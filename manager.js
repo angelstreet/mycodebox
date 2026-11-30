@@ -1096,9 +1096,9 @@ export const wakeAnnotate = (facts) => wakeAnnotator(facts);
 // Label the events whose 15 min window is over (derived from the files on every call: restart-safe, nothing in memory).
 // Writes {type:'wake_outcome', event_key, label} to stalls.jsonl once per event and posts it to the Jev decision when
 // the event carried a decision_id. Returns how many events were labelled.
+const eventJournal = createJsonlAppendReader(join(STATE_DIR, EVENTS_FILE));   // each tick reads only the new events (rows shared, read only)
 export async function wakeOutcomeTick({ now = Date.now() } = {}) {
-  const readLines = async (f) => { try { return (await readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
-  const events = await readLines(join(STATE_DIR, EVENTS_FILE));
+  const events = (await eventJournal.read().catch(() => [])).filter(Boolean);
   if (!events.length) return 0;
   const recs = await readRecs();
   const due = dueOutcomes({ events, recs, classify: classifyKey, now });

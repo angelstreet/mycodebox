@@ -4,7 +4,8 @@
 // the owner still has to answer; the page shows them in the NEEDS YOU strip.
 import { jargonIn } from './public/plain-ask.js';
 import { PLAIN_FILE } from './owner-stop-triage.js';
-import { readFile, appendFile, mkdir } from 'node:fs/promises';
+import { appendFile, mkdir } from 'node:fs/promises';
+import { createTextCache } from './json-file-cache.js';
 import { dirname, join, resolve } from 'node:path';
 import { routineChange } from './host-unit-routine.js';
 
@@ -201,9 +202,13 @@ export function reportDamage(file, damaged, readError = null) {
 // readLedger: the whole file, damage included. -> { records, damaged, readError }. Never throws: a missing file
 // and a read failure both degrade to an empty read, but a read failure is reported as readError so it is not
 // mistaken for "no questions are open".
+const ledgerTexts = new Map();   // file -> its text cache
 export async function readLedger(file) {
   let text;
-  try { text = await readFile(file, 'utf8'); } catch (e) {
+  try {
+    if (!ledgerTexts.has(file)) ledgerTexts.set(file, createTextCache(file));
+    text = ledgerTexts.get(file)();
+  } catch (e) {
     const code = e && e.code === 'ENOENT' ? null : String((e && e.code) || (e && e.message) || e);
     return { records: [], damaged: [], readError: code };
   }

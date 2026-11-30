@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The dashboard reads much less from disk** — the task list, tester runs and owner-question list are read again only when they change, and the wake check, decision list and per-request usage lookup read only new lines · area: sessions
+
 - **An automatic answer no longer lands on a permission menu whose cursor was moved** — the menu was recognised only with the cursor on option 1, so a harness message or another session's send could pick an option; a kept result cut by a restart is also no longer typed twice · area: sessions
 
 - **"Not live yet" no longer gives a false end time, and the waiting line names what holds it** — a lease a long run keeps renewing is shown as held since a time with no end, instead of an expiry that keeps moving; a waiting session is asked to name the catch-up deploy and the lease in its STATUS line · area: integration

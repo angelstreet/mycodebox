@@ -8,9 +8,10 @@
 // closes the reopen; tester-worker.js link / --confirms).
 // `node scripts/task.js <id>` prints a task's record; it is the durable proof the done check and the owner can read.
 // Append-only: a line is ~300 bytes, a few hundred a day. Switch: manager.json `taskIds: false` stops new ids (server.js).
-import { appendFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
+import { createTextCache } from './json-file-cache.js';
 
 export const FILE_NAME = 'tasks.jsonl';
 export const TASK_RE = /^T-\d{6}-[0-9a-f]{6}$/;
@@ -81,7 +82,8 @@ export const followUpHint = (task) => (isTaskId(task) ? `A new session that take
 export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
   const file = join(stateDir, FILE_NAME);
   const seen = new Set();   // done lines already recorded (same task + line): the done check sees one turn many times
-  const read = () => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+  const text = createTextCache(file);
+  const read = () => { try { return text().split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
   function record(task, kind, data = {}) {
     if (!isTaskId(task) || !kind) return null;
     const e = { at: new Date(now()).toISOString(), task, kind, ...data };
