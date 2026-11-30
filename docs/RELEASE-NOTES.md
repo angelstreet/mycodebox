@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **VirtualPyTest retries when its main is broken; testers see earlier verdicts** — a VirtualPyTest request that is red because main itself fails is now queued again by the lane once main moves (lane setting, live since 2026-11-30). A new tester of a task now gets the earlier testers' verdicts, proof and notes in its brief. · area: integration lane
+
 - **The tester waits for the running code** — for a change to the dashboard itself, the independent tester now starts only once the running dashboard has loaded it, not while the restart is still pending; the manager is told if that takes over an hour · area: harness
 
 - Fewer disk reads on the dashboard: the decision journal (11 MB) is parsed once per appended line instead of read whole every 20 s, and a stopped session's last reply is read again only when its conversation file changes. · area: performance
