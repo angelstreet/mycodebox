@@ -13,3 +13,15 @@ test('a stamp later than now on the pane clock is yesterday; UTC zone keeps the 
   assert.equal(new Date(paneClockMs(23, 50, now, 'Europe/Paris')).toISOString(), '2026-11-29T22:50:00.000Z');
   assert.equal(new Date(paneClockMs(17, 58, Date.parse('2026-11-30T17:40:00Z'), 'UTC')).toISOString(), '2026-11-29T17:58:00.000Z');
 });
+
+test('the zone is the TZ of the Claude settings file, overridden by GHOSTY_PANE_TZ, else the server TZ or UTC', async () => {
+  const { paneZone } = await import('../pane-clock.js');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join((await import('node:os')).tmpdir(), 'pane-tz-')), file = join(dir, 'settings.json');
+  writeFileSync(file, JSON.stringify({ env: { TZ: 'Asia/Tokyo' } }));
+  assert.equal(paneZone({ env: {}, file }), 'Asia/Tokyo');
+  assert.equal(paneZone({ env: { GHOSTY_PANE_TZ: 'Europe/Paris' }, file }), 'Europe/Paris');
+  assert.equal(paneZone({ env: { TZ: 'America/New_York' }, file: join(dir, 'none.json') }), 'America/New_York');
+  assert.equal(paneZone({ env: {}, file: join(dir, 'none.json') }), 'UTC');
+});
