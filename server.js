@@ -1396,6 +1396,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onAbandoned: (a) => managerEvents.record({ key: `tester-abandoned:${a.part.id}`, title: `${a.task}: unlanded request ${a.part.id} looks abandoned (a tester started)`, priority: 'default', url: '/?integration=1',
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
+  buildingOf: (dev) => goals.get(dev)?.source === 'suggestions',   // building approved suggestions: its code gets a tester under any task
   reopen: reopenTask,
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),

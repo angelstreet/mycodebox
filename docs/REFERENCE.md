@@ -2184,7 +2184,9 @@ The brief tells the tester it is closed.
 **Testers do not test testers, except new code** (owner-approved 2026-11-30). A request whose developer is a `tester-*` session
 gets no tester, unless its task has a goal event of source `suggestions` from that same session: what a tester ships from its own
 approved improvement round is new work, and another tester checks it (`improvementRound`, `notDue`). The ordinary testing round
-(its brief, source `cbsession`) stays excluded. Such a developer is not closed while a tester of its code waits for a restart or is at
+(its brief, source `cbsession`) stays excluded. **Under another task too:** while the tester's current goal is its approved
+suggestions (goal source `suggestions`, `buildingOf`), a request it files under any task gets a tester, and an earlier pass on a
+task that is not its round's never skips it (that pass did not see this code). Such a developer is not closed while a tester of its code waits for a restart or is at
 work (no verdict yet, 6 h at most), nor after that tester's `reopen` until a later `round-done`: the reopen wakes it.
 
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row

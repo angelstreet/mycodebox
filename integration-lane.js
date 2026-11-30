@@ -2401,6 +2401,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const merged = [...new Set(parts)].join('\n');
       r.note = merged.length > 500 ? `…${merged.slice(merged.length - 499)}` : merged;
     }
+    // the queued request keeps its task; a different one is named in the reply, not dropped in silence
+    const ignoredTask = isTaskId(input.task) && r.task && input.task !== r.task ? input.task : null;
     if (!r.task && isTaskId(input.task)) r.task = input.task;
     const approvedScope = r.deployScope;
     if (!r.deployScope) { r.deployScope = v.deployScope; r.deployExplicit = r.deployExplicit || v.explicit; }
@@ -2432,7 +2434,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     kick(v.key);
     dropIdleHold(r);
     precheck(v.key);
-    return { id: r.id, position: ahead(r) + 1, repo: v.key, ...(r.task ? { task: r.task } : {}), coalesced: true, duplicate: true, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
+    return { id: r.id, position: ahead(r) + 1, repo: v.key, ...(r.task ? { task: r.task } : {}), ...(ignoredTask ? { ignoredTask } : {}), coalesced: true, duplicate: true, ...(ap.refused ? { approvalIgnored: true, approvalRefused: r.approvalRefused } : {}) };
   }
   // The approval decision record for --approved-by and the owner's tap (OWNER_DECISIONS §15); enqueue and a coalesce write one.
   function journalApproval(r, v) {
