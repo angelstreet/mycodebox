@@ -7,7 +7,7 @@
 //   node scripts/merge-eval.js --repo <path> [--kind merge|push|deploy] [--branch b] [--target t | --dest d]
 //                              [--text "<closing text>" | --tests green|red|unknown] [--session s] [--journal] [--help]
 //   deploy: --env <name> [--scope full|frontend|server|host] [--ref r]; the deploy queue and the leases are read from the
-//           registry (DEPLOY_REGISTRY or ssh proxmox, like the server), else from GET <--server|GHOSTY_URL|http://127.0.0.1:7777>
+//           registry (DEPLOY_REGISTRY or ssh proxmox, like the server), else from GET <--server|GHOSTY_URL|http://127.0.0.1:7777; the last only on the live state dir without DEPLOY_REGISTRY>
 //           /api/deploys and /api/leases (read-only, 5 s timeout); when neither answers: escalate "deploy queue state unavailable".
 //           --source registry|api limits where the state is read from (default: registry, then api).
 //
@@ -26,6 +26,7 @@ import { randomUUID } from 'node:crypto';
 import { evaluateMerge, journalRecord, MERGE_DEFAULTS } from '../merge-policy.js';
 import { evaluatePush, evaluateDeploy, decisionRecord, DECIDE_DEFAULTS } from '../decide-policy.js';
 import { DEFAULT_ENVS } from '../deploy-runner.js';
+import { customRegistry, registryRefused } from '../leases.js';
 import { serverBase } from '../decisions.js';
 import { isDisabledReply } from '../jev-switch.js';
 import { createJevBreaker } from '../jev-breaker.js';
@@ -60,8 +61,10 @@ const KINDS = ['merge', 'push', 'deploy'];
 const SAFE = /^[A-Za-z0-9_.\/:@=+-]+$/;
 const shq = (x) => (SAFE.test(x) ? x : `'${String(x).replace(/'/g, `'\\''`)}'`);
 function registryRun(args) {
-  const custom = process.env.DEPLOY_REGISTRY;
-  const [cmd, ...pre] = custom ? JSON.parse(custom) : ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', 'proxmox'];
+  const custom = customRegistry();   // a bad value throws, and so does a temp state dir without a fake: no ssh either way
+  const refused = registryRefused();
+  if (refused) throw new Error(refused);
+  const [cmd, ...pre] = custom || ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', 'proxmox'];
   const argv = custom ? [...pre, ...args] : [...pre, `~/bin/vpt-lease ${args.map(shq).join(' ')}`];
   return new Promise((done) => execFile(cmd, argv, { timeout: 15000, maxBuffer: 4 << 20 }, (err, stdout) => done({ code: err ? (typeof err.code === 'number' ? err.code : 255) : 0, stdout: String(stdout || '') })));
 }
@@ -84,11 +87,13 @@ async function stateFromApi(base) {
   if (d.ok === false || l.ok === false) return null;
   return { deploys: d, leases: l, envs: d.envs || (await readEnvNames()) };
 }
+// The live dashboard answers with the real registry: it is the unnamed fallback only where that registry may be read, never next to a fake.
+const defaultServer = () => (process.env.DEPLOY_REGISTRY || registryRefused() ? null : 'http://127.0.0.1:7777');
 async function loadDeployState({ source, server }) {
   const tryIt = async (fn) => { try { return await fn(); } catch { return null; } };
   let st = null;
   if (source !== 'api') st = await tryIt(stateFromRegistry);
-  if (!st && source !== 'registry') st = await tryIt(() => stateFromApi(server));
+  if (!st && source !== 'registry' && server) st = await tryIt(() => stateFromApi(server));
   return st || { deploys: null, leases: null, envs: await readEnvNames() };
 }
 async function managerJson() { try { return JSON.parse(await readFile(join(STATE_DIR, 'manager.json'), 'utf8')); } catch { return {}; } }
@@ -135,7 +140,7 @@ async function main() {
     const x = ev.facts;
     out = { verdict: ev.verdict, reasons: ev.reasons, rationale: ev.rationale, branch: x.branch, dest: x.dest, branch_sha: x.branchSha, remote_sha: x.remoteSha, ahead: x.ahead, docsOnly: x.docsOnly, tests: ev.tests, decision: ev.decision };
   } else if (kind === 'deploy') {
-    const st = await loadDeployState({ source: named(f.source), server: named(f.server) || process.env.GHOSTY_URL || 'http://127.0.0.1:7777' });
+    const st = await loadDeployState({ source: named(f.source), server: named(f.server) || process.env.GHOSTY_URL || defaultServer() });
     const mj = await managerJson();
     ev = await evaluateDeploy({ session, text, cwd, config: { ...MERGE_DEFAULTS, ...DECIDE_DEFAULTS, ...mj, deployRunner: mj.deployRunner === true }, deploys: st.deploys, leases: st.leases, envs: st.envs, jev, tests, env: named(f.env), scope: named(f.scope), ref: named(f.ref), branch: named(f.branch) });
     const x = ev.facts;
