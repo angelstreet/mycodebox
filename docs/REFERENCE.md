@@ -3532,6 +3532,12 @@ doing" and "smaller", a recommendation, "should I do them?", none built.
 
 #### Opus triages the suggestions (owner, 2026-11-27, `suggestion-triage.js`)
 
+**The 5-min sweep** (`suggestion-sweep.js`, bug-b1fc499a): retries errored or untriaged lists, then `reconsider` -> `recheck` -> `plain`;
+beside them, so a slow model call holds neither, the undelivered reminder and the backlog messages. A run is due 5 min after the last one
+began (`<state>/suggestion-sweep.json`): an overdue one starts about 30 s after a dashboard start (`GHOSTY_SUGGESTION_SWEEP_START_MS`), so
+frequent deploys cannot starve it and restarts never make it run more often. One run at a time. What was sent is saved with the item
+(`remindedAt`, `backlogTold`, saved one by one), and no backlog message goes out when the tmux list failed.
+
 **Owner rule 2026-11-30 (supersedes the doubt, floor and manager paths below):** "if technical opus does, if it is a new feature or impacts the
 frontend in terms of adding or removing i am asked". Verdicts are `<n>: YES | NO | OWNER feature|frontend|floor [proposed yes|no] - why`; Opus
 is told never to answer doubt. `floorOf` no longer parks an item by itself: its words go to Opus as `[keyword check: "<words>"]`. A YES on a

@@ -156,6 +156,7 @@ import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
+import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
@@ -1724,13 +1725,13 @@ async function suggestionBacklog() {
 }
 async function tellBacklog() {
   const fresh = (await suggestionBacklog()).filter((b) => !b.told);
-  if (!fresh.length) return;
+  if (!listOk || !fresh.length) return;   // a failed tmux list would call every session gone
   for (const b of fresh.slice(0, 10)) {
     await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
       body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
       url: '/', priority: 'low' }).catch(() => {});
+    suggestions.backlogTold([b]);   // saved item by item: a restart mid-list repeats none
   }
-  suggestions.backlogTold(fresh.slice(0, 10));
 }
 // A Mac approval nobody passed on piles up unseen after its one first event (nine had, 2026-11-30): after a few hours the manager is reminded,
 // once per item, one event per session.
@@ -5057,9 +5058,14 @@ server.listen(PORT, HOST, async () => {
   startWakesLogger({ stateDir: STATE_DIR });   // keeps manager-wakes.jsonl current (it silently stopped 2026-10-04)
   setInterval(() => stopAnswerTick().catch((e) => console.error('[stop-answer]', e.message)), 60000).unref?.();   // a stop the manager left unanswered is sent back once (stop-answer.js)
   setInterval(() => wakeOutcomeTick().catch((e) => console.error('[wake-outcome]', e.message)), 60000).unref?.();
-  setInterval(() => { try { suggestionTriage.sweep(); } catch (e) { console.error('[triage] sweep', e.message); } }, 5 * 60000).unref?.();
-  // parked items from before the Fable step get one Fable read, three sessions per sweep; approved items whose session is gone go to the manager once each
-  setInterval(() => { suggestionTriage.reconsider().then(() => suggestionTriage.recheck()).then(() => suggestionTriage.plain()).catch((e) => console.error('[triage] reconsider', e.message)).then(remindUndelivered).catch((e) => console.error('[suggestions] remind', e.message)); tellBacklog().catch((e) => console.error('[suggestions] backlog', e.message)); }, 5 * 60000).unref?.();   // a triage that errored is retried, not left unanswered
+  // errored or untriaged lists are retried, parked items from before the Fable step get one Fable read (three sessions per sweep), and approved
+  // items whose session is gone go to the manager once each. Also runs shortly after a start when due (suggestion-sweep.js, bug-b1fc499a).
+  createSuggestionSweep({ stateDir: STATE_DIR, startDelayMs: Number(process.env.GHOSTY_SUGGESTION_SWEEP_START_MS) || SWEEP_START_MS, steps: [
+    () => suggestionTriage.sweep(),
+    () => suggestionTriage.reconsider().then(() => suggestionTriage.recheck()).then(() => suggestionTriage.plain()),
+    remindUndelivered,   // skips an approval still to be rechecked, so it need not wait for the model calls
+    tellBacklog,
+  ] }).start();
   setInterval(quotaTick, 60000);
   setInterval(() => {   // tell the owner before the window is gone: one session past sharePct of the window's calls
     try {
