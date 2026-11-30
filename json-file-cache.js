@@ -29,6 +29,24 @@ export function createJsonFileCache(file, { clone = true, parse = JSON.parse } =
   };
 }
 
+// The text of a file read on every call, read from disk again only when it changed (2026-11-30: tasks.jsonl, tester/runs.jsonl and
+// the owner-question ledger were read whole about 25 times in 3 minutes each). Same key and racy window as above. Each caller still
+// parses it, so nothing parsed is shared. Throws what readFileSync would; a failed read is never kept. -> () => string
+export function createTextCache(file) {
+  let key = null, text = '';
+  return function read() {
+    let st;
+    try { st = statSync(file); } catch (e) { key = null; throw e; }
+    const k = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+    if (k === key) return text;
+    key = null;
+    const next = readFileSync(file, 'utf8');
+    text = next;
+    if (Date.now() - Math.max(st.mtimeMs, st.ctimeMs) >= RACY_MS) key = k;
+    return text;
+  };
+}
+
 // A JSONL file that only grows, parsed once per line (2026-11-30: the decision journal read the whole 11 MB merge-decisions.jsonl
 // every 20 s). Each call reads only the bytes appended since the last one; a new inode, a shorter file or changed first bytes (a
 // rewrite or rotation) read it again from the start. The text after the last newline is parsed on each call and never kept, as a

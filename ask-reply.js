@@ -118,7 +118,7 @@ export function createAskReply({ file, saidFile, ask, mode = () => 'live', onClo
     await load();
     said.push(msg);
     said = said.filter((m) => now() - Date.parse(m.at) < KEEP_MS);
-    appendRecord(saidFile, msg).catch((e) => log.error?.('[ask-reply] message not kept', e.message));
+    await appendRecord(saidFile, msg).catch((e) => log.error?.('[ask-reply] message not kept', e.message));   // kept before the answer: a restart right after still finds it
     return queue(async () => {
       const asks = (await openAsks()).filter((a) => askOfSession(a, session) || namesAsk(a, text));
       return asks.length ? judge(asks, msg, { session, before: false }) : [];

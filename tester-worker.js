@@ -23,6 +23,7 @@
 // where a tester of that repo starts (cbsession makes its own worktree); a repo without one is skipped with a row that says so.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createTextCache } from './json-file-cache.js';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint, sameFailure } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 import { standingPass, voidedBy, redElsewhere, touchesTested, lineFilesUnchanged, filesText, namingRow, separateFixes } from './tester-related.js';
@@ -300,7 +301,8 @@ export function createTesterWorker({
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
-  const read = () => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+  const runsText = createTextCache(file);
+  const read = () => { try { return runsText().split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
   const write = (row) => { try { mkdirSync(dir, { recursive: true }); appendFileSync(file, JSON.stringify({ at: iso(), ...row }) + '\n'); } catch (e) { log.error?.('[tester]', e.message); } return row; };
   const runOf = (request) => read().filter((x) => x.request === request && x.kind === 'run').at(-1) || null;
 

@@ -23,7 +23,7 @@ import { mergeReleaseNote } from './release-note-merge.js';
 import { dedupeList, mergeUnionList } from './union-list-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
 import { isTaskId } from './tasks.js';
-import { attribute, readLedgerTail, rowCwdMatchesWorktree } from './usage-window.js';
+import { attribute, createLedgerTailReader, rowCwdMatchesWorktree } from './usage-window.js';
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
 import { deployFlag } from './integration-notify.js';
 import { STUCK_AFTER_MS, ownerOf, redReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
@@ -564,9 +564,10 @@ export async function defaultMergeEval({ cwd, branch, branchSha, target, remote,
 // time. With the requester's worktree (git toplevel, sent by `integrate`) the rows are those whose cwd is inside it (attribution
 // 'worktree', per branch); without it, or when none match, the session-label rows ('session-window', splits by time). Frozen at enqueue.
 // Subagent rows match by `workCwd` (the directory the subagent tool actually ran in) before falling back to `cwd` (parent's folder).
+const ledgerTail = createLedgerTailReader();   // reads only what was appended since the last request
 export function sessionUsage({ stateDir, session, worktree = null, from, to }) {
   if (!session && !worktree) return null;
-  const rows = readLedgerTail(path.join(stateDir, 'usage-ledger.jsonl'));
+  const rows = ledgerTail(path.join(stateDir, 'usage-ledger.jsonl'));
   const wt = worktree && path.isAbsolute(worktree) ? worktree.replace(/\/+$/, '') : null;
   let a = wt ? attribute(rows.filter((r) => rowCwdMatchesWorktree(r, wt)), from, to) : null;
   const rule = a ? 'worktree' : 'session-window';
