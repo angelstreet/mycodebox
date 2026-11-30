@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- Fix: a queued message was typed several times (up to 10) when poll ticks piled up behind a slow poll: the send queue now runs one tick at a time, so each entry is delivered once (bug-d5153e57, there since the queue shipped on 2026-10-20) · area: server
 - **A queued or automatic message no longer sends what you were typing** — in a new or busy session, your half-written text is now seen and the message waits until the box is empty · area: sessions
 
 - **A test copy of the dashboard no longer reaches the real lab reservation list** — with a fake list configured, the lease reads and releases, the bug intake, the bug drain a blocking bug starts and the lease statistics now use the fake or nothing · area: leases
