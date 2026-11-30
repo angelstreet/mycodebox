@@ -28,12 +28,12 @@ const OPUS = ['1: YES - cheap test, closes a real race', '2: OWNER feature propo
   '4: YES - better errors', '5: YES - good publicity', '6: YES - saves space'].join('\n');
 const t0 = Date.parse('2026-11-27T09:00:00Z');
 
-function rig({ reply = { ok: true, text: OPUS }, mode = 'live' } = {}) {
+function rig({ reply = { ok: true, text: OPUS }, mode = 'live', tester = () => false } = {}) {
   const dir = tmp('triage-');
   let t = t0;
   const ledger = createSuggestions({ stateDir: dir, now: () => t });
   const sent = [], owner = [], prompts = [], applied = [];
-  const tri = createSuggestionTriage({ stateDir: dir, ledger, now: () => t, mode: () => mode,
+  const tri = createSuggestionTriage({ stateDir: dir, ledger, now: () => t, mode: () => mode, tester,
     ask: async (p) => { prompts.push(p); return typeof reply === 'function' ? reply(p) : reply; },
     apply: async (name, decisions) => { applied.push(ledger.triaged(name, decisions)); },
     send: async (name, text) => { sent.push({ name, text }); },
@@ -495,4 +495,15 @@ test('the approval message carries the round\'s recorded "Done when" list: every
   assert.ok(reconsideredMessage([{ n: 2, why: 'w' }], { round }).includes(round));
   assert.doesNotMatch(sessionMessage([{ n: 1, text: 'a', decision: 'no', why: '' }], { round }), /already recorded/);
   assert.equal(roundListText(null), '');
+});
+
+test('a tester is told its suggestions went to the manager and to build nothing; any other session still gets "build now" (owner 2026-11-30)', async () => {
+  const r = rig({ tester: (n) => n === 'tester-abc' });
+  r.ledger.observe('tester-abc', LIST);
+  await r.tri.triage('tester-abc');
+  assert.equal(r.ledger.get('tester-abc').items.find((i) => i.n === 1).answer, 'yes', 'Opus still judges a tester\'s items');
+  assert.equal(r.sent.length, 1);
+  assert.match(r.sent[0].text, /approved: 1\b/);
+  assert.match(r.sent[0].text, /Build nothing/);
+  assert.doesNotMatch(r.sent[0].text, /build now/i);
 });

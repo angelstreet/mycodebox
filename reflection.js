@@ -29,6 +29,18 @@ export function reflectionQuestion({ manager = false } = {}) {
     + `With ANY item, worth doing or smaller, end ${askLine(manager)}: ${decider(manager)}. `
     + 'Only with none at all: write the single line `no suggestions`, then repeat your done line with its Verification block, closing review and bugs field. That is the only reply that leaves you done.';
 }
+// A tester only tests (owner 2026-11-30: "suggestions should go to manager ... if we decide to do we assign a sonnet to do but the tester
+// just test"). Its suggestions are judged by Opus as anyone's; the approved ones go to the manager, who starts a Sonnet builder. It builds none.
+export function testerReflectionQuestion() {
+  return 'Reflection (your verdict is recorded; asked once): any suggestion of improvement you noticed while testing? You only test: build NONE of them, file none, and do not fix anything. '
+    + 'Write `Suggestions:` then a short ranked list, best first, one numbered line each (what and why), or the single line `no suggestions`. '
+    + 'They go to the manager: Opus judges each one and the manager assigns the approved ones to a builder session. Then repeat your done line; your session is closed after it.';
+}
+export function testerTriageMessage(decisions = []) {
+  const yes = decisions.filter((d) => d.decision === 'yes').map((d) => d.n), no = decisions.filter((d) => d.decision === 'no').map((d) => d.n);
+  return `Your suggestions were judged (${[yes.length && `approved: ${yes.join(', ')}`, no.length && `not done: ${no.join(', ')}`].filter(Boolean).join('; ') || 'recorded'}). `
+    + 'You only test: the manager hands the approved ones to a builder session. Build nothing; write your done line again now. Your session is closed after it.';
+}
 export function openSuggestionsMessage(items = [], { manager = false } = {}) {
   return `Status check: you cannot be done, ${items.length} improvement suggestion(s) you listed have no yes or no from ${manager ? 'the manager' : 'the owner'} (${items.slice(0, 8).map((i) => `${i.n}. ${i.text.slice(0, 60)}`).join(' | ').slice(0, 700)}). `
     + `Build none of them. List them under \`Suggestions:\` with these numbers and end ${askLine(manager)}. `

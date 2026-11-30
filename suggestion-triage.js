@@ -10,6 +10,7 @@
 // manager instead (owner / manager 2026-11-29, technicalDoubt). reconsider() gives the items parked before that rule the same one Fable pass. Switch: manager.json `suggestionTriage` live (default) | off; off, or an Opus error, leaves the old
 // flow (owner / manager answers). Rule text: AGENTS.md "Reflection after an accepted done".
 import { roundListText } from './goal-check.js';
+import { testerTriageMessage } from './reflection.js';
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -213,7 +214,7 @@ export const askOpusOnAccounts = (prompt, { accounts, onLimit, ...opts } = {}) =
 // A session building an approved round has that round as its task. A model judging those items would read its own approval as the owner's request.
 const ROUND_TASK_RE = /^build the approved improvement suggestions\b/i;
 
-export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, askPlain = null, onReconsidered = () => {}, onRecalled = () => {}, onApproved = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
+export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, askPlain = null, onReconsidered = () => {}, onRecalled = () => {}, onApproved = () => {}, tester = () => false, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
   const askedTask = async (s) => { const g = String((await goalOf(s)) || ''); return ROUND_TASK_RE.test(g) ? '' : g; };
   const running = new Map();   // session -> promise (one triage at a time per session)
   const record = (e) => {
@@ -262,7 +263,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     if (owner.length) { try { ownerItems(name, owner.map((d) => ownerRow(name, d)), owner); } catch (e) { log.error?.('[triage] owner items', e.message); } }
     const mgr = decisions.filter((d) => d.decision === 'manager');
     if (mgr.length) { try { managerItems(name, mgr); } catch (e) { log.error?.('[triage] manager items', e.message); } }
-    try { await send(name, sessionMessage(decisions, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
+    try { await send(name, tester(name) ? testerTriageMessage(decisions) : sessionMessage(decisions, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
     if (owner.length) plain().catch((e) => log.error?.('[triage] plain', e.message));   // never holds the session's answer
     return { decisions };
   }
@@ -329,7 +330,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
       if (yes.length) {
         let round = '';
         try { round = roundListText(await onApproved(session, yes)); } catch (e) { log.error?.('[triage] new round', e.message); }
-        try { await send(session, reconsideredMessage(yes, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session, error: e.message }); }
+        try { await send(session, tester(session) ? testerTriageMessage(yes.map((x) => ({ ...x, decision: 'yes' }))) : reconsideredMessage(yes, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session, error: e.message }); }
       }
       out.push({ session, decisions });
     }

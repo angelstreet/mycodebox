@@ -21,7 +21,7 @@ import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFa
 import { TESTER_PREFIX } from './tester-worker.js';
 import { followUpHint } from './tasks.js';
 import { leftoverItemsOf } from './done-check.js';
-import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
+import { reflectionQuestion, testerReflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
 import { createSuggestions, answersOf, roundLineOf } from './suggestions.js';
 import { createJsonFileCache } from './json-file-cache.js';
 
@@ -372,9 +372,8 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   // The reflection decision for a done accepted with the goal met, or null (asked already, line not eligible, a turn from before the rollout).
   async function reflection(s, e, { goal, parts, sig }) {
     if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
-    if (testsOnly(s.name)) return null;   // a tester only tests, then closes: no suggestions, no build round (owner 2026-11-30)
     if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name), tester: testerDoneOf(s.name, s.text) })) return null;
-    return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: reflectionQuestion({ manager: managerStarted(s.name) }), goal, parts, sig, textSig: textSigOf(s.text), turn: s.text };
+    return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: testsOnly(s.name) ? testerReflectionQuestion() : reflectionQuestion({ manager: managerStarted(s.name) }), goal, parts, sig, textSig: textSigOf(s.text), turn: s.text };
   }
   const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig, ...(d.doneAt ? { doneAt: d.doneAt } : {}) }; delete e.reflectDue; ledger.asked(name, d.turn, { parts: d.parts, doneAt: d.doneAt }); };
   // the caller could not answer (Mac loop guard): the manager relays the question, once
