@@ -42,7 +42,11 @@ const AGENT_BINS = [
 ];
 const WRAPPERS = new Set(['node', 'nodejs', 'bun', 'python', 'python3', 'bash', 'sh', 'env']);
 
-export function agentFromArgs(argline) {
+// OpenCode is an agent that can start sessions and take their questions; the send guard and the cards do not know it.
+const STARTER_BINS = [...AGENT_BINS, [/^opencode$/, 'opencode', 'opencode']];
+export const starterAgentFromArgs = (argline) => agentFromArgs(argline, STARTER_BINS);
+
+export function agentFromArgs(argline, bins = AGENT_BINS) {
   const toks = argline.split(/\s+/).filter(Boolean);
   const cand = [toks[0]];
   if (toks[0] && WRAPPERS.has(basename(toks[0]))) {
@@ -50,7 +54,7 @@ export function agentFromArgs(argline) {
   }
   for (const c of cand) {
     const b = basename(c || '');
-    for (const [re, agent, cmd] of AGENT_BINS) if (re.test(b)) return { agent, cmd };
+    for (const [re, agent, cmd] of bins) if (re.test(b)) return { agent, cmd };
   }
   return null;
 }

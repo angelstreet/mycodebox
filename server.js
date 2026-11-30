@@ -241,7 +241,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
-import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
+import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse, starterAgentFromArgs } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
@@ -386,7 +386,7 @@ function apiKeyBillingOf(pid, table) {
 }
 
 // Breadth-first walk under pane pid; shallowest agent process wins. agentFromArgs lives in api-extras.js.
-function agentFromTree(pid, table) {
+function agentFromTree(pid, table, match = agentFromArgs) {
   const seen = new Set();
   let level = [pid];
   for (let depth = 0; level.length && depth < 8; depth++) {
@@ -396,7 +396,7 @@ function agentFromTree(pid, table) {
       seen.add(p);
       const a = table.args.get(p);
       if (a) {
-        const hit = agentFromArgs(a);
+        const hit = match(a);
         if (hit) return hit;
       }
       next.push(...(table.children.get(p) || []));
@@ -2392,7 +2392,7 @@ async function pollOnce() {
   const now = Date.now();
   const sessionNames = sessions.map((x) => x.name);
   // known before any row asks for its starter. An empty process list is a failed `ps`: keep the last one, or every starter counts as gone
-  if (table.args.size) agentPanes = new Set(sessionNames.filter((n) => { const p = panes.get(n); return p && !p.dead && agentFromTree(p.pid, table); }));
+  if (table.args.size) agentPanes = new Set(sessionNames.filter((n) => { const p = panes.get(n); return p && !p.dead && agentFromTree(p.pid, table, starterAgentFromArgs); }));
   const status = {};
   const firstStart = history.firstStarts();
   const changedSessions = [];
