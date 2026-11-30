@@ -52,6 +52,16 @@ test('python and tool caches (ignored, any depth) do not block the removal', asy
   assert.equal((await cleanupWorktree(args)).removed, true);
 });
 
+test('regenerable ignored files (tsc cache, generated API spec) do not block the removal', async () => {
+  const { wt, args } = merged();
+  const ex = path.join(path.resolve(wt, git(wt, 'rev-parse', '--git-common-dir').trim()), 'info', 'exclude');
+  fs.appendFileSync(ex, '*.tsbuildinfo\nserver-all.yaml\n');
+  for (const f of ['frontend/.tsbuildinfo', 'frontend/public/docs/api/specs/server-all.yaml']) {
+    fs.mkdirSync(path.dirname(path.join(wt, f)), { recursive: true }); fs.writeFileSync(path.join(wt, f), 'x');
+  }
+  assert.equal((await cleanupWorktree(args)).removed, true);
+});
+
 test('guard: a dirty worktree is left', async () => {
   const { wt, args } = merged(); fs.writeFileSync(path.join(wt, 'wip.txt'), 'x');
   const r = await cleanupWorktree(args);
