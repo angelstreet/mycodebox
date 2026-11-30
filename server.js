@@ -1354,7 +1354,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => {   // the whole "Done when" lines, not the goal check's labels
     const g = goals.get(dev), inst = history.instances().filter((i) => i.name === dev).sort((a, b) => (b.start || 0) - (a.start || 0))[0];
-    return { goal: g?.goal || '', parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf)) };
+    return { goal: g?.goal || '', parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);

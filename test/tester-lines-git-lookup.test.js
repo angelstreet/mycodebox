@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
-import { createGoalStore, taskPartsOf, taskLinesOf, fullLinesOf } from '../goal-check.js';
+import { createGoalStore, approvedRound, taskPartsOf, taskLinesOf, fullLinesOf } from '../goal-check.js';
 import { testerBrief } from '../tester-worker.js';
 import { waitServer } from './helpers/wait-server.js';
 
@@ -36,6 +36,17 @@ test('a goal stored before the lines were kept takes them from the prompt that g
   assert.deepEqual(fullLinesOf(old, ['', 'Done when:\n1. something else\n2. and more\n', PROMPT]), WHOLE);
   assert.deepEqual(fullLinesOf(old, ['Done when:\n1. something else\n']), old.parts);
   assert.deepEqual(fullLinesOf(null, [PROMPT]), []);
+});
+
+test('a suggestions round stored before the lines were kept is rebuilt from the ledger items, and left short when two could be it', async () => {
+  const store = createGoalStore({ stateDir: tmp('tester-round-') });
+  const items = [{ n: 1, text: `Fake fix: ${LONG}` }, { n: 2, text: 'Keep the **fake** page' }];
+  await approvedRound({ goals: store, gate: { closedAt: async () => null, drop: async () => {} }, ledger: { newRound() {} }, name: 'dev', approved: items });
+  const { lines, ...old } = store.get('dev');
+  assert.equal(lines[0], `suggestion 1 - Fake fix - ${LONG}`);
+  assert.deepEqual(fullLinesOf(old, [''], items), lines);
+  assert.deepEqual(fullLinesOf(old, [''], [...items, { n: 1, text: `${items[0].text} and something else` }]), [old.parts[0], lines[1]]);
+  assert.deepEqual(fullLinesOf(old, [''], undefined), old.parts);
 });
 
 // ---- the real server, with a git that can be told to fail ----
