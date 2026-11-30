@@ -2,14 +2,15 @@
 // A throwaway dashboard of THIS checkout for testers: temp state and HOME, its own tmux server, a free loopback port, a stand-in
 // Claude session and a model login, all removed afterwards. Never touches the live dashboard (2026-11-30: testers rebuilt this by
 // hand; model calls failed without a login, and a leftover server on a fixed port blocked the restart).
-//   node scripts/test-dashboard.js [--session name]... [--account id | --no-model] [-- command args...]
+//   node scripts/test-dashboard.js [--session name]... [--account id | --no-model] [--seed dir] [-- command args...]
+// --seed: the files in dir are copied into the temp state before the server starts (a ledger it reads once cannot be added later).
 // With a command: runs it with TEST_DASHBOARD_URL / _STATE / _TMUX set, then removes everything and exits with its code. Without:
 // prints those and stays until Ctrl-C / SIGTERM, or until the shell that started it is gone.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, openSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, openSync, cpSync, lstatSync, statSync, realpathSync, existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir, homedir } from 'node:os';
-import { join, basename, dirname } from 'node:path';
+import { join, basename, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalize, hasLogin } from '../claude-accounts.js';
 
@@ -27,6 +28,23 @@ export function loginOf(cfg, { id = null, home = homedir(), has = hasLogin } = {
   const a = id ? c.accounts.find((x) => x.id === id) : [c.accounts.find((x) => x.id === c.active), ...c.accounts].find(ok);
   if (!ok(a)) throw new Error(id ? `Claude account "${id}" is unknown or not logged in` : 'no logged-in Claude account found: use --no-model, or log one in');
   return { id: a.id, configDir: a.configDir || join(home, '.claude') };
+}
+
+// A seed is prepared test data. Refused: anything overlapping a live state dir (its tokens and push subscriptions would reach real people),
+// and links (the test server would write through one into the real file). -> the real path
+export function checkSeed(seed, live) {
+  let real; try { real = realpathSync(seed); } catch { throw new Error(`--seed ${seed}: no such directory`); }
+  if (!statSync(real).isDirectory()) throw new Error(`--seed ${seed}: not a directory`);
+  const within = (a, b) => a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
+  for (const dir of live.filter((d) => d && existsSync(d)).map((d) => realpathSync(d))) {
+    if (within(real, dir) || within(dir, real)) throw new Error(`--seed ${seed}: overlaps the live state dir; write the test data into its own directory`);
+  }
+  const walk = (d) => readdirSync(d).forEach((n) => {
+    const at = join(d, n), st = lstatSync(at);
+    if (st.isDirectory()) walk(at); else if (!st.isFile()) throw new Error(`--seed ${seed}: ${at.slice(real.length + 1)} is not a plain file`);
+  });
+  walk(real);
+  return real;
 }
 
 // Removes what a run left behind when it was killed outright. Only dirs of this script whose owner process is gone.
@@ -58,9 +76,11 @@ box
 while IFS= read -r line; do box; done
 `;
 
-export async function start({ sessions = ['box'], account = null, model = true, env: extra = {} } = {}) {
+export async function start({ sessions = ['box'], account = null, model = true, seed = null, env: extra = {} } = {}) {
   reap();
-  const liveState = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
+  const defaultState = join(homedir(), '.local', 'state', 'ghosty');
+  const liveState = process.env.GHOSTY_STATE_DIR || defaultState;
+  const seedDir = seed ? checkSeed(seed, [liveState, defaultState]) : null;
   let login = null;
   if (model) {
     let cfg = {}; try { cfg = JSON.parse(readFileSync(join(liveState, 'claude-accounts.json'), 'utf8')); } catch { /* default account only */ }
@@ -74,7 +94,11 @@ export async function start({ sessions = ['box'], account = null, model = true, 
     for (const d of [state, home, bin]) mkdirSync(d);
     const record = () => writeFileSync(join(dir, 'owner.json'), JSON.stringify({ pid: process.pid, serverPid }));
     record();
-    writeFileSync(join(state, 'manager.json'), JSON.stringify(MANAGER_OFF));
+    if (seedDir) cpSync(seedDir, state, { recursive: true });
+    // a seeded manager.json turns on only what it names
+    let seeded = {};
+    if (existsSync(join(state, 'manager.json'))) try { seeded = JSON.parse(readFileSync(join(state, 'manager.json'), 'utf8')); } catch (e) { throw new Error(`--seed manager.json: ${e.message}`); }
+    writeFileSync(join(state, 'manager.json'), JSON.stringify({ ...MANAGER_OFF, ...seeded }));
     // only the chosen account: a temp HOME has no ~/.claude login, so the server must not fall back to "default"
     if (login) writeFileSync(join(state, 'claude-accounts.json'), JSON.stringify({ auto: false, autoSwapSessions: false, active: login.id === 'default' ? 'test' : login.id, accounts: [{ id: login.id === 'default' ? 'test' : login.id, configDir: login.configDir }] }));
     const tmux = join(bin, 'tmux'), claude = join(bin, 'claude');
@@ -109,8 +133,8 @@ export function parseArgs(argv) {
     const a = argv[i];
     if (a === '--') { o.command = argv.slice(i + 1); break; }
     if (a === '--no-model') o.model = false;
-    else if ((a === '--session' || a === '--account') && argv[i + 1] && !argv[i + 1].startsWith('--')) { if (a === '--session') o.sessions.push(argv[++i]); else o.account = argv[++i]; }
-    else throw new Error(`unknown argument ${a}: test-dashboard [--session name]... [--account id | --no-model] [-- command...]`);
+    else if (['--session', '--account', '--seed'].includes(a) && argv[i + 1] && !argv[i + 1].startsWith('--')) { if (a === '--session') o.sessions.push(argv[++i]); else o[a.slice(2)] = argv[++i]; }
+    else throw new Error(`unknown argument ${a}: test-dashboard [--session name]... [--account id | --no-model] [--seed dir] [-- command...]`);
   }
   if (!o.sessions.length) o.sessions = ['box'];
   return o;

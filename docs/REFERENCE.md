@@ -4006,11 +4006,15 @@ sets `GHOSTY_HEADLESS_LAYOUT=1` to allow it. Like the resize guard it reads the 
 (`api-extras.js` `headlessLayoutRefused`, `test/headless-layout-wire.test.js`).
 
 **Throwaway dashboard for testers** (`scripts/test-dashboard.js`, 2026-11-30): `node scripts/test-dashboard.js [--session name]...
-[--account id | --no-model] [-- command...]` starts this checkout's server with a temp state dir and HOME, a private tmux server with a
+[--account id | --no-model] [--seed dir] [-- command...]` starts this checkout's server with a temp state dir and HOME, a private tmux server with a
 stand-in Claude per session, a free loopback port and one Claude login (the active account if logged in), with the manager and
 triage jobs off. It sets `TEST_DASHBOARD_URL`, `_STATE`, `_TMUX` for the command (without one it prints them and stays) and removes
 everything on exit, Ctrl-C, SIGTERM or when its parent goes; a run killed outright is removed by the next start. Model calls cost money
 on that account. Tests import `start()` from it (`test/test-dashboard.test.js`).
+`--seed <dir>` (`start({ seed })`) copies prepared state files (`suggestions.json`, `tasks.jsonl`, ...) into the temp state before the
+server starts, for ledgers it reads only once. A seeded `manager.json` is merged over the all-off one, so it turns on only what it names;
+with a model login the script's `claude-accounts.json` replaces a seeded one. A seed overlapping the live state dir, or holding a link,
+is refused: write fake data into its own directory.
 
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
