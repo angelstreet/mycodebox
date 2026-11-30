@@ -473,6 +473,23 @@ test('unsent notice: a real stuck recovery of a queued send reaches its sender',
   assert.deepEqual(got.wake.map((w) => [w.session, w.key]), [['builder', 'send-unsent:q-7']]);
 });
 
+test("a command list under Claude's box does not hide the draft, however many rows it takes (T-261130-85569a)", () => {
+  const rule = `\x1b[38;5;244m${'─'.repeat(60)}`;
+  const popup = (n) => ['  \x1b[38;5;153m❯ /sample-0   Example command', ...Array.from({ length: n - 2 }, (_, i) => `    \x1b[38;5;246m/sample-${i + 1}   Example command`), '    ↓ 84 more'];
+  const box = (row, below, glyph = '❯ ') => ['⏺ Done.', '', rule, `\x1b[39m${glyph}${row}`, rule, ...below, '', ''].join('\n');
+  for (const n of [7, 14, 15, 20, 22, 60, 150]) {
+    for (const words of ['/', '/c', '/co', '/m', '/mod', '/re']) {
+      assert.equal(typedDraft(box(words, popup(n))), words, `${words} over ${n} rows`);
+      assert.equal(promptDraft(box(words, popup(n))), words);
+    }
+  }
+  assert.equal(typedDraft(box('rm -r build', popup(30), '! ')), '!rm -r build');
+  assert.equal(typedDraft(box('\x1b[2mTry "fix the tests"\x1b[0m', popup(30))), null);
+  // far up, only Claude's own live box counts: not an echoed message, nor a box that column-0 output or a shell has followed
+  assert.equal(boxContent(box('an older message', popup(30), '❯ ').split('\n')), null);
+  for (const after of ['⏺ Later output.', 'user@box:~$ ']) assert.equal(boxContent(box('stale', [...popup(30), after]).split('\n')), null, after);
+});
+
 // the server's own reporting functions and its queue wiring, run with fakes against a real journal
 function queuedRig(opts = {}) {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
