@@ -197,7 +197,7 @@ export function matchDraft(box, text, { ageMs = 0, paste = null } = {}) {
 //   'edited'      a person added to it: left alone        'stuck'     still there after our one Enter
 //   'not_typed'   it never reached the box (deliver again is safe)
 export function createSendJournal({ file = null, now = Date.now, capture, pressEnter, exists = async () => true,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), onResolved = () => {}, log = () => {}, stableMs = 600, graceMs = 1500 } = {}) {
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), onResolved = () => {}, onEnded = () => {}, log = () => {}, stableMs = 600, graceMs = 1500 } = {}) {
   let records = [];   // { id, session, text, keys, by, queueId, at, touched, phase: typing|pasted|entered, resubmitted, paste? }
   const live = new Set();   // ids a send of THIS process is still typing or checking: the sweep leaves them alone
   let sweeping = null;
@@ -219,20 +219,30 @@ export function createSendJournal({ file = null, now = Date.now, capture, pressE
     try { await onResolved(r, outcome); } catch (e) { log({ type: 'send-journal-resolve-failed', session: r.session, error: String(e?.message || e).slice(0, 160) }); }
   };
 
+  // A record held by awaitResult() that ends with no outcome to resolve: 'taken' (it left the box after our Enter) or 'unknown' (given up on)
+  const end = async (r, how) => {
+    drop(r.id);
+    if (!r.awaiting) return;
+    try { await onEnded(r, how); } catch (e) { log({ type: 'send-journal-resolve-failed', session: r.session, error: String(e?.message || e).slice(0, 160) }); }
+  };
+
   const readBox = async (session) => { try { return boxContent(String(await capture(session)).split('\n')); } catch { return null; } };
 
   async function examine(r) {
     const age = now() - r.at;
-    if (age > TTL_MS || !(await exists(r.session))) return drop(r.id);
-    if (!r.resubmitted && ((r.phase === 'entered' && age > ENTERED_MS) || (squash(r.text).length < SHORT_CHARS && age > SHORT_MS))) return drop(r.id);
+    if (age > TTL_MS || !(await exists(r.session))) return end(r, 'unknown');
+    if (!r.resubmitted && ((r.phase === 'entered' && age > ENTERED_MS) || (squash(r.text).length < SHORT_CHARS && age > SHORT_MS))) return end(r, 'unknown');
     const box = await readBox(r.session);
     // no box to read (another agent's screen, a menu): after our own Enter there is nothing left to check
-    if (box === null) { if ((r.phase === 'entered' && !orphans.has(r.id)) || age > UNREADABLE_MS) drop(r.id); return; }
+    if (box === null) {
+      if (r.phase === 'entered' && !orphans.has(r.id)) return end(r, 'taken');
+      return age > UNREADABLE_MS ? end(r, 'unknown') : undefined;
+    }
     const m = matchDraft(box, r.text, { ageMs: age, paste: r.paste });
     if (m !== 'ours') {
       if (r.resubmitted) return resolve(r, 'resubmitted');
       // the normal end: our Enter took it. After a restart, say so, or the send queue would deliver it a second time
-      if (r.phase === 'entered') return orphans.has(r.id) ? resolve(r, 'gone') : drop(r.id);
+      if (r.phase === 'entered') return orphans.has(r.id) ? resolve(r, 'gone') : end(r, 'taken');
       if (m === 'mixed') return resolve(r, 'edited');
       return resolve(r, r.phase === 'pasted' ? 'gone' : 'not_typed');
     }
@@ -265,6 +275,12 @@ export function createSendJournal({ file = null, now = Date.now, capture, pressE
     // the placeholder shown() recorded for this delivery, null when none
     pasteOf(id) { return find(id)?.paste ?? null; },
     entered(id) { mark(id, { phase: 'entered' }); },
+    // the queue typed this entry: true when its submit is not confirmed yet, so the report waits for the record's end (saved: a restart keeps it)
+    awaitResult(queueId) {
+      const r = records.find((x) => x.queueId === queueId);
+      if (r) mark(r.id, { awaiting: true });
+      return !!r;
+    },
     // this process saw the text leave the box
     done(id) { drop(id); },
     // this process stops watching (unconfirmed, or the send threw): the sweep decides
