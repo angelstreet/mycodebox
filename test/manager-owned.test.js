@@ -213,5 +213,16 @@ test('needs-starter is a STATUS word: its own case, not an owner turn while a sp
   assert.equal(forStarterSession(t, 'lead'), t, 'once');
   const ask = starterAskText('kid', 'lead', 'keep layout A or B?');
   assert.match(ask, /kid \(you started it\) needs you: keep layout A or B\?.*POST \/api\/send\/kid .*"by":"lead"/);
-  assert.ok(ask.length <= 600);
+  assert.ok(ask.length <= 800);
+});
+
+test('a starter never answers a person-only confirm or a hard-floor item for the session it started: both texts say so', () => {
+  const floor = /never answers? a person-only confirm \(user_ok\) or a hard-floor item \(money, customers, publishing, credentials, data deletion, a physical action\)/i;
+  assert.match(starterRule('lead'), floor); assert.match(starterRule('lead'), /raises it to the owner from its own session/);
+  assert.match(starterRule('lead'), /does not answer within 30 min/);
+  for (const ask of [starterAskText('kid', 'lead', 'which card shall I pay with?'), starterAskText('kid', 'lead', '1. a | 2. b', { suggestions: 2 }), starterAskText('kid', 'lead', 'x'.repeat(2000))]) {
+    assert.match(ask, floor); assert.match(ask, /scripts\/manager-ask\.js --source kid/); assert.match(ask, /your own needs-owner line/);
+    assert.match(ask, /within 30 min it goes on without you/); assert.ok(ask.length <= 800, String(ask.length));
+  }
+  assert.match(starterAskText('kid', 'lead', 'which card shall I pay with?'), /needs you: which card shall I pay with\?/, 'the question itself is kept');
 });

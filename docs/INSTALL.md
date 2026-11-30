@@ -126,6 +126,10 @@ Open the HTTPS URL printed by Serve on the connected client, normally `https://<
 
 Set `PUBLIC_URL` to that exact HTTPS origin in the service environment, then use the guarded restart procedure. Check that the page, live cards and sends work: the proxy must preserve Host and support WebSocket upgrades because the app checks browser Origin against Host. Local reporter calls still use `http://127.0.0.1:7777` and their token.
 
+**Which browser counts as the owner:** answers and approvals count only from another device, directly or through Serve. A browser on the
+dashboard host itself, an SSH port forward or a non-root reverse proxy needs `GHOSTY_OWNER_LOCAL=allow` once the server listens beyond
+loopback or sits behind a proxy, which also lets scripts on that host pass as the owner ([REFERENCE](REFERENCE.md), "Owner proof").
+
 ### Alternative: direct Tailscale access
 
 For a simple HTTP dashboard without Serve, bind to the node's actual Tailscale IPv4 address:

@@ -127,6 +127,7 @@ import { createLeaseRoutes, PREFIX as LEASE_API } from './lease-routes.js';
 import { createRemoteStops, PREFIX as REMOTE_API } from './remote-stops.js';
 import { fetchAll as fetchCloudSessions, archivedIds, macRowsToDrop, cseOf } from './archive-sync.js';
 import * as managerApi from './manager.js';
+import { createStarterPending, STARTER_PENDING_FILE, STARTER_TIMEOUT_MS } from './starter-pending.js';
 import { createReadyStore } from './ready-window.js';
 import { noteKey as leaseNoteKey, normAuthority, createLeaseSource, createSessionTracker, summarize as leaseSummary, createLiveness, pinOverrideNote, requestIdentity, eventRecord, eventNote, eventSession, isNoteEvent, noteAllowed, activeHolds, renewalIdleMin, informsOnly } from './lease-source.js';
 import { idleHoldEvent } from './lease-ask.js';
@@ -163,6 +164,7 @@ import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
+import { paneClockMs } from './pane-clock.js';
 import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
@@ -228,6 +230,7 @@ import { cachedScorecard } from './scorecard.js';
 import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './deploy-runner.js';
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
 import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
+import { ownerPeer, localRule } from './owner-peer.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -676,11 +679,7 @@ function doneClockMs(lines, end, now) {
     if (!m) continue;
     let h = Number(m[1]);
     if (m[3]) h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0);
-    const d = new Date(now);
-    d.setHours(h, Number(m[2]), 0, 0);
-    let ms = d.getTime();
-    if (ms > now + 60000) ms -= 86400000;
-    return ms;
+    return paneClockMs(h, Number(m[2]), now);
   }
   return null;
 }
@@ -1271,6 +1270,9 @@ const pendingWakes = createPendingWakes({
   timeoutMs: (Number(process.env.GHOSTY_PENDING_WAKE_SEC) || 300) * 1000,
   canSend: (session) => canNote(session),
   canForce: async (session) => { const s = latest?.status?.[session]?.stall; return !s?.draft && !(s?.options?.length) && !(await liveDraft(session)); },   // the timeout path types even into a working session, never over a draft or a menu
+  // a kept wake older than a minute goes to a session idle at its prompt (done or idle, no wait reason, nothing typed, no menu): the stop it waited for already happened
+  canSoon: async (session) => { const st = latest?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
+  whyNot: async (session) => { const st = latest?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
   exists: (session) => sessionExists(session),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
@@ -1390,12 +1392,14 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
   closeSession: (name) => killSession(name, name, { by: 'tester-worker', meta: { why: 'tester verdict recorded' } }),
   goalAtOf: (name) => goals.get(name)?.at || null,   // a goal captured after the verdict = a later round at work
+  // when the session went idle on a STATUS: done line (null while working or on another word)
+  idleDoneAt: (name) => { const st = latest?.status?.[name]; if (st?.state !== 'done' || !st.doneAt) return null; return lastStatus(closingTextOf(st.stall) || '')?.kind === 'done' ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
   openSuggestionsOf: (name) => suggestions.openOf(name).length,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   openReopenOf: (task) => tasks.openReopen(task),
-  onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} was never judged (${x.developer} is closing)`, priority: 'default', url: '/?integration=1',
-    body: `Task ${x.task}: ${x.why} (${x.tester}). The merge stands untested: start another session to check it if it matters.` }),
+  onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} is not judged (${x.developer} stays open)`, priority: 'default', url: '/?integration=1',
+    body: `Task ${x.task}: ${x.why} (${x.tester}). ${x.developer} stays open until this code has a verdict: have a session check it and post the verdict for ${x.request}${x.promptFile ? ` (brief: ${x.promptFile})` : ''}. If it needs no test, close ${x.developer} yourself.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
   loadedOf: (r) => dashboardLoad(r),   // a self deploy's tester waits for the restart that loads its code
   onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
@@ -1406,6 +1410,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onAbandoned: (a) => managerEvents.record({ key: `tester-abandoned:${a.part.id}`, title: `${a.task}: unlanded request ${a.part.id} looks abandoned (a tester started)`, priority: 'default', url: '/?integration=1',
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
+  openLinksOf: (task) => tasks.openLinks(task),
+  openReopensOf: (task) => tasks.openReopens(task),
   buildingOf: (dev) => goals.get(dev)?.source === 'suggestions',   // building approved suggestions: its code gets a tester under any task
   reopen: reopenTask,
   newWork: (session, why) => reopenFinal(session, 'tester', why),
@@ -1479,19 +1485,40 @@ let managerOwnedImpl = null;   // built on first use: history and sessionMeta ar
 // A spawner counts while it is a local agent session that runs now (a Mac row has no pane to type into).
 const liveAgentSession = (n) => { const st = latest?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
 const managerOwnedFn = () => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: liveAgentSession }));
-const managerOwned = (name) => managerOwnedFn()(name);
+// today's route, as if no spawner were live: the manager for a chain it started, else the owner (a stop that fell back from its starter)
+let managerOwnedGoneImpl = null;
+const managerOwnedGone = () => (managerOwnedGoneImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: () => false }));
+// Stops typed into a starter's pane and not answered yet (starter-pending.js): a time out, a failed delivery or a gone starter sends them on, once.
+const starterPending = createStarterPending({ file: join(STATE_DIR, STARTER_PENDING_FILE), timeoutMs: () => { const m = Number(readManagerConfig().starterTimeoutMin); return Number.isFinite(m) && m >= 0 ? m * 60_000 : STARTER_TIMEOUT_MS; } });
+const managerOwned = (name) => (starterPending.fellBack(name) ? managerOwnedGone()(name) : managerOwnedFn()(name));
 // Sessions an agent session spawned answer to that spawner (owner 2026-11-30, manager-owned.js routeOf): the live spawner, or null.
-const starterOf = (name) => managerOwnedFn().starterOf(name);
-// Types a stop of `child` into its spawner's pane, once per question (a live prompt and its settled stop are one ask).
-const starterAsked = new Map();   // child -> sig of the last ask sent
+const starterOf = (name) => (starterPending.fellBack(name) ? null : managerOwnedFn().starterOf(name));
+// Types a stop of `child` into its spawner's pane, once per question (a live prompt and its settled stop are one ask; a restart does not type it again).
 function askStarter(child, starter, text) {
   const open = suggestions.openOf(child);
   const what = open.length ? `${open.length} improvement suggestion(s): ${open.map((i) => `${i.n}. ${i.text.slice(0, 60)}`).join(' | ')}` : text;
-  const sig = shortHash(`${starter}\n${what}`);
-  if (starterAsked.get(child) === sig) return;
-  starterAsked.set(child, sig);
+  if (!starterPending.note(child, starter, shortHash(`${starter}\n${what}`)).fresh) return;
   logEvent({ type: 'starter-ask', session: child, starter, text: String(what || '').slice(0, 200) });
-  harnessSend(starter, starterAskText(child, starter, what, { suggestions: open.length })).catch((e) => console.error('[starter-route]', e.message));
+  harnessSend(starter, starterAskText(child, starter, what, { suggestions: open.length }))
+    .catch((e) => { console.error('[starter-route]', e.message); starterPending.failed(child); });
+}
+// Each tick: a child that works again or is gone has nothing pending; a due one takes today's route once (starter-pending.js).
+function starterPendingTick(status) {
+  if (!status) return;
+  for (const [child] of Object.entries(starterPending.list())) {
+    const st = status[child];
+    if (!st || st.state === 'working') starterPending.clear(child);
+  }
+  for (const d of starterPending.due({ live: liveAgentSession })) {
+    if (!starterPending.markFellBack(d.child, d.why)) continue;
+    const reason = `${d.starter} (it started this session): ${d.why}`;
+    logEvent({ type: 'starter-fallback', session: d.child, starter: d.starter, why: d.why, to: managerOwned(d.child) ? 'manager' : 'owner' });
+    const id = managerApi.pendingIdOf(d.child);
+    if (id && managerApi.starterFallback(d.child, id, reason)) continue;
+    // no stop id (a restart dropped the manager's watch): today's route from here, with the question itself
+    const q = status[d.child]?.stall?.question || status[d.child]?.lastMessage || '';
+    notifySession(d.child, suggestions.openOf(d.child).length ? 'asks' : 'waiting', [q, `(${reason})`].filter(Boolean).join('\n'), { question: q || undefined, case: 'starter_fallback' });
+  }
 }
 // Under 300 characters of an event body: what the manager reads and how it answers.
 function managerAskBody(name, text) {
@@ -1651,6 +1678,13 @@ function confirmDelivery(req, body = {}) {
   logEvent({ type: 'suggestion-delivered', session, n, by, how: how.slice(0, 200) });
   return { ok: true, session, n };
 }
+// a follow-up task that fixes another task's tester reopen (tester-worker.js link; scripts/task-link). Without --task: the sender's own.
+function linkTasks(res, req, body = {}) {
+  const by = actorOf(body), session = String(body.session || ''), manager = by === 'manager-agent' || fromOwnerUi(req, by);
+  const r = testerWorker.link({ ...body, task: body.task || (session ? goals.get(session)?.task : '') || '', by: manager ? by : session }, { manager });
+  if (r.body.ok) logEvent({ type: 'task-linked', task: r.body.task, fixes: r.body.fixes, line: r.body.line, closed: r.body.closed, by: manager ? by : session });
+  return json(res, r.status, r.body);
+}
 function deferLine(res, req, body = {}) {
   const by = actorOf(body);
   if (by !== 'manager-agent' && !fromOwnerUi(req, by)) throw httpError(403, 'only the manager agent or the owner defers a task line');
@@ -1666,10 +1700,21 @@ async function answerParked(req, body = {}) {
   if (!fromOwnerUi(req, by)) throw httpError(403, 'only the owner answers a suggestion parked with the owner (dashboard)');
   if (!session || !Number.isInteger(n) || (a !== 'yes' && a !== 'no')) throw httpError(400, 'body: { session, n, answer: "yes" | "no" }');
   const row = suggestions.chipItems().find((i) => i.session === session && i.n === n);
+  if (!row && suggestions.undelivered().some((i) => i.session === session && i.n === n)) return reviewUndelivered(session, n, a);
   if (!row) throw httpError(404, `no parked suggestion ${n} for ${session}`);
   // a merged row (the same action asked by two sessions): one answer answers each twin, and each session hears of it
   for (const t of row.also || []) await answerParkedItem(t.session, t.n, a, 'owner', 'dashboard');
   return { ...(await answerParkedItem(session, n, a, 'owner', 'dashboard')), ...(row.also?.length ? { also: row.also.map((t) => ({ session: t.session, n: t.n })) } : {}) };
+}
+// The owner's yes / no on an approval that has not reached its Mac session; the manager carries those, so it hears either answer.
+async function reviewUndelivered(session, n, a) {
+  const it = suggestions.ownerReview(session, n, a);
+  if (!it) throw httpError(404, `no approval ${n} for ${session} left to review`);
+  logEvent({ type: 'suggestions-answered', session, via: 'owner-review', by: 'owner', answered: [`${n}:${a}`] });
+  const say = a === 'yes' ? `the owner confirmed approved suggestion ${n}` : `the owner said NO to suggestion ${n}: dropped, do not pass it on`;
+  const text = `${session}: ${say}. ${it.text.slice(0, 200)}`;
+  await managerEvents.record({ key: `suggestions-owner-review:${session}:${n}`, title: `${session}: ${say}`, body: a === 'yes' ? relayBody(session, text) : text.slice(0, 300), url: '/', priority: 'default' }).catch(() => {});
+  return { ok: true, session, n, answer: a, parked: suggestions.ownerItems().length };
 }
 // The manager's yes / no to a technical suggestion parked with it (technicalDoubt, owner / manager 2026-11-29). The owner's dashboard may answer it too.
 async function answerManagerParked(req, body = {}) {
@@ -1747,7 +1792,22 @@ function ownerAnswered(name, text, via, by = 'owner') {
 }
 // A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.
-const fromOwnerUi = (req, by) => by === DEFAULT_ACTOR && fromDashboard(req.headers);
+const fromOwnerUi = (req, by) => by === DEFAULT_ACTOR && fromOwnerScreen(req);
+// Dashboard headers AND a connection a script on this host cannot have (owner-peer.js). Read once, while the socket is open:
+// some callers ask after the send has landed. Each reason is logged once a minute, so an owner wrongly refused is diagnosable.
+const OWNER_LOCAL = localRule(process.env.GHOSTY_OWNER_LOCAL);
+const ownerScreens = new WeakMap(), ownerPeerLogged = new Map();
+function fromOwnerScreen(req) {
+  if (!ownerScreens.has(req)) {
+    let r = { ok: false };
+    if (fromDashboard(req.headers)) {
+      r = ownerPeer({ remoteAddress: req.socket.remoteAddress, remotePort: req.socket.remotePort, localPort: req.socket.localPort, headers: req.headers }, { rule: OWNER_LOCAL, loopbackOnly: isLoopback(HOST) || HOST === 'localhost' });
+      if (Date.now() - (ownerPeerLogged.get(r.why) || 0) > 60_000) { ownerPeerLogged.set(r.why, Date.now()); console.log(`[owner-screen] ${r.ok ? 'counted' : 'NOT counted'} as the owner's dashboard: ${r.why}`); }
+    }
+    ownerScreens.set(req, r.ok);
+  }
+  return ownerScreens.get(req);
+}
 // The `by` to record for a request that types or relays a note: a caller found in a local pane cannot take another's name.
 // `sender` goes into the journal: `from` = that pane's session, `claimed` = the name it asked for when that was not kept.
 async function whoSends(req, body) {
@@ -3265,6 +3325,7 @@ function originOk(req) {
 const hostAllow = createHostAllow();
 
 async function handleHttp(req, res) {
+  if (req.method !== 'GET' && fromDashboard(req.headers)) fromOwnerScreen(req);   // judged now: the socket may be closed when asked
   if (hostAllow.refuses(req)) return json(res, 421, { ok: false, error: 'this dashboard does not answer to that host name (GHOSTY_ALLOWED_HOSTS adds one)' });
   // Tight CORS — bound to Tailscale only anyway, but be explicit.
   res.setHeader('referrer-policy', 'no-referrer');
@@ -3498,7 +3559,7 @@ async function handleHttp(req, res) {
     return;
   }
   if (p.startsWith('/api/voice/')) {
-    const r = await voice.route({ method: req.method, path: p, query: url.searchParams, readBody: () => readJsonBody(req), owner: fromDashboard(req.headers) });
+    const r = await voice.route({ method: req.method, path: p, query: url.searchParams, readBody: () => readJsonBody(req), owner: fromOwnerScreen(req) });
     if (r) return json(res, r.status, r.body);
   }
   if (req.method === 'GET' && p === '/api/owner-asks') {   // the manager's open questions for the owner (NEEDS YOU strip)
@@ -4144,6 +4205,11 @@ async function handleHttp(req, res) {
     try { return await deferLine(res, req, await readJsonBody(req)); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
+  if (req.method === 'POST' && p === '/api/tasks/link') {   // scripts/task-link (loopback) or the dashboard
+    if (!isLoopback(req.socket.remoteAddress) && !fromDashboard(req.headers)) return json(res, 403, { ok: false, error: 'loopback only' });
+    try { return linkTasks(res, req, await readJsonBody(req)); }
+    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
   if (p === '/api/tester/verdict' || p === '/api/tester/runs') {   // stage 5 tester (tester-worker.js): loopback only (scripts/tester-verdict)
     if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: 'loopback only' });
     if (req.method === 'GET' && p === '/api/tester/runs') return json(res, 200, { ok: true, rows: testerWorker.read().slice(-200) });
@@ -4541,6 +4607,7 @@ async function tick() {
     await claudeLimitTick(status).catch((e) => console.error('[claude-accounts]', e.message));
     await sendJournal.sweep();   // first: a message left in a box is submitted before the queue looks at that session
     await sendQueueTick(status);
+    try { starterPendingTick(status); } catch (e) { console.error('[starter-pending]', e.message); }
     for (const name of remote.names()) {   // a Mac session's card follows its stops
       const pane = remote.paneText(name);
       if (pane && macPanes.get(name) !== pane) { macPanes.set(name, pane); broadcast(name, { type: 'snapshot', session: name, pane }); }

@@ -3,7 +3,9 @@
 // stamps it on every request of that session (`task` on the request, `--task` for a Mac / cloud request), and each step lands
 // as one line of <stateDir>/tasks.jsonl: { at, task, kind, session?, ... }. Kinds: goal, request, lane (a lane state: merged,
 // deployed, returned, ...), live (the running version after a deploy, step 2), reopened (step 3: a failed post-deploy check; the task
-// stays open until a later deploy is proven, and the goal gate refuses a done line meanwhile), done (the session's done line).
+// stays open until a later deploy is proven, and the goal gate refuses a done line meanwhile), done (the session's done line),
+// linked (this task is the fix of another task's tester reopen) and linked-pass (on that other task: the fix is confirmed, which
+// closes the reopen; tester-worker.js link / --confirms).
 // `node scripts/task.js <id>` prints a task's record; it is the durable proof the done check and the owner can read.
 // Append-only: a line is ~300 bytes, a few hundred a day. Switch: manager.json `taskIds: false` stops new ids (server.js).
 import { appendFileSync, readFileSync, mkdirSync } from 'node:fs';
@@ -34,6 +36,8 @@ export function summarize(task, events) {
 }
 
 const sameLine = (a, b) => !!a && String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
+// a tester reopen of the line (number and wording) a link or its close names
+export const sameFailure = (o, l) => o.cause === 'tester' && o.line === l.line && sameLine(o.lineText, l.lineText);
 
 // A "Done when" line that only waits on a date (2026-11-30): the manager or the owner defers it. A row is `deferred` { line, lineText,
 // until }, the latest one per line number and wording counts, `until: null` removes it. Before that day (Europe/Zurich) the line is not
@@ -116,8 +120,9 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
       return record(task, 'reopened', { session, request, cause, detail: String(detail || '').slice(0, 300), ...(line ? { line: String(line) } : {}), ...(lineText ? { lineText: String(lineText) } : {}) });
     },
     // the reopen still open: the last one with no later proof (a live match, or a deploy whose live answer is not a mismatch)
-    openReopen(task) {
-      if (!isTaskId(task)) return null;
+    openReopen(task) { return this.openReopens(task).at(-1) || null; },
+    openReopens(task) {
+      if (!isTaskId(task)) return [];
       let open = [];
       for (const e of read()) {
         if (e.task !== task) continue;
@@ -127,11 +132,24 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
         // a tester's reopen is closed by a tester pass (the next deploy starts a new tester), or by a tester that records that same line
         // as passed next to another verdict (found-bug): same number and wording, since a later round has a "line 1" of its own
         else if (e.kind === 'tested') open = open.filter((o) => !(o.cause === 'tester' && o.lineText && (e.passed || []).some((p) => p.line === o.line && sameLine(p.text, o.lineText))));
+        // or by a confirmed fix in a linked task, which has its own wording: the row copies this reopen's line and wording
+        // (a tester's close carries `upTo`, when it was briefed: a failure seen later than that stays open)
+        else if (e.kind === 'linked-pass') open = open.filter((o) => !(sameFailure(o, e) && !(e.upTo && o.at > e.upTo)));
         // the others also by a good deploy
         else if ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed')) open = open.filter((o) => o.cause === 'tester' || (e.kind === 'lane' && e.request === o.request));
       }
       const waiting = this.deferred(task);
-      return open.filter((o) => !(o.cause === 'tester' && o.lineText && waiting.some((d) => d.line === o.line && sameLine(d.lineText, o.lineText)))).at(-1) || null;
+      return open.filter((o) => !(o.cause === 'tester' && o.lineText && waiting.some((d) => d.line === o.line && sameLine(d.lineText, o.lineText))));
+    },
+    // the links of a fixing task whose reopen on the other task is still open: [{ link, reopen }], one per task and line
+    openLinks(task) {
+      const found = new Map();
+      for (const l of read()) {
+        if (l.task !== task || l.kind !== 'linked') continue;
+        const reopens = this.openReopens(l.fixes).filter((o) => sameFailure(o, l));   // all of them: one close takes them all
+        if (reopens.length) found.set(`${l.fixes}|${l.line}`, { link: l, reopens });
+      }
+      return [...found.values()];
     },
     // the running version after a deploy (step 2): verdict match | mismatch | unknown | failed (a self-deploy restart that failed)
     live(r, { verdict, running = null, reason = null, hosts = null } = {}) {

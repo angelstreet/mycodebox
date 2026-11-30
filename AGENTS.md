@@ -122,7 +122,7 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   also refuses `PUT /api/layout` from a `HeadlessChrome` user agent (2026-11-30); to test saving, use a temp-state server with `GHOSTY_HEADLESS_LAYOUT=1`.
 - A headless browser never resizes a live pane (2026-11-27): the server refuses `POST /api/resize/<s>` from a `HeadlessChrome` user agent except for
   throwaway `zz-` sessions (`GHOSTY_HEADLESS_RESIZE=1` on a temp test server). Stubbing `/api/sessions` does not hide live cards: the list comes over
-  the `/ws/status` websocket. Verify UI on a temp-state server, or block `/ws/status` with `route_web_socket` and a silent handler
+  the `/ws/status` websocket. Verify UI on a temp-state server (`node scripts/test-dashboard.js -- <cmd>`), or block `/ws/status` with `route_web_socket` and a silent handler
   (`lambda ws: None`): a sync-API handler that calls `ws.close()` stalls the Playwright run (2026-11-28).
 - The service is `ghosty-sessions` (systemd). Restart it with `scripts/safe-restart.sh`, never during a deploy.
   The guard requires a fresh successful deploy snapshot and refuses unknown or active deployment state.
@@ -203,7 +203,9 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   (`POST /api/send/<s>` `{"keys":"...","by":"<starter>"}`); no owner push, NEEDS YOU row or manager event is raised, and the card shows **needs starter** in
   amber. A `needs-owner` or `needs-manager` line of such a session is not refused: it goes to the starter too. The starter may record yes / no on the
   session's suggestions; any other non-owner sender still gets 409. The starter raises what only the owner can answer in its own STATUS line. Starter gone:
-  the next live session up the chain, else the manager for a chain the manager started, else the owner (today's route).
+  the next live session up the chain, else the manager for a chain the manager started, else the owner (today's route). A stop the starter
+  does not answer within 30 min, or that cannot be typed into its pane, takes that route once (`starter-pending.json` keeps it over a restart). A starter
+  never answers a person-only confirm (`user_ok`) or a hard-floor item for its child: it raises it to the owner from its own session.
   [REFERENCE](docs/REFERENCE.md#sessions-an-agent-session-started-owner-2026-11-30).
 - Owner-reported bug queues are drained, not negotiated (owner, 2026-10-21): work every reported problem through to
   shipped without stopping to ask "which one next?". Keep the queue explicit, rank it yourself, and take the fixes one
