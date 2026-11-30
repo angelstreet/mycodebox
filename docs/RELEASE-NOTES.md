@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The MiniMax task bar is no longer shown as a reply** — the reader showed MiniMax's task list and "Tasks · N background active" as the newest reply, hiding the conversation under "last reply only" · area: reader
+
 - **Waiting test runs take turns** — a freed test slot went to whoever checked first, so one run waited 2 hours while later ones got in; waiting runs now get it in the order they came · area: tests
 
 - **Less CPU for session Git details and the done check** — the session list re-reads a folder's repo, branch and changed-files mark every 30 s instead of every 10 s (a new folder is still read at once) and reads each repository's remote address once, again only when its Git config changes; these values are for display, and deploy, merge and cleanup guards still run their own Git reads. The done check lists a repository's branches with one Git call instead of up to two per word. Also fixed: a repository with no remote showed no project or branch, and a failed Git read wiped what was already known. · area: dashboard
