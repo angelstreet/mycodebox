@@ -25,7 +25,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint, sameFailure } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
-import { standingPass, touchesTested, lineFilesUnchanged, filesText, namingRow } from './tester-related.js';
+import { standingPass, touchesTested, lineFilesUnchanged, filesText, namingRow, separateFixes } from './tester-related.js';
 import { laneAsksWork } from './final-accept.js';
 import { waitsOnOther } from './lane-red-run.js';
 
@@ -182,7 +182,7 @@ Name in your proof the merge that holds each line's work. A line is not unmet on
 }
 
 // Pure: the tester's brief
-export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [], earlier = [], linked = [], landed = [] } = {}) {
+export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [], earlier = [], linked = [], landed = [], fixes: apart = [] } = {}) {
   const dev = r.forSession || r.session;
   const mark = (i) => { const d = deferred.find((x) => x.line === String(i + 1)); return d ? `[DEFERRED until ${d.until}: do not test it, never reopen for it] ` : ''; };
   const lines = parts.length ? parts.map((p, i) => `${i + 1}. ${mark(i)}${p}`).join('\n') : '(none recorded: test the goal itself, as one line)';
@@ -194,6 +194,13 @@ verdict (pass = every line you did not hold holds). It is tested again later; th
 unlanded a reopen is refused, unless the landed change is wrong by itself: then add --landed-fault "<what is wrong in what landed>".
 ` : '';
   const later = waited.length ? `\nLine(s) ${waited.join(', ')} were held by an earlier tester until the task's other requests landed: check them now.\n` : '';
+  // quoted with `>` too: a commit subject must start no "Done when" item
+  const separate = apart.length ? `
+SEPARATE BUG FIX: every line that is not deferred already passed, but this work holds a bug fix that names none of them. No tester
+has seen it: it is why you were started. Check each one on live dev as well, and name your evidence for it in --proof.
+${apart.map((x) => `> ${x.sha.slice(0, 12)} ${markCut(oneLine(x.subject), 300)}`).join('\n')}
+It is not a "Done when" line: if it does not work, file it with found-bug and use the found-bug verdict.
+` : '';
   // quoted with `>` like the earlier verdicts: another task's text must start no "Done when" item
   const fixes = linked.length ? `
 LINKED FIX: this task is linked as the fix of ${linked.length === 1 ? 'a failure' : 'failures'} another task's tester saw. That task stays reopened until you confirm it.
@@ -213,7 +220,7 @@ ${lines}
 ${deferred.length ? 'A DEFERRED line waits on its date (set by the manager or the owner): leave it out; `pass` means every other line holds.\n' : ''}${open}${later}
 What landed: integration ${r.id}, ${r.repo} ${r.branch || ''} merged as ${String(r.mergeSha || '').slice(0, 12)}${r.state === 'deployed' ? `, deployed (${r.deployScope || 'deploy'})` : ', merged (no deploy)'}.
 It is the request this run was started for: the work of a line may be in another merge.
-${landedText(r, landed, parts.length ? parts : [goal].filter(Boolean))}${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}${fixes}
+${landedText(r, landed, parts.length ? parts : [goal].filter(Boolean))}${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}${separate}${fixes}
 Do this:
 1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
    per the vpt-headless-verify skill for a web page). Keep the proof: a screenshot path, a command and its output, a run id.
@@ -271,6 +278,7 @@ export function createTesterWorker({
   openReopensOf = () => [],
   relate = touchesTested,
   sameFiles = lineFilesUnchanged,
+  separate = separateFixes,
   skipUnrelated = () => true,
   now = Date.now,
   log = console,
@@ -301,7 +309,7 @@ export function createTesterWorker({
   }
 
   // why this merge needs no tester, or null: any open question starts one
-  async function unrelatedWhy(r, cwd, lineTexts, deferred, own = null) {
+  async function unrelatedWhy(r, cwd, lineTexts, deferred, own = null, seen = {}) {
     // never for a task with a linked fix to confirm: only a tester can close it
     if (!skipUnrelated() || !r.mergeSha || linkedOf(r.task).length) return null;
     try {
@@ -310,16 +318,22 @@ export function createTesterWorker({
       const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows, failed });
       const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
       if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
+      const requests = requestsOf(r.task);
+      // a deploy that failed since the pass: its merge got no tester and ships with this deploy
+      const carried = [...failed].map((id) => requests.find((q) => q.id === id));
+      // before either way of reusing the pass: a separate bug fix was never judged, whatever lines it edits
+      seen.fixes = [];
+      for (const mergeSha of [...carried.filter((q) => q?.mergeSha && q.repo === r.repo).map((q) => q.mergeSha), r.mergeSha]) {
+        seen.fixes.push(...await separate({ cwd, mergeSha, lines: lineTexts }));
+      }
+      if (seen.fixes.length) return null;
       const why = await lineFilesWhy(r, cwd, lineTexts.filter((_, i) => !deferred.some((d) => d.line === String(i + 1))), rows, passRun);
       if (why) return why;
       // another tester waits for a restart, or one started (or failed to start) since the passing one and gave no verdict: what it is to
       // look at stays open, so only a merge that changes no code may go without one (that tester's own run row stays unjudged)
       const stillOut = pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)
         || rows.slice(rows.indexOf(passRun) + 1).some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
-      const requests = requestsOf(r.task);
-      // a deploy that failed since the pass: its merge got no tester and ships with this deploy, so it must be unrelated too. Only a
-      // deploy of the same repo that covers its scope carries it; anything else cannot be told
-      const carried = [...failed].map((id) => requests.find((q) => q.id === id));
+      // the failed merge must be unrelated too. Only a deploy of the same repo that covers its scope carries it; else it cannot be told
       if (carried.some((q) => !(q?.mergeSha && q.repo === r.repo && r.state === 'deployed' && (r.deployScope === 'full' || (r.deployScope || null) === (q.deployScope || null))))) return null;
       const testedShas = requests.filter((q) => q.repo === r.repo && q.id !== r.id && q.mergeSha).map((q) => q.mergeSha);
       let a = null;
@@ -370,9 +384,10 @@ export function createTesterWorker({
       g = prev ? { goal: prev.goal || '', parts: prev.lineTexts } : { goal: asked?.goal || '', parts: asked?.lines || [] };
     }
     // before any wait for a restart: a skipped merge has nothing to wait for. Not for a due or held line (given its goal, no wait)
+    const seen = {};   // the separate bug fixes that kept a passed task from skipping: the brief names them
     const skip = async () => {
       const lineTexts = linesOf(g), deferred = heldLines(lineTexts, deferredOf(r.task));
-      const why2 = foreign ? null : await unrelatedWhy(r, cwd, lineTexts, deferred, wait ? r.id : null);
+      const why2 = foreign ? null : await unrelatedWhy(r, cwd, lineTexts, deferred, wait ? r.id : null, seen);
       if (runOf(r.id)) return null;
       return why2 && write({ ...base, mode: m, started: false, unrelated: true, skipped: why2, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) });
     };
@@ -397,8 +412,9 @@ export function createTesterWorker({
     const lineTexts = linesOf(g);
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const unlanded = unlandedOf(r.task, r.id);
-    const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }), linked: linkedOf(r.task), landed });   // g.waited: a later run for held lines
-    base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}), ...(unlanded.length ? { unlanded } : {}) };
+    const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }), linked: linkedOf(r.task), landed, fixes: seen.fixes || [] });   // g.waited: a later run for held lines
+    base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}), ...(unlanded.length ? { unlanded } : {}),
+      ...(seen.fixes?.length ? { separateFixes: seen.fixes.map((x) => x.sha) } : {}) };
     if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);

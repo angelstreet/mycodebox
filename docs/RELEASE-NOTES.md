@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A separate bug fix gets its own tester** — a fix shipped under a task whose lines had already passed could be skipped, so nobody else tested it; a fix commit that changes code and names none of the task's lines now starts a tester told to check it · area: testers
+
 - **Fewer good manager questions refused** — a first line such as "This week the invoice is overdue" was refused for starting with "This"; only an opening that points at something unnamed is refused now · area: needs-you
 
 - **A session started by another one keeps its starter right after a dashboard restart** — the first status check had nothing earlier to read, so every starter counted as gone for that check (suggestion 1) · area: harness

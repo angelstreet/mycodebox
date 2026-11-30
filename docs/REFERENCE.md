@@ -2296,7 +2296,16 @@ request queued by the owner's approval keep the task of the request they replace
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
 with `unrelated: true` and its reason in `skipped`, and no tester, when either the lines' own files are unchanged (next
 paragraph) or all of the list after it holds. Both stay off for a linked fix, a builder's code under another task and with the
-switch below.
+switch below. Neither applies to a separate bug fix.
+
+**A separate bug fix gets its own tester** (suggestion 2 of tester-6704601e8c, 2026-11-30, `separateFixes`: a silent-check fix was
+skipped under a task whose line had passed, so no tester saw it). Asked first, once every line stands passed: a non-merge commit
+of this merge, or of a failed deploy it carries, whose subject starts `fix:` / `fix(...)` or names a `bug-<id>`, that changes a code
+file that is not a test, and whose message names none of the task's `suggestion <n> - ` lines (work for a line names it; a task
+with other lines has none to name). The run row lists it in `separateFixes`, and the brief has the tester check it on live dev; a
+broken one is a `found-bug` verdict, since no line covers it. Everything else is a repeat and may be skipped as below. On the 14
+merges skipped until then, 9 would have had a tester: more tester runs, on purpose. **Limit:** a fix whose subject says neither
+(`perf:`, `feat:`, plain wording) is not seen as one. A git error starts a tester.
 
 **The lines' own files are unchanged** (2026-11-30, `lineFilesUnchanged`: one suggestion line got five testers while the two
 files behind it never changed; other code of the task and the "other tester" rules below started them). The earlier pass is
