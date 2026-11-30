@@ -2857,12 +2857,24 @@ function headMetaHtml(n) {
 function fitProj(cell) {
   const multi = cell.parentElement === els.gridPane && !els.gridPane.classList.contains('size-1');
   const name = cell.querySelector('.h .name'), pj = cell.querySelector('.h .proj');
-  cell.classList.remove('proj-off');
+  cell.classList.remove('proj-off', ...HEAD_STEPS);
+  fitHead(cell);
   if (!multi || !name || !pj || !pj.innerHTML) return;
   const cut = (e) => e.scrollWidth > e.clientWidth + 1;
   if (cut(name) || cut(pj) || [...pj.children].some(cut)) cell.classList.add('proj-off');
 }
 window.addEventListener('resize', () => { for (const c of els.gridPane.children) fitProj(c); });
+// The single card on a computer: when its header runs short, drop the model, then the project chip, then the age, so the
+// session name stays readable and no button leaves the card.
+const HEAD_STEPS = ['hd-1', 'hd-2', 'hd-3'];
+function fitHead(cell) {
+  const h = cell.querySelector('.h'), name = h?.querySelector('.name');
+  if (!name || cell.parentElement !== els.cardPane || window.innerWidth <= 720) return;
+  const short = () => name.scrollWidth > name.clientWidth + 1
+    || [...h.querySelectorAll('button')].some((b) => b.offsetWidth && b.getBoundingClientRect().right > h.getBoundingClientRect().right + 1);
+  for (const step of HEAD_STEPS) { if (!short()) return; cell.classList.add(step); }
+}
+new ResizeObserver(() => { for (const c of els.cardPane.querySelectorAll('.cell')) fitProj(c); }).observe(els.cardPane);   // the side panel changes the width without a window resize
 // Centre label of a card header: project · branch · worktree.
 function projHtml(n) {
   const st = state.status[n] || {};
