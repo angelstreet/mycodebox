@@ -371,11 +371,12 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
   send-queue entry is removed, so the message is not typed twice; the kept wake is removed too, except on `stuck`. A removed queue entry is
   logged `send-queued-delivered`, or `send-queued-unsent` when the text is still in the box (`edited`, `stuck`). While a record is unsettled (max 2 min after the send) the queue
   does not type into that session;
-- **the sender is told** when such an entry is dropped as `edited`, because it will never be sent (`tellUnsent`). The dashboard feed always
+- **the sender is told** when such an entry is removed as `edited` or `stuck`, because it will not be retried (`tellUnsent`). Each notice says why;
+  for `stuck` it says to check the box before sending again, as a later Enter may still submit that text. The dashboard feed always
   records it (target, sender, message cut to 160 characters, why). A manager sender (`manager-agent` or a name in `managerSessions`) also gets the
   event `<target>:send-unsent`, which wakes it; a live session named in `by` gets a kept wake (typed directly, never queued). The owner, automatic
   senders, `mac:` senders, a gone session and a send to itself have the feed only. A kept wake is dropped after its two timed attempts, like any
-  other. No notice for `stuck`, nor for a send that was not queued. Logged `send-unsent-notice` (`told`: the routes that took it).
+  other. No notice for the other outcomes, nor for a send that was not queued. Logged `send-unsent-notice` (`told`: the routes that took it).
 - `node scripts/send-drill.mjs` reruns the restart cases against a **real** Claude Code (own server, temp state, private tmux socket; PASS or
   FAIL per case, exit 1 on a failure). Run it after a Claude Code upgrade or a change to the send path; it makes small model calls, so it is
   not part of `npm test`. `--only case,case`, `--cols N`, `--root <checkout>`.
@@ -2160,6 +2161,8 @@ never waits for its own run still going: it is stopped. A request that ends with
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
 in its command line: Node forwards its zero default thresholds. Coverage is on only with `--experimental-test-coverage` (the child
 then has `NODE_V8_COVERAGE` set). `codebox-spawns` shows such a child as `node [node --test file]`.
+Its counts are minimums, and the output says so (`at least N`, `--json` field `note`): a process that starts and exits between
+two scans is missed, more of them under load.
 
 **The whole test output is kept** (2026-11-29, a red run's saved tail named no failing test and had no totals). Each lane test
 run writes everything it printed, URL credentials masked, to `<state>/integration/test-logs/<id>.log` (a run while queued:
@@ -2722,7 +2725,8 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Hold only where it saves a run (2026-11-28).** A re-sent branch is held only when the lane waits for CI (`ci: github`), a `settleMs` is configured (repo or top level), or a workflow on the target (read from the clone's `origin/<target>`) has a `push` trigger. Only two workflows count as not starting on a push: no `push` event, or a tag filter with no branch filter. Branch and path filters are not evaluated; an unreadable file or any git error keeps the hold. The check runs beside the worker after each enqueue and coalesce and clears `settleUntil`. On 2026-11-28 this keeps the hold for virtualpytest and evolai and drops it for mycodebox, website and evolai_app (48 h before: a re-send was folded into a held request 2 times in 56 for mycodebox). A queued request still takes a re-send. Since 2026-11-29 virtualpytest has `settleMs: 0` in `integration.json`: the lane waits for no CI there and `regression.yml` throttles push runs itself, so the 60 s hold only cost time (5 re-sends that morning).
 - **Docs-only fast path (owner 2026-11-14).** A merge whose files are all docs (`isDocFile` in `merge-policy.js`: `*.md`, `docs/` non-code, convention files such as `VERSION.txt` ignored; markdown read at run time is **not** a doc, `isRuntimeDoc`: VirtualPyTest `backend_server/src/agent/skills/{definitions,templates}/`, `features/<name>/skills/` and `features/<name>/lib/knowledge.md`, `README.md` excepted, so a skill-only merge deploys and owes a release note, owner/manager 2026-11-28; `docs/**`, which `read_doc` serves, stays on the fast path) ends `merged` right after the push: no CI wait and no registry deploy, even with `--deploy` (reason `docs-only: deploy <scope> skipped (the next code deploy carries it)`). A self deploy (mycodebox) pulls the live checkout and skips the syntax check and the restart when the pulled range is docs-only (`selfDeploy.restart: 'skipped'`). Measured on int-1a1d97e6aef011feb (VirtualPyTest, `--deploy host`, docs plus one code file): queue 0 s, merge+test+push 27 s, host deploy 3 min 44 s; a docs-only request now ends at the push (~30 s). `scripts/cbsession` gives a docs* name / docs/ branch a 30 min box and a "no lease, no deploy" line.
 - **Deploy starts at once (2026-11-03).** The lane's deploy adapter calls `deployRunner.tick()` right after `deploy request` (`onRequested`), so the runner approves and starts the deploy without waiting for its 30 s poll (`DEPLOY_POLL_MS`, kept as the fallback; the tick is overlap-guarded).
-- **Has the running dashboard loaded the merge? (2026-11-29)** A merged mycodebox request says it in the result message, the own-job wake and `integrate status <id>` / `wait`
+- **Has the running dashboard loaded the merge? (2026-11-29)** Once the restart check has set `times.liveAt`, the first line shows
+  `live since HH:MM:SS UTC` where the lane's `restart scheduled` / `restart pending` note stood (2026-11-30). A merged mycodebox request says it in the result message, the own-job wake and `integrate status <id>` / `wait`
   (`dashboard-load.js`): `Running dashboard: has loaded the merged code (runs <sha>, started HH:MM:SS UTC).`, `... has NOT loaded the merged code <sha> (runs <sha>, ...; restart
   pending, do not check it live yet). Read again: integrate status <id>.`, or `unknown`. It is read each time from the commit the process started on (does it contain the merge?),
   not from the restart plan or `times.liveAt`, which only a passing `restart-check.js` sets. JSON / kv: `dashboardLoaded=yes|no|unknown`. The message sent before the restart
@@ -3366,6 +3370,9 @@ sends on them). Do not add a `page.route()` of your own (it runs before the gate
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
 each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.
+A change that adds or edits any `test/*.test.js` also runs `test/health-watch.test.js` (owner-approved 2026-11-30): it reads every test and
+script for temp folder prefixes missing from `TMP_PREFIXES` (`scripts/health-watch.js`) and no test names it, so a new prefix passed its own
+run and turned main red for the next branch.
 
 `GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window. It exists so a server
 test can prove "no new ask" without waiting a minute (`test/final-accept-wire.test.js`); the live service does not set it.

@@ -5,6 +5,7 @@
 //   codebox-spawns [--seconds 15] [--top 25] [--group <cgroup leaf>] [--json]
 //     by group        new processes per cgroup leaf (cb-<session>.scope, cb-lane.scope, ghosty-sessions.service, ...)
 //     top commands    count, group, parent, command (ids and numbers folded so one loop is one row)
+//   Every count is a minimum (very short processes are missed); the output says so (--json: `note`).
 //   --group limits the commands to one group, e.g. --group ghosty-sessions.service. A process gone before its command line was read
 //   shows as [its name]. Linux only; read-only; it costs about 5 % of one core while it runs.
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
@@ -12,6 +13,9 @@ import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
 const HOME = homedir();
+// A process that starts and exits between two scans is never seen, more of them under load (62 of 100 53 ms ones, 2026-11-30):
+// said in the output, so a total is not read as complete and the wrong process blamed.
+export const LOWER_BOUND = 'counts are minimums: a process that starts and exits between two scans is missed, more of them under load';
 // One loop of commands is one row: the home dir, hashes and long numbers are folded, and only the first words count.
 export function commandKey(cmd, home = HOME) {
   let c = String(cmd || '').trim();
@@ -80,8 +84,8 @@ async function main(argv) {
   const pressure = ((read('/proc/pressure/cpu') || '').split('\n')[0] || '').replace(/ total=.*/, '');
   if (!opt.json) process.stderr.write(`sampling new processes for ${opt.seconds} s ...\n`);
   const s = summarize(await sample(opt.seconds), opt);
-  if (opt.json) { process.stdout.write(`${JSON.stringify({ seconds: opt.seconds, load, pressure, ...s })}\n`); return 0; }
-  const out = [`load ${load} · cpu pressure ${pressure || 'n/a'}`, `${s.total} new processes in ${opt.seconds} s (${(s.total / opt.seconds).toFixed(0)}/s)`, '', '== by group'];
+  if (opt.json) { process.stdout.write(`${JSON.stringify({ seconds: opt.seconds, load, pressure, note: LOWER_BOUND, ...s })}\n`); return 0; }
+  const out = [`load ${load} · cpu pressure ${pressure || 'n/a'}`, `at least ${s.total} new processes in ${opt.seconds} s (${(s.total / opt.seconds).toFixed(0)}/s or more)`, LOWER_BOUND, '', '== by group'];
   for (const [g, n] of s.groups.slice(0, 12)) out.push(`${String(n).padStart(6)}  ${g}`);
   out.push('', `== top commands${opt.group ? ` in ${opt.group}` : ''} (count, group, parent | command)`);
   for (const c of s.commands) out.push(`${String(c.n).padStart(6)}  ${c.group.slice(0, 30).padEnd(30)} ${c.parent.slice(0, 40).padEnd(40)} | ${c.cmd}`);

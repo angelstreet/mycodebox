@@ -45,14 +45,21 @@ export function boxContent(rawLines) {
 // The log line for a queue entry that recovery removed: 'edited' and 'stuck' text is still in the box, so it was not delivered.
 export const queueEventOf = (outcome) => (outcome === 'edited' || outcome === 'stuck' ? 'send-queued-unsent' : 'send-queued-delivered');
 
-// A queued message dropped because someone added text to it ('edited') will never be sent, and its sender is not watching: tell them. The feed
+// Why a queued message recovery removed was not sent, per outcome, and what its sender should do ('stuck' text may still go with a later Enter).
+const UNSENT = {
+  edited: { short: 'someone added text to it', why: 'someone added text to it in the input box before it was submitted. It was left there with their text and will not be sent again.',
+    next: 'Check that session and send it again if it is still needed.' },
+  stuck: { short: 'Enter did not submit it', why: 'pressing Enter did not submit it. It was still in the input box afterwards, and recovery will not press Enter again.',
+    next: 'Check that session before sending it again: the text may still be in its box, or have been submitted since.' },
+};
+// A queued message recovery removed without submitting it will not be retried, and its sender is not watching: tell them. The feed
 // always gets it (the owner, and senders with no route of their own); the manager gets an event, a session a kept wake. A sender's wake is typed
 // directly, never queued, so a notice cannot raise another one. One failing route does not stop the others. -> the routes that took it
-export async function tellUnsent(r, { managers = [], exists, feed, event, wake, log = () => {} }) {
+export async function tellUnsent(r, outcome, { managers = [], exists, feed, event, wake, log = () => {} }) {
   const by = String(r.by || 'owner');
   const text = r.keys.replace(/\s+/g, ' ').trim();
   const excerpt = text.length > 160 ? `${text.slice(0, 160)}…` : text;
-  const why = 'someone added text to it in the input box before it was submitted. It was left there with their text and will not be sent again.';
+  const { short, why, next } = UNSENT[outcome];
   const url = `/?s=${encodeURIComponent(r.session)}`;
   const told = [];
   const route = async (name, fn) => {
@@ -61,14 +68,14 @@ export async function tellUnsent(r, { managers = [], exists, feed, event, wake, 
   await route('feed', () => feed({ title: `Queued message not sent: ${r.session}`, body: `From ${by}: "${excerpt}". Not sent: ${why}`, url, tag: `send-unsent-${r.queueId}` }));
   if (managers.includes(by)) {
     // the queue id comes first: two drops of the same words are two events
-    await route('manager', () => event({ key: `${r.session}:send-unsent`, title: `${r.session}: your queued message was not sent`, body: `${r.queueId} to ${r.session} not sent, someone added text to it: "${excerpt}"`, url, priority: 'default' }));
+    await route('manager', () => event({ key: `${r.session}:send-unsent`, title: `${r.session}: your queued message was not sent`, body: `${r.queueId} to ${r.session} not sent, ${short}: "${excerpt}"`, url, priority: 'default' }));
   } else if (by !== r.session && by !== 'owner') {
     await route('session', async () => {
       if (!(await exists(by))) throw new Error('no session of that name');
-      wake({ session: by, key: `send-unsent:${r.queueId}`, by: 'harness', text: `[mycodebox] Your queued message to ${r.session} was NOT sent: ${why} Message: "${excerpt}". Check that session and send it again if it is still needed.` });
+      wake({ session: by, key: `send-unsent:${r.queueId}`, by: 'harness', text: `[mycodebox] Your queued message to ${r.session} was NOT sent: ${why} Message: "${excerpt}". ${next}` });
     });
   }
-  log({ type: 'send-unsent-notice', session: r.session, by, id: r.queueId, told });
+  log({ type: 'send-unsent-notice', session: r.session, by, id: r.queueId, outcome, told });
   return told;
 }
 
