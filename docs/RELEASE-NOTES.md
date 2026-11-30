@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A headless browser can no longer save the dashboard layout** — a verify run saved a favorite project into the owner's real settings; the server now refuses layout saves from headless Chrome (403 `headless`) except on a test server that sets `GHOSTY_HEADLESS_LAYOUT=1` · area: dashboard
+
 - **Fewer false or incomplete prompts about a session's work** — the unfinished-work check leaves out branches and folders known to be another session's; a tester that starts while an unlanded merge request looks abandoned tells the manager how to release it; and an approval now carries the new round's "Done when" list, which a line break in an item no longer cuts short · area: harness
 
 - **Two changes adding to the temporary-folder list no longer block each other** — when both add names at the same place, the merge keeps both and drops repeats; any other clash in that file still goes back to its author. Six repeated names are gone and a test stops them coming back. · area: harness

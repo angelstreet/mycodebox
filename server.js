@@ -230,7 +230,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
-import { headlessResizeRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
+import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, deleteVerdict } from './session-delete-guard.js';
 import { appendJsonLine } from './jsonl-append.js';
@@ -3835,6 +3835,7 @@ async function handleHttp(req, res) {
   if (p === '/api/layout' && (req.method === 'GET' || req.method === 'PUT')) {
     try {
       if (req.method === 'GET') return json(res, 200, await layoutStore.get());
+      if (headlessLayoutRefused(req.headers['user-agent'])) return json(res, 403, { ok: false, error: 'a headless browser does not save the layout (use scripts/live_check.py, or GHOSTY_HEADLESS_LAYOUT=1 on a temp server)', reason: 'headless' });
       return json(res, 200, await layoutStore.set(await readJsonBody(req)));
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : 500, { ok: false, error: err.message }); }
   }
