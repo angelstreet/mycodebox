@@ -3020,7 +3020,9 @@ function paintReader(cell, n, opts = {}) {
     ? `<div class="rd-actions">${readerCopyButtonHtml(n)}${audioChipHtml(spoken ? { text: spoken, label: 'Read summary aloud' } : { label: 'No summary to read aloud', off: 'No summary in this reply, nothing to read aloud' })}</div>`
     : '';
   const more = full && c.fullPartial ? '<button class="rd-more" data-act="older">\u2191 older conversation</button>' : '';
-  const html = `<button class="rd-more" data-act="${full ? 'less' : 'more'}">${full ? 'last reply only' : '\u2191 earlier conversation'}</button>${more}${body}${actions}`;
+  // No "last reply only" at the top of the reader (owner 2026-11-30, phones; desktop already hid it): that switch is under the composer.
+  const top = full ? '' : '<button class="rd-more" data-act="more">\u2191 earlier conversation</button>';
+  const html = `${top}${more}${body}${actions}`;
   // The freshest payload wins: when a previous paint was deferred because the
   // user is mid-scroll, dataset.pending carries the latest html and the pending
   // is what we want to keep around (and what we'd paint if the user next lands
