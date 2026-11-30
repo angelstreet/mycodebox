@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A merge waiting in the lane no longer runs out a session's time box**: time queued is not on the clock, up to one box and 2 h at most (2026-11-30: 55 min queued ended a 1 h box before the test started). · area: harness
+
 - **The tester waits for the rest of a task** — while another merge request of the same task is queued, running or returned, the tester judges only what has landed and holds the lines that need the rest; a reopen then needs a reason that the landed change itself is wrong, the developer is told what is held, and held lines are tested once everything is in (the manager can release a request that will never come) · area: tester
 
 - **Unsent text in Codex and MiniMax is now protected** — in Codex, a message you had typed but not sent was not seen at all, so a manager or automatic send could submit it with its own text; in MiniMax, one starting like its example text ("Message ...") or below an empty first line was missed. Both are held now · area: dashboard
