@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A follow-up on a never-tested task keeps its checklist** — its tester got only the goal sentence; the task now keeps its "Done when" lines and the tester checks each one · area: testing
+
 - **A builder's code is tested even when filed under another task** — a testing session building approved suggestions now gets its own tester for each change, and an older pass on that other task cannot skip it · area: testing
 
 - **An ignored task id is now said** — a second request for a branch that is still queued keeps its first task, and the reply names the id it did not take and how to use it (run `integrate self-update` on a Mac) · area: integration lane
