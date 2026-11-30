@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Less CPU for session Git details and the done check** — the session list re-reads a folder's repo, branch and changed-files mark every 30 s instead of every 10 s (a new folder is still read at once) and reads each repository's remote address once, again only when its Git config changes; these values are for display, and deploy, merge and cleanup guards still run their own Git reads. The done check lists a repository's branches with one Git call instead of up to two per word. Also fixed: a repository with no remote showed no project or branch, and a failed Git read wiped what was already known. · area: dashboard
+
 - **VirtualPyTest retries when its main is broken; testers see earlier verdicts** — a VirtualPyTest request that is red because main itself fails is now queued again by the lane once main moves (lane setting, live since 2026-11-30). A new tester of a task now gets the earlier testers' verdicts, proof and notes in its brief. · area: integration lane
 
 - An automatic prompt is never read as your answer: a script's `claude -p` run, a scheduled trigger or another session's message no longer answers suggestions, sets a goal or closes a needs-you question, a script run no longer replaces its session's status or closing text, and the "owner replied" event wakes the manager at once instead of after up to 5 minutes. On a Mac your typed answers count once its Stop hook copy is updated; until then use the dashboard. · area: owner questions

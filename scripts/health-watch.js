@@ -485,6 +485,7 @@ export const TMP_PREFIXES = [
   'ghosty-sessusage-',
   'diskfull-',
   'dirs-scan-',
+  'git-info-',
   'altscroll-',
   'viewersnap-',
   'side-panel-',
