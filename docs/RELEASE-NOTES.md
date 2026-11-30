@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A working MiniMax session keeps its last reply** — with tool rows under it, the reader said "no reply yet" · area: reader
+
 - **A switch for the tester skip** — skipping a repeat tester after an unrelated later merge can now be turned off with a live setting (`testerWorker.skipUnrelated: "off"`), with no code change or restart · area: harness
 
 - **The MiniMax task bar is no longer shown as a reply** — the reader showed MiniMax's task list and "Tasks · N background active" as the newest reply, hiding the conversation under "last reply only" · area: reader
