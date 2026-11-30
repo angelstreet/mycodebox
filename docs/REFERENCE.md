@@ -374,7 +374,8 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
 - **a queued message is called sent only once it was submitted** (`Queued message sent` in the feed, `send-queued-delivered`). When the send
   itself confirmed it, at once; else the journal record is held (`awaiting`, saved, so a restart keeps it) and its end reports: the text left the
   box (or no box can be read after the Enter, as on another agent's screen) -> sent; `stuck` / `edited` -> the unsent notice below, never "sent"; given up on (older than the limits above, session gone, box never
-  readable) -> only `send-queued-unconfirmed` in the log. The queue entry is dropped when typed either way, so it is not typed twice. "Left the
+  readable) -> `send-queued-unconfirmed` in the log and one `Queued message not confirmed: <session>` feed item (check the session before
+  sending it again). The queue entry is dropped when typed either way, so it is not typed twice. "Left the
   box" keeps the recovery rules: text added after an Enter that did not take still counts as taken.
 - **the sender is told** when recovery ends a queued message as `edited` or `stuck`, because it will not be retried (`tellUnsent`). This holds with
   or without a restart: without one the queue already removed the entry when it typed it. Each notice says why;
@@ -531,10 +532,14 @@ question: use it. Both lines are kept in the ledger record (`searched`, `whyNotR
 stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
 asking permission to do something itself ("may I ...", "the session would ...") do not need them. Nor does the owner's own
 sign-in on their own device (2026-11-30, an Xcode install was refused twice): "type / enter your Mac (iPhone, Apple ID, Google
-account ...) password" hands nothing over. The exemption is narrow and fails toward the two lines: the phrase ends its clause or
-goes on with a local step ("and select ..."), nothing names a place a value is kept (`.env`, secrets, a vault, a chat, a dashboard),
-its sentence names no file, field, message or us, asks for no second value, and nothing later passes the password on or has "we /
-me / I need" in it. Tokens, keys and "your password" with no device or account named are never exempt.
+account ...) password" hands nothing over. The exemption is closed: it applies only when **every** clause of the question, what and
+options is a listed one, namely that sign-in phrase, "on your Mac", opening / downloading / installing / updating Xcode, the installer,
+the app or the device (from Apple's pages or the App Store), "put it in Applications", "accept the terms", selecting a listed button or
+platform (tvOS, Trust, OK ...), waiting, a time estimate, "it needs your ... sign-in; agents must not use either", and done / later
+answers ("reply: done, or later"). Any other wording keeps the two lines, so word a person-only step with these (`OWN_STEP_CLAUSE_RE`
+in `owner-asks.js`; add a new local step there with a refusal test). A list of forbidden follow-ups is not enough: "DM it over" and
+"press Send" walked through the first version. Tokens, keys and "your password" with no device or account named are never exempt;
+a phone passcode or PIN counts as a secret.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
@@ -935,7 +940,8 @@ row. One stop can show both kinds of doubt and a call is not tied to one, so the
 **Answer popup (TASK-44 phase 11).** One centred popup (owner 2026-11-29: no dialog sits at the bottom) shows every session that needs you
 (the same set the NEEDS YOU strip does, `isOwnersTurn`: `waiting`, a `done` stop on `STATUS: needs-owner`, or another `done` question with a non-pending triage). Each item: the
 question (max 220 chars), the answer buttons from `public/buttons.js` (`yesno` → Yes / No + Reply…,
-`menu` / `either` → one numbered row per option + Reply…, `open` → Reply…), the AI reviewer's pick
+`menu` / `either` → one numbered row per option + Reply…, `open` → Reply…; a question ending in a `[1 a / 2 b / 3 c]` list is `either`,
+each row replying its number, `parseBracketOptions`), the AI reviewer's pick
 pre-highlighted with a ★ (only when the proposal maps to a button that has no `confirm` and the AI
 didn't mark it `owner_needed`), and the bottom line `AI ★ <confidence %>   Jev: continue <p%> · recommended <p%> · ask you <p%>`
 (omitted when Jev didn't run). Cards keep only a one-line "asks you ★" chip; tapping it (or a name on
@@ -2141,7 +2147,8 @@ with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/t
 | `reopen` | `--line <n>`, proof | `tasks.reopen(task, cause: tester)`, the developer is woken once with the line and the proof; its done line is refused while the reopen is open (goal gate `reopenedOf`) |
 | `found-bug` | `--bug <id>` (filed first), proof; optional `--passed <n,n>`: the brief's lines the tester saw pass | task event `tested` (found-bug, with the passed lines); the task is not reopened; an earlier tester reopen of a passed line closes |
 
-Refused: a verdict from the developer session (403), without proof (400), a second verdict for the same request (409). One tester
+Refused: a verdict from the developer session (403), without proof (400), with a proof over 2000 characters (400, nothing is
+recorded: until 2026-11-30 it was cut without a word; an accepted proof is kept and sent to the developer whole), a second verdict for the same request (409). One tester
 per request (`runs.jsonl` row `kind: run`). The developer's own done no longer closes the task: the task's summary carries
 `tested` (the last verdict), and a task is closed only by a `pass` after its last reopen; the developer is free after its done
 (nobody waits on the tester), and a later `reopen` brings it back. The run row is written before the tester starts (a self deploy restarts the server while cbsession runs);
@@ -2158,6 +2165,14 @@ repos only and the others stay `dry`. Read live (no restart: the file is parsed 
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
+
+**The harness closes a tester after its verdict** (owner 2026-11-30, `onClose`, a 60 s server tick). Every verdict posted by a
+`tester-*` session that is 5 minutes old (`CLOSE_AFTER_MS`: time for its done line and a quick `--note`) is closed through the normal
+guarded path (`killSession`, `by: tester-worker`, a row in `session-deletes.jsonl`), and `runs.jsonl` gets `kind: closed`
+(`how: closed`, or `gone` when it had already ended). A refused close (409: uncommitted or unmerged work, a lease, an open owner ask)
+writes `close-refused` and hands the refusal back to the tester once (commit and integrate what matters, discard the rest, release
+the lease); each tick tries again. Still refused 15 minutes later (`HANDBACK_MS`), the manager gets one event
+`tester-close:<tester>:<request>` and a `close-escalated` row; the tick keeps trying. The brief tells the tester it is closed.
 
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
@@ -2940,21 +2955,19 @@ repository, run by the server in its own clone, one request at a time per repo (
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
 - **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` / `checkMainRed` in `integration-lane.js`).** When a
-  run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
-  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A pytest
-  run (VirtualPyTest) is read from the `FAILED` / `ERROR` lines under its `short test summary info` header (`pytestFailures`; default
-  `python3 -m pytest -q -p no:cacheprovider` for a test command that runs `python3 -m pytest`); with a hand-set `baseTest` the pytest names are never appended to it, the whole
-  command runs (the live VirtualPyTest entry is its compound test command); a line that names no test file of the tree turns
-  the check off for that run. `lane_guards.py` prints no such header and already compares with the target itself; a shell check with no
-  test names (bug ids) is not checked.
-  A repo
-  whose failing run names no files (a shell command) is checked only when it sets `baseTest`: that whole command then runs on the target, and
-  red there means main red. Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red: ... nothing to
+  run is red, the lane runs a check on a worktree of the target alone. Failing test files are read from node's failing block (`test at <file>`
+  lines) or from the `FAILED` / `ERROR` lines under pytest's `short test summary info` header (`pytestFailures`; one line there that names no
+  test file of the tree gives no names), and those files alone run again: with `baseTest` from the repo config, else `<test> --` for a test that
+  ends in `npm test`, else `python3 -m pytest -q -p no:cacheprovider` for a test that runs `python3 -m pytest`. `baseTest: false` turns the
+  check off. Pytest names are never appended to a hand-set `baseTest`. With such a `baseTest` and pytest names, or with no names at all (a shell
+  check), the whole `baseTest` command runs on the target instead; without a `baseTest` a run with no names is not checked. `lane_guards.py`
+  prints no pytest header and already compares with the target itself. When the target is red too (every named failing test fails there; in
+  the whole-command form see "VirtualPyTest main red" below), the request is returned with `outcome: main_red` ("main is red: ... nothing to
   fix on the branch") and queued again by itself as a new request each time the target moves past the red commit, by a lane merge or any push
   (the remote tip is read every 30 s while one waits): `by: lane`, `mainRedOf`, same session, deploy, worktree, note and approval (a manager's
   or the owner's, still bound to its commit). Never when the author requested the branch again. A chain is retried for 24 h after its first
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
-  no rebase. A run with one failure of the branch's own is returned as before. Tests: `test/integration-lane-main-red.test.js`.
+  no rebase. A run with one named failure of the branch's own is returned as before (the whole-command limit is below). Tests: `test/integration-lane-main-red.test.js`.
 - **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
   command as `test`: keep the two the same when `test` changes. In that whole-command form the lane compares failures only when both
   runs name pytest tests; otherwise (the shell check, an unnamed failure) it cannot tell them apart: a branch's own failure on an

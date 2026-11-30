@@ -169,7 +169,14 @@ const REF = /\b(?:none (?:left|open|remaining) (?:except|but)|(?:the )?same (?:i
 export const refOf = (t) => { const m = REF.exec(String(t || '').replace(/[*`"]+/g, '')); return m ? Number(m[1]) : null; };
 // The session says the item is already done ("Built and merged", "already built"): never open, never the owner's. "Not built" is not.
 const BUILT = /\b(?:built and merged|built, (?:tested and )?merged|(?:already|now) (?:built|merged|shipped|done)|(?:was|is|got) (?:built|merged|shipped)(?: and merged)?)\b/i;
-export const saysBuilt = (t) => BUILT.test(String(t || '').replace(/[*`]+/g, ''));
+// "Nothing is built", "until it is built": a negation or a condition earlier in the same clause makes it no report (2026-11-30: a yes was refused).
+// In doubt the item stays open.
+const BUILT_NEGATED = /\b(?:nothing|not|never|no|none|nor|neither|without|until|unless|before|after|once|when|whether|if)\b|n['’]t\b/i;
+const CLAUSE_END = /[.!?;:,()\n—–]|\s-\s/;
+export function saysBuilt(t) {
+  const s = String(t || '').replace(/[*`]+/g, '');
+  return [...s.matchAll(new RegExp(BUILT.source, 'gi'))].some((m) => !BUILT_NEGATED.test(s.slice(0, m.index).split(CLAUSE_END).pop()));
+}
 // Two wordings of one item (the session's second list rewords the first): most of the content words are shared.
 const words = (t) => new Set(keyOf(String(t)).split(' ').concat(String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(10, 40)).filter((w) => w.length > 3));
 // the opening clause, word stems ("judges" / "judged", "refuses" / "refused" are one word)
@@ -236,6 +243,31 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     catch (e) { log.error?.('[suggestions] save', e.message); }
   }
   if (fresh) save();
+  // once: the one record this session's own "Nothing is built" marked built, which refused the manager's yes. Only it: others are reported, not changed.
+  {
+    const r = st.s['owner-yes-mycodebox-20261130'];
+    const i = r?.items?.find((x) => x.n === 1 && x.answer === 'built' && x.via === 'listed' && x.text?.includes('Nothing is built into the live records'));
+    if (i) {
+      Object.assign(i, { answer: 'yes', by: 'manager', via: 'correction', why: 'recorded as built from the words "Nothing is built"; the manager said yes' });
+      delete i.built;
+      delete r.clear;
+      save();
+    }
+  }
+  // once: close reasons the old code cut at 300 (bug-761c92fc) are put back from the journal, which kept them whole. Only a stored 300 with a
+  // longer journal text that starts with it changes: a whole reason of exactly 300 stays.
+  if (!st.cutWhys) {
+    const cut = [...Object.entries(st.s).flatMap(([session, r]) => (r.items || []).map((i) => [session, i])), ...(st.backlog || []).map((i) => [i.session, i])]
+      .filter(([, i]) => i.closeWhy?.length === 300);
+    let rows = [], restored = 0;
+    if (cut.length) try { rows = readFileSync(journal, 'utf8').split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); } catch {}
+    for (const [session, i] of cut) {
+      const full = rows.findLast((e) => e.session === session && e.n === i.n && e.closed && String(e.why).length > 300 && String(e.why).startsWith(i.closeWhy))?.why;
+      if (full) { i.closeWhy = full; restored++; }
+    }
+    st.cutWhys = now();   // written with the next save; until then the same pass finds the same file
+    if (restored) { save(); log.log?.(`[suggestions] restored ${restored} close reason(s) cut at 300`); }
+  }
   // Items recorded before the reference / built rules (2026-11-27): a line pointing at an earlier item is a duplicate, an item the session reported
   // built (itself, or a later line naming it) is built. Only open or owner-parked items change; idempotent, run at start. -> number of items changed
   function reconcile() {

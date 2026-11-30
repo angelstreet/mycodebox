@@ -8,6 +8,24 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A follow-up on a reopened task keeps its ID** — a new session taking one over got a new ID, so the tester checked the new task and the old record never updated; `cbsession -R <task>` now keeps it while the task is reopened · area: tasks
 - **The saved draft flag sees a draft above a tall command list** — it read only the last 14 lines, so cards and automatic decisions could treat the box as empty while sends were held; it now uses the same reader as the hold · area: sends
+- **A lighter status line** — every open Claude session redraws it, and each redraw started `jq` up to five times; it now starts it once, with the same text and saved files (a redraw measured about 140 ms before and 40 ms after) · area: harness
+
+- **The summary reminder also waits after messages the dashboard did not send** — a background-job notice, another session's message or a line typed in the terminal now starts the same 2-minute hold (Claude sessions, which report them), so the reminder no longer lands on top of them · area: done check
+
+- **"Nothing is built" no longer marks a suggestion as built** — a negated or conditional wording (nothing, not, never, until, if, once) earlier in the same clause is not a build report, so the item stays open for its yes or no. The one record this hid from the manager is put back · area: manager
+
+- **Close reasons that were cut at 300 characters are whole again** — before the over-long reason was refused, it was cut with no mark. The dashboard restores those once, on start, from the suggestion journal, which kept them in full · area: manager
+
+- **A tester's proof is no longer cut without a word** — a proof over 2,000 characters is refused with its length, nothing is recorded, and the developer gets an accepted proof whole when a task is reopened · area: harness
+
+- **A password cannot slip into an owner question beside a sign-in step** — the own sign-in exception accepts only listed on-device steps and done / later answers; any other wording, and a request for a phone passcode, is checked as a secret request · area: sessions
+
+- **A tester closes itself after its verdict** — testers stayed open after posting their verdict until someone closed them by hand; the harness now closes each one 5 minutes after the verdict, hands a refused close (unsaved work, a lease) back to the tester once, and tells the manager once if it is still refused 15 minutes later · area: tester
+
+- **The answer popup offers the real choices** — a question ending in a list like "[1 paid account / 2 free / 3 later]" now gets one button per option that replies with its number, instead of "Yes, continue" · area: sessions
+
+- **The feed says when a queued message could not be confirmed** — when mycodebox gives up without knowing the result, you can check the session instead of seeing nothing · area: sessions
+
 - **The MiniMax task bar is hidden in all its forms** — once the work finished, the bar ("✓ Tasks · 1 result ready") still showed as the reply · area: reader
 
 - **A session waiting on something is no longer left unwoken after a short last turn** — a pane ending on `STATUS: waiting` read as idle, which silently dropped its wake; it now counts as a finished turn, and any wake dropped before it was sent leaves a `parked_wake_dropped` record the daily health check counts · area: manager
@@ -16,7 +34,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A half-typed Claude command is no longer submitted by a manager or automatic send** — with the command list open under the box (after `/` or `/m`), the dashboard saw no unsent text and sent its own message on top of it. The text is now held whatever the list's height · area: dashboard
 
-- **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing tests from pytest runs, re-runs them on main alone and, when they fail there as well, returns the branch as "main is red" and queues it again after the next merge; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
+- **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing test names from pytest runs and checks them against main alone (the failing files, or the whole test command when `baseTest` is set, as in the live VirtualPyTest setting); when main fails them too, the branch comes back as "main is red" and is queued again when main moves; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
 
 - **The session that started a session for you can close it again** — a session started at your request could be closed only by you, even when its starter had opened it by mistake (2026-11-30: a review started on the wrong model). Its own starter may now close it too; any other agent is still refused · area: sessions
 

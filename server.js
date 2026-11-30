@@ -1376,6 +1376,10 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
     await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: 180000 });
   },
   sendToSession: (name, text) => harnessSend(name, text),
+  // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
+  closeSession: (name) => killSession(name, name, { by: 'tester-worker', meta: { why: 'tester verdict recorded' } }),
+  onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
+    body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
   loadedOf: (r) => dashboardLoad(r),   // a self deploy's tester waits for the restart that loads its code
   onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
@@ -1394,6 +1398,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   log: { error: (...a) => console.error(...a) } });
 // a tester waiting for the restart that loads its code (also what starts it in the process that restart brought up)
 setInterval(() => testerWorker.onLoaded().catch((e) => console.error('[tester]', e.message)), 30000).unref();
+// a tester whose verdict is recorded is closed (tester-worker.js onClose): no finished tester stays open
+setInterval(() => testerWorker.onClose().catch((e) => console.error('[tester] close', e.message)), 60000).unref();
 // a deferred line whose day came, or a held line whose parts are all in, gets its tester even when the task is not deployed again
 setInterval(() => testerWorker.onDue(tasks.read()).then(() => testerWorker.onHeld(tasks.read())).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
 // Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.
@@ -1768,7 +1774,7 @@ const laneQueueOf = (n) => { try { return integrationLane.queueSpans(n); } catch
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
 const doneCheck = createDoneCheck({
-  finalAccepted, handedOff, lastMessageAt: (n) => lastSend.at(n),
+  finalAccepted, handedOff, lastMessageAt: (n) => Math.max(lastSend.at(n) ?? 0, reporter.messageAt(n) ?? 0) || null,
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: checkDraft, skipSession: checksSkip,
@@ -3043,6 +3049,7 @@ function reportQueuedSent(e, extra = {}) {
 function queuedRecordEnded(r, how) {
   if (how === 'taken') return reportQueuedSent({ session: r.session, by: r.by, id: r.queueId, keys: r.keys });
   logEvent({ type: 'send-queued-unconfirmed', session: r.session, by: r.by, id: r.queueId, text: r.keys.slice(0, 200) });
+  push.record({ title: `Queued message not confirmed: ${r.session}`, body: `Could not confirm it was sent; check the session before sending it again: "${oneLine(r.keys, 120)}"`, url: `/?s=${encodeURIComponent(r.session)}`, tag: `send-queue-${r.session}` });
 }
 // A delivery a restart or a swallowed Enter left behind was settled (send-journal.js). Unless it never reached the box, the copies that would
 // type it a second time go: its queue entry and its kept wake.

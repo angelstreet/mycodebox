@@ -53,6 +53,23 @@ test('the exemption lets no secret or value request through', () => {
   }
 });
 
+test('hand-over wordings no list foresaw stay refused: the exemption knows only its own steps (tester, 2026-11-30)', () => {
+  for (const t of [
+    'Type your Mac password. Then DM it over.', 'Type your Mac password. Then WhatsApp it over.', 'Type your Mac password. Pass it on.',
+    'Type your Mac password. Leave it in the notes.', 'Enter your Google account password. Submit it.',
+    'On the signup page of the build service, enter your Apple ID password.', 'Type your Mac password. Mail a copy over.',
+    'Type your Mac password. The password goes in the box.', 'Type your Mac password and press Send.', 'Type your Mac password. Do the same for Claude.',
+    'Reply with your iPhone passcode.', 'Reply with your iPhone PIN.', 'Type your Mac password. Zorb it across.', 'Type your Mac password, then reply.',
+    'Type your Mac password and select tvOS and shout it.', 'Open the build service. Type your Mac password.', 'Type your Mac password when the form asks.',
+    'Type your Mac password. | 1 - Done | 2 - DM it', 'Please install Xcode on your Mac so we can read the password. Type your Mac password.',
+  ]) {
+    assert.equal(asksOwnerForValue(t), true, t);
+    assert.equal(asksOwnerForValue(t, { secretOnly: true }), true, t);
+    const r = checkAsk({ ...XCODE, what: t });
+    assert.equal(r.ok, false, t);
+  }
+});
+
 test('real secret asks stay refused through the whole gate, also next to a sign-in step', () => {
   for (const floor of FLOORS.filter((f) => f === 'credentials' || f === 'owner_fact')) {
     const why = floor === 'credentials' ? XCODE.why : 'Only you know this: it is your personal preference.';

@@ -367,7 +367,7 @@ const OWN_WORK_VERB_RE = /^(?:copy|copies|uploads?|saves?|updates?|stores?)$/i;
 const PLAIN_KEY_BEFORE = '(?:remote|remote[- ]control|ir|infrared|keyboard|arrow|number|digit|colou?r|channel|volume|power|home|back|menu|media|hot|shortcut|function|primary|foreign|unique|sort|cache|config|dictionary|translation|i18n|map|object|json|idempotency)';
 const PLAIN_KEY_AFTER = '(?:press(?:es)?|strokes?|events?|bindings?|codes?|frames?|names?|metrics?|points?|findings?|steps?|features?|reasons?|questions?|facts?|results?|items?|things?|differences?|lines?)';
 const SECRET_KEY = `(?<!\\b${PLAIN_KEY_BEFORE}[ _-])keys?\\b(?![ -]${PLAIN_KEY_AFTER}\\b)`;
-const SECRET_WORDS = `(?:secrets?|passwords?|passphrases?|tokens?|api[ _-]?keys?|${SECRET_KEY}|credentials?|certificates?|certs?|logins?(?!\\s+page)`
+const SECRET_WORDS = `(?:secrets?|passwords?|passphrases?|passcodes?|(?:iphone|ipad|phone|sim|bank(?: card)?)[ -]pins?|tokens?|api[ _-]?keys?|${SECRET_KEY}|credentials?|certificates?|certs?|logins?(?!\\s+page)`
   + '|(?:database|db|webhook|connection)[ _-](?:urls?|strings?)|(?:recovery|seed)[ _-](?:phrases?|codes?)|service[- ]account (?:file|json))';
 // a *_URL setting is a secret only where such a URL carries a password or token
 const SECRET_NAME = '(?:[A-Z0-9_]*_(?:SECRET|TOKEN|KEY|PASSWORD|PASSPHRASE|PASS|PWD|PIN|PAT|COOKIE|LOGIN|CREDENTIALS?|DSN)S?'
@@ -393,30 +393,39 @@ const DROP_PLACE_RE = /^\s+(?:in|into|here|to (?:me|us))\b/i;
 const ANY_VALUE = valueWords(false), SECRET_VALUE = valueWords(true);
 const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,40}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\byes,\s+(?:and\s+)?|\b(?:controller|dongle|blaster|emitter)\s+(?:(?:now|still)\s+)?|\b(?:do not|don't|never|no need to)\s+)$/i;
 // The owner typing their OWN device or account password where their device asks for it hands nothing over: there is no value to
-// search for or reuse (2026-11-30: an Xcode install was refused twice for "type your Mac password"). Narrow on purpose, and it
-// fails toward a refusal: only "type / enter your <own device or account> password", ending the clause or going on with a local
-// step; never when the text names a place a value is kept, its sentence names us or a file, or a later phrase passes it on.
+// search for or reuse (2026-11-30: an Xcode install was refused twice for "type your Mac password"). The exemption is closed: it
+// applies only when EVERY clause of the whole ask is one listed here. A list of forbidden follow-ups was tried first and "DM it
+// over", "Pass it on" and "press Send" walked through it (tester, same day): anything unknown now keeps the refusal.
 const OWN_THING = '(?:mac(?:book)?|pc|computer|windows|iphone|ipad|phone|tablet|apple id|apple account|google account|microsoft account)';
-const OWN_SIGN_IN_RE = new RegExp(`\\b(?:type|enter)s?\\s+your\\s+(?:own\\s+)?${OWN_THING}(?:\\s+(?:account|admin|login|user))?(?:\\s+and)?\\s+(?:password|passcode|pin)(?:\\s+yourself)?`
-  + '(?:\\s+when\\s+(?:asked|prompted)|\\s+when\\s+(?:(?!you\\b)[\\w-]+\\s+){1,3}?(?:asks|prompts)(?:\\s+(?:you|for it))?)?'
-  + `(?:\\s+on\\s+your\\s+(?:own\\s+)?${OWN_THING})?`
-  + '(?=\\s*(?:$|[.,;|)\\n]|(?:and|then)\\s+(?:select|tick|click|tap|open|accept|approve|continue|wait|press|choose)\\b))', 'gi');
-const KEPT_PLACE_RE = /\.env\b|\b(?:github|gitlab|secrets?|vault|keychain|password manager|chat|dashboard|settings (?:page|file))\b/i;
-const OUR_SIDE_RE = /\b(?:files?|forms?|fields?|config\w*|terminal|ticket|message|session|agent|manager|script|server|repl(?:y|ies)|(?:to|for) (?:me|us)|(?:send|tell|give|show) (?:me|us)|so (?:i|we|it)\b)/i;
-// anything later that points back at the password, or has us in it ("I installed it" as an option stays fine)
-const PASSED_ON_RE = /\b(?:send|paste|give|share|copy|add|put|save|store|write|tell|reply|respond|answer|upload|type|enter|forward|message|post|drop|set|provide|include|note|text|e-?mail|hand|show|report|use|need|want|record|keep)\w*\b[^.;|\n]{0,30}?\b(?:it|them|that|this|these|both|the same|one|the (?:password|passcode|pin))\b|\b(?:we|us|me|our|my|here|below|above|I(?:'ll| will| need| want| can))\b/i;
-const SENTENCE_END_RE = /[.?!](?=\s|$)|[|\n]/;
-function withoutOwnSignIn(text) {
-  if (KEPT_PLACE_RE.test(text)) return text;
-  return text.replace(OWN_SIGN_IN_RE, (hit, at) => {
-    const after = text.slice(at + hit.length);
-    const rest = after.split(SENTENCE_END_RE)[0], sentence = `${text.slice(0, at).split(SENTENCE_END_RE).pop()} ${rest}`;
-    // a second secret in the same sentence would lose the verb it hangs on ("type your Mac password, then the API key")
-    return OUR_SIDE_RE.test(sentence) || ANY_VALUE.word.test(rest) || ANY_VALUE.name.test(rest) || PASSED_ON_RE.test(after) ? hit : 'sign in yourself';
-  });
-}
+const OWN_SIGN_IN = `(?:type|enter)\\s+your\\s+(?:own\\s+)?${OWN_THING}(?:\\s+(?:account|admin|login|user))?(?:\\s+and)?\\s+(?:password|passcode|pin)(?:\\s+yourself)?`
+  + '(?:\\s+when\\s+(?:asked|prompted|(?:xcode|the installer|the (?:mac|phone|device)|it)\\s+(?:asks|prompts)(?:\\s+(?:you|for it))?))?'
+  + `(?:\\s+on\\s+your\\s+(?:own\\s+)?${OWN_THING})?`;
+const APP = '(?:it|xcode(?:\\s+\\d+(?:\\.\\d+)*)?|the (?:installer|app|update))';
+const BUTTON = '(?:tvos|ios|watchos|visionos|trust|allow|ok|yes|continue|agree|accept|install|finish|next|done)';
+const OWN_CREDENTIAL = `your\\s+(?:own\\s+)?${OWN_THING}\\s+(?:sign-in|login|password|passcode)`;
+// whole sentences: how long it takes, and why it is the owner's
+const OWN_STEP_SENTENCE_RE = new RegExp(`^(?:about \\d+ (?:minutes?|hours?)|it needs ${OWN_CREDENTIAL}(?: and ${OWN_CREDENTIAL})?(?:; agents (?:must not|may not|never|cannot) use (?:either|them|it))?)$`, 'i');
+// single clauses: local install steps and plain done / later answers
+const OWN_STEP_CLAUSE_RE = new RegExp('^(?:(?:please|then|and|or)\\s+)*(?:' + [
+  OWN_SIGN_IN,
+  `on your ${OWN_THING}`,
+  `(?:open|launch|install|download|update|unlock) (?:${APP}|your ${OWN_THING})(?: from (?:developer\\.apple\\.com(?:/[\\w./-]*)?|the (?:mac )?app store))?(?: with your (?:free )?apple id)?(?: once)?(?: on your ${OWN_THING})?(?: so we can (?:build|test|run) the (?:tv )?app(?: in the (?:free )?simulator)?)?`,
+  '(?:put|move|drag) it (?:in|into|to) (?:the )?applications(?: folder)?',
+  'accept the (?:terms|licen[cs]e|agreement)',
+  `(?:select|tick|click|tap|choose|press) (?:the )?${BUTTON}(?: to (?:finish|install))?`,
+  'wait(?: for it)?(?: to finish)?',
+  '(?:\\d\\s*[-.):]?\\s*)?(?:done|later|not now|i installed it|i did it)',
+].join('|') + ')$', 'i');
+const isOwnSignInOnly = (text) => new RegExp(`\\b${OWN_SIGN_IN}\\b`, 'i').test(text)
+  // "reply" is a step only when what to reply is "done": a bare "then reply" could mean "with it"
+  && text.replace(/\breply:?\s+(?=done\b)/gi, '').split(/[.?!](?=\s|$)|\||\n| \/ /).map((x) => x.trim()).filter(Boolean).every((sentence) => OWN_STEP_SENTENCE_RE.test(sentence)
+    // "your Apple ID and password" is one sign-in: it must not be cut at its "and"
+    || sentence.replace(new RegExp(OWN_SIGN_IN, 'gi'), (m) => m.replace(/\s+and\s+/gi, '\u0000'))
+      .split(/[,;:]|\s+(?=(?:and|then|or)\s)/i).map((c) => c.replace(/\u0000/g, ' and ').trim()).filter(Boolean)
+      .every((c) => OWN_STEP_CLAUSE_RE.test(c)));
 export function asksOwnerForValue(text, { secretOnly = false } = {}) {
-  const s = withoutOwnSignIn(String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code'));
+  const s = String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code');
+  if (isOwnSignInOnly(s)) return false;
   const re = secretOnly ? SECRET_VALUE : ANY_VALUE;
   if (re.fromOwner.test(s)) return true;
   for (const m of s.matchAll(re.direct)) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyStall } from '../stall.js';
-import { deriveButtons, questionKind, needsOwner, lastQuestion, parseAlternatives, listQuestions, displayQuestion, reflowPane } from '../public/buttons.js';
+import { deriveButtons, questionKind, needsOwner, lastQuestion, parseAlternatives, listQuestions, displayQuestion, reflowPane, parseBracketOptions } from '../public/buttons.js';
 
 const RULE = '─'.repeat(60);
 const finished = (body) => [...body.split('\n').map((l, i) => (i === 0 ? `⏺ ${l}` : `  ${l}`)), '', '✻ Baked for 1m · done 3:59 PM', RULE, '❯ ', RULE, '  ⏵⏵ bypass permissions on'];
@@ -574,4 +574,17 @@ test('parseManagerItems: title stops at the first sentence, not at decimal point
   assert.equal(c.title, 'OpenRouter credit $-0.20 (NEGATIVE — money side).');
   assert.match(c.body, /Owner-only carve-out per brief/);
   assert.match(c.body, /mm-manager logged-only/);
+});
+
+test('a bracketed "[1 a / 2 b / 3 c]" list gets one button per option, never "Yes, continue"', () => {
+  const question = 'which route for the app on a real TV? [1 paid developer account (~99 USD/year), installed remotely / 2 a TV at home, free account / 3 simulator only for now]';
+  const stall = { case: 'owner_decision', status: 'needs-owner', question, excerpt: `${question}\nCrunched for 3s` };
+  const d = deriveButtons({ state: 'done', stall, triage: null });
+  assert.equal(d.kind, 'either');
+  assert.deepEqual(d.buttons.map((b) => [b.id, b.text]), [['o1', '1'], ['o2', '2'], ['o3', '3'], ['reply', undefined]]);
+  assert.match(d.buttons[0].label, /^1 · paid developer account/);
+  assert.match(parseBracketOptions(question)[0].label, /USD\/year/);
+  assert.deepEqual(parseBracketOptions('then tell me [1 done / 2 later].').map((a) => a.label), ['done', 'later']);
+  assert.deepEqual(parseBracketOptions('Deploy? [1) now (recommended) / 2) tonight]').map((a) => [a.label, a.recommended]), [['now', true], ['tonight', false]]);
+  for (const t of ['see [1] and [2]', 'ratio [1 / 2]', '[2 a / 3 b]', '[1 only]', '[1 a / 2 b] was done, continue?', 'pick [a / b]', 'dates [1 May 2026]']) assert.equal(parseBracketOptions(t), null, t);
 });
