@@ -10,7 +10,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A half-typed Claude command is no longer submitted by a manager or automatic send** — with the command list open under the box (after `/` or `/m`), the dashboard saw no unsent text and sent its own message on top of it. The text is now held whatever the list's height · area: dashboard
 
-- **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing tests from pytest runs, re-runs them on main alone and, when they fail there as well, returns the branch as "main is red" and queues it again after the next merge; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
+- **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing test names from pytest runs and checks them against main alone (the failing files, or the whole test command when `baseTest` is set, as in the live VirtualPyTest setting); when main fails them too, the branch comes back as "main is red" and is queued again when main moves; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
 
 - **The session that started a session for you can close it again** — a session started at your request could be closed only by you, even when its starter had opened it by mistake (2026-11-30: a review started on the wrong model). Its own starter may now close it too; any other agent is still refused · area: sessions
 
