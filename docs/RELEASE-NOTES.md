@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Merged frontend worktrees are removed again** — the cleanup after a merge kept every worktree that held a TypeScript build cache file, which only the daily cleanup treated as a cache · area: disk
+
 - **A finished turn's time is read in Paris time** — the dashboard read the "done 5:58 PM" stamp of an agent as UTC, so a turn that ended an hour ago looked a day old after each restart; idle done testers were never closed because of it · area: sessions
 - **A failure fixed under a follow-up task no longer leaves the first task reopened** — the follow-up is linked to it, its tester is shown the failure, and only a pass that confirms it is gone closes the old reopen. Before, the old task stayed reopened although fixed · area: harness
 
