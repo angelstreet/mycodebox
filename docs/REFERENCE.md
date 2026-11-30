@@ -360,13 +360,20 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
 - every send that presses Enter is written to `<state>/send-journal.json` before the paste and removed once it left the box;
 - shutdown waits (max 12 s) until no send is between its paste and its Enter;
 - each poll tick, before the send queue, `sweep()` looks at what a restart, a crash or a swallowed Enter left behind. It presses Enter **once**
-  (event `send-resubmit`), and only when the **whole** box, every wrapped row, equals the typed text (spaces ignored; `[Pasted text #n +K lines]`
-  with the matching K, alone in the box, for 10 min), unchanged between two reads. Anything added or different is never submitted. A text under
+  (event `send-resubmit`), and only when the **whole** box, every wrapped row, equals the typed text (spaces ignored), unchanged between two
+  reads. Anything added or different is never submitted. A long paste shows only `[Pasted text #n +K lines]`: the captures between a long
+  send's paste and its Enter record that label (`paste` in the journal), and only that exact one, alone in the box, counts, for 10 min.
+  Claude Code does not reuse a number within a session, so another paste of the same size is left alone. If the process died before it saw the
+  label, a lone placeholder with the matching K counts for 1 min only; within that minute a person's own same-size paste put in its place
+  would still be submitted. A text under
   20 characters counts for 1 min, a text that already got its Enter for 2 min, any record for 24 h;
 - the outcome is logged as `send-recovery` (`resubmitted`, `gone`, `edited`, `stuck`, `not_typed`). Unless it never reached the box, the matching
   send-queue entry is removed, so the message is not typed twice; the kept wake is removed too, except on `stuck`. A removed queue entry is
   logged `send-queued-delivered`, or `send-queued-unsent` when the text is still in the box (`edited`, `stuck`). While a record is unsettled (max 2 min after the send) the queue
   does not type into that session.
+- `node scripts/send-drill.mjs` reruns the restart cases against a **real** Claude Code (own server, temp state, private tmux socket; PASS or
+  FAIL per case, exit 1 on a failure). Run it after a Claude Code upgrade or a change to the send path; it makes small model calls, so it is
+  not part of `npm test`. `--only case,case`, `--cols N`, `--root <checkout>`.
 
 The immediate Enter retry reads the whole box too (a draft over about 12 rows used to read as submitted) and does not press when text was added.
 

@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { tmp } from './helpers-tmp.js';
 import { createSendJournal, boxContent, matchDraft, promptDraft, typedDraft, queueEventOf } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
@@ -37,6 +38,14 @@ test('matchDraft: only the whole box counts as ours', () => {
   assert.equal(matchDraft('[Pasted text #1 +4 lines] my own words', four), 'mixed');
   assert.equal(matchDraft('[Pasted text #1 +4 lines]', four, { ageMs: 3600_000 }), 'other', 'an old placeholder could be anybody\'s');
   assert.equal(matchDraft('[Pasted text #1]', 'word '.repeat(240)), 'ours');
+  // our placeholder was seen: only that exact one, for 10 minutes
+  const seen = { paste: '[Pasted text #3 +4 lines]' };
+  assert.equal(matchDraft('[Pasted text #3 +4 lines]', four, { ...seen, ageMs: 5 * 60_000 }), 'ours');
+  assert.equal(matchDraft('[Pasted text #4 +4 lines]', four, { ...seen, ageMs: 1000 }), 'other', "a person's own paste of the same size");
+  assert.equal(matchDraft('[Pasted text #3 +4 lines]', four, { ...seen, ageMs: 11 * 60_000 }), 'other');
+  // never seen: the line count alone, for a minute
+  assert.equal(matchDraft('[Pasted text #1 +4 lines]', four, { ageMs: 59_000 }), 'ours');
+  assert.equal(matchDraft('[Pasted text #1 +4 lines]', four, { ageMs: 61_000 }), 'other');
   assert.equal(matchDraft('look at [Image #2] please', 'look at /home/u/.ghosty/uploads/1-a.png please'), 'ours');
 });
 
@@ -204,6 +213,38 @@ test('promptDraft: an emptied box reads as submitted, not as unreadable', async 
   assert.equal(promptDraft('$ ls\n'), null);
   const r = await confirmDelivered({ text: MSG, draftNow: async () => promptDraft(EMPTY), pressEnter: async () => {}, sleep: async () => {} });
   assert.equal(r.submitted, true);
+});
+
+test('the placeholder seen before the Enter is kept across a restart: only that one is submitted', async () => {
+  const text = 'one\ntwo\nthree\nfour\nfive';
+  for (const [after, enters] of [['[Pasted text #2 +4 lines]', 1], ['[Pasted text #3 +4 lines]', 0]]) {
+    const file = tmpFile();
+    const a = rig({ file });
+    const id = a.journal.begin({ session: 's', text }); a.journal.pasted(id);
+    a.journal.shown(id, EMPTY);   // not rendered yet: nothing learned
+    a.journal.shown(id, pane(['[Pasted text #2 +4 lines]']));
+    a.journal.shown(id, EMPTY);
+    const b = rig({ file, screen: pane([after]) }); b.t = a.t + 3000;
+    await b.journal.sweep();
+    assert.equal(b.enters, enters, after);
+  }
+});
+
+test('shown(): a placeholder that turns out not to be alone, or of another size, is not ours', () => {
+  const j = rig().journal;
+  const id = j.begin({ session: 's', text: 'one\ntwo\nthree' });
+  j.shown(id, pane(['[Pasted text #1 +9 lines]']));
+  assert.equal(j.list()[0].paste ?? null, null);
+  j.shown(id, pane(['[Pasted text #1 +2 lines]']));
+  assert.equal(j.list()[0].paste, '[Pasted text #1 +2 lines]');
+  j.shown(id, pane(['[Pasted text #1 +2 lines] [Pasted text #2 +2 lines]']));
+  assert.equal(j.list()[0].paste, null);
+});
+
+test('server wiring: the captures between the paste and the Enter are shown to the journal', () => {
+  const s = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(s, /sendJournal\.shown\(entry, p\)/);
+  assert.match(s, /waitSettled\(\{ capture: look,/);
 });
 
 test('a queue entry whose text stayed in the box is not logged as delivered', () => {
