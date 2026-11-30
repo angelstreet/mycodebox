@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
 import { createGoalStore, approvedRound, taskPartsOf, taskLinesOf, fullLinesOf, quotedGoalOf, OLD_GOAL_MAX, OLD_GOAL_UNTIL } from '../goal-check.js';
 import { goalOf, markCut, CUT_MARK } from '../status-honesty.js';
-import { suggestionsIn, createSuggestions, ITEM_MAX } from '../suggestions.js';
+import { suggestionsIn, createSuggestions, saysBuilt, ITEM_MAX } from '../suggestions.js';
 import { testerBrief } from '../tester-worker.js';
 
 const LONG = 'On the live dashboard, no item of the other project shows under Needs you or the suggestions list, and an item of this project still does, with a screenshot of each';
@@ -103,4 +103,22 @@ test('close reasons the old code cut at 300 are restored from the journal once; 
   assert.equal(d.backlog[0].closeWhy, full);
   assert.equal(d.other, 'kept');
   assert.ok(d.cutWhys);
+});
+
+test('a negated or conditional "built" is not a report that the item is built (2026-11-30)', () => {
+  for (const t of ['Nothing is built into the live records.', 'This is not already built.', 'It was never merged, it is not done: nothing got shipped.', 'Wait until it is built.', 'This small fix would help even if no new design is built.', "It isn't already merged.", 'Check it once the page is shipped.'])
+    assert.equal(saysBuilt(t), false, t);
+  for (const t of ['Built and merged.', 'The check is already built.', 'If you say no I revert it. Already built on a yes.', 'Not needed any more: it was shipped.', 'It was not there before, now merged.', 'Nothing is built for the page; the check got merged.'])
+    assert.equal(saysBuilt(t), true, t);
+});
+
+test('only the one record wrongly marked built is put back to an approved, unbuilt item', () => {
+  const stateDir = tmp('built-correct-'), file = join(stateDir, 'suggestions.json');
+  const wrong = () => ({ n: 1, text: 'Restore them. Nothing is built into the live records.', answer: 'built', by: 'session', via: 'listed', built: true });
+  writeFileSync(file, JSON.stringify({ since: 1, cutMarked: 2, cutWhys: 3, s: { 'owner-yes-mycodebox-20261130': { items: [wrong()], clear: { at: 1, how: 'built' } }, 'zz-other': { items: [wrong()], clear: { at: 1, how: 'built' } } } }));
+  const s = createSuggestions({ stateDir, log: {} });
+  const d = JSON.parse(readFileSync(file, 'utf8')), mine = d.s['owner-yes-mycodebox-20261130'];
+  assert.deepEqual([mine.items[0].answer, mine.items[0].by, mine.items[0].built, mine.clear], ['yes', 'manager', undefined, undefined]);
+  assert.deepEqual(d.s['zz-other'], { items: [wrong()], clear: { at: 1, how: 'built' } });
+  assert.ok(s.closeItem('owner-yes-mycodebox-20261130', 1, { outcome: 'built', why: 'done' }));
 });

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **"Nothing is built" no longer marks a suggestion as built** — a negated or conditional wording (nothing, not, never, until, if, once) earlier in the same clause is not a build report, so the item stays open for its yes or no. The one record this hid from the manager is put back · area: manager
+
 - **Close reasons that were cut at 300 characters are whole again** — before the over-long reason was refused, it was cut with no mark. The dashboard restores those once, on start, from the suggestion journal, which kept them in full · area: manager
 
 - **A tester closes itself after its verdict** — testers stayed open after posting their verdict until someone closed them by hand; the harness now closes each one 5 minutes after the verdict, hands a refused close (unsaved work, a lease) back to the tester once, and tells the manager once if it is still refused 15 minutes later · area: tester
