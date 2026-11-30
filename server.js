@@ -1390,6 +1390,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onAbandoned: (a) => managerEvents.record({ key: `tester-abandoned:${a.part.id}`, title: `${a.task}: unlanded request ${a.part.id} looks abandoned (a tester started)`, priority: 'default', url: '/?integration=1',
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
+  openLinksOf: (task) => tasks.openLinks(task),
+  openReopensOf: (task) => tasks.openReopens(task),
   reopen: (task, o) => tasks.reopen(task, o),
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
@@ -1603,6 +1605,13 @@ function confirmDelivery(req, body = {}) {
   if (!suggestions.markDelivered(session, n, { how, by })) throw httpError(404, `no undelivered approval ${n} for ${session}`);
   logEvent({ type: 'suggestion-delivered', session, n, by, how: how.slice(0, 200) });
   return { ok: true, session, n };
+}
+// a follow-up task that fixes another task's tester reopen (tester-worker.js link; scripts/task-link). Without --task: the sender's own.
+function linkTasks(res, req, body = {}) {
+  const by = actorOf(body), session = String(body.session || ''), manager = by === 'manager-agent' || fromOwnerUi(req, by);
+  const r = testerWorker.link({ ...body, task: body.task || (session ? goals.get(session)?.task : '') || '', by: manager ? by : session }, { manager });
+  if (r.body.ok) logEvent({ type: 'task-linked', task: r.body.task, fixes: r.body.fixes, line: r.body.line, closed: r.body.closed, by: manager ? by : session });
+  return json(res, r.status, r.body);
 }
 function deferLine(res, req, body = {}) {
   const by = actorOf(body);
@@ -4062,6 +4071,11 @@ async function handleHttp(req, res) {
   if (req.method === 'GET' && p === '/api/code-review/rows') { const all = codeReviewTrial.read(), done = new Set(all.filter((x) => !x.pending).map((x) => x.request)); return json(res, 200, { ok: true, rows: all.filter((x) => !x.pending || !done.has(x.request)).slice(-200) }); }   // code review trial rows (code-review-trial.js)
   if (req.method === 'POST' && p === '/api/tester/defer') {   // a "Done when" line that waits on a date (tester-worker.js defer)
     try { return await deferLine(res, req, await readJsonBody(req)); }
+    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
+  if (req.method === 'POST' && p === '/api/tasks/link') {   // scripts/task-link (loopback) or the dashboard
+    if (!isLoopback(req.socket.remoteAddress) && !fromDashboard(req.headers)) return json(res, 403, { ok: false, error: 'loopback only' });
+    try { return linkTasks(res, req, await readJsonBody(req)); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   if (p === '/api/tester/verdict' || p === '/api/tester/runs') {   // stage 5 tester (tester-worker.js): loopback only (scripts/tester-verdict)

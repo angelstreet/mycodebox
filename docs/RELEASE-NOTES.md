@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A failure fixed under a follow-up task no longer leaves the first task reopened** — the follow-up is linked to it, its tester is shown the failure, and only a pass that confirms it is gone closes the old reopen. Before, the old task stayed reopened although fixed · area: harness
+
 - **A tester's proof is no longer cut without a word** — a proof over 2,000 characters is refused with its length, nothing is recorded, and the developer gets an accepted proof whole when a task is reopened · area: harness
 
 - **A password cannot slip into an owner question beside a sign-in step** — the own sign-in exception accepts only listed on-device steps and done / later answers; any other wording, and a request for a phone passcode, is checked as a secret request · area: sessions
