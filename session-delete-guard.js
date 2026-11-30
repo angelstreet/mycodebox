@@ -8,11 +8,13 @@ export const callerOf = (by, header) => {
 };
 
 // -> { allow, reasons[] }. facts: { openAsk, leases: [ids], unmerged }. startedBy: sessionMeta.startedBy(name).
-// requestedBy 'owner' (owner 2026-11-29: "if I ask manager create a session I am the one asking and I should be closing it"): only
-// the owner closes it, whoever started it and whatever the facts.
+// requestedBy 'owner' (owner 2026-11-29: "if I ask manager create a session I am the one asking and I should be closing it"): nobody
+// else closes it, but its own starter still may (owner 2026-11-30: "ensure the owner of a session can close it": a starter could not
+// close a session it had just started by mistake).
 export function deleteVerdict({ name, by, startedBy = null, requestedBy = null, facts = {} } = {}) {
-  if (requestedBy === 'owner' && by !== 'owner') return { allow: false, reasons: ['the owner asked for this session: the owner closes or archives it'], by, name };
-  const trusted = by === 'owner' || (!!startedBy && by === startedBy && by !== 'unknown' && by !== 'cbsession' && by !== 'dashboard');
+  const starter = !!startedBy && by === startedBy && by !== 'unknown' && by !== 'cbsession' && by !== 'dashboard';
+  if (requestedBy === 'owner' && by !== 'owner' && !starter) return { allow: false, reasons: ['the owner asked for this session: only the owner or the session that started it closes it'], by, name };
+  const trusted = by === 'owner' || starter;
   const reasons = [];
   if (facts.openAsk) reasons.push('an owner ask is still open');
   if (facts.leases?.length) reasons.push(`it holds lease ${facts.leases.slice(0, 3).join(', ')}`);

@@ -182,7 +182,7 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   - **the requester closes** (owner 2026-11-29: "if I ask manager create a session I am the one asking and I should be closing it ... if manager
     or any other agent create a session on their own will they should close it and handle it"): a session the owner explicitly asked for
     ("start a session for X", not "focus on X") is started with `cbsession -O`; it records `requestedBy: owner`, gets no `ready-to-close` and
-    only the owner may delete it. Questions still go to the manager. A session with no record keeps the rules above; nothing is closed on a guess.
+    only the owner or its own starter may delete it (owner 2026-11-30). Questions still go to the manager. A session with no record keeps the rules above; nothing is closed on a guess.
 
   Owner-started sessions are unchanged. [REFERENCE](docs/REFERENCE.md#sessions-the-manager-started-owner-2026-11-26).
 - Owner-reported bug queues are drained, not negotiated (owner, 2026-10-21): work every reported problem through to

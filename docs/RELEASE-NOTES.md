@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The session that started a session for you can close it again** — a session started at your request could be closed only by you, even when its starter had opened it by mistake (2026-11-30: a review started on the wrong model). Its own starter may now close it too; any other agent is still refused · area: sessions
 - **Waiting test runs take turns** — a freed test slot went to whoever checked first, so one run waited 2 hours while later ones got in; waiting runs now get it in the order they came · area: tests
 
 - **Less CPU for session Git details and the done check** — the session list re-reads a folder's repo, branch and changed-files mark every 30 s instead of every 10 s (a new folder is still read at once) and reads each repository's remote address once, again only when its Git config changes; these values are for display, and deploy, merge and cleanup guards still run their own Git reads. The done check lists a repository's branches with one Git call instead of up to two per word. Also fixed: a repository with no remote showed no project or branch, and a failed Git read wiped what was already known. · area: dashboard

@@ -14,9 +14,11 @@ test('caller defaults to unknown, header is a fallback', () => {
   assert.equal(callerOf('owner'), 'owner');
 });
 
-test('owner-requested session (owner 2026-11-29): only the owner closes it, even its starter and even when clean', () => {
-  const v = deleteVerdict({ name: 's', by: 'mm-manager', startedBy: 'mm-manager', requestedBy: 'owner', facts: {} });
+test('owner-requested session (owner 2026-11-29, 2026-11-30): only the owner or its own starter closes it', () => {
+  const v = deleteVerdict({ name: 's', by: 'other-agent', startedBy: 'mm-manager', requestedBy: 'owner', facts: {} });
   assert.equal(v.allow, false); assert.match(v.reasons[0], /owner asked for this session/);
+  assert.equal(deleteVerdict({ name: 's', by: 'mm-manager', startedBy: 'mm-manager', requestedBy: 'owner', facts: { unmerged: true } }).allow, true);
+  assert.equal(deleteVerdict({ name: 's', by: 'cbsession', startedBy: 'cbsession', requestedBy: 'owner', facts: {} }).allow, false);
   assert.equal(deleteVerdict({ name: 's', by: 'unknown', requestedBy: 'owner', facts: {} }).allow, false);
   assert.equal(deleteVerdict({ name: 's', by: 'owner', requestedBy: 'owner', facts: { unmerged: true } }).allow, true);
   // no record: today's rules, nothing decided on a guess

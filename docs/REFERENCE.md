@@ -3404,7 +3404,7 @@ started answer to the manager". Owner-started sessions behave as before.
   guard is unchanged and nothing closes by itself. With `reflection` or `goalCheck` off there is no such event.
 - **The requester closes (owner 2026-11-29):** `cbsession -O` (the owner explicitly asked for this session) sends `requested_by: owner` with the start;
   `sessions.json` keeps `requestedBy: "owner"` (`session-meta.js`). Such a session gets no `ready-to-close` (`starterCloses`, `manager-owned.js`) and
-  `deleteVerdict` refuses every caller but `by=owner`, its starter included. Questions still go to the manager. No record (every session started
+  `deleteVerdict` refuses every caller but `by=owner` and its own starter (`by=<starter session>`, owner 2026-11-30: a starter could not close a session it started by mistake). Questions still go to the manager. No record (every session started
   before, and every start without `-O`) keeps the rules above: nothing is decided on a guess.
 - **Limits:** `by` is declared by the caller (no login), as for every manager send. Mac sessions are never the manager's.
 
