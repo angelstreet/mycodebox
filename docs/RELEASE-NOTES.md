@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A message sent to a session is no longer left typed and unsent** — a dashboard restart between typing and Enter left it in the input box, and a queued one could then arrive twice. Restarts now wait for sends in progress, and an interrupted send is submitted once, never when a person added text · area: sessions
+
 - **The Focus chip stays on screen on narrow phones** — at 360 to 390 px it and its hidden count were pushed out of the top bar by the other chips · area: needs-you
 
 - **Focus projects shows on the dashboard** — a "Focus on · N hidden" chip lists what is kept out of Needs you and can turn focus off (two taps) · area: needs-you
