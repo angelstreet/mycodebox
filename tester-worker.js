@@ -20,7 +20,7 @@
 // where a tester of that repo starts (cbsession makes its own worktree); a repo without one is skipped with a row that says so.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
+import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 import { standingPass, touchesTested } from './tester-related.js';
 
@@ -435,7 +435,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       const fault = unlanded.length ? `Wrong in what landed (other requests are still open): ${landedFault.slice(0, 600)}\n` : '';
       reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', line, lineText: run.lineTexts?.[Number(line) - 1] || null, detail: `Done when line ${line}: ${proof}` });
       if (reopened) {
-        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
+        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.\n${followUpHint(run.task)}`); }
         catch (e) { log.error?.('[tester] wake', e.message); }
       }
     }
