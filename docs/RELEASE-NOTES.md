@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A suggestion that mentions finished work is no longer marked built** — "work that's already done" in an item's text describes other work, so the item stays open for triage; the one item recorded wrongly is open again · area: suggestions
+
+- **A stop made during a dashboard restart is no longer lost** — a session that stopped while the dashboard was restarting now reaches its starter, NEEDS YOU or the fallback like any other stop · area: manager
+
 - **A separate bug fix gets its own tester** — a fix shipped under a task whose lines had already passed could be skipped, so nobody else tested it; a fix commit that changes code and names none of the task's lines now starts a tester told to check it · area: testers
 
 - **Fewer good manager questions refused** — a first line such as "This week the invoice is overdue" was refused for starting with "This"; only an opening that points at something unnamed is refused now · area: needs-you

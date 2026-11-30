@@ -100,6 +100,8 @@ const saveBudget = () => { try { jevBreaker.saveCounters(budget); } catch {} };
 const RECENT_STOPS = 5;
 let lastStops = {};
 let lastStopsWrite = Promise.resolve();
+// a stop first seen after a restart is routed when its pane moved this recently (a restart takes seconds; older ones were already there)
+const RESTART_CATCHUP_MS = 15 * 60e3;
 const saveLastStops = () => { lastStopsWrite = lastStopsWrite.then(() => writeFile(LAST_STOPS_FILE, JSON.stringify(lastStops))).catch(() => {}); };
 const aiBudget = createBudget(AI_BUDGET_FILE);
 const fallbackBudget = createBudget(join(STATE_DIR, 'ai-fallback-budget.json'));   // calls per day through the MiniMax fallback (cost is always 0)
@@ -1549,11 +1551,17 @@ export function observe(s) {
   if (h !== w.hash) { if (w.auto) cancelAuto(s.name, 'pane changed'); w.hash = h; w.since = s.now; w.logged = false; w.stall = stall; }
   // First sight after a restart: don't log stalls that were already sitting there. A job watch restored for this very stop (own-jobs store)
   // gets its stop id back, so the watch still wakes the session when its job ends (2026-11-29: the wake was lost on a restart).
+  // A stop this dashboard never logged (not among the session's last logged stops on disk) whose pane moved within RESTART_CATCHUP_MS
+  // happened around the restart: it takes the normal route below, so the starter, NEEDS YOU or the fallback still hear it (bug-2af8a4e3:
+  // a spawned session's stop made while the dashboard was down reached nobody).
   if (!w.seen) {
-    w.logged = true; w.seen = true;
+    w.seen = true;
     const sid = ownJobs?.restored?.(s.name, stopKey(stall.excerpt));
     if (sid && !w.pending) { w.pending = { id: sid, at: s.now, key: stopKey(stall.excerpt) }; logLater({ type: 'own_job_restored', id: sid, session: s.name, job: ownJobs.jobOf?.(s.name)?.label || null }); }
-    return w.stall;
+    const known = Array.isArray(lastStops[s.name]) && lastStops[s.name].includes(hash(stopKey(stall.excerpt)));
+    const fresh = Number.isFinite(s.idleSec) && s.idleSec * 1000 <= RESTART_CATCHUP_MS;
+    if (sid || known || !fresh || s.remote) { w.logged = true; return w.stall; }
+    logLater({ type: 'stop_caught_after_restart', session: s.name, idleSec: s.idleSec });
   }
   if (w.logged || (!s.remote && s.now - w.since < SETTLE_MS) || !sessionOn(s.name)) return w.stall;
   w.logged = true;

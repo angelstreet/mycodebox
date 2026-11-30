@@ -327,7 +327,9 @@ happened in between.
 
 The last 5 logged stops (hashes of their whitespace-free closing text) are kept per session in `<state dir>/last-stops.json`,
 so a service restart or a repaint does not log it again either; real work, a send or a reporter prompt in between
-resets that list, so the same words then count as a new stop. An `outcome` only uses a reply that came after the stop: the reporter's prompt must
+resets that list, so the same words then count as a new stop. A stop first seen after a restart stays quiet only when it is among those logged
+stops, or its pane has not moved for 15 min (tmux `window_activity`): one made around the restart (while the dashboard was down) is logged and
+routed as usual (starter, NEEDS YOU, the starter fallback), with a `stop_caught_after_restart` line (bug-2af8a4e3, 2026-11-30). An `outcome` only uses a reply that came after the stop: the reporter's prompt must
 be newer than the stall, and from the pane only a `❯ prompt` line below the stall's closing text counts (an older prompt
 above it, or a closing text no longer on screen, gives kind `unknown`).
 
@@ -3623,7 +3625,8 @@ reflection reply.
   never to the owner). A list repeated with a note (`1. <item> — built and merged`) is the same item: matched on the item's first clause of at
   least 4 words (`headOf`), not a new one. Lines that point at another item ("none left except 1", "the same item as 3", "duplicate of 2":
   `refOf`) are never items; a reworded line (`sameItem`: the opening clause's word stems) is the same item; an item the session reports
-  "built and merged" / "already built" (`saysBuilt`) is closed as `built` by the session, never open and never the owner's; a reply naming
+  "built and merged" / "already built" (`saysBuilt`) is closed as `built` by the session, never open and never the owner's (not when a negation,
+  a condition or a relative word comes first in the clause: "nothing is built", "work that's already done" stay open, bug-06847111); a reply naming
   closed items as well ("yes 1 2 3, no 4" with 1-3 built) answers the open ones. At start `reconcile()` applies these rules to items recorded
   before them (journal `reconciled`). It counts when it comes from the dashboard, phone or desktop app (`fromDashboard` above, no `by` or `by:"owner"`), a voice
   answer, or is typed into the session (terminal or Remote Control: a reporter prompt this server did not type, not a peer message, hook or
