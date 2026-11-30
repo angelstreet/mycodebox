@@ -37,5 +37,7 @@ a `session.started` record (provider, model, cwd, prompt file, handover, Remote 
 and the launch still succeeds; the dashboard then records the session as started by `unknown`.
 
 Owner limits (no shared hosts, deploy, push, merge or secrets; a worktree before changing code) are part of the handover
-prompt. Send more text to a running session with separate calls: `tmux send-keys -t NAME -l "text"; sleep 1; tmux send-keys -t NAME C-m`.
+prompt. Send more text to a running session through the dashboard, which records the sender and never counts it as the owner's typing:
+`curl -sS -X POST http://127.0.0.1:7777/api/send/NAME -H 'Content-Type: application/json' -d '{"by":"<your session>","keys":"[note from <your session>] text"}'`
+(a menu key: `"key":"Escape"` instead of `keys`). From a Claude session, raw `tmux send-keys` into another agent session is refused by the session guard.
 For a bounded, testable job use a V2 task instead (`POST /api/v2/tasks`, see `docs/v2/`).
