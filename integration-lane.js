@@ -23,6 +23,7 @@ import { cleanupWorktree } from './worktree-cleanup.js';
 import { isTaskId } from './tasks.js';
 import { attribute, readLedgerTail, rowCwdMatchesWorktree } from './usage-window.js';
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
+import { deployFlag } from './integration-notify.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
 export const STATES = Object.freeze(['queued', 'running', ...FINAL]);
@@ -624,7 +625,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     r.realert = { n: n + 1, at: iso() };
     persist(r);
     const mins = Math.round((t - asked) / 60e3);
-    const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${r.branchSha.slice(0, 12)}`;
+    const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${r.branchSha.slice(0, 12)}${deployFlag(r)}`;
     sendItem({ key: `lane:approval-wait:${r.id}:${n + 1}`, title: `${r.repo}: ${r.branch} still waits for your approval (${mins} min)`,
       body: `Reminder ${n + 1} of ${REALERT_MAX}: ${String(r.reason || '').slice(0, 300)}. Asked ${mins} min ago for commit ${r.branchSha.slice(0, 12)}.`
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
@@ -1014,7 +1015,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const stat = await diffStat(r, c);
     const reason = `needs manager approval: cloud branch (${r.externalLabel}); read the diff before the lane runs its code on codebox`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', cloud: true },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}` } };
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
   // Fingerprint algorithm floor (owner 2026-11-22): the virtualpytest repo only; the list is read from the target ref now.
   async function fingerprintAsk(r, c) {
@@ -1028,14 +1029,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const fg = fingerprintGate({ files: changed, list, approvedBy: r.approvedBy, note: r.note, reportVerdicts });
     if (!fg.reasons.length) return null;
     return { reason: fg.reasons[0], tail: '', extra: { outcome: r.approvedBy ? 'needs_report' : 'needs_approval', fingerprintPaths: fg.touched, reasons: fg.reasons },
-      item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)} --note <report path>` } };
+      item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)} --note <report path>` } };
   }
   async function infraAsk(r, c, paths, reasons) {
     const stat = await diffStat(r, c);
     const what = paths.every((p) => sensitivePath(p) === 'deploy') ? 'CI/deploy/infra paths' : 'CI/deploy/infra, lane-control or guard/auth paths';   // every APPROVABLE kind
     const reason = `needs manager approval: touches ${what}: ${paths.join(', ')}`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}` } };
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
   const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
   const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
@@ -1185,7 +1186,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
             if (pre) { tested = pre.reads ? { sha, reads: pre.reads } : null; return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } }; }
             const rec = readsFile(r.id);
             const res = await loggedRun(r, `${r.id}.log`, withReads(c.test, wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
-              env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
+              env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
             fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
             const reads = takeReads(rec);
@@ -1335,7 +1336,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const t = await stepMany(S, 'test', async (setLive) => {
           const full = createTestLog(path.join(dir, 'test-logs', `${lead.id}.batch${tag}.log`));
           const res = await run(c.test, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: (x) => { full.write(x); setLive(x); },
-            env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha } });
+            env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });
           const file = full.end(res);
           fs.rmSync(tmpd, { recursive: true, force: true });
           const ok = res.code === 0 && !res.timedOut;
@@ -2066,11 +2067,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   const claimantOf = (input, session) => (Object.hasOwn(input, 'claimant') ? input.claimant : session);
   // The commit an approval covers: the tip the lane evaluated when it last returned this branch for approval. null when the
   // branch's latest request was not such a return (an approval given ahead of any evaluation covers the tip the lane resolves).
-  const reviewedSha = (r) => {
+  const reviewedRequest = (r) => {
     const last = [...reqs.values()].filter((x) => x !== r && !(x.early && x.outcome !== 'needs_approval') && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
       .sort((a, b) => (b.seq || 0) - (a.seq || 0))[0];
-    return last && last.state === 'returned' && last.outcome === 'needs_approval' && last.branchSha ? last.branchSha : null;
+    return last && last.state === 'returned' && last.outcome === 'needs_approval' && last.branchSha ? last : null;
   };
+  const reviewedSha = (r) => reviewedRequest(r)?.branchSha || null;
   // Tell the manager once that a session tried to approve for it. One event per request id: a re-request that repeats the same
   // claim (a coalesce while queued) must not fill the feed.
   function managerItemRefusal(r, refused) {
@@ -2095,7 +2097,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const pin = full(input.approveSha), tip = full(input.sha);
     const bound = pin || reviewedSha(probe) || open?.approvedSha || tip || null;   // nothing returned or bound yet: the tip read
     if (tip && bound && tip !== bound) {
-      const cmd = `integrate request ${probe.branch} --repo ${probe.repo} --approved-by manager --sha ${tip.slice(0, 12)}`;
+      const cmd = `integrate request ${probe.branch} --repo ${probe.repo} --approved-by manager --sha ${tip.slice(0, 12)}${deployFlag(input) || deployFlag(open || reviewedRequest(probe))}`;
       throw coded('E_STATE', `approval refused: ${probe.branch} on origin is ${tip.slice(0, 12)}, but this approval covers ${bound.slice(0, 12)}${pin ? ' (your --sha)' : ' (the commit returned for approval, or approved before)'}. A push came after it: read git diff ${probe.target}...${tip.slice(0, 12)}, then ${cmd}`);
     }
     return bound;
