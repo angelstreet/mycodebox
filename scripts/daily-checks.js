@@ -126,6 +126,8 @@ export async function run({ home = homedir(), now = Date.now(), argv = process.a
     { id: 'installed-copies', title: 'Installed script copies', command: [process.execPath, join(here, 'installed-copies-check.js')], timeoutSec: 30 },
     // Every deep-linked view at 390 px headless (scripts/ui-pages.json); skips cleanly (healthy) on a host without playwright-core.
     { id: 'ui-overflow', title: 'Phone overflow (390 px)', command: [process.execPath, join(here, 'ui-overflow-check.js')], timeoutSec: 180 },
+    // Tasks due on a date (<state>/dated-tasks.json): the finding wakes the manager from that day on.
+    { id: 'dated-tasks', title: 'Dated tasks', command: [process.execPath, join(here, 'dated-tasks-check.js')], timeoutSec: 180 },
   ];
   const checks = [...cfg.checks, ...builtInChecks.filter((b) => !cfg.checks.some((c) => c.id === b.id))];
   const runStart = Date.now();

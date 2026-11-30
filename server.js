@@ -161,6 +161,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { statusLine, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
+import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
 import { checksSkip, noticeSkip } from './check-guard.js';
@@ -467,6 +468,7 @@ const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${ses
 const transcriptShared = createFileCache({ stat });
 
 const lastSendAt = new Map();    // session -> ms epoch
+let lastSend;                    // the same, kept across restarts for the summary reminder's hold (last-send.js)
 const lastSendText = new Map();  // session -> what was sent (for the manager's outcome log)
 
 const NAMED_KEYS = new Set(['Escape', 'Enter', 'Up', 'Down', 'Left', 'Right', 'Tab', 'BTab', 'C-c', 'C-d', 'Space', 'BSpace']);
@@ -481,7 +483,7 @@ async function sendKey(session, key, { by = null } = {}) {
   } else {
     const e = new Error('key not allowed'); e.status = 400; throw e;
   }
-  lastSendAt.set(session, Date.now()); paneShared.invalidate(session);
+  lastSendAt.set(session, Date.now()); lastSend.note(session); paneShared.invalidate(session);
   lastSendText.set(session, key);
   return { ok: true, key };
 }
@@ -552,7 +554,7 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
   } finally {
     if (submitted === true) sendJournal.done(entry); else if (!watching) sendJournal.release(entry);
   }
-  lastSendAt.set(session, Date.now()); paneShared.invalidate(session);
+  lastSendAt.set(session, Date.now()); lastSend.note(session); paneShared.invalidate(session);
   lastSendText.set(session, keys);
   if (submitted === false) { logEvent({ type: 'send-unsubmitted', session }); return { ok: true, sent: true, submitted: false }; }
   return submitted === true ? { ok: true, sent: lines.length, submitted: true } : { ok: true, sent: lines.length };
@@ -903,6 +905,7 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const NTFY_DONE = process.env.NTFY_DONE === '1';   // also alert when a turn finishes (off: only 'needs you' + disk)
 const NTFY_DEBOUNCE_MS = /^\d+$/.test(process.env.GHOSTY_ALERT_DEBOUNCE_MS || '') ? Number(process.env.GHOSTY_ALERT_DEBOUNCE_MS) : 60000;   // one alert per key in this window; tests shorten it
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
+lastSend = createLastSend({ file: join(STATE_DIR, 'last-send.json') });
 // every delivery, written before it is typed, so a restart or a swallowed Enter cannot leave it unsent (send-journal.js)
 const sendJournal = createSendJournal({
   file: join(STATE_DIR, 'send-journal.json'),
@@ -1747,7 +1750,7 @@ const stopStateMode = () => { try { const m = JSON.parse(readFileSync(managerCon
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
 const doneCheck = createDoneCheck({
-  finalAccepted, handedOff, lastMessageAt: (n) => lastSendAt.get(n) ?? null,
+  finalAccepted, handedOff, lastMessageAt: (n) => lastSend.at(n),
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: checkDraft, skipSession: checksSkip,
@@ -2654,7 +2657,7 @@ async function killSession(name, confirm, { by = 'unknown', guard = true, meta =
   await exec(TMUX, ['kill-session', '-t', `=${name}`]);
   crashResumer.recordClose(name, `dashboard kill by ${by}`);
   if (history.openOf(name)) await historyLog({ kind: 'session.ended', name, reason: 'killed', by });
-  lastSendAt.delete(name);
+  lastSendAt.delete(name); lastSend.drop(name);
   managerForget(name);
   sessionMeta.reset(name);
   latest = null;

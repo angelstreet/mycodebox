@@ -713,6 +713,14 @@ key via `daily-checks-state.json` (same text inside the window is not repeated; 
 `--dry-run` (report only, no event, no state), `--only <id>`. Keep repository names, term lists and customer names in the
 private config and check scripts, never in this repo.
 
+**Dated tasks (`scripts/dated-tasks-check.js`, 2026-11-30).** Built into the runner. The private
+`<state>/dated-tasks.json` is `{tasks: [{id, due: "YYYY-MM-DD", title, body, command?}]}`. From `due` (the Zurich date) a task is
+the finding `daily:dated:<id>`, so the manager is woken without having to remember it; it stays a finding, debounced as above,
+until its row is removed. `command` runs only on a due task, and its output goes in the daily report. A row that cannot be read
+is a finding too. List the rows with `node scripts/dated-tasks-check.js` (`--today <date>` previews another day; it runs the
+commands due then). Missing summaries are counted by `scripts/summary-gap-count.js` (`--since`), which leaves out only the
+testers' drill folders in `/tmp` and prints the numbers before and after.
+
 **Manager cost section of the daily report (2026-11-25).** Built into the runner (`manager-cost.js`, pure; it reads the
 manager's own wakes through `computeWakes`, no AI call): the last 24 h against the daily average of the 7 days before, for
 wakes, cost per wake (API-equivalent), median and p90 context, and idle share. A wake re-reads the whole conversation, so
