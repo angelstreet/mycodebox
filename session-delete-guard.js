@@ -7,6 +7,15 @@ export const callerOf = (by, header) => {
   return v || 'unknown';
 };
 
+// The `by` a close is recorded and judged with (2026-11-30): a caller found in a local tmux pane cannot take another's name, the
+// owner's included (the same rule as a send, sender-verify.js); with no name it is recorded as its pane's session, not 'unknown'.
+// recorded: sender-verify.js recordedSender. -> { by, from?, claimed? }
+export function closeCaller(claimed, found, recorded) {
+  if (!found) return { by: claimed };
+  const by = claimed === 'unknown' ? found.session : recorded(claimed, found);
+  return { by, from: found.session, ...(by !== claimed ? { claimed } : {}) };
+}
+
 // -> { allow, reasons[] }. facts: { openAsk, leases: [ids], unmerged }. startedBy: sessionMeta.startedBy(name).
 // requestedBy 'owner' (owner 2026-11-29: "if I ask manager create a session I am the one asking and I should be closing it"): nobody
 // else closes it, but its own starter still may (owner 2026-11-30: "ensure the owner of a session can close it": a starter could not
