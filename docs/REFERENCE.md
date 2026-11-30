@@ -2490,6 +2490,13 @@ manager follow-up that is **not** a new task carries `accept_final: true` again.
 `/compact`, ...) and harness actors (`integration`, `lease-nudge`, ...) do not reopen. A new session started under the same name
 starts without the record. Text typed outside ghosty (`tmux attach`, Claude Remote Control, a Mac) is not seen: use `DELETE`.
 
+**A harness reopen of the task reopens the record too** (2026-11-30). A tester verdict `reopen`, a failed or returned deploy and
+a merge that is not live give the developer new work: its record is dropped before the wake is typed (`unmuteOnReopen`; journal
+`reopened` by `tester` or `harness`), so a later `needs-manager` / `needs-owner` stop raises its event again. The dropped record
+raises nothing by itself: the old stop is not re-read. A verdict that reopens nothing new (pass, found-bug, the same reopen twice)
+leaves the record, and the manager may accept again afterwards. Before this, a session reopened 7 minutes after its acceptance
+ended `needs-manager` and no event reached the manager (`stalls.jsonl`: `final_accepted_quiet`).
+
 **Not recording it is hard to do by accident (2026-11-29).** A session was told "accepted" in words, without `accept_final`; the next
 done-check told it to take back bugs the manager had moved to another session. So:
 
