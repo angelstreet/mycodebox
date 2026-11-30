@@ -1,8 +1,12 @@
 // The tester judges whole "Done when" lines, not the goal check's short labels. Fake names only.
 import { test } from 'node:test';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
 import { createGoalStore, approvedRound, taskPartsOf, taskLinesOf, fullLinesOf } from '../goal-check.js';
+import { goalOf, markCut, CUT_MARK } from '../status-honesty.js';
+import { suggestionsIn, createSuggestions, ITEM_MAX } from '../suggestions.js';
 import { testerBrief } from '../tester-worker.js';
 
 const LONG = 'On the live dashboard, no item of the other project shows under Needs you or the suggestions list, and an item of this project still does, with a screenshot of each';
@@ -27,7 +31,7 @@ test('a numbered list without a "Done when" heading keeps its wrapped lines too'
 test('a goal stored before the lines were kept takes them from the prompt that gives the same labels, never from another', () => {
   const old = { parts: taskPartsOf(PROMPT) };
   assert.deepEqual(fullLinesOf(old, ['', 'Done when:\n1. something else\n2. and more\n', PROMPT]), WHOLE);
-  assert.deepEqual(fullLinesOf(old, ['Done when:\n1. something else\n']), old.parts);
+  assert.deepEqual(fullLinesOf(old, ['Done when:\n1. something else\n']), [`${old.parts[0]}${CUT_MARK}`, old.parts[1]]);
   assert.deepEqual(fullLinesOf(null, [PROMPT]), []);
 });
 
@@ -38,6 +42,41 @@ test('a suggestions round stored before the lines were kept is rebuilt from the 
   const { lines, ...old } = store.get('dev');
   assert.equal(lines[0], `suggestion 1 - Fake fix - ${LONG}`);
   assert.deepEqual(fullLinesOf(old, [''], items), lines);
-  assert.deepEqual(fullLinesOf(old, [''], [...items, { n: 1, text: `${items[0].text} and something else` }]), [old.parts[0], lines[1]]);
-  assert.deepEqual(fullLinesOf(old, [''], undefined), old.parts);
+  assert.deepEqual(fullLinesOf(old, [''], [...items, { n: 1, text: `${items[0].text} and something else` }]), [`${old.parts[0]}${CUT_MARK}`, lines[1]]);
+  assert.deepEqual(fullLinesOf(old, [''], undefined), [`${old.parts[0]}${CUT_MARK}`, old.parts[1]]);
+});
+
+test('a suggestion longer than a limit reaches the tester brief whole, or marked as cut', () => {
+  const say = (item) => `Suggestions:\nWorth doing:\n1. ${item}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built — should I do 1?`;
+  const long = `Close an old failed check once its line passes - ${'when a tester passes the line but reports a separate bug the earlier reopen stays open '.repeat(4)}END-OF-ITEM`;
+  assert.ok(long.length > 300);
+  assert.equal(suggestionsIn(say(long))[0].text, long);
+  // from the ledger item through the approved round's goal to the brief
+  const goals = createGoalStore({ stateDir: tmp('tester-cut-') });
+  const entry = goals.capture('zz-dev', `Goal: build it\nDone when:\n1. suggestion 1 - ${long}`, 'suggestions');
+  const brief = testerBrief({ id: 'int-zz', task: 'T-261130-aaaaaa', session: 'zz-dev' }, { goal: entry.goal, parts: fullLinesOf(entry) });
+  assert.ok(brief.includes(`1. suggestion 1 - ${long}`));
+  // past a limit: a whole last word and the mark, within the limit; also across wrapped rows
+  const huge = 'wording '.repeat(400).trim();
+  for (const text of [suggestionsIn(say(huge))[0].text, suggestionsIn(say(`${huge.slice(0, 1400)}\n   ${huge.slice(0, 400)}\n   and a last row`))[0].text]) {
+    assert.ok(text.length <= ITEM_MAX && text.endsWith(`wording${CUT_MARK}`), text.slice(-40));
+    assert.equal(text.split(CUT_MARK).length, 2, 'one mark');
+  }
+  assert.ok(taskLinesOf(`Done when:\n1. ${huge}`)[0].endsWith(`wording${CUT_MARK}`));
+  assert.ok(goalOf(`Goal: ${huge}`).endsWith(`wording${CUT_MARK}`));
+  const label = taskPartsOf(`Done when:\n1. ${huge}`)[0];
+  assert.deepEqual(fullLinesOf({ parts: [label] }), [`${label}${CUT_MARK}`], 'a label standing in for its line says so');
+  assert.deepEqual(fullLinesOf({ parts: ['A short part'] }), ['A short part']);
+  assert.equal(markCut('short', 300), 'short');
+});
+
+test('an item stored cut at the old 300 limit is marked once; a whole item of 300 saved later is left alone', () => {
+  const stateDir = tmp('tester-cut-old-'), file = join(stateDir, 'suggestions.json');
+  const old = 'x'.repeat(300);
+  writeFileSync(file, JSON.stringify({ since: 1, s: { 'zz-dev': { items: [{ n: 1, text: old }, { n: 2, text: 'short' }] } }, backlog: [{ session: 'zz-gone', n: 1, text: old }] }));
+  const texts = () => createSuggestions({ stateDir }).get('zz-dev').items.map((i) => i.text);
+  assert.deepEqual(texts(), [`${old}${CUT_MARK}`, 'short']);
+  assert.deepEqual(texts(), [`${old}${CUT_MARK}`, 'short'], 'a reload does not mark twice');
+  writeFileSync(file, JSON.stringify({ since: 1, cutMarked: 2, s: { 'zz-dev': { items: [{ n: 1, text: old }] } } }));
+  assert.deepEqual(texts(), [old]);
 });

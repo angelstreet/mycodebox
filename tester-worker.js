@@ -16,7 +16,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, DEFER_MAX_DAYS } from './tasks.js';
-import { lastStatus } from './status-honesty.js';
+import { lastStatus, markCut } from './status-honesty.js';
 
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
 export const TESTER_PREFIX = 'tester-';
@@ -117,7 +117,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const lineTexts = (g.parts || []).length ? g.parts : [g.goal].filter(Boolean);   // the numbering the verdict speaks of
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const brief = testerBrief(r, { ...g, deferred });
-    base = { ...base, goal: String(g.goal || '').slice(0, 600), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) };
+    base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) };
     if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);
