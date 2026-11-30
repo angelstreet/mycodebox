@@ -13,6 +13,7 @@ import { keepDiskKeys } from '../config-write.js';
 import { focusChipHtml, focusListHtml } from '../public/focus-view.js';
 import { createPush, createAlerts } from '../push.js';
 import { createManagerEvents } from '../manager-events.js';
+import { createIntegrationNotify } from '../integration-notify.js';
 import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { waitServer } from './helpers/wait-server.js';
@@ -117,6 +118,27 @@ test('manager events: what was held comes back by itself when focus is off or th
   assert.deepEqual([live[2].at, live[2].heldAt, live[2].parkedAs], ['2026-11-30T12:00:00.000Z', '2026-11-30T11:00:00.000Z', undefined]);
   assert.deepEqual(rows('manager-events-parked.jsonl'), []);
   assert.equal(await ev.release(), 0);
+});
+
+// the lane repo says whose work a result is, whichever folder the requesting session started in
+test('manager events: a lane result for a focus-project repo is delivered although its session is not; another repo stays parked', async () => {
+  let cfg = focusConfig(ON);
+  const f = createFocus({ config: () => cfg, log: quiet });
+  f.observe('other', 'otherapp');
+  const dir = tmp('focus-lane-');
+  const ev = createManagerEvents({ stateDir: dir, parks: f.hidesEvent });
+  const notify = createIntegrationNotify({ managerEvent: (e) => ev.record(e) });
+  const result = (id, repo) => notify({ id, repo, state: 'merged', session: 'other', branch: 'feat/x', target: 'main', sha: 'a'.repeat(40) });
+  const keys = (file) => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).key) : []);
+  await result('int-1', 'virtualpytest');
+  await result('int-2', 'mycodebox');
+  await result('int-3', 'otherapp');
+  assert.deepEqual(keys('manager-events.jsonl'), ['integration:int-1:merged', 'integration:int-2:merged']);
+  assert.deepEqual(keys('manager-events-parked.jsonl'), ['integration:int-3:merged']);
+  assert.equal(await ev.release(), 0);
+  assert.equal(f.outOfFocus('other'), true, 'the session itself stays out of focus');
+  cfg = focusConfig({ focusProjects: { on: true, projects: ['otherrepo', 'otherapp'] } });
+  assert.equal(await ev.release(), 1);
 });
 
 // the checks name themselves first and the session after: every one of those wakes must read the session

@@ -3432,7 +3432,8 @@ A manager-settings save (`POST /api/manager`) keeps what the file says now for e
 - Hidden for another project's session: card Needs you state, counts and chips (`outOfFocus` on the status row), `GET /api/suggestions/owner` (before twins are merged, so an in-focus twin stays), the voice queue, the push feed,
   Web Push, ntfy and the digest (the item is stored, not sent), and `GET /api/owner-asks` (`focusHidden` lists the ids, so `manager-ask.js` still files the ask and says the owner does not see it). The card itself stays on the board.
 - Manager wakes: the event goes to `<state>/manager-events-parked.jsonl`, which nothing wakes on, and is not marked as seen. A bug event whose bug repo is a focus project is delivered
-  whoever filed it. Events without a session (disk, health) are always delivered.
+  whoever filed it, and so is an integration lane result (also its "cannot review" and "never delivered" follow-ups) for a request whose lane repo is one (`resultRepo`), whichever folder the requesting session started in.
+  Only the manager event: that session's cards and pushes stay hidden unless it is assigned or declared into focus. Events without a session (disk, health) are always delivered.
 - Switching off: cards, suggestions, asks, voice queue and feed show everything again at once. Pushes that were held are in the feed but are not sent late. Held manager events are delivered within about 30 s (also those of a session assigned back into focus): appended to the end of the feed once, with `at` = delivery time and `heldAt` = when they happened, then removed from the parked file.
 
 Tests: `test/focus-projects.test.js`, `test/tester-lines-git-lookup.test.js` (failed lookup).
