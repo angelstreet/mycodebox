@@ -63,7 +63,7 @@ test('the dashboard\'s checks count as the AI side: by their opening phrase, and
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /send(?:ToSession)?: \(name, text\) => sendKeys\(/, 'a check send that bypasses harnessSend is shown as the owner\'s');
-  assert.match(src, /async function harnessSend[\s\S]{0,200}by: 'harness'[\s\S]{0,120}promptSenders\.note\(name, 'harness'/);
+  assert.match(src, /async function harnessSend[\s\S]{0,200}by: 'harness'[\s\S]{0,260}promptSenders\.note\(name, 'harness'/);
 });
 
 test('reader: a jump button goes to the owner\'s last request (reader only)', async () => {
