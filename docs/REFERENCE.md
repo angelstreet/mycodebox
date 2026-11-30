@@ -2300,6 +2300,16 @@ also on `reopen` with a failed line or "failed" wording. With no verdict, or ano
 closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
 lines, and every other session as before. Tests: `test/tester-worker.test.js`.
 
+**Where each line's work landed (owner-approved 2026-11-30).** The request that starts a run need not hold a line's work. The
+brief says so and lists the merged requests of the task, plus the developer's merged since the task's goal was recorded, even when
+filed under another task id (a developer passed the earlier round's `--task`). The newest 12 are shown, oldest first, with commit
+subjects; the newest 30 are searched. For a `suggestion <n> - ...` line it names the merge and commit whose message says
+`suggestion <n>` (or `suggestions 1 and 3`); any other line, or no hit, reads "no merge matched". The round's approval message
+asks the developer to write that. **Limit:** this reads commit messages: it points to a place and proves nothing, it can match a
+commit that only mentions the number (another session's same number too, if merged for this task), and docs-only merges carry no
+merge-to-line meaning of their own. Quoted with `>`. Code: `landedFor` (integration-lane.js), `namingRow` / `landedText`
+(tester-worker.js). Tests: `test/tester-brief-landed.test.js`, `test/integration-lane-task.test.js`.
+
 **Earlier verdicts in the brief (owner-approved 2026-11-30).** A later tester of a task gets what the earlier ones posted
 (`earlierVerdicts`, from `runs.jsonl`), oldest first: tester, request and merged commit, verdict, failed / passed / held lines,
 proof and later notes (the newest 6 verdicts and 3 notes each; long text is cut and marked). When that run numbered other lines, its

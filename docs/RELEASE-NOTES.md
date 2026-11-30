@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester is shown where each line's work landed** — its brief lists the merges made for the task and by its developer, and names the one for a suggestion when a commit message says so, so work merged earlier is not judged missing · area: testing
+
 - A device that connects to the dashboard directly counts as the owner only when it is on the approved device list (`owner-devices.json` in the state dir); viewing and sending still work from any device, and the Serve address is unchanged · area: needs-you
 
 - **A fix link can be previewed** — the manager or owner can see which earlier failures it would clear before anything is recorded or cleared; a mistyped option now stops the command · area: harness

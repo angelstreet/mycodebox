@@ -152,8 +152,39 @@ ${rows.join('\n')}
 `;
 }
 
+// Pure: does a commit message name this suggestion number ("suggestion 7", "suggestions 1, 3 and 4")? -> the row that does, or null
+const SUGGESTIONS_RE = /\bsuggestions?\s+#?\d+(?:(?:\s*(?:,|&|and\b|\+)\s*)+#?\d+)*/gi;
+export const namingRow = (message, n) => String(message || '').split('\n')
+  .find((row) => (row.match(SUGGESTIONS_RE) || []).some((m) => m.match(/\d+/g).includes(String(n)))) || null;
+
+// Which merge holds each line's work: the run's own request is only what started it (2026-11-30: suggestion 7 had landed three merges
+// earlier). A pointer, never proof. Quoted with `>` like earlierText, so no commit text is read as a "Done when" item.
+export const LANDED_MAX = 12;   // newest merges listed; every one is searched for the lines
+function landedText(r, landed, lineTexts) {
+  if (!landed.length) return '';
+  const short = (s) => String(s || '').slice(0, 12);
+  const subject = (c) => markCut(oneLine(String(c.message).split('\n')[0]), 120);
+  const perLine = lineTexts.map((text, i) => {
+    const n = /^suggestion (\d+) - /.exec(text)?.[1];
+    const hits = n ? landed.flatMap((m) => m.commits.flatMap((c) => {
+      const row = namingRow(c.message, n);
+      return row ? [`${m.id} (merged ${short(m.mergeSha)}), commit ${short(c.sha)} "${subject(c)}", which says "${markCut(oneLine(row), 160)}"`] : [];
+    })) : [];
+    return `> line ${i + 1}: ${hits.length ? hits.slice(-3).join('; also ') : 'no merge matched by a commit message: find it in the merges below'}`;
+  });
+  const older = landed.length - LANDED_MAX;
+  const merges = landed.slice(-LANDED_MAX).map((m) => `> ${m.id} ${m.repo} ${m.branch || ''} merged ${short(m.mergeSha)}${m.task && m.task !== r.task ? ` (filed under ${m.task})` : ''}: ${m.commits.slice(0, 3).map(subject).join(' | ') || '(commits not read)'}`);
+  return `
+WHERE THE WORK OF EACH LINE IS (matched from commit messages: a place to look, not proof; it can miss or name a commit that only mentions it):
+${perLine.join('\n')}
+Merged for this task, or by the developer since its goal was set, oldest first${older > 0 ? ` (${older} older not shown)` : ''}:
+${merges.join('\n')}
+Name in your proof the merge that holds each line's work. A line is not unmet only because the integration above does not change it.
+`;
+}
+
 // Pure: the tester's brief
-export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [], earlier = [], linked = [] } = {}) {
+export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [], earlier = [], linked = [], landed = [] } = {}) {
   const dev = r.forSession || r.session;
   const mark = (i) => { const d = deferred.find((x) => x.line === String(i + 1)); return d ? `[DEFERRED until ${d.until}: do not test it, never reopen for it] ` : ''; };
   const lines = parts.length ? parts.map((p, i) => `${i + 1}. ${mark(i)}${p}`).join('\n') : '(none recorded: test the goal itself, as one line)';
@@ -181,7 +212,8 @@ Done when:
 ${lines}
 ${deferred.length ? 'A DEFERRED line waits on its date (set by the manager or the owner): leave it out; `pass` means every other line holds.\n' : ''}${open}${later}
 What landed: integration ${r.id}, ${r.repo} ${r.branch || ''} merged as ${String(r.mergeSha || '').slice(0, 12)}${r.state === 'deployed' ? `, deployed (${r.deployScope || 'deploy'})` : ', merged (no deploy)'}.
-${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}${fixes}
+It is the request this run was started for: the work of a line may be in another merge.
+${landedText(r, landed, parts.length ? parts : [goal].filter(Boolean))}${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}${fixes}
 Do this:
 1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
    per the vpt-headless-verify skill for a web page). Keep the proof: a screenshot path, a command and its output, a run id.
@@ -202,7 +234,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -285,13 +317,17 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
             mergeSha: r.mergeSha || null, sha: r.sha || null, deploySha: r.deploySha || null, selfDeploy: { restart: r.selfDeploy.restart } } });
       }
     }
+    // since the task's goal was set; the id of a later run (-due-, -parts) is not a lane request
+    let landed = [];
+    try { const since = Date.parse(eventsOf(r.task).find((x) => x.kind === 'goal')?.at || ''); landed = await landedOf({ task: r.task, session: dev, sinceMs: Number.isFinite(since) ? since : null }) || []; }
+    catch (e2) { log.error?.('[tester] landed', e2.message); }
     if (runOf(r.id)) return null;   // asked again: a second notice or the tick may have started it during the waits above
     // a tester that waited for a restart is due now: the pass it overlapped with may be in by now, so the skip rule is asked again
     if (wait) { const row = await skip(); if (row || runOf(r.id)) return row; }
     const lineTexts = linesOf(g);
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const unlanded = unlandedOf(r.task, r.id);
-    const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }), linked: linkedOf(r.task) });   // g.waited: a later run for held lines
+    const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }), linked: linkedOf(r.task), landed });   // g.waited: a later run for held lines
     base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}), ...(unlanded.length ? { unlanded } : {}) };
     if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
