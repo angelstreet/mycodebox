@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
-import { createSuggestions } from '../suggestions.js';
+import { createSuggestions, doneSince } from '../suggestions.js';
 import { createSuggestionTriage } from '../suggestion-triage.js';
 
 const MAC = 'mac:demo-abc123', HOUR = 3600000;
@@ -105,4 +105,27 @@ test('an approval still to be rechecked is not one to pass on yet; the owner\'s 
   assert.deepEqual(l.toRemind(3 * HOUR), []);
   clock.t = AFTER + 3 * HOUR;
   assert.deepEqual(ns(l.toRemind(3 * HOUR)), [1]);
+});
+
+test('the model is not shown a task written from its own approval; an item checked that way is checked once more', async () => {
+  const { dir, l, clock } = make();
+  l.triaged(MAC, yesAll.slice(0, 1)); clock.t = AFTER;
+  Object.assign(l.get(MAC).items[0], { rule: '2026-11-30' });   // what the first recheck left behind
+  const prompts = [];
+  let goal = 'build the approved improvement suggestions (1): add a unit test for two catch-ups at once';
+  const tri = createSuggestionTriage({ stateDir: dir, ledger: l, mode: () => 'live', goalOf: () => goal, ask: async (p) => { prompts.push(p); return { ok: true, text: '1: YES - cheap test' }; } });
+  await tri.recheck();
+  assert.equal(prompts.length, 1);
+  assert.doesNotMatch(prompts[0], /Its task:|build the approved/);
+  assert.deepEqual(l.toRecheck(), []);
+  goal = 'speed up the catch-up job';
+  const t = make(); t.l.triaged(MAC, yesAll.slice(0, 1));
+  await createSuggestionTriage({ stateDir: t.dir, ledger: t.l, mode: () => 'live', goalOf: () => goal, ask: async (p) => { prompts.push(p); return { ok: true, text: '1: YES - cheap test' }; } }).recheck();
+  assert.match(prompts[1], /Its task: speed up the catch-up job/);
+});
+
+test('a done line after the approval is found for the reminder, an earlier or foreign one is not', () => {
+  const row = (at, session = MAC, kind = 'done') => ({ at: new Date(at).toISOString(), session, kind, line: `at ${at}` });
+  assert.equal(doneSince([row(BEFORE - HOUR), row(AFTER, 'mac:other-1')], MAC, BEFORE), null);
+  assert.equal(doneSince([row(BEFORE + HOUR), row(AFTER), row(AFTER + HOUR, MAC, 'goal')], MAC, BEFORE).line, `at ${AFTER}`);
 });

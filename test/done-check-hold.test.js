@@ -1,40 +1,113 @@
 // suggestion 1 (2026-11-30): every done-check message waits MESSAGE_HOLD_MS after another message reached the session, not only the summary reminder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDoneCheck, MESSAGE_HOLD_MS } from '../done-check.js';
+import { createGoalGate } from '../goal-check.js';
+import { createSuggestions } from '../suggestions.js';
 
 const REVIEW = 'closing review: docs none needed · leftovers none · unverified none';
-function harness(t, extra) {
+const quiet = { error() {} };
+function harness(t, extra, fixture) {
   const dir = mkdtempSync(join(tmpdir(), 'done-check-hold-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [], clock = { at: Date.parse('2026-01-10T12:00:00Z'), heard: null };
-  const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone: async () => [], listSessions: async () => [], now: () => clock.at,
-    lastMessageAt: () => clock.heard, mode: () => 'live', log: { error() {} }, pressure: () => ({ loadPerCore: 0.2, ramAvailPct: 60 }), send: async (n, text) => { sent.push([n, text]); }, ...extra });
-  return { w, sent, clock };
+  const make = (more) => createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone: async () => [], listSessions: async () => [], now: () => clock.at,
+    lastMessageAt: () => clock.heard, mode: () => 'live', log: quiet, pressure: () => ({ loadPerCore: 0.2, ramAvailPct: 60 }), send: async (n, text) => { sent.push([n, text]); }, ...more });
+  if (fixture) return { sent, clock, ready: fixture({ dir, now: () => clock.at }).then(make) };
+  return { w: make(extra), sent, clock };
 }
 
-for (const [what, line] of [
-  ['closing review', 'STATUS: done — fixed'],
-  ['bugs field', `STATUS: done — fixed · ${REVIEW}`],
-  ['leftovers', 'STATUS: done — fixed, leftovers: the second page · bugs: none'],
-]) {
+// One case per reminder: [what its text must say, the done-check options that trigger it]. The text match matters: a
+// fixture that sets off another reminder first (the old "leftovers" one sent the closing-review reminder) must fail.
+const OK = `${REVIEW} · bugs: none`;
+const PROVEN = `Verification:\n1. pass — int-0000000000000001\n\nSTATUS: done — x · goal: achieved · evidence: int-0000000000000001 · ${OK}`;
+const done = (text, extra = {}) => ({ listDone: async () => [{ name: 'a', cwd: '/nowhere', text }], ...extra });
+const stopped = (text) => ({ listDone: async () => [], listBlocked: async () => [{ name: 'a', text }], blockedMode: () => 'live' });
+const dirtyGit = async (cwd, args) => {
+  if (args[0] === 'rev-parse' && args[1] === '--path-format=absolute') return args[2] === '--git-dir' ? '/r/.git/worktrees/w\n' : '/r/.git\n';
+  if (args[0] === 'rev-parse' && args[1] === '-q') { if (args[3] === 'origin/main') return 'abc\n'; throw new Error('no ref'); }
+  if (args[0] === 'rev-parse') return 'feat-x\n';
+  return args[0] === 'status' ? ' M src/x.js\n' : '';
+};
+const merged = [{ id: 'int-1', repo: 'mycodebox', branch: 'feat/x', files: ['server.js'], subjects: ['feat: x'] }];
+const mergedUi = [{ id: 'int-2', repo: 'mycodebox', branch: 'feat/y', files: ['public/app.js', 'docs/RELEASE-NOTES.md'], subjects: ['feat: add a button'],
+  patch: '+  const el = document.createElement("button"); el.onclick = () => save();', mergedAt: '2026-01-10T10:00:00Z', deployedAt: '2026-01-10T10:05:00Z' }];
+const gateIn = (dir, now, extra) => createGoalGate({ stateDir: dir, now, goalOf: async () => 'make the thing work', log: quiet, ...extra });
+
+const REMINDERS = {
+  'git disagrees': [/git disagrees/, () => done('STATUS: done — x', { git: dirtyGit })],
+  'ship offer': [/integrate request/, () => done('Nothing is committed. Want me to commit and push this?', { git: dirtyGit })],
+  'closing review': [/has no closing review/, () => done('STATUS: done — fixed')],
+  'bugs field': [/has no bugs field/, () => done(`STATUS: done — fixed · ${REVIEW}`)],
+  leftovers: [/not an end state/, () => done('STATUS: not fully confirmed: live replay of the second page')],
+  'done but not achieved': [/goal was not achieved/, () => done(`STATUS: done — goal not met, no v3 was built · ${OK}`)],
+  'proof without evidence': [/names no evidence/, () => done(`STATUS: done — playback proven green on the device · ${OK}`)],
+  'blocked honesty': [/STATUS is blocked/, () => stopped('STATUS: blocked: waiting on the lane')],
+  'failed honesty': [/STATUS is failed/, () => stopped('STATUS: failed — it broke')],
+  'unknown STATUS word': [/is not a STATUS word/, () => stopped('STATUS: parked — x')],
+  'lease wait with a free equivalent': [/equivalent|free/i, () => done('STATUS: waiting: lease ticket t-123',
+    { equivalentOf: async () => ({ ticketId: 't-123', env: 'dev', resources: ['h1'], agent: 'a', equivalents: ['h2'], refused: [], group: 'g' }) })],
+  'done while a job runs': [/that is running, not done/, () => done(`STATUS: done — x · ${OK}`, { stopFacts: async () => ({ bgJobs: 1 }), stateMode: () => 'live' })],
+  'verification block': [/Verification/, () => done(`STATUS: done — x · ${OK}`, { goalEntryOf: () => ({ parts: ['the thing works'] }) })],
+  'tester done without a verdict': [/verdict/i, () => done(`STATUS: done — x · ${OK}`, { testerDoneOf: () => ({ ok: false, problem: 'no verdict recorded' }) })],
+  'time box': [/time box/i, () => ({ listDone: async () => [], listSessions: async () => [{ name: 'a', text: 'STATUS: running: job' }], timeBoxMode: () => 'live',
+    summaryMode: () => 'off', goalEntryOf: () => ({ at: '2026-01-10T09:00:00Z', timeBoxMs: 3600e3, parts: [] }) })],
+  'done with open items': [/nothing open/, () => done('STATUS: done — x · closing review: docs none needed · leftovers none · unverified the phone run · bugs: none')],
+  'release note and bug record': [/missing evidence/, () => done(`STATUS: done — x · ${OK}`, { integrationsOf: async () => merged })],
+  'live claim before the deploy landed': [/deployed \/ live/, () => done(`It is deployed and live now.\n\nSTATUS: done — x · ${OK}`,
+    { pendingLiveOf: async () => [{ id: 'int-9', deployId: 'd-1', truth: { pending: true, hosts: [{ host: 'h1', lease: 'l', holder: 'b' }] } }] })],
+  'proof by risk': [/no browser proof/, () => done('STATUS: done — added the save button · closing review: docs RELEASE-NOTES.md · leftovers none · unverified none · bugs: none — a feature, nothing was broken',
+    { integrationsOf: async () => mergedUi })],
+  summary: [/Summary:/, ({ dir }) => {
+    writeFileSync(join(dir, 'done-check.json'), JSON.stringify({ told: {}, summarySince: '2026-01-01T00:00:00Z' }));
+    return { listSessions: async () => [{ name: 'a', text: 'answer\n\nSTATUS: done — y' }], summaryMode: () => 'live' };
+  }],
+  'goal check': [/Goal as given/, ({ dir, now }) => done(`STATUS: done — x · ${OK}`, { goalGate: gateIn(dir, now) })],
+  reflection: [/Reflection/, ({ dir, now }) => ({ listDone: async () => [{ name: 'a', cwd: '/nowhere', verified: true, text: PROVEN }],
+    goalEntryOf: () => ({ parts: ['the thing works'] }), goalGate: gateIn(dir, now) })],
+  'reflection reply missing': [/does not answer the reflection/, async ({ dir, now }) => {
+    const goalGate = gateIn(dir, now);
+    const asked = await goalGate.evaluate({ name: 'a', text: PROVEN, verified: true });
+    assert.equal(asked?.kind, 'reflect');
+    await goalGate.sent('a', asked);
+    return done(PROVEN.replace('done — x', 'done — still fine'), { goalGate, goalEntryOf: () => ({ parts: ['the thing works'] }) });
+  }],
+  'open suggestions': [/you cannot be done/, ({ dir, now }) => {
+    const suggestions = createSuggestions({ stateDir: dir, now, log: quiet });
+    suggestions.observe('a', 'Suggestions:\nWorth doing:\n1. Add a retry to the upload because it fails sometimes.\nRecommendation: 1. Should I do them?\n\nSTATUS: needs-owner: improvement suggestions above, nothing built — should I do 1?\n');
+    const goalGate = gateIn(dir, now, { suggestions });
+    assert.equal(goalGate.openCount('a'), 1);
+    return done(`STATUS: done — x · ${OK}`, { goalGate });
+  }],
+};
+
+// liveNames: without the session in it the goal gate drops its state at the end of each tick
+async function ticks(t, fixture, holding) {
+  const h = harness(t, null, async (at) => ({ liveNames: async () => ['a'], ...await fixture(at) }));
+  const w = await h.ready;
+  const counts = [];
+  const tick = async (after = 0) => { h.clock.at += after; await w.tick(); counts.push(h.sent.length); };
+  if (holding) h.clock.heard = h.clock.at;
+  await tick();
+  await tick(MESSAGE_HOLD_MS - 1000);
+  await tick(1000);
+  h.clock.heard = null;
+  await tick(MESSAGE_HOLD_MS);
+  w.stop();
+  return { counts, sent: h.sent };
+}
+
+for (const [what, [says, fixture]] of Object.entries(REMINDERS)) {
   test(`hold: the ${what} reminder waits after another message, then goes once`, async (t) => {
-    const h = harness(t, { listDone: async () => [{ name: 'a', cwd: '/nowhere', text: line }] });
-    h.clock.heard = h.clock.at - 1000;
-    await h.w.tick();
-    assert.equal(h.sent.length, 0, 'one second after another message: held');
-    h.clock.at += MESSAGE_HOLD_MS - 2000;
-    await h.w.tick();
-    assert.equal(h.sent.length, 0, 'still inside the hold');
-    h.clock.at += 1000;
-    await h.w.tick();
-    assert.equal(h.sent.length, 1, 'held, not recorded as told: sent when the hold ends');
-    h.clock.at += MESSAGE_HOLD_MS;
-    await h.w.tick();
-    assert.equal(h.sent.length, 1, 'and not twice');
+    const free = await ticks(t, fixture, false);
+    assert.deepEqual(free.counts, [1, 1, 1, 1], 'no other message: sent at once, one time');
+    assert.match(free.sent[0][1], says, 'the fixture triggers the reminder it is named after');
+    const held = await ticks(t, fixture, true);
+    assert.deepEqual(held.counts, [0, 0, 1, 1], 'held until the hold ends, then sent, and not twice');
+    assert.deepEqual(held.sent, free.sent, 'the held reminder is the same one, not lost or swapped');
   });
 }
 

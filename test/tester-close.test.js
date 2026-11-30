@@ -8,6 +8,7 @@ import { createTesterWorker, testerName, testerBrief, CLOSE_AFTER_MS, HANDBACK_M
 
 const RUNS_MS = 6 * 3600e3;   // tester-worker.js TESTER_RUNS_MS
 import { createTasks } from '../tasks.js';
+import { createGoalGate } from '../goal-check.js';
 import { tmp } from './helpers-tmp.js';
 
 const TASK = 'T-261130-abc123';
@@ -15,10 +16,11 @@ const PROOF = '1. screenshot /tmp/ok.png shows X';
 const req = (x = {}) => ({ id: 'int-1a2290000000abcde', repo: 'mycodebox', branch: 'feat/x', state: 'deployed', deployScope: 'server', task: TASK, session: 'dev-1', mergeSha: 'a'.repeat(40), ...x });
 const refused = (msg) => Object.assign(new Error(msg), { status: 409 });
 
-async function world({ close, start, verdict = 'pass' } = {}) {
+async function world({ close, start, verdict = 'pass', accepted } = {}) {
   const stateDir = tmp('tester-close-');
   const tasks = createTasks({ stateDir });
   let t = Date.parse('2026-11-30T12:00:00Z');
+  const building = new Set(), unaccepted = [];
   const untested = [], closes = [], sent = [], events = [], silent = [], open = new Set(), goalAt = {}, openSugg = {}, doneAt = {}, idle = {};
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', now: () => t,
     goalOf: async () => ({ goal: 'G', parts: ['the page shows X'] }),
@@ -27,6 +29,8 @@ async function world({ close, start, verdict = 'pass' } = {}) {
     sessionGone: async (name) => !open.has(name),
     goalAtOf: (name) => goalAt[name] || null, idleDoneAt: (name) => doneAt[name] || null, idleAt: (name) => idle[name] || null, onSilent: async (x) => { silent.push(x); }, openSuggestionsOf: (name) => openSugg[name] || 0,
     onCloseRefused: async (x) => { events.push(x); },
+    buildingOf: (name) => building.has(name), onUnaccepted: async (x) => { unaccepted.push(x); },
+    ...(accepted ? { doneAcceptedOf: (name, since) => accepted(name, since) } : {}),
     onUntested: async (x) => { untested.push(x); }, openReopenOf: (task) => tasks.openReopen(task),
     sendToSession: async (n, text) => { sent.push([n, text]); },
     reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data), eventsOf: (task) => tasks.history(task), log: { error: () => {} } });
@@ -40,7 +44,7 @@ async function world({ close, start, verdict = 'pass' } = {}) {
     assert.equal(r.status, 200, r.body.error);
   }
   tick(1000);                                                       // the done line comes after the verdict
-  return { w, tasks, untested, closes, sent, events, silent, idle, open, goalAt, openSugg, doneAt, now: () => t, tick, name, iso: () => new Date(t).toISOString() };
+  return { building, unaccepted, stateDir, w, tasks, untested, closes, sent, events, silent, idle, open, goalAt, openSugg, doneAt, now: () => t, tick, name, iso: () => new Date(t).toISOString() };
 }
 
 test('a settled verdict closes its tester through closeSession, once', async () => {
@@ -356,4 +360,84 @@ test('a tester with a verdict is not treated as silent', async () => {
   x.tick(RUNS_MS * 2);
   await x.w.onClose();
   assert.equal(x.silent.length, 0); assert.deepEqual(x.closes, []);
+});
+
+// A builder (its goal is its approved suggestions) with the real goal check deciding whether its done is accepted
+async function builder({ verdict = 'pass' } = {}) {
+  let gate;
+  const x = await world({ verdict, accepted: (name, since) => gate.acceptedAfter(name, since) });
+  const goal = 'build the approved log line of the export page';
+  gate = createGoalGate({ stateDir: x.stateDir, goalOf: async () => goal, partsOf: async () => ['the export page writes its log line'], now: x.now });
+  x.tick(60e3);
+  x.building.add(x.name); x.goalAt[x.name] = x.iso();
+  x.done = async (text) => {   // the session ends a turn on this text, and the done check shows it to the goal gate
+    x.tick(60e3); x.doneAt[x.name] = x.now();
+    const d = await gate.evaluate({ name: x.name, text, doneAt: x.now() });
+    if (d?.message) await gate.sent(x.name, d);
+    return d;
+  };
+  x.idleFor = async (ms) => { x.tick(ms); await x.w.onClose(); await x.w.onClose(); };
+  return x;
+}
+const BARE = 'STATUS: done — built it';
+const PROVED = 'Goal: build the approved log line of the export page.\n1. the export page writes its log line: test/export.test.js passes, integration int-1a2290000000abcde\nSTATUS: done — built it';
+
+test('a builder idle on a done that was not accepted stays open; the manager is told once; the accepted done releases it', async () => {
+  const x = await builder();
+  assert.equal((await x.done(BARE)).kind, 'ask');
+  await x.idleFor(CLOSE_AFTER_MS);
+  assert.deepEqual(x.closes, [], 'only asked');
+  assert.equal((await x.done(BARE)).kind, 'reply-rejected');
+  await x.idleFor(HANDBACK_MS - 5 * 60e3);
+  assert.deepEqual(x.closes, [], 'rejected');
+  assert.deepEqual(x.unaccepted, []);
+  await x.idleFor(5 * 60e3);
+  await x.idleFor(SETTLE_MAX_MS * 5);
+  assert.deepEqual(x.closes, []);
+  assert.deepEqual(x.unaccepted.map((u) => [u.tester, u.request]), [[x.name, req().id]]);
+  assert.equal((await x.done(PROVED)).kind, 'accepted');   // the reflection is never answered
+  await x.idleFor(CLOSE_AFTER_MS);
+  assert.deepEqual(x.closes, [x.name]);
+});
+
+test('an acceptance of the round before does not release a builder; a later round-done does', async () => {
+  const x = await builder();
+  await x.done(BARE);
+  assert.equal((await x.done(PROVED)).kind, 'accepted');
+  x.tick(60e3);
+  x.goalAt[x.name] = x.iso();                                       // a newer round of approved suggestions
+  x.tick(60e3); x.doneAt[x.name] = x.now();
+  await x.idleFor(SETTLE_MAX_MS);
+  assert.deepEqual(x.closes, []);
+  x.w.roundDone(x.name);
+  await x.idleFor(CLOSE_AFTER_MS);
+  assert.deepEqual(x.closes, [x.name]);
+});
+
+test('the hour after a verdict given later than the goal does not release a builder without an accepted done', async () => {
+  const x = await builder({ verdict: null });
+  x.tick(60e3);
+  const v = await x.w.verdict({ request: req().id, verdict: 'pass', by: x.name, proof: PROOF });
+  assert.equal(v.status, 200, v.body.error);
+  await x.idleFor(SETTLE_MAX_MS);
+  assert.deepEqual(x.closes, []);
+  await x.done(BARE);
+  assert.equal((await x.done(PROVED)).kind, 'accepted');
+  await x.idleFor(CLOSE_AFTER_MS);
+  assert.deepEqual(x.closes, [x.name]);
+});
+
+test('a verified done counts as accepted once the reflection question is sent', async () => {
+  const x = await builder();
+  x.tick(60e3); x.doneAt[x.name] = x.now();
+  await x.idleFor(CLOSE_AFTER_MS);
+  assert.deepEqual(x.closes, []);
+  const gate = createGoalGate({ stateDir: tmp('tester-close-gate-'), goalOf: async () => 'G', now: x.now });
+  const turn = { name: x.name, text: BARE, doneAt: x.now(), verified: true };
+  const d = await gate.evaluate(turn);
+  assert.equal(d.kind, 'reflect');
+  assert.equal(await gate.acceptedAfter(x.name, x.now() - 1000), false, 'not sent yet');
+  await gate.sent(x.name, d);
+  assert.equal(await gate.acceptedAfter(x.name, x.now() - 1000), true);
+  assert.equal(await gate.acceptedAfter(x.name, x.now()), false, 'a done no later than the goal is the round before');
 });

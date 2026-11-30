@@ -155,7 +155,7 @@ import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
-import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
+import { CLOSE_WHY_MAX, createSuggestions, doneSince, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -201,6 +201,7 @@ import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
+import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
@@ -621,6 +622,8 @@ const oneLine = (s, n) => s.replace(/[│┃]/g, ' ').replace(/\s{2,}/g, ' ').tr
 // (the second rule from the bottom, within the last 14 lines), else lines.length; Claude Code's notices under the turn and
 // MiniMax's task panel excluded.
 function bodyEnd(lines) {
+  const codex = codexBoxStart(lines);
+  if (codex >= 0) return codex;
   for (let i = lines.length - 1, seen = 0; i >= 0 && i >= lines.length - 14; i--) {
     if (RULE_LINE.test(lines[i]) && ++seen === 2) return noticeEnd(lines, todoPanelStart(lines, i));
   }
@@ -778,7 +781,9 @@ async function writtenTaskDocs(sid) {
 function transcriptOf(lines, end) {
   const out = [];
   let inTool = false;
-  for (let i = 0; i < end; i++) {
+  const menu = codexMenuStart(lines.slice(0, end));
+  const stop = menu < 0 ? end : menu;
+  for (let i = 0; i < stop; i++) {
     const l = lines[i];
     if (!l.trim()) { if (!inTool) out.push(''); continue; }
     if (RULE_LINE.test(l) || CHROME_LINE.test(l.replace(/[│┃]/g, ' ')) || NOISE_LINE.test(l)) continue;
@@ -788,6 +793,8 @@ function transcriptOf(lines, end) {
     if (inTool) continue;
     out.push(l.replace(/\s+$/, ''));
   }
+  // an open menu is a question on screen, not something the owner typed: shown as on the terminal
+  if (menu >= 0) out.push('', '```', ...lines.slice(menu, end).map((l) => l.replace(/```/g, "'''")), '```');
   let text = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (text.length > 60000) { text = text.slice(-60000); text = '…' + text.slice(text.indexOf('\n') + 1 || 0); }
   return text;
@@ -1403,6 +1410,10 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   openReopenOf: (task) => tasks.openReopen(task),
+  // nothing records an acceptance while the done check, goal check or reflection is off: the done line alone then counts, as before
+  doneAcceptedOf: async (name, since) => finalAccepted(name) || doneCheckMode() !== 'live' || goalCheckMode() === 'off' || reflectionMode() === 'off' || goalGate.acceptedAfter(name, since),
+  onUnaccepted: (x) => managerEvents.record({ key: `tester-unaccepted:${x.tester}:${x.request}`, title: `${x.tester} not closed: its approved work has no accepted done`, priority: 'default', url: `/?s=${encodeURIComponent(x.tester)}`,
+    body: `Task ${x.task}: ${x.tester} builds approved suggestions and no done of this round is accepted since ${x.since} (see goal-check.jsonl). Have it finish and end done, or record its result as final (accept_final); the harness then closes it.` }),
   onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} is not judged (${x.developer} stays open)`, priority: 'default', url: '/?integration=1',
     body: `Task ${x.task}: ${x.why} (${x.tester}). ${x.developer} stays open until this code has a verdict: have a session check it and post the verdict for ${x.request}${x.promptFile ? ` (brief: ${x.promptFile})` : ''}. If it needs no test, close ${x.developer} yourself.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
@@ -1484,6 +1495,7 @@ async function goalForSession(name) {
 }
 // Suggestions the owner has not answered (suggestions.js, owner 2026-11-26): while one is open, or the reflection question is not answered, the session is
 // not shown or pushed as done, and only the owner's own words count as yes / no. manager.json `reflection` live | dry | off.
+const doneCheckMode = () => { try { const m = readManagerConfig().doneCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const reflectionMode = () => { try { const m = readManagerConfig().reflection; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const goalCheckMode = () => { try { const m = readManagerConfig().goalCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => reflectionMode() === 'live' && goalCheckMode() === 'live',
@@ -1683,8 +1695,10 @@ async function remindUndelivered() {
   for (const session of new Set(due.map((x) => x.session))) {
     const rows = due.filter((x) => x.session === session), ns = rows.map((x) => x.n).join(', ');
     const hours = Math.floor((Date.now() - Math.min(...rows.map((x) => x.at || 0))) / 3600000);
+    const done = doneSince(tasks.read(), session, Math.min(...rows.map((x) => x.at || 0)));
+    const check = done ? ', but it reported done since: check what it built before sending' : '';
     try {
-      await managerEvents.record({ key: `suggestion-undelivered:${session}`, title: `${session}: approved suggestion(s) ${ns} not delivered after ${hours} h`,
+      await managerEvents.record({ key: `suggestion-undelivered:${session}`, title: `${session}: approved suggestion(s) ${ns} not delivered after ${hours} h${check}`,
         body: relayBody(session, `Pass on ${ns}: ${rows.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}`), url: '/', priority: 'default' });
       suggestions.reminded(rows);
     } catch (e) { console.error('[suggestions] remind', e.message); }   // not marked: tried again on the next sweep
@@ -1980,7 +1994,7 @@ const doneCheck = createDoneCheck({
   send: (name, text) => harnessSend(name, text),
   pressure: hostPressure,
   record: (e) => managerEvents.record(e),
-  mode: () => { try { const m = readManagerConfig().doneCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: doneCheckMode,
 });
 
 // Done with leftovers (done-leftovers.js): an idle `STATUS: done` session whose closing text lists work it can do itself
@@ -4990,6 +5004,8 @@ for (const s of ['SIGINT', 'SIGTERM']) {
   process.on(s, async () => {
     console.log(`[ghosty] ${s}, shutting down`);
     wss.clients.forEach((c) => c.close());
+    // nor in the middle of an archive (parking.js idle)
+    if (!(await parking.idle())) console.error('[ghosty] an archive is still running; restarting anyway');
     // never exit between a paste and its Enter: the message would stay typed and unsent in that session's box
     if (!(await sendJournal.idle())) console.error(`[ghosty] ${sendJournal.typing()} send(s) still typing; finished after the restart (send-journal)`);
     await reporter.flush();

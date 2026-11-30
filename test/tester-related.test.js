@@ -392,3 +392,10 @@ test('worker: with a tester still out, a failed deploy\'s carried code blocks th
     assert.equal((await land(req(4))).unrelated, skipped, String(carriedFree));
   }
 });
+
+test('git: a tested sha git does not have (a returned merge never pushed) is skipped, not fatal (bug-9e4dd79f)', async () => {
+  const r = repo(); const mergeSha = r.merge({ 'other.js': 'z\n' });
+  const a = await touchesTested({ cwd: r.cwd, mergeSha, passSha: r.fix, testedShas: ['e'.repeat(40), r.fix] });
+  assert.equal(a.related, true); assert.match(a.why, /adds a new code file/);
+  await assert.rejects(touchesTested({ cwd: r.cwd, mergeSha, passSha: 'e'.repeat(40), testedShas: [] }), 'a missing pass sha still fails');
+});

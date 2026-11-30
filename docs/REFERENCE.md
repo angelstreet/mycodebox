@@ -1819,6 +1819,8 @@ the toast and the CLI print them. The automatic usage-limit swap (`claudeLimitTi
 without `force` keep every check. Tests: `test/parking.test.js` (force park, `ownChildTree`, a real process tree). Tests: `test/claude-accounts.test.js`.
 This force path covers Claude sessions only: a Codex or MiniMax park keeps every check. Codex's own app-server daemon (`codex app-server
 daemon pid-update-loop`, `codex app-server --listen ... --managed-daemon`) runs below an idle Codex TUI and never counts as a running child.
+A dashboard restart waits for a park in progress (`parking.idle()` in the shutdown handler, 45 s at most), because `/exit`, its Enter and the pane close
+are three steps: a restart between them left `/exit` unsent in the box and the session recorded as parked while still running (2026-11-30).
 
 Env: `CODEX_BIN` (default `~/.local/bin/codex`), `MINIMAX_AUTH_FILE` (mcode login file, default the `en`/prod one),
 `CLAUDE_RATE_LIMITS_FILE` override the paths.
@@ -2252,6 +2254,12 @@ and integrate an edit that matters, undo a mistaken one, release the lease); eac
 (`HANDBACK_MS`, a lane wait fits inside it), the manager gets one event `tester-close:<tester>:<request>` and a `close-escalated` row.
 A tester idle on a `STATUS: done` line given after its verdict and its latest goal is finished too (`idleDoneAt`, the
 session's `doneAt`): it closes `CLOSE_AFTER_MS` later without waiting for the reflection answer (2026-11-30: most testers never answer it).
+**A builder needs an accepted done** (its goal is its approved suggestions, `buildingOf`; 2026-11-30): a `STATUS: done` line is not
+enough, no path above closes it until a done given after that goal was accepted: the goal check recorded it (`acceptedAfter`: the
+reply it accepted, or the reflection that follows only an accepted done), a `round-done` after the goal, or its result was recorded
+as final (`accept_final`). Held 2 hours (`HANDBACK_MS`) when it would otherwise have closed, the manager gets one event
+`tester-unaccepted:<tester>:<request>` (rows `close-unaccepted`, `close-unaccepted-told`). With the done check not `live`, or the
+goal check or reflection `off`, no acceptance is recorded and the done line counts as before.
 The brief tells the tester it is closed.
 A tester that goes quiet with no verdict (`closeSilent`, 2026-11-30): idle `SETTLE_MAX_MS` (1 h) on its latest run, it gets one nudge and the manager one
 event `tester-silent:<tester>:<request>` (a `silent` row); still idle with no verdict 6 h after the run (`TESTER_RUNS_MS`), it is closed
@@ -3624,9 +3632,11 @@ reflection reply.
     Only an owner verdict changes anything: the approval is withdrawn, the item waits for the owner's yes / no (also when the proposed answer is
     no, and also while the Mac session is not listed; stopping the session still removes it), and the manager gets
     `suggestion-recalled:<s>:<n>`: do not pass it on. Any other verdict leaves the approval. A failed model call is tried at the next sweep.
+    The model is not shown a task the harness wrote from the approval itself (it read that as the owner's request, first live run 2026-11-30).
   - **Reminder** (approved suggestion 21, 2026-11-30): 3 h after its approval, an item still undelivered gets one manager event
     `suggestion-undelivered:<session>` (one per session, `server.js` `remindUndelivered`, same sweep), once per item. An item still to be
     rechecked is held back; the owner's yes on a dashboard row starts the 3 h again.
+    When the session reported done since the approval, the title says so: it may have arrived and be built, so check before sending.
 
 ### Sessions an agent session started (owner, 2026-11-30)
 
@@ -4083,6 +4093,8 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   `Tasks · N background active` above that box; `stall.js` `todoPanelStart` cuts them, found by the footer within the last 6 rows. The
   list's current item starts with `●`, so uncut it was read as the newest reply (owner 2026-11-30). Its last reply is read
   from above the trailing `├ •` / `└ •` tool rows (`mcodeToolsStart`), so a working session still shows it.
+- A Codex conversation is cut from the terminal, where `›` also marks the empty input box and a menu's cursor (`codex-pane.js`): the box and
+  footer end the conversation, and an open menu is shown as on screen, never as a **You:** prompt.
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
   end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
   whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.

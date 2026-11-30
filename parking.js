@@ -332,7 +332,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
     await rename(tmp, file);
   }
   const err = (status, message, reasons) => Object.assign(new Error(message), { status, reasons });
-  return {
+  const parking = {
     async list() { await load(); return Object.values(data.parked).sort((a, b) => b.parkedAt - a.parkedAt); },
     // The owner clears a parked entry from the list (the X on a Parked row): only the record that lets Resume find the conversation goes, the
     // conversation file and the worktree are untouched. Returns the removed record, or null when there was none.
@@ -493,6 +493,23 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       return { ...rec, cmd };
     },
   };
+  // A park types /exit, then Enter, then closes the pane. A restart in between left /exit unsent in the box and the session marked parked (owner,
+  // 2026-11-30: "archive failed"), so shutdown waits for idle() first.
+  const running = new Set();
+  const parkNow = parking.park.bind(parking);
+  parking.park = (...args) => {
+    const p = parkNow(...args);
+    const done = p.catch(() => {}).then(() => running.delete(done));
+    running.add(done);
+    return p;
+  };
+  parking.idle = async (timeoutMs = 45000) => {
+    let timer;
+    const late = new Promise((r) => { timer = setTimeout(r, timeoutMs, false); });
+    const all = (async () => { while (running.size) await Promise.all(running); return true; })();
+    try { return await Promise.race([all, late]); } finally { clearTimeout(timer); }
+  };
+  return parking;
 }
 // Auto-park sessions archived in the Claude app (Remote Control). One pass over the live panes:
 //   panes: [{ name, claude: {pid, info} }]; tailOf(info) -> transcript tail text; factsOf(name); park(name); notice({session, parked, reasons}).
