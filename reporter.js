@@ -32,6 +32,15 @@ const isPassiveTask = (t) => t?.type === 'monitor' && /^live updates for artifac
 
 export const isLoopback = (addr) => /^(?:127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(String(addr || ''));
 
+// The log row for a `late` report that reached ghosty, applied or not (stalls.jsonl): are real restarts' lost replies recovered?
+// No reply text. `r`: what ingest() answered. null for every other event.
+export function lateRecord(ev, r) {
+  if (ev?.event !== 'late') return null;
+  const name = (v, max) => (typeof v === 'string' ? v.slice(0, max) : null);
+  return { type: 'late-report', session: name(ev.session, 200), of: name(ev.of, 20), ago: Number.isFinite(ev.ago) ? ev.ago : null,
+    applied: !r?.ignored, why: r?.ignored || null };
+}
+
 export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE_MS } = {}) {
   const tokenFile = join(stateDir, 'reporter.token');
   const sessionsFile = join(stateDir, 'reporter-sessions.json');
@@ -101,6 +110,24 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
   const peerHead = (text) => text.slice(0, 200);
   const isDupPeer = (text, at) => text.length >= 20 && peerMatches(text, at);
 
+  // Why a `late` end-of-turn report must not be applied (null: it is still the newest thing known). `s`: the session's facts.
+  function lateRefusal(ev, s, t) {
+    if ((ev.of !== 'turn.end' && ev.of !== 'stop') || ev.agentId || !Number.isFinite(ev.ago) || ev.ago < 0) return 'bad late report';
+    if (!s) return null;
+    const at = t - ev.ago;
+    if (s.sessionId && !s.live) return 'session ended';
+    if (s.sessionId && ev.sessionId && s.sessionId !== ev.sessionId) return 'another conversation';
+    if ((s.heardAt ?? 0) > at || (s.lastPrompt?.at ?? 0) > at || (s.waiting?.at ?? 0) > at) return 'newer activity';
+    const lt = s.lastTurn;
+    if (!lt) return null;
+    // the other report of this same turn (turn.end and stop come in pairs) may be there already, on time or late
+    const has = ev.of === 'stop' ? lt.stopAt : lt.ended;
+    const a = String(lt.text || '').trim(), b = str(ev.text).trim();   // a newer turn also lacks its other report: the text tells them apart
+    if (Math.abs(lt.at - at) < MERGE_MS && !has && (a.includes(b) || b.includes(a))) return null;
+    if (lt.at > at) return 'newer turn';
+    return has && at - lt.at < MERGE_MS && lt.text === str(ev.text) ? 'already reported' : null;
+  }
+
   // Returns { ok, ignored? } or throws {status}. `ev` is the parsed JSON body.
   function ingest(ev) {
     if (!ev || typeof ev !== 'object' || ev.v !== 1 || typeof ev.event !== 'string') throw Object.assign(new Error('bad event'), { status: 400 });
@@ -112,17 +139,34 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
     const headless = ev.headless === true || (ev.event === 'session.start' && ev.interactive === false);
     const own = sessions.get(ev.session);
     if (headless && own?.live && !own.headless && own.sessionId && ev.sessionId && own.sessionId !== ev.sessionId) return { ok: true, ignored: 'headless child' };
-    const t = now();
+    // A message whose own report was lost, told again with its age: only that it arrived. It says nothing else about
+    // the session (not that it is live, not which conversation), since the session may have moved on or ended.
+    if (ev.event === 'heard') {
+      if (headless) return { ok: true, ignored: 'headless prompt' };
+      const s = slot(ev.session);
+      if (!s.reporterSeenAt) s.reporterSeenAt = now();   // a restart keeps only sessions seen lately
+      s.heardAt = Math.max(s.heardAt ?? 0, now() - (Number.isFinite(ev.ago) && ev.ago > 0 ? ev.ago : 0));
+      save();
+      return { ok: true };
+    }
+    // A lost end of turn, told again with its age: applied as of when the turn ended, and only while nothing newer is known.
+    let event = ev.event, t = now();
+    if (event === 'late') {
+      const why = headless ? 'headless prompt' : lateRefusal(ev, own, t);
+      if (why) return { ok: true, ignored: why };
+      event = ev.of;
+      t -= ev.ago;
+    }
     const s = slot(ev.session);
-    s.reporterSeenAt = t;
+    s.reporterSeenAt = now();
     if (typeof ev.sessionId === 'string' && ev.sessionId) s.headless = headless || (s.headless === true && s.sessionId === ev.sessionId);
     if (typeof ev.sessionId === 'string' && ev.sessionId) {
-      if (s.sessionId && s.sessionId !== ev.sessionId && ev.event !== 'session.end') { s.lastTurn = null; s.meter = null; s.waiting = null; s.lastPrompt = null; s.agents = []; }   // /clear or resume: a new conversation
+      if (s.sessionId && s.sessionId !== ev.sessionId && event !== 'session.end') { s.lastTurn = null; s.meter = null; s.waiting = null; s.lastPrompt = null; s.agents = []; }   // /clear or resume: a new conversation
       s.sessionId = ev.sessionId;
     }
     if (typeof ev.cwd === 'string' && ev.cwd) s.cwd = ev.cwd.slice(0, 500);
-    s.live = ev.event !== 'session.end';
-    switch (ev.event) {
+    s.live = event !== 'session.end';
+    switch (event) {
       case 'session.start': s.waiting = null; if (s.lastTurn) { s.lastTurn.crons = 0; s.lastTurn.backgroundWork = 0; } break;   // a fresh start: old crons / tasks died with the old process
       case 'session.end': s.live = false; s.waiting = null; s.takesNotes = false; break;
       case 'notes.take': s.takesNotes = true; break;   // this plugin's prompt hook delivers parked notes (session-notes.js)
@@ -145,7 +189,7 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
         if (ev.agentId) break;   // a subagent's turn is not the session's turn
         const prev = s.lastTurn;
         const merge = prev && prev.stopAt && t - prev.stopAt < MERGE_MS;
-        s.lastTurn = { text: str(ev.text), at: t, reason: str(ev.reason, 20) || null, usage: ev.usage && typeof ev.usage === 'object' ? ev.usage : null,
+        s.lastTurn = { text: str(ev.text), at: t, ended: true, reason: str(ev.reason, 20) || null, usage: ev.usage && typeof ev.usage === 'object' ? ev.usage : null,
           backgroundWork: merge ? prev.backgroundWork : null, crons: merge ? prev.crons : 0, stopAt: merge ? prev.stopAt : null };
         s.waiting = null;
         break;

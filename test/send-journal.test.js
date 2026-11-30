@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { tmp } from './helpers-tmp.js';
-import { createSendJournal, otherPaste, boxContent, matchDraft, promptDraft, typedDraft, queueEventOf, tellUnsent } from '../send-journal.js';
+import { createSendJournal, otherPaste, boxContent, matchDraft, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
 import { confirmDelivered, verifyDelivered } from '../send-verify.js';
 import { createManagerEvents } from '../manager-events.js';
@@ -570,4 +570,18 @@ test('queued report: a gone session or an unreadable box gives one not-confirmed
   blind.t += 11 * 60_000;
   await blind.sweeps();
   for (const r of [gone, blind]) assert.deepEqual([r.feed, r.events, r.enters], [[UNCONFIRMED], ['send-queued-unconfirmed'], 0]);
+});
+
+test('a tall command list is cut for the dashboard readers: same closing text and turn line as with the list closed', async () => {
+  const { closingLines } = await import('../stall.js');
+  const rule = '─'.repeat(40);
+  const turn = ['⏺ Phase 1 is done. Shall I continue?', '✻ Baked for 20s · done 3:59 PM', rule, '❯ /co', rule];
+  const list = Array.from({ length: 22 }, (_, i) => `  /cmd-${i}      what it does`);
+  const open = [...turn, ...list, '    ↓ 75 more', ''].join('\n');
+  assert.notDeepEqual(closingLines(open.split('\n')), closingLines(turn), 'the 14-line readers alone read the list as the closing text');
+  assert.equal(withoutCommandList(open), turn.join('\n'));
+  const short = [...turn, ...list.slice(0, 7)].join('\n');
+  assert.equal(withoutCommandList(short), short, 'a list the readers already cope with is left alone');
+  const shellAfter = [...turn, ...list, 'user@box:~$ ls'].join('\n');
+  assert.equal(withoutCommandList(shellAfter), shellAfter, 'a left-behind box with output under it is not cut at');
 });
