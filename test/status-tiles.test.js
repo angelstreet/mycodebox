@@ -157,7 +157,7 @@ test('Testing: a tester at work leads with the session it tests; stopped and wai
   assert.equal(m.count, 3);
   assert.equal(m.line, '<b>dev-two</b> · testing');
   assert.equal(m.meta, '1 testing now');
-  assert.deepEqual(m.rows.map((r) => r.phase), ['testing', 'no verdict yet', 'waits for restart']);
+  assert.deepEqual(m.rows.map((r) => r.phase), ['testing', 'no verdict yet', 'waiting to start']);
   assert.equal(m.rows[0].wait, '12m testing');
   const html = testingRowsHtml(m.rows);
   assert.match(html, /data-ts="tester-bb"/);

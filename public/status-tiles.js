@@ -137,9 +137,9 @@ export function integrationRowsHtml(rows) {
 export function testingModel(data = {}, { error = null, now = Date.now(), project = '', projectFor = (r) => r.repo, name = (s) => s } = {}) {
   const title = titled('Testing', project);
   if (error) return { count: 0, title, line: 'Testers unavailable', idle: true, rows: [], projects: [], key: `err|${project}` };
-  const rank = { testing: 0, starting: 1, 'no verdict yet': 2, 'waits for restart': 3 };
+  const rank = { testing: 0, starting: 1, 'no verdict yet': 2, 'waiting to start': 3 };
   const stateOf = (t) => (t.state === 'working' ? 'testing' : t.state === 'starting' ? 'starting' : 'no verdict yet');
-  const list = [...(data.testers || []).map((t) => ({ ...t, phase: stateOf(t) })), ...(data.waiting || []).map((w) => ({ ...w, tester: null, phase: 'waits for restart' }))]
+  const list = [...(data.testers || []).map((t) => ({ ...t, phase: stateOf(t) })), ...(data.waiting || []).map((w) => ({ ...w, tester: null, phase: 'waiting to start' }))]
     .sort((a, b) => rank[a.phase] - rank[b.phase] || String(a.since).localeCompare(String(b.since)));
   if (!list.length) return { count: 0, title, line: 'No test running', idle: true, rows: [], projects: [], key: `idle|${project}` };
   const projects = list.map((r) => [projectFor(r)]);

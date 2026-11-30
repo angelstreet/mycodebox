@@ -915,7 +915,7 @@ export function createTesterWorker({
   const judged = (name) => String(name || '').startsWith(TESTER_PREFIX) && read().some((x) => x.kind === 'verdict' && x.by === name);
 
   // What is being tested now, for the top bar's Testing tile (owner 2026-11-30): each tester started with no verdict on its latest
-  // run and not closed, and each merge whose tester waits for the dashboard restart that loads its code. A `starting` row counts like
+  // run and not closed, and each merge whose tester waits to start (for the restart that loads its code, then its turn). A `starting` row counts like
   // closeSilent's. Whether the tester's session still lives is the caller's to say: this file does not know it
   function underway() {
     const rows = read(), latestRun = new Map();
