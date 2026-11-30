@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The quick Enter retry leaves other pasted blocks alone** — right after a send it now presses Enter again only for that send's own pasted block, as restart recovery does · area: sessions
+
 - **The nightly manager restart no longer gets stuck on unsent feedback drafts** — it saves a copy of them and closes the question without sending anything; parking also waits when a screen cannot be read or you type during a forced move · area: sessions
 
 - **A manager stopped on its usage limit keeps your half-written text** — it no longer clears the box to restart; it waits until you send or delete the text, and tells you once · area: sessions

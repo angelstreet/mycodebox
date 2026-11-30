@@ -161,7 +161,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { statusLine, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
-import { createSendJournal, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
+import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
 import { checksSkip } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
@@ -526,6 +526,7 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
     // the whole box first: a tall draft is outside what inputBox() looks at, and read as "submitted"
     const draftNow = async () => { try { return promptDraft(await capturePane(session, 30)); } catch { return null; } };
     const pressEnter = () => exec(TMUX, ['send-keys', '-t', tgt(session), 'Enter']);
+    const foreign = (d) => otherPaste(d, pasteTextOf(text), sendJournal.pasteOf(entry));   // the retry's exact-paste rule
     // A long paste arrives in chunks: wait until the pane stops changing (bounded by the chunk count) before the Enter. Short text: as before.
     // Each capture on the way also tells the journal which "[Pasted text #n]" is ours; the first one early, so a restart rarely beats it.
     const look = async () => { const p = await capturePane(session, 30); if (entry) sendJournal.shown(entry, p); return p; };
@@ -539,13 +540,13 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
     sendJournal.entered(entry);
     if (long) {
       // Awaited and honest: the Enter may still have been swallowed; press it once more, and report submitted:false if the text stays.
-      const r = await confirmDelivered({ text, seen, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) });
+      const r = await confirmDelivered({ text, seen, foreign, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) });
       submitted = r.submitted;
     } else {
       // The agent may swallow that Enter while it is still processing the paste (an image path becomes an attachment): the text then sits in the
       // prompt as a draft. Check, and press Enter again if so; in the background, the reply does not wait for it.
       watching = true;
-      void verifyDelivered({ text, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) }).catch(() => {}).finally(() => sendJournal.release(entry));
+      void verifyDelivered({ text, foreign, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) }).catch(() => {}).finally(() => sendJournal.release(entry));
     }
   }
   } finally {

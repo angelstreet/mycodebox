@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { tmp } from './helpers-tmp.js';
-import { createSendJournal, boxContent, matchDraft, promptDraft, typedDraft, queueEventOf, tellUnsent } from '../send-journal.js';
+import { createSendJournal, otherPaste, boxContent, matchDraft, promptDraft, typedDraft, queueEventOf, tellUnsent } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
 import { confirmDelivered, verifyDelivered } from '../send-verify.js';
 import { createManagerEvents } from '../manager-events.js';
@@ -338,4 +338,43 @@ test('a draft is seen on the live pane, whatever the session status knows (bug-9
   assert.equal(typedDraft(pane('❯\u00a0')), null);
   assert.equal(typedDraft(pane('❯\u00a0\x1b[2mTry "fix the tests"\x1b[0m')), null);
   assert.equal(typedDraft(pane('❯\u00a0Try "fix the tests"')), null);
+});
+
+test('the immediate retry presses Enter only for this send\'s own pasted block', async () => {
+  const text = 'one\ntwo\nthree\nfour\nfive', ours = '[Pasted text #2 +4 lines]';
+  for (const [draft, paste, press] of [
+    [ours, ours, true],
+    ['[Pasted text #3 +4 lines]', ours, false],             // a person's paste of the same size
+    ['[Pasted text #9 +30 lines]', ours, false],
+    [`${ours} and my words`, ours, false],
+    ['[Pasted text #5 +4 lines]', null, true],              // never seen: the line count decides
+    ['[Pasted text #5 +9 lines]', null, false],
+  ]) {
+    const foreign = (d) => otherPaste(d, text, paste);
+    for (const run of [confirmDelivered, verifyDelivered]) {
+      let enters = 0;
+      const out = await run({ text, foreign, draftNow: async () => draft, pressEnter: async () => { enters++; }, sleep: async () => {} });
+      assert.equal(enters > 0, press, `${run.name} ${draft} ${paste}`);
+      // not ours: neither "submitted" nor "still in the box" is known
+      if (run === confirmDelivered && !press) assert.equal(out.submitted, null, draft);
+    }
+  }
+});
+
+test('otherPaste: a draft without a placeholder is left to the other checks; text that names one is still ours', () => {
+  assert.equal(otherPaste(MSG.slice(0, 80), MSG), false);
+  assert.equal(otherPaste('look at [Image #1]', 'look at /home/u/uploads/a.png'), false);
+  assert.equal(otherPaste('why does it show [Pasted text #1] here', 'why does it show [Pasted text #1] here'), false);
+});
+
+test('pasteOf() gives the recorded placeholder; server wiring: both retries get the exact-paste rule', () => {
+  const j = rig().journal;
+  const id = j.begin({ session: 's', text: 'one\ntwo\nthree' });
+  assert.equal(j.pasteOf(id), null);
+  j.shown(id, pane(['[Pasted text #4 +2 lines]']));
+  assert.equal(j.pasteOf(id), '[Pasted text #4 +2 lines]');
+  const s = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(s, /otherPaste\(d, pasteTextOf\(text\), sendJournal\.pasteOf\(entry\)\)/);
+  assert.match(s, /confirmDelivered\(\{ text, seen, foreign,/);
+  assert.match(s, /verifyDelivered\(\{ text, foreign,/);
 });

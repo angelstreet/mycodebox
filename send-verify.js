@@ -21,13 +21,13 @@ export function addedTo(draft, text) {
 }
 
 // deps: draftNow() -> the prompt's current draft (string|null), pressEnter() -> Promise, sleep(ms) -> Promise, onRetry(n)
-// -> the number of extra Enters pressed.
-export async function verifyDelivered({ text, draftNow, pressEnter, sleep, onRetry = () => {}, retries = 3, waitMs = 650 }) {
+// -> the number of extra Enters pressed. foreign(draft): the box holds a pasted block that is not this send's, so no Enter.
+export async function verifyDelivered({ text, draftNow, pressEnter, sleep, onRetry = () => {}, retries = 3, waitMs = 650, foreign = () => false }) {
   let pressed = 0;
   for (let i = 0; i < retries; i++) {
     await sleep(waitMs);
     const d = await draftNow();
-    if (!isOurDraft(d, text) || addedTo(d, text)) return pressed;
+    if (!isOurDraft(d, text) || addedTo(d, text) || foreign(d)) return pressed;
     pressed++; onRetry(pressed);
     await pressEnter();
   }
@@ -55,14 +55,15 @@ export async function waitSettled({ capture, sleep, now = Date.now, budgetMs, qu
 
 // Like verifyDelivered, but awaited and honest: { pressed, submitted }. submitted is false when our text is still in the prompt after
 // the last retry; null when the prompt could not be read, or is empty although it was never seen holding our text (`seen` false: a screen
-// that has not caught up looks just as empty).
-export async function confirmDelivered({ text, draftNow, pressEnter, sleep, onRetry = () => {}, retries = 1, waitMs = 650, seen = true }) {
+// that has not caught up looks just as empty), or holds somebody else's pasted block (`foreign`): that says nothing about ours.
+export async function confirmDelivered({ text, draftNow, pressEnter, sleep, onRetry = () => {}, retries = 1, waitMs = 650, seen = true, foreign = () => false }) {
   let pressed = 0;
   for (let i = 0; i <= retries; i++) {
     await sleep(waitMs);
     const d = await draftNow();
     if (d === null || (!seen && !String(d).trim())) return { pressed, submitted: null };
     if (!isOurDraft(d, text)) return { pressed, submitted: true };
+    if (!addedTo(d, text) && foreign(d)) return { pressed, submitted: null };
     if (i === retries || addedTo(d, text)) break;
     pressed++; onRetry(pressed);
     await pressEnter();

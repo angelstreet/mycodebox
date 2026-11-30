@@ -380,7 +380,9 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
   FAIL per case, exit 1 on a failure). Run it after a Claude Code upgrade or a change to the send path; it makes small model calls, so it is
   not part of `npm test`. `--only case,case`, `--cols N`, `--root <checkout>`.
 
-The immediate Enter retry reads the whole box too (a draft over about 12 rows used to read as submitted) and does not press when text was added.
+The immediate Enter retry reads the whole box too (a draft over about 12 rows used to read as submitted) and does not press when text was added. It follows recovery's exact-paste rule (`otherPaste`): with a `[Pasted text` placeholder in the box it
+presses only for this send's recorded label, or, none recorded, a lone one with the matching line count. For any other it presses nothing and
+the reply claims neither `submitted: true` nor `false`.
 
 **A person's draft is read off the live pane (2026-11-30, bug-959ac0b2).** `status.stall` is built after a finished turn only, so `when:"idle"`
 could submit a draft typed in a fresh session, together with the message. `when:"idle"` (at the POST and again right before the queue types),
