@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The top bar shows the tests under way** — a Testing tile beside Integration counts the testers with no verdict yet and the ones waiting for a restart, leads with the session being tested, and lists them per project; a tap opens the tester. · area: dashboard
+
 - **A merge result held behind a draft or a permission prompt is checked again too** — when it is finally typed it says whether the dashboard runs the new code now, not what was true when it was held · area: integration
 
 - **Suggestion follow-ups no longer stall during busy deploy hours** — retries, plain wording, reminders and unbuilt-work messages waited for five minutes without a restart; they now also run shortly after a start when due, without repeating messages or model calls · area: suggestions

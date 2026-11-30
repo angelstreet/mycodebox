@@ -1,4 +1,5 @@
-// The alert row as four status tiles (owner 2026-11-29, mockup /p/topstrip-mockup/ option A): Needs you, Deploying, Integration, Leases.
+// The alert row as four status tiles (owner 2026-11-29, mockup /p/topstrip-mockup/ option A): Needs you, Deploying, Integration, Leases;
+// Testing beside Integration since 2026-11-30.
 // Each tile: a big count, a normal-case name, ONE line on the most urgent item; the full list is in a dropdown. Idle tiles stay (greyed)
 // so the row never jumps. Pure HTML builders (no DOM, no fetch: unit tested in test/status-tiles.test.js); app.js renders and wires them.
 import { icon } from './icons.js';
@@ -128,6 +129,32 @@ export function integrationModel(requests = [], { error = null, now = Date.now()
 export function integrationRowsHtml(rows) {
   return rows.map((r) => `<button class="trow" type="button" data-iv="${esc(r.id)}"><span class="tdot ${r.state === 'running' ? 'int' : 'wait'}"></span><span class="tw"><b>${esc(r.who || r.branch)}${waitHtml(r.wait)}</b>${r.who ? `<span class="tbr">${esc(r.branch)}</span>` : ''}<span>${esc(r.sub)}</span><span class="tiid">${esc(r.id)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`).join('')
     + '<button class="tfoot" type="button" data-iv-all>Open the integration lane</button>';
+}
+
+// ---- Testing ----
+// data: GET /api/tester/open { testers, waiting }; a tester row has its session's state ('working', else it has stopped with no verdict
+// yet; 'starting' before the session shows). Rows read like Integration's: the session whose work is tested leads (owner 2026-11-30)
+export function testingModel(data = {}, { error = null, now = Date.now(), project = '', projectFor = (r) => r.repo, name = (s) => s } = {}) {
+  const title = titled('Testing', project);
+  if (error) return { count: 0, title, line: 'Testers unavailable', idle: true, rows: [], projects: [], key: `err|${project}` };
+  const rank = { testing: 0, starting: 1, 'no verdict yet': 2, 'waits for restart': 3 };
+  const stateOf = (t) => (t.state === 'working' ? 'testing' : t.state === 'starting' ? 'starting' : 'no verdict yet');
+  const list = [...(data.testers || []).map((t) => ({ ...t, phase: stateOf(t) })), ...(data.waiting || []).map((w) => ({ ...w, tester: null, phase: 'waits for restart' }))]
+    .sort((a, b) => rank[a.phase] - rank[b.phase] || String(a.since).localeCompare(String(b.since)));
+  if (!list.length) return { count: 0, title, line: 'No test running', idle: true, rows: [], projects: [], key: `idle|${project}` };
+  const projects = list.map((r) => [projectFor(r)]);
+  const all = list.filter((r, x) => inProject(projects[x], project));
+  const keyBase = `${project}|${projects.join(',')}|`;
+  if (!all.length) return { count: 0, title, ...noneFor(project, list.length), idle: false, rows: [], projects, key: keyBase };
+  const who = (r) => (r.developer ? name(r.developer) : r.tester || r.request);
+  const lead = all[0];
+  const rows = all.map((r) => ({ tester: r.tester, request: r.request, phase: r.phase, who: who(r), wait: waitText(r.since, r.phase === 'testing' ? 'testing' : 'waiting', now), sub: [r.repo, r.phase].filter(Boolean).join(' · ') }));
+  const testing = all.filter((r) => r.phase === 'testing').length;
+  const meta = testing && testing < all.length ? `${testing} testing now` : more(all.length - 1);
+  return { count: all.length, title, line: `<b>${esc(who(lead))}</b> · ${esc(lead.phase)}`, meta, idle: false, rows, projects, key: keyBase + rows.map((r) => `${r.request}${r.who}${r.sub}${r.wait}`).join('|') };
+}
+export function testingRowsHtml(rows) {
+  return rows.map((r) => `<button class="trow" type="button"${r.tester ? ` data-ts="${esc(r.tester)}"` : ''}><span class="tdot ${r.phase === 'testing' ? 'test' : 'wait'}"></span><span class="tw"><b>${esc(r.who)}${waitHtml(r.wait)}</b><span>${esc(r.sub)}</span><span class="tiid">${esc(r.tester || r.request)}</span></span>${r.tester ? icon('chevron-right', 13, 'tgo') : ''}</button>`).join('');
 }
 
 // ---- Leases ----

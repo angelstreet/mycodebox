@@ -4376,6 +4376,10 @@ async function handleHttp(req, res) {
     }
     return json(res, 405, { ok: false, error: 'GET /api/tester/runs or POST /api/tester/verdict' });
   }
+  if (req.method === 'GET' && p === '/api/tester/open') {   // the Testing tile: only testers whose session lives (one just starting may not show yet)
+    const status = (latest || lastPolled || await poll().catch(() => null))?.status || {}, { testers, waiting } = testerWorker.underway();
+    return json(res, 200, { ok: true, waiting, testers: testers.map((t) => ({ ...t, state: status[t.tester]?.state || (Date.now() - Date.parse(t.since) < 600000 ? 'starting' : null) })).filter((t) => t.state) });
+  }
   if (req.method === 'GET' && p === '/api/goal-check') return json(res, 200, await goalGate.snapshot());   // bounced dones per session today (goal-check.js)
   if (req.method === 'GET' && p === '/api/done-check') return json(res, 200, doneCheck.snapshot());   // sessions whose STATUS done disagrees with git
   if (p === '/api/bugs' || p.startsWith('/api/bugs/')) {   // found-bug channel: loopback only (scripts/found-bug)

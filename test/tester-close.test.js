@@ -473,3 +473,10 @@ test('after the reflection question, a later done the checks refuse does not rel
   await x.idleFor(CLOSE_AFTER_MS);
   assert.deepEqual(x.closes, [x.name]);
 });
+
+test('underway(): a tester is listed from its start until its verdict, for the top bar', async () => {
+  const x = await world({ verdict: null });
+  assert.deepEqual(x.w.underway().testers.map((t) => [t.tester, t.developer, t.repo, t.request]), [[x.name, 'dev-1', 'mycodebox', req().id]]);
+  assert.equal((await x.w.verdict({ request: req().id, verdict: 'pass', by: x.name, proof: PROOF })).status, 200);
+  assert.deepEqual(x.w.underway(), { testers: [], waiting: [] });
+});
