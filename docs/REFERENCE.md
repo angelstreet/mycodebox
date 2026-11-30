@@ -3716,3 +3716,6 @@ the lane hand-off (`Merges are not yours or the owner's:`) and the `cbsession` s
 the terminal tint, the side panel and `isOwnerTyped` (what counts as the owner replying) all use it. A new text a program types
 needs an opening listed there, or a send through the server.
 
+The Claude footer's shell count is also read as part of a list (`1 shell, 1 monitor`, `2 shells, 1 local agent`), 2026-11-30
+(`PANE_SHELL_RE`, `api-extras.js`). A monitor with no shell beside it is not read from the pane.
+

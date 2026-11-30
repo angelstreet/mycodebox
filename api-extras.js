@@ -86,7 +86,8 @@ export function shouldRefuse({ by, live, scriptBusy = false }) {
 // and Codex's "1 background task" variants, and the inline `… · 2 background active · …` form.
 const PANE_BG_COUNT_RE = /\b\d+\s+background\s+(?:active|tasks?)\b/i;
 // Claude Code's own footer: "· 1 shell · ↓ to manage" and "✻ Cooked for 7m · 1 shell still running" (a background Bash the turn left behind).
-const PANE_SHELL_RE = /\b\d+\s+shells?\s+(?:still\s+running\b|·\s*↓\s*to manage|$)|\b\d+\s+shells?\s*·\s*↓/i;
+// The count can be a list, "1 shell, 1 monitor" (owner 2026-11-30: that session's running turn showed grey).
+const PANE_SHELL_RE = /\b\d+\s+shells?(?:\s*,\s*\d+\s+(?:local\s+)?(?:monitors?|agents?|tasks?))*(?:\s+(?:still\s+running\b|·\s*↓\s*to manage|$)|\s*·\s*↓)/i;
 // "Running 14min50s", "Running 3s", Codex's "… Running 5m" inline.
 const PANE_RUNNING_RE = /\bRunning\s+\d+(?:[hms])/i;
 // Inline spinner glyphs (Codex uses ⠇ ⠋ ⠙ …).
