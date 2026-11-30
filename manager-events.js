@@ -37,7 +37,6 @@ export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 export const FILE_NAME = 'manager-events.jsonl';
 export const DEDUPE_MS = 6 * 3600 * 1000;   // the same stop re-fired inside this window is not appended again
 export const FILE_NAME_OLD = 'manager-events.jsonl.1';
-export const FILE_NAME_PARKED = 'manager-events-parked.jsonl';
 
 // Pure: classify an alert key. Exported for tests.
 // Returns:
@@ -82,13 +81,10 @@ export function classifyKey(key) {
 //   annotate(event, cls) (optional): async, returns the `jev` value to put on the line (TASK-47 G10, wake-shadow.js) or
 //   undefined for none. It is awaited BEFORE the serialised append chain, so one slow call never blocks other events;
 //   it must answer within its own cap and never throw (a throw / reject is treated as "no annotation").
-export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null, parks = null } = {}) {
+export function createManagerEvents({ stateDir, managerSessions = () => [], fs: fsMod, maxBytes = DEFAULT_MAX_BYTES, now = Date.now, annotate = null, turnOf = null } = {}) {
   const fsp = fsMod || { mkdir, stat, rename, appendFile, readFile, writeFile };
   const file = join(stateDir, FILE_NAME);
   const oldFile = join(stateDir, FILE_NAME_OLD);
-  // parks(event) -> true: not for the manager now (focus-projects.js). Kept in its own file, which nothing wakes on, until release().
-  const parkedFile = join(stateDir, FILE_NAME_PARKED);
-
   async function maybeRotate(line) {
     try {
       const st = await fsp.stat(file);
@@ -108,13 +104,6 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
   async function record(event) {
     const built = build(event);
     if (!built) return false;
-    if (parks && parks(event)) {
-      // what parks() judged, as it was given: the record below no longer says it (its `session` is read from the key)
-      const p = chain.then(() => park({ ...built.rec, parkedAs: { key: event.key, session: event.session, bug: event.bug, resultRepo: event.resultRepo } }));
-      chain = p.catch(() => {});
-      await p;
-      return false;
-    }
     if (annotate) {
       try {
         const jev = await annotate(event, built.cls);
@@ -186,45 +175,6 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
       for (const l of lines) { try { const r = JSON.parse(l); const t = Date.parse(r.at); if (Number.isFinite(t)) seen.set(sigOf(r), t); } catch {} }
     } catch { /* no file yet */ }
   }
-  // never in `seen`: once focus is off, the same stop firing again must reach the manager
-  async function park(rec) {
-    try {
-      await fsp.mkdir(stateDir, { recursive: true });
-      try { if ((await fsp.stat(parkedFile)).size >= maxBytes) await fsp.rename(parkedFile, `${parkedFile}.1`); } catch { /* no file yet */ }
-      await fsp.appendFile(parkedFile, JSON.stringify(rec) + '\n');
-    } catch (e) { console.error('[manager-events] park', e.message); }
-  }
-  // Held events that parks() no longer holds (focus off, or the session is in focus again) go to the end of the feed: a check often
-  // wakes once only, so they cannot count on being sent again. `at` is the delivery time (readers filter on it), `heldAt` the event's.
-  function release() {
-    const p = chain.then(releaseNow);
-    chain = p.catch(() => {});
-    return p;
-  }
-  async function releaseNow() {
-    let sent = 0;
-    for (const path of [`${parkedFile}.1`, parkedFile]) {
-      let text;
-      try { text = await fsp.readFile(path, 'utf8'); } catch (e) { if (e.code === 'ENOENT') continue; throw e; }
-      const kept = [];
-      let changed = false;
-      for (const line of text.split('\n').filter(Boolean)) {
-        let held;
-        try { held = JSON.parse(line); } catch { kept.push(line); continue; }
-        const { parkedAs, ...rec } = held;
-        // lines parked before `parkedAs` was kept: the session is the one their link opens
-        const link = /[?&]s=([^&#]+)/.exec(rec.url || '')?.[1];
-        if (parks && parks(parkedAs || (link ? { key: rec.key, session: decodeURIComponent(link) } : { key: rec.key }))) { kept.push(line); continue; }
-        const wrote = await writeNow({ ...rec, at: new Date(now()).toISOString(), heldAt: rec.at });   // false: its check sent it again meanwhile
-        if (wrote === null) { kept.push(line); continue; }
-        changed = true; if (wrote) sent++;
-      }
-      if (!changed) continue;
-      await fsp.writeFile(`${path}.tmp`, kept.map((l) => `${l}\n`).join(''));
-      await fsp.rename(`${path}.tmp`, path);
-    }
-    return sent;
-  }
   async function writeNow(rec) {
     if (!seeded) await seedSeen();
     const sig = sigOf(rec), t = Date.parse(rec.at);
@@ -259,7 +209,7 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     return parsed.slice(start).slice(-n);
   }
 
-  return { record, release, tail, file };
+  return { record, tail, file };
 }
 
 // The manager agent's own action log (<stateDir>/manager-actions.jsonl, one JSON line per wake/event/decision; the agent

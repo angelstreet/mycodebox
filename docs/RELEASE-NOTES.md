@@ -6,6 +6,11 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Focus is removed** (owner 2026-11-30). The dashboard has no Focus button or list any more, and nothing is hidden because of its project:
+  "Needs you", notifications, the voice queue and the manager's updates show every session again. Ask the manager if you want to concentrate
+  on some projects. `cbsession -P`, the `project` field of a session start and `/api/focus` are gone. Saved settings and records stay on
+  disk, unused. Notices about throwaway test sessions are still kept from you. The earlier notes about Focus below are history.
+
 - **A card waiting on the manager says "needs manager"** — in place of the teal dot, worded like "needs you" · area: ui
 
 - **An unwatched restart still alerts on old code** — the live check skipped every restart that finished before the dashboard started, so a usage service left on old code raised nothing. It now raises the `not-live` item when a required unit is older than the scheduled restart; such a restart is still never called live · area: integration
