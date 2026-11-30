@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An unpushed branch is no longer sent for merging** — a session waiting on someone else's merge could have its own unpushed branch queued, returned and queued again, waking it each time · area: integration lane
+
+- **Test cleanup cannot reach the live terminal server** — two tests now close their own server by its exact address, and a check fails a test that sets up the safety cleanup too late · area: tests
+
 - **The plain-words count shows rewritten questions that went to the manager** — they get their own total instead of being listed as "no later question"; applies from this change on (suggestion 1) · area: harness
 
 - **Merged worktrees are cleaned up again** — a lane change had turned two of the cleanup's settings into comment text, so every merged worktree was left in place · area: integration lane

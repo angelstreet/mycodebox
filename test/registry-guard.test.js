@@ -169,6 +169,6 @@ test('a real server.js with a fake registry reads only the fake, bug intake and 
       // one inventory read by the intake, one by the drain
       if (withFake) assert.ok(reg.calls().filter((c) => c.startsWith('pre inventory ')).length >= 2, `intake and drain did not both ask the fake:\n${reg.calls().join('\n')}`);
       else assert.deepEqual(reg.calls(), []);
-    } finally { srv.kill('SIGTERM'); try { execFileSync('tmux', ['kill-server'], { env, stdio: 'ignore' }); } catch {} }
+    } finally { srv.kill('SIGTERM'); try { execFileSync('tmux', ['-S', join(sock, `tmux-${process.getuid()}`, 'default'), 'kill-server'], { env, stdio: 'ignore' }); } catch {} }
   }
 });

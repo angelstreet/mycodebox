@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
@@ -19,9 +20,9 @@ const RULE = '─'.repeat(40);
 const pane = (body) => [...body.split('\n'), '✻ Baked for 1m · done 3:59 PM', RULE, '❯ ', RULE, '  ⏵⏵ bypass permissions on'];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = () => (existsSync(join(dir, 'stalls.jsonl')) ? readFileSync(join(dir, 'stalls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-const tick = (name, state, plain, now) => m.observe({ name, state, agent: 'claude', plain, raw: plain, changed: true, realWork: state === 'working', project: 'p', now, cwd: '/nonexistent' });
-async function stop(name, body, until) {
-  tick(name, 'working', ['busy'], 0); tick(name, 'done', pane(body), 1000); tick(name, 'done', pane(body), 2500);
+const tick = (name, state, plain, now, cwd = '/nonexistent') => m.observe({ name, state, agent: 'claude', plain, raw: plain, changed: true, realWork: state === 'working', project: 'p', now, cwd });
+async function stop(name, body, until, cwd) {
+  tick(name, 'working', ['busy'], 0, cwd); tick(name, 'done', pane(body), 1000, cwd); tick(name, 'done', pane(body), 2500, cwd);
   const end = Date.now() + 4000;
   while (Date.now() < end) { const e = log().find((r) => until(r) && r.session === name); if (e) return e; await wait(25); }
   throw new Error(`no event for ${name}`);
@@ -95,3 +96,24 @@ test('a branch with a queued request is not queued again: the session is told th
   } finally { listed = []; }
 });
 
+test('a branch that is not on origin yet is not queued; once pushed it is (2026-11-30)', async () => {
+  repo = 'mycodebox';
+  const origin = tmp('mw-origin-'), work = tmp('mw-work-');
+  const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { stdio: 'pipe' });
+  git(origin, 'init', '-q', '--bare');
+  git(work, 'init', '-q', '-b', 'test/unpushed');
+  git(work, 'commit', '-q', '--allow-empty', '-m', 'one');
+  git(work, 'remote', 'add', 'origin', origin);
+  const n = enq.length;
+  // the wait is on another session's merge and names no branch the matcher reads: the worktree's own branch is the guess
+  const body = 'Waiting.\nSTATUS: waiting: session other-one (its fix, then its merge to main)';
+  const e = await stop('mw-unpushed', body, (r) => r.type === 'merge_handoff_skipped' || r.type === 'merge_handoff', work);
+  assert.equal(e.type, 'merge_handoff_skipped');
+  assert.equal(e.reason, 'test/unpushed is not on origin');
+  await wait(50);
+  assert.equal(enq.length, n, 'nothing enqueued');
+  assert.ok(!sent.some((x) => x.name === 'mw-unpushed'), 'nothing typed into the session');
+  git(work, 'push', '-q', 'origin', 'test/unpushed');
+  await stop('mw-pushed', body, (r) => r.type === 'merge_handoff', work);
+  assert.equal(enq.length, n + 1);
+});
