@@ -236,3 +236,16 @@ test('task-link: --preview is sent whatever its place; an unknown argument sends
   } finally { server.close(); }
 });
 
+
+test('no --task and no task of the session\'s own: the refusal says so and asks for --task', async () => {
+  const { tasks, link } = await world();
+  const rows = tasks.history(FIX).length;
+  for (const [session, said] of [['dev-none', /session dev-none has no recorded task of its own/], ['', /no session was named/]]) {
+    const r = link({ task: '', session });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, said);
+    assert.match(r.body.error, /pass --task/);
+  }
+  assert.match(link({ task: OLD }).body.error, /two different task ids/);
+  assert.equal(tasks.history(FIX).length, rows);
+});

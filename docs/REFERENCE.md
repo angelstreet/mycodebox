@@ -2239,6 +2239,8 @@ event on the fixing task with the reopened line and its wording. **The link alon
 - `--preview` (`preview` in the request) runs the same checks and returns the same `count` and `closes` without recording
   anything; `wouldClose` says whether this sender's real link would close them now. Run it first when linking after a pass.
   `task-link` refuses any argument it does not know (exit 2, nothing sent), so a mistyped preview cannot link.
+- Without `--task` the task is the one recorded for the session the command runs in. With none recorded (or no session)
+  the refusal (400) says so and asks for `--task`.
 - Refused: a tester (unless the task is its own approved improvement round), or any session that is not the fixing task's
   developer and not the manager or owner (403; that developer cannot send as the manager); no `--why` (400); no record of the fixing task (404); no open tester reopen, or a reopen saved
   without its wording (409: only a pass of its own task closes that one). As on the other manager routes, `by` and the
