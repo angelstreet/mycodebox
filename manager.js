@@ -41,7 +41,7 @@ import { opsAsk, systemWaitKind } from './ops-ask.js';
 import { selfAsk, answerSelf } from './self-check.js';
 import { mockupRule, WINDOW_DEFAULT_MIN } from './mockups.js';
 import { actorOf } from './api-extras.js';
-import { keepDiskKeys } from './config-write.js';
+import { keepDiskKeys, writeFileAtomic } from './config-write.js';
 import { jevAgreesOwner } from './public/ask-model.js';
 import { AI_MODES, AI_NEVER_CASES, REVIEWER_SYSTEM, createBudget, callReviewer, reviewerUrl } from './triage.js';
 import { createPromptSource } from './prompts.js';
@@ -164,7 +164,7 @@ export async function initManager({ managerStarted: managerStartedDep, starterOf
       if (saved.pushDecisions === undefined) config.pushDecisions = true;
       if (saved.deployDecisions === undefined) config.deployDecisions = true;
       config.autonomyVersion = 1;
-      try { await writeFile(CONFIG_FILE, JSON.stringify(config, null, 2)); } catch (e) { console.error('[manager] migrate', e.message); }
+      try { await writeFileAtomic(CONFIG_FILE, JSON.stringify(config, null, 2)); } catch (e) { console.error('[manager] migrate', e.message); }
       // one feed notice, once: the owner learns what switched on and where the switches are
       try { onNotice?.('Autonomy on (round 8): auto-answer, recommended option, merge/push/deploy decisions; switches in the manager sheet'); } catch (e) { console.error('[manager] notice', e.message); }
     }
@@ -317,7 +317,7 @@ export async function setManagerConfig(b = {}) {
   }
   let disk = null;
   try { disk = JSON.parse(await readFile(CONFIG_FILE, 'utf8')); } catch { /* no file yet, or unreadable: the copy in memory is written */ }
-  await writeFile(CONFIG_FILE, JSON.stringify(keepDiskKeys({ before, after: config, disk }), null, 2));
+  await writeFileAtomic(CONFIG_FILE, JSON.stringify(keepDiskKeys({ before, after: config, disk }), null, 2));
   return managerConfig();
 }
 

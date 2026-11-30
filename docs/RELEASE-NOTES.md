@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Saving settings no longer drops them for a moment** — while the dashboard rewrote its settings file, a check reading it at that instant used the built-in defaults, so a disk limit or a switch you had set could be ignored once; this also made a disk test fail now and then. The file is now replaced in one step. One earlier suggestion that was wrongly shown as built is open again · area: settings
+
 - **A reopen notice now says how to keep the task ID** — whoever started a follow-up had to remember the option or the task got a new ID; every notice of a reopened task now gives the ready `cbsession -R <task>` command · area: tasks
 
 - **A message another session typed no longer shows as yours** — a note one session typed straight into another's window showed in your blue, because nothing recorded who sent it. The dashboard now reads who typed from the sessions' own records, recognises a sender tag at the start of a message, and records everything it types itself; such messages show grey with the sender's name. What you type in the dashboard, on the phone, by voice or in a terminal stays blue · area: reader
