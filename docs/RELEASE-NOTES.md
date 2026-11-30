@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The tester waits for the rest of a task** — while another merge request of the same task is queued, running or returned, the tester judges only what has landed and holds the lines that need the rest; a reopen then needs a reason that the landed change itself is wrong, the developer is told what is held, and held lines are tested once everything is in (the manager can release a request that will never come) · area: tester
 - **`page rm <slug>` removes one page, and nothing else** — `rm` joins `page remove`; a second argument now removes nothing (it was silently ignored) and a slug whose folder is a link or a file is refused · area: pages
 
 - **An approved suggestion only counts as built when there is proof** — an accepted "done" used to mark every approved suggestion as built, including one that never reached its session. Now it must be a checked line of the finished work; otherwise it stays open and the manager is told once. · area: suggestions

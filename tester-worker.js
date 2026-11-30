@@ -9,18 +9,41 @@
 // A line that only waits on a date is deferred by the manager or the owner (`defer`, scripts/tester-defer): until that day the brief
 // marks it, a reopen for it is refused, a pass does not close it, and a run whose every line is deferred starts no tester. From the day,
 // `onDue` (a server tick) starts one tester for it when no deploy has started one since.
+// A task often lands in several requests. While another one of the task has not landed (queued, running, returned, deploy failed), the
+// brief lists it: the tester judges what has landed and holds the lines that need the rest (`--waiting <n,n>`, a `held` task event; the
+// developer is told which lines wait on what). A reopen is then refused unless it says why the landed change is wrong by itself
+// (`--landed-fault`). `onHeld` (each final lane notice, a release and the hourly tick) starts one tester for held lines once nothing of
+// the task is unlanded and no deploy has started one. A returned request that will never come is released by the manager or the owner.
 // Mode in manager.json `testerWorker.mode` (or a bare string): 'dry' (default: one row per due request in <state>/tester/runs.jsonl,
 // nothing started), 'live' (starts the tester session with cbsession), 'off'; `testerWorker.liveRepos` [names] limits live to those
 // repos, the others stay dry. `testerWorker.dirs` { repo: main checkout } names
 // where a tester of that repo starts (cbsession makes its own worktree); a repo without one is skipped with a row that says so.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isTaskId as isTask, deferDay, dueDeferrals, DEFER_MAX_DAYS } from './tasks.js';
+import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
 export const TESTER_PREFIX = 'tester-';
 export const NOTE_MAX = 2000;
+// a tester with no verdict after this long no longer counts as the one that will judge held lines (its time box)
+const TESTER_RUNS_MS = 6 * 3600e3;
+const OPEN_STATES = new Set(['queued', 'running', 'returned', 'returned_after_deploy', 'deploy_failed']);
+
+// Pure: the task's lane requests, newest first -> the parts that have not landed. A branch counts by its newest request that was not
+// cancelled, so a returned one that was requested again and landed is gone. `except`: the request under test.
+export function openParts(requests = [], { except = null, released = [] } = {}) {
+  const seen = new Set();
+  return requests.flatMap((x) => {
+    const key = `${x.repo}|${x.branch}`;
+    if (x.state === 'cancelled' || seen.has(key)) return [];
+    seen.add(key);
+    const open = OPEN_STATES.has(x.state) || (x.state === 'merged_ci_red' && !!x.deployScope);   // merged, but its deploy never ran
+    return open && x.id !== except && !released.includes(x.id)
+      ? [{ id: x.id, repo: x.repo, branch: x.branch, state: x.state, ...(x.reason ? { reason: String(x.reason).replace(/\s+/g, ' ').slice(0, 160) } : {}) }] : [];
+  });
+}
+const partText = (p) => `${p.id} (${p.repo} ${p.branch || ''}): ${p.state}${p.reason ? `, ${p.reason}` : ''}`;
 
 // Pure: the final lane notice -> why no tester is due ('' = due)
 export function notDue(r, e) {
@@ -34,10 +57,11 @@ export function notDue(r, e) {
   return '';
 }
 
-// the id of a dated run (onDue): the deployed request plus the day, with a tester name of its own
-const DUE_ID = /-due-(\d{4}-\d{2}-\d{2})$/;
-export const testerName = (r) => { const id = String(r.id), due = DUE_ID.exec(id)?.[1];
-  return `${TESTER_PREFIX}${id.replace(DUE_ID, '').replace(/^int-/, '').slice(-10)}${due ? `-due-${due.slice(5)}` : ''}`; };
+// a later run (onDue, onHeld) is the deployed request plus `-due-<day>` or `-parts`, with a tester name of its own
+const LATER_ID = /(?:-due-\d{4}-\d{2}-\d{2}|-parts)+$/;
+const baseId = (id) => String(id).replace(LATER_ID, '');
+export const testerName = (r) => { const id = String(r.id), tail = LATER_ID.exec(id)?.[0] || '';
+  return `${TESTER_PREFIX}${baseId(id).replace(/^int-/, '').slice(-10)}${tail.replace(/-due-\d{4}-/g, '-due-')}`; };
 
 // Pure. What replaces the task-line checks on a tester's done line (bug-ff51720d: the brief quotes the tested task's "Done when" lines, so the
 // done check took them for the tester's own and a correct `reopen` could never end done). The recorded verdict is the fact:
@@ -64,16 +88,24 @@ export const heldLines = (lineTexts = [], deferrals = []) => lineTexts.flatMap((
 });
 
 // Pure: the tester's brief
-export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [] } = {}) {
+export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [] } = {}) {
   const dev = r.forSession || r.session;
   const mark = (i) => { const d = deferred.find((x) => x.line === String(i + 1)); return d ? `[DEFERRED until ${d.until}: do not test it, never reopen for it] ` : ''; };
   const lines = parts.length ? parts.map((p, i) => `${i + 1}. ${mark(i)}${p}`).join('\n') : '(none recorded: test the goal itself, as one line)';
+  const open = unlanded.length ? `
+NOT LANDED YET, other requests of this task:
+${unlanded.map((p) => `- ${partText(p)}`).join('\n')}
+Judge only what has landed. A line that needs one of these is not a fail and not a pass: hold it, with --waiting <n,n> added to your
+verdict (pass = every line you did not hold holds). It is tested again later; the developer is told what it waits on. While one is
+unlanded a reopen is refused, unless the landed change is wrong by itself: then add --landed-fault "<what is wrong in what landed>".
+` : '';
+  const later = waited.length ? `\nLine(s) ${waited.join(', ')} were held by an earlier tester until the task's other requests landed: check them now.\n` : '';
   return `You are the TESTER of task ${r.task}, not its developer (${dev}). Do not edit, commit or push code; do not message ${dev}.
 
 Goal of the task: ${goal || '(not recorded)'}
 Done when:
 ${lines}
-${deferred.length ? 'A DEFERRED line waits on its date (set by the manager or the owner): leave it out; `pass` means every other line holds.\n' : ''}
+${deferred.length ? 'A DEFERRED line waits on its date (set by the manager or the owner): leave it out; `pass` means every other line holds.\n' : ''}${open}${later}
 What landed: integration ${r.id}, ${r.repo} ${r.branch || ''} merged as ${String(r.mergeSha || '').slice(0, 12)}${r.state === 'deployed' ? `, deployed (${r.deployScope || 'deploy'})` : ', merged (no deploy)'}.
 
 Do this:
@@ -94,13 +126,16 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, requestsOf = () => [], eventsOf = () => [], now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
   const read = () => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
   const write = (row) => { try { mkdirSync(dir, { recursive: true }); appendFileSync(file, JSON.stringify({ at: iso(), ...row }) + '\n'); } catch (e) { log.error?.('[tester]', e.message); } return row; };
   const runOf = (request) => read().filter((x) => x.request === request && x.kind === 'run').at(-1) || null;
+
+  const releasedOf = (task) => eventsOf(task).filter((e) => e.kind === 'part-released').map((e) => e.part);
+  const unlandedOf = (task, request) => openParts(requestsOf(task), { except: baseId(request), released: releasedOf(task) });
 
   // the lane's final notice -> a row (dry / skipped) or a started tester (live); once per request
   async function onLane(r, e, given = null) {
@@ -117,8 +152,9 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!given) try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
     const lineTexts = (g.parts || []).length ? g.parts : [g.goal].filter(Boolean);   // the numbering the verdict speaks of
     const deferred = heldLines(lineTexts, deferredOf(r.task));
-    const brief = testerBrief(r, { ...g, deferred });
-    base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) };
+    const unlanded = unlandedOf(r.task, r.id);
+    const brief = testerBrief(r, { ...g, deferred, unlanded });   // g.waited: a later run for held lines
+    base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}), ...(unlanded.length ? { unlanded } : {}) };
     if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);
@@ -141,9 +177,28 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       if (rows.some((x) => deferDay(Date.parse(x.at)) >= d.until)) continue;
       const from = rows.filter((x) => x.request === d.request).at(-1);
       if (!from?.lineTexts?.length) continue;
-      const r = { id: `${d.request.replace(DUE_ID, '')}-due-${d.until}`, task: d.task, repo: from.repo, session: from.developer,
-        state: from.state, deployScope: from.deployScope || (from.state === 'deployed' ? 'deploy' : null), mergeSha: from.mergeSha };
-      const row = await onLane(r, { final: true }, { goal: from.goal || '', parts: from.lineTexts });
+      const row = await laterRun(from, `${baseId(d.request)}-due-${d.until}`);
+      if (row) out.push(row);
+    }
+    return out;
+  }
+
+  // a tester for an earlier run's task again, with that run's wording
+  const laterRun = (from, id, extra = {}) => onLane({ id, task: from.task, repo: from.repo, session: from.developer, state: from.state,
+    deployScope: from.deployScope || (from.state === 'deployed' ? 'deploy' : null), mergeSha: from.mergeSha }, { final: true },
+  { goal: from.goal || '', parts: from.lineTexts, ...extra });
+
+  // Held lines whose parts are all in (landed, cancelled or released): the deploy of the last one starts a tester by itself. When it did
+  // not (docs only, a cancel, a release) one tester starts here, once per held row. A tester of the task still at work is waited for.
+  async function onHeld(events = []) {
+    const out = [];
+    for (const h of pendingHolds(events)) {
+      const rows = read(), from = rows.filter((x) => x.kind === 'run' && x.request === h.request).at(-1);
+      if (!from?.lineTexts?.length || openParts(requestsOf(h.task), { released: releasedOf(h.task) }).length) continue;
+      const atWork = rows.some((x) => x.kind === 'run' && x.task === h.task && x.mode === 'live' && (x.started || x.starting)
+        && now() - Date.parse(x.at) < TESTER_RUNS_MS && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
+      if (atWork) continue;
+      const row = await laterRun(from, `${h.request}-parts`, { waited: h.lines.map((l) => l.line) });
       if (row) out.push(row);
     }
     return out;
@@ -152,7 +207,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   // a later check by whoever posted the verdict: a `note` row beside it. No task event, no reopen, no wake
   function addNote(b) {
     const { request, by = '' } = b, text = String(b.note).trim();
-    if (['verdict', 'line', 'bug', 'passed', 'proof'].some((k) => b[k] != null)) return { status: 400, body: { ok: false, error: 'a note goes alone (--request and --note): it cannot change the verdict' } };
+    if (['verdict', 'line', 'bug', 'passed', 'waiting', 'landedFault', 'proof'].some((k) => b[k] != null)) return { status: 400, body: { ok: false, error: 'a note goes alone (--request and --note): it cannot change the verdict' } };
     const v = read().find((x) => x.kind === 'verdict' && x.request === request);
     if (!v) return { status: 404, body: { ok: false, error: `no tester verdict for ${request}: a note is added to a posted verdict` } };
     if (!by || by !== v.by) return { status: 403, body: { ok: false, error: `a note comes from the session that posted the verdict (${v.by})` } };
@@ -187,6 +242,22 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const held = [...(run.deferred || []), ...heldLines(run.lineTexts, deferredOf(run.task))].filter((d, i, a) => a.findIndex((x) => x.line === d.line) === i);
     const waits = v === 'reopen' && held.find((d) => d.line === line);
     if (waits) return { status: 409, body: { ok: false, error: `line ${line} is deferred until ${waits.until}: it cannot be reopened (pass = every other line holds; found-bug for something else)` } };
+    // lines the tester holds for the task's unlanded requests. A part listed in its brief counts even when it landed since: the tester
+    // may have looked before it did
+    const released = releasedOf(run.task);
+    const unlanded = [...unlandedOf(run.task, request), ...(run.unlanded || []).filter((p) => !released.includes(p.id))]
+      .filter((p, i, a) => a.findIndex((x) => x.id === p.id) === i);
+    const numbers = (value) => [...new Set(String(value ?? '').split(',').map((x) => x.trim()).filter(Boolean))];
+    const textOf = (n) => (/^[1-9]\d*$/.test(n) ? run.lineTexts?.[Number(n) - 1] || null : null);
+    const waiting = numbers(b.waiting).map((n) => ({ line: n, text: textOf(n) }));
+    if (waiting.length) {
+      if (waiting.some((w) => !w.text)) return { status: 400, body: { ok: false, error: run.lineTexts?.length ? `--waiting takes line numbers of the brief, 1 to ${run.lineTexts.length}, separated by commas` : 'this run has no recorded lines: post without --waiting' } };
+      if (!unlanded.length) return { status: 400, body: { ok: false, error: 'no other request of this task is unlanded: there is nothing to wait for, judge every line' } };
+      if (waiting.some((w) => w.line === line || numbers(b.passed).includes(w.line))) return { status: 400, body: { ok: false, error: 'a line is either held (--waiting) or judged (--line, --passed), not both' } };
+    }
+    const landedFault = oneLine(b.landedFault);
+    if (v === 'reopen' && unlanded.length && landedFault.length < 10) return { status: 409, body: { ok: false, unlanded,
+      error: `not landed yet: ${unlanded.map(partText).join('; ')}. If line ${line} needs one of these, do not reopen: send --verdict pass (or found-bug) --waiting ${line}. If the landed change is wrong by itself, send the reopen with --landed-fault "<what is wrong in what landed>"` } };
     const passed = [];
     if (b.passed != null && String(b.passed).trim()) {
       if (v !== 'found-bug') return { status: 400, body: { ok: false, error: '--passed goes with found-bug only (pass already says every line; reopen names the failing one)' } };
@@ -197,16 +268,26 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       }
     }
     if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
-    const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}), proof: proof.slice(0, 2000), mode: run.mode });
-    // on a task with deferrals a pass names what it covered and what it left out (tasks.js openReopen / dueDeferrals)
-    const scope = v === 'pass' && everDeferred(run.task) ? { covered: (run.lineTexts || []).map((text, i) => ({ line: String(i + 1), text })).filter((c) => !held.some((d) => d.line === c.line)),
-      ...(held.length ? { deferred: held.map(({ line: n, text }) => ({ line: n, text })) } : {}) } : {};
+    const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}),
+      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), proof: proof.slice(0, 2000), mode: run.mode });
+    // on a task with deferred or held lines a pass names what it covered and what it left out (tasks.js openReopen / dueDeferrals / pendingHolds)
+    const out = [...held, ...waiting].filter((d, i, a) => a.findIndex((x) => x.line === d.line) === i);
+    const scope = v === 'pass' && (waiting.length || everDeferred(run.task) || eventsOf(run.task).some((e) => e.kind === 'held'))
+      ? { covered: (run.lineTexts || []).map((text, i) => ({ line: String(i + 1), text })).filter((c) => !out.some((d) => d.line === c.line)),
+        ...(out.length ? { deferred: out.map(({ line: n, text }) => ({ line: n, text })) } : {}) } : {};
     record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed } : {}), ...scope, proof: proof.slice(0, 300) });
+    if (waiting.length) {
+      record(run.task, 'held', { session: by, request, lines: waiting, parts: unlanded });
+      try {
+        await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that have not landed (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\nA returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
+      } catch (e) { log.error?.('[tester] held', e.message); }
+    }
     let reopened = null;
     if (v === 'reopen') {
+      const fault = unlanded.length ? `Wrong in what landed (other requests are still open): ${landedFault.slice(0, 600)}\n` : '';
       reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', line, lineText: run.lineTexts?.[Number(line) - 1] || null, detail: `Done when line ${line}: ${proof}` });
       if (reopened) {
-        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\nProof: ${proof.slice(0, 1200)}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
+        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof.slice(0, 1200)}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
         catch (e) { log.error?.('[tester] wake', e.message); }
       }
     }
@@ -221,6 +302,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!run) return bad(`no tester run for ${b.request}`, 404);
     const from = String(b.session || '');
     if (from === run.developer || from.startsWith(TESTER_PREFIX)) return bad('the developer and testers cannot defer a line', 403);
+    if (b.release != null) {
+      const part = openParts(requestsOf(run.task), { released: releasedOf(run.task) }).find((p) => p.id === String(b.release));
+      if (!part) return bad(`${b.release} is not an unlanded request of task ${run.task}`);
+      const reason = oneLine(b.why);
+      if (reason.length < 10) return bad('why is required: why this request will not come');
+      if (!record(run.task, 'part-released', { part: part.id, repo: part.repo, branch: part.branch, by: String(b.by || ''), why: reason.slice(0, 300) })) return bad('the release could not be recorded', 500);
+      return { status: 200, body: { ok: true, task: run.task, released: part.id } };
+    }
     const line = String(b.line ?? '').trim(), lineText = /^[1-9]\d*$/.test(line) ? run.lineTexts?.[Number(line) - 1] : null;
     if (!lineText) return bad(`line takes a line number of that run, 1 to ${run.lineTexts?.length || 0}`);
     const until = b.clear === true ? null : String(b.until || '');
@@ -246,5 +335,5 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
   }
 
-  return { file, read, onLane, onDue, verdict, defer, runOf, doneOf };
+  return { file, read, onLane, onDue, onHeld, verdict, defer, runOf, doneOf };
 }
