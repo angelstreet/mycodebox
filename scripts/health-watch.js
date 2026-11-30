@@ -467,6 +467,8 @@ function readDisk() {
 // The lane:union-list markers let the integration lane merge two branches' additions (union-list-merge.js): entry lines only.
 // lane:union-list
 export const TMP_PREFIXES = [
+  'raw-typings-',
+  'senders-seed-',
   'ownerwords-',
   'answer-screen-',
   'mac-hook-src-',

@@ -192,7 +192,7 @@ import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
-import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
+import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { createFrontendBuild } from './frontend-build.js';
@@ -216,6 +216,7 @@ import { createTurnMeter, statusMeterLine } from './turn-meter.js';
 import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
+import { createRawTypingScanner } from './raw-typings.js';
 import { createPanelReader } from './session-panel.js';
 import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
@@ -521,6 +522,9 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
   // one. Bracketed-paste mode (`-p`) keeps it as one chunk so Claude Code's
   // paste-detection still fires on multi-line prompts.
   typedByServer.note(session, text);
+  // every text this server types for someone other than the owner names its sender in the reader, whatever route asked for it
+  // (owner 2026-11-30: only the routes that registered themselves did, the rest read as the owner's); no `by` = automatic
+  if (by !== DEFAULT_ACTOR) { try { promptSenders.note(session, by || 'auto', text); } catch { /* before boot finished */ } }
   if (text.length > 1_000_000) throw httpError(400, 'text too large (max 1MB)');
   const lines = text.split('\n');
   if (lines.length > 5000) throw httpError(400, 'too many lines (max 5000)');
@@ -3044,6 +3048,13 @@ async function setSessionMeta(session, body) {
 const promptSenders = createPromptSenders();
 const decisionStore = createDecisionStore({ stateDir: STATE_DIR, stallRecs, readJournal });
 promptSenders.seed(LOG_FILE).catch(() => {});
+// what other sessions typed into a pane with raw tmux, read from their own session files (raw-typings.js): never recorded by a send
+const rawTypings = createRawTypingScanner({ roots: [...defaultClaudeRoots(), codexSessionsDir], onTyped: (target, text, by) => promptSenders.note(target, by, text) });
+if (!process.env.GHOSTY_NO_RAW_TYPINGS) {
+  const scanRaw = () => rawTypings.scan().catch((e) => console.error('[raw-typings]', e.message));
+  setTimeout(scanRaw, 20_000).unref();
+  setInterval(scanRaw, 60_000).unref();
+}
 // A check of the dashboard itself (done / goal check, rules watch, overlap and checkout guards, bug drain) types into a session: send it and
 // record it as the AI side's (by 'harness'), so the reader and the terminal do not show it as the owner's. Not through logSend: these are
 // not answers to a stop, and the owner round-trip counters must not count them.
@@ -3063,9 +3074,13 @@ function logSend(session, by, payload, { ownerScreen = false, sender = {} } = {}
   if (payload.key === undefined && draftHold.wasHeld(session, payload.keys || '')) return;   // parked, not sent: the queue delivery records it
   // a later owner / manager task message reopens an accepted final result; the send that records the acceptance does not
   if (payload.key === undefined && payload.accept_final !== true && isTaskMessage(by, payload.keys)) reopenFinal(session, by, String(payload.keys));
-  if (payload.key === undefined) promptSenders.note(session, by, String(payload.keys || ''));
+  if (payload.key === undefined) {
+    // the owner's own send from their dashboard is the proof that keeps a tagged prompt theirs (prompt-sig.js); a `by: owner` alone is not
+    if (by === DEFAULT_ACTOR) { if (ownerScreen) promptSenders.noteOwner(session, String(payload.keys || '')); }
+    else promptSenders.note(session, by, String(payload.keys || ''));
+  }
   noteAnswerer(session, by);   // round 9: who answered, for owner-roundtrips.jsonl
-  logEvent({ type: 'send', session, by, ...sender, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) }) });
+  logEvent({ type: 'send', session, by, ...sender, ...(ownerScreen ? { ownerScreen: true } : {}), ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) }) });
   // an owner tap on a NEEDS YOU option closes its ledger line (Q245/Q262 stayed open after the owner answered)
   // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
   if (payload.key === undefined) {
@@ -3599,7 +3614,7 @@ async function handleHttp(req, res) {
     const sid = (latest || lastPolled || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
     const file = sid ? await findSessionFile(sid).catch(() => null) : null;
     if (!file) return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // not a Claude session with a file here
-    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.of(session)) });
+    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.shown(session)) });
   }
   if (req.method === 'GET' && p === '/api/manager/session-decisions') {   // every decision about a session, or all of them (session-decisions.js)
     const q = url.searchParams;
@@ -3616,7 +3631,7 @@ async function handleHttp(req, res) {
     return json(res, 200, { ok: true, ...r });
   }
   if (req.method === 'GET' && p.startsWith('/api/senders/')) {   // the AI side's recent prompts in a session: [{ sig, by }] (prompt-sig.js)
-    return json(res, 200, { session: decodeURIComponent(p.slice('/api/senders/'.length)), ai: promptSenders.of(decodeURIComponent(p.slice('/api/senders/'.length))) });
+    return json(res, 200, { session: decodeURIComponent(p.slice('/api/senders/'.length)), ai: promptSenders.shown(decodeURIComponent(p.slice('/api/senders/'.length))) });
   }
   if (req.method === 'GET' && p.startsWith('/api/reply/')) {
     const session = decodeURIComponent(p.slice('/api/reply/'.length));
