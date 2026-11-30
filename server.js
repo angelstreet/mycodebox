@@ -2148,7 +2148,7 @@ async function pollOnce() {
     else if (!p.dead) {
       const at = now;
       try { pane = await capturePane(s.name, depth); } catch { failed = true; }
-      if (!failed) captureMeta.set(s.name, { at, winAct: p.winAct });
+      if (!failed) captureMeta.set(s.name, { at, winAct: p.winAct, depth });   // the depth of this copy, even when its text is the same
     }
     const offline = p.dead || failed;
     const prev = lastSnapshots.get(s.name);
@@ -2159,7 +2159,7 @@ async function pollOnce() {
       if (changed) {
         lastSnapshots.set(s.name, { pane, act, cols: p.cols, rows: p.rows, alt: !!p.alt, depth });
         changedSessions.push(s.name);
-      }
+      } else if (prev.depth !== depth) lastSnapshots.set(s.name, { ...prev, depth });   // a viewer changed the depth, same text: not a change, but the copy is that deep now
     }
     const t = track.get(s.name) || { changeAt: 0, workingSince: null, lastWorkAt: 0, realWork: false, prevState: undefined, doneAt: null, ackFor: null, ackAt: null, reply: null, replyHash: null, contextLeft: null, model: null };
     // A change of capture depth (card opened/closed) or of window size (a card was fitted to the pane: the text only reflows) is not activity.

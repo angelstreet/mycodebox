@@ -21,3 +21,12 @@ test('paneReusable: any sign of change captures again', () => {
   assert.equal(paneReusable(meta, null, p(), at + 2000), false, 'no copy');
   assert.equal(paneReusable(meta, snap, p({ winAct: 0 }), at + 2000), false, 'tmux gave no activity');
 });
+
+// 2026-11-30 (T-261129-130aa7 reopen): a viewer raised the depth, the text came back the same, so the snapshot kept its old
+// depth and the pane was captured on every tick while the viewer stayed open. The depth of the last real capture decides.
+test('paneReusable: the depth of the last real capture wins over a snapshot kept at the old depth', () => {
+  const deep = 2000;
+  assert.equal(paneReusable({ ...meta, depth: deep }, snap, p({ depth: deep }), at + 2000), true);
+  assert.equal(paneReusable({ ...meta, depth: deep }, snap, p(), at + 2000), false);   // viewer closed: shallower capture needed
+  assert.equal(paneReusable(meta, snap, p({ depth: deep }), at + 2000), false);        // no recorded depth: the snapshot's
+});
