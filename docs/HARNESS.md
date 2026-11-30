@@ -21,7 +21,7 @@ Scope: the AI-agent harness on codebox, meaning mycodebox (this repo, `ghosty-se
 | Suggestion triage | Answers improvement suggestions yes or no | Opus `claude -p`, no tools (`suggestion-triage.js:102-121`) | server |
 | ask-opus | Second opinion when the manager doubts | Opus `claude -p` (`scripts/ask-opus.js:2-11`) | manager |
 | Bug intake / bug drain | `found-bug` proof gate; timer starts drain workers | MiniMax or Sonnet (`scripts/bug-drain-tick.js:136-143`); **mode `dry`**, journal 2026-11-27 | `found-bugs.js`, `docs/BUG-DRAIN.md:11` |
-| Hooks | Stop hook blocks a turn without a STATUS line once (`claude-plugin/ghosty-reporter/report.ts:78-96`); worktree-guard, session-guard (holds the kill rules; also refuses raw tmux typing into another agent session) (`~/.claude/settings.json` hooks) | none | plugin + `~/.claude/hooks` |
+| Hooks | Stop hook blocks a turn without a STATUS line once (`claude-plugin/ghosty-reporter/report.ts:78-96`); kill-guard (backup), worktree-guard, session-guard (holds the kill rules; also refuses raw tmux typing into another agent session) (`~/.claude/settings.json` hooks) | none | plugin + `~/.claude/hooks` |
 | Code reviewer agent | `review:reviewer`, a one-pass diff review against VPT contracts | caller's model | `vpt:claude-mods/review/agents/reviewer.md`. **On request only** ("Use only when the user asks", line 3) |
 | Usage meter | Ledger, waste detectors, loop scan | none | `usage/waste.js:8-18`, `usage/loops.js:8` |
 

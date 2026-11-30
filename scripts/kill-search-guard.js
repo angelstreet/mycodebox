@@ -1,6 +1,6 @@
-// Rule (g) of scripts/session-guard-hook.js: every kill rule of the shared host, in one tested place.
+// Rule (g) of scripts/session-guard-hook.js: every kill rule of the shared host, tested here.
 // Refused: `killall`, and a `pkill` not tied to a parent or session whose patterns are not all paths (2026-10-20: `pkill -f "node --test"`
-// ended the integration lane's run; until 2026-11-30 an untracked ~/.claude/hooks/kill-guard.py held these two).
+// ended the integration lane's run). The untracked ~/.claude/hooks/kill-guard.py holds these two as well and stays wired as a backup.
 // Also refused (2026-11-30: a tester's `for p in $(pgrep -f ..); do kill $p; done` ended other sessions' test processes, past its own cwd
 // filter): one command holding BOTH a host-wide search (pgrep, pidof, `ps | grep/awk`, a /proc glob) and a kill of pids it does not spell
 // out (`$p`, `$(..)`, `xargs kill`). A filter inside the loop does not count: the guard cannot tell a right ownership check from a wrong
