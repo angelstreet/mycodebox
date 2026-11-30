@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A queued or automatic message no longer sends what you were typing** — in a new or busy session, your half-written text is now seen and the message waits until the box is empty · area: sessions
 - **An unsent queued message is no longer recorded as delivered** — when an interrupted send stays in the input box (a person added to it, or Enter did not take), the log now says unsent · area: sessions
 
 - **Merge results for focus projects always reach the manager** — with Focus projects on, a VirtualPyTest or codebox result asked for by a session started in another project's folder was held back · area: needs-you

@@ -5,7 +5,7 @@
 // left behind, with ONE Enter, and only when the WHOLE box is exactly what we typed: a box holding anything a person typed is never submitted.
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { stripAnsi, inputBox } from './stall.js';
+import { stripAnsi, inputBox, PLACEHOLDERS } from './stall.js';
 
 export const TTL_MS = 24 * 3600 * 1000;
 // "[Pasted text #1]" does not show its content, so it counts as ours only shortly after we pasted.
@@ -46,6 +46,16 @@ export const queueEventOf = (outcome) => (outcome === 'edited' || outcome === 's
 export function promptDraft(pane) {
   const rows = String(pane).split('\n');
   return boxContent(rows) ?? inputBox(rows).draft;
+}
+
+// Is something typed in the box right now? Asked before a queued send, a kept wake and an integration or lease note is typed. Read off the live pane: status.stall exists only after a finished
+// turn, so a draft in a fresh or working session was invisible and got submitted with the delivery (bug-959ac0b2, 2026-11-30).
+export function typedDraft(pane) {
+  const rows = String(pane).split('\n');
+  const row = inputBox(rows).draft;
+  if (row) return row;
+  const box = boxContent(rows);   // a tall draft, or one that starts on its second row
+  return box && !PLACEHOLDERS.test(box) ? box : null;
 }
 
 const squash = (s) => String(s || '').replace(/\s+/g, '');

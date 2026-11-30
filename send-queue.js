@@ -13,11 +13,11 @@ export const WHEN = 'idle';
 // Why free text may not be typed into this pane right now, or null when it may. One gate, two uses: the POST queues
 // when it is set, the tick delivers when it is not. `waiting` and an unknown state are blocked too: a live question
 // would eat the text as its answer (the same reason noteAllowed / lease-service keeps quiet).
-export function blockReason({ status, held = false, paused = false } = {}) {
+export function blockReason({ status, held = false, paused = false, draft = false } = {}) {   // draft: the live pane read
   if (paused) return 'paused';
   if (held) return 'held';
   if (!status) return 'unknown';
-  if (status.stall?.draft) return 'draft';
+  if (draft || status.stall?.draft) return 'draft';
   if (status.state === 'working') return 'working';
   if (status.state !== 'idle' && status.state !== 'done') return `state:${status.state || 'none'}`;
   return null;
@@ -84,7 +84,7 @@ export function createSendQueue({ file, now = Date.now, maxPerSession = MAX_PER_
     pending: (session) => live().filter((e) => e.session === session).length,
     // The poll loop: deliver the oldest entry of every session whose pane is free right now. One entry per session
     // per tick — after a delivery the pane is working again, so the rest wait for the next idle moment.
-    async tick({ status, isHeld = () => false, isPaused = () => false, deliver, onDelivered, onError } = {}) {
+    async tick({ status, isHeld = () => false, isPaused = () => false, hasDraft = () => false, deliver, onDelivered, onError } = {}) {
       const oldest = new Map();
       for (const e of live()) if (!oldest.has(e.session)) oldest.set(e.session, e);
       const sent = [];
@@ -92,6 +92,7 @@ export function createSendQueue({ file, now = Date.now, maxPerSession = MAX_PER_
         const session = e.session;
         if (!shouldDeliver({ status: status?.(session), held: !!isHeld?.(session), paused: !!isPaused?.(session) })) continue;
         try {
+          if (await hasDraft(session)) continue;   // read last, right before typing
           await deliver(session, e);
           drop(e.id);
           sent.push(view(e));

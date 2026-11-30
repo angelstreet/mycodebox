@@ -220,7 +220,7 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
           if (isRemote(target)) why = 'remote session (feed and manager only)';
           else {
             const st = status(target);
-            const wait = !st || !canSend(st);
+            const wait = !st || !(await canSend(st, target));
             if (wait) {
               why = !st ? 'session not listed' : 'session not stopped (own-job wake or the next stop covers it)';
               try { kept = !!(defer && defer(target, request, integrationText(request))); } catch (e) { log({ type: 'integration_defer_failed', id: request.id, error: String(e?.message || e).slice(0, 160) }); }
