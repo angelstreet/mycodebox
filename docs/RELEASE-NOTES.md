@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **You can see whether replies lost in a restart come back** — the server now records each late end-of-turn report, whether it was used or ignored and why, without the reply text · area: reporter
+
 - **The daily full check now tests the message reporter too** — its own tests run every day even when nothing in it changed, so a break caused from outside (such as a Claude Code upgrade) is reported by name; a run that skips them no longer counts as green · area: tests
 
 - **A broken reporter test can no longer slip in** — when the message reporter's files change, its own tests now run with the usual test run and before the change is merged, and a failure stops it · area: tests

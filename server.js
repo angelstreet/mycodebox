@@ -225,7 +225,7 @@ import { initManager, logEvent, observe, forget as managerForget, prune as prune
 import { cachedScorecard } from './scorecard.js';
 import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './deploy-runner.js';
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
-import { createReporter, isLoopback, TOKEN_HEADER } from './reporter.js';
+import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -3269,6 +3269,8 @@ async function handleHttp(req, res) {
         goalFromOwner(body.session, body.text).catch((e) => console.error('[goals] owner prompt', e.message));
       }
       if (r && r.peer) logEvent(r.peer);
+      const late = lateRecord(body, r);
+      if (late) logEvent(late);
       // the session's turn ended (not a subagent's): deliver the wakes kept for it, once the pane has settled
       // a headless child's end is not this session's: its kept wakes stay
       const child = r?.ignored === 'headless child';
