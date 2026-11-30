@@ -112,7 +112,7 @@ import { readFile, writeFile, stat, readdir, mkdir, open as openFile } from 'nod
 import { appendFile, existsSync, readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir, hostname, loadavg, cpus, tmpdir } from 'node:os';
-import { createLeaseStore, sshRun as leaseRun, registryRefused } from './leases.js';
+import { createLeaseStore, sshRun as leaseRun, registryRefused, markCopy } from './leases.js';
 import { createLeaseWatch } from './lease-watch.js';
 import { createHolderReaper } from './lease-holder-reaper.js';
 import { createLeaseClientSync } from './lease-client-sync.js';
@@ -264,6 +264,7 @@ import { createVoice, feedActions, stopItem as voiceStopItem, decidedFor as voic
 
 const exec = promisify(execFile);
 const PORT = Number(process.env.PORT || 7777);
+markCopy();   // before anything reads the registry: a server that is not the running service never reaches the lab lease host (leases.js)
 const launch = launchConfig();
 const HOST = launch.host;
 for (const warning of launchWarnings()) console.warn(`[launch] ${warning}`);

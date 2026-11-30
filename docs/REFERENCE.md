@@ -2493,7 +2493,13 @@ holders: the holders that are neither a session nor a platform agent).
   `lease-actions.jsonl` (`type: unused-grant`). Tests: `test/lease-abandoned-waiter.test.js`, `test/lease-holder-reaper.test.js`.
   Idle release (`idleHolders`, `type: idle-release`, `manager.json` `leaseIdleRelease` dry|live|off, code default dry, live on codebox since 2026-11-12; `GHOSTY_IDLE_RELEASE_MIN`) and the immediate
   free-equivalent answer to a stop (`leaseNudge.answerStop`): idle Mac holder release (`idleMacHolders`, `leaseMacIdleRelease`) and the `chat-cannot-take-note` journal line: see docs/LEASE-RULES.md. Replay: `scripts/lease-idle-replay.js`, test `test/lease-idle-replay.test.js`.
-- **The installed client follows main (bug-fb46a741).** `lease-client-sync.js` runs 30 s after the dashboard starts from the live checkout on `main`
+- **Only the live dashboard reaches the lab lease host (owner 2026-11-30).** The lease reads, the deploy runner and the client install refuse on any
+  state dir but the account's `~/.local/state/ghosty` (`registryRefused`, leases.js; a test sets `DEPLOY_REGISTRY` to a fake). No switch lifts
+  this (`GHOSTY_REAL_REGISTRY` is gone). A server whose pid is not the `ghosty-sessions` systemd `MainPID` while the service runs is a copy, also on
+  the live state dir: `markCopy` sets `GHOSTY_NOT_LIVE=1` for it and the scripts it spawns. When systemd cannot say, reads keep the state dir rule;
+  the client install needs proof (`isLiveDashboard`: this process is the `MainPID`, live state dir, no `DEPLOY_REGISTRY`), else it is skipped
+  before any git or ssh call. Tests: `test/registry-guard.test.js`, `test/lease-client-sync.test.js`.
+- **The installed client follows main (bug-fb46a741).** `lease-client-sync.js` runs 30 s after the live dashboard starts from its checkout on `main`
   with `scripts/vpt-lease` unmodified (so after every self-deploy): a `~/bin/vpt-lease` or registry-host copy whose sha256 differs is replaced (backup
   `<target>.bak-<UTC stamp>`, `python3` syntax check, `chmod 755`, atomic rename). Journal `lease-client-sync.jsonl`; a failed install is a
   `lease:client-sync` manager event and leaves the old copy. Rollback: `mv <target>.bak-<stamp> <target>`. `GHOSTY_LEASE_CLIENT_SYNC=off` disables it.
