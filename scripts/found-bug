@@ -19,6 +19,8 @@
 #     integration queue confirms it is deployed; commit the record yourself. Not deployed yet: it says why; run it again after the deploy.
 #   found-bug --claim <id> [--release] [--session NAME]   before you fix a FILED bug: "I am fixing it" for 2 h (renew by claiming again). Exit 3 when
 #                                                        another session holds it: do not fix it in parallel (bug-e1c49ec8). Codebox, Mac and cloud.
+#   found-bug --note <id> "what you learned" [--session NAME]    add a note to an OPEN bug without resolving it (manual steps, a new clue); `list` shows it.
+#                                                        Up to 1500 characters, 20 per bug. Codebox, Mac and cloud.
 #   found-bug list | found-bug fixed <id> [note] | found-bug remove <id>   (fixed/remove/--resolve: codebox loopback only; remove: test reports)
 #   found-bug --self-update                              fetch the current found-bug + integrate from the dashboard host (needs the token), verify sha256, install into
 #                                                        ${MYCODEBOX_BIN_DIR:-~/.local/bin} atomically (old copy kept as <name>.bak); idempotent
@@ -30,7 +32,7 @@
 # Session defaults to the tmux session, else FOUND_BUG_SESSION, else `mac` on a Mac, else `unknown`. Secrets are redacted server-side.
 # Exit: 0 filed; 2 refused (the rule is printed: no proof, no reason, or a reason that is no reason); 3 claim held by another; 5 manager unreachable (report queued, not lost); 1 error.
 
-CLIENT_SCRIPTS_VERSION=14  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=15  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 STATE_DIR="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}"
@@ -193,7 +195,7 @@ cmd=$1
 case "$cmd" in
   --self-update) self_update; exit 0 ;;
   --help|-h|help)
-    sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   list) api GET '/api/bugs?format=text'; [ "$CODE" = 000 ] && die "manager unreachable at $URL ($(head -n 1 "$TMP/err"))" 5; [ "$CODE" = 200 ] || die "HTTP $CODE: $(cat "$OUT")"; cat "$OUT"; exit 0 ;;
   fixed) [ -n "$2" ] || die "usage: found-bug fixed <id> [note]"; id=$2; shift 2
     api POST "/api/bugs/$id/fixed" "{\"note\":\"$(jesc "$*")\"}"; [ "$CODE" = 000 ] && die "manager unreachable at $URL" 5
@@ -203,6 +205,26 @@ case "$cmd" in
     if grep -q '"ok":true' "$OUT"; then echo removed; exit 0; fi; die "$(jval error)" ;;
   --flush) flush_queue; [ -s "$QUEUE" ] && exit 5; exit 0 ;;
 esac
+
+if [ "$cmd" = --note ]; then
+  shift; id=$1; [ -n "$id" ] || die '--note needs a bug id: found-bug --note <id> "text" [--session NAME]'; shift
+  note=; sess=
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --session) [ $# -ge 2 ] || die "--session needs a value"; sess=$2; shift 2 ;;
+      --*) die "unknown argument $1 (found-bug --note <id> \"text\" [--session NAME])" ;;
+      *) [ -z "$note" ] || die "give the note as one quoted argument"; note=$1; shift ;;
+    esac
+  done
+  [ -n "$note" ] || die '--note needs the text: found-bug --note <id> "text"'
+  [ -n "$sess" ] || sess=$(session_default)
+  api POST "/api/bugs/$id/note" "{\"session\":\"$(jesc "$sess")\",\"text\":\"$(jesc "$note")\"}"
+  [ "$CODE" = 000 ] && die "manager unreachable at $URL: the note was NOT saved (notes are not queued); run it again" 5
+  if grep -q '"ok":true' "$OUT"; then
+    if grep -q '"duplicate":true' "$OUT"; then echo "$id already has this note; not added again"; else echo "note added to $id"; fi; exit 0
+  fi
+  _e=$(jval error); die "${_e:-HTTP $CODE (a dashboard without --note answers 404: deploy it first)}"
+fi
 
 if [ "$cmd" = --claim ]; then
   shift; id=$1; [ -n "$id" ] || die "--claim needs a bug id"; shift

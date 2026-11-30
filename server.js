@@ -112,7 +112,7 @@ import { readFile, writeFile, stat, readdir, mkdir, open as openFile } from 'nod
 import { appendFile, existsSync, readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir, hostname, loadavg, cpus, tmpdir } from 'node:os';
-import { createLeaseStore, sshRun as leaseRun, registryRefused } from './leases.js';
+import { createLeaseStore, sshRun as leaseRun, registryRefused, markCopy } from './leases.js';
 import { createLeaseWatch } from './lease-watch.js';
 import { createHolderReaper } from './lease-holder-reaper.js';
 import { createLeaseClientSync } from './lease-client-sync.js';
@@ -132,7 +132,7 @@ import { createSessionNotes, carryNotes, hookDelivers } from './session-notes.js
 import { createOverlapGuard, DEFAULT_IGNORE } from './overlap-guard.js';
 import { createProgressWatch } from './progress-watch.js';
 import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.js';
-import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled } from './found-bugs.js';
+import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf } from './goal-check.js';
@@ -164,7 +164,7 @@ import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudge
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
-import { checksSkip, noticeSkip, itemSession } from './check-guard.js';
+import { checksSkip, noticeSkip, itemSession, managerSkip, managerSkipEvent } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -265,6 +265,7 @@ import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedF
 
 const exec = promisify(execFile);
 const PORT = Number(process.env.PORT || 7777);
+markCopy();   // before anything reads the registry: a server that is not the running service never reaches the lab lease host (leases.js)
 const launch = launchConfig();
 const HOST = launch.host;
 for (const warning of launchWarnings()) console.warn(`[launch] ${warning}`);
@@ -982,7 +983,7 @@ const wakeAnnotateEvent = (event, cls) => {
   }));
 };
 const wakesView = createWakesView({ stateDir: STATE_DIR });
-const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent,
+const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, skip: managerSkipEvent,
   // a Mac session: the turn its hook posted. No reporter (Codex, MiniMax): the last send to the session
   turnOf: (name) => (name.startsWith('mac:') ? remote.turnAt(name) : reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null) });
 const crashResumeStates = new Map();
@@ -2250,7 +2251,7 @@ async function pollOnce() {
     if (heldNow) pendingDone.add(s.name); else pendingDone.delete(s.name);
     // a needs-owner stop of an owner-started session: checked before the owner hears of it (owner-stop-triage.js); a new turn drops the old check
     const stopLine = doneText ? lastStatus(doneText) : null;
-    if (stopLine?.kind === 'needs-owner' && !managerOwned(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
     else if (state === 'working' || (state === 'done' && doneText)) ownerStopTriage.clear(s.name);
 
     // Notifications: transitions only, never on first sight.
@@ -4030,11 +4031,11 @@ async function handleHttp(req, res) {
     // loopback (codebox), or a Mac/cloud client with an `integrate` bearer token (same tokens as scripts/integrate): file + list only
     const loop = isLoopback(req.socket.remoteAddress), remoteClient = loop ? null : integrationRoutes.bugClient(req);
     if (!loop && !remoteClient) return json(res, 403, { ok: false, error: 'loopback only, or a bearer token of an integrate client (lease-token.js add <name> --integrate)' });
-    if (remoteClient && !((req.method === 'GET' && p === '/api/bugs') || (req.method === 'POST' && (p === '/api/bugs' || /^\/api\/bugs\/[^/]+\/claim$/.test(p))))) return json(res, 403, { ok: false, error: 'a remote client may only file, list and claim bugs' });
+    if (remoteClient && !((req.method === 'GET' && p === '/api/bugs') || (req.method === 'POST' && (p === '/api/bugs' || /^\/api\/bugs\/[^/]+\/(claim|note)$/.test(p))))) return json(res, 403, { ok: false, error: 'a remote client may only file, list, claim and add a note to bugs' });
     try {
       if (req.method === 'GET' && p === '/api/bugs') {
         const q = url.searchParams, bugs = await foundBugs.list({ limit: Number(q.get('limit')) || 100, offset: Number(q.get('offset')) || 0, state: q.get('state') || '' });   // ?state=open|fixed|duplicate..&limit=&offset= page back (bug-6829b74a)
-        if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(bugs.map((b) => `${b.id}  ${b.resolved ? `[${b.state}] ` : ''}${b.claim ? `[claimed by ${b.claim.by} until ${b.claim.until.slice(11, 16)} UTC] ` : ''}${b.blocking ? 'BLOCKING ' : ''}${b.session}: ${b.title}`).join('\n') + (bugs.length ? '\n' : '')); }
+        if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(bugsText(bugs)); }
         return json(res, 200, { ok: true, bugs, counts: await foundBugs.counts() });
       }
       if (req.method === 'POST' && p === '/api/bugs') { const b = await readJsonBody(req); if (remoteClient && b && typeof b === 'object') b.session = sessionOfRequest(remoteClient, b.session);   // a remote report is always its client's own session
@@ -4050,6 +4051,8 @@ async function handleHttp(req, res) {
       // fix claim (found-bug --claim <id> [--release]): 409 when another session holds it; a remote client always acts as mac-<client>
       const cm = p.match(/^\/api\/bugs\/([^/]+)\/claim$/);
       if (cm && req.method === 'POST') { const b = await readJsonBody(req); const sess = sessionOfRequest(remoteClient, b?.session); const r = await foundBugs.claim(decodeURIComponent(cm[1]), { session: sess, release: !!b?.release }); return json(res, r.ok ? 200 : r.claimedBy ? 409 : r.error === 'no such bug' ? 404 : 400, r); }
+      const nm = p.match(/^\/api\/bugs\/([^/]+)\/note$/);   // found-bug --note: open bugs only; a remote client always signs as mac-<client>
+      if (nm && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.note(decodeURIComponent(nm[1]), { text: b?.text, by: sessionOfRequest(remoteClient, b?.session) }); return json(res, r.ok ? 200 : r.error === 'no such bug' ? 404 : 400, r); }
       const km = p.match(/^\/api\/bugs\/([^/]+)\/checked$/);   // possibly-fixed bug checked against main: it still reproduces, a worker may take it
       if (km && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.checked(decodeURIComponent(km[1]), b?.by); return json(res, r.ok ? 200 : 404, r); }
       const rm = p.match(/^\/api\/bugs\/([^/]+)\/resolve$/);
@@ -4652,7 +4655,7 @@ server.listen(PORT, HOST, async () => {
   leaseWatch.start();
   holderReaper.start();
   // the installed vpt-lease clients (codebox, registry host) follow scripts/vpt-lease of the deployed main (lease-client-sync.js; GHOSTY_LEASE_CLIENT_SYNC=off)
-  setTimeout(() => { createLeaseClientSync({ root: dirname(fileURLToPath(import.meta.url)), stateDir: STATE_DIR, record: (e) => managerEvents.record(e) }).sync().catch((e) => console.error('[lease-client-sync]', e.message)); }, 30000).unref?.();
+  setTimeout(() => { createLeaseClientSync({ root: dirname(fileURLToPath(import.meta.url)), stateDir: STATE_DIR, record: (e) => managerEvents.record(e) }).sync().then((r) => console.log(`[lease-client-sync] ${r.skipped ? `skipped: ${r.skipped}` : r.results.map((x) => `${x.target} ${x.state}`).join(', ')}`)).catch((e) => console.error('[lease-client-sync]', e.message)); }, 30000).unref?.();
   leaseNudge.start();
   ciWatch.start();
   rulesWatch.start();

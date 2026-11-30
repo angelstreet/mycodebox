@@ -56,6 +56,7 @@ import { createFallbackDecider, FALLBACK_MODES, FALLBACK_SOURCE } from './minima
 import { createRoundtrips, roundtripRecord, summarizeRoundtrips, FILE_NAME as ROUNDTRIPS_FILE } from './roundtrips.js';
 import { createDecisionsClient, createOutcomeQueue, outcomeFromLabel, outcomeFromReplyKind, outcomeBody, jevRequestBody, effectiveLabels, effectiveAiVerdicts, tabData, decisionsPage, MANAGER_USAGE, FALLBACK_USAGE } from './decisions.js';
 import { technicalStop } from './router.js';
+import { managerSkip } from './check-guard.js';
 
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
 const CONFIG_FILE = join(STATE_DIR, 'manager.json');
@@ -521,7 +522,7 @@ const oneLine = (rec) => (rec?.ai ? `${rec.ai.owner_needed ? 'needs you' : 'prop
 
 // One reviewer call per stop (cached by stop id). Returns the triage record, or null when AI triage is off.
 export async function triageStop({ name, id, final, jevOut, state, agent, project, stall }) {
-  if (config.aiTriage === 'off') return null;
+  if (config.aiTriage === 'off' || managerSkip(name)) return null;
   if (triages.has(id)) return triages.get(id);
   const rec = { type: 'triage', id, session: name, at: new Date().toISOString(), case: final.case, mode: config.aiTriage };
   const finish = async (extra, logIt = true) => { Object.assign(rec, extra); triages.set(id, rec); if (triages.size > 300) triages.delete(triages.keys().next().value); if (logIt) await log(rec); return rec; };
@@ -934,6 +935,7 @@ export function jevNoteOf(stall, jevOut) {
 
 // ctx = { session, stallId, case }: what the product's log shows as "what this decision was about".
 async function jev(stall, ctx = {}) {
+  if (managerSkip(ctx.session)) return { skipped: 'test session' };   // no model call on a throwaway session's stop (check-guard.js)
   if (!JEV_URL || !JEV_API_KEY) return { skipped: 'not configured' };
   if (jevSwitch.off()) return { skipped: DISABLED };
   if (budget.day !== today()) budget = { day: today(), calls: 0, cost: 0 };
@@ -984,7 +986,7 @@ async function jev(stall, ctx = {}) {
 const routerStops = new Map();   // stop id -> { decision_id, done, outcome, posted }
 function shadowRoute({ id, session, agent, final, stall, escalated, escalatedTo = null }) {
   try {
-    if (config.routerShadow === false || routerStops.has(id) || !JEV_URL || !JEV_API_KEY) return;
+    if (config.routerShadow === false || managerSkip(session) || routerStops.has(id) || !JEV_URL || !JEV_API_KEY) return;
     const st = { decision_id: null, done: false, outcome: null, posted: false };
     routerStops.set(id, st); if (routerStops.size > 500) routerStops.delete(routerStops.keys().next().value);
     (async () => {
@@ -1151,7 +1153,7 @@ async function decideTopics({ s, id, h, w, text, askText = text, evidenceText, t
   const name = s.name;
   const out = { evs: {}, ok: {}, why: {}, kinds: {}, stale: false };
   const ctxNow = () => { try { return decideContext() || {}; } catch { return {}; } };
-  const jevFn = (b) => mergeJev(b);
+  const jevFn = (b) => (managerSkip(name) ? { skipped: 'test session' } : mergeJev(b));
   const note = (kind, ev, record) => {
     logLater({ type: `${kind}_decision`, id, session: name, verdict: ev.verdict, reasons: ev.reasons, repo: ev.facts.repoName || null, branch: ev.facts.branch || null, confidence: ev.decision.confidence, source: ev.decision.source,
       ...(kind === 'merge' ? { target: ev.facts.target || null, branch_sha: ev.facts.branchSha || null } : kind === 'push' ? { dest: ev.facts.dest || null, branch_sha: ev.facts.branchSha || null } : { env: ev.facts.env || null, scope: ev.facts.scope || null, ref: ev.facts.ref || null, sha: ev.facts.sha || null }) });
@@ -1261,7 +1263,7 @@ async function mergeHandoff({ s, w, id, h, final, stall }) {
     return { handled: false, why: `integration enqueue failed: ${q?.error || 'unknown'}` };
   }
   if (repo) return { handled: false, why: 'merge asked for the target branch itself: nothing to queue' };
-  const ev = await evaluateMerge({ cwd: s.cwd, text: stall.topicsText ?? final.question ?? '', evidenceText: stall.fullText || stall.excerpt || '', session: name, config, jev: (b) => mergeJev(b) });
+  const ev = await evaluateMerge({ cwd: s.cwd, text: stall.topicsText ?? final.question ?? '', evidenceText: stall.fullText || stall.excerpt || '', session: name, config, jev: (b) => (managerSkip(name) ? { skipped: 'test session' } : mergeJev(b)) });
   if (w.hash !== h) return { handled: true };
   await appendJournal(journalRecord(ev, { id, session: name, at }));
   if (ev.verdict === 'merge' && config.mergeDecisions !== false) {
