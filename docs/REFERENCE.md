@@ -3848,3 +3848,31 @@ typed), `files` (`sent` / `edited` / `mentioned`), `links` and `summary` (the la
 manager approvals of the merge journals. No `session` = every session. Routine steps (what the lane rules merged or deployed, and
 "continue" replies) are counted in `hidden` and returned only with `auto=1`. The merged list is cached for 20 s.
 
+
+## One project at a time in the top-row lists (owner, 2026-11-30)
+
+Needs you, Suggestions and Integration each carry their own project choice (`localStorage` `ghosty.tileProject`: `ny`, `sg`, `in`), so one
+list's filter never hides another's items. Builders: `inProject`, `projectBarHtml` and the three models in `public/status-tiles.js`; wiring:
+`tileProject` / `wireProjectBar` in `public/app.js`. A session's project is the sidebar's (`projectOf`: no repo counts as virtualpytest,
+owner 2026-11-12); a lane request's is its `repo`; a merged suggestion counts for every session it names. An item with no known project is
+shown under every choice. A tile with items only elsewhere stays enabled ("Nothing for X · n elsewhere") so the choice stays reachable.
+The lane view uses the Integration choice; a single opened request and the timing tables are not filtered. Integration rows and the tile line
+lead with the session (else the external label, else the branch).
+
+## A running session stays green (owner, 2026-11-30)
+
+A finished turn ages to `idle` after `DONE_IDLE_MS`, except when the pane ends on a hand-over STATUS line, or on `running` / `waiting`
+while something of the session's own is alive (Claude's shell footer, a background footer, or a counted background task)
+(`stall.js` `endsOnLiveWork`). It then stays `done` underneath and `public/state.js` shows it as working. With no live signal it turns idle.
+
+## Fixed openings that are never the owner's (owner, 2026-11-30)
+
+`public/prompt-sig.js` `aiSenderOf` knows the AI side's prompts from the send record and, with no record at all, from a fixed
+opening: the checks, `Manager:`, the lane result, the context summary, the go-ahead on a minor choice (`The owner's rule (<date>):`),
+the lane hand-off (`Merges are not yours or the owner's:`) and the `cbsession` start brief (`Ship rule (owner <date>):`). The reader,
+the terminal tint, the side panel and `isOwnerTyped` (what counts as the owner replying) all use it. A new text a program types
+needs an opening listed there, or a send through the server.
+
+The Claude footer's shell count is also read as part of a list (`1 shell, 1 monitor`, `2 shells, 1 local agent`), 2026-11-30
+(`PANE_SHELL_RE`, `api-extras.js`). A monitor with no shell beside it is not read from the pane.
+

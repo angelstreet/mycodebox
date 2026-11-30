@@ -6,6 +6,16 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A running session with a shell and a monitor stays green** — the footer "1 shell, 1 monitor" was not read as running work, so such a session turned grey while its tests ran · area: status
+
+- **An automatic message is no longer shown as yours** — the go-ahead on a minor choice ("The owner's rule …"), the lane hand-off line and the new-session brief showed in the owner's blue when no send was on record, and the go-ahead was kept as something the owner said, which can count as a reply to an open question; their fixed openings now mark them in the reader, terminal and side panel, whatever typed them · area: reader
+
+- **A running session stays green** — about 10 minutes after a turn ended on `STATUS: running` or `waiting`, its dot turned grey although its test run or shell was still going; it now stays green while that work is alive, and still turns grey when nothing is · area: dashboard
+
+- **A prompt jump waits for the older conversation** — clicking a prompt in the session panel while the older conversation was still loading said it was too old and did not move, and a short refresh answering first could throw the long answer away; both now wait for it, and a failed load says so · area: dashboard
+
+- **One project at a time in Needs you, Suggestions and Integration** — each list has an All / virtualpytest / mycodebox choice it remembers (the full integration view follows the Integration one), and an Integration row now leads with the session name in bold, the branch under it · area: dashboard
+
 - **The usage page shows its numbers about 2 s sooner, and Jev credits as money** — it stayed on "loading…" until its slowest side feed answered (3.6 to 7.6 s in 15 loads on 2026-11-30), and the credits row read "[object Object]" · area: usage
 
 - `integrate wait` stops when it is killed (it kept polling after SIGTERM), and a request the lane stopped retrying because main stayed red for 24 h now says there is nothing to fix on the branch: request it again once main is green. Client scripts version 19. · area: integration
