@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Phone top bar** (2026-11-30): after Focus was removed, all the session counts still fit on a narrow phone; the compact spacing stays. · area: dashboard
+
 - **Focus is removed** (owner 2026-11-30). The dashboard has no Focus button or list any more, and nothing is hidden because of its project:
   "Needs you", notifications, the voice queue and the manager's updates show every session again. Ask the manager if you want to concentrate
   on some projects. `cbsession -P`, the `project` field of a session start and `/api/focus` are gone. Saved settings and records stay on
