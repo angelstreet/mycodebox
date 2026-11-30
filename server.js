@@ -1690,6 +1690,7 @@ function answerRemote(req, session, by, payload) {
 const handedOff = (name) => claimedElsewhere(foundBugs.claimsNow(), Object.entries(latest?.status || {}).filter(([, st]) => st?.state !== 'dead').map(([n]) => n), name);
 const goalGate = createGoalGate({
   stateDir: STATE_DIR,
+  testerDoneOf: (name, text) => testerWorker.doneOf(name, text, goals.get(name)),
   reopenedOf: (name) => { const t = goals.get(name)?.task; return t ? tasks.openReopen(t) : null; },
   onDone: (name, ls) => { const t = goals.get(name)?.task; if (t) tasks.done(t, { session: name, line: ls.line, kind: ls.kind }); },
   suggestions,
@@ -1722,6 +1723,7 @@ const doneCheck = createDoneCheck({
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: async (n) => { try { return !!inputBox((await capturePane(n, 30)).split('\n')).draft; } catch { return true; } },
+  testerDoneOf: (n, text) => testerWorker.doneOf(n, text, goals.get(n)),
   goalEntryOf: (n) => goals.get(n), timeBoxMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   listSessions: async () => { const out = []; for (const [name, st] of Object.entries(latest?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
   stateDir: STATE_DIR,

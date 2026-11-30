@@ -1961,6 +1961,13 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
+**A tester's own done** (bug-ff51720d, 2026-11-30): its brief quotes the tested task's "Done when" lines, so they are stored as
+its parts, but they are what it tests. For a tester this worker started live, the done checks (done-check and goal gate,
+`testerWorker.doneOf`) use the recorded verdict instead: the done line is accepted when it names it (`tester verdict <verdict>`),
+also on `reopen` with a failed line or "failed" wording. With no verdict, or another one named, the tester is told once. The
+closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
+lines, and every other session as before. Tests: `test/tester-worker.test.js`.
+
 ## Code review trial (owner 2026-11-29)
 
 Stage 2 of the five stages, as a trial. On the final lane notice of a pushed request (not docs-only, not a revert),
