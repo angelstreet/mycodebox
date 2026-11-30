@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Code built by a tester now gets its own test** — when a testing session builds an approved improvement, a different session checks it, and the builder stays open until that check is in; ordinary testing is still not tested again · area: testing
+
 - **The single card's header keeps the session name on a narrower window** — it drops the model, then the project, then the age when short of room, and the side panel now needs a window of 1200 px, so no header button is pushed off the card · area: dashboard
 
 - **No more overlap warning for VirtualPyTest's release note** — the lane keeps both sessions' entries in that file too, so sharing it alone no longer counts · area: overlap-guard

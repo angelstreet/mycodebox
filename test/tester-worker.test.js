@@ -31,7 +31,8 @@ test('due: final deployed, or merged with no deploy; never docs-only, without a 
   assert.match(notDue(req(), { final: false }), /not final/);
   assert.match(notDue(req({ docsOnly: true }), FINAL), /docs only/);
   assert.match(notDue(req({ task: null }), FINAL), /no task/);
-  assert.match(notDue(req({ session: 'tester-abc' }), FINAL), /is a tester/);
+  assert.match(notDue(req({ session: 'tester-abc' }), FINAL), /is a tester, outside an approved/);
+  assert.equal(notDue(req({ session: 'tester-abc' }), FINAL, [{ kind: 'goal', source: 'suggestions', session: 'tester-abc' }]), '');
   assert.match(notDue(req({ state: 'returned_after_deploy' }), FINAL), /state/);
 });
 
