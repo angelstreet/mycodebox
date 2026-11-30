@@ -1,5 +1,7 @@
 # Disk cleanup (2026-11-11)
 
+Disk filling up now? Start with [CODEBOX-STORAGE](CODEBOX-STORAGE.md): first checks, known causes and safe removal. This page is the timer's rules.
+
 Why: the codebox disk froze the host on 10-18, 10-20, 11-01 and 11-07 and every session was lost
 ([harness review](HARNESS-REVIEW-2026-11-11.md), Q1). On 11-11 it stood at 88 % (16 GB free of 128 GB), growing about one point an hour.
 Existing pieces: `scripts/health-watch.js` (every 5 min, trims `/tmp`, scratch and the npm cache once the disk passes 85 %),
