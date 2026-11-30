@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
+import { createSuggestions } from '../suggestions.js';
+import { createSuggestionTriage } from '../suggestion-triage.js';
 import { createSuggestionSweep, SWEEP_PERIOD_MS, SWEEP_START_MS } from '../suggestion-sweep.js';
 
 // a dashboard's timers on a fake clock: up(ms) runs what comes due in that uptime, then the process is gone with its timers
@@ -67,6 +69,33 @@ test('one run at a time: a slow step is not started again, and holds no other st
   assert.deepEqual([slow, quick], [2, 2]);
 });
 
+test('suggestion 1: the 30-min wait after a failed triage survives a restart; a success clears it', async () => {
+  const stateDir = tmp('sweep-failed-');
+  let t = Date.parse('2026-11-30T20:00:00Z'), calls = 0, answer = { ok: false, error: 'weekly limit' };
+  const ledger = createSuggestions({ stateDir, now: () => t });
+  ledger.observe('s1', ['Suggestions:', 'Worth doing:', '1. add a unit test for two catch-ups at once',
+    'STATUS: needs-manager: improvement suggestions above, nothing built — should I do 1?'].join('\n'));
+  assert.equal(ledger.openOf('s1').length, 1);
+  const boot = () => createSuggestionTriage({ stateDir, ledger, now: () => t, mode: () => 'live', ask: async () => { calls++; return answer; },
+    apply: async (name, ds) => { ledger.triaged(name, ds); }, send: async () => {}, log: {} });
+  await boot().triage('s1');
+  assert.equal(calls, 1);
+  for (let i = 0; i < 5; i++) {   // five restarts, 5 min apart: each runs the sweep, none calls the model
+    t += 5 * 60000;
+    const tri = boot();
+    assert.deepEqual(tri.sweep(), []);
+    assert.equal(tri.pending('s1'), false);
+  }
+  assert.equal(calls, 1);
+  t += 5 * 60000;   // 30 min after the failure
+  answer = { ok: true, text: '1: YES - cheap test' };
+  const tri = boot();
+  assert.deepEqual(tri.sweep(), ['s1']);
+  await tri.triage('s1');
+  assert.equal(calls, 2);
+  assert.deepEqual(JSON.parse(readFileSync(join(stateDir, 'suggestion-triage-failed.json'), 'utf8')), {});
+});
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -103,7 +132,17 @@ test('server: the sweep runs at start; restarts repeat no reminder and no backlo
   }
   const want = ['suggestion-orphan:gone-session:2', 'suggestion-orphan:mac:demo:1', 'suggestion-undelivered:mac:demo'];
 
+  // suggestion 2: the event log cannot be written (a directory stands in its place): nothing is marked as sent
+  mkdirSync(join(state, 'manager-events.jsonl'));
+  const marks = () => { const st = JSON.parse(read('suggestions.json')); return [...Object.values(st.s).flatMap((r) => r.items), ...(st.backlog || [])].filter((i) => i.remindedAt || i.backlogTold || i.told).length; };
   let s = await boot();
+  await until(() => /\[manager-events\] append/.test(s.log()), 'no failed write seen', s.log);
+  await sleep(1500);
+  assert.equal(marks(), 0);
+  await s.stop();
+  rmSync(join(state, 'manager-events.jsonl'), { recursive: true }); rmSync(join(state, 'suggestion-sweep.json'));
+
+  s = await boot();
   await until(() => events().length === 3, 'no sweep shortly after the start', s.log);
   await sleep(500);   // the marks are saved after the events
   await s.stop();
