@@ -2823,8 +2823,11 @@ repository, run by the server in its own clone, one request at a time per repo (
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
 - **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` in `integration-lane.js`).** When a
   run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
-  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off; a pytest
-  repo has no such block and is not checked). Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red:
+  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A pytest
+  run (VirtualPyTest) is read from the `FAILED` / `ERROR` lines under its `short test summary info` header (`pytestFailures`; default
+  `python3 -m pytest -q -p no:cacheprovider` for a test command that runs `python3 -m pytest`); a line that names no test file of the tree turns
+  the check off for that run. `lane_guards.py` prints no such header and already compares with the target itself; a shell check with no
+  test names (bug ids) is not checked. Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red:
   ... nothing to fix on the branch") and, once a later lane merge moves the target past that commit, queued again by itself as a new request
   (`by: lane`, `mainRedOf`, same session, deploy and worktree; at most 3 in a chain; never when the author requested the branch again). A run
   with one failure of the branch's own is returned as before. The session is woken with the retry's result; it does not rebase, force-push or

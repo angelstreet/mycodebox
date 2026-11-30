@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing tests from pytest runs, re-runs them on main alone and, when they fail there as well, returns the branch as "main is red" and queues it again after the next merge; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
+
 - **Favorite projects in New session** — a star on each project row keeps that project at the top of the list, on every device · area: dashboard
 
 - **A branch that is red only because main is red is retried by the lane** — the lane re-runs the failing test files on main alone; when they fail there too, the request comes back as "main is red, nothing to fix on the branch" and is queued again by itself once the next merge moves main, so its author no longer rebases and force-pushes to retry · area: integration lane

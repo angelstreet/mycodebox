@@ -88,22 +88,46 @@ const redact = (t) => String(t ?? '').replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@
 export const tailOf = (text, lines = 60, chars = 6000) => redact(String(text ?? '')).split('\n').slice(-lines).join('\n').slice(-chars).trim();
 // Red tests: the node test runner's `✖ failing tests:` block (names, assertions, own stack frames) matters more than the
 // last lines, which a long block or trailing npm noise pushes out. -> { tail, failing: [names] }; plain tail without one.
+// pytest's failures: the FAILED / ERROR lines under its last "short test summary info" header -> [{ id, file }]. Any such line
+// that does not name a test file of the tree gives [] (never guess). A script's own FAILED lines carry no header (VirtualPyTest
+// lane_guards.py, which already compares with the target itself).
+export function pytestFailures(text) {
+  const lines = String(text ?? '').split('\n');
+  const i = lines.findLastIndex((l) => /^=+ short test summary info =+\s*$/.test(l));
+  if (i < 0) return [];
+  const found = new Map();
+  for (const l of lines.slice(i + 1)) {
+    const m = /^(?:FAILED|ERROR) (.+?)(?: - .*)?\s*$/.exec(l);
+    if (!m) continue;
+    const file = m[1].split('::')[0];
+    if (!file.endsWith('.py') || /\s/.test(file) || path.isAbsolute(file) || file.startsWith('-') || file.split('/').includes('..')) return [];
+    found.set(m[1], { id: m[1], file });
+  }
+  return [...found.values()];
+}
 // The test files of node's "✖ failing tests:" block ("test at <file>:<line>:<col>"), relative to `root` when absolute.
 export function failingFiles(text, root = '') {
   const t = String(text ?? ''); const i = t.lastIndexOf('✖ failing tests:');
-  if (i < 0) return [];
+  if (i < 0) return [...new Set(pytestFailures(t).map((f) => f.file))];
   const pre = root ? `${root.replace(/\/+$/, '')}/` : null;
   return [...new Set(t.slice(i).split('\n').map((l) => /^test at (.+?):\d+:\d+\s*$/.exec(l.trim())?.[1]).filter(Boolean)
     .map((f) => (pre && f.startsWith(pre) ? f.slice(pre.length) : f)).filter((f) => !path.isAbsolute(f) && !f.split('/').includes('..')))];
 }
-// The command that re-runs some test files on the target alone: `baseTest` from the config, else `<test> --` for a test command that ends in npm test.
-export const baseTestCmd = (c) => (c.baseTest === false ? null : c.baseTest || (/(^|&&\s*)npm (run )?test$/.test(c.test || '') ? `${c.test} --` : null));
+// The command that re-runs some test files on the target alone: `baseTest` from the config, else `<test> --` for a test command
+// that ends in npm test, else plain pytest for a test command that runs `python3 -m pytest` (VirtualPyTest, 2026-11-30).
+export function baseTestCmd(c) {
+  if (c.baseTest === false) return null;
+  if (c.baseTest) return c.baseTest;
+  if (/(^|&&\s*)npm (run )?test$/.test(c.test || '')) return `${c.test} --`;
+  const py = /(?:^|&&\s*)(python3?) -m pytest(?=\s|$)/.exec(c.test || '')?.[1];
+  return py ? `${py} -m pytest -q -p no:cacheprovider` : null;
+}
 export const MAIN_RED_RETRIES = 3;
 
 export function testFailure(text, chars = 6000) {
   const t = redact(String(text ?? ''));
   const i = t.lastIndexOf('✖ failing tests:');
-  if (i < 0) return { tail: tailOf(t), failing: [] };
+  if (i < 0) return { tail: tailOf(t), failing: pytestFailures(t).map((f) => f.id) };
   const block = t.slice(i).split('\n').filter((l) => !/^\s+at .*\bnode:/.test(l));   // runtime-internal frames say nothing
   const failing = [...new Set(block.map((l) => /^\s*✖ (.+?) \([\d.]+m?s\)\s*$/.exec(l)?.[1]).filter(Boolean))];
   const summary = t.slice(0, i).split('\n').filter((l) => /^ℹ (tests|pass|fail|cancelled) /.test(l)).slice(-4);
