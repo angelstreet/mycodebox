@@ -541,7 +541,8 @@ answers ("reply: done, or later"). Any other wording keeps the two lines, so wor
 in `owner-asks.js`; add a new local step there with a refusal test). A list of forbidden follow-ups is not enough: "DM it over" and
 "press Send" walked through the first version. Tokens, keys and "your password" with no device or account named are never exempt;
 a phone passcode or PIN counts as a secret. Asking to be told one ("text me your ...", "DM me your PIN", "read it out") is a
-handover without any of the usual verbs (`TOLD_RE`). The accept test is the real command text unchanged: do not edit its wording.
+handover without any of the usual verbs (`TOLD_RE`), also in another word order ("text your ... to me", "your ...: text it to
+me"). It is a list of wordings, not a reading of the sentence: a phrasing it does not know can still pass. The accept test is the real command text unchanged: do not edit its wording.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
