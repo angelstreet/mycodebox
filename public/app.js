@@ -1830,7 +1830,7 @@ const askSent = new Map();   // ask id -> option number sent from this page
 const askCopyText = (q) => [[askSummary(q).from, q.id].filter(Boolean).join(' \u00b7 '), q.question, q.what, q.why, q.options?.length ? q.options.map((o, i) => `${i + 1}. ${o}`).join('\n') : null, q.recommendation ? `Recommends: ${q.recommendation}` : null].filter(Boolean).join('\n');
 // The question rows the owner reads and answers (owner order 2026-10-25: id, what, why him, the recommendation, then the options)
 function askRowsHtml(qs, { copy = true } = {}) {
-  return qs.map((q) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${copy ? copyPromptButtonHtml({ text: askCopyText(q), label: `Copy question ${escapeHtml(q.id)}` }) : ''}<b>${escapeHtml([s.from, q.id].filter(Boolean).join(' \u00b7 '))}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.note ? `<div class="qrec">My view: ${escapeHtml(s.note)}</div>` : ''}${s.replied ? `<div class="qreplied">${escapeHtml(s.replied)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('');
+  return qs.map((q) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${copy ? copyPromptButtonHtml({ text: askCopyText(q), label: `Copy question ${escapeHtml(q.id)}` }) : ''}<b>${escapeHtml([s.from, q.id].filter(Boolean).join(' \u00b7 '))}</b> ${renderMd(s.what)}${s.decide ? `<div class="qwhy">You decide: ${escapeHtml(s.decide)}</div>` : ''}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.nothing ? `<div class="qwhy">If you do nothing: ${escapeHtml(s.nothing)}</div>` : ''}${s.note ? `<div class="qrec">My view: ${escapeHtml(s.note)}</div>` : ''}${s.replied ? `<div class="qreplied">${escapeHtml(s.replied)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('');
 }
 // The Needs you list (owner 2026-11-29): everything that needs the owner in one popup, opened straight from the tile: the manager's
 // questions, then each waiting session with its questions (or its one line and Open when it stopped without one). Each answer goes to
@@ -1842,7 +1842,7 @@ function showNeedsList(anchor) {
   const secs = [...(n.mgrAsks.length ? [{ sess: 'manager', title: 'manager', qs: n.mgrAsks, sub: '' }] : []),
     ...n.waiting.map((w) => ({ sess: w.name, title: w.label, qs: n.groups.get(w.name) || [], sub: w.sub }))];
   const all = secs.flatMap((x) => x.qs);
-  const audio = secs.map((x) => (x.qs.length ? `${x.title} asks: ${x.qs.map((q) => { const s = askSummary(q); return `${s.from ? `From ${s.from}, ` : ''}${s.id}: ${s.what}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}` : `${x.title} needs your answer.`)).join(' ');
+  const audio = secs.map((x) => (x.qs.length ? `${x.title} asks: ${x.qs.map((q) => { const s = askSummary(q); return `${s.from ? `From ${s.from}, ` : ''}${s.id}: ${s.what}${s.decide ? ` You decide: ${s.decide}` : ''}${s.nothing ? ` If you do nothing: ${s.nothing}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join('. ')}` : `${x.title} needs your answer.`)).join(' ');
   const has = (k) => state.sessions.some((s) => s.name === k);
   const pop = document.createElement('div');
   pop.id = 'askListPop'; pop.className = 'attnpop qpop needslist'; pop.dataset.needs = '1';
@@ -1875,7 +1875,7 @@ function showOwnerAsks(anchor, sess, qs, presetAudioText) {
   // visually; the audio just says the question + the recommendation so the owner can decide
   // without staring at the phone. presetAudioText comes from the strip (if any) and uses the
   // AI-pick wording; fall back to the dialog-local Q+A text otherwise.
-  const audioText = presetAudioText || `${displayName(sess)} needs you. ${qs.map((q) => { const s = askSummary(q); return `${s.from ? `From ${s.from}, ` : ''}${s.id}: ${s.what}${s.why ? ` Why you: ${s.why}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join(' ')}`;
+  const audioText = presetAudioText || `${displayName(sess)} needs you. ${qs.map((q) => { const s = askSummary(q); return `${s.from ? `From ${s.from}, ` : ''}${s.id}: ${s.what}${s.decide ? ` You decide: ${s.decide}` : ''}${s.why ? ` Why you: ${s.why}` : ''}${s.nothing ? ` If you do nothing: ${s.nothing}` : ''}${s.rec ? ` My view: ${s.rec}` : ''}`; }).join(' ')}`;
   // Each question row carries a copy icon (see public/copy-prompt.js): tap it to copy the
   // full question + numbered options + recommendation as plain text. The source is
   // computed here so the visual HTML (md-rendered) and the copied text stay in sync.
