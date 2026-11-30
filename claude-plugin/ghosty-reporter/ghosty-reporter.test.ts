@@ -137,6 +137,19 @@ test('a task notification waking the session is marked synthetic, the owner prom
   expect(prompts.map(p => p.body.synthetic)).toEqual([true, false])
 })
 
+test('a prompt of a headless claude -p run is marked headless, an interactive one is not', async ($, on) => {
+  const sent = world(on)
+  await $.session.start({ surface: 'cli', isInteractive: false, cwd: '/w' } as any)
+  await $.prompt.submit({ text: 'Question: from a script', wait: false } as any)
+  await settle()
+  await $.session.start({ surface: 'cli', isInteractive: true, cwd: '/w' } as any)
+  await $.prompt.submit({ text: 'typed by a person', wait: false } as any)
+  await settle()
+  expect(sent.filter(s => s.body.event === 'prompt').map(p => p.body.headless)).toEqual([true, false])
+  // every other event of the headless run says so too
+  expect(sent.filter(s => s.body.event === 'session.start').map(s => !!s.body.headless)).toEqual([true, false])
+})
+
 test('Stop reports background work in flight, and still passes through', async ($, on) => {
   const sent = world(on)
   await $.classic.Stop({

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- An automatic prompt is never read as your answer: a script's `claude -p` run, a scheduled trigger or another session's message no longer answers suggestions, sets a goal or closes a needs-you question, a script run no longer replaces its session's status or closing text, and the "owner replied" event wakes the manager at once instead of after up to 5 minutes. On a Mac your typed answers count once its Stop hook copy is updated; until then use the dashboard. · area: owner questions
+
 - **A headless browser can no longer save the dashboard layout** — a verify run saved a favorite project into the owner's real settings; the server now refuses layout saves from headless Chrome (403 `headless`) except on a test server that sets `GHOSTY_HEADLESS_LAYOUT=1` · area: dashboard
 
 - **Fewer false or incomplete prompts about a session's work** — the unfinished-work check leaves out branches and folders known to be another session's; a tester that starts while an unlanded merge request looks abandoned tells the manager how to release it; and an approval now carries the new round's "Done when" list, which a line break in an item no longer cuts short · area: harness

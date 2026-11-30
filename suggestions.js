@@ -146,6 +146,10 @@ export const isOwnerTyped = (text, typed = []) => {
   // a short typed line matches only exactly: by prefix, a typed "no" would swallow the owner's "no all"
   return !!t && !NOT_TYPED.test(t) && !typed.some((x) => x.sig === sig) && !aiSenderOf(t, typed.filter((x) => String(x.sig).length >= 8));
 };
+// Pure. A reporter prompt event: may its text count as the owner's words? Not from a headless run, and Claude Code's own `origin` must be
+// the keyboard (composer) or Remote Control (bridge): never sdk, a scheduled trigger, a peer, a task notice or a plugin. An older plugin
+// sends neither field and counts as before.
+export const fromPerson = (ev) => ev?.headless !== true && (ev?.origin === undefined || ev.origin === 'composer' || ev.origin === 'bridge');
 const unpasted = (text) => String(text || '').replace(/<\/?pasted_content\b[^>]*>/g, ' ').trim();
 // What this server typed into each session, however short (prompt-senders.js skips lines under 8 characters: a two-letter "no" must count here).
 export function createTypedLog({ max = 200 } = {}) {

@@ -80,7 +80,7 @@ else
 fi
 [ -n "$TEXT" ] || bail "no assistant text found (transcript: ${TP:-none})"
 
-PROMPT_AT=""; NAME=""; FIRST=""; LAST=""
+PROMPT_AT=""; NAME=""; FIRST=""; LAST=""; BY_PERSON=""
 if [ -n "$TP" ] && [ -r "$TP" ]; then
   PROMPT_AT=$(grep -E '"type": *"user"' "$TP" | grep -E '"content": *"' | grep -v '"tool_use_id"' | tail -n 1 | sed -n 's/.*"timestamp": *"\([0-9TZ:.+-]*\)".*/\1/p' | head -n 1)
   NAME=$(grep '"customTitle"' "$TP" | tail -n 1 | sed -nE 's/.*"customTitle": *"(([^"\\]|\\.)*)".*/\1/p' | head -n 1)
@@ -88,6 +88,15 @@ if [ -n "$TP" ] && [ -r "$TP" ]; then
   # the last typed prompt (still JSON-escaped; the same line as prompt_at): the owner's yes / no on suggestions is read from it
   LAST=$(grep -E '"type": *"user"' "$TP" | grep -E '"content": *"' | grep -v '"tool_use_id"' | tail -n 1 | awk '{ if (match($0, /"content": *"([^"\\]|\\.)*"/)) { t = substr($0, RSTART, RLENGTH); sub(/^"content": *"/, "", t); sub(/"$/, "", t); print t } }')
   [ ${#LAST} -le 400 ] || LAST=""   # an answer is short; a cut escape would break the payload
+  # entrypoint "sdk-*" = a headless run (claude -p, the SDK): its prompt is a script's text. Only a prompt known to be interactive says so.
+  # A scheduled or system prompt of an interactive session is not typed either (isMeta, promptSource system, an origin other than human).
+  TYPED=$(grep -E '"type": *"user"' "$TP" | grep -E '"content": *"' | grep -v '"tool_use_id"' | tail -n 1)
+  case "$(printf '%s' "$TYPED" | sed -nE 's/.*"entrypoint": *"([A-Za-z0-9_-]*)".*/\1/p')" in
+    ""|sdk-*) ;;
+    *) BY_PERSON=1 ;;
+  esac
+  printf '%s' "$TYPED" | grep -qE '"isMeta": *true|"promptSource": *"system"' && BY_PERSON=""
+  printf '%s' "$TYPED" | grep -E '"origin": *\{ *"kind"' | grep -qvE '"origin": *\{ *"kind": *"human"' && BY_PERSON=""
   [ -n "${MYCODEBOX_RC_URL:-}" ] || MYCODEBOX_RC_URL=$(grep -o '"subtype": *"bridge_status"[^}]*"url": *"https://claude\.ai/code/session_[A-Za-z0-9]*"' "$TP" | tail -n 1 | sed -nE 's/.*"url": *"(https:[^"]*)".*/\1/p')
   # the first prompt (still JSON-escaped, first 2000 chars): the goal the server's goal check quotes back (goal-check.js)
   # the real first prompt: the first user line whose text is a string OR a content list with a text block (a desktop session starts with a list),
@@ -115,6 +124,7 @@ PAYLOAD="{\"machine\":\"$(esc "$MACHINE")\",\"project\":\"$(esc "$PROJECT")\",\"
 [ -n "$PROMPT_AT" ] && PAYLOAD="$PAYLOAD,\"prompt_at\":\"$PROMPT_AT\""
 [ -n "${FIRST:-}" ] && PAYLOAD="$PAYLOAD,\"first_prompt\":\"$FIRST\""
 [ -n "${LAST:-}" ] && PAYLOAD="$PAYLOAD,\"last_prompt\":\"$LAST\""
+[ -n "${LAST:-}" ] && [ -n "$BY_PERSON" ] && PAYLOAD="$PAYLOAD,\"prompt_interactive\":true"
 # sha256 of this script: the dashboard's daily check reports a Mac copy that differs from the repo (installed-copies-check.js)
 SELF_SHA=$( { sha256sum "$0" 2>/dev/null || shasum -a 256 "$0" 2>/dev/null; } | cut -d' ' -f1 | grep -E '^[0-9a-f]{64}$' )
 [ -n "$SELF_SHA" ] && PAYLOAD="$PAYLOAD,\"hook_sha\":\"$SELF_SHA\""
