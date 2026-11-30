@@ -636,6 +636,8 @@ export function createTesterWorker({
   function link(b = {}, { manager = false } = {}) {
     const bad = (error, status = 400) => ({ status, body: { ok: false, error } });
     const task = String(b.task || ''), fixes = String(b.fixes || ''), from = String(b.session || ''), why = oneLine(b.why);
+    // the server fills in the session's own task when --task is left out: still empty means there is none to fill in
+    if (!task) return bad(`--task was not given and ${from ? `session ${from} has no recorded task of its own` : 'no session was named to take the task from'}: pass --task <T-id of the task that carries the fix>`);
     if (!isTask(task) || !isTask(fixes) || task === fixes) return bad('task and fixes are two different task ids (T-yymmdd-xxxxxx)');
     if (why.length < 10) return bad('why is required: how this task fixes that failure');
     const events = eventsOf(task);

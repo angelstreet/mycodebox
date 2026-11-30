@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Linking a fix says when the task id is missing** — a session with no task of its own was told that two task ids must differ; it is now told to name the task with `--task` · area: harness
+
 - **A final report is no longer read as new suggestions** — lines such as "Suggestion 1: built and live." started a new list, so the report's own sentences came back as five suggestions to judge · area: harness
 
 - **A closed session no longer comes back as a second, unknown one in the history** — a status check that started before the close could add it again; two tests that failed now and then are fixed, one because of this bug and one that relied on a three second timer (suggestion 4) · area: sessions
