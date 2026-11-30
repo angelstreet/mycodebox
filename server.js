@@ -164,7 +164,7 @@ import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudge
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
-import { checksSkip, noticeSkip, itemSession } from './check-guard.js';
+import { checksSkip, noticeSkip, itemSession, managerSkip, managerSkipEvent } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -985,7 +985,7 @@ const wakeAnnotateEvent = (event, cls) => {
   }));
 };
 const wakesView = createWakesView({ stateDir: STATE_DIR });
-const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent,
+const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, skip: managerSkipEvent,
   // a Mac session: the turn its hook posted. No reporter (Codex, MiniMax): the last send to the session
   turnOf: (name) => (name.startsWith('mac:') ? remote.turnAt(name) : reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null) });
 const crashResumeStates = new Map();
@@ -2230,7 +2230,7 @@ async function pollOnce() {
     if (heldNow) pendingDone.add(s.name); else pendingDone.delete(s.name);
     // a needs-owner stop of an owner-started session: checked before the owner hears of it (owner-stop-triage.js); a new turn drops the old check
     const stopLine = doneText ? lastStatus(doneText) : null;
-    if (stopLine?.kind === 'needs-owner' && !managerOwned(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
     else if (state === 'working' || (state === 'done' && doneText)) ownerStopTriage.clear(s.name);
 
     // Notifications: transitions only, never on first sight.

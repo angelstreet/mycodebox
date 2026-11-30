@@ -435,8 +435,16 @@ API sends, the send queue, pending-wake notes and integration results are not co
 
 **Notices about `zz-` sessions never reach the owner (2026-11-30).** A push, summary-digest item or notification-list entry about a `zz-*`
 session is hidden: not sent, not queued, not listed, and an item already queued is dropped at
-the next digest. The session is the one the notice names (its `session`, its owner question, its `?s=` link, else its alert key). Manager
-events are unchanged. `GHOSTY_ZZ_NOTIFY=1` in the server's environment shows them again, to test notifications on a temp server.
+the next digest. The session is the one the notice names (its `session`, its owner question, its `?s=` link, else its alert key).
+`GHOSTY_ZZ_NOTIFY=1` in the server's environment shows them again, to test notifications on a temp server.
+
+**`zz-` sessions never reach the manager (2026-11-30, `managerSkip` in `check-guard.js`).** Before this, a test session's stops were lines in
+the manager's event feed (each with a wake annotation), the manager answered them with "nothing to answer" decisions, an unanswered one was
+typed back to it as a reminder, and the stop itself could call Jev (or its MiniMax fallback) and the AI triage. Now an event whose sessions are all `zz-*`
+is not written to `manager-events.jsonl` (so no wake, no annotation, no reminder), and a `zz-*` stop makes no model call: Jev, router shadow,
+AI triage, the merge / push / deploy evaluation and the owner-stop check. A filed bug (`<session>:bug`) is still sent: it is about the code.
+The stall log (`stalls.jsonl`, `escalated` rows included), the card and the dashboard are unchanged. `GHOSTY_ZZ_MANAGER=1` in the server's
+environment turns the manager path back on, to test it on a temp server.
 
 **Non-owner sends are gated on a live agent.** Any sender other than `owner` (`POST /api/send/:session`,
 `/api/send-many`, `/api/session-meta/:session`) gets a 409 when the pane has no claude / codex / minimax process —
