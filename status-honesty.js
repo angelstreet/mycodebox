@@ -17,14 +17,14 @@ export const MACHINE_TEXT_RE = /^(?:stop hook feedback\b|<|\[image\b|\[system no
 export function goalOf(prompt) {
   const lines = String(prompt || '').split('\n').map((l) => l.trim());
   const g = lines.find((l) => /^(?:[*_#>\s]*)goal\s*:/i.test(l));
-  if (g) return clip(g.replace(/^(?:[*_#>\s]*)goal\s*:\s*/i, ''));
+  if (g) return clip(g.replace(/^(?:[*_#>\s]*)goal\s*:\s*/i, ''), 2000);   // a written Goal is kept whole: the tester brief quotes it
   const first = lines.find((l) => l && !PREAMBLE_RE.test(l.replace(/^[#*_>\s]+/, '')));
   if (!first || MACHINE_TEXT_RE.test(first)) return '';
   const t = first.replace(/^#+\s*/, '').replace(/^(?:task|job)\s*:\s*/i, '');
   return clip((/^(.{20,}?[.!?])(?=\s+[A-Z"'(\[]|$)/.exec(t) || [, t])[1]);
 }
 import { lastStatus, headlineOf, unmark } from './public/status-line.js';
-const clip = (s) => unmark(s).replace(/\s+/g, ' ').trim().slice(0, 300);
+const clip = (s, max = 300) => unmark(s).replace(/\s+/g, ' ').trim().slice(0, max);
 
 // ---- the last STATUS line and its claim part: public/status-line.js (shared with the reader) ----
 export { lastStatus, headlineOf };
