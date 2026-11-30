@@ -187,6 +187,13 @@ With `testWhileQueued: true` (virtualpytest) a queued request is merged on the t
 tests run there at low priority; its turn reuses a green result only when the merged tree is exactly the tested one, else it
 tests again. A request ahead that is returned drops the results built on it. Rules: [REFERENCE](../REFERENCE.md) "Tested while queued".
 
+## Only the merge holds the turn (TASK-276 G2, 2026-11-30)
+
+Two repo switches, both restoring the old behaviour when off.
+
+- `uiReviewOffTurn: true`: a visual request whose UI verdict is not ready at its turn is skipped: it stays `queued` with its place (`uiSkips` counts the skips), the next ready request merges. A ready pass means go, a fail means returned; if the merge's visual files differ from the reviewed ones a new review starts while queued, never inline. After `uiReviewMaxSkips` (default 5) skips the request reviews in its turn as before.
+- `batchMax` (default 5; 1 = off; always 1 for a self-deploy repo): up to that many settled ready requests (ordinary merges, no UI review needed, no revert, task branch, cloud, side-lane, approval or already-in-target request) merge in one tree with one install, one test and one force-with-lease push. A red test is bisected: the faulty requests are returned (`tests red`), the rest are pushed. Every request keeps its record, steps and final state (`batch.ids`, own `mergeSha`, shared `sha` = the pushed tip), so the "deployed.sha contains the merge" rule holds. Doc-read recording is not done for a batch. A restart mid-batch resumes the members one by one.
+
 ## Infra paths and manager approval
 
 The merge floor treats an explicit list as CI/deploy/infra paths (CI configs, Dockerfiles, terraform/ansible/helm/k8s, `scripts/*deploy*`,

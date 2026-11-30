@@ -204,6 +204,12 @@ export function validateConfig(raw) {
       ...(['priority', 'off'].includes(c.uiReviewLockOrder) ? { uiReviewLockOrder: c.uiReviewLockOrder } : {}),
       ...(c.uiReviewKeepOnDocs === false ? { uiReviewKeepOnDocs: false } : {}),
       ...(['wait', 'never'].includes(c.uiReviewInTurn) ? { uiReviewInTurn: c.uiReviewInTurn } : {}),
+      // TASK-276 G2. uiReviewOffTurn: a visual request whose verdict is not ready is skipped at its turn (never reviewed inside it);
+      // uiReviewMaxSkips: after that many skips it reviews inline as before. batchMax: merge up to N ready requests in one tree, one
+      // test, one push (default 5, 1 = off)
+      ...(c.uiReviewOffTurn === true ? { uiReviewOffTurn: true } : {}),
+      ...(Number.isInteger(c.uiReviewMaxSkips) && c.uiReviewMaxSkips >= 0 && c.uiReviewMaxSkips <= 100 ? { uiReviewMaxSkips: c.uiReviewMaxSkips } : {}),
+      ...(Number.isInteger(c.batchMax) && c.batchMax >= 1 && c.batchMax <= 20 ? { batchMax: c.batchMax } : {}),
       ...(Array.isArray(c.uiReviewKeepAlso) ? { uiReviewKeepAlso: c.uiReviewKeepAlso.filter((x) => typeof x === 'string' && x && !x.includes('*')) } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
@@ -766,6 +772,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     } catch (e) { s.ok = false; s.tail = tailOf(e.message); throw e; } finally { s.endedAt = iso(); persist(r); }
   }
   class Ret extends Error { constructor(reason, tail = '', extra = {}) { super(reason); this.reason = reason; this.tail = tail; this.extra = extra; } }
+  // The turn gives the request back to the queue (same position) because its UI verdict is not ready: never a return.
+  class Defer extends Error { constructor(reason) { super(reason); this.reason = reason; } }
+  // A batch that cannot go on as one (conflict in a subset, timeout, release note collision): the rest merge one at a time.
+  class BatchFallback extends Error { constructor(reason) { super(reason); this.reason = reason; } }
 
   const G = (r, c, args, o) => retryHalfWorktree(() => git(args, { cwd: c.clone, timeoutMs: 120_000, ...o }));
   const ident = ['-c', 'user.name=mycodebox-lane', '-c', 'user.email=lane@mycodebox.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null'];
@@ -1114,6 +1124,16 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     return out;
   }
 
+  // The Ret that returns a request whose merge step failed (m: the merge step's { tail, info }).
+  function mergeRet(r, m) {
+    const files = m.info?.conflicts || [];
+    if (m.info?.releaseNote) return new Ret(m.info.releaseNote, m.tail, { conflicts: files });
+    if (m.info?.convention) return new Ret(`could not restore ${m.info.convention.join(', ')} to the target's version`, m.tail, { conflicts: m.info.convention });
+    if (m.info?.regenerate) return new Ret(`could not regenerate ${m.info.regenerate.join(', ')}`, m.tail, { conflicts: m.info.regenerate });
+    if (m.info?.error) return new Ret(r.revertOf ? 'revert failed' : 'merge failed', m.tail);
+    return new Ret(`merge conflict outside convention files: ${files.join(', ')}`, m.tail, { conflicts: files });
+  }
+
   // Merge the branch into the current remote target, test it, push it. Throws Ret to return the request.
   async function mergeAndPush(r, c, branchSha) {
     let tested = null;   // { sha, reads }: the last merge whose tests passed, and the docs they opened (doc-reads.py)
@@ -1144,14 +1164,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           }
           return mergeOnto(r, c, wt, branchSha, targetSha, msg);
         });
-        if (!m.ok) {
-          const files = m.info?.conflicts || [];
-          if (m.info?.releaseNote) throw new Ret(m.info.releaseNote, m.tail, { conflicts: files });
-          if (m.info?.convention) throw new Ret(`could not restore ${m.info.convention.join(', ')} to the target's version`, m.tail, { conflicts: m.info.convention });
-          if (m.info?.regenerate) throw new Ret(`could not regenerate ${m.info.regenerate.join(', ')}`, m.tail, { conflicts: m.info.regenerate });
-          if (m.info?.error) throw new Ret(r.revertOf ? 'revert failed' : 'merge failed', m.tail);
-          throw new Ret(`merge conflict outside convention files: ${files.join(', ')}`, m.tail, { conflicts: files });
-        }
+        if (!m.ok) throw mergeRet(r, m);
         const sha = await rev(r, c, 'HEAD', wt);
         r.sha = sha; r.mergeSha = sha; persist(r);
         // The target moved under a passed test by docs only, none of which the test opened or listed: the same test on this tree
@@ -1219,6 +1232,174 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     throw new Ret('target keeps moving: gave up after 3 attempts');
   }
 
+  // ---- batch merge (TASK-276 G2) ------------------------------------------------------------------------------------------
+  // Only the merge holds the repo's turn, so several ready requests (settled, no UI review owed) go in one tree: each is merged
+  // with the lane's own rules, the repo test runs once on the combined tree and the result is pushed once. A red test bisects
+  // (halves, retested) so only the faulty request is returned and the others land. Each request keeps its own record, steps and
+  // final state; its mergeSha is its own merge commit in the chain (a revert of it works), its sha the pushed tip (CI and the deploy
+  // read that one; the deploy tails run per request as before and the registry coalesces them). `batchMax: 1` = off. Anything odd
+  // (conflict in a subset, timeout, install failure, a red tree whose halves are green) falls back to one request at a time.
+  async function stepMany(rs, name, fn) {
+    const ss = rs.map((r) => {
+      const s = { name, startedAt: iso(), endedAt: null, ok: null, tail: '' };
+      r.steps.push(s); r.step = name; live.set(r.id, { step: name, tail: '' }); r.updatedAt = iso(); persist(r);
+      emit(r, { kind: 'step', state: r.state, step: name, final: false });
+      return s;
+    });
+    const setLive = (chunk) => { for (const r of rs) { const l = live.get(r.id); if (l) l.tail = redact(l.tail + chunk).slice(-4000); } };
+    try {
+      const out = (await fn(setLive)) || {};
+      for (const s of ss) { s.ok = out.ok !== false; s.tail = out.bounded ? redact(out.tail) : tailOf(out.tail ?? ''); if (out.info !== undefined) s.info = out.info; }
+      return out;
+    } catch (e) { for (const s of ss) { s.ok = false; s.tail = tailOf(e.message); } throw e; } finally { for (const s of ss) s.endedAt = iso(); for (const r of rs) persist(r); }
+  }
+  async function processBatch(group) {
+    const c = repoCfg(group[0].repo);
+    if (!c) { for (const r of group) transition(r, 'returned', { reason: `repo ${r.repo} is not configured` }); return; }
+    const ids = group.map((x) => x.id);
+    for (const r of group) { r.startedAt = iso(); r.steps = []; r.attempt = 0; r.batch = { ids, at: iso() }; transition(r, 'running', {}, {}); }
+    const ready = [];
+    for (const r of group) {
+      if (stopped) return;
+      try {
+        const already = await prepareMerge(r, c);
+        // the UI need was read for an older tip of the branch, or not at all: this one goes alone through the gate, as before
+        const gated = c.uiReview && !r.revertOf && !(r.approvedBy && !r.ownerApproval) && !(r.uiNeed?.head === r.branchSha && r.uiNeed.visual === false);
+        if (already || gated) { await mergeAndPush(r, c, r.branchSha); await afterMerge(r, c); }   // already in the target, or it needs the UI gate: nothing to batch
+        else ready.push(r);
+      } catch (e) { failRequest(r, e); }
+    }
+    if (ready.length) await landBatch(ready, c);
+  }
+  async function landBatch(members, c) {
+    let todo = members.slice();
+    const drop = (m) => { todo = todo.filter((x) => x !== m); };
+    try {
+      for (let attempt = 0; attempt < MAX_PUSH_TRIES && todo.length && !stopped; attempt++) {
+        if (attempt > 0) await G(todo[0], c, ['fetch', '--prune', c.remote]);
+        const out = await batchAttempt(todo, c, drop);
+        if (out.retry) { attempt--; continue; }   // a conflicting request left: the rest build again
+        if (out.pushed) {
+          for (const m of out.pushed) { drop(m); await afterMerge(m, c).catch((e) => failRequest(m, e)); }
+          return;
+        }
+        if (!out.moved) return;
+        log('target moved, re-merging batch', todo.map((x) => x.id).join(','));
+      }
+      if (!stopped) for (const m of todo) failRequest(m, new Ret('target keeps moving: gave up after 3 attempts'));
+    } catch (e) {
+      if (!(e instanceof BatchFallback)) throw e;
+      log('batch falls back to one at a time:', e.reason);
+      for (const m of todo) {
+        if (stopped) return;
+        try { await mergeAndPush(m, c, m.branchSha); await afterMerge(m, c); } catch (x) { failRequest(m, x); }
+      }
+    }
+  }
+  // One build of the batch: merge, test, bisect on red, push. -> { pushed: [r] } | { moved: true } | { retry: true } | {}
+  async function batchAttempt(todo, c, drop) {
+    const lead = todo[0];
+    const targetSha = await rev(lead, c, `${c.remote}/${c.target}`);
+    if (!targetSha) throw new BatchFallback(`target ${c.remote}/${c.target} not found`);
+    for (const m of todo) { m.attempt = (m.attempt || 0) + 1; m.targetBase = targetSha; }
+    const key = (S) => S.map((x) => x.id).join(',');
+    const cache = new Map();
+    let n = 0;
+    // build + test the merge of S on the target -> { ok, head, shas, preds, info } | { conflict: { m, res } } (only for the whole group)
+    const build = async (S, whole) => {
+      const tag = ++n;
+      const wt = path.join(dir, 'wt', `${lead.id}-b${tag}`);
+      const rm = async () => { await G(lead, c, ['worktree', 'remove', '--force', wt]); fs.rmSync(wt, { recursive: true, force: true }); await G(lead, c, ['worktree', 'prune']); };
+      await rm();
+      try {
+        const w = await stepMany(S, 'worktree', async () => { fs.mkdirSync(path.dirname(wt), { recursive: true }); const x = await G(lead, c, ['worktree', 'add', '--detach', wt, targetSha]); return { ok: x.code === 0, tail: x.err }; });
+        if (!w.ok || !fs.existsSync(wt)) throw new BatchFallback('could not create a worktree');
+        const shas = new Map(), preds = new Map();
+        for (const m of S) {
+          const onto = await rev(lead, c, 'HEAD', wt);
+          preds.set(m.id, onto);
+          const res = await step(m, 'merge', () => mergeOnto(m, c, wt, m.branchSha, onto, `Merge ${m.branch} into ${c.target} (integration ${m.id})`));
+          if (!res.ok) { if (whole) return { conflict: { m, res } }; throw new BatchFallback(`merge of ${m.branch} failed in a subset of the batch`); }
+          shas.set(m.id, await rev(lead, c, 'HEAD', wt));
+        }
+        const out = { ok: true, head: shas.get(S.at(-1).id), shas, preds, info: {} };
+        if (!c.test) return out;
+        if (fs.existsSync(path.join(wt, 'package-lock.json'))) {
+          const i = await stepMany(S, 'install', async (setLive) => {
+            const res = await run(INSTALL_CMD, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive, env: { CI: '1' } });
+            return { ok: res.code === 0 && !res.timedOut, tail: res.out, info: { code: res.code, timedOut: !!res.timedOut } };
+          });
+          if (!i.ok) throw new BatchFallback(`${INSTALL_CMD} failed`);
+        }
+        const tmpd = path.join(dir, 'tmp', `${lead.id}-b${tag}`);
+        const t = await stepMany(S, 'test', async (setLive) => {
+          const full = createTestLog(path.join(dir, 'test-logs', `${lead.id}.batch${tag}.log`));
+          const res = await run(c.test, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: (x) => { full.write(x); setLive(x); },
+            env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha } });
+          const file = full.end(res);
+          fs.rmSync(tmpd, { recursive: true, force: true });
+          const ok = res.code === 0 && !res.timedOut;
+          if (!ok && RN_SHIPPED.test(res.out)) return { ok: false, tail: res.out, bounded: true, info: { code: res.code, releaseNote: true, failing: [] } };
+          const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
+          return { ok, tail: f.tail, bounded: !ok, info: { code: res.code, timedOut: !!res.timedOut, failing: f.failing, log: file, batch: S.length } };
+        });
+        if (t.info?.log) for (const m of S) m.testLog = t.info.log;
+        if (t.info?.releaseNote) throw new BatchFallback('release note collision: decided request by request');
+        if (t.info?.timedOut) throw new BatchFallback('the batch test timed out');
+        return { ...out, ok: t.ok, info: t.info };
+      } finally { await rm().catch(() => {}); }
+    };
+    const check = async (S, whole = false) => { const k = key(S); if (!cache.has(k)) cache.set(k, await build(S, whole)); return cache.get(k); };
+    const testRet = (m, r) => {
+      const failing = r.info?.failing || [];
+      const names = failing.length ? `: ${failing.length} failing: ${failing.slice(0, 3).map((x) => x.slice(0, 80)).join('; ')}${failing.length > 3 ? '; …' : ''}` : '';
+      const tail = [...m.steps].reverse().find((s) => s.name === 'test')?.tail || '';
+      return new Ret(`tests red (exit ${r.info?.code})${names}${m.testLog ? ` · full output: ${m.testLog}` : ''}`, tail, failing.length ? { failing } : {});
+    };
+    const first = await check(todo, true);
+    if (first.conflict) { drop(first.conflict.m); failRequest(first.conflict.m, mergeRet(first.conflict.m, first.conflict.res)); return { retry: true }; }
+    let good = todo;
+    if (!first.ok) {
+      const bad = [];
+      const solve = async (S) => {   // S is red and has more than one request: test the halves
+        const mid = S.length >> 1, out = [];
+        for (const H of [S.slice(0, mid), S.slice(mid)]) {
+          const r = await check(H);
+          if (r.ok) out.push(...H);
+          else if (H.length === 1) bad.push([H[0], r]);
+          else out.push(...await solve(H));
+        }
+        return out;
+      };
+      let ok;
+      if (todo.length === 1) { bad.push([todo[0], first]); ok = []; } else ok = await solve(todo);
+      if (!bad.length) throw new BatchFallback('the combined tree is red but every half is green');
+      good = todo.filter((x) => ok.includes(x));
+      for (const [m, r] of bad) { drop(m); failRequest(m, testRet(m, r)); }
+      if (!good.length) return {};
+      if (!(await check(good)).ok) throw new BatchFallback('the green parts are red together');
+    }
+    const fin = cache.get(key(good));
+    for (const m of good) { m.mergeSha = fin.shas.get(m.id); m.sha = fin.head; m.targetBase = fin.preds.get(m.id); persist(m); }
+    const p = await stepMany(good, 'push', async () => {
+      // compare-and-swap, as in mergeAndPush: only if the remote target is still the commit the batch was built on
+      const x = await G(lead, c, ['push', '--porcelain', `--force-with-lease=refs/heads/${c.target}:${targetSha}`, c.remote, `${fin.head}:refs/heads/${c.target}`], { timeoutMs: 120_000 });
+      const f = await G(lead, c, ['fetch', '--prune', c.remote]);
+      if (f.code !== 0) {
+        const tip = await knownTip(lead, c);
+        if (tip === fin.head) return { ok: true, info: { rejected: false } };
+        return { ok: false, tail: x.err || x.out, info: { moved: tip !== targetSha } };
+      }
+      if (await contains(lead, c, fin.head)) return { ok: true, info: { rejected: false } };
+      const tip = await rev(lead, c, `${c.remote}/${c.target}`);
+      return { ok: false, tail: x.err || x.out, info: { moved: tip !== targetSha } };
+    });
+    if (p.ok) { for (const m of good) { markPushed(m); persist(m); } return { pushed: good }; }
+    if (!p.info.moved) { for (const m of good) { drop(m); failRequest(m, new Ret('push failed', p.tail)); } return {}; }
+    for (const m of good) { delete m.mergeSha; m.sha = null; }
+    return { moved: true };
+  }
+
   // Graphical changes are reviewed on a preview of the merged tree before anything is pushed (ui-review-lane.js). Only a pass goes on:
   // a fail and a review that could not run both return the request. A manager's approval waives it, and says so on the request.
   const changedFiles = async (r, c, a, b, cwd) => {
@@ -1247,6 +1428,29 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (u.verdict === 'fail') throw new Ret(`UI review before the merge: ${u.summary}`, uiReviewLines(u), { outcome: 'ui_review' });
       return;
     }
+    // TASK-276 G2, `uiReviewOffTurn`: the turn never reviews and never waits for a review. The verdict of exactly these visual files
+    // (the queued review's tree against this merge) is ready and pass = go, fail = returned; not ready, or the target moved under
+    // it: the request goes back to the queue with its position and a new review starts while it is queued. A request skipped
+    // `uiReviewMaxSkips` times reviews inline as before.
+    if (offTurnOn(c) && (r.uiSkips || 0) < maxSkips(c)) {
+      const pre = r.uiPre && r.uiPre.head === r.branchSha && UI_VERDICTS.includes(r.uiPre.verdict) ? r.uiPre : null;
+      const flying = preUiNow.has(r.id);
+      let same = false;
+      if (pre) { const d = await changedFiles(r, c, pre.sha, sha); same = !!d && !visualOnly(c.uiReview, d).length; }
+      if (!same) {
+        if (pre && !flying) { delete r.uiPre; persist(r); }   // the target moved under it: reviewed again while queued
+        if (flying || pre || preUi.has(r.repo)) throw new Defer(pre ? 'the target moved under the queued UI review: reviewing again while queued' : 'the UI review is not ready: it runs while queued');
+        // nothing is coming (no review in flight or planned): review inline as today
+      } else {
+        const { head, base, sha: at, at: when, stackBase, ahead, aheadVisual, ...kept } = pre;
+        u = { ...kept, reused: { sha: at, base, at: when } };
+        await step(r, 'ui-review', async () => ({ ok: u.verdict !== 'fail', tail: `${u.summary} (reviewed while queued on ${c.target} ${String(base).slice(0, 12)}; this merge's visual files are the same)`, info: { verdict: u.verdict, dir: u.dir, reused: true, offTurn: true } }));
+        r.uiReview = u;
+        persist(r);
+        if (u.verdict === 'fail') throw new Ret(`UI review before the merge: ${u.summary}`, uiReviewLines(u), { outcome: 'ui_review' });
+        return;
+      }
+    }
     // the turn is named in restart-hold.json for the whole step, its wait for its own queued verdict included (a restart at
     // 11-29 22:31Z saw nothing while a turn waited for its queued review, and cut that review)
     await step(r, 'ui-review', async (setLive) => { turnReviews.set(r.id, { repo: r.repo, since: iso() }); writeHold(); try {
@@ -1273,6 +1477,18 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
 
   const inTurnNever = (c) => c?.uiReviewInTurn === 'never';
+  const UI_VERDICTS = ['pass', 'partial', 'skip', 'fail'];
+  const DEFAULT_MAX_SKIPS = 5, DEFAULT_BATCH_MAX = 5;
+  const offTurnOn = (c) => !!c?.uiReview && c.uiReviewOffTurn === true && !inTurnNever(c);
+  const maxSkips = (c) => (Number.isInteger(c?.uiReviewMaxSkips) ? c.uiReviewMaxSkips : DEFAULT_MAX_SKIPS);
+  const batchMaxOf = (c) => (!c || c.deploy?.kind === 'self' ? 1 : Number.isInteger(c.batchMax) ? c.batchMax : DEFAULT_BATCH_MAX);
+  // A turn that gave its request back: position kept (queue order is by seq), review started while queued.
+  function deferRequest(r, e) {
+    r.uiSkips = (r.uiSkips || 0) + 1;
+    r.deferred = { reason: e.reason, at: iso(), count: r.uiSkips };
+    transition(r, 'queued', { startedAt: null }, { reason: e.reason });
+    preReview(r.repo);
+  }
   // The verdict of this request's branch commit, wherever it was made: while queued (any target: main moving does not void it), in
   // an earlier turn, or after an earlier merge. pass, partial, skip and fail are verdicts; cannot / absent judged nothing.
   // -> { u, at, from } | null
@@ -1668,6 +1884,37 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     } catch (e) { log('manager item failed', e?.message); }
   }
 
+  // Fetch, resolve the branch, and run the merge floor (evaluate). -> true when the branch is already in the target.
+  async function prepareMerge(r, c) {
+    await fetch(r, c);
+    const branchSha = await step(r, 'resolve', async () => {
+      if (r.branch === c.target) return { ok: false, tail: 'the branch is the target' };
+      const sha = await rev(r, c, `${c.remote}/${r.branch}`);
+      return { ok: !!sha, tail: sha ? '' : `${c.remote}/${r.branch} does not exist (push the branch first)`, info: { sha } };
+    });
+    if (!branchSha.ok) throw new Ret(branchSha.tail);
+    r.branchSha = branchSha.info.sha;
+    // on the docs side lane: a tip that moved since the pick must still be docs only (it merges beside a code turn)
+    if (r.side && r.branchSha !== r.side.sha) {
+      const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
+      if (nm.code !== 0 || !sidePaths(String(nm.out || '').split('\n').filter(Boolean), c)) throw new Ret('the branch gained a non-doc change while on the docs side lane: request it again (it then waits its turn)');
+    }
+    // An approval covers the commit that was returned for approval: a different tip is evaluated without it.
+    if (r.approvedBy && r.approvedSha && r.approvedSha !== r.branchSha) {
+      r.approvalStale = { approvedSha: r.approvedSha, at: iso() };
+      delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; delete r.ownerApproval; delete r.migrationApplied; delete r.migrationAppliedBy; delete r.migrationAppliedAt;
+      persist(r);
+    }
+    const alreadyIn = (await G(r, c, ['merge-base', '--is-ancestor', r.branchSha, `${c.remote}/${c.target}`])).code === 0;
+    if (!alreadyIn) {
+      // A V2 task branch merges only with the owner's SHA-bound integration grant in the task store (OWNER_DECISIONS §11.1); no store, no merge.
+      const tm = TASK_BRANCH_RE.exec(r.branch);
+      if (tm && !(taskGrant && await Promise.resolve(taskGrant(tm[1], r.branchSha)).catch(() => false))) throw new Ret(`${r.branch} at ${r.branchSha.slice(0, 12)}: no integration grant for this SHA in the V2 task store; the owner approves the merge of this exact SHA first`);
+      await evaluate(r, c);
+    }
+    return alreadyIn;
+  }
+
   async function processRequest(r) {
     const c = cfgOf(r);
     if (!c) { transition(r, 'returned', { reason: `repo ${r.repo} is not configured` }); return; }
@@ -1687,45 +1934,25 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       }
       if (!r.pushed && r.revertOf) { await fetch(r, c); await mergeAndPush(r, c, null); }
       else if (!r.pushed) {
-        await fetch(r, c);
-        const branchSha = await step(r, 'resolve', async () => {
-          if (r.branch === c.target) return { ok: false, tail: 'the branch is the target' };
-          const sha = await rev(r, c, `${c.remote}/${r.branch}`);
-          return { ok: !!sha, tail: sha ? '' : `${c.remote}/${r.branch} does not exist (push the branch first)`, info: { sha } };
-        });
-        if (!branchSha.ok) throw new Ret(branchSha.tail);
-        r.branchSha = branchSha.info.sha;
-        // on the docs side lane: a tip that moved since the pick must still be docs only (it merges beside a code turn)
-        if (r.side && r.branchSha !== r.side.sha) {
-          const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
-          if (nm.code !== 0 || !sidePaths(String(nm.out || '').split('\n').filter(Boolean), c)) throw new Ret('the branch gained a non-doc change while on the docs side lane: request it again (it then waits its turn)');
-        }
-        // An approval covers the commit that was returned for approval: a different tip is evaluated without it.
-        if (r.approvedBy && r.approvedSha && r.approvedSha !== r.branchSha) {
-          r.approvalStale = { approvedSha: r.approvedSha, at: iso() };
-          delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; delete r.ownerApproval; delete r.migrationApplied; delete r.migrationAppliedBy; delete r.migrationAppliedAt;
-          persist(r);
-        }
-        const alreadyIn = (await G(r, c, ['merge-base', '--is-ancestor', r.branchSha, `${c.remote}/${c.target}`])).code === 0;
-        if (!alreadyIn) {
-          // A V2 task branch merges only with the owner's SHA-bound integration grant in the task store (OWNER_DECISIONS §11.1); no store, no merge.
-          const tm = TASK_BRANCH_RE.exec(r.branch);
-          if (tm && !(taskGrant && await Promise.resolve(taskGrant(tm[1], r.branchSha)).catch(() => false))) throw new Ret(`${r.branch} at ${r.branchSha.slice(0, 12)}: no integration grant for this SHA in the V2 task store; the owner approves the merge of this exact SHA first`);
-          await evaluate(r, c);
-        }
+        await prepareMerge(r, c);
         await mergeAndPush(r, c, r.branchSha);
       }
-      // Throughput (owner 2026-11-01): once the merge is pushed the next request may start. CI and a registry deploy wait outside the
-      // lane (`tails`): the deploy has its own queue, and the lane held up to 12 min per request for it. A self deploy restarts this
-      // very service and stays inline.
-      if (r.pushed && c.deploy?.kind !== 'self' && (c.ci || r.deployScope) && !(r.alreadyMerged && !r.deployExplicit)) {
-        tails.add(r.id);
-        const job = afterPush(r, c).catch((e) => failRequest(r, e)).finally(() => { tails.delete(r.id); tailJobs.delete(job); if (!stopped) kick(r.repo); });
-        tailJobs.add(job);
-        return;
-      }
-      await afterPush(r, c);
-    } catch (e) { failRequest(r, e); }
+      await afterMerge(r, c);
+    } catch (e) { if (e instanceof Defer) deferRequest(r, e); else failRequest(r, e); }
+  }
+
+  // Once the merge is pushed: CI and the deploy outside the lane when they can be (tails), else inline.
+  async function afterMerge(r, c) {
+    // Throughput (owner 2026-11-01): once the merge is pushed the next request may start. CI and a registry deploy wait outside the
+    // lane (`tails`): the deploy has its own queue, and the lane held up to 12 min per request for it. A self deploy restarts this
+    // very service and stays inline.
+    if (r.pushed && c.deploy?.kind !== 'self' && (c.ci || r.deployScope) && !(r.alreadyMerged && !r.deployExplicit)) {
+      tails.add(r.id);
+      const job = afterPush(r, c).catch((e) => failRequest(r, e)).finally(() => { tails.delete(r.id); tailJobs.delete(job); if (!stopped) kick(r.repo); });
+      tailJobs.add(job);
+      return;
+    }
+    await afterPush(r, c);
   }
 
   function failRequest(r, e) {
@@ -1987,7 +2214,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           try { await p; } finally { preUiNow.delete(r.id); }
         }
       } while (slot.again && !stopped);
-    })().finally(() => { preUi.delete(repo); if (slot.again && !stopped) preReview(repo); });   // a call that came as the last pass ended
+    })().finally(() => { preUi.delete(repo); if (slot.again && !stopped) preReview(repo); if (!stopped) kick(repo); });   // a call that came as the last pass ended; the picker may wait for a verdict
   }
   const visualOnly = (cfg, files) => files.filter((f) => touchesVisual(cfg, [f]));
   // `uiReviewWhileQueued` per repo (manager 2026-11-29): 'target' (default, as before: the queued review merges onto the target
@@ -2035,6 +2262,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     }
     const diff = await G(r, c, ['diff', '--name-only', '-z', `${tips.target}...${tips.branch}`]);
     const touched = diff.code === 0 ? diff.out.split('\0').filter(Boolean) : null;
+    if (touched) r.uiNeed = { head: tips.branch, visual: touchesVisual(c.uiReview, touched) };   // the picker and the batch read it
     if (!touched || !touchesVisual(c.uiReview, touched)) return;
     const wt = path.join(dir, 'wt', PRE(r.id));
     const drop = async () => { await G(r, c, ['worktree', 'remove', '--force', wt]); fs.rmSync(wt, { recursive: true, force: true }); await G(r, c, ['worktree', 'prune']); };
@@ -2072,6 +2300,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (res.verdict === 'cannot' || res.verdict === 'absent' || reqs.get(r.id) !== r || (r.state !== 'queued' && r.state !== 'running' && !(inTurnNever(c) && r.uiLate === 'pending'))) return;   // running: its gate waits for this answer
       r.uiPre = { head: tips.branch, base: tips.target, sha, at: iso(), ...(mode === 'stacked' ? { stackBase, ahead: plan, aheadVisual } : {}), ...res };
       persist(r);
+      kick(r.repo);   // a verdict is ready: the picker may now take this request
       // Early fail (stacked only): the reviewed tree differs from target + this branch in no visual file, so the fail is this
       // branch's own, and the turn would fail it the same way. Only while still queued on the same tips; a fail on a tree with
       // visual files from requests ahead is left to the turn, which reviews it on the real merge.
@@ -2361,19 +2590,107 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   function nextQueued(repo) { return queueOrder(repo).find((x) => settled(x)) || null; }
   // How long until the head queued request for a repo may be picked (0 when one is ready).
   const settleWait = (repo) => { const head = queueOrder(repo)[0]; return head ? settleLeft(head) : 0; };
+  // ---- picking: off-turn UI review (TASK-276 G2) and batches ---------------------------------------------------------------
+  // `readiness(x)` -> { ready, visual }: may x take the turn now? A visual request whose UI verdict is not ready is not (its review
+  // is in flight or planned), unless it was skipped `uiReviewMaxSkips` times. visual: true / false when the lane knows whether the
+  // branch touches visual paths (r.uiNeed, set by the queued review pass), null when it does not.
+  async function readiness(x, c) {
+    if (!c?.uiReview || x.revertOf || (x.approvedBy && !x.ownerApproval)) return { ready: true, visual: false };
+    const tips = await remoteTips(x, c).catch(() => null);
+    if (!tips) return { ready: true, visual: null };
+    let visual = x.uiNeed?.head === tips.branch ? x.uiNeed.visual : null;
+    if (visual === null && x.state === 'queued') visual = await visualNeed(x, c, tips);
+    if (!offTurnOn(c) || visual === false || (x.uiSkips || 0) >= maxSkips(c)) return { ready: true, visual };
+    if (x.uiPre?.head === tips.branch && UI_VERDICTS.includes(x.uiPre.verdict)) return { ready: true, visual };
+    if (preUiNow.has(x.id) || preUi.has(x.repo)) return { ready: false, visual };   // a review is running or still to be planned
+    return { ready: true, visual };   // nothing is coming: the turn reviews as today
+  }
+  // Does the branch touch a visual path? Read here, not from the review pass: that one is serial and may be busy with a long review.
+  // -> true | false | null (unknown); remembered on the request for this branch commit
+  async function visualNeed(x, c, tips) {
+    try {
+      const have = async (sha) => (await G(x, c, ['cat-file', '-e', `${sha}^{commit}`])).code === 0;
+      if (!(await have(tips.target)) || !(await have(tips.branch))) {
+        await G(x, c, ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false', 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', c.remote, `refs/heads/${c.target}`, `refs/heads/${x.branch}`]);
+        if (!(await have(tips.target)) || !(await have(tips.branch))) return null;
+      }
+      const d = await G(x, c, ['diff', '--name-only', '-z', `${tips.target}...${tips.branch}`]);
+      if (d.code !== 0) return null;
+      const visual = touchesVisual(c.uiReview, d.out.split('\0').filter(Boolean));
+      x.uiNeed = { head: tips.branch, visual };
+      return visual;
+    } catch { return null; }
+  }
+  const uiHold = new Set();   // repos whose settled requests all wait for a UI verdict: the verdict (or a push) kicks again
+  // -> { r, rd: Map(id -> readiness) } | null. First ready settled request in queue order; the ones passed over count a skip.
+  async function pickNext(repo) {
+    const c = repoCfg(repo);
+    const rd = new Map();
+    const skipped = [];
+    for (const x of queueOrder(repo).filter(settled)) {
+      const d = await readiness(x, c);
+      if (stopped || x.state !== 'queued') continue;
+      rd.set(x.id, d);
+      if (d.ready) {
+        for (const y of skipped) { y.uiSkips = (y.uiSkips || 0) + 1; persist(y); }
+        return { r: x, rd };
+      }
+      skipped.push(x);
+    }
+    if (skipped.length) uiHold.add(repo);
+    return null;
+  }
+  // Does the lane know, without asking the remote, that x needs no UI review? false = known not visual (or no UI review at all),
+  // null = unknown or visual. r.uiNeed is read by the queued review pass or by readiness(); processBatch checks it against the tip.
+  const noUiNeeded = (x, c) => !c?.uiReview || x.revertOf || (x.approvedBy && !x.ownerApproval) || x.uiNeed?.visual === false;
+  // The requests that go with r in one tree: the settled ones right behind it in queue order, none needing a UI review, ordinary
+  // merges only. A visual or unknown one stops the batch (it keeps its place).
+  // Returns an array when nothing needs asking (no follower), else a promise: a lone request takes no extra turn of the event loop.
+  function gatherBatch(r, c) {
+    const max = batchMaxOf(c);
+    const known = async (x) => {   // is it known that x needs no UI review? ask the remote once if not
+      if (noUiNeeded(x, c)) return true;
+      if (x.uiNeed?.visual === true) return false;
+      const tips = await remoteTips(x, c).catch(() => null);
+      return !!tips && (x.uiNeed?.head === tips.branch ? x.uiNeed.visual : await visualNeed(x, c, tips)) === false;
+    };
+    const basic = (x) => x.state === 'queued' && settled(x) && !x.revertOf && !TASK_BRANCH_RE.test(x.branch)
+      && !isCloudRequest(x) && !x.side && !x.approvedBy && !x.inTarget && !x.docsSide;
+    const fit = async (x) => basic(x) && await known(x);
+    const q = queueOrder(r.repo); const i = q.indexOf(r);
+    if (max <= 1 || !basic(r) || !q[i + 1] || !basic(q[i + 1])) return [r];
+    return (async () => {
+      if (!(await fit(r))) return [r];
+      const group = [r];
+      for (const x of q.slice(i + 1)) { if (group.length >= max || !(await fit(x))) break; group.push(x); }
+      return group;
+    })();
+  }
+  const kickAgain = new Set();
   function kick(repo) {
-    if (stopped || !started || workers.has(repo)) return;
+    if (stopped || !started) return;
+    if (workers.has(repo)) { kickAgain.add(repo); return; }   // asked while the picker works (it may have read the queue before this one came)
     const p = (async () => {
       // a resumed running request first, then FIFO
       for (;;) {
         if (stopped) return;
-        const r = [...reqs.values()].find((x) => x.repo === repo && x.state === 'running' && !x.side && !tails.has(x.id)) || nextQueued(repo);
-        if (!r) { const wait = settleWait(repo); if (wait > 0) armSettle(repo, wait); return; }   // a queued request is still settling
-        if (r.state === 'queued') { picked(r); queueMicrotask(() => kickSide(repo)); }   // a code turn starts: docs behind it may go beside it
-        await processRequest(r);
+        uiHold.delete(repo);
+        let r = [...reqs.values()].find((x) => x.repo === repo && x.state === 'running' && !x.side && !tails.has(x.id));
+        let group = null;
+        if (!r) {
+          const c = repoCfg(repo);
+          // only the off-turn picker asks the remote (and waits); without it the pick is as synchronous as it always was
+          const pick = offTurnOn(c) ? await pickNext(repo) : (() => { const x = nextQueued(repo); return x ? { r: x } : null; })();
+          r = pick?.r;
+          if (r && r.state === 'queued') { group = c ? gatherBatch(r, c) : [r]; if (group instanceof Promise) group = await group; }
+        }
+        if (!r) { if (uiHold.has(repo)) return; const wait = settleWait(repo); if (wait > 0) armSettle(repo, wait); return; }   // a queued request is still settling, or waits for its UI verdict
+        if (r.state === 'queued') { for (const x of group || [r]) picked(x); queueMicrotask(() => kickSide(repo)); }   // a code turn starts: docs behind it may go beside it
+        if (group && group.length > 1) await processBatch(group);
+        else await processRequest(r);
         if (stopped && !FINAL.includes(r.state)) return;
       }
-    })().catch((e) => log('worker died', repo, e?.message)).finally(() => { workers.delete(repo); if (!stopped && (settleWait(repo) <= 0 && nextQueued(repo))) kick(repo); });
+    })().catch((e) => log('worker died', repo, e?.message)).finally(() => { workers.delete(repo); const again = kickAgain.delete(repo); if (!stopped && (again || (!uiHold.has(repo) && settleWait(repo) <= 0 && nextQueued(repo)))) kick(repo); });
     workers.set(repo, p);
   }
 

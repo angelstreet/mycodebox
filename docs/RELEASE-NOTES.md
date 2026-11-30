@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Only the merge holds a repo's turn: UI reviews step aside and ready requests merge in one batch** — with `uiReviewOffTurn` a visual request whose review is not ready is skipped (keeps its place, reviewed after `uiReviewMaxSkips` skips as before) and the next ready one merges; `batchMax` (default 5, 1 = off) puts up to that many ready requests in one tree, one test and one push, and a red test is bisected so only the faulty request is returned. In plain words: a slow page review no longer makes everyone wait, and five small merges cost one test run · area: integration
+
 - **A restart no longer cuts the wait before a summary reminder** — the time of each session's last message is now kept, so the reminder still waits its 2 minutes after a deploy · area: sessions
 - **Follow-ups with a date now start by themselves** — a task due on a date wakes the manager that day; the missing-summary count uses it and leaves out testers' practice sessions · area: manager
 
