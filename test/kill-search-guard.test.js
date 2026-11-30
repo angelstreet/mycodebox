@@ -121,3 +121,10 @@ test('as the installed hook runs it: the incident command gets a deny, a literal
   assert.equal(JSON.parse(run(INCIDENT)).hookSpecificOutput.permissionDecision, 'deny');
   assert.equal(run('kill 1234'), '');
 });
+
+test('a killall or an unscoped pkill run by xargs is refused: the piped words are not readable (bug-2102de98)', () => {
+  for (const c of ['pgrep -f x | xargs -r killall', 'echo node | xargs killall', 'pgrep -f x | xargs pkill node', 'ls | xargs -n1 pkill -f',
+    'pgrep x | xargs sudo killall -9', 'pgrep x | xargs /usr/bin/pkill', 'pgrep -f x | xargs pkill -P', 'cat l | xargs -r -I{} pkill -f {}']) assert.ok(killFromSearch(c, { cwd }), c);
+  assert.deepEqual(killFromSearch('pgrep -f x | xargs -r killall', { cwd }), { killall: 'xargs killall' });
+  for (const c of ['echo x | xargs pkill -P 123', 'ls | xargs grep killall', 'ls | xargs echo']) assert.equal(killFromSearch(c, { cwd }), null, c);
+});
