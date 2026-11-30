@@ -1529,7 +1529,9 @@ export function observe(s) {
     return null;
   }
 
-  if (!w.stopSince) w.stopSince = s.now;
+  // First sight (a restart): the stop may have begun before this dashboard ran, so the reporter's turn of the last RESTART_CATCHUP_MS still counts;
+  // from the pane the same stop reads differently and was logged again as new (7 repeats at the 19:32 restart of 2026-11-30, bug-2af8a4e3 fix).
+  if (!w.stopSince) w.stopSince = w.seen ? s.now : s.now - RESTART_CATCHUP_MS;
   // A finished turn of a Claude session with a fresh report: the reported final answer text is the
   // closing text (exact, no pane scraping). A waiting prompt is a pane thing (menus, permission dialogs).
   const turn = s.state === 'done' && rep ? rep.turnForStop(w.stopSince) : null;

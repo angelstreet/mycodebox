@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A restart no longer re-sends stops already handled** — after a dashboard restart a stop is read the same way as before it, so one already routed is not routed a second time · area: manager
+
 - **A search-and-kill loop can no longer end other sessions' processes** — the guard on codebox now refuses a command that searches the whole machine for processes and kills what it finds; list them, check each is yours, then kill by number · area: harness
 
 - **Test tmux servers no longer outlive a cut-off run** — every test that starts its own tmux server now ends it once the test process is gone, and a guard test keeps new ones in line · area: tests

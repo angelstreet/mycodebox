@@ -329,7 +329,8 @@ The last 5 logged stops (hashes of their whitespace-free closing text) are kept 
 so a service restart or a repaint does not log it again either; real work, a send or a reporter prompt in between
 resets that list, so the same words then count as a new stop. A stop first seen after a restart stays quiet only when it is among those logged
 stops, or its pane has not moved for 15 min (tmux `window_activity`): one made around the restart (while the dashboard was down) is logged and
-routed as usual (starter, NEEDS YOU, the starter fallback), with a `stop_caught_after_restart` line (bug-2af8a4e3, 2026-11-30). An `outcome` only uses a reply that came after the stop: the reporter's prompt must
+routed as usual (starter, NEEDS YOU, the starter fallback), with a `stop_caught_after_restart` line (bug-2af8a4e3, 2026-11-30); its text is read
+  from the reporter's turn of the last 15 min, as when it was logged, so a stop already routed before the restart matches its saved hash and is not routed again. An `outcome` only uses a reply that came after the stop: the reporter's prompt must
 be newer than the stall, and from the pane only a `❯ prompt` line below the stall's closing text counts (an older prompt
 above it, or a closing text no longer on screen, gives kind `unknown`).
 
