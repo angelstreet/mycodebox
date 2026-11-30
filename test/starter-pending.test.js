@@ -2,13 +2,12 @@
 // starter sends it on to today's route once, and the record survives a dashboard restart.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmp } from './helpers-tmp.js';
 import { createStarterPending, STARTER_TIMEOUT_MS } from '../starter-pending.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'starter-pending-'));
-test.after(() => rmSync(dir, { recursive: true, force: true }));
+const dir = tmp('starter-pending-');
 const MIN = 60_000;
 
 test('no answer within the time out: due once, then never again; a new question starts its own clock', () => {
