@@ -3376,6 +3376,13 @@ bug-e1c49ec8 was fixed twice in parallel (a Mac session and a worker, same test 
 `GET /api/bugs` show `claim: { by, at, until }`. Workers, the manager and Mac sessions claim before they start (the STATUS vocabulary sentence
 carries it; the send-back text asks the filer to claim). `CLIENT_SCRIPTS_VERSION` 3: Mac copies update with `found-bug --self-update`.
 
+**Notes on open bugs (owner 2026-11-30, `CLIENT_SCRIPTS_VERSION=15`).** `found-bug --note <id> "text" [--session NAME]` (`POST
+/api/bugs/<id>/note`, loopback or an integrate client, which signs as `mac-<client>`) adds what was learned to a bug without resolving
+it, such as manual steps. Open bugs only (a resolved one is refused; its resolve takes `--note`). Line breaks are kept, secrets are
+redacted, over 1500 characters or 20 notes is refused, never cut, and the same text is stored once. Not queued when the manager is
+unreachable (exit 5, run it again). `found-bug list` prints the notes under the bug, `GET /api/bugs` returns `notes: [{ by, at, text }]`,
+and the bug-drain worker's brief and floor check read them.
+
 ### Found bugs: enforcement and reach (owner, 2026-10-28)
 
 - **`bugs:` field.** A literal `STATUS: done` line ends with `bugs: none | fixed <what> | reported <id>`. `done-check.js` (`bugsFieldOf`) sends one automatic push to an idle done session without it (`bugsMessage`: add the field; if you saw anything outside your scope, run `found-bug`), at most once per session per 12 h; `acknowledged` / `ok` aliases are not checked. The result lists `missingBugsField`.

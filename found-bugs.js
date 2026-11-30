@@ -130,6 +130,11 @@ export function normalize(input, { now = Date.now() } = {}) {
   return r;
 }
 
+export const NOTE_MAX = 1500, NOTES_PER_BUG = 20;
+// `found-bug list`: one line per bug, its notes indented under it (a note's own line breaks are indented further).
+export const bugsText = (bugs) => bugs.map((b) => `${b.id}  ${b.resolved ? `[${b.state}] ` : ''}${b.claim ? `[claimed by ${b.claim.by} until ${b.claim.until.slice(11, 16)} UTC] ` : ''}${b.blocking ? 'BLOCKING ' : ''}${b.session}: ${b.title}\n`
+  + (b.resolved ? [] : b.notes || []).map((n) => `    note ${n.at.slice(0, 16).replace('T', ' ')} UTC by ${n.by}: ${n.text.replace(/\n/g, '\n      ')}\n`).join('')).join('');
+
 // proof(sha, repo) -> '' | error: when given, the proof gate is on (the server passes it; sha must be a recent commit of origin/main). commits(repo) -> recent main commits of that repo.
 export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.now, proof = null, commits = null } = {}) {
   const file = join(stateDir, FILE_NAME);
@@ -200,6 +205,25 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
   async function followedUp(id) {
     await appendFile(file, JSON.stringify({ id, followedUp: true, at: new Date(now()).toISOString() }) + '\n');
   }
+  // note(id, { text, by }) (owner 2026-11-30): what was learned about an OPEN bug, such as manual steps, without resolving it. Marker lines keyed
+  // `comment`; line breaks are kept. Too long or too many is refused, never cut. The same text twice is stored once.
+  function note(id, { text = '', by = '' } = {}) {
+    const p = chain.then(async () => {
+      const body = redact(String(text ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')).trim();
+      if (!body) return { ok: false, error: 'note text required' };
+      if (body.length > NOTE_MAX) return { ok: false, error: `note is ${body.length} characters, the limit is ${NOTE_MAX}: shorten it or add two notes` };
+      const b = (await list({ limit: 5000 })).find((x) => x.id === id);
+      if (!b) return { ok: false, error: 'no such bug' };
+      if (b.resolved) return { ok: false, error: `already resolved (${b.state}${b.commit ? ` in ${b.commit}` : ''}): notes are for open bugs` };
+      const have = b.notes || [];
+      if (have.some((n) => n.text === body)) return { ok: true, duplicate: true, count: have.length };
+      if (have.length >= NOTES_PER_BUG) return { ok: false, error: `${id} already has ${NOTES_PER_BUG} notes` };
+      await appendFile(file, JSON.stringify({ id, comment: body, by: redact(by).replace(/[^\w.@:-]/g, '').slice(0, 80) || 'unknown', at: new Date(now()).toISOString() }) + '\n');
+      return { ok: true, count: have.length + 1 };
+    });
+    chain = p.catch(() => {});
+    return p;
+  }
   // claim(id, { session, release }) -> { ok, claim } | { ok: false, error, claimedBy?, until? }. Marker lines; the last claim / release wins.
   // The same session may renew its own claim (a new 2 h window). A resolved bug cannot be claimed.
   function claim(id, { session = '', release = false } = {}) {
@@ -239,7 +263,10 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
     const sent = new Set(rows.filter((r) => r.followedUp).map((r) => r.id));
     let recent = {}; try { recent = {}; if (commits) for (const rp of REPOS) recent[rp] = await commits(rp); } catch { /* no git: nothing is marked */ }
     const done = new Map(rows.filter((r) => r.fixed).map((r) => [r.id, r])), res = new Map(rows.filter((r) => r.resolved).map((r) => [r.id, r]));
-    const out = rows.filter((r) => r.title && !r.removed && !gone.has(r.id)).map((r) => {
+    const notes = new Map();
+    for (const r of rows) if (r.comment) notes.set(r.id, [...(notes.get(r.id) || []), { by: r.by, at: r.at, text: r.comment }]);
+    const out = rows.filter((r) => r.title && !r.removed && !gone.has(r.id)).map((raw) => {
+      const r = notes.has(raw.id) ? { ...raw, notes: notes.get(raw.id) } : raw;
       const v = res.get(r.id), f = done.get(r.id);
       if (v) return { ...r, state: v.state, resolved: true, ...(v.state === 'fixed' ? { fixed: true } : {}), commit: v.commit, resolvedNote: v.note, resolvedBy: v.by, resolvedAt: v.at };
       if (f) return { ...r, state: 'fixed', resolved: true, fixed: true, fixedNote: f.note, fixedAt: f.at };
@@ -273,7 +300,7 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
   async function recentBy(session, ms = REPORTED_MS) {
     return (await list({ limit: 5000 })).some((b) => b.session === session && now() - Date.parse(b.at) < ms);
   }
-  return { add, remove, fixed, resolve, checked, followedUp, claim, claimsNow, list, counts, week, recentBy, file };
+  return { add, remove, fixed, resolve, checked, followedUp, note, claim, claimsNow, list, counts, week, recentBy, file };
 }
 
 // Detector: closing text that mentions a failure, an unrelated/pre-existing problem or a workaround but never filed it.

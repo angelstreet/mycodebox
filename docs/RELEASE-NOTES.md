@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An open bug can get a note** — `found-bug --note <id> "text"` adds what was learned (manual steps, a new clue) without resolving the bug; `found-bug list` and the bug-drain worker show it (installed copies: `found-bug --self-update`) · area: bugs
+
+- **A test copy of the dashboard cannot reach the lab lease host** — only the running service reads the lab lease registry or installs the lease client there; a copy started from the main code, by hand or with the old override switch is refused · area: lease
+
 - **A helper Claude started inside a session no longer gives away that session's devices** — a background `claude -p` (a script, a triage call or a test server run from a session's window) took the session's name from its window and, when it finished, released that session's device leases; only the session's own interactive Claude releases them now (bug-9f650428) · area: leases
 
 - **A tester is no longer asked to fix a bug it filed** — the bug goes to the bug drain at once, which starts another session or tells the manager to give it to one; testers are told not to claim or fix it · area: tester

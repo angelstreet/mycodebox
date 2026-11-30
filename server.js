@@ -132,7 +132,7 @@ import { createSessionNotes, carryNotes, hookDelivers } from './session-notes.js
 import { createOverlapGuard, DEFAULT_IGNORE } from './overlap-guard.js';
 import { createProgressWatch } from './progress-watch.js';
 import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.js';
-import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled } from './found-bugs.js';
+import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf } from './goal-check.js';
@@ -3997,11 +3997,11 @@ async function handleHttp(req, res) {
     // loopback (codebox), or a Mac/cloud client with an `integrate` bearer token (same tokens as scripts/integrate): file + list only
     const loop = isLoopback(req.socket.remoteAddress), remoteClient = loop ? null : integrationRoutes.bugClient(req);
     if (!loop && !remoteClient) return json(res, 403, { ok: false, error: 'loopback only, or a bearer token of an integrate client (lease-token.js add <name> --integrate)' });
-    if (remoteClient && !((req.method === 'GET' && p === '/api/bugs') || (req.method === 'POST' && (p === '/api/bugs' || /^\/api\/bugs\/[^/]+\/claim$/.test(p))))) return json(res, 403, { ok: false, error: 'a remote client may only file, list and claim bugs' });
+    if (remoteClient && !((req.method === 'GET' && p === '/api/bugs') || (req.method === 'POST' && (p === '/api/bugs' || /^\/api\/bugs\/[^/]+\/(claim|note)$/.test(p))))) return json(res, 403, { ok: false, error: 'a remote client may only file, list, claim and add a note to bugs' });
     try {
       if (req.method === 'GET' && p === '/api/bugs') {
         const q = url.searchParams, bugs = await foundBugs.list({ limit: Number(q.get('limit')) || 100, offset: Number(q.get('offset')) || 0, state: q.get('state') || '' });   // ?state=open|fixed|duplicate..&limit=&offset= page back (bug-6829b74a)
-        if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(bugs.map((b) => `${b.id}  ${b.resolved ? `[${b.state}] ` : ''}${b.claim ? `[claimed by ${b.claim.by} until ${b.claim.until.slice(11, 16)} UTC] ` : ''}${b.blocking ? 'BLOCKING ' : ''}${b.session}: ${b.title}`).join('\n') + (bugs.length ? '\n' : '')); }
+        if (url.searchParams.get('format') === 'text') { res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' }); return res.end(bugsText(bugs)); }
         return json(res, 200, { ok: true, bugs, counts: await foundBugs.counts() });
       }
       if (req.method === 'POST' && p === '/api/bugs') { const b = await readJsonBody(req); if (remoteClient && b && typeof b === 'object') b.session = sessionOfRequest(remoteClient, b.session);   // a remote report is always its client's own session
@@ -4017,6 +4017,8 @@ async function handleHttp(req, res) {
       // fix claim (found-bug --claim <id> [--release]): 409 when another session holds it; a remote client always acts as mac-<client>
       const cm = p.match(/^\/api\/bugs\/([^/]+)\/claim$/);
       if (cm && req.method === 'POST') { const b = await readJsonBody(req); const sess = sessionOfRequest(remoteClient, b?.session); const r = await foundBugs.claim(decodeURIComponent(cm[1]), { session: sess, release: !!b?.release }); return json(res, r.ok ? 200 : r.claimedBy ? 409 : r.error === 'no such bug' ? 404 : 400, r); }
+      const nm = p.match(/^\/api\/bugs\/([^/]+)\/note$/);   // found-bug --note: open bugs only; a remote client always signs as mac-<client>
+      if (nm && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.note(decodeURIComponent(nm[1]), { text: b?.text, by: sessionOfRequest(remoteClient, b?.session) }); return json(res, r.ok ? 200 : r.error === 'no such bug' ? 404 : 400, r); }
       const km = p.match(/^\/api\/bugs\/([^/]+)\/checked$/);   // possibly-fixed bug checked against main: it still reproduces, a worker may take it
       if (km && req.method === 'POST') { const b = await readJsonBody(req); const r = await foundBugs.checked(decodeURIComponent(km[1]), b?.by); return json(res, r.ok ? 200 : 404, r); }
       const rm = p.match(/^\/api\/bugs\/([^/]+)\/resolve$/);
