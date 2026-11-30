@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No "needs you" pop-up for a question its starter answers** — the dashboard's toast and browser notification now follow the NEEDS YOU list, so a session asking its starter (or the manager) no longer pops "needs you" on your screen · area: dashboard
 - **Merged frontend worktrees are removed again** — the cleanup after a merge kept every worktree that held a TypeScript build cache file, which only the daily cleanup treated as a cache · area: disk
 
 - **A finished turn's time is read in Paris time** — the dashboard read the "done 5:58 PM" stamp of an agent as UTC, so a turn that ended an hour ago looked a day old after each restart; idle done testers were never closed because of it · area: sessions

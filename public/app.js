@@ -5888,7 +5888,8 @@ function alertTransitions() {
   for (const s of state.sessions) {
     const now = stateOf(s.name);
     const prev = state.prevState[s.name];
-    if (now === 'waiting' && prev && prev !== 'waiting') fresh.push(s.name);
+    // "needs you" only when NEEDS YOU lists it: a stop its starter or the manager answers raises no toast or notification (owner 2026-11-30)
+    if (now === 'waiting' && prev && prev !== 'waiting' && isOwnersTurn(state.status[s.name])) fresh.push(s.name);
     // a session that really worked for a while and finished: a quick "<task> - Done" toast, never a popup
     if (now === 'working' && prev !== 'working') state.workStart[s.name] = Date.now();
     if (now === 'done' && prev === 'working' && Date.now() - (state.workStart[s.name] || Date.now()) > 15000 && state.doneToasted[s.name] !== state.status[s.name]?.doneAt) {
