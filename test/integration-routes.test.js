@@ -454,3 +454,28 @@ test('CLI: an earlier task of the session is refused with the way out, and --fol
     assert.match(yes.stdout, new RegExp(`Task ${OLD} `));
   } finally { b.close(); }
 });
+
+// suggestion 2: a passed test after the deploy left no line in integrate status; the reader had to open requests.jsonl
+for (const [name, command, result, state] of [['passed', 'true', 'passed', 'deployed'], ['failed', 'exit 1', 'failed', 'returned_after_deploy']]) {
+  test(`CLI: status shows a ${name} test after the deploy, for one request and in the list`, async () => {
+    const w = makeWorld(); w.branch('feat', { 'new.js': 'x\n' });
+    let n = 0;
+    const gate = join(tmp('lane-after-gate-'), 'go');
+    const b = await boot(w, { cfg: { test: null, testAfter: `i=0; while [ ! -e ${gate} ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done; ${command}`, deploy: { env: 'env-a', defaultScope: 'server' } },
+      laneOpts: { testAfterDelayMs: 1, deploys: { request: async () => ({ id: `d${++n}` }), wait: async () => ({ ok: true, version: 'v' }) } } });
+    const until = async (fn) => { for (let i = 0; i < 4000 && !fn(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(fn(), 'condition not met in time'); };
+    try {
+      const c = await cliWorld(w, b);
+      const { id } = b.lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's1', deploy: 'server' });
+      await until(() => b.lane.afterRuns()[0]?.running);
+      assert.match((await cli(['status', id], c)).stdout, /Test after the deploy \(env-a\): running since /);
+      assert.match((await cli(['status'], c)).stdout, new RegExp(`${id} deployed .*· test after the deploy: pending`));
+      writeFileSync(gate, '');
+      await until(() => b.lane.get(id).testAfterResult);
+      const one = (await cli(['status', id], c)).stdout;
+      assert.match(one, new RegExp(`Test after the deploy: ${result} at \\d{4}-.*tested [0-9a-f]{12}, in a run covering 1 merge`));
+      assert.equal(/; output: \S+\.log/.test(one), result === 'failed');
+      assert.match((await cli(['status'], c)).stdout, new RegExp(`${id} ${state} .*· test after the deploy: ${result}`));
+    } finally { writeFileSync(gate, ''); b.lane.stop(); await b.lane.idle(); b.close(); }
+  });
+}
