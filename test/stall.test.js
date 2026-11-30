@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyStall, applyJev, wouldSend, inputBox, outcomeKind, setForbiddenExtra, statusLine, forbiddenMatch, ownerFloorMatch, OWNER_FLOOR_RE, FORBIDDEN_RE } from '../stall.js';
+import { classifyStall, applyJev, wouldSend, inputBox, outcomeKind, setForbiddenExtra, statusLine, forbiddenMatch, ownerFloorMatch, OWNER_FLOOR_RE, FORBIDDEN_RE, endsHandedOver } from '../stall.js';
 
 const RULE = '─'.repeat(60);
 // A synthetic Claude Code pane: reply, turn timer, input box, footer.
@@ -466,6 +466,21 @@ test('a STATUS line wrapped over 4 pane rows is still the verdict, not an owner 
   assert.equal(classifyStall({ plain: ['● ok', ...pane], state: 'done' }).case, 'done');
   // a STATUS line in an earlier paragraph (a short row follows it) is not the closing verdict
   assert.equal(statusLine(['STATUS: done — fix/x merged to main and deployed to the frontend', 'Then I looked again.', 'The reload does not stick on phones, so this is not finished', 'and needs another look.']), null);
+});
+
+test('a STATUS line wrapped inside the last 3 rows is read whole by every reader (bug-b6adb518, 2026-11-30)', () => {
+  for (const [kind, rest] of [['needs-manager', ['  2026-12-06); my verdict is recorded, record the accepted result for line 2']],
+    ['needs-owner', ['  and the second row of the question, which the card has to show as well', '  to its very end: yes or no?']]]) {
+    const pane = ['● Done.', '', `  STATUS: ${kind}: the earlier reopen stays open on T-261129-4ac407 (follow-up due`, ...rest];
+    const whole = `the earlier reopen stays open on T-261129-4ac407 (follow-up due ${rest.map((l) => l.trim()).join(' ')}`;
+    assert.deepEqual(statusLine(pane), { kind, text: whole });
+    assert.deepEqual(statusLine(pane.slice(2)), { kind, text: whole });   // nothing above the STATUS row
+    assert.equal(endsHandedOver(pane), true);
+    if (kind === 'needs-manager') assert.equal(classifyStall({ plain: pane, state: 'done' }).managerAsk, whole);
+  }
+  // pane furniture under a pane-wide STATUS row is not part of it
+  const first = '  STATUS: done — fix/x merged to main and deployed to the frontend, bugs: none';
+  assert.equal(statusLine([first, '  ⎿  tool output row'])?.text, 'fix/x merged to main and deployed to the frontend, bugs: none');
 });
 
 test('the todo panel may be followed by the background-tasks line', () => {

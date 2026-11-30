@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A wrapped STATUS line is read whole, and the card reason clamps cleanly** — a STATUS line over two or three closing rows was read as its first row only, so a needs-manager reason stopped mid-sentence; the card also showed the top of a hidden third line · area: dashboard
+
 - **Piped script output is no longer cut off** — `codebox-spawns --json` lost everything past the first 64–128 KB when another program read it, so the JSON did not parse; the same early exit cut long output from the leak scan, the docs check, the task record, the page list and four replay / score scripts · area: host
 
 - Suggestions of a closed or archived session are removed from the Suggestions list, including ones already stuck there; nothing is approved. · area: manager
