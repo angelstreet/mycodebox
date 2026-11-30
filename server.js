@@ -161,7 +161,7 @@ import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
-import { statusLine, endsHandedOver, endsOnLiveWork, closingLines, noticeEnd } from './stall.js';
+import { statusLine, endsHandedOver, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createLastSend } from './last-send.js';
@@ -183,6 +183,7 @@ import { sessionDirectory } from './session-directory.js';
 import { createLayoutStore } from './layout.js';
 import { createSessionMeta } from './session-meta.js';
 import { goneCwd, projectCandidates, restoreGoneCwd, DELETED_SUFFIX } from './cwd-gone.js';
+import { createGitInfo } from './git-info.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
@@ -604,12 +605,13 @@ function plainLines(pane) {
 const oneLine = (s, n) => s.replace(/[│┃]/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, n);
 
 // lines = ANSI-stripped pane lines. Returns the index where the input box starts
-// (the second rule from the bottom, within the last 14 lines), else lines.length; Claude Code's notices under the turn excluded.
+// (the second rule from the bottom, within the last 14 lines), else lines.length; Claude Code's notices under the turn and
+// MiniMax's task panel excluded.
 function bodyEnd(lines) {
   for (let i = lines.length - 1, seen = 0; i >= 0 && i >= lines.length - 14; i--) {
-    if (RULE_LINE.test(lines[i]) && ++seen === 2) return noticeEnd(lines, i);
+    if (RULE_LINE.test(lines[i]) && ++seen === 2) return noticeEnd(lines, todoPanelStart(lines, i));
   }
-  return noticeEnd(lines, lines.length);
+  return noticeEnd(lines, todoPanelStart(lines, lines.length));
 }
 
 function lastMessageOf(lines, end) {
@@ -811,45 +813,26 @@ const shortHash = (s) => createHash('sha1').update(s).digest('hex').slice(0, 8);
 // Context metadata (cwd / repo / branch / dirty), cached per session
 // ---------------------------------------------------------------------------
 
-const META_TTL_MS = 10000;
+const META_TTL_MS = 30000;   // display data only (git-info.js)
 const metaCache = new Map(); // session -> { at, cwd, repo, branch, dirty, busy }
 const digestCache = new Map();  // since -> { at, body } for GET /api/manager/score-digest
+
+const gitInfoAt = createGitInfo({ run: (cwd, args) => exec('git', ['-C', cwd, ...args],
+  { timeout: 4000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } }).then((r) => r.stdout.trim()) });
 
 // A removed folder (merged worktree cleaned up under a live session) keeps its project: it is read from the main checkout the
 // worktree was named after, so the session is not regrouped under its agent name (owner 2026-11-12).
 async function gitInfo(cwd) {
   const gone = goneCwd(cwd);
   if (!gone) return gitInfoAt(cwd);
+  let failed = false;
   for (const c of projectCandidates(gone, HOME)) {
     if (!existsSync(c)) continue;
     const g = await gitInfoAt(c);
+    failed ||= g.failed;
     if (g.project) return { ...g, repo: basename(gone), worktree: basename(gone), branch: null, dirty: null, gone: true };
   }
-  return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null, gone: true };
-}
-
-async function gitInfoAt(cwd) {
-  try {
-    const run = (args) => exec('git', ['-C', cwd, ...args], { timeout: 4000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } }).then((r) => r.stdout.trim());
-    const [top, gitDir, commonDir, branch] = (await run(['rev-parse', '--path-format=absolute',
-      '--show-toplevel', '--git-dir', '--git-common-dir', '--abbrev-ref', 'HEAD'])).split('\n');
-    let dirty = false;
-    try { dirty = (await run(['status', '--porcelain', '-uno'])).length > 0; } catch {}
-    // project = GitHub repo name from origin (owner/name), else the main checkout's folder
-    let project = null, github = false;
-    try {
-      const url = await run(['remote', 'get-url', 'origin']);
-      const m = url.match(/github\.com[:/]([^/]+)\/(.+?)(?:\.git)?\/?$/);
-      if (m) { project = m[2]; github = true; }
-      else project = basename(url.replace(/\.git\/?$/, ''));
-    } catch (e) { if (!gitSaidNo(e)) throw e; }   // no remote: the folder names it below; a failed read must not
-    // linked worktree: its git dir lives under the main repo's .git/worktrees/
-    const worktree = gitDir && commonDir && gitDir !== commonDir ? basename(top) : null;
-    if (!project) project = basename(worktree ? dirname(commonDir) : top);
-    return { repo: basename(top), project, github, worktree, branch: branch === 'HEAD' ? null : branch, dirty };
-  } catch {
-    return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null };
-  }
+  return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null, gone: true, failed };
 }
 
 async function getMeta(session, cwd) {
@@ -1410,6 +1393,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
+  skipUnrelated: () => testerCfg().skipUnrelated !== 'off',   // manager.json testerWorker.skipUnrelated "off": every later merge gets a tester again
   log: { error: (...a) => console.error(...a) } });
 // a tester waiting for the restart that loads its code (also what starts it in the process that restart brought up)
 setInterval(() => testerWorker.onLoaded().catch((e) => console.error('[tester]', e.message)), 30000).unref();

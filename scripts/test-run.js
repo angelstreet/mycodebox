@@ -7,12 +7,12 @@
 //   TEST_SCOPE=full npm test         the whole suite (npm run test:full)
 //   npm test -- test/a.test.js ...   exactly these files
 // A run of BIG_RUN files or more waits for a ticket: a slot file in TEST_SLOT_DIR holding the owner's pid, freed on
-// exit, taken over when that pid is dead. The last ticket is the integration lane's (TEST_LANE=1, set by the lane for the
+// exit, taken over when that pid is dead. Waiting runs other than the lane's take turns in the order they came. The last ticket is the integration lane's (TEST_LANE=1, set by the lane for the
 // run of a request's turn): every other run shares the first TEST_SLOTS-1, so the lane never waits behind one (2026-11-30:
 // it waited up to 481 s a run). The cap on big runs is unchanged.
 // Each run gets its own TMPDIR, removed on exit: the tests' mkdtemp dirs were never cleaned and ~99k piled up in /tmp.
 import { execFileSync, spawn } from 'node:child_process';
-import { readdirSync, readFileSync, readlinkSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, readlinkSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -89,6 +89,25 @@ export const slotsFor = (slots, lane) => lane
   ? Array.from({ length: slots }, (_, i) => slots - 1 - i)
   : Array.from({ length: Math.max(1, slots - 1) }, (_, i) => i);
 
+// The sessions' queue: one file per waiting run, `wait-<arrival ms>-<pid>`, rewritten on every poll. With no order, whoever polled
+// first after a slot was freed took it, and a run waited 2 h while later ones got in (2026-11-30).
+const WAIT_RE = /^wait-\d+-(\d+)$/;
+export const STALE_WAIT_MS = 60000;   // a place not rewritten for this long is given up: its pid may belong to someone else by now
+// -> true when a live run came before `mine` (null = not queued yet, so every waiter came before it). Drops abandoned places.
+function behind(dir, mine) {
+  for (const name of readdirSync(dir).sort()) {
+    const m = WAIT_RE.exec(name);
+    if (!m) continue;
+    if (name === mine) return false;
+    const f = path.join(dir, name);
+    try {
+      if (alive(Number(m[1])) && Date.now() - statSync(f).mtimeMs < STALE_WAIT_MS) return true;
+      unlinkSync(f);
+    } catch {}   // gone since the listing
+  }
+  return false;
+}
+
 // -> release(). Polls every 2 s, the lane every 250 ms: a checkout older than the reservation can still hold its ticket, and
 // the lane then gets the next free one ahead of the runs already waiting. Prints once why it waits, then how long it did.
 export async function ticket({ dir = process.env.TEST_SLOT_DIR || path.join(os.tmpdir(), 'mycodebox-test-slots'),
@@ -96,7 +115,10 @@ export async function ticket({ dir = process.env.TEST_SLOT_DIR || path.join(os.t
   mkdirSync(dir, { recursive: true });
   const mine = slotsFor(slots, lane);
   let told = 0;
+  const arrived = `wait-${String(Date.now()).padStart(15, '0')}-${pid}`;
+  let queued = null;   // the lane takes no place: it has its own slot
   const got = (f, i) => {
+    if (queued) try { unlinkSync(path.join(dir, queued)); } catch {}
     if (told) log(`test-run: got a ticket after ${Math.round((Date.now() - told) / 1000)} s`);
     const kept = lane && slots > 1 ? path.join(dir, `slot-${slots - 1}`) : '';
     return () => {
@@ -106,7 +128,8 @@ export async function ticket({ dir = process.env.TEST_SLOT_DIR || path.join(os.t
     };
   };
   for (;;) {
-    for (let k = 0; k < mine.length; k++) {
+    const turn = lane || !behind(dir, queued);
+    for (let k = 0; turn && k < mine.length; k++) {
       const i = mine[k];
       const f = path.join(dir, `slot-${i}`);
       try { closeSync(openSync(f, 'wx')); writeFileSync(f, String(pid)); return got(f, i); }
@@ -117,6 +140,7 @@ export async function ticket({ dir = process.env.TEST_SLOT_DIR || path.join(os.t
       if (lane && text === KEPT) { writeFileSync(f, String(pid)); return got(f, i); }
       if (owner && !alive(owner)) { try { unlinkSync(f); } catch {} k--; }   // dead holder: take the slot over
     }
+    if (!lane) { queued = arrived; writeFileSync(path.join(dir, queued), ''); }
     if (!told) {
       log(`test-run: waiting for a ticket: the ${mine.length} of ${slots} this ${lane ? 'lane ' : ''}run may take ${mine.length > 1 ? 'are' : 'is'} in use`
         + (!lane && slots > 1 ? " (one is kept for the integration lane)" : ''));

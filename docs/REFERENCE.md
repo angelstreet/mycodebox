@@ -2169,7 +2169,8 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
 reads lines, not meaning. A change elsewhere that alters the tested behaviour (called code the task did not write, a line added
-just before or after the tested ones) starts no tester. No switch: `relate: null` in `createTesterWorker` turns it off. Tests:
+just before or after the tested ones) starts no tester. Off switch, read live (no restart): `manager.json`
+`testerWorker: { "mode": "live", "skipUnrelated": "off" }` (keep your `mode` and other keys); every later merge gets a tester again. Tests:
 `test/tester-related.test.js`.
 
 **A note on a posted verdict** (2026-11-30): a check made after the verdict goes in with
@@ -2315,7 +2316,10 @@ sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on
 it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
 state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
 queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
-`TEST_SLOTS=1` nothing is reserved. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
+`TEST_SLOTS=1` nothing is reserved. Waiting runs other than the lane's take turns in the order they came (2026-11-30: with no
+order one run waited 2 h while later ones got in): each keeps a file `wait-<arrival ms>-<pid>` there and rewrites it on every poll,
+only the oldest one may take a freed slot, and a new run does not pass a waiter. The place of a dead run, or one not rewritten for
+60 s, is dropped. A checkout made before the queue takes no place and can still get in first until it has merged main. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
 `slot-1` is free) instead of an empty place: a checkout made before the reservation reads no pid there, so it neither opens the slot nor takes it over, and only a lane run does. Without the mark (before
 the first lane run, after a reboot, after a lane run that was killed) such a checkout can still take either slot until it has
 merged main; the lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
@@ -3745,6 +3749,9 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   0.6 to 2.9 s after the screen): while the session is working, the reader repaints on every screen change and adds the reply text of the
   current turn that is on screen but not yet in the file (`public/reader-live.js` `liveTailOf`: compared on letters and digits only, tool
   calls and task notices left out); the file's copy replaces it when it arrives (owner 2026-11-29).
+- A session read from its terminal (MiniMax: no session file) ends where the input box starts. mcode also draws its task list and
+  `Tasks · N background active` above that box; `stall.js` `todoPanelStart` cuts them, found by the footer within the last 6 rows. The
+  list's current item starts with `●`, so uncut it was read as the newest reply (owner 2026-11-30).
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
   end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
   whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.
