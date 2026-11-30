@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A passed line is not tested again when only other files' tests went red** — a red test run after a deploy no longer cancels a pass whose own code and tests are unchanged, and a tester started for a separate bug fix is told to reuse that proof and test only the fix · area: tester
+
 - **Browser checks can play a status change** — the shared helper now sends a working, then stopped status to the page, so a check can see the alert that only fires on a change without writing its own socket code · area: tests
 
 - **An OpenCode session still counts as a starter** — the rule that only a running AI agent counts had left it out (suggestion 1) · area: harness

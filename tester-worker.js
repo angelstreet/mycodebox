@@ -25,7 +25,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint, sameFailure } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
-import { standingPass, touchesTested, lineFilesUnchanged, filesText, namingRow, separateFixes } from './tester-related.js';
+import { standingPass, redElsewhere, touchesTested, lineFilesUnchanged, filesText, namingRow, separateFixes } from './tester-related.js';
 import { laneAsksWork } from './final-accept.js';
 import { waitsOnOther } from './lane-red-run.js';
 
@@ -182,7 +182,7 @@ Name in your proof the merge that holds each line's work. A line is not unmet on
 }
 
 // Pure: the tester's brief
-export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [], earlier = [], linked = [], landed = [], fixes: apart = [] } = {}) {
+export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [], earlier = [], linked = [], landed = [], fixes: apart = [], reuse = null } = {}) {
   const dev = r.forSession || r.session;
   const mark = (i) => { const d = deferred.find((x) => x.line === String(i + 1)); return d ? `[DEFERRED until ${d.until}: do not test it, never reopen for it] ` : ''; };
   const lines = parts.length ? parts.map((p, i) => `${i + 1}. ${mark(i)}${p}`).join('\n') : '(none recorded: test the goal itself, as one line)';
@@ -200,6 +200,13 @@ SEPARATE BUG FIX: every line that is not deferred already passed, but this work 
 has seen it: it is why you were started. Check each one on live dev as well, and name your evidence for it in --proof.
 ${apart.map((x) => `> ${x.sha.slice(0, 12)} ${markCut(oneLine(x.subject), 300)}`).join('\n')}
 It is not a "Done when" line: if it does not work, file it with found-bug and use the found-bug verdict.
+` : '';
+  // the proof to copy names the work, so the next merge can reuse this pass too (lineFilesUnchanged reads the latest proof)
+  const kept = reuse && apart.length ? `
+DO NOT TEST THE "Done when" LINES AGAIN (this replaces step 1 for them): every line that is not deferred passed (${reuse.request}, ${reuse.by}) and its
+own code and test files are unchanged since: ${filesText(reuse.files)}. Reuse that proof and test only the bug fix above.
+In --proof write, for each such line: its number, "pass, reused from ${reuse.request}", and its work:
+${reuse.work.map((w) => `> suggestion ${w.suggestion}: commit ${w.sha}, ${w.request}`).join('\n')}
 ` : '';
   // quoted with `>` like the earlier verdicts: another task's text must start no "Done when" item
   const fixes = linked.length ? `
@@ -220,7 +227,7 @@ ${lines}
 ${deferred.length ? 'A DEFERRED line waits on its date (set by the manager or the owner): leave it out; `pass` means every other line holds.\n' : ''}${open}${later}
 What landed: integration ${r.id}, ${r.repo} ${r.branch || ''} merged as ${String(r.mergeSha || '').slice(0, 12)}${r.state === 'deployed' ? `, deployed (${r.deployScope || 'deploy'})` : ', merged (no deploy)'}.
 It is the request this run was started for: the work of a line may be in another merge.
-${landedText(r, landed, parts.length ? parts : [goal].filter(Boolean))}${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}${separate}${fixes}
+${landedText(r, landed, parts.length ? parts : [goal].filter(Boolean))}${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}${separate}${kept}${fixes}
 Do this:
 1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
    per the vpt-headless-verify skill for a web page). Keep the proof: a screenshot path, a command and its output, a run id.
@@ -304,7 +311,8 @@ export function createTesterWorker({
       if (v?.verdict !== 'pass' || v.waiting?.length || !wanted.every((t) => (passRun.lineTexts || []).some((p) => oneLine(p) === oneLine(t)))) return null;
       const landed = (await landedFor(r.task, r.forSession || r.session) || []).filter((m) => m.repo === r.repo);
       const a = await sameFiles({ cwd, mergeSha: r.mergeSha, passSha: passRun.mergeSha, lines: wanted, landed, proof: v.proof });
-      return a && `unrelated merge: every line that is not deferred passed (${passRun.request}) and the lines' own code and test files are unchanged since (${filesText(a.files)})`;
+      return a && { ...a, request: passRun.request, by: v.by,
+        why: `unrelated merge: every line that is not deferred passed (${passRun.request}) and the lines' own code and test files are unchanged since (${filesText(a.files)})` };
     } catch (e) { log.error?.('[tester] line files', e.message); return null; }
   }
 
@@ -314,11 +322,18 @@ export function createTesterWorker({
     if (!skipUnrelated() || !r.mergeSha || linkedOf(r.task).length) return null;
     try {
       const rows = read().filter((x) => x.task === r.task);
-      const failed = new Set();
-      const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows, failed });
+      const failed = new Set(), red = new Set();
+      const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows, failed, red });
       const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
       if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
       const requests = requestsOf(r.task);
+      // a return after the deploy keeps a pass only through the lines' own unchanged files, with every red test elsewhere
+      const returned = [...red].map((id) => requests.find((q) => q.id === id));
+      if (returned.some((q) => !redElsewhere(q, []))) return null;
+      const reusable = async () => {
+        const a = await lineFilesWhy(r, cwd, lineTexts.filter((_, i) => !deferred.some((d) => d.line === String(i + 1))), rows, passRun);
+        return a && returned.every((q) => redElsewhere(q, a.files)) ? a : null;
+      };
       // a deploy that failed since the pass: its merge got no tester and ships with this deploy
       const carried = [...failed].map((id) => requests.find((q) => q.id === id));
       // before either way of reusing the pass: a separate bug fix was never judged, whatever lines it edits
@@ -326,9 +341,12 @@ export function createTesterWorker({
       for (const mergeSha of [...carried.filter((q) => q?.mergeSha && q.repo === r.repo).map((q) => q.mergeSha), r.mergeSha]) {
         seen.fixes.push(...await separate({ cwd, mergeSha, lines: lineTexts }));
       }
-      if (seen.fixes.length) return null;
-      const why = await lineFilesWhy(r, cwd, lineTexts.filter((_, i) => !deferred.some((d) => d.line === String(i + 1))), rows, passRun);
-      if (why) return why;
+      // a tester for the fix is told to reuse the proof of lines whose files are as they were tested
+      if (seen.fixes.length) { seen.reuse = await reusable(); return null; }
+      const same = await reusable();
+      const also2 = red.size ? `; the red tests after the deploy since are in other files (${[...red].join(', ')})` : '';
+      if (same) return `${same.why}${also2}`;
+      if (red.size) return null;
       // another tester waits for a restart, or one started (or failed to start) since the passing one and gave no verdict: what it is to
       // look at stays open, so only a merge that changes no code may go without one (that tester's own run row stays unjudged)
       const stillOut = pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)
@@ -412,9 +430,9 @@ export function createTesterWorker({
     const lineTexts = linesOf(g);
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const unlanded = unlandedOf(r.task, r.id);
-    const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }), linked: linkedOf(r.task), landed, fixes: seen.fixes || [] });   // g.waited: a later run for held lines
+    const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }), linked: linkedOf(r.task), landed, fixes: seen.fixes || [], reuse: seen.reuse || null });   // g.waited: a later run for held lines
     base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}), ...(unlanded.length ? { unlanded } : {}),
-      ...(seen.fixes?.length ? { separateFixes: seen.fixes.map((x) => x.sha) } : {}) };
+      ...(seen.fixes?.length ? { separateFixes: seen.fixes.map((x) => x.sha) } : {}), ...(seen.reuse ? { reused: seen.reuse.request } : {}) };
     if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);
