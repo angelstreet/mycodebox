@@ -1963,7 +1963,7 @@ The full scoring report, tool score and proposals are a script: [`scripts/v2-sco
 ```
 
 - `server.js` keeps an in-memory cache of the last pane for every session.
-- WebSocket clients (`/ws/:session`) get the latest snapshot each tick.
+- WebSocket clients (`/ws/:session`) get a snapshot when the screen changed. The poll that finds the change sends it, once, whether the 1 s tick or a request asked for the poll (`sendChanged`).
 - `/ws/status` broadcasts status pills to everyone (drives the UI colours).
 - `POST /api/send/:session` runs `tmux send-keys -l "..."` then `Enter`.
 
