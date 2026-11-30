@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The test dashboard can start with prepared data** — `--seed <dir>` loads test files before the server starts, so a tester no longer writes their own launcher; the live data and links are refused (suggestion 2) · area: test
+
 - **The plain-words rule is counted, and a manager question must open with a full sentence** — a count of questions sent back, fixed or shown as written reports itself after a week; the one description line your card shows must make sense alone · area: needs-you
 
 - **Improvement suggestions left to you are in everyday words** — each is rewritten and checked before you read it, and the list says what yes, no and no answer do; the screen test also checks the recommended mark on a manager question · area: harness

@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
-import { loginOf, reap, parseArgs, PREFIX } from '../scripts/test-dashboard.js';
+import { loginOf, reap, parseArgs, checkSeed, start, PREFIX } from '../scripts/test-dashboard.js';
 
 const cfg = { active: 'default', accounts: [{ id: 'default' }, { id: 'a', configDir: '/x/a' }, { id: 'b', configDir: '/x/b' }] };
 
@@ -21,6 +21,8 @@ test('arguments', () => {
   assert.deepEqual(parseArgs(['--no-model', '--session', 'x', '--', 'node', '--no-model']), { sessions: ['x'], account: null, model: false, command: ['node', '--no-model'] });
   assert.deepEqual(parseArgs([]).sessions, ['box']);
   assert.throws(() => parseArgs(['--port', '1']), /unknown argument/);
+  assert.equal(parseArgs(['--seed', '/tmp/x']).seed, '/tmp/x');
+  assert.throws(() => parseArgs(['--seed']), /unknown argument/);
 });
 
 test('reap removes only the dirs of dead runs', () => {
@@ -53,4 +55,33 @@ test('with a command: it gets the dashboard, its exit code comes back and nothin
   assert.equal(r.status, 3, r.stderr);
   assert.doesNotMatch(r.stderr, /test server stopped|Error/);
   assert.equal(existsSync(dirname(r.stdout.trim())), false);
+});
+
+test('a seed is loaded before the server starts, and its manager.json turns on only what it names', async () => {
+  const seed = mkdtempSync(join(tmpdir(), 'testdash-seed-'));
+  writeFileSync(join(seed, 'suggestions.json'), JSON.stringify({ since: 1, backlog: [], s: { 'mac:zz-seed-aaaaaa': { items: [{ n: 1, text: 'fake seeded item', answer: 'yes', by: 'owner', answeredAt: 1 }] } } }));
+  writeFileSync(join(seed, 'manager.json'), JSON.stringify({ ownerStopProceed: 'off', aiTriage: 'dry' }));
+  const dash = await start({ model: false, seed });
+  try {
+    const j = await (await fetch(`${dash.url}/api/suggestions`)).json();
+    assert.deepEqual(j.undelivered.map((x) => [x.session, x.n]), [['mac:zz-seed-aaaaaa', 1]]);
+    const m = JSON.parse(readFileSync(join(dash.state, 'manager.json'), 'utf8'));
+    assert.equal(m.aiTriage, 'dry');
+    assert.equal(m.suggestionTriage, 'off');
+    assert.equal(m.enabled, false);
+  } finally { dash.stop(); rmSync(seed, { recursive: true, force: true }); }
+});
+
+test('a seed that is missing, a file, linked or overlapping a live state dir is refused', () => {
+  const root = mkdtempSync(join(tmpdir(), 'testdash-bad-')), live = join(root, 'state', 'ghosty'), ok = join(root, 'ok');
+  for (const d of [join(live, 'sub'), ok]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(ok, 'a.json'), '{}');
+  assert.ok(checkSeed(ok, [live]));
+  assert.throws(() => checkSeed(join(root, 'none'), [live]), /no such directory/);
+  assert.throws(() => checkSeed(join(ok, 'a.json'), [live]), /not a directory/);
+  symlinkSync(live, join(root, 'alias'));
+  for (const bad of [live, join(live, 'sub'), join(root, 'state'), join(root, 'alias')]) assert.throws(() => checkSeed(bad, [live]), /live state dir/, bad);
+  symlinkSync(join(ok, 'a.json'), join(ok, 'link.json'));
+  assert.throws(() => checkSeed(ok, [live]), /link\.json is not a plain file/);
+  rmSync(root, { recursive: true, force: true });
 });
