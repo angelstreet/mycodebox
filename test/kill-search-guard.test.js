@@ -39,6 +39,19 @@ const REFUSED = [
   'kill $(pgrep -f "$W/x"); W=/home/u/wt-mine',
   "W=/home/u/wt-mine; kill $(pgrep -f '$W')",
   'W=node; pkill -f "$W"',
+  // the tester's reopen (2026-11-30): pids fed through `<(..)`, and a kill in a shell that xargs starts
+  'while read p; do kill $p; done < <(pgrep -x NAME)',
+  "while read p; do kill $p; done < <(ps -eo pid,args | grep X | awk '{print $1}')",
+  'mapfile -t a < <(pgrep -f X); for p in "${a[@]}"; do kill $p; done',
+  "pgrep -f X | xargs -I{} sh -c 'kill {}'",
+  `pgrep -f X | xargs -n1 bash -c 'kill -9 "$0"'`,
+  "pgrep -f X | xargs -I{} timeout 5 sh -c 'sleep 1; kill {}'",
+  "pgrep -f X | xargs -I % sh -ec 'echo %; kill %'",
+  'readarray -t a < <(pidof node); kill "${a[@]}"',
+  'while read p; do kill $p; done < <(grep X <(ps -eo pid,args) | cut -c1-7)',
+  "for p in $(grep X <(ps -eo pid,args) | awk '{print $1}'); do kill $p; done",
+  "for p in $(awk '/X/{print $1}' < <(ps -eo pid,args)); do kill $p; done",
+  'pgrep -f x | tee >(xargs kill)',
 ];
 
 const PASSES = [
@@ -69,6 +82,12 @@ const PASSES = [
   'W=$(pwd); kill $(pgrep -f "$W/x")',
   'W=/home/u/wt-mine; S="$W/server.js"; pkill -f "$S"',
   'pkill -HUP -P $$', 'pkill -TERM -f /home/u/wt-mine/x',
+  'while read p; do kill $p; done < <(pgrep -P $$)',
+  'mapfile -t a < <(pgrep -f /home/u/wt-mine/s); kill "${a[@]}"',
+  "echo 1234 | xargs -I{} sh -c 'echo {}'",
+  "pgrep -f X | xargs -I{} sh -c 'kill -0 {} && echo {}'",
+  'diff <(pgrep -af a) <(pgrep -af b); kill 1234',
+  'echo "< <(pgrep x)"; kill $SERVER_PID',
 ];
 
 test('a kill of searched pids is refused', () => {
