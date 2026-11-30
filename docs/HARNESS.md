@@ -4,6 +4,25 @@ Scope: the AI-agent harness on codebox, meaning mycodebox (this repo, `ghosty-se
 (`vpt:` = `~/virtualpytest`) and the global Claude config (`~/.claude`). It changes no code and no rule.
 **[as-is]** = read in the code or measured on 2026-11-28, with `file:line`. **[proposal]** = not built, needs a decision.
 
+## 0. What changed since this audit (as of 2026-11-30) [as-is]
+
+The sections below are the 2026-11-28 audit, kept as written. These changes landed since; where they differ, this section wins.
+
+| Area | Now | Where |
+|---|---|---|
+| Task id | One id (`T-yymmdd-xxxxxx`) joins the goal, every lane request, the deploy, the live check, a reopen and the done line, one line each in `<state>/tasks.jsonl`. `node scripts/task.js <id>` prints a task | `tasks.js`, `goal-check.js`, REFERENCE "Task id" |
+| Live check | After a deploy the running version is compared with the merge; a deploy counts only on a match. A failed check reopens the task and wakes its session once | `tasks.js` (`live`, `reopened`), REFERENCE "Live version check" |
+| Tester (stage 5) | After a deploy, a separate tester session checks the task's "Done when" lines on the live dev version and posts `pass`, `reopen` or `found-bug`. A passed line is not tested again while its code and tests are unchanged. The Testing tile in the top bar lists testers under way | `tester-worker.js`, `tester-related.js`, `scripts/tester-verdict`, REFERENCE "Tester after the deploy" |
+| No tester on mycodebox (owner 2026-11-30) | `testerWorker.offRepos: ["mycodebox"]`: mycodebox gets no tester; the developing session reads its own `git diff origin/main...HEAD` before `integrate request` and says `self-review: ...`. VirtualPyTest keeps testers | `manager.json`, `AGENTS.md` |
+| Closing a tester reopen | A pass, a confirmed linked fix or a deferral close it; a deploy never does. A reopen no tester can clear any more is closed by the owner or the manager with evidence: `POST /api/tasks/<task>/close-reopen` | `tasks.closeReopen`, REFERENCE "Closing a tester reopen with evidence" |
+| mycodebox: ship, then test (owner 2026-11-30) | The lane merges, syntax-checks, deploys and restart-checks mycodebox with no test run first (`repos.mycodebox.test: null`); `npm test` runs after the deploy (`testAfter`) and a red run returns the request to fix forward. Other repos keep the full lane | `integration.json`, `integration-lane.js` |
+| Cloud sessions | `scripts/cloud-start` starts a Claude cloud session on a pushed branch; the New session dialog has a cloud switch (Claude only) and the left panel lists those sessions as `cloud:<label>`. Their branches come back by hand: `integrate request <branch> --mac cloud-<slug>`; nothing sends work to the cloud by itself yet | `cloud-launch.js`, `scripts/cloud-start`, `docs/CLOUD.md` |
+| Session guards | All kill rules live in the tested session guard (search-and-kill loops, `xargs`/`find -exec`/`stdbuf` forms, process groups, folder variables). The send route refuses any agent answer to a permission prompt or person-only confirm | `scripts/session-guard-hook.js`, `server.js` |
+| Who closes a session (owner 2026-11-29) | The requester closes it: an owner-requested session (`cbsession -O`) is closed by the owner or its starter; an agent's own session by that agent. Nothing closes one automatically; finished testers close themselves a few minutes after their verdict | `manager-owned.js`, `tester-worker.js` |
+| Suggestions (owner 2026-11-30) | Opus answers technical items itself; only a new feature, a visible frontend add or remove, or a floor item goes to the owner. Unanswered items of a stopped session are removed | `suggestion-triage.js` |
+
+Gap 1 below ("no code review on the normal path") is now covered by the tester for VirtualPyTest and by the developer's self-review for mycodebox; the lane itself still calls no model on a diff.
+
 ## 1. The harness in one picture [as-is]
 
 | Actor | What it does | Model | Where |
