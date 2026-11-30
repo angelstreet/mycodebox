@@ -67,3 +67,14 @@ test('staleFor: a held or deferred line keeps the old id; the same branch filed 
   stale = true;
   assert.equal(lane.enqueue({ repo: 'env-a', branch: 'feat', session: 'dev', task: 'T-261129-000001' }).task, 'T-261129-000001');
 });
+
+// 2026-11-30: the reply to a second request for a queued branch showed only the id that was kept
+test('a different task id for an already queued branch is kept out and named in the reply', () => {
+  const w = makeWorld(); w.branch('feat', { 'a.js': '1\n' });
+  const lane = mk(w, () => 'T-261129-aaaaaa');
+  const a = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's1' });
+  const b = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's1', task: 'T-261129-bbbbbb', followUp: true });
+  assert.deepEqual([b.id, b.coalesced, b.task, b.ignoredTask], [a.id, true, 'T-261129-aaaaaa', 'T-261129-bbbbbb']);
+  assert.equal(lane.get(a.id).task, 'T-261129-aaaaaa');
+  for (const task of [undefined, 'T-261129-aaaaaa', 'not-a-task']) assert.equal(lane.enqueue({ repo: 'env-a', branch: 'feat', session: 's1', task }).ignoredTask, undefined);
+});

@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A follow-up on a never-tested task keeps its checklist** — its tester got only the goal sentence; the task now keeps its "Done when" lines and the tester checks each one · area: testing
+
+- **A builder's code is tested even when filed under another task** — a testing session building approved suggestions now gets its own tester for each change, and an older pass on that other task cannot skip it · area: testing
+
+- **An ignored task id is now said** — a second request for a branch that is still queued keeps its first task, and the reply names the id it did not take and how to use it (run `integrate self-update` on a Mac) · area: integration lane
+
 - **Fixes from the independent check of the test rules** — a testing session that built something could stay open for good or close before fixing a failed check; a follow-up fix could be tested against the wrong task's list; a retried or owner-approved request could lose its task · area: testing
 
 - **The question check also refuses a secret asked for in another word order** — "text your password to me", "your password: text it to me" and "dictate to me your password" are now treated as secret requests, like the wordings fixed earlier the same day; typing your own password on your own device stays allowed · area: owner questions
