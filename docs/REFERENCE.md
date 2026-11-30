@@ -3261,7 +3261,8 @@ repository, run by the server in its own clone, one request at a time per repo (
   (`dashboard-load.js`): `Running dashboard: has loaded the merged code (runs <sha>, started HH:MM:SS UTC).`, `... has NOT loaded the merged code <sha> (runs <sha>, ...; restart
   pending, do not check it live yet). Read again: integrate status <id>.`, or `unknown`. It is read each time from the commit the process started on (does it contain the merge?),
   not from the restart plan or `times.liveAt`, which only a passing `restart-check.js` sets. JSON / kv: `dashboardLoaded=yes|no|unknown`. The message sent before the restart
-  says NOT loaded: read the status again before a live check. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
+  says NOT loaded: read the status again before a live check. A result kept for a later stop (pending wakes) has this sentence read again right before it
+  is typed (`refresh`, `refreshDashboardSentence`; suggestion 5, 2026-11-30), so a wake delivered after the restart says loaded. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
 - **Self-deploy keeps the installed `integrate` current (2026-11-30; `refreshCopy` in `integration-lane.js`, lane option `cliCopy`, set by
   `server.js` to `~/.local/bin/integrate` or `$MYCODEBOX_BIN_DIR/integrate`).** After every pull of the live checkout (docs-only too) a plain-file
   copy that differs from `scripts/integrate` is replaced (`sh -n` first, `.bak` kept, installed by rename). A missing copy or a link is left

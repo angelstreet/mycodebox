@@ -11,6 +11,8 @@
 //       canSoon(session) -> bool: idle at its prompt right now (not working, nothing typed, no menu). The sweep types a wake kept for soonMs
 //       into such a session (2026-11-30, starter-route: stopped on its waiting turn, read "not stopped" by canSend for the whole 5 min, so its
 //       integration result came only with the timeout). whyNot(session) -> short text, logged once per wake when the sweep holds it back.
+//       refresh(wake) -> text: the text as it should read now, asked right before typing (suggestion 5, 2026-11-30: a wake kept across a
+//       restart said "has NOT loaded the merged code" while the dashboard already ran it). Fails or returns nothing: the kept text.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -20,7 +22,7 @@ export const DONE_KEEP = 2000;
 const BOOT_DELAY_MS = 5000;             // after a restart nothing fires sooner than this: sessions are listed again by then
 
 export function createPendingWakes({ file = null, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, timeoutMs = DEFAULT_TIMEOUT_MS,
-  canSend = () => false, canForce = () => false, canSoon = () => false, soonMs = 60_000, whyNot = () => '', exists = () => true, send = async () => {}, log = () => {} } = {}) {
+  canSend = () => false, canForce = () => false, canSoon = () => false, soonMs = 60_000, whyNot = () => '', exists = () => true, send = async () => {}, refresh = async (e) => e.text, log = () => {} } = {}) {
   let pending = [];     // { session, key, text, by, at, due, attempts }
   let done = [];        // keys delivered or dropped, newest last
   const timers = new Map();   // key -> timer
@@ -55,7 +57,9 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       if (!(await exists(e.session))) { finish(e, 'session_gone'); return false; }
       if (!(await check(e.session))) return false;
       if (!pending.includes(e)) return false;   // delivered or cleared while we looked
-      await send(e.session, e.text, e.by);
+      let text = e.text;
+      try { text = (await refresh(e)) || e.text; } catch (err) { log({ type: 'pending_wake_refresh_failed', key: e.key, error: String(err?.message || err).slice(0, 160) }); }
+      await send(e.session, text, e.by);
       finish(e, 'delivered');
       return true;
     } catch (err) { log({ type: 'pending_wake_send_failed', session: e.session, key: e.key, error: String(err?.message || err).slice(0, 160) }); return false; } finally { busy.delete(e.key); }
