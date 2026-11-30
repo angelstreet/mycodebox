@@ -607,3 +607,15 @@ test('park: text typed while a forced interrupt ran still stops /exit', async ()
 test('server wiring: parking reads the box with the check that treats an unreadable pane as a draft', () => {
   assert.match(readFileSync(new URL('../server.js', import.meta.url), 'utf8'), /keepDraft: ownerAsked && force \? null : \(\) => liveDraft\(name\)/);
 });
+
+test('park: a pane that closed together with Claude is a successful park; a pane that cannot be closed still fails', async () => {
+  const run = async (stillThere) => {
+    const h = harness();
+    const file = h.file + '.closed';
+    const tmux = { exists: async () => stillThere, kill: async () => { throw Object.assign(new Error('no such session'), { status: 404 }); }, sendText: async () => {}, sendEnter: async () => {} };
+    const p = createParking({ file, tmux, exitWaitMs: 20, pollMs: 5, sleep: async () => {} });
+    return p.park('S', h.facts, { claudeAlive: async () => false, readPane: async () => '', busyNow: async () => [] });
+  };
+  assert.equal((await run(false)).sessionId, 'sid');
+  await assert.rejects(run(true), /no such session/);
+});

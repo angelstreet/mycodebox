@@ -318,6 +318,8 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
   // tmux = { exists(name), kill(name), sendText(name, text), sendEnter(name), sendCtrlC(name)?, create(name, cwd) }
   let data = { parked: {} };
   let loaded = false;
+  // A pane whose only command was the agent closes with it: that exit worked, there is nothing left to kill.
+  const closePane = async (name) => { try { await tmux.kill(name); } catch (e) { if (await tmux.exists(name)) throw e; } };
   async function load() {
     if (loaded) return;
     loaded = true;
@@ -398,7 +400,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
         const rec = { session: name, cwd: facts.cwd || null, sessionId: facts.sessionId || null, claudeName: name, args: '', priority: facts.priority || null, ...(facts.declaredProject ? { declaredProject: facts.declaredProject } : {}), rssMb: facts.rssMb ?? null, lastActivity: null, parkedAt: now(), dead: true };
         data.parked[name] = rec;
         await save();
-        await tmux.kill(name);
+        await closePane(name);
         return rec;
       }
       let rec;
@@ -440,7 +442,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
           await save();
           throw err(500, 'Claude did not exit within the wait; session left running, nothing killed');
         }
-        await tmux.kill(name);
+        await closePane(name);
         if (killed.length) rec = { ...rec, killed };
       } else {
         // MiniMax and Codex: park = record {agent, cwd, args, priority, rssMb, parkedAt} (+ sessionId for Codex, which
@@ -463,7 +465,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
           await tmux.sendCtrlC(name);
           await tmux.sendCtrlC(name);
         }
-        await tmux.kill(name);
+        await closePane(name);
       }
       return rec;
     },

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **You are told when the manager's nightly restart fails** — a notice gives the reason, another says how many feedback drafts were set aside and where; parking a session that closed together with Claude now succeeds · area: sessions
+
 - **The "manager held" alert says why** — it now quotes the restart script's own reason instead of guessing that unsent text is the cause · area: sessions
 - **The quick Enter retry leaves other pasted blocks alone** — right after a send it now presses Enter again only for that send's own pasted block, as restart recovery does · area: sessions
 

@@ -3,7 +3,7 @@
 import { restartResult } from '../manager-rotation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, symlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, dirname, resolve } from 'node:path';
 import { splitWakes } from '../manager-wakes.js';
@@ -245,6 +245,7 @@ test('run: a model call from before the last fresh restart (any kind) never fire
 function freshRun({ env = {}, state = 'done', pane = 'bypass permissions on\n', files = {} } = {}) {
   const dir = tmp('cap-fresh-'); const bin = join(dir, 'bin'), home = join(dir, 'home'); mkdirSync(bin); mkdirSync(home);
   for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(home, name)), { recursive: true }); writeFileSync(join(home, name), text); }
+  if (env.FAKE_DRAFT_LINK) symlinkSync(env.FAKE_DRAFT_LINK, join(home, '.claude/feedback/drafts/discarded.json'));
   const fake = `#!${process.execPath}
 const fs = require('node:fs'); const path = require('node:path');
 const dir = process.env.FAKE_DIR; const cmd = path.basename(process.argv[1]); const args = process.argv.slice(2);
@@ -252,6 +253,8 @@ let stdin = ''; if (args.includes('@-')) { try { stdin = fs.readFileSync(0, 'utf
 fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify([cmd, ...args, ...(stdin ? [stdin] : [])]) + '\\n');
 if (cmd === 'curl' && !args.includes('POST')) process.stdout.write(JSON.stringify({ status: { [process.env.FAKE_SESSION]: { state: process.env.FAKE_STATE, stall: {} } } }));
 if (cmd === 'curl' && args.some((a) => a.includes('"/exit"'))) process.stdout.write(process.env.FAKE_EXIT_REPLY || '');
+if (cmd === 'tmux' && args.includes('Escape') && process.env.FAKE_DISCARD) fs.rmSync(process.env.FAKE_DISCARD);
+if (cmd === 'curl' && args.some((a) => a.endsWith('/api/alert'))) process.stdout.write('{"ok":true,"sent":true}');
 if (cmd === 'tmux' && args[0] === 'display') console.log('4242');
 if (cmd === 'tmux' && args[0] === 'capture-pane') process.stdout.write(process.env.FAKE_PANE || '');
 if (cmd === 'git' && process.env.FAKE_GIT_FAIL && args.includes('checkout')) { console.error(process.env.FAKE_GIT_FAIL); process.exit(1); }
@@ -371,4 +374,38 @@ test('manager-fresh.sh: the unsent-feedback panel is copied aside and closed wit
   assert.equal(none.status, 1);
   assert.match(none.stdout, /claude did not exit/);
   assert.deepEqual(pressed(none), []);
+});
+
+const TOKEN = { '.local/state/ghosty/reporter.token': 'fake-token' };
+const notices = (r) => r.calls.filter(([c, ...a]) => c === 'curl' && a.some((x) => x.endsWith('/api/alert'))).map((c) => JSON.parse(c.at(-1)));
+
+test('manager-fresh.sh: a failed nightly run sends the owner one notice; a run whose caller reports it, or a good one, sends none', () => {
+  const r = freshRun({ state: 'working', env: { MANAGER_FRESH_WAIT_TRIES: '1' }, files: TOKEN });
+  assert.equal(r.status, 3, r.stderr);
+  assert.deepEqual(notices(r).map((n) => [n.title, n.priority]), [['manager was not restarted', 'default']]);
+  assert.match(notices(r)[0].body, /failed: it was never idle \(exit 3\)/);
+  assert.ok(!r.calls.flat().some((a) => a.includes('fake-token')), 'the token is not in a command line');
+  const caller = freshRun({ state: 'working', env: { MANAGER_FRESH_WAIT_TRIES: '1', MANAGER_FRESH_REASON: 'context cap' }, files: TOKEN });
+  assert.equal(caller.status, 3);
+  const good = freshRun({ files: TOKEN });
+  assert.equal(good.status, 0, good.stderr + good.stdout);
+  for (const x of [caller, good]) assert.deepEqual(notices(x), []);
+});
+
+test('manager-fresh.sh: the same failure is not sent again within 6 hours', () => {
+  const r = freshRun({ state: 'working', env: { MANAGER_FRESH_WAIT_TRIES: '1' }, files: { ...TOKEN, '.local/state/ghosty/manager-fresh.manager.failed': 'it was never idle\n' } });
+  assert.equal(r.status, 3);
+  assert.deepEqual(notices(r), []);
+});
+
+test('manager-fresh.sh: reports how many drafts Escape removed from the review list, and where their copies are', () => {
+  const dir = tmp('cap-drafts-');
+  const files = { ...TOKEN, '.claude/feedback/drafts/kept.json': '{}' };
+  const panel = '  You have 1 unsent feedback draft\n  Enter to review & send · Esc to discard and exit\nbypass permissions on\n';
+  const gone = join(dir, 'gone.json'); writeFileSync(gone, '{}');
+  const r = freshRun({ pane: panel, env: { MANAGER_FRESH_WAIT_TRIES: '1', FAKE_FEEDBACK: '1', FAKE_DISCARD: gone, FAKE_DRAFT_LINK: gone }, files });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(r.stdout, /1 feedback draft\(s\) set aside, copies in ~\/\.local\/state\/ghosty\/feedback-drafts/);
+  assert.deepEqual(notices(r).map((n) => n.title), ['1 feedback draft(s) set aside by the manager restart']);
+  assert.match(notices(r)[0].body, /~\/\.local\/state\/ghosty\/feedback-drafts/);
 });
