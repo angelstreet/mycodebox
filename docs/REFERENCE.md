@@ -4048,6 +4048,27 @@ the lane hand-off (`Merges are not yours or the owner's:`) and the `cbsession` s
 the terminal tint, the side panel and `isOwnerTyped` (what counts as the owner replying) all use it. A new text a program types
 needs an opening listed there, or a send through the server.
 
+## No route types as the owner (owner, 2026-11-30, third report)
+
+Cause of the third report: a session typed a note into the manager with raw `tmux send-keys` from its Bash tool. The server never saw
+it, so no sender was recorded; Claude Code records such typing as a human prompt; the reader showed it blue. The earlier fixes only
+covered sends that register themselves and fixed openings. Every route is now covered without the sender's help:
+
+- **Any server send** (`typeKeys` in `server.js`): every text typed for an actor other than the owner is recorded (`by`, or `auto`
+  with none), whatever route asked for it.
+- **Raw tmux from another session** (`raw-typings.js`): the server reads the agents' own session files (Claude Bash calls, Codex shell
+  calls; `defaultRoots()` and `CODEX_SESSIONS_DIR`, changed within 2 days, then only what is appended, every 60 s) for `tmux send-keys` /
+  `set-buffer` + `paste-buffer` and records the text for the target pane, named after the typing session's worktree. Off with
+  `GHOSTY_NO_RAW_TYPINGS=1`. The send-keys guard (`scripts/send-keys-guard.js`) refuses such typing in Claude sessions since the same day.
+- **A sender tag** (`taggedSender`, `public/prompt-sig.js`): a prompt that opens with `[name]`, `[name, ...]` or `[note from name]`
+  is the AI side's and is labelled `AI · name`. Claude Code's `[Image #n]` / `[Pasted text ...]` and a one-letter `[x]` are not tags.
+- **The owner's proof**: only a send from the owner's own dashboard (`fromOwnerUi`, logged with `ownerScreen: true`) is recorded as
+  the owner's (`promptSenders.noteOwner`, served by `/api/senders` as `by: 'owner'`); it keeps a tagged text blue. A `by: owner` alone
+  is not proof. Untagged, unrecorded text (the owner typing in a terminal) stays blue.
+
+`node scripts/blue-audit.js --live http://127.0.0.1:7777 --sig <deployed>/public/prompt-sig.js` counts the prompts of the live sessions
+still shown blue although another session typed them raw (counts only, no text).
+
 The Claude footer's shell count is also read as part of a list (`1 shell, 1 monitor`, `2 shells, 1 local agent`), 2026-11-30
 (`PANE_SHELL_RE`, `api-extras.js`). A monitor with no shell beside it is not read from the pane.
 
