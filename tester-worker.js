@@ -261,6 +261,7 @@ export function createTesterWorker({
   landedOf = async () => [],
   buildingOf = () => false,
   doneAcceptedOf = async () => true,
+  doneRefusedOf = async () => false,
   onUnaccepted = async () => {},
   sessionGone = async () => false,
   onAbandoned = async () => {},
@@ -758,8 +759,11 @@ export function createTesterWorker({
   // an accepted done of the current round: a round-done after its goal, or the server's record of one (goal check, accepted final)
   async function buildAccepted(name, rows) {
     const goalAt = Date.parse(goalAtOf(name) || '') || 0;
-    if (rows.some((x) => x.kind === 'round-done' && x.tester === name && Date.parse(x.at) > goalAt)) return true;
-    try { return !!(await doneAcceptedOf(name, goalAt)); } catch (e) { log.error?.('[tester] accepted', name, e.message); return false; }
+    try {
+      if (await doneRefusedOf(name)) return false;   // whatever was accepted before, the done on screen is not
+      if (rows.some((x) => x.kind === 'round-done' && x.tester === name && Date.parse(x.at) > goalAt)) return true;
+      return !!(await doneAcceptedOf(name, goalAt));
+    } catch (e) { log.error?.('[tester] accepted', name, e.message); return false; }
   }
   // it would have been closed but for the acceptance: no finished session stays open silently, so the manager is told once after HANDBACK_MS
   async function holdUnaccepted(v, rows) {

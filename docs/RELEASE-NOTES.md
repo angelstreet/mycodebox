@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An earlier accepted done no longer releases a later refused one** — a session building approved suggestions stays open while the done it shows lists unfinished work or fails its checks (suggestion 1) · area: harness
+
 - **The duplicate-work warning names every matching session** — it named only one, so a session could check the wrong one and build a fix that another was about to ship · area: harness
 
 - **A checked fix no longer leaves the older task reopened because another line waits** — a tester that holds a line can still confirm a linked fix, if it says why that fix has already landed and needs nothing that is still on its way (suggestion 1) · area: testers

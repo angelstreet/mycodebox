@@ -532,7 +532,16 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     const e = st.s[name];
     return !!e && [e.reflect ? e.reflect.doneAt || e.reflect.at : 0, e.accepted ? e.acceptedAt : 0].some((t) => t > since);
   }
+  // is the turn on screen a done line the checks refuse (leftovers, a failing Verification)? After the reflection is asked, evaluate() judges
+  // no later done, so an earlier acceptance says nothing about this one.
+  async function refused(name, text) {
+    await load();
+    if (!DONE_KINDS.has(lastStatus(text)?.kind) || st.s[name]?.acceptedText === textSigOf(text)) return false;   // the very turn it accepted passes
+    let goal = '', parts = [];
+    try { goal = String(await goalFor(name) || ''); parts = ((await partsOf(name)) || []).map(String).slice(0, 8); } catch { /* judged on the line alone */ }
+    return !reflectionEligible(text, { goal, parts, elsewhere: elsewhereOf(name) });
+  }
   // a new session took the name: nothing of the old one's counts
   async function drop(name) { await load(); if (st.s[name]) { delete st.s[name]; await save(); } }
-  return { evaluate, openSuggestions, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop, closedAt, acceptedAfter };
+  return { evaluate, openSuggestions, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop, closedAt, acceptedAfter, refused };
 }

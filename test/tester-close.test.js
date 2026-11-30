@@ -16,7 +16,7 @@ const PROOF = '1. screenshot /tmp/ok.png shows X';
 const req = (x = {}) => ({ id: 'int-1a2290000000abcde', repo: 'mycodebox', branch: 'feat/x', state: 'deployed', deployScope: 'server', task: TASK, session: 'dev-1', mergeSha: 'a'.repeat(40), ...x });
 const refused = (msg) => Object.assign(new Error(msg), { status: 409 });
 
-async function world({ close, start, verdict = 'pass', accepted } = {}) {
+async function world({ close, start, verdict = 'pass', accepted, refusedDone } = {}) {
   const stateDir = tmp('tester-close-');
   const tasks = createTasks({ stateDir });
   let t = Date.parse('2026-11-30T12:00:00Z');
@@ -31,6 +31,7 @@ async function world({ close, start, verdict = 'pass', accepted } = {}) {
     onCloseRefused: async (x) => { events.push(x); },
     buildingOf: (name) => building.has(name), onUnaccepted: async (x) => { unaccepted.push(x); },
     ...(accepted ? { doneAcceptedOf: (name, since) => accepted(name, since) } : {}),
+    ...(refusedDone ? { doneRefusedOf: (name) => refusedDone(name) } : {}),
     onUntested: async (x) => { untested.push(x); }, openReopenOf: (task) => tasks.openReopen(task),
     sendToSession: async (n, text) => { sent.push([n, text]); },
     reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data), eventsOf: (task) => tasks.history(task), log: { error: () => {} } });
@@ -364,14 +365,14 @@ test('a tester with a verdict is not treated as silent', async () => {
 
 // A builder (its goal is its approved suggestions) with the real goal check deciding whether its done is accepted
 async function builder({ verdict = 'pass' } = {}) {
-  let gate;
-  const x = await world({ verdict, accepted: (name, since) => gate.acceptedAfter(name, since) });
+  let gate, shown = '';
+  const x = await world({ verdict, accepted: (name, since) => gate.acceptedAfter(name, since), refusedDone: (name) => gate.refused(name, shown) });
   const goal = 'build the approved log line of the export page';
   gate = createGoalGate({ stateDir: x.stateDir, goalOf: async () => goal, partsOf: async () => ['the export page writes its log line'], now: x.now });
   x.tick(60e3);
   x.building.add(x.name); x.goalAt[x.name] = x.iso();
   x.done = async (text) => {   // the session ends a turn on this text, and the done check shows it to the goal gate
-    x.tick(60e3); x.doneAt[x.name] = x.now();
+    x.tick(60e3); x.doneAt[x.name] = x.now(); shown = text;
     const d = await gate.evaluate({ name: x.name, text, doneAt: x.now() });
     if (d?.message) await gate.sent(x.name, d);
     return d;
@@ -440,4 +441,18 @@ test('a verified done counts as accepted once the reflection question is sent', 
   await gate.sent(x.name, d);
   assert.equal(await gate.acceptedAfter(x.name, x.now() - 1000), true);
   assert.equal(await gate.acceptedAfter(x.name, x.now()), false, 'a done no later than the goal is the round before');
+});
+
+test('after the reflection question, a later done the checks refuse does not release the builder; a clean one does', async () => {
+  const x = await builder();
+  const CLEAN = 'Verification:\n1. pass — test/export.test.js passes, integration int-1a2290000000abcde\nSTATUS: done — built it · closing review: docs none needed · leftovers none · unverified none · bugs: none';
+  await x.done(BARE);
+  assert.equal((await x.done(CLEAN)).reflect, true);                // accepted, and the reflection question is asked
+  await x.done(CLEAN.replace('leftovers none', 'leftovers the export test is still to write'));
+  await x.idleFor(CLOSE_AFTER_MS);
+  await x.idleFor(SETTLE_MAX_MS);
+  assert.deepEqual(x.closes, []);
+  await x.done(CLEAN);
+  await x.idleFor(CLOSE_AFTER_MS);
+  assert.deepEqual(x.closes, [x.name]);
 });
