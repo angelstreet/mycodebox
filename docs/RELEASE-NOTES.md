@@ -7,6 +7,24 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - An automatic prompt is never read as your answer: a script's `claude -p` run, a scheduled trigger or another session's message no longer answers suggestions, sets a goal or closes a needs-you question, a script run no longer replaces its session's status or closing text, and the "owner replied" event wakes the manager at once instead of after up to 5 minutes. On a Mac your typed answers count once its Stop hook copy is updated; until then use the dashboard. · area: owner questions
+- **No repeat tester for an unrelated later merge** — once every "Done when" line that is not deferred has passed, a later merge of the task that changes none of the tested lines starts no tester, and the tester run log says why. It compares lines, not meaning, and starts a tester whenever it cannot tell · area: harness
+
+- **Naming another question category no longer lets a secret request through** — under every category the check now catches any kind of key (payment, AI service, signing, encryption) and database, webhook or connection addresses; only clearly harmless keys, such as remote-control or keyboard keys, are left alone. · area: owner questions
+
+- **The project list no longer closes by itself** — opened while the projects were still loading (a browser's first visit), it shut when the default project was preselected · area: dashboard
+
+- **The secret-question check has fewer ways around it** — it now also catches asks worded as copy, upload, save, update or store, or asking the owner to tell a password, applies whatever category the question names, and refuses a short value written into the search lines. The list of temporary-folder names is one per line, so two changes no longer conflict on it. · area: owner questions
+
+- **The tester waits for the running code** — for a change to the dashboard itself, the independent tester now starts only once the running dashboard has loaded it, not while the restart is still pending; the manager is told if that takes over an hour · area: harness
+
+- Fewer disk reads on the dashboard: the decision journal (11 MB) is parsed once per appended line instead of read whole every 20 s, and a stopped session's last reply is read again only when its conversation file changes. · area: performance
+
+- **Less dashboard CPU for the project list, and tests no longer leave processes behind** — the folder scan starts about 1/5 of the git processes it did (257 instead of 1319 on codebox, about 2 s of CPU instead of 12-14 s per scan) with the same list and refresh time; the test runner now ends whatever a run's tests left running (private tmux servers and stand-in agents had stayed for up to 37 h) · area: performance
+
+- **An unsent numbered list is protected too** — in Codex and MiniMax, a message you had typed as a numbered list was taken for a menu, so a manager or automatic send could submit it with its own text; long MiniMax drafts that scroll in their box were missed as well. Both are held now · area: dashboard
+
+- Main red retry, round 2: a branch returned because main is red is queued again on every move of main for 24 h (no count that unrelated merges use up), also after a direct push, keeps its manager or owner approval, and its session is told when the lane stops; a repo with its own `baseTest` is checked even when its tests name no files · area: integration lane
+
 - **An approval for a Mac session now shows as not delivered until someone confirms it arrived**: nothing can be typed into a Mac session, and one approval was passed to another session and held with nothing showing it never arrived. The Suggestions tile and its list mark these; passing the message on is recorded as delivery only once confirmed for that session, or when the item is closed as built or dropped. Older approvals with no confirmation show too. · area: dashboard
 
 - **Favorite projects in New session** — a star on each project row keeps that project at the top of the list, on every device · area: dashboard
