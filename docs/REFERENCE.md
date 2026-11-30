@@ -2425,6 +2425,14 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   Messages from up to 60 min before the filing are checked too (15 s sweep, `<state>/owner-said.jsonl`). Owner messages are: a
   dashboard send of the owner (`fromDashboard`: never a script or `HeadlessChrome`; never a menu key), the owner's own voice send, and a prompt the session received that this
   server did not type (`isOwnerTyped`: terminal typing; Mac sessions the same way). A send by any other actor never counts.
+  Only a person's own prompt counts, for this check, suggestion answers and the first-prompt goal alike (`suggestions.js` `fromPerson`):
+  never a headless run (`claude -p`: ask-opus, a script), and Claude Code's `origin` must be `composer` (keyboard) or `bridge`
+  (Remote Control), so a scheduled trigger, a peer or a task notice never counts. A plugin older than 2026-11-30 sends neither field.
+  A headless run inside a pane reports under that session's name: the plugin marks all its events `headless`, and the server drops
+  them while the pane's own session is live (its turn, meter, life and kept wakes stay); a headless-only pane still reports.
+  A Mac prompt counts only when the hook says `prompt_interactive`: an interactive entrypoint (never `sdk-*`), not `isMeta` or a
+  system prompt, no non-human origin. An older hook copy sends none, so until it is updated a Mac's words answer nothing.
+  The `owner-replied` event is priority high: its kind carries the ask id, so no wake policy names it, and only that wakes at once.
   A direct `tmux send-keys` that bypasses the server looks typed; that is why only `owner_fact` can close and the manager is told.
   Switch: `askReply: off` in `manager.json`.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older

@@ -39,6 +39,9 @@ Rules the server enforces on this channel:
   **Update the Mac copy:** `integrate self-update` (twice the first time, see "Mac / cloud sessions" below).
 - The hook also sends `last_prompt` (the last typed prompt, only when 400 characters or shorter): your yes / no on a session's improvement
   suggestions is read from it. With an older copy, answer from the dashboard.
+- It adds `prompt_interactive: true` when that prompt's transcript line has an interactive `entrypoint` (not `sdk-*`: `claude -p`, the
+  SDK) and is not a scheduled, system or non-human prompt. Only then do your words count, for a needs-you question and for a
+  yes / no on suggestions; an older copy never sends it, so update the Mac copy (until then answer from the dashboard).
 - A stop that arrives with `stop_hook_active: true` (Claude is already continuing because of a hook) is journalled and
   escalated but never answered (loop guard).
 - The manager's cap applies per session and hour (`maxPerSessionPerHour`, default 4).

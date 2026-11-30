@@ -149,7 +149,7 @@ import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.j
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
-import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
+import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -241,7 +241,7 @@ import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
 import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
-import { createAskReply, SYSTEM as ASK_REPLY_SYSTEM } from './ask-reply.js';
+import { createAskReply, ownerRepliedEvent, SYSTEM as ASK_REPLY_SYSTEM } from './ask-reply.js';
 import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
@@ -2036,8 +2036,7 @@ const askReply = createAskReply({
   },
   onReplied: (r) => {
     logEvent({ type: 'owner-ask-replied', session: r.session, id: r.id, via: r.via });
-    managerEvents.record({ key: `${r.session}:owner-replied:${r.id}`, title: `${r.session}: the owner replied on ${r.id}, check it now`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default',
-      body: `${r.id} (${r.floor}) stays open. Owner${r.before ? ', before it was filed' : ''}: "${r.text.slice(0, 120)}". Check the words and the session; if answered or done, manager-ask --resolve ${r.id} with the evidence.` })
+    managerEvents.record(ownerRepliedEvent(r))
       .catch((e) => console.error('[ask-reply] event', e.message));
   },
 });
@@ -3216,7 +3215,7 @@ async function handleHttp(req, res) {
       // the plugin's prompt hook takes the parked notes and acks them once the prompt entered
       if (body?.event === 'notes.take') return json(res, 200, { ok: true, notes: sessionNotes.peek(String(body.session || '')) });
       if (body?.event === 'notes.ack') { sessionNotes.ack(String(body.session || ''), body.ids); return json(res, 200, { ok: true }); }
-      if (r?.ok !== false && body?.event === 'prompt' && body.synthetic !== true && typeof body.text === 'string'
+      if (r?.ok !== false && body?.event === 'prompt' && body.synthetic !== true && fromPerson(body) && typeof body.text === 'string'
         && isOwnerTyped(body.text, [...typedByServer.of(body.session), ...promptSenders.of(body.session)])) {
         if (suggestions.openOf(body.session).length) ownerAnswered(body.session, body.text, 'typed');
         askReply.heard(body.session, body.text, 'typed');   // typed in the terminal: this server did not type it
@@ -3224,10 +3223,12 @@ async function handleHttp(req, res) {
       }
       if (r && r.peer) logEvent(r.peer);
       // the session's turn ended (not a subagent's): deliver the wakes kept for it, once the pane has settled
-      if (body?.event === 'turn.end' && !body.agentId && typeof body.session === 'string' && pendingWakes.has(body.session)) {
+      // a headless child's end is not this session's: its kept wakes stay
+      const child = r?.ignored === 'headless child';
+      if (!child && body?.event === 'turn.end' && !body.agentId && typeof body.session === 'string' && pendingWakes.has(body.session)) {
         setTimeout(() => { latest = null; poll().then(() => pendingWakes.onStop(body.session)).catch((e) => console.error('[pending-wake] stop', e.message)); }, 3000).unref?.();
       }
-      if (body?.event === 'session.end' && typeof body.session === 'string') pendingWakes.forget(body.session);
+      if (!child && body?.event === 'session.end' && typeof body.session === 'string') pendingWakes.forget(body.session);
       const { peer: _peer, ...rest } = r || {};
       return json(res, 200, rest);
     }
@@ -4276,7 +4277,7 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, l
 // ===== END INTEGRATION BLOCK =====
 
 const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
-  suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed) => { if (!isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) return; if (suggestions.openOf(n).length) ownerAnswered(n, text, 'mac'); askReply.heard(n, text, 'mac'); } },
+  suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed, { interactive = false } = {}) => { if (!interactive || !isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) return; if (suggestions.openOf(n).length) ownerAnswered(n, text, 'mac'); askReply.heard(n, text, 'mac'); } },
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // POST /api/remote/v1/stops from the Mac Stop hook (token of a `remote` client)

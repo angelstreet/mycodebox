@@ -69,6 +69,7 @@ export function validateStop(b, now = Date.now()) {
   out.stop_hook_active = b.stop_hook_active === true;
   // the last prompt typed on the Mac (still raw): the owner's yes / no on suggestions is read from it
   if (typeof b.last_prompt === 'string' && b.last_prompt.trim()) out.last_prompt = clean(b.last_prompt).slice(0, 1000);
+  if (b.prompt_interactive === true) out.prompt_interactive = true;   // the hook saw an interactive entrypoint (not `claude -p`)
   out.takes_reflect = b.takes_reflect === true;   // hook copies from 2026-11-26 wait for a flagged reflection answer under the loop guard
   const at = b.at ? tms(b.at) : null;
   out.at = at != null && Math.abs(at - now) < 10 * 60e3 ? at : now;   // the Mac's clock is only believed when close to ours
@@ -195,7 +196,7 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
     // configured local checkout gets a path that does not exist, so every evaluation finds no repository and escalates.
     if (v.first_prompt && goals) { try { goals.capture(name, v.first_prompt, 'mac-first-prompt'); } catch { /* best effort */ } }
     // suggestions (suggestions.js): first what the owner typed since the last stop (each prompt once), then what this turn lists or answers
-    if (suggestions && v.last_prompt && v.prompt_at && v.prompt_at !== s.answerPromptAt) { s.answerPromptAt = v.prompt_at; try { suggestions.ownerTyped(name, v.last_prompt, s.lastSendText ? [{ sig: promptSig(s.lastSendText), by: 'manager' }] : []); } catch (e) { console.error('[remote] suggestions answer', e.message); } }
+    if (suggestions && v.last_prompt && v.prompt_at && v.prompt_at !== s.answerPromptAt) { s.answerPromptAt = v.prompt_at; try { suggestions.ownerTyped(name, v.last_prompt, s.lastSendText ? [{ sig: promptSig(s.lastSendText), by: 'manager' }] : [], { interactive: v.prompt_interactive === true }); } catch (e) { console.error('[remote] suggestions answer', e.message); } }
     try { suggestions?.note(name, stopText(v), t); } catch (e) { console.error('[remote] suggestions', e.message); }
     // Deterministic done check (harness-done-honest 2026-11-11, the same words as done-check.js (F)): a done line that says the work is not done, or
     // lacks `goal: achieved` + evidence, is answered at once through the hook; it only refuses a done line, so it is live. Once per done line.
