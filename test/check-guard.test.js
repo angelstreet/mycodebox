@@ -5,7 +5,9 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDoneCheck } from '../done-check.js';
 import { createOwnJobs } from '../own-jobs.js';
-import { checksSkip, heldByDraft } from '../check-guard.js';
+import { checksSkip, heldByDraft, noticeSkip } from '../check-guard.js';
+import { createPush, createAlerts, tierConfig } from '../push.js';
+import { itemSession } from '../focus-projects.js';
 import { tmp } from './helpers-tmp.js';
 
 const NO_BUGS = 'STATUS: done — example work merged · closing review: docs none needed · leftovers none · unverified none';
@@ -87,4 +89,32 @@ test('server.js wires both rules to the checks, and leaves ordinary sends alone'
   assert.match(src, /draftNow: checkDraft, skipSession: checksSkip,/);
   assert.match(src, /canSend: \(n\) => !checksSkip\(n\) && canType\(n\), hasDraft: checkDraft,/);
   assert.equal(src.match(/checksSkip\(/g).length, 2);   // harnessSend and the own-job canSend: not the API send, queue or lane notes
+});
+
+test('a notice about a zz- session is not pushed, queued or listed; every other notice still is', async () => {
+  const hidden = (item) => noticeSkip(itemSession(item), {});
+  const push = createPush({ stateDir: tmp('zz-notice-'), hidden, log: { error() {} } });
+  const sent = [];
+  let t = Date.parse('2026-10-05T12:00:00Z');
+  const a = createAlerts({ push: { notify: async (i) => { sent.push(i.title); return push.notify(i); }, record: push.record }, hidden, now: () => t,
+    tiering: { config: () => tierConfig({}), managerSessions: () => [] } });
+  for (const s of ['zz-throwaway', 'real']) {
+    a.alert(`${s}:waiting`, { title: `${s} needs you`, url: `/?s=${s}` });                 // digest tier
+    a.alert(`${s}:asks`, { title: `${s} urgent`, url: `/?s=${s}`, priority: 'urgent' });   // interrupt tier
+    a.queueDigest(`integration:${s}`, { title: `${s} merged`, meta: { session: s } });
+    await push.notify({ title: `${s} queued message sent`, url: `/?s=${s}` });
+    push.record({ session: s, title: `${s} recorded` });
+  }
+  assert.deepEqual(a.pendingDigest().map((p) => p.key), ['real:waiting', 'integration:real']);
+  assert.deepEqual(sent, ['real urgent']);
+  assert.deepEqual(push.feedSince(0).map((i) => i.title), ['real urgent', 'real queued message sent', 'real recorded']);
+  // an owner alert whose title only mentions a zz- name is about its own session, so it stays
+  assert.equal(noticeSkip(itemSession({ key: 'manager-agent:manager-fresh-failed-zz-x', url: '/' }), {}), false);
+  assert.equal(noticeSkip('zz-x', { GHOSTY_ZZ_NOTIFY: '1' }), false);
+});
+
+test('server.js hides zz- notices from both the push feed and the alerts', () => {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(src, /createPush\(\{ stateDir: STATE_DIR, hidden: noticeHidden \}\)/);
+  assert.match(src, /createAlerts\(\{ push, hidden: noticeHidden,/);
 });

@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Test sessions no longer notify you** — notices about throwaway `zz-` sessions are not pushed, queued for the summary or listed · area: sessions
 - **You are told when the manager's nightly restart fails** — a notice gives the reason, another says how many feedback drafts were set aside and where; parking a session that closed together with Claude now succeeds · area: sessions
 
 - **The "manager held" alert says why** — it now quotes the restart script's own reason instead of guessing that unsent text is the cause · area: sessions
