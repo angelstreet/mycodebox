@@ -1625,8 +1625,8 @@ const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, l
     catch { await managerEvents.record({ key: `suggestions-dup:${name}`, title: `${name}: an approved suggestion may repeat another session's work (pass it on with SendMessage)`, body: String(text).slice(0, 300), url: '/', priority: 'default' }).catch(() => {}); }
   } });
 // Every approval starts its round here (triage, second opinion, a parked or typed owner / manager yes).
-// A tester only tests, then closes (owner 2026-11-30): an approval for one starts no round; once it is closed its unbuilt items go to the
-// manager's backlog like any closed session's.
+// A tester only tests, then closes (owner 2026-11-30): an approval for one starts no round; its approved items are the manager's backlog
+// at once (suggestionBacklog), and the manager starts a Sonnet builder.
 const startRound = (name, approved) => { if (testerWorker.judged(name)) { console.log(`[suggestions] ${name} is a tester: no build round`); return Promise.resolve(null); }
   void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
@@ -1635,6 +1635,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   // the owner reads a suggestion in everyday words (suggestion-plain.js)
   askPlain: (prompt) => askOpusOnAccounts(prompt, { system: PLAIN_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-plain'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion plain words' }).catch(() => {}); } }),
   onApproved: startRound,
+  tester: (n) => testerWorker.judged(n),   // a tester's approved items go to the manager, never back to it (owner 2026-11-30)
   onReconsidered: (name, answered) => {
     if (!answered.length) return;
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
@@ -1723,13 +1724,14 @@ async function runningSession() {
 async function suggestionBacklog() {
   let live;
   try { live = new Set((await listSessions()).map((x) => x.name)); } catch { return []; }
-  return suggestions.backlog((name) => live.has(name));
+  // a tester only tests (owner 2026-11-30): its approved items are the manager's at once, as a closed session's
+  return suggestions.backlog((name) => live.has(name) && !testerWorker.judged(name));
 }
 async function tellBacklog() {
   const fresh = (await suggestionBacklog()).filter((b) => !b.told);
   if (!listOk || !fresh.length) return;   // a failed tmux list would call every session gone
   for (const b of fresh.slice(0, 10)) {
-    await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
+    await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (${String(b.session).startsWith('tester-') ? 'a tester only tests: start a Sonnet builder' : 'the session is gone'})`,
       body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
       url: '/', priority: 'low' }).catch(() => {});
     suggestions.backlogTold([b]);   // saved item by item: a restart mid-list repeats none

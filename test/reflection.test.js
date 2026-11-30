@@ -8,7 +8,7 @@ import { tmp } from './helpers-tmp.js';
 import { createGoalGate, reflectionEligible } from '../goal-check.js';
 import { createDoneCheck, MESSAGE_HOLD_MS } from '../done-check.js';
 import { createFinalAccept } from '../final-accept.js';
-import { isReflectionAsk, reflectionQuestion, ASK_WORDS } from '../reflection.js';
+import { isReflectionAsk, reflectionQuestion, testerTriageMessage, ASK_WORDS } from '../reflection.js';
 import { roundLineOf, provenItems, ambiguousAnswer, bareNumbersOk, createSuggestions, suggestionsIn, saysNoSuggestions, answersOf, isOwnerTyped, createTypedLog } from '../suggestions.js';
 import { createGoalStore, approvedRound, worthAGoal } from '../goal-check.js';
 import { MAX_ASKS_PER_TICK, ASK_MAX_LOAD_PER_CORE } from '../done-check.js';
@@ -614,13 +614,24 @@ This is live.`;
   assert.deepEqual(suggestionsIn('Suggestion 1: fix the slow test.').map((x) => x.text), ['fix the slow test.']);
 });
 
-test('a tester that recorded its verdict gets no reflection question: it only tests, then closes (owner 2026-11-30)', async () => {
+test('a tester that recorded its verdict gets the tester question: suggestions go to the manager, it builds none (owner 2026-11-30)', async () => {
   const r = rig({ parts: PARTS, testsOnly: (n) => n === 'tester-abc' });
   r.turn(VERIFIED, 'tester-abc');
-  const first = await r.dc.tick();
-  assert.deepEqual(first.goalCheck.reflected, [], 'no reflection for the tester');
-  assert.equal(reflections(r.sent).length, 0);
+  assert.deepEqual((await r.dc.tick()).goalCheck.reflected, ['tester-abc']);
+  const q = reflections(r.sent).map(([, x]) => x);
+  assert.equal(q.length, 1);
+  assert.match(q[0], /You only test: build NONE/);
+  assert.match(q[0], /They go to the manager/);
+  assert.doesNotMatch(q[0], /Leftovers of THIS task|Should I do them/);
   const o = rig({ parts: PARTS, testsOnly: (n) => n === 'tester-abc' });
   o.turn(VERIFIED, 'dev');
-  assert.deepEqual((await o.dc.tick()).goalCheck.reflected, ['dev'], 'any other session is still asked');
+  await o.dc.tick();
+  assert.match(reflections(o.sent)[0][1], /Leftovers of THIS task/, 'any other session keeps the usual question');
+});
+
+test('testerTriageMessage: names the approved and the refused numbers, says build nothing, never "build now"', () => {
+  const m = testerTriageMessage([{ n: 1, decision: 'yes', text: 'a' }, { n: 2, decision: 'no', text: 'b' }, { n: 3, decision: 'yes', text: 'c' }]);
+  assert.match(m, /approved: 1, 3; not done: 2/);
+  assert.match(m, /Build nothing/);
+  assert.doesNotMatch(m, /build now|new round/i);
 });
