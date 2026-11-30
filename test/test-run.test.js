@@ -4,7 +4,7 @@ import { writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { select, ticket } from '../scripts/test-run.js';
+import { BIG_RUN, laneRun, select, slotsFor, ticket } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -71,21 +71,93 @@ test('select: every browser file of this repo is reached by some test, without t
   }
 });
 
-test('ticket: two slots, a third waits, a dead holder is taken over', async () => {
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const held = (dir) => readdirSync(dir).sort();
+
+test('ticket: the last slot is the lane\'s, every other run shares the rest', () => {
+  assert.deepEqual(slotsFor(2, false), [0]);
+  assert.deepEqual(slotsFor(2, true), [1, 0], 'its own first, so the shared one stays free');
+  assert.deepEqual(slotsFor(4, false), [0, 1, 2]);
+  assert.deepEqual(slotsFor(1, false), [0], 'one slot: nothing to reserve (the run while queued sets TEST_SLOTS=1)');
+  assert.deepEqual(slotsFor(1, true), [0]);
+});
+
+test('ticket: a session run holding its ticket never delays the lane; a second session run waits', async () => {
   const dir = tmp('slots-');
   const quiet = () => {};
-  const r1 = await ticket({ dir, slots: 2, pid: process.pid, log: quiet });
-  const r2 = await ticket({ dir, slots: 2, pid: process.pid, log: quiet });
+  const session = await ticket({ dir, slots: 2, log: quiet });
   let got = false; const logs = [];
-  const p3 = ticket({ dir, slots: 2, pid: process.pid, log: (m) => logs.push(m), pollMs: 20 }).then((r) => { got = true; return r; });
-  await new Promise((r) => setTimeout(r, 80));
-  assert.equal(got, false); assert.equal(logs.length, 1);
-  r1(); const r3 = await p3; assert.equal(got, true);
-  r2(); r3();
+  const second = ticket({ dir, slots: 2, log: (m) => logs.push(m), pollMs: 20 }).then((r) => { got = true; return r; });
+  await pause(80);
+  assert.equal(got, false, 'the free slot is kept for the lane'); assert.deepEqual(held(dir), ['slot-0']);
+  assert.equal(logs.length, 1); assert.match(logs[0], /1 of 2 this run may take is in use \(one is kept for the integration lane\)/);
+  const laneLogs = [];
+  const lane = await ticket({ dir, slots: 2, lane: true, log: (m) => laneLogs.push(m) });
+  assert.deepEqual(laneLogs, [], 'no wait'); assert.deepEqual(held(dir), ['slot-0', 'slot-1'], 'two big runs, never a third');
+  lane(); await pause(60);
+  assert.equal(got, false, 'a freed lane slot stays the lane\'s');
+  session(); (await second)();
+  assert.match(logs[1], /got a ticket after \d+ s/);
+});
+
+test('ticket: the lane takes the shared slot when its own is held, waits when both are, and gets the next free one first', async () => {
+  const dir = tmp('slots-');
+  const quiet = () => {};
+  writeFileSync(path.join(dir, 'slot-1'), String(process.pid));   // a checkout older than the reservation
+  const shared = await ticket({ dir, slots: 2, lane: true, log: quiet });
+  assert.deepEqual(held(dir), ['slot-0', 'slot-1']);
+  const order = [];
+  const waiting = ticket({ dir, slots: 2, log: quiet, pollMs: 2000 }).then((r) => { order.push('session'); return r; });
+  await pause(30);
+  const lane = ticket({ dir, slots: 2, lane: true, log: quiet, pollMs: 20 }).then((r) => { order.push('lane'); return r; });
+  await pause(60);
+  assert.deepEqual(order, [], 'both slots taken: the cap holds for the lane too');
+  shared(); const release = await lane;
+  assert.deepEqual(order, ['lane']);
+  release(); (await waiting)();
+});
+
+test('ticket: a dead holder is taken over', async () => {
+  const dir = tmp('slots-');
+  const quiet = () => {};
   writeFileSync(path.join(dir, 'slot-0'), '999999999'); writeFileSync(path.join(dir, 'slot-1'), '999999998');   // dead pids
   const r4 = await ticket({ dir, slots: 2, pid: process.pid, log: quiet, pollMs: 20 });
   assert.equal(readFileSync(path.join(dir, 'slot-0'), 'utf8'), String(process.pid));
   r4(); assert.equal(existsSync(path.join(dir, 'slot-0')), false);
+});
+
+test('the lane turn is known by TEST_LANE or, until the lane server has restarted, by its state dir; a queued run is not it', () => {
+  assert.ok(laneRun({ TEST_LANE: '1' }));
+  assert.ok(laneRun({ GHOSTY_STATE_DIR: '/x/integration/tmp/int-1a2b3c' }));
+  assert.ok(laneRun({ GHOSTY_STATE_DIR: '/x/integration/tmp/int-1a2b3c-b2' }));
+  assert.ok(!laneRun({ GHOSTY_STATE_DIR: '/x/integration/tmp/int-1a2b3c-t' }));
+  assert.ok(!laneRun({ GHOSTY_STATE_DIR: '/tmp/ghosty-test-abc' }));
+  assert.ok(!laneRun({}));
+});
+
+test('TEST_LANE=1 gives a big run the lane ticket, and the tests it starts do not inherit it', { timeout: 120000 }, async () => {
+  const slots = tmp('slots-');
+  writeFileSync(path.join(slots, 'slot-0'), String(process.pid));   // a session's big run
+  const d = tmp('big-run-');
+  const files = Array.from({ length: BIG_RUN }, (_, i) => path.join(d, `t${i}.test.js`));
+  for (const f of files) writeFileSync(f, "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('x', () => assert.equal(process.env.TEST_LANE, undefined));\n");
+  const env = { ...process.env, TEST_SLOT_DIR: slots }; delete env.NODE_TEST_CONTEXT; delete env.TEST_SLOTS; delete env.TEST_LANE; delete env.GHOSTY_STATE_DIR;   // either would make the "other" run the lane's inside a lane test
+  const start = (extra) => {
+    const child = spawn(process.execPath, [new URL('../scripts/test-run.js', import.meta.url).pathname, ...files], { env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const run = { child, out: '', exited: new Promise((r) => child.on('close', r)) };
+    child.stdout.setEncoding('utf8'); child.stdout.on('data', (s) => { run.out += s; });
+    return run;
+  };
+  const lane = start({ TEST_LANE: '1' });
+  assert.equal(await lane.exited, 0, lane.out);
+  assert.doesNotMatch(lane.out, /waiting for a ticket/);
+  assert.match(lane.out, new RegExp(`ℹ pass ${BIG_RUN}\n`));
+  const other = start({});
+  const end = Date.now() + 30000;
+  while (!/waiting for a ticket/.test(other.out) && Date.now() < end) await pause(50);
+  assert.match(other.out, /waiting for a ticket/);
+  assert.doesNotMatch(other.out, /ℹ pass/);
+  other.child.kill('SIGKILL'); await other.exited;
 });
 
 test('the scope is repeated under the totals in their ℹ form', async () => {
