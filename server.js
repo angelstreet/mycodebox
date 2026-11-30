@@ -154,7 +154,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
-import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
+import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
@@ -1465,7 +1465,23 @@ const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => refle
   onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) { noteReadyToClose(name); testerWorker.roundDone(name); } if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
 // Sessions the manager started (manager-owned.js, owner 2026-11-26): their questions and suggestions are the manager's, never the owner's.
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
-const managerOwned = (name) => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions }))(name);
+// A spawner counts while it is a local agent session that runs now (a Mac row has no pane to type into).
+const liveAgentSession = (n) => { const st = latest?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
+const managerOwnedFn = () => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: liveAgentSession }));
+const managerOwned = (name) => managerOwnedFn()(name);
+// Sessions an agent session spawned answer to that spawner (owner 2026-11-30, manager-owned.js routeOf): the live spawner, or null.
+const starterOf = (name) => managerOwnedFn().starterOf(name);
+// Types a stop of `child` into its spawner's pane, once per question (a live prompt and its settled stop are one ask).
+const starterAsked = new Map();   // child -> sig of the last ask sent
+function askStarter(child, starter, text) {
+  const open = suggestions.openOf(child);
+  const what = open.length ? `${open.length} improvement suggestion(s): ${open.map((i) => `${i.n}. ${i.text.slice(0, 60)}`).join(' | ')}` : text;
+  const sig = shortHash(`${starter}\n${what}`);
+  if (starterAsked.get(child) === sig) return;
+  starterAsked.set(child, sig);
+  logEvent({ type: 'starter-ask', session: child, starter, text: String(what || '').slice(0, 200) });
+  harnessSend(starter, starterAskText(child, starter, what, { suggestions: open.length })).catch((e) => console.error('[starter-route]', e.message));
+}
 // Under 300 characters of an event body: what the manager reads and how it answers.
 function managerAskBody(name, text) {
   const open = suggestions.openOf(name);
@@ -1725,6 +1741,7 @@ function guardOwnerChoice(req, session, by, payload) {
   const open = suggestions.openOf(session);
   if (!open.length || fromOwnerUi(req, by)) return payload;
   if (by === MANAGER_ACTOR && managerOwned(session)) return managerChoice(session, open.map((i) => i.n), payload);
+  if (by && by === starterOf(session)) return managerChoice(session, open.map((i) => i.n), payload);   // its live spawner answers (owner 2026-11-30)
   if (payload.key !== undefined || answersOf(payload.keys, open.map((i) => i.n))) throw httpError(409, `${session} has ${open.length} improvement suggestion(s) only the owner may answer (dashboard, or typed in the session): "${by}" cannot say yes or no for them`);
   if (/^\/(?:exit|quit)$/.test(String(payload.keys || '').trim())) return payload;   // a command with a note appended is no command
   return { ...payload, keys: `${payload.keys || ''}\n[mycodebox: this message is from "${by}", not the owner's answer to your ${open.length} open improvement suggestion(s). Build none of them.]` };
@@ -1745,6 +1762,7 @@ function recordChoice(req, session, by, payload) {
   if (payload.key !== undefined) return;
   if (fromOwnerUi(req, by)) ownerAnswered(session, String(payload.keys || ''), 'dashboard');
   else if (by === MANAGER_ACTOR && managerOwned(session) && suggestions.openOf(session).length) ownerAnswered(session, String(payload.keys || ''), 'send', 'manager');
+  else if (by && by === starterOf(session) && suggestions.openOf(session).length) ownerAnswered(session, String(payload.keys || ''), 'send', by);
 }
 // A Mac row has no pane to type into: the owner's yes / no is recorded here and the manager passes it to the session. Nothing else can be sent.
 function answerRemote(req, session, by, payload) {
@@ -2114,6 +2132,9 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   if ((kind === 'waiting' || kind === 'asks') && finalAccepted(session) && !suggestions.openOf(session).length) return;   // accepted final: no new ask, no push
   if (kind === 'done' && heldDone(session)) return;   // not done while the suggestions question is not answered (suggestions.js)
   if ((kind === 'waiting' || kind === 'asks') && loadOwnerHiddenSessions().includes(session)) return;   // the manager's own session (and the shadow standby) never pushes the owner
+  // a session spawned by a live agent session asks that spawner, never the owner (owner 2026-11-30): a settled stop reaches it through the manager's
+  // escalation (onStarterItem), a suggestion list from here; a live prompt is typed there once it settles
+  if (kind === 'waiting' || kind === 'asks') { const st = starterOf(session); if (st) { if (kind === 'asks') askStarter(session, st, meta?.question || body); return; } }
   // a needs-owner stop on something to look at is reviewed by ghosty before the owner hears of it (ui-review-ask.js)
   if (!reviewed && askReviewOn() && askReview.takeAlert(session, { kind, state: stateHint, status: meta?.status, text: meta?.closing || closingTextOf(latest?.status?.[session]?.stall) },
     (note) => notifySession(session, kind, note ? `${note.split('\n')[0]}\n${body || ''}\n${note.split('\n').slice(1).join('\n')}` : body, meta, stateHint, true))) return;
@@ -2319,14 +2340,14 @@ async function pollOnce() {
     if (heldNow) pendingDone.add(s.name); else pendingDone.delete(s.name);
     // a needs-owner stop of an owner-started session: checked before the owner hears of it (owner-stop-triage.js); a new turn drops the old check
     const stopLine = doneText ? lastStatus(doneText) : null;
-    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !starterOf(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
     else if (state === 'working' || (state === 'done' && doneText)) ownerStopTriage.clear(s.name);
 
     // Notifications: transitions only, never on first sight.
     if (t.prevState !== undefined && t.prevState !== state) {
       if (state === 'waiting') notifySession(s.name, 'waiting', waitReason || 'needs input');
       // a manager-started session that ends asking is not announced to the owner as done either
-      else if (state === 'done' && t.realWork && NTFY_DONE && !(/^needs-/.test(lastStatus(doneText)?.kind || '') && managerOwned(s.name))) notifySession(s.name, 'done', lastMessage || 'turn finished');
+      else if (state === 'done' && t.realWork && NTFY_DONE && !(/^needs-/.test(lastStatus(doneText)?.kind || '') && (managerOwned(s.name) || starterOf(s.name)))) notifySession(s.name, 'done', lastMessage || 'turn finished');
     }
     if (state === 'done') t.realWork = false;
     t.prevState = state;
@@ -2373,6 +2394,7 @@ async function pollOnce() {
       ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
+      ...(() => { const st = starterOf(s.name); return st ? { starter: st } : {}; })(),   // its live spawner answers it (owner 2026-11-30): never the owner's turn
       ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
       ...(() => { const f = standbyFlagsOf(s.name); return { managerSession: loadManagerSessions().includes(s.name) || f.standby, standby: f.standby, hidden: f.hidden }; })(),   // operational manager stops are not NEEDS YOU; a standby in shadow is hidden entirely
       stall: stallOf(s.name),
@@ -3013,7 +3035,9 @@ promptSenders.seed(LOG_FILE).catch(() => {});
 // not answers to a stop, and the owner round-trip counters must not count them.
 async function harnessSend(name, text) {
   noCheckIn(name);
-  if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
+  const spawner = starterOf(name);
+  if (spawner) text = forStarterSession(text, spawner);   // needs-starter (owner 2026-11-30)
+  else if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
   const r = await sendKeys(name, text, true, { by: 'harness' });
   if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
   logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200), ...checklistFields(text) });
@@ -4585,6 +4609,8 @@ server.listen(PORT, HOST, async () => {
   setInterval(() => ownJobs.tick().catch((e) => console.error('[own-jobs] tick', e.message)), 20000).unref?.();
   await initManager({
     managerStarted: managerOwned,
+    starterOf,
+    onStarterItem: (it) => askStarter(it.session, it.starter, it.question),
     ownerChoice: (n) => suggestions.awaiting(n),   // open suggestions or an unanswered reflection question: nothing is answered automatically
     finalAccepted,
     handedOff,
