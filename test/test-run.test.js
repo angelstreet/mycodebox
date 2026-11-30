@@ -4,7 +4,7 @@ import { writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'no
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { BIG_RUN, KEPT, laneRun, select, slotsFor, ticket } from '../scripts/test-run.js';
+import { BIG_RUN, KEPT, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -219,4 +219,22 @@ test('a red run read through a slow pipe still ends with every failing name and 
   assert.match(out, /✖ failing tests:[\s\S]*the one that fails/);
   assert.match(out, /ℹ fail 1\n/);
   assert.match(out, /ℹ scope 1 of \d+ test files \(files given\)\n$/);
+});
+
+test('a run ends what its tests left behind, and nothing that only names its folder', { skip: process.platform !== 'linux' && 'needs /proc' }, async (t) => {
+  const dir = tmp('left-'), other = tmp('left-other-');
+  const idle = (opts, ...argv) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ...argv], { stdio: 'ignore', detached: true, ...opts });
+  const byEnv = idle({ cwd: other, env: { ...process.env, TMPDIR: dir } });
+  const byCwd = idle({ cwd: dir, env: { ...process.env, TMPDIR: other } });
+  const bystander = idle({ cwd: other, env: { ...process.env, TMPDIR: dir + '-sibling' } }, dir + '/test-run.out');
+  const all = [byEnv, byCwd, bystander];
+  t.after(() => all.forEach((c) => { try { c.kill('SIGKILL'); } catch { /* gone */ } }));
+  await Promise.all(all.map((c) => new Promise((r) => c.once('spawn', r))));
+  assert.deepEqual(leftoversOf(dir).sort(), [byEnv.pid, byCwd.pid].sort());
+  const ended = [byEnv, byCwd].map((c) => new Promise((r) => c.once('exit', r)));
+  assert.equal(await endLeftovers(dir, { graceMs: 100 }), 2);
+  await Promise.all(ended);
+  assert.deepEqual(leftoversOf(dir), []);
+  assert.equal(bystander.exitCode, null);
+  assert.equal(bystander.signalCode, null);
 });

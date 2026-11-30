@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Less dashboard CPU for the project list, and tests no longer leave processes behind** — the folder scan starts about 1/5 of the git processes it did (257 instead of 1319 on codebox, about 2 s of CPU instead of 12-14 s per scan) with the same list and refresh time; the test runner now ends whatever a run's tests left running (private tmux servers and stand-in agents had stayed for up to 37 h) · area: performance
+
 - **An unsent numbered list is protected too** — in Codex and MiniMax, a message you had typed as a numbered list was taken for a menu, so a manager or automatic send could submit it with its own text; long MiniMax drafts that scroll in their box were missed as well. Both are held now · area: dashboard
 
 - Main red retry, round 2: a branch returned because main is red is queued again on every move of main for 24 h (no count that unrelated merges use up), also after a direct push, keeps its manager or owner approval, and its session is told when the lane stops; a repo with its own `baseTest` is checked even when its tests name no files · area: integration lane
