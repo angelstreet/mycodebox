@@ -86,6 +86,17 @@ test('telling us a secret is a handover too, without any of the usual verbs (bug
   }
 });
 
+test('the same ask in another word order, or with the secret named first, is a handover too', () => {
+  for (const t of [
+    'Text your Mac password to me.', 'Read your passcode out to me.', 'Forward your API token to us.', 'Your Mac password: text it to me.',
+    'Your phone PIN, dictate it to us.', 'It needs your Mac password; text me it.', 'Read it out: your iPhone passcode.',
+    'Dictate to me your Mac password.', 'Forward me your password.', 'Hand over your passcode.', 'Slack me the API token.',
+  ]) assert.equal(asksOwnerForValue(t, { secretOnly: true }), true, t);
+  for (const t of ['Text it to me when the install is finished.', 'Forward the token policy to me.', 'Type your Mac password when asked.']) {
+    assert.equal(asksOwnerForValue(t, { secretOnly: true }), false, t);
+  }
+});
+
 test('real secret asks stay refused through the whole gate, also next to a sign-in step', () => {
   for (const floor of FLOORS.filter((f) => f === 'credentials' || f === 'owner_fact')) {
     const why = floor === 'credentials' ? XCODE.why : 'Only you know this: it is your personal preference.';

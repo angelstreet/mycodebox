@@ -14,14 +14,20 @@ const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 export function summarize(out, code, sha) {
   const n = (k) => Number((new RegExp(`^ℹ ${k} (\\d+)`, 'm').exec(out) || [])[1] || 0);
   const failing = [...new Set([...out.matchAll(/^✖ (.+?)(?: \(\d[\d.]*ms\))?$/gm)].map((m) => m[1]).filter((t) => t !== 'failing tests:'))];
-  const line = `full suite on main ${sha}: ${n('pass')} of ${n('tests')} passed`;
-  if (code === 0 && n('fail') === 0) return { summary: line, report: line, findings: [] };
-  const list = failing.slice(0, 20).map((t) => `- ${t}`).join('\n');
+  // plugin tests are not in node's totals; one that did not run is not a green day either
+  const bad = [...out.matchAll(/^test-run: (plugin tests of \S+ (?:FAILED|cannot run|SKIPPED, not checked)\b.*)$/gm)].map((m) => m[1]);
+  const ran = [...out.matchAll(/^test-run: claude plugin test (\S+)$/gm)].map((m) => m[1]);
+  const line = `full suite on main ${sha}: ${n('pass')} of ${n('tests')} passed${ran.length && !bad.length ? ` + plugin tests of ${ran.join(', ')}` : ''}`;
+  if (code === 0 && n('fail') === 0 && !bad.length) return { summary: line, report: line, findings: [] };
+  const names = bad.length ? [...new Set([...out.matchAll(/^\(fail\) (.+?)(?: \[\d[\d.]*ms\])?$/gm)].map((m) => m[1]))] : [];
+  const all = [...bad, ...names, ...failing];
+  const count = [`${n('fail')} failing`, bad.length ? 'plugin tests not green' : ''].filter(Boolean).join(', ');
+  const list = all.slice(0, 20).map((t) => `- ${t}`).join('\n');
   return {
-    summary: `${line}, ${n('fail')} failing`,
-    report: `${line}, ${n('fail')} failing (exit ${code}).\n\n${list}`,
-    findings: [{ key: 'full-suite:red', title: `Full test suite red on main (${n('fail')} failing)`,
-      body: `main ${sha}: ${failing.slice(0, 5).join('; ').slice(0, 260)}`, priority: 'high' }],
+    summary: `${line}, ${count}`,
+    report: `${line}, ${count} (exit ${code}).\n\n${list}`,
+    findings: [{ key: 'full-suite:red', title: `Full test suite red on main (${count})`,
+      body: `main ${sha}: ${all.slice(0, 5).join('; ').slice(0, 260)}`, priority: 'high' }],
   };
 }
 
