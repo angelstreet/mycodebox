@@ -434,14 +434,23 @@ functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `own
   and Ctrl-C pass. A send with `accept_final: true` is refused too (409; record it with `POST /api/manager/accept-final/:session`).
 The `continue` that Resume types is the dashboard's word, not the owner's, so it waits too (`by:"resume"`).
 Owner sends (what the owner types or taps in the dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
+**The sender of a note is checked** (2026-11-30, `sender-verify.js`, `test/sender-verify.test.js`; send, send-many and mockup objection only).
+For a loopback request the server finds the connecting process (`ss`) and walks up to the `tmux` pane it runs in. A caller found in a session
+cannot be recorded as `owner`, `unnamed`, a `mac:` session or another live session, and only a configured manager session can be
+`manager-agent`: it is recorded under its own session name (the reply carries `by` and `claimed`), so copied browser headers no longer count
+as the owner's screen. Its own name and script labels (`manager-watch`) stay. The journal's `send` / `send-queued` line has `from` (the found
+session) and `claimed` (when replaced). **Not verified, the claim is kept:** the browser through the tailnet proxy, services, a detached job
+(no pane above it), another box, a local process that goes through the proxy address, a client that hangs up before the answer, the name of a
+session that is no longer live, and any failure of `ss` / `tmux`. It is attribution, not authentication.
+
 **Who a request is from** (`api-extras.js` `senderOf`, every route that types for a request: send, send-many, "Decided for you" revert, mockup
 objection, park and account swap): its `by`; with none, `owner` only for the dashboard itself (`fromDashboard`: a browser user agent that is not
 headless **and** an `Origin` equal to the `Host`; neither alone, since the manager scripts sent the `Origin` header from `curl`). Anything else is
 `unnamed`, which is an automatic sender everywhere, not only for the hold: it needs a live agent pane, is logged and queued (`when:"idle"`) as
 `unnamed`, closes no owner ask, answers no suggestion and cannot `accept_final`. `POST /api/voice/answer` takes no `by`: from the dashboard (voice
 view, notification button) it is `owner-voice` and types as the owner; from anything else it is `unnamed`, is not recorded as the owner's choice,
-and gets 409 while the box holds unsent text. There is no login: a program that copies both headers, or sends `by:"owner"`, still passes as the
-owner for the hold. A script names itself anyway (`manager-watch`, `manager-fresh`; a test reads `scripts/` for this). `manager-fresh.sh`
+and gets 409 while the box holds unsent text. There is no login: a program that the check above cannot place in a session, and that copies both
+headers or sends `by:"owner"`, still passes as the owner for the hold. A script names itself anyway (`manager-watch`, `manager-fresh`; a test reads `scripts/` for this). `manager-fresh.sh`
 cancels a held `/exit` and exits 3 (nothing restarted: delivered later it would end the manager with nothing to relaunch it); a held nudge or
 kickoff stays queued. The open-suggestions note is never appended to a bare `/exit` or `/quit`.
 Paths that type with tmux itself check too:

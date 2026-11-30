@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The dashboard checks which session sent a note** — a session on this machine can no longer have its note recorded as yours, the manager's or another session's: it is recorded under its own name. Senders the dashboard cannot place in a session, such as background services, are recorded as before. · area: send
+
 - **You can see whether replies lost in a restart come back** — the server now records each late end-of-turn report, whether it was used or ignored and why, without the reply text · area: reporter
 
 - **The daily full check now tests the message reporter too** — its own tests run every day even when nothing in it changed, so a break caused from outside (such as a Claude Code upgrade) is reported by name; a run that skips them no longer counts as green · area: tests
