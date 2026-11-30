@@ -3022,6 +3022,8 @@ stays with the owner as a floor. No item goes to the manager any more. `reconsid
 parked with the owner or the manager before the rule once (`ledger.toRejudge` / `rejudged`, marked `rule: '2026-11-30'`; records `via:
 rejudge-20261130`); its yes items start a round and the session is told. The owner row's third column names why: `new feature: ...`,
 `adds or removes on screen: ...` or `floor: ...`.
+An internal publish is not the publishing floor (`INTERNAL_PUBLISH_RE`, 2026-11-30): a userinterface / tree / variant dev -> prod publish
+(owner 2026-11-28) and a dashboard `page publish` are masked before the FLOORS and `ownerOnly` checks; YouTube, blog, stores, npm stay floor.
 
 Owner: agents got stuck for ages waiting on suggestion answers. When a finished turn leaves open items in the ledger, the server starts ONE
 Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time per session) with the items and the session's goal.
