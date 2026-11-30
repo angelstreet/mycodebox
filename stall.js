@@ -596,11 +596,20 @@ export function mergeWaitOf(text) {
 }
 // A waiting / blocked line that starts by naming another session waits on that session's work, a merge in it included: not a request to merge
 // this one's, whose current branch the handoff would otherwise guess (2026-11-30). "session <name>" also names one that is gone; a bare name counts
-// only for a session in `peers` with a hyphen in its name (old logs hold sessions named "lane" and "merge"). The manager is no peer: its merge decision is asked for. A session named later in the line does not count.
-const PEER_WAIT_RE = /^(?:(?:on|for)\s+)?(?:the\s+)?((?:(?:other|another)\s+)?(?:(?:worker|peer)\s+session|session|worker|peer)\s+)?[`'"]?([\w.-]*\w)/i;
+// only for a session in `peers` with a hyphen in its name (old logs hold sessions named "lane" and "merge"). The manager is no peer: its merge decision is asked for. Apart from the two forms below, a session named later in the line does not count.
+// "the merge by <session>" and "merge of <session>'s fix" name it after the word merge: the same wait, unless "my" / "our" or "of (the) branch" follows (suggestion 1).
+const LEAD = '^(?:(?:on|for)\\s+)?(?:the\\s+)?';
+const PEER = '((?:(?:other|another)\\s+)?(?:(?:worker|peer)\\s+session|session|worker|peer)\\s+)?[`\'"]?([\\w.-]*\\w)';
+const PEER_WAIT_RES = [
+  new RegExp(LEAD + PEER, 'i'),
+  new RegExp(`${LEAD}merg(?:e|ing)\\s+by\\s+(?:the\\s+)?${PEER}(?!.*(?:\\b(?:my|our)\\b|\\bof\\s+(?:(?:the|this)\\s+)?branch\\b))`, 'i'),
+  new RegExp(`${LEAD}merg(?:e|ing)\\s+of\\s+(?:the\\s+)?${PEER}[\`'"]?['’]s\\b(?!.*\\b(?:my|our)\\b)`, 'i'),
+];
 function waitsOnPeer(text, peers) {
-  const m = PEER_WAIT_RE.exec(String(text || ''));
-  return !!m && m[2].includes('-') && !/manager/i.test(m[2]) && (!!m[1] || peers.includes(m[2]));
+  return PEER_WAIT_RES.some((re) => {
+    const m = re.exec(String(text || ''));
+    return !!m && m[2].includes('-') && !/manager/i.test(m[2]) && (!!m[1] || peers.includes(m[2]));
+  });
 }
 const requested = (text, re) => { for (const v of [String(text), ...textVariants(text)]) { const k = requestHit(v, re); if (k) return k; } return null; };
 // systemctl / pm2 commands stay hard: no deploy topic beside them.
