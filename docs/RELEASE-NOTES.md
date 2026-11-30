@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A password cannot slip into an owner question beside a sign-in step** — the own sign-in exception accepts only listed on-device steps and done / later answers; any other wording, and a request for a phone passcode, is checked as a secret request · area: sessions
 - **The MiniMax task bar is hidden in all its forms** — once the work finished, the bar ("✓ Tasks · 1 result ready") still showed as the reply · area: reader
 
 - **A session waiting on something is no longer left unwoken after a short last turn** — a pane ending on `STATUS: waiting` read as idle, which silently dropped its wake; it now counts as a finished turn, and any wake dropped before it was sent leaves a `parked_wake_dropped` record the daily health check counts · area: manager
