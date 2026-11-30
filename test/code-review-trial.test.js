@@ -34,7 +34,7 @@ test('dry: one row per merged request with findings and the cost proxy; nothing 
   await t.onLane(r, FINAL); await t.onLane(r, FINAL);
   for (const x of [req({ pushed: false }), req({ docsOnly: true }), req({ revertOf: 'int-1' })]) await t.onLane(x, FINAL);
   await t.onLane(req(), { final: false });
-  const rows = t.read();
+  const rows = t.read().filter((x) => !x.pending);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].model, 'fable'); assert.equal(rows[0].mode, 'dry');
   assert.equal(rows[0].findings[0].sev, 'medium'); assert.equal(rows[0].wouldBlock, false);
@@ -58,4 +58,23 @@ test('off by default, repos filter, a cap per day, an unreadable reply or a mode
   assert.match((await capped.t.onLane(req(), FINAL)).skipped, /over 1 reads today/);
   assert.equal((await mk({ reply: 'fine' }).t.onLane(req(), FINAL)).error, 'unreadable reply');
   assert.match((await mk({ reply: () => ({ ok: false, error: 'exit 1: limit' }) }).t.onLane(req(), FINAL)).error, /limit/);
+});
+
+test('a restart that cuts the read leaves a pending row; resume reads that request again once (bug-0a5458a7)', async () => {
+  const stateDir = tmp('crt-cut-');
+  const r = req();
+  const cfg = () => ({ mode: 'dry' }), diffOf = async () => ({ files: ['src/a.py'], diff: 'diff --git a/x b/x\n+ok\n' });
+  // the first process dies while the model reads
+  const first = createCodeReviewTrial({ stateDir, cfg, diffOf, ask: () => new Promise(() => {}) });
+  first.onLane(r, FINAL);
+  await new Promise((x) => setTimeout(x, 5));
+  assert.deepEqual(first.read().map((x) => !!x.pending), [true]);
+  // the next process: the final notice is not sent again, resume() reads it; a second resume does nothing
+  const next = createCodeReviewTrial({ stateDir, cfg, diffOf, ask: async () => ({ ok: true, text: 'NO FINDINGS' }) });
+  const out = await next.resume((id) => (id === r.id ? r : null));
+  assert.equal(out.length, 1); assert.deepEqual(out[0].findings, []);
+  assert.deepEqual(await next.resume(() => r), []);
+  assert.equal(next.read().filter((x) => !x.pending).length, 1);
+  // the cap counts results, not pending rows
+  assert.equal(next.read().filter((x) => x.pending).length, 1);
 });

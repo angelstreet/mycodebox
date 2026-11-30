@@ -1952,7 +1952,8 @@ other than the developer's (`fable` by default) with a reviewer prompt that asks
 (`GET /api/code-review/rows`): findings, the files matching the risky paths (migrations, `.sql`, auth / login / permissions, sudoers /
 secrets, deploy / infra / systemd / nginx dirs, deploy scripts, `safe-restart`, `.github/workflows/`), `wouldBlock` (a medium or high
 finding on a risky path: what would block in the target), and the cost proxy (`promptChars`, `replyChars`, `ms`; the CLI gives no
-token count). manager.json `codeReviewTrial`: `{ "mode": "off" | "dry" | "report", "repos": [...], "model": "fable", "maxPerDay": 40,
+token count). A read writes a `pending` row first; a restart that cuts it leaves only that row, and a minute after boot the server reads that request
+again (6 h window; `GET /api/code-review/rows` hides a pending row once its request has a result). manager.json `codeReviewTrial`: `{ "mode": "off" | "dry" | "report", "repos": [...], "model": "fable", "maxPerDay": 40,
 "risky": [regex] }`, read live (no restart); default `off`; `dry` writes rows only; `report` also sends the findings to the developer session, marked
 report only. The week's measure: reads, findings per read, findings confirmed by hand, `wouldBlock` count, median `ms`.
 
