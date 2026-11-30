@@ -355,7 +355,7 @@ export function reopenedMessage(ro) {
     + 'and end on the true word (running / waiting / failed with cause and plan) meanwhile. ' + followUpHint(ro.task);
 }
 
-export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, testerDoneOf = () => null, now = Date.now, mode = () => 'live', log = console } = {}) {
+export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, testerDoneOf = () => null, testsOnly = () => false, now = Date.now, mode = () => 'live', log = console } = {}) {
   const stFile = join(stateDir, 'goal-check.json');
   const journal = join(stateDir, 'goal-check.jsonl');
   let st = null;
@@ -372,6 +372,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   // The reflection decision for a done accepted with the goal met, or null (asked already, line not eligible, a turn from before the rollout).
   async function reflection(s, e, { goal, parts, sig }) {
     if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
+    if (testsOnly(s.name)) return null;   // a tester only tests, then closes: no suggestions, no build round (owner 2026-11-30)
     if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name), tester: testerDoneOf(s.name, s.text) })) return null;
     return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: reflectionQuestion({ manager: managerStarted(s.name) }), goal, parts, sig, textSig: textSigOf(s.text), turn: s.text };
   }

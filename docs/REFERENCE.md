@@ -2173,6 +2173,8 @@ Optional `"fixWindow": {"from": 1, "to": 6, "tz": "Europe/Zurich"}` (owner, 2026
 
 ## Tester after the deploy (owner 2026-11-29)
 
+**A tester only tests, then closes (owner 2026-11-30).** Once a `tester-*` session has recorded its verdict, the goal check asks it no reflection question (`goal-check.js` `testsOnly`) and an approval for it starts no build round (`server.js` `startRound`, `tester-worker.js` `judged`). Before, the reflection's approved suggestions came back as a new round: the tester wrote code, got a tester of its own and stayed open. Once it is closed, an unbuilt approved item of an older tester goes to the manager's backlog like any closed session's.
+
 Stage 5 of the five stages (`docs/v2/INTEGRATION-LANE.md`). On a final lane notice `deployed`, or `merged` when the request has no
 deploy scope, of a request that carries a task id and is not docs-only (a dashboard self-deploy with a restart: once that code is
 loaded, "Not before the code runs" below), `tester-worker.js` briefs a tester that is never the

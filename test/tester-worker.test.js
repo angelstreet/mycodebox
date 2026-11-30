@@ -324,3 +324,14 @@ test('a builder of approved suggestions gets a tester for code filed under anoth
   assert.deepEqual([row.started, row.developer, row.task], [true, 'tester-abc', TASK]);
   assert.equal(notDue(filed, FINAL, [], true), '');
 });
+
+test('judged: a tester-* session with a recorded verdict only tests (no reflection, no build round); before its verdict, or any other name, it is not', async () => {
+  const { w, started } = world('live');
+  await w.onLane(req(), FINAL);
+  const by = started[0].name;
+  assert.equal(w.judged(by), false, 'still testing');
+  await w.verdict({ request: req().id, verdict: 'pass', by, proof: '1. the page shows X\n2. npm test passes' });
+  assert.equal(w.judged(by), true);
+  assert.equal(w.judged('tester-close'), false, 'a work session named tester-close is not a tester');
+  assert.equal(w.judged('dev-1'), false);
+});
