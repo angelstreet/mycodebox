@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A branch that is red only because main is red is retried by the lane** — the lane re-runs the failing test files on main alone; when they fail there too, the request comes back as "main is red, nothing to fix on the branch" and is queued again by itself once the next merge moves main, so its author no longer rebases and force-pushes to retry · area: integration lane
+
 - **No 60 s hold for VirtualPyTest integrations, and a way to count what it costs** — the live config has had `settleMs: 0` since 2026-11-29; a test now pins that it removes the hold on a re-send too, and `scripts/hold-extra-runs.js` counts the extra lane runs and extra pushes since then · area: integration lane
 
 - **The "queued message not sent" notice also goes out with no restart** — the queue removes a message as soon as it has typed it, so the notice stayed silent outside restart recovery · area: sessions

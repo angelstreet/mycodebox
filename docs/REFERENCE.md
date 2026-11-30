@@ -2762,6 +2762,14 @@ repository, run by the server in its own clone, one request at a time per repo (
   text names the command (`integrate request <branch> [--repo r] [--mac l] --approved-by manager`), says only a manager session can run it and
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
+- **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` in `integration-lane.js`).** When a
+  run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
+  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off; a pytest
+  repo has no such block and is not checked). Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red:
+  ... nothing to fix on the branch") and, once a later lane merge moves the target past that commit, queued again by itself as a new request
+  (`by: lane`, `mainRedOf`, same session, deploy and worktree; at most 3 in a chain; never when the author requested the branch again). A run
+  with one failure of the branch's own is returned as before. The session is woken with the retry's result; it does not rebase, force-push or
+  request again. Tests: `test/integration-lane-main-red.test.js`.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view
   (`POST /api/integration/requests/:id/owner-approve { sha }`): that commit only, the owner's browser only, recorded `approved by owner`; the UI
   review is not waived. Who is refused and the limit of a login-free server: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md#infra-paths-and-manager-approval).

@@ -120,7 +120,7 @@ report() {
   case "$_state" in
     returned|returned_after_deploy|merged_ci_red|deploy_failed)
       _t=$(tail_of); [ -n "$_t" ] && printf '%s\n' "$_t"
-      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
+      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = main_red ]; then printf 'Main is red without your branch: nothing to fix. The lane queues it again by itself when main moves; do not rebase, force-push or request it again.\n'; elif [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
   esac
   [ -n "$_exit" ] || exit 1
   exit "$_exit"
