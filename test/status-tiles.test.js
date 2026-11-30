@@ -163,6 +163,8 @@ test('Testing: a tester at work leads with the session it tests; stopped and wai
   assert.match(html, /data-ts="tester-bb"/);
   assert.match(html, /dev-&lt;one&gt;/);
   assert.equal((html.match(/data-ts=/g) || []).length, 2);   // nothing to open for a tester not started yet
+  const starting = testingModel({ testers: [{ ...data.testers[0], state: 'starting' }] }, { now });
+  assert.doesNotMatch(testingRowsHtml(starting.rows), /data-ts|<svg/);   // no session to open yet
   const one = testingModel(data, { now, project: 'virtualpytest' });
   assert.deepEqual([one.count, one.title], [1, 'Testing · virtualpytest']);
   assert.notEqual(testingModel({ ...data, testers: [{ ...data.testers[0], state: 'working' }] }, { now }).key, m.key);
