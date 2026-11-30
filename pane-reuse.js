@@ -4,11 +4,12 @@
 // capture every PANE_REUSE_MAX_MS anyway, in case something changes the screen without output.
 export const PANE_REUSE_MAX_MS = Number(process.env.PANE_REUSE_MAX_MS) || 30000;
 
-// meta: { at: ms the last real capture started, winAct: window_activity (s) seen then }; snap: { depth, cols, rows, alt } of that
+// meta: { at: ms the last real capture started, winAct: window_activity (s) seen then, depth: lines captured then }; snap: { depth, cols, rows, alt } of that
 // copy; p: this tick's pane { winAct, depth, cols, rows, alt }. -> boolean
 export function paneReusable(meta, snap, p, now, maxMs = PANE_REUSE_MAX_MS) {
   if (!meta || !snap || !p?.winAct || meta.winAct !== p.winAct) return false;
   if (p.winAct >= Math.floor(meta.at / 1000)) return false;
   if (now - meta.at > maxMs) return false;
-  return snap.depth === p.depth && snap.cols === p.cols && snap.rows === p.rows && snap.alt === !!p.alt;
+  // the depth of the last real capture wins: a capture at a new depth with the same text does not replace the snapshot (2026-11-30)
+  return (meta.depth ?? snap.depth) === p.depth && snap.cols === p.cols && snap.rows === p.rows && snap.alt === !!p.alt;
 }

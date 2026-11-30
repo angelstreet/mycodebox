@@ -464,7 +464,7 @@ function readDisk() {
 // ---------------------------------------------------------------- tmp auto-clean + inodes
 // Test suites leak mkdtemp dirs in os.tmpdir() (2026-10-20: 186k entries ate every inode). Names of every
 // mkdtemp prefix (join of tmpdir and a literal) in test/ and scripts/; test/health-watch.test.js asserts the list stays complete.
-export const TMP_PREFIXES = ['dated-', 'dated-home-', 'last-send-', 'send-drill-', 'mask-rep-', 'tlog-', 'transcript-watch-', 'desktop-links-', 'ghosty-sessusage-', 'diskfull-', 'altscroll-', 'intlog-', 'cloud-', 'restart-check-', 'owner-stop-', 'srvreply-', 'reader-audio-', 'triage-acct-', 'ft-', 'fh-', 'deploy-live-', 'sc-since-', 'convo-', 'wakereplay-', 'wakeev-', 'dcl-', 'bd-', 'lease-health-', 'lease-orphan-', 'wt-prune-', 'scg-', 'poke-ret-', 'prune-daily-', 'cacct-', 'cacct-q-', 'dd-', 'dd-st-', 'owner-ask-', 'owner-ask-2-', 'owner-ask-badfloor-', 'owner-ask-d-', 'owner-ask-ok-', 'owner-push-', 
+export const TMP_PREFIXES = ['dated-', 'lease-ro-', 'lease-ro-tok-', 'lease-ro-tok2-', 'lt-unknown-', 'dated-home-', 'last-send-', 'send-drill-', 'mask-rep-', 'tlog-', 'transcript-watch-', 'desktop-links-', 'ghosty-sessusage-', 'diskfull-', 'altscroll-', 'intlog-', 'cloud-', 'restart-check-', 'owner-stop-', 'srvreply-', 'reader-audio-', 'triage-acct-', 'ft-', 'fh-', 'deploy-live-', 'sc-since-', 'convo-', 'wakereplay-', 'wakeev-', 'dcl-', 'bd-', 'lease-health-', 'lease-orphan-', 'wt-prune-', 'scg-', 'poke-ret-', 'prune-daily-', 'cacct-', 'cacct-q-', 'dd-', 'dd-st-', 'owner-ask-', 'owner-ask-2-', 'owner-ask-badfloor-', 'owner-ask-d-', 'owner-ask-ok-', 'owner-push-', 
   'ghosty-ac-', 'hv2-base-', 'tasks-', 'tasks-reopen-', 'tasks-live-', 'lv-nogit-', 'lane-live-', 'desktop-cfg-', 'rtsp-', 'rtsp-state-', 'jl-', 'cosync-', 'full-suite-', 'full-suite-state-', 'gtr-',
   'appr-origin-', 'auto-origin-', 'cbs-', 'ci-watch-', 'cs-', 'daily-', 'dec-origin-', 'diskguard-', 'done-check-', 'dr-',
   'fake-proc-', 'fake-run-', 'fallback-', 'fallback-node-', 'g8-', 'g8-daily-', 'ghosty-adopt-', 'ghosty-al-',
@@ -492,6 +492,7 @@ export const TMP_PREFIXES = ['dated-', 'dated-home-', 'last-send-', 'send-drill-
   'v2-r4gl-', 'v2-r5-', 'v2-score-', 'v2-score-v-', 'v2-store-', 'v2-store-api-', 'v2-sysops-', 'v2-sysops-verify-',
   'v2-sysops-verify2-', 'ui-overflow-', 'v2-ui-shots-', 'v2-ui-work-', 'v2-verify-', 'v2-verify06-', 'v2-verify2-', 'v2-verify3-',
   'v2-verify4-', 'v2-wiring-', 'v2-wt-', 'v2-wtr-', 'v2-wtverify-', 'voice-push-', 'vpt-lease-test-',
+  'ghosty-tbr-', 'lease-ro-', 'lease-ro-tok-', 'lease-ro-tok2-', 'lt-unknown-',
 ];
 export const TMP_MAX_AGE_MS = 2 * 3600e3, TMP_MAX_REMOVALS = 2000, TMP_BUDGET_MS = 20000;
 

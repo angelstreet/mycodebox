@@ -30,7 +30,7 @@
 # Session defaults to the tmux session, else FOUND_BUG_SESSION, else `mac` on a Mac, else `unknown`. Secrets are redacted server-side.
 # Exit: 0 filed; 2 refused (the rule is printed: no proof, no reason, or a reason that is no reason); 3 claim held by another; 5 manager unreachable (report queued, not lost); 1 error.
 
-CLIENT_SCRIPTS_VERSION=13  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=14  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 STATE_DIR="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}"
@@ -81,6 +81,7 @@ post_record() {
   if grep -q '"ok":true' "$OUT"; then
     _id=$(sed -n 's/.*"id":"\(bug-[0-9a-f]*\)".*/\1/p' "$OUT" | head -n 1)
     if grep -q '"duplicate":true' "$OUT"; then echo "already filed ($_id); not filed again"
+    elif grep -q '"tester":true' "$OUT"; then echo "filed $_id. You are a tester: do not claim or fix it; it is sent to another session."
     elif grep -q '"why":"fixing-now"' "$OUT"; then echo "filed $_id for the fix you are making now. Ship it, then run found-bug --resolve $_id --commit <sha|integration id>. If this session ends, or it is still open after 4 h, it is handled like any filed bug. On a Mac also run found-bug --claim $_id."
     else if grep -q '"blocking":true' "$OUT"; then echo "filed $_id (blocking). Filing is the last resort: if it turns out to be small, fix it yourself and run found-bug --resolve $_id"; else echo "filed $_id. Filing is the last resort: if it turns out to be small, fix it yourself and run found-bug --resolve $_id"; fi; fi
     return 0

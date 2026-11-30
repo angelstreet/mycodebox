@@ -132,7 +132,7 @@ import { createSessionNotes, carryNotes, hookDelivers } from './session-notes.js
 import { createOverlapGuard, DEFAULT_IGNORE } from './overlap-guard.js';
 import { createProgressWatch } from './progress-watch.js';
 import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.js';
-import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed } from './found-bugs.js';
+import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf } from './goal-check.js';
@@ -1081,7 +1081,8 @@ const foundBugs = createFoundBugs({ stateDir: STATE_DIR, proof: bugProof, commit
     url: `/?s=${encodeURIComponent(b.session)}`, priority: b.blocking ? 'high' : 'low', ntfyTags: 'bug', meta: { bug: { id: b.id, title: b.title, repo: b.repo, endpoint: b.endpoint, blocking: b.blocking, why: b.why, ...(b.test ? { test: true } : {}) } } }, 0);
   // bug-67c65223: a blocking filing goes to the bug drain first (it claims and starts a worker when it can); the manager hears of it
   // only through a `bug-drain-cannot` line when the drain cannot start it. Test reports and the GHOSTY_BUG_DRAIN_ON_BLOCKING=0 switch skip it.
-  if (b.blocking && !b.test && process.env.GHOSTY_BUG_DRAIN_ON_BLOCKING !== '0') {
+  // A tester's bug, blocking or not, goes the same way at once: the tester is never asked to fix it.
+  if ((b.blocking || testerFiled(b)) && !b.test && process.env.GHOSTY_BUG_DRAIN_ON_BLOCKING !== '0') {
     setTimeout(() => execFile(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'bug-drain-tick.js'), '--bug', b.id, '--json'],
       { env: { ...process.env, GHOSTY_STATE_DIR: STATE_DIR, GHOSTY_URL: `http://127.0.0.1:${PORT}` }, timeout: 300000 },
       (err) => { if (err) console.error('[found-bugs] drain for', b.id, String(err.message).slice(0, 200)); }), 3000).unref?.();
@@ -2145,7 +2146,7 @@ async function pollOnce() {
     else if (!p.dead) {
       const at = now;
       try { pane = await capturePane(s.name, depth); } catch { failed = true; }
-      if (!failed) captureMeta.set(s.name, { at, winAct: p.winAct });
+      if (!failed) captureMeta.set(s.name, { at, winAct: p.winAct, depth });   // the depth of this copy, even when its text is the same
     }
     const offline = p.dead || failed;
     const prev = lastSnapshots.get(s.name);
@@ -2156,7 +2157,7 @@ async function pollOnce() {
       if (changed) {
         lastSnapshots.set(s.name, { pane, act, cols: p.cols, rows: p.rows, alt: !!p.alt, depth });
         changedSessions.push(s.name);
-      }
+      } else if (prev.depth !== depth) lastSnapshots.set(s.name, { ...prev, depth });   // a viewer changed the depth, same text: not a change, but the copy is that deep now
     }
     const t = track.get(s.name) || { changeAt: 0, workingSince: null, lastWorkAt: 0, realWork: false, prevState: undefined, doneAt: null, ackFor: null, ackAt: null, reply: null, replyHash: null, contextLeft: null, model: null };
     // A change of capture depth (card opened/closed) or of window size (a card was fitted to the pane: the text only reflows) is not activity.
