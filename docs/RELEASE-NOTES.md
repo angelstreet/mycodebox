@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A test copy of the dashboard no longer reaches the real lab reservation list** — with a fake list configured, the lease reads and releases, the bug intake and the lease statistics now use the fake or nothing · area: leases
 - **Merge results for focus projects always reach the manager** — with Focus projects on, a VirtualPyTest or codebox result asked for by a session started in another project's folder was held back · area: needs-you
 - **A restored session keeps its project** — Focus projects still knows the project declared at its start after Resume or an account swap; another session reusing the name gets nothing · area: needs-you
 
