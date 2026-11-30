@@ -83,6 +83,26 @@ const PREAMBLE_STEP = /\b(?:first command|read the handover|write a short summar
 const oneLine = (item) => unmark(item.join(' ')).replace(/\s+/g, ' ').trim();
 const labelOf = (item) => { const t = unmark(item[0]).replace(/\s+/g, ' '); const c = /^(.{6,60}?):\s/.exec(t); return (c ? c[1] : t).slice(0, 120); };
 const wraps = (line) => /^\s{2,}\S/.test(line || '') && !/^\s*(?:\(?\d+[.)]|[-*•])\s/.test(line);
+// A line that bundles several numbered parts is judged as one, so a failure of any part reads as that line's number (T-261130-85569a,
+// 2026-11-30). Pure. -> how many parts: (1) (2).., or 1) 2).. / 1. 2.. at the start or after punctuation, in turn from 1.
+function partsIn(line) {
+  const after = '(?:^|[.;:!?,|/\\]]\\s+)';
+  return Math.max(...[(n) => `\\(${n}\\)`, (n) => `${after}${n}\\)`, (n) => `${after}${n}\\.`].map((marker) => {
+    let rest = String(line || ''), n = 0;
+    for (;;) {
+      const m = new RegExp(`${marker(n + 1)}\\s+(?=\\S)`).exec(rest);
+      if (!m) return n;
+      rest = rest.slice(m.index + m[0].length); n++;
+    }
+  }));
+}
+// Pure. The warning said when a task is opened with such a line; '' when there is none.
+export function bundleWarning(lines = []) {
+  const found = lines.map((l, i) => [i + 1, partsIn(l)]).filter(([, parts]) => parts > 1);
+  if (!found.length) return '';
+  return `Warning: ${found.map(([n, parts]) => `"Done when" line ${n} bundles ${parts} numbered parts`).join('; ')}. A line is checked as one, so a failure of any part reads as that line: `
+    + 'put one part on each line when writing the list; on a list already recorded, name the part in that line\'s result.';
+}
 export const taskPartsOf = (prompt) => listOf(prompt).map(labelOf);
 export const taskLinesOf = (prompt) => listOf(prompt).map((i) => markCut(oneLine(i), 2000));
 // A goal stored before `lines` was kept: they come from the first of its prompts that gives the very same labels. A suggestions round has no
@@ -241,7 +261,8 @@ export async function approvedRound({ goals, gate, ledger, name, approved }) {
 export function roundListText(entry) {
   const lines = entry?.lines || [];
   if (!lines.length) return '';
-  return `This round's "Done when" list is already recorded (${lines.length} line(s)). Open with exactly these, same numbers, and give one Verification row per line; your own checks go into a row's evidence, not into new lines. Write "suggestion <its number>" in the commit message of each item's work, so its tester is shown the right merge: ${lines.map((l, i) => `${i + 1}. ${markCut(l, 160)}`).join(' | ')}`;
+  const warning = bundleWarning(lines);
+  return `${warning ? `${warning} ` : ''}This round's "Done when" list is already recorded (${lines.length} line(s)). Open with exactly these, same numbers, and give one Verification row per line; your own checks go into a row's evidence, not into new lines. Write "suggestion <its number>" in the commit message of each item's work, so its tester is shown the right merge: ${lines.map((l, i) => `${i + 1}. ${markCut(l, 160)}`).join(' | ')}`;
 }
 
 // Pure. The messages that start an approved round (suggestion-triage.js sessionMessage / reconsideredMessage, server.js answerParkedItem) and the
@@ -299,6 +320,8 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
       const named = taskIds() ? reopensOf(prompt) : null, kept = named && isReopened(named) ? named : null;
       const task = kept || (newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined));
       all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), lines: goalOnly ? [] : taskLinesOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
+      const warning = bundleWarning(all[name].lines);
+      if (warning) all[name].warning = warning;
       const keys = Object.keys(all);
       for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete all[k];   // bounded
       try { mkdirSync(stateDir, { recursive: true }); writeFileSync(file, JSON.stringify(all)); } catch { /* best effort */ }

@@ -1443,7 +1443,10 @@ const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => 
 const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
   isReopened: (t) => !!tasks.openReopen(t),
   // (lines: a follow-up on this task that no tester has seen yet is judged by them)
-  onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), ...(e.lines?.length ? { lines: e.lines } : {}), source: e.source }) });
+  onTask: (name, e) => {
+    if (e.warning) console.warn(`[goals] ${name} ${e.task}: ${e.warning}`);
+    tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), ...(e.lines?.length ? { lines: e.lines } : {}), ...(e.warning ? { warning: e.warning } : {}), source: e.source });
+  } });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
 function promptTextOf(ref) {
   const r = String(ref || '');
