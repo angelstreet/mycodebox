@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Opus decides the technical suggestions; the owner sees only new features, on-screen adds or removes and real floors** — the owner list had grown to 30, most of them technical (keyword hits like "drops", "rm", "reboot" and Opus doubts). Opus now answers yes / no for everything technical, Fable reads its doubts and keyword-flagged yeses, nothing goes to the manager, and the items already parked are judged once under the new rule · area: suggestions
+
 - **A stopped or archived session leaves "needs you"** — its open questions are closed unanswered and the manager is told · area: manager
 
 - **A helper Claude started inside a session no longer gives away that session's devices** — a background `claude -p` (a script, a triage call or a test server run from a session's window) took the session's name from its window and, when it finished, released that session's device leases; only the session's own interactive Claude releases them now (bug-9f650428) · area: leases

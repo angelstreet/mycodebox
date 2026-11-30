@@ -2970,6 +2970,16 @@ doing" and "smaller", a recommendation, "should I do them?", none built.
 
 #### Opus triages the suggestions (owner, 2026-11-27, `suggestion-triage.js`)
 
+**Owner rule 2026-11-30 (supersedes the doubt, floor and manager paths below):** "if technical opus does, if it is a new feature or impacts the
+frontend in terms of adding or removing i am asked". Verdicts are `<n>: YES | NO | OWNER feature|frontend|floor [proposed yes|no] - why`; Opus
+is told never to answer doubt. `floorOf` no longer parks an item by itself: its words go to Opus as `[keyword check: "<words>"]`. A YES on a
+flagged item (`check: floor-yes`) and any DOUBT (`check: doubt`) get one Fable read with the same prompt: YES / NO decide, OWNER parks it with
+the owner (`ownerKind`); with Fable unsure or failing, a doubt takes the stated proposal (Fable's, else Opus's; `no` when none) and a flagged YES
+stays with the owner as a floor. No item goes to the manager any more. `reconsider()` (the 5-min sweep, 3 sessions per pass) judges every item
+parked with the owner or the manager before the rule once (`ledger.toRejudge` / `rejudged`, marked `rule: '2026-11-30'`; records `via:
+rejudge-20261130`); its yes items start a round and the session is told. The owner row's third column names why: `new feature: ...`,
+`adds or removes on screen: ...` or `floor: ...`.
+
 Owner: agents got stuck for ages waiting on suggestion answers. When a finished turn leaves open items in the ledger, the server starts ONE
 Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time per session) with the items and the session's goal.
 

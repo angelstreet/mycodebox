@@ -34,63 +34,6 @@ function rig({ second = { ok: true, text: '2: YES - two columns fit the phone to
 }
 const asks = (dir) => readFileSync(join(dir, 'manager-asks.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((a) => a.point === 'suggestion-triage');
 
-test('an Opus doubt with no floor goes to Fable once; a Fable yes answers it, a Fable doubt stays with the owner, a floor item never reaches Fable', async () => {
-  const r = rig();
-  r.ledger.observe('s1', LIST);
-  await r.tri.triage('s1');
-  assert.equal(r.seconds.length, 1);
-  assert.match(r.seconds[0], /2\. \[worth\] rework/); assert.match(r.seconds[0], /4\. \[smaller\] split/);
-  assert.doesNotMatch(r.seconds[0].split('>>>').at(-1), /Sentry/);   // money floor: the owner's alone (the closing text above is context only)
-  const it = (n) => r.ledger.get('s1').items.find((i) => i.n === n);
-  assert.equal(it(2).answer, 'yes'); assert.equal(it(2).by, 'fable'); assert.equal(it(2).fable, 'yes');
-  assert.equal(it(4).answer, 'owner'); assert.equal(it(4).fable, 'doubt');
-  assert.equal(it(3).answer, 'owner'); assert.equal(it(3).floor, 'money'); assert.equal(it(3).fable, undefined);
-  // the owner sees only the Fable doubt and the floor item
-  assert.deepEqual(r.owner[0].ds.map((d) => d.n).sort(), [3, 4]);
-  const rec = asks(r.dir);
-  assert.equal(rec.find((a) => a.n === 2).fable, 'yes'); assert.equal(rec.find((a) => a.n === 2).opusWhy, 'layout taste');
-});
-
-test('a Fable error leaves the doubt with the owner, as before', async () => {
-  const r = rig({ second: { ok: false, error: 'limit' } });
-  r.ledger.observe('s1', LIST);
-  await r.tri.triage('s1');
-  const two = r.ledger.get('s1').items.find((i) => i.n === 2);
-  assert.equal(two.answer, 'owner'); assert.equal(two.fable, 'error');
-});
-
-test('items parked before the Fable step get one Fable pass: yes / no answers them, a doubt is never asked again', async () => {
-  const r = rig({ second: { ok: false, error: 'off' } });   // triage as it was: Fable unreachable, both doubts parked
-  r.ledger.observe('s1', LIST);
-  await r.tri.triage('s1');
-  // simulate items parked by the old flow (no fable mark)
-  for (const i of r.ledger.get('s1').items) delete i.fable;
-  assert.deepEqual(r.ledger.toReconsider().map((x) => [x.session, x.items.map((i) => i.n)]), [['s1', [2, 4]]]);
-  const r2 = createSuggestionTriage({ stateDir: r.dir, ledger: r.ledger, mode: () => 'live', ask: async () => ({ ok: true, text: '' }),
-    askSecond: async () => ({ ok: true, text: '2: NO - churn\n4: DOUBT - unsure' }), onReconsidered: (n, a) => r.reconsidered.push({ n, a }) });
-  const out = await r2.reconsider();
-  assert.deepEqual(out[0].decisions.map((d) => `${d.n}:${d.decision}`), ['2:no', '4:owner']);
-  const it = (n) => r.ledger.get('s1').items.find((i) => i.n === n);
-  assert.equal(it(2).answer, 'no'); assert.equal(it(2).by, 'fable'); assert.equal(it(2).via, 'second-opinion');
-  assert.equal(it(4).answer, 'owner'); assert.equal(it(4).fable, 'doubt');
-  assert.equal(it(3).answer, 'owner');   // the floor item is untouched
-  assert.deepEqual(r.reconsidered[0].a.map((i) => i.n), [2]);
-  assert.deepEqual(r.ledger.toReconsider(), []);   // nothing is read twice
-  assert.deepEqual(await r2.reconsider(), []);
-  // the owner's chip count fell by one
-  assert.equal(r.ledger.ownerItems().length, 2);
-});
-
-test('a Fable error in the pass leaves the items for the next sweep', async () => {
-  const r = rig({ second: { ok: false, error: 'off' } });
-  r.ledger.observe('s1', LIST);
-  await r.tri.triage('s1');
-  for (const i of r.ledger.get('s1').items) delete i.fable;
-  const r2 = createSuggestionTriage({ stateDir: r.dir, ledger: r.ledger, mode: () => 'live', ask: async () => ({}), askSecond: async () => ({ ok: false, error: 'limit' }) });
-  assert.equal((await r2.reconsider())[0].error, true);
-  assert.equal(r.ledger.toReconsider().length, 1);
-});
-
 test('approved, unbuilt items of a gone session form the backlog; the manager closes each as built or dropped with a reason', async () => {
   const r = rig();
   r.ledger.observe('s1', LIST);
