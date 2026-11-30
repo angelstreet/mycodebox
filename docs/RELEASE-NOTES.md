@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A search-and-kill loop can no longer end other sessions' processes** — the guard on codebox now refuses a command that searches the whole machine for processes and kills what it finds; list them, check each is yours, then kill by number · area: harness
+
 - **Test tmux servers no longer outlive a cut-off run** — every test that starts its own tmux server now ends it once the test process is gone, and a guard test keeps new ones in line · area: tests
 
 - **A withdrawn approval says when its session reported done since** — your Yes / No row and the manager's notice warn that the work may be finished, so you do not answer as if nothing had arrived (suggestion 1) · area: needs-you

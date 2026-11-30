@@ -1,0 +1,78 @@
+// A kill of pids found by a host-wide search is refused (2026-11-30: a tester's loop ended other sessions' test processes).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { killFromSearch } from '../scripts/kill-search-guard.js';
+import { guardCommand } from '../scripts/session-guard-hook.js';
+
+const cwd = '/home/u/wt-mine';
+// the command that did the damage: the folder filter matched every test run's temp folder
+const INCIDENT = `loops() { for p in $(pgrep -f '^sh -c if \\[ -f slow \\]; then'); do case "$(readlink /proc/$p/cwd)" in /tmp/lane-state-*) echo $p;; esac; done; }
+mine=$(loops)
+for p in $mine; do kill $p; done`;
+
+const REFUSED = [
+  INCIDENT,
+  `for p in $(pgrep -f 'sh -c if'); do kill "$p"; done`,
+  'kill $(pgrep -f "node --test")',
+  'kill -9 `pidof node`',
+  'pgrep -f vite | xargs -r kill -9',
+  `ps aux | grep node | awk '{print $2}' | xargs kill`,
+  'ps -ef | grep vite | while read u p r; do kill $p; done',
+  'P=$(pgrep -f server.js); kill $P',
+  'for d in /proc/[0-9]*; do kill ${d#/proc/}; done',
+  `bash -c 'for p in $(pgrep -f x); do kill $p; done'`,
+  'for p in $(pgrep -f /tmp/lane-gate-); do kill $p; done',   // a path, but a shared one
+  'if true; then kill -s TERM $(pgrep x); fi',
+  `bash <<'E'\nfor p in $(pgrep -f x); do kill -TERM $p; done\nE`,
+  'for i in 1; do pkill -f "node --test"; done',   // past kill-guard.py
+  'bash -c "pkill node"',
+  'for p in $(pgrep -f -- "-L 9266"); do kill $p; done',
+];
+
+const PASSES = [
+  'kill 1234 5678',
+  `pgrep -af 'node --test'`,
+  'pgrep -f x | wc -l; kill 4242',
+  'server & pid=$!; sleep 1; pgrep -af server; kill $pid',
+  'x & kill $!',
+  'pgrep -af proxy; kill $(cat /tmp/mine/proxy.pid)',
+  'for p in $(pgrep -P $$); do kill $p; done',
+  'pkill -P $$',
+  'pkill -f /home/u/wt-mine/scripts/x',
+  'kill $(pgrep -f "$(pwd)/server.js")',
+  'kill $(pgrep -f $PWD/server.js)',
+  'pgrep -f /home/u/wt-mine/s | xargs -r kill',
+  'for p in $(pgrep -f x); do kill -0 $p && echo $p; done',
+  'kill $SERVER_PID',
+  'ps -o pid= --ppid $$ | grep . | xargs -r kill',
+  `git commit -m 'refuse: for p in $(pgrep x); do kill $p; done'`,
+  `grep -n 'kill $(pgrep' file.js`,
+  `cat > t.sh <<'E'\nkill $(pgrep node)\nE`,
+  'echo "never pgrep x | xargs kill"',
+  '# kill $(pgrep node)\nls',
+  `ssh lab-box 'kill $(pgrep ffmpeg)'`,   // another box: not this host's processes
+];
+
+test('a kill of searched pids is refused', () => {
+  for (const c of REFUSED) assert.ok(killFromSearch(c, { cwd }), c);
+});
+
+test('kills of the session\'s own processes, listings and quoted text pass', () => {
+  for (const c of PASSES) assert.equal(killFromSearch(c, { cwd }), null, c);
+});
+
+test('the guard names the rule and the way out; the owner override switches it off', () => {
+  const r = guardCommand(INCIDENT, { cwd });
+  assert.equal(r.rule, 'kill-search');
+  assert.match(r.why, /SEPARATE command `kill <pid> <pid>`/);
+  assert.equal(guardCommand(INCIDENT, { cwd, override: 'kill-search' }), null);
+});
+
+test('as the installed hook runs it: the incident command gets a deny, a literal kill nothing', () => {
+  const hook = fileURLToPath(new URL('../scripts/session-guard-hook.js', import.meta.url));
+  const run = (command) => execFileSync(process.execPath, [hook], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: 'utf8' });
+  assert.equal(JSON.parse(run(INCIDENT)).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(run('kill 1234'), '');
+});
