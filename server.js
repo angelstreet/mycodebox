@@ -158,11 +158,12 @@ import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
-import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from './stall.js';
+import { statusLine, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createSendJournal, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
+import { checksSkip } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -1737,7 +1738,7 @@ const doneCheck = createDoneCheck({
   finalAccepted, handedOff, lastMessageAt: (n) => lastSendAt.get(n) ?? null,
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
-  draftNow: async (n) => { try { return !!inputBox((await capturePane(n, 30)).split('\n')).draft; } catch { return true; } },
+  draftNow: checkDraft, skipSession: checksSkip,
   testerDoneOf: (n, text) => testerWorker.doneOf(n, text, goals.get(n)),
   goalEntryOf: (n) => goals.get(n), timeBoxMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   listSessions: async () => { const out = []; for (const [name, st] of Object.entries(latest?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
@@ -2921,6 +2922,7 @@ promptSenders.seed(LOG_FILE).catch(() => {});
 // record it as the AI side's (by 'harness'), so the reader and the terminal do not show it as the owner's. Not through logSend: these are
 // not answers to a stop, and the owner round-trip counters must not count them.
 async function harnessSend(name, text) {
+  noCheckIn(name);
   if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
   const r = await sendKeys(name, text, true, { by: 'harness' });
   if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
@@ -2996,6 +2998,13 @@ async function boxHasText(session) {
 // Is something typed in the session's box right now (send-journal.js typedDraft)? An unreadable pane counts as yes: nothing automatic types blind.
 async function liveDraft(session) {
   try { return !!typedDraft(await capturePane(session, 60)); } catch { return true; }
+}
+function noCheckIn(name) {
+  if (checksSkip(name)) throw new Error(`no automatic check types into the throwaway session ${name} (check-guard.js)`);
+}
+// The live read of the checks (check-guard.js). A mac / cloud session has no pane here: nothing to read.
+async function checkDraft(session) {
+  return !remote.owns(session) && await liveDraft(session);
 }
 // noteAllowed plus the live read: may an automatic line be typed into this stopped session now?
 async function canNote(session, st = latest?.status?.[session]) {
@@ -4498,7 +4507,7 @@ server.listen(PORT, HOST, async () => {
       return (v.leases || []).some((x) => String(x.id) === id) ? { state: 'held' } : { state: 'released' };
     },
     idleMs: (name) => { const st = latest?.status?.[name]; const at = st?.changeAt || st?.doneAt; return at ? Date.now() - at : null; },
-    stillWaiting: stillStopped, canSend: canType,
+    stillWaiting: stillStopped, canSend: (n) => !checksSkip(n) && canType(n), hasDraft: checkDraft,
     send: async (name, text) => { await guardSendKeys(name, text, true); countSent(name); },   // a wake counts in the session's hourly cap
     // parked-session wake (docs/REFERENCE.md "Parked-session wake"): manager.json parkedWake off (default) | dry | live
     parkMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).parkedWake; return m === 'dry' || m === 'live' ? m : 'off'; } catch { return 'off'; } },
