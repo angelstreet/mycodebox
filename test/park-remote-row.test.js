@@ -9,7 +9,7 @@ const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'
 test('the park route answers a mac: name by dropping the row, before the tmux name check', () => {
   const i = server.indexOf("name.startsWith('mac:')) { const had = remote.drop(name)");
   assert.ok(i > 0);
-  assert.ok(i < server.indexOf('await parkSession(name, { force })'));
+  assert.ok(i < server.indexOf('await parkSession(name, { force, ownerAsked })'));
 });
 
 test('the client drops a row the server calls an invalid session name, like "no such session"', () => {

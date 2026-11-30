@@ -1,7 +1,9 @@
 // A manager or automatic send never lands in a box holding a person's text: parked, typed alone later; owner sends unchanged.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createDraftHold } from '../draft-hold.js';
 import { createSendQueue } from '../send-queue.js';
@@ -96,4 +98,24 @@ test('server wiring: both typing functions ask the hold, and every call names wh
   assert.equal((src.match(/sendKeys\(session, 'continue', true, \{ by: resumeBy \}\)/g) || []).length, 2);   // Resume is not the owner typing
   assert.match(src, /const resumeBy = by === 'owner' \? 'resume' : by;/);
   assert.match(src, /function logSend\([^\n]*\n[^\n]*draftHold\.wasHeld\(/);
+});
+
+// the repo's own scripts once posted without a name, and the server took them for the owner
+test('every script that posts to the send API names itself, and the one that types with tmux looks for a draft first', () => {
+  const dir = new URL('../scripts/', import.meta.url);
+  const senders = readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile())
+    .map((f) => [f.name, readFileSync(new URL(f.name, dir), 'utf8')])
+    .filter(([, t]) => /curl[^\n]*-X POST[^\n]*\/api\/send|api\(f'\/api\/send/.test(t));
+  assert.deepEqual(senders.map(([n]) => n).sort(), ['manager-fresh.sh', 'manager-watch.sh', 'mm-manager-wake.py']);
+  for (const [name, text] of senders) {
+    const posts = text.split('\n').filter((l) => /-X POST[^\n]*\/api\/send|api\(f'\/api\/send/.test(l));
+    for (const l of posts) assert.match(l, /['"]by['"]\s*:/, `${name}: ${l.slice(0, 120)}`);
+  }
+  assert.match(readFileSync(new URL('orchestrator-failover', dir), 'utf8'), /say\(\) \{ if draft "\$1"; then/);
+});
+
+test('pane-draft.js: 0 only when the box holds typed text', () => {
+  const run = (row) => spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/pane-draft.js', import.meta.url))], { input: `${'─'.repeat(40)}\n${row}\n${'─'.repeat(40)}\n` }).status;
+  assert.equal(run('❯\u00a0my half written note'), 0);
+  assert.equal(run('❯\u00a0'), 1);
 });

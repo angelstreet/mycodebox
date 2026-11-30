@@ -390,6 +390,17 @@ functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `own
   and Ctrl-C pass. A send with `accept_final: true` is refused too (409; record it with `POST /api/manager/accept-final/:session`).
 The `continue` that Resume types is the dashboard's word, not the owner's, so it waits too (`by:"resume"`).
 Owner sends (what the owner types or taps in the dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
+Who is the owner here: a send with `by:"owner"`, or one with no `by` from a browser (user-agent `Mozilla/`). A POST that names no one and is not a
+browser (`curl`, a script) is held like any automatic send; its attribution elsewhere is unchanged. An `Origin` header alone proves nothing: the
+manager scripts send one. A script names itself anyway (`manager-watch`, `manager-fresh`; a test reads `scripts/` for this). `manager-fresh.sh`
+cancels a held `/exit` and exits 3 (nothing restarted: delivered later it would end the manager with nothing to relaunch it); a held nudge or
+kickoff stays queued. The open-suggestions note is never appended to a bare `/exit` or `/quit`.
+Paths that type with tmux itself check too:
+- Parking and account swap (`parking.js`) refuse with 409 `not parked: a person's unsent text is in the input box` before they interrupt or type
+  anything, automatic swaps and auto-park included. Only the owner's own forced park or swap goes on.
+- Crash resume refuses (`input-not-empty`) when the dead shell's last prompt has typed text.
+- `scripts/orchestrator-failover` asks `scripts/pane-draft.js` first; with a draft it types nothing, keeps its state and tries again at the next poll.
+The usage-limit restart of `manager-fresh.sh` (`MANAGER_FRESH_LIMIT=1`) still erases a half-typed line with Ctrl-U; it does not submit it.
 
 **The checks wait themselves, and leave `zz-` sessions alone (2026-11-30, `check-guard.js`).** The done check (with its goal question) and the
 own-job, parked and stale-job wakes read the whole box right before they type. With a draft, or a pane that cannot be read, they send nothing,

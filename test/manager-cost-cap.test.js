@@ -249,6 +249,7 @@ const dir = process.env.FAKE_DIR; const cmd = path.basename(process.argv[1]); co
 let stdin = ''; if (args.includes('@-')) { try { stdin = fs.readFileSync(0, 'utf8'); } catch {} }
 fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify([cmd, ...args, ...(stdin ? [stdin] : [])]) + '\\n');
 if (cmd === 'curl' && !args.includes('POST')) process.stdout.write(JSON.stringify({ status: { [process.env.FAKE_SESSION]: { state: process.env.FAKE_STATE, stall: {} } } }));
+if (cmd === 'curl' && args.some((a) => a.includes('"/exit"'))) process.stdout.write(process.env.FAKE_EXIT_REPLY || '');
 if (cmd === 'tmux' && args[0] === 'display') console.log('4242');
 if (cmd === 'tmux' && args[0] === 'capture-pane') process.stdout.write(process.env.FAKE_PANE || '');
 if (cmd === 'git' && process.env.FAKE_GIT_FAIL && args.includes('checkout')) { console.error(process.env.FAKE_GIT_FAIL); process.exit(1); }
@@ -282,8 +283,17 @@ test('manager-fresh.sh: a usage-limit stop closes the menu and restarts although
   assert.equal(r.status, 0, r.stderr);
   const keys = r.calls.filter(([c, ...a]) => c === 'tmux' && a[0] === 'send-keys').map((c) => c.at(-1));
   assert.deepEqual(keys.slice(0, 2), ['Escape', 'C-u']);
-  assert.ok(r.calls.some(([c, ...a]) => c === 'curl' && a.includes('{"keys":"/exit","enter":true}')));
+  assert.ok(r.calls.some(([c, ...a]) => c === 'curl' && a.includes('{"keys":"/exit","enter":true,"by":"manager-fresh"}')));
   assert.match(r.sent.at(-1), /^Fresh start of the AI manager/);
+});
+
+test('manager-fresh.sh: a held /exit (a person typed something) is cancelled and nothing is restarted; a refused one too', () => {
+  const held = freshRun({ env: { MANAGER_FRESH_WAIT_TRIES: '1', FAKE_EXIT_REPLY: '{"ok":true,"queued":true,"held":"draft","id":"abc-123","session":"manager","pending":1}' } });
+  assert.equal(held.status, 3, held.stderr); assert.match(held.stdout, /unsent text.*not restarted/);
+  assert.ok(held.calls.some(([c, ...a]) => c === 'curl' && a.includes('DELETE') && a.some((x) => x.endsWith('/api/send-queue/abc-123?by=manager-fresh'))), 'the parked /exit is cancelled');
+  const refused = freshRun({ env: { MANAGER_FRESH_WAIT_TRIES: '1', FAKE_EXIT_REPLY: '{"ok":false,"error":"x"}' } });
+  assert.equal(refused.status, 3, refused.stderr);
+  for (const r of [held, refused]) assert.ok(!r.calls.some(([c, ...a]) => c === 'tmux' && a[0] === 'send-keys'), 'nothing typed');
 });
 
 test('manager-fresh.sh: the cap reason is named in the kickoff, which still points at the open items; the restart is stamped', () => {

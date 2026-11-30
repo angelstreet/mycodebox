@@ -68,7 +68,16 @@ else
   for i in $(seq 1 "$TRIES"); do case "$(state)" in "done ok"|"idle ok"|"waiting ok") break;; esac; if [ "$i" -lt "$TRIES" ]; then sleep 30; fi; done
   case "$(state)" in "done ok"|"idle ok"|"waiting ok") ;; *) echo "manager never idle, not restarted"; exit 3;; esac
   fi
-  curl -s -X POST "$BASE/api/send/$S" "${H[@]}" -d '{"keys":"/exit","enter":true}' >/dev/null
+  # /exit must never land on a person's unsent text. The dashboard parks it then: take it back (delivered later it would end the manager
+  # with nothing to relaunch it) and give up, like a manager that was never idle.
+  reply=$(curl -s -X POST "$BASE/api/send/$S" "${H[@]}" -d '{"keys":"/exit","enter":true,"by":"manager-fresh"}')
+  case "$reply" in
+    *'"queued":true'*)
+      id=$(printf '%s' "$reply" | sed -n 's/.*"id":"\([A-Za-z0-9-]*\)".*/\1/p')
+      curl -s -X DELETE "$BASE/api/send-queue/$id?by=manager-fresh" "${H[@]}" >/dev/null
+      echo "a person's unsent text is in the manager box: /exit not typed (queued entry cancelled), not restarted"; exit 3;;
+    *'"ok":false'*) echo "/exit refused, nothing typed, not restarted: $reply"; exit 3;;
+  esac
   for i in $(seq 1 30); do
     pane_has_claude "$pane" || break
     # /exit with background work (its waits, a scheduled sweep) asks first: option 1 "Exit and stop tasks" is preselected
@@ -103,7 +112,11 @@ KICK='Fresh start of the AI manager ('"$REASON"', short context on purpose). Rea
 KICK="$MANUAL_WARN${MANAGER_FRESH_KICK:-$KICK}"
 # The line the kickoff tells the manager to read, in the restart log (a restart is then confirmed from the log alone).
 bash "$SCRIPT_DIR/manager-handover-line.sh" || true
-python3 -c "import json,sys;print(json.dumps({'keys':sys.argv[1],'enter':True}))" "$KICK" | curl -s -X POST "$BASE/api/send/$S" "${H[@]}" -d @- >/dev/null
+reply=$(python3 -c "import json,sys;print(json.dumps({'keys':sys.argv[1],'enter':True,'by':'manager-fresh'}))" "$KICK" | curl -s -X POST "$BASE/api/send/$S" "${H[@]}" -d @-)
+case "$reply" in
+  *'"held":"draft"'*) echo "a person's unsent text is in the new box: the kickoff waits in the send queue";;
+  *'"ok":false'*) echo "kickoff refused, the new manager has no instructions: $reply"; exit 1;;
+esac
 # Stamp for manager-context-cap.js: a model call older than this belongs to the conversation that was just dropped.
 STAMP_DIR="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}"; STAMP="manager-fresh.last"; [ "$S" = manager ] || STAMP="manager-fresh.$S.last"
 { mkdir -p "$STAMP_DIR" && date +%s%3N > "$STAMP_DIR/$STAMP"; } 2>/dev/null || true

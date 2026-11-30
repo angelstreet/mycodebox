@@ -56,6 +56,14 @@ function fakeEntry(tree, file) {
   return e;
 }
 
+test('text typed at the dead shell is left alone: the resume command would be added to it and run', () => {
+  const crash = GAME.slice(0, 2);
+  const d = dec(st([...crash, 'user@host:~/virtualpytest$ rm -r old-no', '  ⏵⏵ bypass permissions on (shift+tab to cycle)', '']));
+  assert.equal(d.reason, 'input-not-empty');
+  assert.equal(dec(st([...crash, 'bash-5.2$ git sta'])).reason, 'input-not-empty');
+  assert.equal(dec(st(TYPED, { model: null })).reason === 'input-not-empty', false);   // already run, a fresh prompt follows
+});
+
 test('wrapped job line + trailing banner noise + getcwd error: parsed, but cwd gone is not resumed', () => {
   const scan = scanCrash(T129);
   assert.match(scan.line, /--remote-control TASK129-deferred-restart -n TASK129-deferred-restart --model sonnet "\$\(cat \/home\/user\/handovers\/TASK129-deferred-restart\.prompt\.md\)"$/);

@@ -94,6 +94,15 @@ test('checks refuse every unsafe case', () => {
   assert.match(bad({ claude: null })[0], /no Claude/);
 });
 
+test('park never types /exit onto a person\'s unsent text', async () => {
+  const h = harness();
+  await assert.rejects(h.p.park('S', h.facts, { claudeAlive: h.isAlive, keepDraft: async () => true }), (e) => e.status === 409 && /unsent text/.test(e.message));
+  assert.deepEqual(h.log, []);                       // nothing typed, nothing killed
+  assert.deepEqual(await h.p.list(), []);
+  await h.p.park('S', h.facts, { claudeAlive: h.isAlive, keepDraft: async () => false });
+  assert.equal(h.log[0], 'text /exit');
+});
+
 test('park: record first, /exit, kill only after claude is gone; resume recreates and removes the record', async () => {
   const h = harness();
   const rec = await h.p.park('S', h.facts, { claudeAlive: h.isAlive });
