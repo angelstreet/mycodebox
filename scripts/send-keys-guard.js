@@ -12,7 +12,7 @@ import { agentFromArgs } from '../api-extras.js';
 import { shellSegments } from './live-checkout-guard.js';
 
 const VERB = /^(?:send|send-k(?:e(?:ys?)?)?|pasteb|paste(?:-b(?:u(?:f(?:f(?:er?)?)?)?)?)?)$/;
-const LEAD = /^(?:if|then|else|elif|do|while|until|!|\{|time|command|exec|nohup|env|nice|-n|\d+(?:\.\d+)?[smh]?|stdbuf|-o[LN]|-e[LN])$/;
+const LEAD = /^(?:if|then|else|elif|do|while|until|!|\{|time|command|exec|nohup|env|nice|-n|\d+(?:\.\d+)?[smh]?|stdbuf|-[ioe](?:[LN]|\d+[KMGkmg]?B?)|--(?:input|output|error)=\S+)$/;   // stdbuf -o0 / -i0 / -oL / -o1M (bug-0dfb42e0)
 // wrappers whose own options come before the command: the short letters and long names that take a value, and the words after the options
 const WRAPPER = {
   sudo: { short: 'ugpCDhrtTRU', long: /^--(?:user|group|prompt|close-from|chdir|host|role|type|command-timeout|chroot|other-user)$/, operands: 0 },

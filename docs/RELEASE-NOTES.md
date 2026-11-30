@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The kill guard sees through more command forms** — `xargs -rn 1 killall`, `xargs ionice -c3 killall` and `stdbuf -o0 pkill node` used to slip past the check that blocks killing every session's processes · area: session guard
+
 - **Codex sessions in one folder are no longer mixed up** — resuming a Codex session and its usage line now use only the conversation whose text is on that session's screen, and the reader remembers it through dashboard restarts · area: sessions
 
 - **A tester run says why the earlier proof was not reused** — when lines that had passed get a tester again, its run entry names the check that stopped the reuse, so nobody has to replay old records to find out · area: tester
