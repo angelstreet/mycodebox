@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkAsk, asksOwnerForValue, looksLikeValue, fileAsk } from '../owner-asks.js';
+import { FLOORS, checkAsk, asksOwnerForValue, looksLikeValue, fileAsk } from '../owner-asks.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ASK = {
@@ -153,6 +153,20 @@ test('another floor is no way around it when the ask is for a secret', () => {
   assert.deepEqual(checkAsk({ ...owner, ...FOUND }), { ok: true });
   for (const t of ['Add the two remote keys to the controller.', 'Please set the price values in the list.', 'You type the 6 digits, and the session finishes the login.']) {
     assert.equal(asksOwnerForValue(t, { secretOnly: true }), false, t);
+  }
+});
+
+test('no kind of key or secret URL gets through under another floor', () => {
+  const things = ['the Stripe key', 'the OpenAI key', 'the signing key', 'the encryption key', 'the MiniMax keys', 'the two keys', 'the SSH key',
+    'the FAKE_DATABASE_URL setting value', 'FAKE_REDIS_URL', 'DATABASE_URL', 'the FAKE_SLACK_WEBHOOK_URL value', 'the database URL', 'the connection string',
+    'the webhook URL', 'FAKE_GITHUB_PAT', 'the recovery codes', 'the cert', 'the service account file'];
+  for (const floor of FLOORS) for (const x of things) assert.equal(asksOwnerForValue(`Can you paste ${x} into the GitHub settings?`, { secretOnly: floor !== 'credentials' }), true, `${floor}: ${x}`);
+  const r = checkAsk({ ...ASK, floor: 'owner_fact', question: 'Can you paste the Stripe key into the GitHub settings?', what: 'The runs need it there.', why: 'Only you know this: it is your personal preference.' });
+  assert.equal(r.ok, false);
+  assert.match(r.why, /--searched/);
+  assert.equal(asksOwnerForValue('The controller now sends keys through the blaster.', { secretOnly: true }), false);
+  for (const x of ['the remote keys', 'the IR key codes', 'the keyboard shortcut', 'the primary key', 'the key findings', 'FAKE_SERVER_URL', 'the page URL']) {
+    assert.equal(asksOwnerForValue(`Can you add ${x} to the list?`, { secretOnly: true }), false, x);
   }
 });
 

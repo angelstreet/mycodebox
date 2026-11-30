@@ -508,7 +508,9 @@ GitHub because "GitHub never shows them"; our own server settings held them, and
 refuses an ask whose question, `--what` or options have the owner add, enter, paste, copy, upload, save, update, store, provide
 or give a value, or tell us a password (`asksOwnerForValue`). So does an ask to reply with, write down or drop into a place
 a secret named right after the verb, and "what is the / your password for ...?". Under the `credentials` floor any value counts (keys, certificates,
-`*_URL` settings); under every other floor only words that name a secret do, so naming another floor is no way around it. "May I
+`*_URL` settings); under every other floor what names a secret does: secrets, passwords, tokens, certificates, logins, every kind of
+"key" except plainly harmless ones (remote, keyboard, primary key, "key findings"), and database, webhook or connection URLs (in
+words or as a setting name), so naming another floor is no way around it. "May I
 copy ..." and "I copy ..." stay free. Such an ask is refused unless it carries both:
 `--searched` (the setting names, UPPER_CASE or in backticks, and the places looked in: `.env`, a file path, service settings, a
 secret store) and `--why-not-reuse` (at least four words: why no existing copy can be used). Names and places only: a

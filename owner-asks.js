@@ -362,10 +362,18 @@ const ONE_TIME_CODE_RE = /\b(?:(?:sms|one[- ]time|verification|2fa|otp|\d[- ]dig
 const HANDOVER_RE = /\b(?:add(?:s|ed|ing)?|enter(?:s|ed|ing)?|types?(?!\s+of\b)|pastes?|provid(?:e|es|ed|ing)|suppl(?:y|ies|ied)|giv(?:e|es|en|ing)|fill(?:s|ed)?|input|puts?|send(?:s|ing)?|sets?(?!\s+of\b)|creat(?:e|es)|generat(?:e|es)|shares?|copy|copies|uploads?|saves?|updates?|stores?)\b/gi;
 // moving a value we hold: "I copy ..." is the asker describing its own work, not a request to the owner
 const OWN_WORK_VERB_RE = /^(?:copy|copies|uploads?|saves?|updates?|stores?)$/i;
-const SECRET_WORDS = '(?:secrets?|passwords?|passphrases?|tokens?|(?:api|admin|private|secret|ssh|access|deploy|service[- ]role)[ _-]?keys?|credentials?|certificates?|logins?(?!\\s+page))';
-const SECRET_NAME = '[A-Z0-9_]*_(?:SECRET|TOKEN|KEY|PASSWORD|PASS|LOGIN|CREDENTIALS?|DSN)S?';
-// Under the credentials floor a bare "key", "cert", "value" or a *_URL setting counts too; under another floor only words
-// that name a secret do (a "key" of a remote or a "value" in a price list is not one).
+// Any "key" is a secret unless it is one of these: a list of secret kinds is never complete (Stripe, OpenAI, signing ... got
+// through one), a list of keys that are not secrets errs toward asking for the two lines.
+const PLAIN_KEY_BEFORE = '(?:remote|remote[- ]control|ir|infrared|keyboard|arrow|number|digit|colou?r|channel|volume|power|home|back|menu|media|hot|shortcut|function|primary|foreign|unique|sort|cache|config|dictionary|translation|i18n|map|object|json|idempotency)';
+const PLAIN_KEY_AFTER = '(?:press(?:es)?|strokes?|events?|bindings?|codes?|frames?|names?|metrics?|points?|findings?|steps?|features?|reasons?|questions?|facts?|results?|items?|things?|differences?|lines?)';
+const SECRET_KEY = `(?<!\\b${PLAIN_KEY_BEFORE}[ _-])keys?\\b(?![ -]${PLAIN_KEY_AFTER}\\b)`;
+const SECRET_WORDS = `(?:secrets?|passwords?|passphrases?|tokens?|api[ _-]?keys?|${SECRET_KEY}|credentials?|certificates?|certs?|logins?(?!\\s+page)`
+  + '|(?:database|db|webhook|connection)[ _-](?:urls?|strings?)|(?:recovery|seed)[ _-](?:phrases?|codes?)|service[- ]account (?:file|json))';
+// a *_URL setting is a secret only where such a URL carries a password or token
+const SECRET_NAME = '(?:[A-Z0-9_]*_(?:SECRET|TOKEN|KEY|PASSWORD|PASSPHRASE|PASS|PWD|PIN|PAT|COOKIE|LOGIN|CREDENTIALS?|DSN)S?'
+  + '|(?:[A-Z0-9_]*_)?(?:DATABASE|DB|POSTGRES|PG|MYSQL|MONGO|MONGODB|REDIS|AMQP|SMTP|WEBHOOK|CONNECTION)_(?:URL|URI|STRING)S?)';
+// Under the credentials floor any "key", "value" or *_URL setting counts too; under another floor only what names a secret
+// does (a remote's key or a value in a price list is not one).
 function valueWords(secretOnly) {
   const words = secretOnly ? SECRET_WORDS : `(?:${SECRET_WORDS}|keys?|certs?|values?)`;
   const name = secretOnly ? SECRET_NAME : `(?:${SECRET_NAME}|[A-Z0-9_]*_URLS?)`;
@@ -383,7 +391,7 @@ function valueWords(secretOnly) {
 }
 const DROP_PLACE_RE = /^\s+(?:in|into|here|to (?:me|us))\b/i;
 const ANY_VALUE = valueWords(false), SECRET_VALUE = valueWords(true);
-const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,40}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\byes,\s+(?:and\s+)?|\b(?:do not|don't|never|no need to)\s+)$/i;
+const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,40}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\byes,\s+(?:and\s+)?|\b(?:controller|dongle|blaster|emitter)\s+(?:(?:now|still)\s+)?|\b(?:do not|don't|never|no need to)\s+)$/i;
 export function asksOwnerForValue(text, { secretOnly = false } = {}) {
   const s = String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code');
   const re = secretOnly ? SECRET_VALUE : ANY_VALUE;
