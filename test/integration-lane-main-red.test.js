@@ -66,6 +66,23 @@ test('main red: returned as main_red, not the branch\'s fault; queued again by i
   await lane.idle(); lane.stop();
 });
 
+// a Mac / cloud request has no live session: when its id is lost, taskOf answers another one or none
+for (const external of ['mac-test', 'cloud-test']) {
+  test(`main red: the retry of an outside request (${external}) keeps its task and origin`, async () => {
+    const w = makeWorld({ base: { 'broken': 'main is red\n' } });
+    w.branch('feat', { 'new.js': 'x\n' });
+    // a cloud branch runs only after a manager's approval
+    const lane = mk(w, SHELL, { mainRedPollMs: 3600e3, taskOf: () => 'T-261130-0ther0', managerSessions: () => ['manager'] });
+    const r = await go(lane, { branch: 'feat', session: 'manager', external, task: 'T-261130-abc123', ...(external.startsWith('cloud-') ? { approvedBy: 'manager' } : {}) });
+    assert.equal(r.outcome, 'main_red', r.reason);
+    lane.stop();   // the retry stays queued
+    pushMain(w, () => git(w.dev, 'rm', '-q', 'broken'));
+    await lane.checkMainRed();
+    const again = lane.get(lane.get(r.id).retriedAs);
+    assert.deepEqual([again.task, again.origin, again.externalLabel], ['T-261130-abc123', 'external', external]);
+  });
+}
+
 test('own failure: a branch whose failing tests pass on main is returned as tests red, as before, and never queued again', async () => {
   const w = makeWorld();
   w.moveMain({ 't/red.test.js': RED }, 'main goes red');
