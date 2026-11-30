@@ -3069,7 +3069,7 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   `goal: achieved` and `evidence:` is refused once the goal check has nothing to ask (`doneWithoutGoalOf`). (b) The goal check judges per Done-when
   item: `taskPartsOf` reads a `Done when:` block (numbered or bulleted) as the parts; a reply is accepted when each part has its own line with
   evidence, whatever words it uses (the "5 of 6 goal words" count is gone: 3 words at most, or a `Goal:` line, or one evidenced line per part).
-  (c) `scripts/cbsession` copies the handover's `Goal:` line and `Done when:` block into the prompt; a brief with neither (and no `-g`) starts with a
+  (c) `scripts/cbsession` copies the handover's `Goal:` and `Done when:` block into the prompt, wrapped text included (the Goal's whole paragraph, up to a blank line, heading, list or next `Label:` line; each numbered line with its indented continuation lines), and an explicit Goal is stored uncut up to 2000 characters; a brief with neither (and no `-g`) starts with a
   warning and the session is told to write both first. (d) The Mac hook sends the real first prompt (a content-list prompt counts; `<task-notification>`,
   `<system-reminder>` blocks do not) and its own `hook_sha`; `scripts/installed-copies-check.js` reports a Mac whose hook differs from the repo.
 - **Rules before the manager (owner, 2026-11-12, TASK-239 G6: "fix it yourself, this is critical")**: on 2026-11-11 the manager was woken 410 times and
