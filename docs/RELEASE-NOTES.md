@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester can add a later check to its verdict** — a dated note sits beside the result without changing it, so the record no longer stays at "not checked" · area: tester
 - **Test sessions no longer notify you** — notices about throwaway `zz-` sessions are not pushed, queued for the summary or listed · area: sessions
 - **You are told when the manager's nightly restart fails** — a notice gives the reason, another says how many feedback drafts were set aside and where; parking a session that closed together with Claude now succeeds · area: sessions
 

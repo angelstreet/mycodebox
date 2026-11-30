@@ -3,21 +3,23 @@
 //   scripts/tester-verdict --request <int-id> --verdict pass --proof "1. ... 2. ..."
 //   scripts/tester-verdict --request <int-id> --verdict reopen --line <n> --proof "..."
 //   scripts/tester-verdict --request <int-id> --verdict found-bug --bug <bug id> [--passed <n,n>] --proof "..."
+//   scripts/tester-verdict --request <int-id> --note "<later check>"   (after your verdict; adds a dated note, changes nothing)
 // --passed: the "Done when" lines you saw pass next to the other bug; it closes an earlier reopen of those lines.
 // The tester is the tmux session it runs in (--by overrides); the developer session is refused. Loopback: GHOSTY_URL or 127.0.0.1:$PORT|7777.
 import { execFileSync } from 'node:child_process';
 
 const a = process.argv.slice(2), o = {};
 for (let i = 0; i < a.length; i++) { const m = /^--([a-z-]+)$/.exec(a[i]); if (!m) continue; o[m[1]] = a[i + 1]; i++; }
-if (!o.request || !o.verdict || o.help !== undefined) {
-  console.error('usage: tester-verdict --request <int-id> --verdict pass|reopen|found-bug [--line <n>] [--bug <id>] [--passed <n,n>] --proof "<evidence>" [--by <session>]');
+const noting = a.includes('--note');
+if (!o.request || (!o.verdict && !noting) || (noting && !o.note) || o.help !== undefined) {
+  console.error('usage: tester-verdict --request <int-id> --verdict pass|reopen|found-bug [--line <n>] [--bug <id>] [--passed <n,n>] --proof "<evidence>" [--by <session>]\n       tester-verdict --request <int-id> --note "<later check>" [--by <session>]');
   process.exit(2);
 }
 let by = o.by || process.env.TESTER_SESSION || '';
 if (!by && process.env.TMUX) { try { by = execFileSync('tmux', ['display-message', '-p', '#S'], { encoding: 'utf8' }).trim(); } catch { /* none */ } }
 const url = `${(process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '')}/api/tester/verdict`;
 const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ request: o.request, verdict: o.verdict, line: o.line, bug: o.bug, passed: o.passed, proof: o.proof, by }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+  body: JSON.stringify({ request: o.request, verdict: o.verdict, line: o.line, bug: o.bug, passed: o.passed, proof: o.proof, note: o.note, by }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
 const text = await res.text();
 console.log(text);
 process.exit(res.ok ? 0 : 1);

@@ -4,6 +4,7 @@
 //   reopen     a "Done when" line is not met: the task is reopened with the same developer (tasks.reopen, cause `tester`) and woken
 //   found-bug  something else is broken (the tester filed it): recorded, the task is not reopened. `passed` names the lines the tester
 //              saw pass: that closes an earlier tester reopen of the same line, nothing else does
+// Afterwards the session that posted it may add dated notes (`--note`, a later check); a note is its own row and changes nothing else.
 // The tester posts it with scripts/tester-verdict (POST /api/tester/verdict, loopback). It must not be the developer session.
 // Mode in manager.json `testerWorker.mode` (or a bare string): 'dry' (default: one row per due request in <state>/tester/runs.jsonl,
 // nothing started), 'live' (starts the tester session with cbsession), 'off'; `testerWorker.liveRepos` [names] limits live to those
@@ -16,6 +17,7 @@ import { lastStatus } from './status-honesty.js';
 
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
 export const TESTER_PREFIX = 'tester-';
+export const NOTE_MAX = 2000;
 
 // Pure: the final lane notice -> why no tester is due ('' = due)
 export function notDue(r, e) {
@@ -111,8 +113,20 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return write({ ...base, mode: 'live', started: true, parts: (g.parts || []).length, promptFile });
   }
 
+  // a later check by whoever posted the verdict: a `note` row beside it. No task event, no reopen, no wake
+  function addNote(b) {
+    const { request, by = '' } = b, text = String(b.note).trim();
+    if (['verdict', 'line', 'bug', 'passed', 'proof'].some((k) => b[k] != null)) return { status: 400, body: { ok: false, error: 'a note goes alone (--request and --note): it cannot change the verdict' } };
+    const v = read().find((x) => x.kind === 'verdict' && x.request === request);
+    if (!v) return { status: 404, body: { ok: false, error: `no tester verdict for ${request}: a note is added to a posted verdict` } };
+    if (!by || by !== v.by) return { status: 403, body: { ok: false, error: `a note comes from the session that posted the verdict (${v.by})` } };
+    if (!text || text.length > NOTE_MAX) return { status: 400, body: { ok: false, error: `a note is 1 to ${NOTE_MAX} characters` } };
+    return { status: 200, body: { ok: true, note: write({ at: iso(), kind: 'note', request, task: v.task, by, note: text }) } };
+  }
+
   // POST /api/tester/verdict -> { status, body }
   async function verdict(b = {}) {
+    if (b.note != null) return addNote(b);
     const { request, verdict: v, bug = null, by = '' } = b;
     const line = b.line == null ? null : String(b.line).trim();
     const proof = String(b.proof || '').trim();

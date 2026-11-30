@@ -2035,6 +2035,13 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
+**A note on a posted verdict** (2026-11-30): a check made after the verdict goes in with
+`scripts/tester-verdict --request <int-id> --note "..."` (same POST, `note` alone). It adds a `kind: note` row with its date to
+`runs.jsonl`, listed by `GET /api/tester/runs`. It changes nothing else: not the verdict, the task events, a reopen or the
+tester's done check, and nobody is woken. A reopen is still closed only as above. Refused: another session than the one that
+posted the verdict (403), no verdict for the request (404), an empty note or one over 2000 characters, or a note sent with a
+verdict field (400).
+
 **A tester's own done** (bug-ff51720d, 2026-11-30): its brief quotes the tested task's "Done when" lines, so they are stored as
 its parts, but they are what it tests. For a tester this worker started live, the done checks (done-check and goal gate,
 `testerWorker.doneOf`) use the recorded verdict instead: the done line is accepted when it names it (`tester verdict <verdict>`),
