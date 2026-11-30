@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The MiniMax task bar is no longer shown as a reply** — the reader showed MiniMax's task list and "Tasks · N background active" as the newest reply, hiding the conversation under "last reply only" · area: reader
+
 - **One way to measure the dashboard's disk reading, and a restart wait no longer ends on one slow answer** — `node scripts/disk-reads.js` counts all real files over several windows, drops windows with a restart and says pass or fail against a limit. A waiting restart retries an unanswered check up to 3 times, and its log shows each wait's time and the total. · area: harn
 
 - **A running session with a shell and a monitor stays green** — the footer "1 shell, 1 monitor" was not read as running work, so such a session turned grey while its tests ran · area: status
