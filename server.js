@@ -1178,7 +1178,7 @@ const historyStarting = new Set();   // names being created right now: the tick 
 const historyLog = (rec) => history.append(rec).catch((e) => console.error('[history]', e.message));   // history never breaks a session action
 const layoutStore = createLayoutStore({ file: join(STATE_DIR, 'layout.json') });   // order / pins / groups of the session list
 const sendQueue = createSendQueue({ file: join(STATE_DIR, 'send-queue.json') });   // when:'idle' sends parked while a session is busy (send-queue.js)
-const draftHold = createDraftHold({ hasDraft: boxHasText, queue: sendQueue, log: (e) => logEvent(e) });
+const draftHold = createDraftHold({ hasDraft: boxHasText, queue: sendQueue, log: (e) => logEvent(e), personOnly: (s, send) => personOnlyNow(s, send) });
 const turnMeter = createTurnMeter({ ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl') });   // elapsed + tokens of a finished turn, shown with its STATUS line (turn-meter.js)
 const usage = createUsage({ file: usageFile(process.env, STATE_DIR) });   // USAGE_SUMMARY overrides the path
 const usageBehind = createBehindCheck({ cwd: dirname(fileURLToPath(import.meta.url)) });
@@ -1878,11 +1878,16 @@ async function whoSends(req, body) {
   return { by, sender: { ...(found ? { from: found.session } : {}), ...(by !== claimed ? { claimed } : {}) } };
 }
 // A permission prompt or a person-only confirm is the owner's: no agent (starter, manager, peer) answers it through the API (person-only.js).
+// What only a person answers in the pane right now (person-only.js): a live permission prompt, or a waiting stop's person-only confirm this send answers
+async function personOnlyNow(session, send = {}) {
+  if (permissionPrompt(await capturePane(session, 60).catch(() => ''))) return 'a permission prompt';
+  const st = (latest || lastPolled)?.status?.[session];
+  // any stop, not only 'waiting': a needs-owner / needs-manager text stop reads 'done' (tester-78a9de40a6); a working session has no open stop
+  return st && st.state !== 'working' && answersConfirm(st.stall?.question, send) ? 'a person-only confirm' : null;
+}
 async function guardPersonOnly(req, session, by, payload) {
   if (fromOwnerUi(req, by)) return;
-  const st = (latest || lastPolled)?.status?.[session];
-  const what = permissionPrompt(await capturePane(session, 60).catch(() => ''))
-    || (st?.state === 'waiting' && answersConfirm(st.stall?.question, payload) ? 'a person-only confirm' : null);
+  const what = await personOnlyNow(session, payload);
   if (!what) return;
   logEvent({ type: 'send-refused', session, by, reason: what });
   throw httpError(409, personOnlyRefusal(session, what));
@@ -4473,6 +4478,8 @@ const voice = createVoice({
     const owner = by === VOICE_BY;   // the owner speaking; anything else is a script (voice.js)
     // refused, not queued: voice.js tells its caller what happened, and a held answer would be reported as sent
     if (!owner && await liveDraft(session)) throw httpError(409, "a person's unsent text is in the input box; nothing was sent");
+    const only = owner ? null : await personOnlyNow(session, answer.key != null ? { key: answer.key } : { keys: answer.text || '' });   // a script is not the owner speaking
+    if (only) { logEvent({ type: 'send-refused', session, by, reason: only }); throw httpError(409, personOnlyRefusal(session, only)); }
     const typedBy = owner ? 'owner' : by;
     const out = answer.key != null ? await sendKey(session, String(answer.key), { by: typedBy }) : await sendKeys(session, answer.text || '', true, { by: typedBy });
     logSend(session, by, answer.key != null ? { key: answer.key } : { keys: answer.text });
@@ -4759,7 +4766,7 @@ async function sendQueueTick(status) {
       status: (s) => status?.[s] ?? (latest || lastPolled)?.status?.[s],
       isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
-      hasDraft: liveDraft,
+      hasDraft: async (s) => (await liveDraft(s)) || !!permissionPrompt(await capturePane(s, 60).catch(() => '')),   // a queued note waits for the prompt to go too
       deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
       onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },
       onError: (e, err) => console.error('[send-queue]', e.session, err.message),

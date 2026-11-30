@@ -3742,9 +3742,14 @@ STATUS table.
   session (`scripts/manager-ask.js --source <child>` or its own needs-owner line).
   Enforced in code (suggestion 1, 2026-11-30, `person-only.js`): `POST /api/send/<s>` and `/api/send-many` answer 409 to anyone but the owner's
   dashboard while the pane shows a live CLI permission menu (the cursor on option 1 plus the `stall.js` `PERMISSION_RE` words, in the last 15
-  lines, colour escapes stripped), or while the waiting stop asks a person-only confirm (user_ok, "type X to confirm", a human's approval) and the
-  send would answer it (a key, an affirmative or the confirm word); a plain note still goes through. Each refusal is a `send-refused` event in
-  `stalls.jsonl`. Internal harness typing (lane, notes) does not pass this route.
+  lines, colour escapes stripped; the plan approval "Would you like to proceed? 1. Yes, and bypass permissions" counts too), or while the open
+  stop asks a person-only confirm (user_ok, "type X to confirm", a human's approval) and the send would answer it (a key, a reply of at most 80
+  characters that opens with an approval, or the confirm word); a plain note still goes through. "Open stop" is any state but `working`: a
+  `needs-owner` / `needs-manager` text stop reads `done` (tester reopen, 2026-11-30). A script on `POST /api/voice/answer` (no owner headers)
+  gets the same 409. Each refusal is a `send-refused` event in `stalls.jsonl`.
+  The server's own typing (lane results, harness notes, the manager's sends, quota resume) goes through the draft hold (`draft-hold.js`,
+  suggestion 4): at a permission prompt its text waits in the send queue (`send-queued`, `why: permission`) and is typed once the prompt is gone;
+  a key that would pick an option is refused (`send-key-refused`); a person-only confirm is never typed by it, not even later.
 - **Limits:** `by` is declared by the caller, as for the manager. A live prompt is typed once it settles, not while the session still works.
 
 ### Sessions the manager started (owner, 2026-11-26)
