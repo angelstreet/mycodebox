@@ -163,7 +163,7 @@ import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
-import { checksSkip } from './check-guard.js';
+import { checksSkip, noticeSkip } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -183,7 +183,7 @@ import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
-import { createFocus, createFocusBackfill, focusConfig, reportedProject, hiddenItems, switchFocus, validProject, FOCUS_OFF } from './focus-projects.js';
+import { createFocus, createFocusBackfill, focusConfig, reportedProject, hiddenItems, itemSession, switchFocus, validProject, FOCUS_OFF } from './focus-projects.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
@@ -914,7 +914,9 @@ const sendJournal = createSendJournal({
 });
 const sessionUsage = createSessionUsage({ stateDir: STATE_DIR });
 let focus = null;   // focus projects (focus-projects.js), set up below with the manager config it reads
-const push = createPush({ stateDir: STATE_DIR, hidden: (item) => !!focus?.hidesItem(item) });
+// what the owner is never told: outside the focus projects, or about a throwaway zz- session
+const noticeHidden = (item) => noticeSkip(itemSession(item, { askSession: askSessionOf })) || !!focus?.hidesItem(item);
+const push = createPush({ stateDir: STATE_DIR, hidden: noticeHidden });
 const LINKS = publicLinks();   // langfuse / https PUBLIC_URL for the UI, from env only
 let assetlinks = null;         // /.well-known/assetlinks.json body from ANDROID_APP_* env or $STATE_DIR/assetlinks.json
 loadAssetlinks(process.env, STATE_DIR).then((a) => {
@@ -1031,7 +1033,7 @@ const pushTierConfig = () => { try { return tierConfig(JSON.parse(readFileSync(m
 // of taking a slot in the owner's feed (~40 integration events in 3 h filled the 50-item feed and buried the one
 // alert that mattered). manager.json `integrationDigest` (default true); false = one feed entry per event, as before.
 const integrationDigestOn = () => { try { return integrationDigestEnabled(JSON.parse(readFileSync(managerConfigFile, 'utf8'))); } catch { return true; } };
-const { alert, queueDigest, resetDebounce, digestTick } = createAlerts({ push, hidden: (item) => focus.hidesItem(item), ntfyTopic: NTFY_TOPIC, ntfyUrl: NTFY_URL, publicUrl: PUBLIC_URL, defaultDebounceMs: NTFY_DEBOUNCE_MS,
+const { alert, queueDigest, resetDebounce, digestTick } = createAlerts({ push, hidden: noticeHidden, ntfyTopic: NTFY_TOPIC, ntfyUrl: NTFY_URL, publicUrl: PUBLIC_URL, defaultDebounceMs: NTFY_DEBOUNCE_MS,
   tiering: { config: pushTierConfig, managerSessions: loadOwnerHiddenSessions, file: join(STATE_DIR, 'push-digest.json') }, onFired: (e) => {
     // The manager agent's own alerts are not fed back to it, but they are what the wake outcome looks for.
     if (classifyKey(e.key).kind === 'agent-skip') logEvent({ type: 'agent-alert', key: e.key, title: String(e.title || '').slice(0, 120), body: String(e.body || '').slice(0, 300) });

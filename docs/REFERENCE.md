@@ -433,6 +433,11 @@ being counted before it is typed. A `mac:` / cloud session has no pane and is no
 checks use, refuses them with an error. `GHOSTY_ZZ_CHECKS=1` in the server's environment turns this off, to test the checks on a temp server.
 API sends, the send queue, pending-wake notes and integration results are not covered by the skip.
 
+**Notices about `zz-` sessions never reach the owner (2026-11-30).** A push, summary-digest item or notification-list entry about a `zz-*`
+session is hidden the same way as one outside the focus projects: not sent, not queued, not listed, and an item already queued is dropped at
+the next digest. The session is the one the notice names (its `session`, its owner question, its `?s=` link, else its alert key). Manager
+events are unchanged. `GHOSTY_ZZ_NOTIFY=1` in the server's environment shows them again, to test notifications on a temp server.
+
 **Non-owner sends are gated on a live agent.** Any sender other than `owner` (`POST /api/send/:session`,
 `/api/send-many`, `/api/session-meta/:session`) gets a 409 when the pane has no claude / codex / minimax process —
 the guard looks at the live process tree, never at the pane text, so a `sleep` shell with old MiniMax JSON in its

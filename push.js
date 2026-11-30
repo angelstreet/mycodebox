@@ -265,6 +265,8 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
   // notice is routine and must not take a slot in the owner's feed (2026-10-23).
   function queueDigest(key, { title, body = '', url = '/', meta = null } = {}) {
     const t = now();
+    const notice = { key, url, ...(meta?.session ? { session: meta.session } : {}) };
+    if (hidden(notice)) { keep({ title: String(title || ''), body: String(body || title || '').slice(0, 500), url, session: sessionOf(notice) }); return true; }
     pending = pending.filter((p) => p.key !== key);
     pending.push({ key, at: t, title: String(title || ''), body: String(body || title || '').slice(0, 500), url, ...(meta || {}) });
     saveDigest();
