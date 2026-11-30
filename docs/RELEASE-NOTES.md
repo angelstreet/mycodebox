@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A finished session keeps its five-minute wait when another one closes just before it** — closing one cleared the idle time the check reads, so a session more than an hour past its verdict was closed at once (suggestion 4) · area: harness
+
 - **Fewer good manager questions refused** — a first line such as "This week the invoice is overdue" was refused for starting with "This"; only an opening that points at something unnamed is refused now · area: needs-you
 
 - **A session started by another one keeps its starter right after a dashboard restart** — the first status check had nothing earlier to read, so every starter counted as gone for that check (suggestion 1) · area: harness

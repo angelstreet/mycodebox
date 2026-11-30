@@ -1406,13 +1406,14 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   idleAt: (name) => { const st = latest?.status?.[name]; return st?.state === 'done' && st.doneAt ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
   onSilent: (x) => managerEvents.record({ key: `tester-silent:${x.tester}:${x.request}${x.closed ? ':closed' : ''}`, title: x.closed ? `${x.tester} closed with no verdict for ${x.request}: its code is unjudged` : `${x.tester} idle since ${x.idleSince.slice(11, 16)}Z with no verdict for ${x.request}`, priority: 'default', url: '/',
     body: x.closed ? `The tester of ${x.task || x.request} (developer ${x.developer || '?'}) never gave a verdict and was closed after 6 h. Start a new tester or judge it yourself.` : `Nudged once; it is closed 6 h after its start if it stays silent.` }),
-  idleDoneAt: (name) => { const st = latest?.status?.[name]; if (st?.state !== 'done' || !st.doneAt) return null; return lastStatus(closingTextOf(st.stall) || '')?.kind === 'done' ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
+  // lastPolled for both close checks: each close clears `latest`; with no idle time the 1 h fallback released the next session without its wait
+  idleDoneAt: (name) => { const st = (latest || lastPolled)?.status?.[name]; if (st?.state !== 'done' || !st.doneAt) return null; return lastStatus(closingTextOf(st.stall) || '')?.kind === 'done' ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
   openSuggestionsOf: (name) => suggestions.openOf(name).length,
   closeAfterMs: Number(process.env.TESTER_CLOSE_AFTER_MS) || undefined,   // 5 min live
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   openReopenOf: (task) => tasks.openReopen(task),
-  // lastPolled: each close clears `latest`, and with no text the next builder of the same pass read as not refused
+  // with no text the next builder of the same pass would read as not refused
   doneRefusedOf: async (name) => !finalAccepted(name) && doneCheckMode() === 'live' && goalCheckMode() !== 'off' && reflectionMode() !== 'off' && goalGate.refused(name, closingTextOf((latest || lastPolled)?.status?.[name]?.stall) || ''),
   // nothing records an acceptance while the done check, goal check or reflection is off: the done line alone then counts, as before
   doneAcceptedOf: async (name, since) => finalAccepted(name) || doneCheckMode() !== 'live' || goalCheckMode() === 'off' || reflectionMode() === 'off' || goalGate.acceptedAfter(name, since),
