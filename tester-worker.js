@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 import { standingPass, touchesTested } from './tester-related.js';
+import { laneAsksWork } from './final-accept.js';
 
 // A repo the dashboard deploys itself is `deployed` BEFORE its restart runs: the tester waits (a `wait-load` row, which outlives that
 // restart) until the running dashboard has loaded the merged code, and `onLoaded` (a server tick) starts it then. A wait is never
@@ -182,7 +183,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -418,6 +419,9 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed } : {}), ...scope, proof: proof.slice(0, 300) });
     if (waiting.length) {
       record(run.task, 'held', { session: by, request, lines: waiting, parts: unlanded });
+      // parts only on their way make the notice information; a returned or failed one is work for the developer
+      const redo = requestsOf(run.task).filter((x) => unlanded.some((p) => p.id === x.id) && laneAsksWork(x));
+      if (redo.length) newWork(run.developer, `task ${run.task}: tester holds lines on ${redo.map((x) => x.id).join(', ')}, to be fixed`);
       try {
         await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that have not landed (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\nA returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
       } catch (e) { log.error?.('[tester] held', e.message); }

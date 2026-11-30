@@ -155,7 +155,7 @@ import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen } from './final-accept.js';
+import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
@@ -1395,6 +1395,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
   reopen: reopenTask,
+  newWork: (session, why) => reopenFinal(session, 'tester', why),
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
@@ -4296,6 +4297,8 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
     if (e?.kind !== 'step') {
       tasks.lane(r, e);
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
+      // a merge returned before any deploy reopens nothing, yet its message asks for a fix: the record goes before the wake all the same
+      if (e?.final && r.state === 'returned' && laneAsksWork(r)) reopenFinal(r.forSession || r.session, 'harness', `integration ${r.id} returned`);
       if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) reopenTask(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
       if (e?.final) testerWorker.onLane(r, e).then(() => testerWorker.onHeld(tasks.read())).catch((err) => console.error('[tester]', err.message));
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));

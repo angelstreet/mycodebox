@@ -2498,6 +2498,12 @@ raises nothing by itself: the old stop is not re-read. A verdict that reopens no
 leaves the record, and the manager may accept again afterwards. Before this, a session reopened 7 minutes after its acceptance
 ended `needs-manager` and no event reached the manager (`stalls.jsonl`: `final_accepted_quiet`).
 
+Two notices that give new work without a reopen drop it too, before they are sent (`laneAsksWork`): a merge `returned` before any
+deploy (every outcome but `main_red`, which says "nothing to do" because the lane queues it again; `main_red_stopped` asks for a
+new request), and the tester's "lines held" notice when a part it waits on was returned or failed. Information leaves the record:
+held lines whose parts are only queued or running, and `merged`, `deployed`, `cancelled`, `merged_ci_red` and
+`merged_ci_superseded`. The lane tells a request once per state and outcome, so `main_red_stopped` after `main_red` is sent.
+
 **Not recording it is hard to do by accident (2026-11-29).** A session was told "accepted" in words, without `accept_final`; the next
 done-check told it to take back bugs the manager had moved to another session. So:
 
