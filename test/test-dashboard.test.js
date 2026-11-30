@@ -1,7 +1,7 @@
 // The throwaway dashboard for testers: picks a real login, and leaves nothing behind, also after being killed outright.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
@@ -46,4 +46,11 @@ test('running it: SIGTERM removes the server, the tmux server and the files', as
   assert.equal(existsSync(dir), false);
   await assert.rejects(fetch(`${url}/api/sessions`));
   assert.throws(() => execFileSync('tmux', ['-L', basename(dir), 'ls'], { stdio: 'pipe' }));
+});
+
+test('with a command: it gets the dashboard, its exit code comes back and nothing else is printed after it', () => {
+  const r = spawnSync(process.execPath, ['scripts/test-dashboard.js', '--no-model', '--', 'sh', '-c', 'curl -sf "$TEST_DASHBOARD_URL/api/health" >/dev/null && echo "$TEST_DASHBOARD_STATE"; exit 3'], { encoding: 'utf8', timeout: 90000 });
+  assert.equal(r.status, 3, r.stderr);
+  assert.doesNotMatch(r.stderr, /test server stopped|Error/);
+  assert.equal(existsSync(dirname(r.stdout.trim())), false);
 });

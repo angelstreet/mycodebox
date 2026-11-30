@@ -131,7 +131,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (done) dash.stop();   // signalled while it was starting
     const vars = { TEST_DASHBOARD_URL: dash.url, TEST_DASHBOARD_STATE: dash.state, TEST_DASHBOARD_TMUX: dash.tmux };
     console.error(`test dashboard ${dash.url} · sessions ${o.sessions.join(', ')} · model ${dash.account ? `account ${dash.account}` : 'off'} · log ${dash.log}`);
-    dash.server.on('exit', () => { console.error(`the test server stopped:\n${readFileSync(dash.log, 'utf8').slice(-2000)}`); finish(1); });
+    dash.server.on('exit', () => { if (done) return;   // our own stop
+      console.error(`the test server stopped:\n${readFileSync(dash.log, 'utf8').slice(-2000)}`); finish(1); });
     if (!done) watch = setInterval(() => { if (process.ppid !== parent) finish(1); }, 1000);
     if (done) { /* nothing left to run */ } else if (o.command.length) {
       cmd = spawn(o.command[0], o.command.slice(1), { stdio: 'inherit', env: { ...process.env, ...vars } });
