@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The bug list is read from disk only when it changes** — the dashboard read the 1.3 MB bug file in full several times a minute (every list, claim and stop check); it is now parsed again only after a change, and a report written by another process is still seen at once · area: dashboard
+
+- **A pane can be read at any depth up to 10000 lines** — `GET /api/pane/<session>?lines=300` answered 400 (the floor was 1000), so a tester's check for new output always read false; any depth from 1 is accepted now · area: dashboard
+
 - **An approved suggestion only counts as built when there is proof** — an accepted "done" used to mark every approved suggestion as built, including one that never reached its session. Now it must be a checked line of the finished work; otherwise it stays open and the manager is told once. · area: suggestions
 
 - **A "needs manager" card says why** — the card header only said "needs manager" and the pane had to be read for the reason (the board row already showed it); the reason now sits under the header of the grid and full card · area: dashboard
