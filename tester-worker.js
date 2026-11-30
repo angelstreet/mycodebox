@@ -669,9 +669,10 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   // A tester that went quiet without a verdict (died mid-test, stalled on a question): nothing else closes it (2026-11-30). Idle
   // SETTLE_MAX_MS on its latest run with no verdict: one nudge to give it and one manager event (`silent` row); still idle and no verdict
   // TESTER_RUNS_MS after the run started: closed (`closed` how: silent), the event says so. Working, or gone, it is left alone.
+  // A run only begun (`starting`, its cbsession cut) and then started by hand counts: its session is the tester.
   async function closeSilent(rows) {
     const latestRun = new Map();
-    for (const x of rows) if (x.kind === 'run' && x.mode === 'live' && x.started && String(x.tester || '').startsWith(TESTER_PREFIX)) latestRun.set(x.tester, x);
+    for (const x of rows) if (x.kind === 'run' && x.mode === 'live' && (x.started || x.starting) && String(x.tester || '').startsWith(TESTER_PREFIX)) latestRun.set(x.tester, x);
     for (const [name, run] of latestRun) {
       if (rows.some((x) => x.kind === 'verdict' && x.by === name && Date.parse(x.at) >= Date.parse(run.at))) continue;
       if (rows.some((x) => x.kind === 'closed' && x.tester === name && x.request === run.request)) continue;
