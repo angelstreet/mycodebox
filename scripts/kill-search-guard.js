@@ -121,6 +121,17 @@ function unnamedKill(list) {
   return null;
 }
 
+// the index of the command xargs runs: after xargs' own options (-I {}, -n 1, -P 4 ... take a value) and a wrapper (sudo, env, timeout, nice)
+function xargsRuns(args) {
+  let i = 0;
+  while (i < args.length && args[i].startsWith('-')) i += /^-[IinPLsdEa]$|^--(?:max-args|max-procs|max-lines|delimiter|arg-file|eof|replace|max-chars)$/.test(args[i]) ? 2 : 1;
+  while (/^(?:sudo|env|nice|timeout|command|exec|setsid|nohup|stdbuf)$/.test(basename(args[i] || ''))) {
+    const w = basename(args[i]); i++;
+    while (i < args.length && (args[i].startsWith('-') || /^\w+=/.test(args[i]) || (w === 'timeout' && /^\d/.test(args[i])))) i += /^-[nugCo]$/.test(args[i]) ? 2 : 1;
+  }
+  return i < args.length ? i : -1;
+}
+
 // -> { kill, search } | { pkill } | { killall } | null
 export function killFromSearch(cmd, { cwd = '' } = {}) {
   if (!/\b(?:kill|pkill|killall)\b/.test(cmd)) return null;
@@ -129,6 +140,16 @@ export function killFromSearch(cmd, { cwd = '' } = {}) {
   for (let i = 0; i < list.length; i++) {
     const { bin, args } = list[i];
     if (bin === 'killall') return { killall: `killall ${args.join(' ')}`.trim() };
+    // `pgrep -f x | xargs -r killall`, `... | xargs pkill node` (bug-2102de98): xargs runs them with the piped words added, so the words
+    // cannot be read here. A killall is refused as anywhere; a pkill passes only tied to a parent, session or group it spells out itself
+    if (bin === 'xargs') {
+      const at = xargsRuns(args);
+      if (at < 0 || !/^(?:killall|pkill)$/.test(basename(args[at]))) continue;
+      const rest = args.slice(at + 1), what = `xargs ${args.slice(at).join(' ')}`;
+      if (basename(args[at]) === 'killall') return { killall: what };
+      if (!selection(rest).scoped || /^(?:-[a-zA-Z]*[Psg]|--(?:parent|session|pgroup))$/.test(rest.at(-1) || '')) return { pkill: what };
+      continue;
+    }
     if (bin !== 'pkill') continue;
     const { scoped, patterns } = selection(args), vars = ownVars(list, i, cwd);
     if (!scoped && !(patterns.length && patterns.every((p) => expand(p, vars).includes('/')))) return { pkill: `pkill ${args.join(' ')}`.trim() };

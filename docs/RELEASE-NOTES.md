@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The kill guard also stops `killall` and `pkill` run through `xargs`** — `pgrep ... | xargs killall` used to slip past the check that blocks killing every session's processes · area: session guard
+
 - **The delayed-starter test runs in about half the time** — it no longer waits for the once-a-minute notice timer, still checks that you receive nothing, and its last step now proves you hear of the new question, not an earlier one (suggestion 1) · area: tests
 
 - **The test safety check reads every usual way of starting tmux** — a start written with other options first, or inside a command line, could slip past when set up before its cleanup · area: tests
