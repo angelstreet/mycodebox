@@ -4,6 +4,7 @@ With no argument it runs on the fixture server; `plain_ask.py <dashboard url> <s
 dashboard serves, through the live_check gate (no write reaches it, no live status or session list gets in, no live card is opened)."""
 import re
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,9 +52,30 @@ def wait_for(c, check):
     return False
 
 failed = []
+
+@contextmanager
+def watched(*args, **kw):
+    """live_check that counts the documents the page loads: a check calls goto() once, so a second one is a reload under its feet."""
+    with live_check(*args, **kw) as c:
+        c.loads = []
+        c.page.on('request', lambda r: c.loads.append(r.url) if r.is_navigation_request() and r.frame == c.page.main_frame else None)
+        yield c
+
+def fail(c, name, picture, e):
+    """Reports first, then tries the screenshot: a page that is reloading refuses it, and that must not hide the error or end the run."""
+    said = re.sub(r'\s+', ' ', str(e))[:400]
+    if len(c.loads) > 1 or 'because of a navigation' in said:
+        said = f'the page reloaded during this check (did the dashboard restart? run it again). First error: {said}'
+    failed.append(name)
+    print('FAIL', name, said)
+    try:
+        shot(c, picture)
+    except Exception as err:
+        print('  no failure screenshot:', re.sub(r'\s+', ' ', str(err))[:200])
+
 for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
     # status= keeps the dashboard's own /ws/status out: only these rows arrive. Cards mode only with fake sessions: there is no live pane to open.
-    with live_check(base, viewport=size, status=STATUS, mode='list') as c:
+    with watched(base, viewport=size, status=STATUS, mode='list') as c:
         c.fake('/api/sessions', SESSIONS)
         c.fake('/api/owner-asks', {'ok': True, 'asks': []})
         try:
@@ -85,14 +107,12 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             assert not c.errors, c.errors
             print('pass', label)
         except Exception as e:
-            shot(c, f'{label}-fail')
-            failed.append(label)
-            print('FAIL', label, re.sub(r'\s+', ' ', str(e))[:400])
+            fail(c, label, f'{label}-fail', e)
 
 # a stop shown as written (no plain block yet): each choice shows its number once and is not cut short
 ROUTES = 'which route? [1 paid developer account, I install it remotely / 2 simulator only for now]'
 RAW = {'zz-raw': row(stall=stop(ROUTES, 'needs-owner'))}
-with live_check(base, viewport=(390, 844), status=RAW) as c:
+with watched(base, viewport=(390, 844), status=RAW) as c:
     c.fake('/api/sessions', {'sessions': [{'name': 'zz-raw', 'cmd': 'claude'}], 'status': RAW})
     c.fake('/api/owner-asks', {'ok': True, 'asks': []})
     try:
@@ -107,12 +127,10 @@ with live_check(base, viewport=(390, 844), status=RAW) as c:
         shot(c, 'phone-as-written')
         print('pass as written')
     except Exception as e:
-        shot(c, 'as-written-fail')
-        failed.append('as written')
-        print('FAIL as written', re.sub(r'\s+', ' ', str(e))[:400])
+        fail(c, 'as written', 'as-written-fail', e)
 
 # the card of a manager-only line, fake sessions only
-with live_check(base, status=STATUS, mode='grid') as c:
+with watched(base, status=STATUS, mode='grid') as c:
     c.fake('/api/sessions', SESSIONS)
     c.fake('/api/owner-asks', {'ok': True, 'asks': []})
     try:
@@ -125,9 +143,7 @@ with live_check(base, status=STATUS, mode='grid') as c:
         assert not c.errors, c.errors
         print('pass manager card')
     except Exception as e:
-        shot(c, 'manager-fail')
-        failed.append('manager card')
-        print('FAIL manager card', re.sub(r'\s+', ' ', str(e))[:400])
+        fail(c, 'manager card', 'manager-fail', e)
 # suggestions left to the owner: everyday words, and one line saying what each answer and no answer do (suggestion 1, 2026-11-30)
 SUGG = {'items': [{'session': 'zz-idea', 'n': 1, 'text': 'cache the `--json` reply in server.js', 'plain': 'Make the page load faster by remembering the last answer.', 'proposed': 'yes', 'why': 'new', 'at': 1},
                   {'session': 'zz-hard', 'n': 3, 'text': 'convert frames on the GPU', 'unsimplified': True, 'proposed': 'no', 'why': 'new', 'at': 1}],
@@ -139,7 +155,7 @@ ROWS = (('mac:zz-video', 'video picture arrive sooner', 'NV12', LOST, 2),
         ('mac:zz-sign', 'published with our own signature', 'sign.py', 'Nothing to answer: it stays approved.', 0))
 NOTE = 'If you do nothing: it is not built and nothing waits for you.'
 for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
-    with live_check(base, viewport=size, status={}, mode='grid') as c:
+    with watched(base, viewport=size, status={}, mode='grid') as c:
         c.fake('/api/sessions', {'sessions': [], 'status': {}})
         c.fake('/api/owner-asks', {'ok': True, 'asks': []})
         c.fake('/api/suggestions/owner', SUGG)
@@ -166,15 +182,13 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             assert not c.errors, c.errors
             print('pass suggestions', label)
         except Exception as e:
-            shot(c, f'suggestions-{label}-fail')
-            failed.append(f'suggestions {label}')
-            print('FAIL suggestions', label, re.sub(r'\s+', ' ', str(e))[:400])
+            fail(c, f'suggestions {label}', f'suggestions-{label}-fail', e)
 
 # the manager's own question, in the shape the server stores it: "what happens if you do nothing" is on the card and in the Needs you list
 ASK = {'id': 'zz-ask', 'state': 'open', 'source': 'manager', 'question': 'Should we pay the open hosting invoice?', 'what': 'The hosting invoice is unpaid.\nIf you do nothing: the site goes offline next week',
        'ifNothing': 'the site goes offline next week', 'why': 'It spends your money', 'options': ['1 pay the invoice now', '2 let the account lapse'], 'recommendation': '1', 'floor': 'money', 'at': '2026-11-30T14:47:32.275Z'}
 for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
-    with live_check(base, viewport=size, status={}) as c:
+    with watched(base, viewport=size, status={}) as c:
         c.fake('/api/sessions', {'sessions': [], 'status': {}})
         c.fake('/api/owner-asks', {'ok': True, 'asks': [ASK]})
         try:
@@ -199,9 +213,7 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             assert not c.errors, c.errors
             print('pass manager question', label)
         except Exception as e:
-            shot(c, f'manager-question-{label}-fail')
-            failed.append(f'manager question {label}')
-            print('FAIL manager question', label, re.sub(r'\s+', ' ', str(e))[:400])
+            fail(c, f'manager question {label}', f'manager-question-{label}-fail', e)
 # a long manager question (bug-a7ee2cdb): no part sits in a scroll box of its own; on a short screen the popup scrolls to all of it
 LONG = {**ASK, 'what': ' '.join(['The hosting invoice for the shop is unpaid and the provider has sent a last reminder about it.'] * 14)}
 PARTS = ('You decide:', 'Why you:', 'If you do nothing: the site')
@@ -215,7 +227,7 @@ SEEN = '''(el, part) => { const n = [...el.querySelectorAll('.ap-tldr-what')].fi
   }
   return r.top >= 0 && r.bottom <= innerHeight ? 'ok' : 'off screen'; }'''
 for label, size in (('desktop', (1440, 900)), ('phone', (390, 844)), ('short phone', (390, 560))):
-    with live_check(base, viewport=size, status={}) as c:
+    with watched(base, viewport=size, status={}) as c:
         c.fake('/api/sessions', {'sessions': [], 'status': {}})
         c.fake('/api/owner-asks', {'ok': True, 'asks': [LONG]})
         try:
@@ -234,9 +246,7 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844)), ('short pho
             assert not c.errors, c.errors
             print('pass long manager question', label)
         except Exception as e:
-            shot(c, f'long-{label}-fail')
-            failed.append(f'long manager question {label}')
-            print('FAIL long manager question', label, re.sub(r'\s+', ' ', str(e))[:400])
+            fail(c, f'long manager question {label}', f'long-{label}-fail', e)
 if server:
     server.shutdown()
 sys.exit(1 if failed else 0)
