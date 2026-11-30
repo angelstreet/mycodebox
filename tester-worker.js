@@ -231,7 +231,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, idleAt = () => null, onSilent = async () => {}, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, sameFiles = lineFilesUnchanged, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, idleAt = () => null, onSilent = async () => {}, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], buildingOf = () => false, doneAcceptedOf = async () => true, onUnaccepted = async () => {}, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, sameFiles = lineFilesUnchanged, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -710,6 +710,22 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     }
   }
 
+  // an accepted done of the current round: a round-done after its goal, or the server's record of one (goal check, accepted final)
+  async function buildAccepted(name, rows) {
+    const goalAt = Date.parse(goalAtOf(name) || '') || 0;
+    if (rows.some((x) => x.kind === 'round-done' && x.tester === name && Date.parse(x.at) > goalAt)) return true;
+    try { return !!(await doneAcceptedOf(name, goalAt)); } catch (e) { log.error?.('[tester] accepted', name, e.message); return false; }
+  }
+  // it would have been closed but for the acceptance: no finished session stays open silently, so the manager is told once after HANDBACK_MS
+  async function holdUnaccepted(v, rows) {
+    const mine = (kind) => rows.find((x) => x.kind === kind && x.tester === v.by && x.request === v.request);
+    const row = { tester: v.by, request: v.request, task: v.task }, held = mine('close-unaccepted');
+    if (!held) { write({ kind: 'close-unaccepted', ...row }); return; }
+    if (now() - Date.parse(held.at) < HANDBACK_MS || mine('close-unaccepted-told')) return;
+    try { await onUnaccepted({ ...row, since: held.at }); write({ kind: 'close-unaccepted-told', ...row }); }
+    catch (e) { log.error?.('[tester] unaccepted', e.message); }
+  }
+
   let closing = false;
   async function onClose() {
     if (closing || typeof closeSession !== 'function') return [];
@@ -727,6 +743,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
         // a newer run of the same tester name (a later round reusing it) is not this verdict's session: leave it
         if (rows.some((x) => x.kind === 'run' && x.tester === name && x.request !== v.request && Date.parse(x.at) > Date.parse(v.at))) { done.add(key); continue; }
         if (!settled(name, v, rows)) continue;
+        // a builder (approved suggestions) is released only after an accepted done: an idle done line may be one the checks refused
+        if (buildingOf(name) && !(await buildAccepted(name, rows))) { await holdUnaccepted(v, rows); continue; }
         let how = null, err = null;
         try {
           if (await sessionGone(name)) how = 'gone';

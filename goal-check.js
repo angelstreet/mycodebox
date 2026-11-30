@@ -526,7 +526,13 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     const times = [asked?.doneAt, asked?.at, e.accepted ? e.acceptedAt : null].filter((t) => Number.isFinite(t) && t > 0);
     return times.length ? new Date(Math.min(...times)).toISOString() : null;
   }
+  // was a done of this session accepted that was given after `since` (ms)? The reflection follows only an accepted done.
+  async function acceptedAfter(name, since = 0) {
+    await load();
+    const e = st.s[name];
+    return !!e && [e.reflect ? e.reflect.doneAt || e.reflect.at : 0, e.accepted ? e.acceptedAt : 0].some((t) => t > since);
+  }
   // a new session took the name: nothing of the old one's counts
   async function drop(name) { await load(); if (st.s[name]) { delete st.s[name]; await save(); } }
-  return { evaluate, openSuggestions, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop, closedAt };
+  return { evaluate, openSuggestions, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop, closedAt, acceptedAfter };
 }
