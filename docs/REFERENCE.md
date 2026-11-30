@@ -1432,6 +1432,7 @@ blocking for dev, test and deployment." The design, the conflict matrix, the que
 Equivalent resources (owner 2026-10-31, [design](tasks/LEASE-EQUIVALENTS.md)): `claim` takes `any: <group>` (groups from
 `<LEASE_DIR>/inventory.json`, [LEASE-INVENTORY](LEASE-INVENTORY.md)) or `alternatives`; one ticket waits on all options. Ticket
 views carry `equivalents_free` and, for a host claim blocked only by device leases, `hint`. `GET /inventory?env=` lists the groups.
+Per-target deploy queues (TASK-276 G1, 2026-11-30): the runner keys running deploys by target, `<env>#server`, `<env>#frontend`, `<env>#host:<name>` (a host deploy naming several hosts takes each key, one naming none takes `<env>#host:*`, `full` takes every key of the env and, queued, is not overtaken by an overlapping later deploy). Deploys with no common key run at the same time; the registry's `deploy start` (`lease-service.js deploysIndependent`) applies the same rule. `manager.json` `perTargetQueues: false` restores the old keys (`<env>` and `<env>#frontend`) and the old registry rule (only frontend beside host), read on every tick. Secondary-server boxes (`manager.json` `serverBoxes`, `{ "<env>": ["<box>", ...] }`, default `node1-vpt`: vpt-pi1, vpt-pi4): `update_core.sh` rsyncs the whole tree with `--delete` into one directory per box for `--server` and `--host` alike, so a server deploy also takes `<env>#host:<box>` for every box, and a host deploy on a box (or on every host) also takes `<env>#server`.
 `POST /deploy/release-hosts` (runner client) drops finished hosts from a running deploy's lease (the rolling release): the deploy runner (`rollingTracker`,
 `GHOSTY_DEPLOY_ROLLING=off` disables it) calls it for each host update_core.sh has finished. `lease-nudge.js` tells a waiter
 about a free equivalent after 30 s (cooldown 10 min; other nudges keep 5 min) with the exact cancel-and-claim command; `systemResolvable` keeps lease/deploy stops with a live ticket or running deploy from
@@ -1456,6 +1457,12 @@ on each `VPT_PROGRESS` health ok|skipped, restarts its hold clock (`timeoutMs`) 
 - `lease-routes.js`: `/api/lease/v1/*` for lease clients, bearer token per machine (`node scripts/lease-token.js add
   <name>`; hashed in `<state>/leases/clients.json`), loopback and tailnet addresses only (`LEASE_ALLOW_CIDRS` adds
   ranges), `LEASE_ENVS` lists the valid environments (empty: any sane name).
+  **Read-only token** (TASK-276, `node scripts/lease-token.js add <name> --read-only`, `"scope": "read"` in `clients.json`): the client may call
+  only `READ_ONLY_ROUTES` (`GET /check`, `/list`, `/status`, `/inventory`, `/leases/<id>`, `/events`, `/deploy/list`, `/deploy/last`); every other
+  route answers `403 E_AUTH "this token is read-only"` before the body is read. It is an allowlist, so a route added later is refused to such a
+  token until it is listed on purpose (`test/lease-readonly-scope.test.js` walks the whole route table). Tickets (`GET /tickets/<id>` can grant a
+  claim) and `/deploy/wait` are not read routes. Tokens without a scope behave as before. For a machine that only looks, e.g. the VPT server
+  asking whether a host is leased before a self-update restart.
 - `scripts/vpt-lease`: the compatible client (Python 3, standard library): the registry CLI's commands, output and exit
   codes, plus `--wait`, `--ticket`, `run -- <cmd>`, `heartbeat`, `validate`, modes `exclusive | observe | pin`. Mode
   `legacy | central-through-ssh | shadow | central` in `~/.config/vpt-lease/config`. `central-through-ssh` forwards every call over ssh to the

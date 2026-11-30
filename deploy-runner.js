@@ -28,6 +28,28 @@ const shq = (s) => (SAFE.test(s) ? s : `'${String(s).replace(/'/g, `'\\''`)}'`);
 // What a finished deploy of scope A already deployed: a full deploy contains every part; the others only themselves.
 export const covers = (a, b) => a === 'full' || a === b;
 export const flagsFor = (scope) => SCOPE_FLAGS[scope] || null;
+// Queue keys (TASK-276 G1). One key per target instead of two per env: `<env>#server`, `<env>#frontend`, `<env>#host:<name>`.
+// A host deploy naming several hosts takes each of their keys; a host deploy naming none means every host (`<env>#host:*`, which
+// overlaps every host key); `full` takes every key of the env. Two deploys run at the same time only when no key overlaps.
+// perTarget=false restores the old keys exactly: `<env>` for host/server/full and `<env>#frontend` for frontend.
+// Secondary-server boxes (TASK-276 G1 follow-up): update_core.sh syncs the whole tree (`rsync --delete`, one TARGET_DIR) to a Pi that
+// runs a secondary server, for a `--server` run and for a `--host` run alike, and restarts vpt-server or vpt-host there. So the two share
+// the tree: a server deploy also takes `<env>#host:<box>` for every box, and a host deploy reaching a box (or every host) also takes `<env>#server`.
+// `boxes` = the lowercase box names of d.env (config `serverBoxes`, default DEFAULT_SERVER_BOXES).
+export const DEFAULT_SERVER_BOXES = { 'node1-vpt': ['vpt-pi1', 'vpt-pi4'] };
+export function deployKeys(d, perTarget = true, boxes = []) {
+  if (!perTarget) return [d.scope === 'frontend' ? `${d.env}#frontend` : d.env];
+  const bx = (boxes || []).map((b) => String(b).toLowerCase());
+  if (d.scope === 'frontend') return [`${d.env}#frontend`];
+  if (d.scope === 'server') return [`${d.env}#server`, ...bx.map((b) => `${d.env}#host:${b}`)];
+  if (d.scope === 'host') {
+    const hs = d.hosts?.length ? [...new Set(d.hosts.map((h) => String(h).toLowerCase()))] : null;
+    return [...(hs ? hs.map((h) => `${d.env}#host:${h}`) : [`${d.env}#host:*`]), ...((hs ? hs.some((h) => bx.includes(h)) : bx.length) ? [`${d.env}#server`] : [])];
+  }
+  return [`${d.env}#server`, `${d.env}#frontend`, `${d.env}#host:*`];     // full (and any scope with no flags): the whole env
+}
+const keyHit = (a, b) => a === b || (a.includes('#host:') && b.includes('#host:') && a.split('#host:')[0] === b.split('#host:')[0] && (a.endsWith('#host:*') || b.endsWith('#host:*')));
+export const keysOverlap = (as, bs) => as.some((a) => bs.some((b) => keyHit(a, b)));
 // full and host deploys never wait for a leased host: update_core.sh drops it (--skip-leased) and reports
 // SKIPPED_HOSTS=a,b, which becomes a catch-up request. A request with `hosts` (the catch-up) deploys only those.
 const skipsLeased = (d) => d.scope === 'full' || d.scope === 'host' || d.scope === 'server';   // server: a Pi's own server is skipped when that Pi is leased (TASK-129)
@@ -277,13 +299,21 @@ export function createDeployRunner({
   rolling = process.env.GHOSTY_DEPLOY_ROLLING !== 'off',   // release each finished host of a host deploy at once (rollingTracker)
   // 'registry' is the central client every agent's `vpt-lease deploy request` arrives through (codebox -> registry host); the env replaces the list.
   approveClients = autoApproveClients(),
+  serverBoxes = DEFAULT_SERVER_BOXES,   // { env: [box, ...] } or () => that: boxes that run a secondary server (share the tree with the host there)
+  perTargetQueues = true,      // boolean or () => boolean: one queue per target (deployKeys); false = the old two lanes per env
 } = {}) {
+  const perTarget = () => (typeof perTargetQueues === 'function' ? perTargetQueues() !== false : perTargetQueues !== false);
   const envsFile = join(stateDir, 'deploy-envs.json');
   const logDir = join(stateDir, 'deploys');
   let envs = {};
   let snap = { ok: false, error: 'not polled yet', deploys: [], lastRef: {}, deployed: {}, at: 0 };
-  const running = new Map();          // lane key -> deploy id this process is running: `env` for host/server/full, `env#frontend` for frontend deploys
-  const laneKey = (d) => (d.scope === 'frontend' ? `${d.env}#frontend` : d.env);
+  const running = new Map();          // queue key (deployKeys) -> deploy id this process is running; a deploy holds one entry per key
+  const boxesOf = (env) => ((typeof serverBoxes === 'function' ? serverBoxes() : serverBoxes) || {})[env] || [];
+  const keysOf = (d) => deployKeys(d, perTarget(), boxesOf(d.env));
+  const hold = (d) => { for (const k of keysOf(d)) running.set(k, d.id); };
+  const release = (id) => { for (const [k, v] of [...running]) if (v === id) running.delete(k); };
+  const tracked = (d) => [...running.values()].includes(d.id);
+  const heldKeys = () => [...running.keys()];
   const catchUpTries = new Map();     // `${env}|${ref}|${host}` -> { n, until }: catch-ups that skipped the host again
   const triesOf = (d, h, deploys) => Math.max(catchUpTries.get(`${d.env}|${d.ref}|${h}`)?.n || 0, finishedCatchUps(deploys, d, h));
   const seenAwaiting = new Set();
@@ -532,7 +562,7 @@ export function createDeployRunner({
         else await say(`# catch-up request ${q.stdout.trim()} for ${plan.hosts.join(',')}${plan.cancel.length ? ` (carries ${plan.cancel.map((x) => `${x.id}@${x.ref}`).join(', ')})` : ''}`);
       }
     }
-    running.delete(laneKey(d));
+    release(d.id);
     alert(`deploy:${d.id}:${status}`, {
       title: `deploy ${d.env} ${d.scope} ${status}${version ? ` (${version})` : ''}${skipped.length ? `, ${skipped.length} host(s) skipped` : ''}`,
       body: status === 'done' ? `${d.ref} for ${d.agent}; waiters released${skipped.length ? `; skipped (leased): ${skipped.join(',')}` : ''}` : lines.slice(-4).join('\n'),
@@ -573,31 +603,32 @@ export function createDeployRunner({
         // Re-adopt: registry says running + runner == us + this process lost it (restart), but the detached wrapper is
         // still alive or left an exit file: follow it to the end (same finish path). Neither file = the orphan sweep.
         for (const d of deploys) {
-          if (d.state !== 'running' || d.runner !== RUNNER_AGENT || running.has(laneKey(d)) || !envs[d.env]) continue;
+          if (d.state !== 'running' || d.runner !== RUNNER_AGENT || tracked(d) || !envs[d.env]) continue;
           const pid = await readInt(pidFile(logDir, d.id));
           const exited = (await readInt(exitFile(logDir, d.id))) != null;
           if (pid == null || !(exited || alive(pid))) continue;
-          running.set(laneKey(d), d.id);
+          hold(d);
           log.info?.(`[deploy] re-adopted ${d.id} (pid ${pid}${exited ? ', already exited' : ''})`);
-          runDeploy(d, deploys, { pid }).catch((e) => { running.delete(laneKey(d)); log.error?.('[deploy] adopt', e.message); });
+          runDeploy(d, deploys, { pid }).catch((e) => { release(d.id); log.error?.('[deploy] adopt', e.message); });
         }
         // Detect orphans: registry says running + runner == us, but this process no longer tracks it. Skip ones
         // owned by `running`. Gated by `if (deploys)` above so a poll failure does nothing.
         for (const d of deploys) {
           if (d.state !== 'running' || d.runner !== RUNNER_AGENT) continue;
-          if (running.get(laneKey(d)) === d.id) continue;
+          if (tracked(d)) continue;
           if (!envs[d.env]) continue;                 // not an env this runner owns (another runner's log is not here)
           try { await finishOrphan(d); } catch (e) { log.error?.('[deploy] orphan', e.message); }
         }
         checkFreed(deploys);
         if (isEnabled()) {
-          // two lanes per env: frontend deploys, and host/server/full (the registry still refuses overlapping scopes)
-          for (const lane of Object.keys(envs).flatMap((env) => [{ env, fe: false }, { env, fe: true }])) {
-            const { env, fe } = lane;
-            const key = fe ? `${env}#frontend` : env;
-            if (running.has(key) || deploys.some((d) => d.env === env && d.state === 'running' && (d.scope === 'frontend') === fe)) continue;
-            const queue = deploys.filter((d) => d.env === env && d.state === 'queued' && (d.scope === 'frontend') === fe && flagsFor(d.scope)).sort((a, b) => a.created - b.created);
+          // one queue per target (deployKeys): a deploy starts when no key it needs is held by a deploy this runner runs or the registry lists as running
+          for (const env of Object.keys(envs)) {
+            const queue = deploys.filter((d) => d.env === env && d.state === 'queued' && flagsFor(d.scope)).sort((a, b) => a.created - b.created);
+            const waitingFull = [];     // older queued `full` deploys held back by a running one: nothing that overlaps them may start before them
             for (const d of queue) {
+              const keys = keysOf(d);
+              if (keysOverlap(keys, heldKeys()) || deploys.some((x) => x.env === env && x.state === 'running' && x.id !== d.id && keysOverlap(keys, keysOf(x)))) { if (d.scope === 'full') waitingFull.push(keys); continue; }
+              if (waitingFull.some((k) => keysOverlap(keys, k))) continue;
               // a strict catch-up (re-armed after a skip) is not capped or backed off: `deploy start` refuses it while a lease is in the
               // way (cheap), the registry gives it a cooldown, and once ready it blocks new claims (bug-ceb52215), so it must get its turn
               if (isCatchUp(d) && d.hosts?.length && !d.strict) {
@@ -648,9 +679,8 @@ export function createDeployRunner({
                   }
                 } catch { /* keep the full list: update_core skips a leased host itself */ }
               }
-              running.set(key, d.id);
-              runDeploy(dd, deploys).catch((e) => { running.delete(key); log.error?.('[deploy] run', e.message); });
-              break;
+              hold(d);
+              runDeploy(dd, deploys).catch((e) => { release(d.id); log.error?.('[deploy] run', e.message); });
             }
           }
         }

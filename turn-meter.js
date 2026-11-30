@@ -7,7 +7,7 @@
 //   Codex / MiniMax (no hooks): elapsed = last owner/manager send -> the moment ghosty saw the stop;
 //     tokens = usage ledger rows (usage-ledger.jsonl) labelled with the tmux session, dated inside that window.
 //     The ledger is written by the usage tailer a few seconds after the model call: a stop seen sooner may undercount.
-import { promises as fs } from 'node:fs';
+import { createLedgerTailReader } from './usage-window.js';
 import { statusLine, closingLines } from './stall.js';
 
 export const INFO_MAX = 200;
@@ -94,19 +94,9 @@ export function createTurnMeter({ ledgerFile, now = () => Date.now(), ttlMs = 10
   let rows = [], loadedAt = 0, inflight = null;
   const turns = new Map();   // session -> { stopAt, lastTurn }
 
+  const readTail = createLedgerTailReader(LEDGER_TAIL_BYTES);   // the same rows as a tail read, reading only appended bytes
   async function load() {
-    try {
-      const fh = await fs.open(ledgerFile, 'r');
-      try {
-        const { size } = await fh.stat();
-        const len = Math.min(size, LEDGER_TAIL_BYTES);
-        const buf = Buffer.alloc(len);
-        await fh.read(buf, 0, len, size - len);
-        let text = buf.toString('utf8');
-        if (size > len) text = text.slice(text.indexOf('\n') + 1);
-        rows = text.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-      } finally { await fh.close(); }
-    } catch { rows = []; }
+    rows = readTail(ledgerFile).filter(Boolean);
     loadedAt = now();
   }
   // Re-read the ledger tail at most every ttlMs; never throws.

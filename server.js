@@ -186,10 +186,11 @@ import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
-import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
+import { timelineOf, effortOf, taskDocsWritten, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
+import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
@@ -465,6 +466,7 @@ async function capturePane(session, lines = PANE_LINES) {
 const paneShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) || 1500 });
 const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${session}|${lines}`, () => capturePane(session, lines));
 const transcriptShared = createFileCache({ stat });
+const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
 
 const lastSendAt = new Map();    // session -> ms epoch
 let lastSend;                    // the same, kept across restarts for the summary reminder's hold (last-send.js)
@@ -921,6 +923,8 @@ loadAssetlinks(process.env, STATE_DIR).then((a) => {
 // manager.json key `managerSessions` (default ['manager']) — same source the scorecard reads.
 const MANAGER_SESSIONS_DEFAULT = ['manager'];
 const managerConfigFile = join(STATE_DIR, 'manager.json');
+const managerConfigCache = createJsonFileCache(managerConfigFile);   // parsed again only when the file changed (json-file-cache.js)
+const readManagerConfig = () => managerConfigCache.read();
 // Disk-space safety policy (disk-guard.js): the state dir and the work root are watched; at 90 % used new work is
 // refused with 409 `disk_low`, from 85 % a banner shows. Running sessions, sends, deploys and the manager are never blocked.
 const diskGuard = createDiskGuard({
@@ -933,14 +937,14 @@ const diskGuard = createDiskGuard({
 });
 const loadManagerSessions = () => {
   try {
-    const j = JSON.parse(readFileSync(managerConfigFile, 'utf8'));
+    const j = readManagerConfig();
     if (Array.isArray(j?.managerSessions) && j.managerSessions.length) return j.managerSessions;
   } catch {}
   return MANAGER_SESSIONS_DEFAULT;
 };
 // Standby manager (mm-manager): hidden from the owner while the failover state is `claude` (standby-manager.js).
 const failoverState = createFailoverState();
-const loadStandbyNames = () => { try { return standbyNames(JSON.parse(readFileSync(managerConfigFile, 'utf8'))); } catch { return STANDBY_DEFAULT; } };
+const loadStandbyNames = () => { try { return standbyNames(readManagerConfig()); } catch { return STANDBY_DEFAULT; } };
 const standbyFlagsOf = (name) => standbyFlags(name, loadStandbyNames(), failoverState());
 // manager sessions plus the standby ones that are hidden right now: what the push and voice guards exclude.
 const loadOwnerHiddenSessions = () => [...loadManagerSessions(), ...loadStandbyNames().filter((n) => standbyFlagsOf(n).hidden)];
@@ -949,7 +953,7 @@ const liveCfgCache = { key: '', json: {} };
 const liveManagerKey = (k) => {
   try {
     const st = statSync(managerConfigFile), key = `${st.mtimeMs}:${st.size}`;
-    if (key !== liveCfgCache.key) { liveCfgCache.json = JSON.parse(readFileSync(managerConfigFile, 'utf8')) || {}; liveCfgCache.key = key; }
+    if (key !== liveCfgCache.key) { liveCfgCache.json = readManagerConfig() || {}; liveCfgCache.key = key; }
     return liveCfgCache.json[k];
   } catch { return liveCfgCache.key ? liveCfgCache.json[k] : managerConfig()[k]; }   // a half-written or bad file: the last good read
 };
@@ -997,7 +1001,7 @@ const crashResumer = createCrashResumer({
   record: (e) => managerEvents.record(e),
   resolveSessionId: resolveClaudeSessionId,
 });
-const crashResumeEnabled = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).crashResume !== false; } catch { return true; } };
+const crashResumeEnabled = () => { try { return readManagerConfig().crashResume !== false; } catch { return true; } };
 // A session stopped on a provider usage limit gets one Enter once the plan's window has reset (quota-resume.js).
 // manager.json `quotaResume` (default on); a manager session only with `quotaResumeManagers: true`.
 const quotaResumer = createQuotaResumer({
@@ -1005,19 +1009,19 @@ const quotaResumer = createQuotaResumer({
   getQuota: () => quota.get(),
   sendEnter: async (name) => { await assertAgentPane(name, 'quota-resume'); await sendKey(name, 'Enter', { by: 'quota-resume' }); logSend(name, 'quota-resume', { key: 'Enter' }); },
   managerSessions: loadManagerSessions,
-  allowManager: () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).quotaResumeManagers === true; } catch { return false; } },
+  allowManager: () => { try { return readManagerConfig().quotaResumeManagers === true; } catch { return false; } },
   isPaused: (n) => sessionMeta.isPaused(n),
   isHeld: (n) => !!heldOf(n),
   record: (e) => managerEvents.record(e),
 });
-const quotaResumeEnabled = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).quotaResume !== false; } catch { return true; } };
+const quotaResumeEnabled = () => { try { return readManagerConfig().quotaResume !== false; } catch { return true; } };
 // Two-tier push (MANAGER.md section 6): interrupts at once, the rest as one digest per pushDigestMinutes while awake.
 // Knobs in manager.json: pushDigestMinutes (30), pushAwakeFrom ("07:00"), pushAwakeTo ("23:00"), pushTimezone ("Europe/Zurich"), pushInterruptPct (95).
-const pushTierConfig = () => { try { return tierConfig(JSON.parse(readFileSync(managerConfigFile, 'utf8'))); } catch { return tierConfig({}); } };
+const pushTierConfig = () => { try { return tierConfig(readManagerConfig()); } catch { return tierConfig({}); } };
 // Integration lane notices (owner 2026-10-23): a merged/deployed notice waits for the periodic digest instead
 // of taking a slot in the owner's feed (~40 integration events in 3 h filled the 50-item feed and buried the one
 // alert that mattered). manager.json `integrationDigest` (default true); false = one feed entry per event, as before.
-const integrationDigestOn = () => { try { return integrationDigestEnabled(JSON.parse(readFileSync(managerConfigFile, 'utf8'))); } catch { return true; } };
+const integrationDigestOn = () => { try { return integrationDigestEnabled(readManagerConfig()); } catch { return true; } };
 const { alert, queueDigest, resetDebounce, digestTick } = createAlerts({ push, hidden: noticeHidden, ntfyTopic: NTFY_TOPIC, ntfyUrl: NTFY_URL, publicUrl: PUBLIC_URL, defaultDebounceMs: NTFY_DEBOUNCE_MS,
   tiering: { config: pushTierConfig, managerSessions: loadOwnerHiddenSessions, file: join(STATE_DIR, 'push-digest.json') }, onFired: (e) => {
     // The manager agent's own alerts are not fed back to it, but they are what the wake outcome looks for.
@@ -1032,7 +1036,7 @@ const mockups = createMockups({
   toManager: (m, win) => managerEvents.record({ key: `${m.session}:mockup`, title: `${m.session} posted a mockup (you started it)`, url: m.url, priority: 'default',
     body: `${m.title.slice(0, 60)} ${m.url.slice(0, 90)} | builds on unless you object within ${win} min: POST /api/mockups/${m.id}/object {"by":"manager-agent"}` }),
   file: join(STATE_DIR, 'mockups.jsonl'), push, tokenOk: (t) => reporter.tokenOk(t), windowMin: () => managerConfig().mockupWindowMin,
-  lintMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).mockupLint; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } }, log: (m) => console.log(m),
+  lintMode: () => { try { const m = readManagerConfig().mockupLint; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } }, log: (m) => console.log(m),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); noteAnswerer(session, by, 'mockup'); },   // the same guarded send as every other owner send
 });
 // Found bugs (found-bugs.js, owner 2026-10-28): a session files a bug outside its scope; owner feed (counter) + manager feed kind `bug`.
@@ -1184,16 +1188,20 @@ const leaseLiveness = createLiveness({ ready: () => listOk && !!latest?.status, 
 // The central lease service (round 10) is always constructed: lease clients in shadow mode report to it even while the
 // dashboard reads the legacy registry. `leaseAuthority` only decides which one the dashboard, the deploy runner and the
 // manager trust. Unknown liveness (undefined) never releases anything.
+// TASK-276 G1: manager.json `perTargetQueues` (default on; false = the old two lanes per env) drives both the registry rule and the runner keys.
+const serverBoxesCfg = () => { try { const b = JSON.parse(readFileSync(managerConfigFile, 'utf8')).serverBoxes; if (b && typeof b === 'object' && !Array.isArray(b)) return b; } catch { /* default */ } return { 'node1-vpt': ['vpt-pi1', 'vpt-pi4'] }; };   // per env: boxes that run a secondary server
+const perTargetQueuesOn = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).perTargetQueues !== false; } catch { return true; } };
 const leaseService = createLeaseService({ dir: join(STATE_DIR, 'leases'), now: Date.now, sessions: { isAlive: leaseLiveness.isAlive, trackable: leaseLiveness.trackable, priority: (name) => sessionMeta.priorityIfKnown(name) },
   onEvent: (ev) => onLeaseEvent(ev).catch((e) => console.error('[lease] event', e.message)),
   config: { envs: (process.env.LEASE_ENVS || '').split(',').map((x) => x.trim()).filter(Boolean),
+    perTargetDeploys: perTargetQueuesOn, serverBoxes: serverBoxesCfg,
     ...(leaseServiceIsAuthority ? {} : { notAuthority: { authority: leaseAuthority === 'legacy' ? 'the legacy registry' : 'the registry host service (reached through the ssh vpt-lease wrapper)' } }) } });
 const leaseSource = createLeaseSource({ authority: leaseAuthority, legacy: { store: leaseStore, registry: defaultDeployRegistry() }, getService: () => leaseService });
 const leaseTracker = createSessionTracker({ source: leaseSource });
 const deployRunner = createDeployRunner({
-  stateDir: STATE_DIR, alert, isEnabled: deployRunnerOn,
+  stateDir: STATE_DIR, alert, isEnabled: deployRunnerOn, perTargetQueues: perTargetQueuesOn, serverBoxes: serverBoxesCfg,
   // runner off + a request without --approved: a manager item (feed event, no owner push), never an owner tap (§19); `opsToManager: false` reverts
-  managerItem: (e) => { let on = true; try { on = JSON.parse(readFileSync(managerConfigFile, 'utf8')).opsToManager !== false; } catch { /* default on */ } if (!on) return alert(e.key.replace(/manager-item$/, 'approve'), { ...e, priority: 'high', ntfyTags: 'warning' }, 0); managerEvents.record({ ...e, at: new Date().toISOString() }).catch((err) => console.error('[deploy-approve]', err.message)); }, registry: leaseSource.deployRegistry(), catchUp: leaseSource.authority() !== 'central',
+  managerItem: (e) => { let on = true; try { on = readManagerConfig().opsToManager !== false; } catch { /* default on */ } if (!on) return alert(e.key.replace(/manager-item$/, 'approve'), { ...e, priority: 'high', ntfyTags: 'warning' }, 0); managerEvents.record({ ...e, at: new Date().toISOString() }).catch((err) => console.error('[deploy-approve]', err.message)); }, registry: leaseSource.deployRegistry(), catchUp: leaseSource.authority() !== 'central',
   pollMs: Number(process.env.DEPLOY_POLL_MS || 30000), timeoutMs: Number(process.env.DEPLOY_TIMEOUT_MS || 11 * 60 * 1000),
   onChange: (d) => broadcastStatus({ type: 'deploys', deploys: d }),
 });
@@ -1206,7 +1214,7 @@ const leaseWatch = createLeaseWatch({
   activityOf: (name) => reporter.activityOf(name),
   record: async (e) => { await handoffs.onLeaseEvent(e).catch((err) => console.error('[handoffs] lease event', err.message)); return managerEvents.record(e); },
   onChange: (snap) => { handoffs.onHolders(snap.holders).catch((err) => console.error('[handoffs] holders', err.message)); },
-  mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).leaseBind; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: () => { try { const m = readManagerConfig().leaseBind; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
 });
 // A lease whose holder process on this host is gone is released (lease-holder-reaper.js; the registry on proxmox cannot probe codebox pids).
 // It also releases a grant made to an idle codebox session that never used it while others wait (GHOSTY_UNUSED_GRANT_MIN, default 10; 0 = off).
@@ -1214,8 +1222,8 @@ const holderReaper = createHolderReaper({
   stateDir: STATE_DIR, run: leaseRun, listSessionNames: async () => (await listSessions()).map((x) => x.name), activityOf: (name) => reporter.activityOf(name),
   // idle release (lease-holder-reaper.js): manager.json `leaseIdleRelease` "dry" (default) | "live" | "off"
   // idle Mac holder (bug-87be6e11): manager.json `leaseMacIdleRelease` "live" (default) | "dry" | "off"
-  macMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).leaseMacIdleRelease; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
-  idleMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).leaseIdleRelease; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
+  macMode: () => { try { const m = readManagerConfig().leaseMacIdleRelease; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  idleMode: () => { try { const m = readManagerConfig().leaseIdleRelease; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   // never release for a session with a background task, a cron, a pane task or a child process of its agent
   hasLiveJob: async (name) => {
     const sm = reporter.summary(name);
@@ -1252,7 +1260,7 @@ const leaseNudge = createLeaseNudge({
   canSend: (session) => canNote(session),   // stopped on a finished turn, no draft, no menu
   send: async (session, text) => { await assertAgentPane(session, 'lease-nudge'); await sendKeys(session, text, true, { by: 'lease-nudge' }); logSend(session, 'lease-nudge', { keys: text }); },
   record: (e) => managerEvents.record(e),
-  mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).leaseNudge; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: () => { try { const m = readManagerConfig().leaseNudge; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
 });
 // Events of the lease service (central): the feed, the handoffs, and a one-line note to a codebox session whose exclusive lease
 // became a pin (or whose pin was overlapped). The note goes through the guarded send, by 'lease-service', only to a session that is
@@ -1331,7 +1339,7 @@ const ciWatch = createCiWatch({
   sendToSession: (name, text) => harnessSend(name, text),
   record: (e) => managerEvents.record(e),
   alert,
-  mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).ciWatch; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: () => { try { const m = readManagerConfig().ciWatch; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
 });
 // Load per core and RAM available %, for the watchers that message sessions (a message can wake a session into work).
 function hostPressure() {
@@ -1432,8 +1440,8 @@ async function goalForSession(name) {
 }
 // Suggestions the owner has not answered (suggestions.js, owner 2026-11-26): while one is open, or the reflection question is not answered, the session is
 // not shown or pushed as done, and only the owner's own words count as yes / no. manager.json `reflection` live | dry | off.
-const reflectionMode = () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).reflection; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
-const goalCheckMode = () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).goalCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
+const reflectionMode = () => { try { const m = readManagerConfig().reflection; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
+const goalCheckMode = () => { try { const m = readManagerConfig().goalCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => reflectionMode() === 'live' && goalCheckMode() === 'live',
   // the held "is done" push goes out once nothing is left to answer
   onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) noteReadyToClose(name); if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
@@ -1471,7 +1479,7 @@ function suggestionHold(name, text, doneAt = null) {
 }
 // Opus triages the suggestions (suggestion-triage.js, owner 2026-11-27): worthy -> yes, unworthy -> no, sent to the session at once; only doubt or an
 // owner floor goes to the owner, as a table row, and the session does not wait on it. manager.json `suggestionTriage` live (default) | off.
-const suggestionTriageMode = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).suggestionTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
+const suggestionTriageMode = () => { try { return readManagerConfig().suggestionTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
   askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
@@ -1511,10 +1519,10 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   } });
 // Needs-owner stops of owner-started sessions are checked first (owner-stop-triage.js, owner / manager 2026-11-28): a technical ask goes to the
 // manager and is shown in "Decided for you"; the floor, owner-reserved approvals (a tool's person-only confirm), doubt and every failure reach the owner.
-const ownerStopTriageMode = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).ownerStopTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
+const ownerStopTriageMode = () => { try { return readManagerConfig().ownerStopTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
 // A minor, reversible owner ask the check reads as CONTINUE: the session goes on with its own option at once, the owner edits it afterwards
 // from "Decided for you" (owner 2026-11-28). manager.json `ownerStopProceed` live (default) | off.
-const ownerStopProceedMode = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).ownerStopProceed === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
+const ownerStopProceedMode = () => { try { return readManagerConfig().ownerStopProceed === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
 const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, proceedMode: ownerStopProceedMode, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
   ask: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage' }).catch(() => {}); } }),
   askSecond: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage (Fable)' }).catch(() => {}); } }),
@@ -1720,7 +1728,7 @@ const goalGate = createGoalGate({
 // Done check (done-check.js): an idle session whose last STATUS is done is checked against git (commits not on main,
 // uncommitted files); a mismatch is told once to the session and the feed. manager.json `doneCheck`: live | dry | off.
 let stopFactsImpl = async () => ({});   // set where the manager is initialised (it needs own-jobs and the lane): stop-state.js facts
-const stopStateMode = () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).stopState; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } };
+const stopStateMode = () => { try { const m = readManagerConfig().stopState; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } };
 // Live truth of deploys (deploy-live.js): "deployed" is not "live" while a leased host's restart waits for its catch-up deploy.
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
@@ -1730,10 +1738,10 @@ const doneCheck = createDoneCheck({
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: checkDraft, skipSession: checksSkip,
   testerDoneOf: (n, text) => testerWorker.doneOf(n, text, goals.get(n)),
-  goalEntryOf: (n) => goals.get(n), timeBoxMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
+  goalEntryOf: (n) => goals.get(n), timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   listSessions: async () => { const out = []; for (const [name, st] of Object.entries(latest?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
   stateDir: STATE_DIR,
-  ignoreBranches: () => { try { const l = JSON.parse(readFileSync(managerConfigFile, 'utf8')).doneCheckIgnoreBranches; return Array.isArray(l) ? l.map(String) : DEFAULT_IGNORE_BRANCHES; } catch { return DEFAULT_IGNORE_BRANCHES; } },
+  ignoreBranches: () => { try { const l = readManagerConfig().doneCheckIgnoreBranches; return Array.isArray(l) ? l.map(String) : DEFAULT_IGNORE_BRANCHES; } catch { return DEFAULT_IGNORE_BRANCHES; } },
   git: async (cwd, args) => (await exec('git', ['-C', cwd, ...args], { timeout: 60000, maxBuffer: 8 * 1024 * 1024 })).stdout,
   listDone: async () => {
     const panes = await listPanes(), mgrs = new Set(loadManagerSessions()), out = [];
@@ -1759,9 +1767,9 @@ const doneCheck = createDoneCheck({
     }
     return out;
   },
-  summaryMode: () => { try { return summaryModeOf(JSON.parse(readFileSync(managerConfigFile, 'utf8')).summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
+  summaryMode: () => { try { return summaryModeOf(readManagerConfig().summaryCheck); } catch { return summaryModeOf(); } },   // (R) the owner's summary reminders (docs/READER-SUMMARY.md)
   replyTextOf: (name) => transcriptReplyOf(name),
-  blockedMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },   // dry first: it types into sessions
+  blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },   // dry first: it types into sessions
   // (D) the session's own waiting ticket and its healthy free equivalents (lease service `equivalents_free`, health-filtered)
   equivalentOf: async (name) => {
     const v = await leaseViewFiltered();
@@ -1776,11 +1784,11 @@ const doneCheck = createDoneCheck({
   integrationsOf: (name) => integrationLane.mergedFor(name),   // (O) release note / bug record evidence
   lanePendingOf: async () => integrationLane.list({ state: 'queued,running', limit: 500 }),   // any branch in the lane now is on its way to main: no "git disagrees" for it
   pendingLiveOf: async (name) => deployLive.pendingOf(integrationLane.list({ state: 'deployed', limit: 100 }).filter((r) => (r.session === name || r.forSession === name) && Date.now() - (Date.parse(r.endedAt || '') || 0) < 12 * 3600e3)),   // (P) "deployed" claimed for an integration that is not live yet
-  proofMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).proofRisk; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },   // (P) proof by risk
+  proofMode: () => { try { const m = readManagerConfig().proofRisk; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },   // (P) proof by risk
   send: (name, text) => harnessSend(name, text),
   pressure: hostPressure,
   record: (e) => managerEvents.record(e),
-  mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).doneCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: () => { try { const m = readManagerConfig().doneCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
 });
 
 // Done with leftovers (done-leftovers.js): an idle `STATUS: done` session whose closing text lists work it can do itself
@@ -1788,7 +1796,7 @@ const doneCheck = createDoneCheck({
 // Owner pushes (owner-push.js, owner 2026-10-28): the same watcher also reads done / needs-owner / needs-manager / blocked /
 // waiting stops for the pushes the owner used to type (feed kind `push` with pushKind + the reply). manager.json `ownerPush`: live | off.
 const PUSH_STATUSES = new Set(['done', 'needs-owner', 'needs-manager', 'blocked', 'waiting']);
-const ownerPushOn = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).ownerPush !== 'off'; } catch { return true; } };
+const ownerPushOn = () => { try { return readManagerConfig().ownerPush !== 'off'; } catch { return true; } };
 const foundBugsRecent = new Set();   // sessions with a found-bug record in the last hour, refreshed on each scan
 const leftovers = createLeftovers({
   listIdle: async () => {
@@ -1819,7 +1827,7 @@ const leftovers = createLeftovers({
     return p && { kind: 'push', items: p.items, title: `push (${p.kind})`, pushKind: p.kind, reply: replyFor(p) };
   },
   record: (e) => managerEvents.record(e),
-  mode: () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).leftovers === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
+  mode: () => { try { return readManagerConfig().leftovers === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
 });
 
 // Unfinished work (unfinished.js): task docs with open rows and no live session -> feed kind `orphaned-task`, GET /api/unfinished.
@@ -1834,7 +1842,7 @@ const unfinished = createUnfinished({
   compute: unfinishedNow,
   record: (e) => managerEvents.record(e),
   stateDir: STATE_DIR,
-  mode: () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).unfinished === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
+  mode: () => { try { return readManagerConfig().unfinished === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
 });
 let coveredTasks = [];   // refreshed by each leftovers scan: live sessions whose task doc still has open rows
 
@@ -1901,7 +1909,7 @@ const workerAutoClose = createWorkerAutoClose({
     },
   }),
   record: (e) => managerEvents.record(e),
-  config: () => { try { const j = JSON.parse(readFileSync(managerConfigFile, 'utf8')); return { workerAutoClose: j.workerAutoClose !== false, workerIdleMin: Number(j.workerIdleMin) > 0 ? Number(j.workerIdleMin) : 20, managerSessions: loadManagerSessions() }; } catch { return { workerAutoClose: true, workerIdleMin: 20, managerSessions: loadManagerSessions() }; } },
+  config: () => { try { const j = readManagerConfig(); return { workerAutoClose: j.workerAutoClose !== false, workerIdleMin: Number(j.workerIdleMin) > 0 ? Number(j.workerIdleMin) : 20, managerSessions: loadManagerSessions() }; } catch { return { workerAutoClose: true, workerIdleMin: 20, managerSessions: loadManagerSessions() }; } },
 });
 
 // Live agent sessions (not managers, paused or dead) with their cwd, agent start time and busy flags; shared by rules-watch and overlap-guard.
@@ -1933,7 +1941,7 @@ const rulesWatch = createRulesWatch({
   unpark: (name, key) => sessionNotes.drop(name, key),
   pressure: hostPressure,
   record: (e) => managerEvents.record(e),
-  mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).rulesWatch; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: () => { try { const m = readManagerConfig().rulesWatch; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
 });
 // Overlap guard (overlap-guard.js): two sessions changing the same file vs origin/main -> GET /api/overlaps, a manager
 // event and one note with each session's next turn (session-notes.js). manager.json `overlapGuard`: "live" (default) | "dry" | "off"; `overlapIgnore`: globs.
@@ -1945,8 +1953,8 @@ const overlapGuard = createOverlapGuard({
   unpark: (name, key) => sessionNotes.drop(name, key),
   pressure: hostPressure,
   record: (e) => managerEvents.record(e),
-  mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).overlapGuard; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
-  ignoreList: () => { try { const l = JSON.parse(readFileSync(managerConfigFile, 'utf8')).overlapIgnore; return Array.isArray(l) ? l.map(String) : DEFAULT_IGNORE; } catch { return DEFAULT_IGNORE; } },
+  mode: () => { try { const m = readManagerConfig().overlapGuard; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  ignoreList: () => { try { const l = readManagerConfig().overlapIgnore; return Array.isArray(l) ? l.map(String) : DEFAULT_IGNORE; } catch { return DEFAULT_IGNORE; } },
 });
 // Shared-checkout guard (shared-checkout-guard.js): a dirty / off-main / ahead shared checkout -> GET /api/shared-checkouts, a manager
 // event and one note with the next turn of each session that started there (session-notes.js). manager.json: `sharedCheckoutGuard` "live" (default) | "dry" | "off";
@@ -1954,13 +1962,13 @@ const overlapGuard = createOverlapGuard({
 const sharedCheckoutGuard = createSharedCheckoutGuard({
   stateDir: STATE_DIR,
   git: async (cwd, args) => (await exec('git', ['-C', cwd, ...args], { timeout: 30000 })).stdout,
-  listCheckouts: async () => { let l; try { l = JSON.parse(readFileSync(managerConfigFile, 'utf8')).sharedCheckouts; } catch {} return (Array.isArray(l) ? l.map(String) : ['~/ghosty-sessions', '~/virtualpytest']).map((p) => expandHome(p, HOME)); },
+  listCheckouts: async () => { let l; try { l = readManagerConfig().sharedCheckouts; } catch {} return (Array.isArray(l) ? l.map(String) : ['~/ghosty-sessions', '~/virtualpytest']).map((p) => expandHome(p, HOME)); },
   listTargets: () => rulesWatchTargets(),
   park: (name, key, text) => sessionNotes.put(name, key, text),
   unpark: (key) => sessionNotes.dropKey(key),
   pressure: hostPressure,
   record: (e) => managerEvents.record(e),
-  mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).sharedCheckoutGuard; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: () => { try { const m = readManagerConfig().sharedCheckoutGuard; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
 });
 const anthropicSpend = createAnthropicSpend({ stateDir: STATE_DIR, onChange: (a) => broadcastStatus({ type: 'anthropic', anthropic: a }) });
 // API credit per Anthropic org this month vs its budget (api-credit.js): Admin API cost report, every 15 min, shown atop the quota popup.
@@ -1978,7 +1986,7 @@ const quota = createQuota({
   alert, onChange: (q) => broadcastStatus({ type: 'quota', quota: q }),
 });
 // Per-session MiniMax calls in the plan's 5h window and the last 24 h, from the ledger (minimax-meter.js); read-only.
-const minimaxMeterConfig = () => { try { return meterConfig(JSON.parse(readFileSync(managerConfigFile, 'utf8'))); } catch { return meterConfig({}); } };
+const minimaxMeterConfig = () => { try { return meterConfig(readManagerConfig()); } catch { return meterConfig({}); } };
 const minimaxMeter = createMinimaxMeter({ ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl'), quota: () => quota.get(), config: minimaxMeterConfig, isManager: (n) => loadOwnerHiddenSessions().includes(n) });
 const minimaxToldShare = new Map();   // session -> ms of its last share alert (minimax-meter.js newShareAlerts)
 const minimaxToldPoll = new Map();    // session -> ms of its last poll-share advisory (minimax-meter.js newPollAlerts)
@@ -1997,7 +2005,7 @@ function voiceItemOf(session, kind, stateHint = null) {
 const uiReviewRun = createDefaultRun({ groupsDir: join(STATE_DIR, 'integration', 'runs-ui') });
 const uiReviewer = createUiReview({ stateDir: STATE_DIR, git: createDefaultGit(), run: uiReviewRun, log: (...a) => console.error('[ui-review]', ...a) });
 const uiReviewConfig = () => Object.values(loadIntegrationConfig(STATE_DIR).repos).find((r) => r.uiReview?.repo === 'virtualpytest')?.uiReview || null;
-const askReviewOn = () => { try { if (JSON.parse(readFileSync(managerConfigFile, 'utf8')).uiReviewAsk === 'off') return false; } catch { /* default on */ } return !!uiReviewConfig(); };
+const askReviewOn = () => { try { if (readManagerConfig().uiReviewAsk === 'off') return false; } catch { /* default on */ } return !!uiReviewConfig(); };
 const askReview = createAskReview({ stateDir: STATE_DIR, run: uiReviewRun,
   review: createAskRunner({ lane: uiReviewer, cfg: uiReviewConfig, stateDir: STATE_DIR, run: uiReviewRun, publicUrl: PUBLIC_URL }),
   branchOf: async (session) => {
@@ -2714,7 +2722,7 @@ async function parkSession(name, { limitStop = false, force = false, killGraceMs
 // sessions are listed; `archived` ids feed autoParkTick (codebox panes) and remove the matching `mac:` rows (they have no pane to park).
 // Only status `archived` acts. manager.json archiveSync:false turns the poll off (the 4090 transcript path below stays).
 let cloudArchived = new Set();
-const archiveSyncEnabled = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).archiveSync !== false; } catch { return true; } };
+const archiveSyncEnabled = () => { try { return readManagerConfig().archiveSync !== false; } catch { return true; } };
 async function archiveSyncTick() {
   if (!archiveSyncEnabled()) { cloudArchived = new Set(); return; }
   const { list, errors } = await fetchCloudSessions({ accounts: claudeAccounts.config().accounts });
@@ -2730,7 +2738,7 @@ async function archiveSyncTick() {
 
 // Archived in the Claude app (Remote Control ended, code 4090) -> park it when it is done and holds no lease. manager.json autoParkArchived (default on).
 const autoParkSeen = new Map();
-const autoParkEnabled = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).autoParkArchived !== false; } catch { return true; } };
+const autoParkEnabled = () => { try { return readManagerConfig().autoParkArchived !== false; } catch { return true; } };
 async function autoParkTick() {
   if (!autoParkEnabled()) return;
   const panes = await listPanes();
@@ -3405,7 +3413,7 @@ async function handleHttp(req, res) {
       const max = tailChars(url.searchParams.get('max'));
       // ?since=<hash>: the reader already holds that text, so the answer is only "unchanged"
       const send = (text, source, extra = {}) => { const hash = shortHash(text); return json(res, 200, url.searchParams.get('since') === hash ? { session, unchanged: true, hash, source } : { session, text, hash, source, ...extra }); };
-      if (file) { const text = await transcriptShared.get(`${session}|${max || 0}`, file, () => readConversation(file, max ? { maxChars: max } : {})); if (text) return send(text, 'session-file', max ? { partial: text.length >= max } : {}); }
+      if (file) { const text = await transcriptShared.get(`${session}|${max || 0}`, file, () => conversationReader.read(file, max ? { maxChars: max } : {})); if (text) return send(text, 'session-file', max ? { partial: text.length >= max } : {}); }
       const lines = plainLines(await capturePaneShared(session));
       return send(transcriptOf(lines, bodyEnd(lines)), 'pane');
     } catch {
@@ -4218,8 +4226,8 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, l
 
 const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
   suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed) => { if (suggestions.openOf(n).length && isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) ownerAnswered(n, text, 'mac'); } },
-  stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, timeBoxMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
-  blockedMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
+  stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
+  blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // POST /api/remote/v1/stops from the Mac Stop hook (token of a `remote` client)
 
 // ===== integration lane, sessions side (round 13, brief B): notify + deploys adapter for createIntegrationLane({ notify, deploys }) =====
@@ -4268,7 +4276,7 @@ const progressWatch = createProgressWatch({
     return out;
   },
   record: (e) => managerEvents.record(e),
-  mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).progressWatch; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: () => { try { const m = readManagerConfig().progressWatch; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
   log: console,
 });
 const integrationDeploys = createIntegrationDeploys({ registry: leaseSource.deployRegistry(), onRequested: () => { deployRunner.tick().catch(() => {}); } });
@@ -4457,7 +4465,7 @@ server.listen(PORT, HOST, async () => {
     stillWaiting: stillStopped, canSend: (n) => !checksSkip(n) && canType(n), hasDraft: checkDraft,
     send: async (name, text) => { await guardSendKeys(name, text, true); countSent(name); },   // a wake counts in the session's hourly cap
     // parked-session wake (docs/REFERENCE.md "Parked-session wake"): manager.json parkedWake off (default) | dry | live
-    parkMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).parkedWake; return m === 'dry' || m === 'live' ? m : 'off'; } catch { return 'off'; } },
+    parkMode: () => { try { const m = readManagerConfig().parkedWake; return m === 'dry' || m === 'live' ? m : 'off'; } catch { return 'off'; } },
     leaseView: () => leaseSource.view(false),   // read-only, like leaseState above
     bugState: async (id) => (await foundBugs.list({ limit: 5000 })).find((b) => b.id === id)?.state || null,
     busy: (name) => !!((reporter.activityOf(name)?.backgroundWork ?? 0) || paneBackgroundOf(latest?.status?.[name]?.plain || [])),   // its own background task wakes it

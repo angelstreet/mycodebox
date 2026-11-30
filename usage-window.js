@@ -38,6 +38,49 @@ export function readLedgerTail(file, bytes = LEDGER_TAIL_BYTES) {
   } catch { return []; } finally { if (fd !== undefined) try { closeSync(fd); } catch { /* */ } }
 }
 
+// The same rows as readLedgerTail(file, bytes), reading only what was appended since the last call (2026-11-30: the minimax meter
+// re-read a 16 MiB tail every 20 s, the turn meter 2 MiB every 10 s). Kept: the complete lines that start after size - bytes, plus a
+// last line without its newline when it parses (as the tail read does). A new inode, a shorter file, or changed first bytes or bytes
+// before the read offset (rewritten in place) start over. Sync, like readLedgerTail. -> read(file) => rows
+export function createLedgerTailReader(bytes = LEDGER_TAIL_BYTES) {
+  const files = new Map();   // file -> { ino, offset, head, mark, lines: [{ start, row }] }
+  const MARK = 128;
+  const at = (fd, pos, len) => { const b = Buffer.alloc(len); const n = readSync(fd, b, 0, len, pos); return b.toString('latin1', 0, n); };
+  return function read(file) {
+    let fd;
+    try {
+      fd = openSync(file, 'r');
+      const st = fstatSync(fd), size = st.size;
+      let f = files.get(file);
+      if (f && (f.ino !== st.ino || size < f.offset || (f.offset > 0 && (at(fd, 0, f.head.length) !== f.head || at(fd, f.offset - f.mark.length, f.mark.length) !== f.mark)))) f = null;
+      if (!f) {   // first read: only the window, as the tail read does
+        const from = Math.max(0, size - bytes);
+        f = { ino: st.ino, offset: from, head: '', mark: '', lines: [], skipFirst: from > 0 };
+        files.set(file, f);
+      }
+      let tail = '';
+      if (size > f.offset) {
+        const buf = Buffer.alloc(size - f.offset), got = buf.subarray(0, readSync(fd, buf, 0, buf.length, f.offset));
+        let a = 0;
+        if (f.skipFirst) { const nl = got.indexOf(10); if (nl < 0) { a = got.length; } else { a = nl + 1; f.skipFirst = false; } }
+        const last = got.lastIndexOf(10);
+        for (let b = a <= last ? got.indexOf(10, a) : -1; b !== -1 && b <= last; b = got.indexOf(10, a)) {
+          if (b > a) { let row; try { row = JSON.parse(got.toString('utf8', a, b)); } catch { /* torn */ } if (row !== undefined) f.lines.push({ start: f.offset + a, row }); }
+          a = b + 1;
+        }
+        if (last >= 0 && !f.skipFirst) { tail = got.toString('utf8', last + 1); f.offset += last + 1; }
+        else if (!f.skipFirst) tail = got.toString('utf8', a);
+        if (f.offset > 0 && last >= 0) { f.head = at(fd, 0, Math.min(MARK, f.offset)); f.mark = at(fd, Math.max(0, f.offset - MARK), Math.min(MARK, f.offset)); }
+      }
+      const cut = size - bytes;   // keep lines starting after it
+      if (cut > 0) { let i = 0; while (i < f.lines.length && f.lines[i].start <= cut) i++; if (i) f.lines.splice(0, i); }
+      const out = f.lines.map((l) => l.row);
+      if (tail) { try { out.push(JSON.parse(tail)); } catch { /* torn */ } }
+      return out;
+    } catch { files.delete(file); return []; } finally { if (fd !== undefined) try { closeSync(fd); } catch { /* */ } }
+  };
+}
+
 // Dominant model/agent (by cost, then tokens) plus summed tokens and cost of the rows inside (from, to]; null with no rows.
 // -> { agent, model, tokens (in+out+cache), tokensIn, tokensOut, costUsd (null = unknown or flat plan), plan: 'flat'|null, rows }
 export function attribute(rows, from, to) {

@@ -8,6 +8,14 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A tester is no longer asked to fix a bug it filed** — the bug goes to the bug drain at once, which starts another session or tells the manager to give it to one; testers are told not to claim or fix it · area: tester
 
+- **Lease tokens can be read-only** — `node scripts/lease-token.js add <name> --read-only` stores `"scope": "read"`; that token may only look (check, list, status, inventory, a lease, events, deploy list/last) and gets 403 on claim, release, renew, heartbeat, narrow, mode, owner routes, import, every deploy write and ticket polling; tokens without a scope are unchanged. The VPT server will hold one so hosts can ask whether they are leased before a self-update restart (TASK-276). After the merge run `scripts/registry-install.sh` on the registry host (lease-routes.js is not part of the dashboard deploy); the owner issues the token · area: lease
+
+- **The dashboard stops re-reading the same files** — measured with a kernel trace, it read about 244 MB a minute: the manager settings ~300 times a second, the 300 KB goals file ~5 times a second, a 16 MB tail of the usage ledger every 20 s and other sessions' conversations backwards in 4 MB chunks each time they grew; the two settings files are now parsed again only when they change (a change still takes effect at once, no restart), and the ledger and conversation readers read only the appended bytes, with the same results · area: dashboard
+
+- **A server deploy now also waits for a deploy of the Pis that run a secondary server (and the other way round)** — they share one code tree there; the box list is the `serverBoxes` key of manager.json per environment (default vpt-pi1 and vpt-pi4) · area: deploy
+
+- **A host deploy no longer blocks a server deploy of the same environment** — the deploy queue now has one lane per target (server, frontend, each host); a full deploy waits for all of them and holds them; `perTargetQueues: false` in manager.json restores the two lanes per environment · area: deploy
+
 - **A tester's checklist is no longer cut without saying so** — a suggestion was cut at 300 characters when saved, so a tester read half a sentence as the whole point; it is now kept up to 1500, and any wording that still hits a limit ends on a whole word with `… [cut]` (older saved items are marked once; their lost words are gone) · area: tester
 
 - **A line saying nothing is left no longer counts as work left** — the done check sent back a finished session whose summary said "Leftovers and unverified items: none. I found no new bugs."; real items on such a line are still caught · area: done-check

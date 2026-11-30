@@ -22,6 +22,7 @@ import { TESTER_PREFIX } from './tester-worker.js';
 import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
 import { createSuggestions, answersOf } from './suggestions.js';
+import { createJsonFileCache } from './json-file-cache.js';
 
 export const BOUNCES_PER_DAY = 2;
 const DONE_KINDS = new Set(['done', 'ok', 'complete', 'completed', 'finished', 'shipped']);
@@ -221,10 +222,13 @@ export function worthAGoal(text) {
 // onTask(name, entry): a new task id was handed out (Harness v2 step 1, tasks.js). taskIds() false: no new id.
 export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTask = () => {}, taskIds = () => true } = {}) {
   const file = join(stateDir, 'goals.json');
-  const load = () => { try { return JSON.parse(readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
+  // parsed again only when the file changed (json-file-cache.js; it was ~5 parses a second of ~300 KB); load() is a copy the writers may change
+  const cache = createJsonFileCache(file, { clone: false });
+  const peek = () => { try { return cache.peek() || {}; } catch { return {}; } };
+  const load = () => structuredClone(peek());
   return {
     file,
-    get: (name) => load()[name] || null,
+    get: (name) => { const e = peek()[name]; return e ? structuredClone(e) : null; },
     // prompt: the first prompt / handover text. -> the stored entry or null.
     // goalOnly: no Done-when parts from it (a prompt typed mid-session is not a brief: its numbered lines must not demand a Verification block)
     capture(name, prompt, source = 'prompt', { goalOnly = false, since = null } = {}) {
