@@ -14,6 +14,7 @@ import { waitServer } from './helpers/wait-server.js';
 import { BROWSER_UA } from './helpers/dashboard.js';
 import { openAsksFromRecords, readLedger, FLOORS } from '../owner-asks.js';
 import { answerText } from '../public/manager-ask.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,6 +31,7 @@ test('server: only the dashboard closes a question with a tapped or typed answer
   const asks = FLOORS.map((floor, i) => ({ at: new Date().toISOString(), id: `Q${i + 1}`, state: 'open', session: floor === 'money' ? 'manager:box' : floor === 'owner_fact' ? 'box' : `asker-${i}`, question: `Synthetic ${floor} question?`, options: ['1 yes', '2 no'], floor }));
   writeFileSync(ledger, asks.map((a) => JSON.stringify(a)).join('\n') + '\n');
   const socket = `answerscreen${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   // the prompt row is whatever the file holds, redrawn when it changes and after every submitted line
   writeFileSync(row, '❯ ');

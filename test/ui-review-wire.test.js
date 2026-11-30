@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +29,7 @@ test('a needs-owner stop on a visual is held by the running server and sent back
   writeFileSync(join(state, 'integration.json'), JSON.stringify({ repos: { vpt: { ...w.cfg(), uiReview: { paths: ['^frontend/'], from: w.lane, repo: 'virtualpytest' } } } }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off' }));
   const socket = `uirwire${process.pid}`, tmuxBin = join(bin, 'tmux'), got = join(base, 'typed.txt'), go = join(base, 'go');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   // the stand-in agent: works until told, then ends its turn on needs-owner and records what is typed to it
   writeFileSync(join(bin, 'claude'), `#!/bin/bash

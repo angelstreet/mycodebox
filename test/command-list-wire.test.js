@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,6 +30,7 @@ test('server: a finished turn stays done, with its draft flag, while a tall comm
   [state, home, bin, screens].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: false, aiTriage: 'off', routerShadow: false, wakeShadow: false }));
   const socket = `cmdlist${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   // draws $1, and again each time that file is replaced
   writeFileSync(join(bin, 'claude'), '#!/bin/bash\nlast=\nwhile :; do now=$(cat "$1"); [ "$now" = "$last" ] || { printf \'\\033[2J\\033[3J\\033[H%s\' "$now"; last=$now; }; sleep 0.3; done\n');

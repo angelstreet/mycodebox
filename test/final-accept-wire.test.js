@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -29,6 +30,7 @@ test('server: accept_final on the manager send keeps the session quiet, a later 
   execFileSync('git', ['-C', clone, 'push', '-q', 'origin', 'HEAD:main']);
   writeFileSync(join(state, 'integration.json'), JSON.stringify({ settleMs: 0, repos: { scratch: { clone } } }));
   const socket = `finalwire${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   // each line typed to the stand-in agent starts a turn; it works for 4 s and ends on a question for the owner that names the turn
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
