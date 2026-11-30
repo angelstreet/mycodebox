@@ -3235,7 +3235,18 @@ reflection reply.
   owner. A peer message sent with Claude's `SendMessage` cannot be refused; it is only never recorded. Codex and MiniMax sessions have no
   reporter prompt event: answer from the dashboard. A suggestion written as plain prose, with no heading and no list, is only caught by the
   question's reply being `no suggestions` or a list.
-- **State** `<state>/suggestions.json`, journal `suggestions.jsonl` (`listed`, `asked`, `reply: "none"`, `answered`); `GET /api/suggestions`.
+- **State** `<state>/suggestions.json`, journal `suggestions.jsonl` (`listed`, `asked`, `reply: "none"`, `answered`, `delivered`); `GET /api/suggestions`.
+- **Undelivered Mac approvals** (approved suggestion, 2026-11-30: an approval was passed to a peer session and held, and nothing showed that
+  the Mac session never got it). Nothing can be typed into a `mac:` session, so every approved, unbuilt item of one is **undelivered** until
+  confirmed, whichever path approved it (dashboard, parked row, manager, Opus triage, later passes) and also after its row is gone. A manager
+  event, the triage message, the new round starting, or passing it to another session confirms nothing. Only these remove it:
+  a recorded confirmation, `POST /api/suggestions/delivered {"session":"mac:...","n":1,"how":"<what shows this session itself got it>",
+  "by":"manager-agent"}` (manager or the owner's dashboard; `how` required, at most the close `why` length; use it after `SendMessage` to that
+  session reported it sent, or the session answered); the owner's yes typed in the Mac session itself (recorded by its Stop hook); or the
+  item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them in `.undelivered` of `GET /api/suggestions`
+  and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), its list marks each **Not delivered**
+  (no button), and the phone chip counts them. The manager event for such an approval ends with how to record the delivery. Items approved
+  before this rule have no confirmation and show as undelivered too.
 
 ### Sessions the manager started (owner, 2026-11-26)
 
