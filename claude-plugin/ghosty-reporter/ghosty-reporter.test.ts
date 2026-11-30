@@ -377,3 +377,71 @@ test('peer.send text is capped to 8 KB', async ($, on) => {
   const ev = sent.find(s => s.body.event === 'peer.send')!
   expect(new TextEncoder().encode(ev.body.text).length <= TEXT_CAP).toBe(true)
 })
+
+// A report that says "this session got a message" holds the summary reminder: it must survive a dashboard restart (2026-11-30).
+const heard = (sent: Sent[]) => sent.filter(s => s.body.event === 'heard')
+async function pass(sent: any, ms: number) {   // time goes by in steps: each retry arms its timer only after the one before it
+  for (let left = ms; left > 0; left -= 1000) { await sent.clock.advance(1000); await settle() }
+}
+
+test('a job notice inside the quiet period is not lost: ghosty hears of it, with its age, once it answers again', async ($, on) => {
+  const opts = { down: true }
+  const sent = world(on, opts)
+  await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as any)   // fails: the dashboard restarts
+  await settle()
+  opts.down = false
+  await $.prompt.submit({ text: '<task-notification>\n<task-id>x</task-id></task-notification>', wait: false } as any)
+  await settle()
+  expect(sent.length).toBe(0)   // quiet: the prompt hook adds no wait
+  await pass(sent, 3000)
+  expect(heard(sent).length).toBe(1)
+  expect(heard(sent)[0]!.body.ago >= 2000 && heard(sent)[0]!.body.ago <= 3000).toBe(true)
+  expect(heard(sent)[0]!.body.session).toBe('my-session')
+  await pass(sent, 120_000)
+  expect(heard(sent).length).toBe(1)   // delivered: no further try
+  expect(sent.some(s => s.body.event === 'prompt')).toBe(false)   // a late full prompt would restart the turn's facts
+})
+
+test('a peer message whose own report fails is retried too', async ($, on) => {
+  const opts = { down: true }
+  const sent = world(on, opts)
+  await $.session.receive({ origin: { kind: 'peer' }, text: 'a note from a teammate' } as any)
+  await settle()
+  await pass(sent, 10_000)   // still down for the first tries
+  opts.down = false
+  await pass(sent, 30_000)
+  expect(heard(sent).length).toBe(1)
+  expect(heard(sent)[0]!.body.ago >= 10_000).toBe(true)
+})
+
+test('ghosty down for good: the retries are few and end before the reminder hold does', async ($, on) => {
+  const sent = world(on, { down: true })
+  await $.prompt.submit({ text: 'hello', wait: false } as any)
+  await settle()
+  const before = sent.attempts!
+  await pass(sent, 100_000)
+  const tried = sent.attempts! - before
+  expect(tried).toBe(5)
+  await pass(sent, 60_000)
+  expect(sent.attempts! - before).toBe(tried)
+})
+
+test('a delivered message, a headless run and other events are not retried', async ($, on) => {
+  const opts = { down: false }
+  const sent = world(on, opts)
+  await $.prompt.submit({ text: 'delivered', wait: false } as any)
+  await settle()
+  await pass(sent, 40_000)
+  expect(heard(sent).length).toBe(0)
+  opts.down = true
+  await $.session.start({ surface: 'cli', isInteractive: false, cwd: '/w' } as any)
+  await settle()
+  await pass(sent, 31_000)   // past the quiet period the failed start opened
+  const before = sent.attempts!
+  await $.prompt.submit({ text: 'from a script', wait: false } as any)
+  await settle()
+  const after = sent.attempts!
+  await pass(sent, 40_000)
+  expect(sent.attempts).toBe(after)
+  expect(after > before).toBe(true)
+})

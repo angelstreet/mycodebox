@@ -112,6 +112,16 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
     const headless = ev.headless === true || (ev.event === 'session.start' && ev.interactive === false);
     const own = sessions.get(ev.session);
     if (headless && own?.live && !own.headless && own.sessionId && ev.sessionId && own.sessionId !== ev.sessionId) return { ok: true, ignored: 'headless child' };
+    // A message whose own report was lost, told again with its age: only that it arrived. It says nothing else about
+    // the session (not that it is live, not which conversation), since the session may have moved on or ended.
+    if (ev.event === 'heard') {
+      if (headless) return { ok: true, ignored: 'headless prompt' };
+      const s = slot(ev.session);
+      if (!s.reporterSeenAt) s.reporterSeenAt = now();   // a restart keeps only sessions seen lately
+      s.heardAt = Math.max(s.heardAt ?? 0, now() - (Number.isFinite(ev.ago) && ev.ago > 0 ? ev.ago : 0));
+      save();
+      return { ok: true };
+    }
     const t = now();
     const s = slot(ev.session);
     s.reporterSeenAt = t;

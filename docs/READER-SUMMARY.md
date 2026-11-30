@@ -152,7 +152,9 @@ summary line too, so a session gets one message, not two. The separate reminder 
 session last received anything, and a later tick sends it. Two records count, the later one wins: what the dashboard sent
 (`<state>/last-send.json`, `last-send.js`), and what the session's `ghosty-reporter` plugin saw arrive (`reporter.messageAt`, kept in
 `<state>/reporter-sessions.json`): every submitted prompt, including a background-job notice or one typed in the terminal or Remote Control,
-and another session's message. Both survive a dashboard restart. A session without the plugin (Codex, MiniMax) is held after dashboard
+and another session's message. A message report the plugin could not deliver (a dashboard restart, or the 30 s of quiet that follows any
+failed report) is retried in the background as `heard`, 2, 7, 17, 37 and 77 s later, with the message's age (2026-11-30: a job notice 17 s
+after a restart was lost). Both survive a dashboard restart. A session without the plugin (Codex, MiniMax) is held after dashboard
 sends only. Switch: `manager.json` `summaryCheck: live | dry | off`,
 shipped as `dry` first (journal only); `live` by default since 2026-11-29 (owner). The screen text only raises the doubt: a Claude
 session's full last reply decides, because the screen read missed a good summary in 25 of 146 compared trial records.
