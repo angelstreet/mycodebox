@@ -2958,9 +2958,12 @@ function settleDelivery(r, outcome) {
     if (r.by) promptSenders.note(r.session, r.by, r.keys);
     pendingWakes.delivered(r.session, r.keys);
   }
-  if (!r.queueId || !sendQueue.cancel(r.queueId)) return;
+  if (!r.queueId) return;
+  // without a restart the queue has already removed the entry it typed (and called it delivered): an unsent one is reported all the same
+  const unsent = queueEventOf(outcome) === 'send-queued-unsent';
+  if (!sendQueue.cancel(r.queueId) && !unsent) return;
   logEvent({ type: queueEventOf(outcome), session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
-  if (queueEventOf(outcome) !== 'send-queued-unsent') return;
+  if (!unsent) return;
   tellUnsent(r, outcome, { managers: [MANAGER_ACTOR, ...loadManagerSessions()], exists: sessionExists, feed: (item) => push.record(item), event: (e) => managerEvents.record(e), wake: (w) => pendingWakes.add(w), log: logEvent })
     .catch((e) => console.error('[send-recovery] unsent notice', e.message));
 }
