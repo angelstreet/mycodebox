@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Each goal of a one-line task list is checked on its own** — a "Done when: 1. … 2. … 3. …" list written on one line was stored as one item, so a tester could not pass or send back one part; it is now stored as separate lines (tasks already stored are unchanged) · area: tester
+
 - **"Nothing is built" no longer marks a suggestion as built** — a negated or conditional wording (nothing, not, never, until, if, once) earlier in the same clause is not a build report, so the item stays open for its yes or no. The one record this hid from the manager is put back · area: manager
 
 - **Close reasons that were cut at 300 characters are whole again** — before the over-long reason was refused, it was cut with no mark. The dashboard restores those once, on start, from the suggestion journal, which kept them in full · area: manager
