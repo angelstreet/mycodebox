@@ -2238,10 +2238,12 @@ gets no tester, unless its task has a goal event of source `suggestions` from th
 approved improvement round is new work, and another tester checks it (`improvementRound`, `notDue`). The ordinary testing round
 (its brief, source `cbsession`) stays excluded. **Under another task too:** while the tester's current goal is its approved
 suggestions (goal source `suggestions`, `buildingOf`), a request it files under any task gets a tester, and an earlier pass on a
-task that is not its round's never skips it (that pass did not see this code). Such a developer is not closed while a tester of its code waits for a restart or is at
-work (no verdict yet, 6 h at most), nor while that tester's `reopen` is open: the reopen wakes it. Once the reopen is closed it is
-closed after a later `round-done`, or 1 h after the last verdict on its code (the reflection may not be asked again). When the 6 h
-run out, or the tester failed to start, the manager gets one event `tester-unjudged:<request>` before the builder is closed.
+task that is not its round's never skips it (that pass did not see this code). Such a developer is not closed while a tester of its code waits for a restart or while that
+code is unjudged (no time limit), nor while that tester's `reopen` is open: the reopen wakes it. Once the reopen is closed it is
+closed after a later `round-done`, or 1 h after the last verdict on its code (the reflection may not be asked again). Unjudged: no
+verdict on the request, none from a tester started later for this developer's work on the task. The manager gets one event
+`tester-unjudged:<request>`: at once when the tester failed to start, after 6 h when it says nothing. Any session but the developer
+can post that verdict; the manager closes the developer itself if the code needs no test.
 
 A request filed on an earlier task of a developer now on another one (`--follow-up`) is tested against that task's own lines (its
 last tester's; with no earlier tester, the "Done when" lines in the task's goal row, else its goal), never the current task's. A lane retry after a red main and a
