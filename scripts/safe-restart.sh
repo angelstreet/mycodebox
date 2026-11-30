@@ -4,7 +4,8 @@
 #   scripts/safe-restart.sh --wait 15  wait up to 15 minutes for work to finish
 # A running lane UI review (not one still queued for the machine) is waited for too, GHOSTY_REVIEW_WAIT_MIN minutes at most (default 10,
 # 0 = do not wait). A running lane merge or test is waited for GHOSTY_LANE_WAIT_MIN minutes at most (default: the longest lane test
-# timeout in integration.json + 5, so a restart never discards a served test that can still finish; 0 = do not wait).
+# timeout in integration.json + 5, so a restart never discards a served test that can still finish; 0 = do not wait). A lane test
+# started less than GHOSTY_LANE_YOUNG_S seconds ago (default 60, 0 = wait for every one) is not waited for: it just starts over.
 set -euo pipefail
 WAIT_MIN=0
 if [ "$#" -gt 0 ]; then
@@ -44,6 +45,11 @@ if ! [[ "$LANE_WAIT" =~ ^[0-9]{1,3}$ ]] || [ "$((10#$LANE_WAIT))" -gt 120 ]; the
   echo 'GHOSTY_LANE_WAIT_MIN must be an integer from 0 to 120' >&2; exit 2
 fi
 LANE_WAIT=$((10#$LANE_WAIT))
+LANE_YOUNG="${GHOSTY_LANE_YOUNG_S-60}"
+if ! [[ "$LANE_YOUNG" =~ ^[0-9]{1,3}$ ]] || [ "$((10#$LANE_YOUNG))" -gt 600 ]; then
+  echo 'GHOSTY_LANE_YOUNG_S must be an integer from 0 to 600' >&2; exit 2
+fi
+LANE_YOUNG=$((10#$LANE_YOUNG))
 REVIEWS="${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/ui-review/"
 STATE="${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}"
 # Lane hold (manager 2026-11-29: five self-deploy restarts in 23 min each cut one VirtualPyTest turn's UI review). The lane writes
@@ -114,24 +120,38 @@ sys.exit(0 if any(len(f) > 5 and f[1] == "FLOCK" and f[4] in lane and f[5].split
 # A restart also kills a lane merge or test running in <state>/integration/wt/<id> (another repo's: the resumed request starts the
 # test over; a VirtualPyTest test lost ~3 min to a self-deploy restart, 2026-11-29). Read-only /proc look: a process whose cwd is
 # a request's own tree (wt/int-<hex>, not the -q / -live review trees: the UI review check above covers those). Cannot tell = none.
+# Waiting for every test starved the restart (2026-11-30: one mycodebox test after the next, merged code not loaded for over 1 h,
+# each retry waiter starting its limits again). So a tree whose oldest process is younger than LANE_YOUNG s is not busy: the
+# boundary between two tests then lasts long enough for a 15 s poll to see it. A git command (merge, push) is waited for at any age.
+# Exit 0 = busy; exit 1 = free, and the young trees a restart would start over are printed.
 lane_test_running() {
   python3 -c '
 import os, re, sys
-wt = os.path.realpath(sys.argv[1])
+wt = os.path.realpath(sys.argv[1]); young = int(sys.argv[2]); age = {}
+up = float(open("/proc/uptime").read().split()[0]); hz = os.sysconf("SC_CLK_TCK")
 for pid in os.listdir("/proc"):
     if not pid.isdigit(): continue
     try: cwd = os.readlink("/proc/" + pid + "/cwd")
     except OSError: continue
     rel = os.path.relpath(cwd, wt)
-    if not rel.startswith(".") and re.fullmatch(r"int-[0-9a-f]+", rel.split(os.sep)[0]): sys.exit(0)
+    tree = rel.split(os.sep)[0]
+    if rel.startswith(".") or not re.fullmatch(r"int-[0-9a-f]+", tree): continue
+    try:
+        comm, rest = open("/proc/" + pid + "/stat").read().split("(", 1)[1].rsplit(") ", 1)
+        old = up - int(rest.split()[19]) / hz
+    except (OSError, ValueError, IndexError): sys.exit(0)   # it is there and its age is unknown: wait
+    if comm == "git": sys.exit(0)
+    age[tree] = max(age.get(tree, 0), old)
+if any(a >= young for a in age.values()): sys.exit(0)
+for tree, a in age.items(): print("%s (%d s)" % (tree, a))
 sys.exit(1)
-' "${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/wt"
+' "${GHOSTY_STATE_DIR:-${HOME:-}/.local/state/ghosty}/integration/wt" "$LANE_YOUNG"
 }
 # -> the lane work a restart would throw away and that is still waited for ("" = none); each kind has its own limit
 work_running() {
   local kinds='' h
   if [ "$REVIEW_WAIT" -gt 0 ] && review_running; then echo 'review'; return; fi
-  if [ "$LANE_WAIT" -gt 0 ] && lane_test_running; then echo 'lane'; return; fi
+  if [ "$LANE_WAIT" -gt 0 ] && lane_test_running >/dev/null; then echo 'lane'; return; fi
   [ "$TURN_WAIT" -gt 0 ] && kinds='turn'
   [ "$GATHER_WAIT" -gt 0 ] && kinds="${kinds:+$kinds,}gather"
   [ -n "$kinds" ] || return 0
@@ -246,6 +266,9 @@ while :; do
   sleep 15
 done
 
+young=''
+[ "$LANE_WAIT" -gt 0 ] && young=$(lane_test_running | tr '\n' ' ' || true)
+[ -n "$young" ] && echo "$(date -u +%H:%M:%SZ) not waiting for a lane test just started (it starts over): $young" >&2
 if sudo -n systemctl restart ghosty-sessions; then
   echo 'restarted via systemctl'
 else
