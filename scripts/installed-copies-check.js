@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Daily check (scripts/daily-checks.js protocol; the runner adds it by itself, no config entry needed): installed copies of repo scripts.
-// `integrate` is installed as a plain COPY in ~/.local/bin; the Oct 21 copy stayed 12 days behind scripts/integrate, so new wording
+// `integrate` is installed as a plain COPY in ~/.local/bin (a self deploy of the lane refreshes it since 2026-11-30); the Oct 21 copy stayed 12 days behind scripts/integrate, so new wording
 // ("keep working, do not end your turn") never reached the sessions. This compares each installed copy with the repo version (sha256) and
 // reports DRIFT with the exact fix command. A symlink into the repo is always current. A missing copy is listed ("missing") but is not a
 // finding: not every box installs every script. Also the systemd/ unit templates against /etc/systemd/system (checkUnits). The Mac's copy (~/.local/bin/integrate there) cannot be read from here.

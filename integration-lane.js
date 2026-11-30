@@ -401,6 +401,25 @@ export function stopOwnLeftRuns(groupsDir, { log = () => {}, self = process.pid,
 export const RESTART_RETRIES = 3;
 // Files of the lease registry (it runs on its own host, outside the ghosty deploy); a change to one installs via scripts/registry-install.sh.
 const REGISTRY_FILES = ['lease-service.js', 'lease-routes.js', 'catchup-supersede.js', 'lease-equivalence.js', 'scripts/lease-serve.js'];
+// The installed client script (a plain COPY, e.g. ~/.local/bin/integrate) after a self deploy (2026-11-30: it stayed a version
+// behind and told a main_red return to fix and re-request). Only a plain file that differs is replaced: a missing one is not
+// installed, a link is left alone. Checked with `sh -n`, previous copy kept as <dest>.bak, installed by rename (a running one
+// keeps its old file). -> 'updated' | null (nothing to do); throws on failure, leaving the installed copy as it was.
+export function refreshCopy(src, dest) {
+  let st; try { st = fs.lstatSync(dest); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  if (!st.isFile() || !fs.existsSync(src)) return null;
+  const want = fs.readFileSync(src);
+  if (want.equals(fs.readFileSync(dest))) return null;
+  const syn = spawnSync('sh', ['-n', src], { encoding: 'utf8', timeout: 30_000 });
+  if (syn.status !== 0) throw new Error(`sh -n ${src} failed: ${String(syn.stderr || syn.error?.message || '').trim().slice(0, 200)}`);
+  const next = `${dest}.new.${process.pid}`;
+  try {
+    fs.copyFileSync(dest, `${dest}.bak`);
+    fs.writeFileSync(next, want); fs.chmodSync(next, 0o755);
+    fs.renameSync(next, dest);
+  } finally { fs.rmSync(next, { force: true }); }
+  return 'updated';
+}
 // Self-deploy restart. ONLY scripts/safe-restart.sh restarts anything (it restarts the systemd service and waits for idle);
 // tmux is used solely to launch that script outside our cgroup, never to kill or respawn a session or process.
 // The lane runs inside the service that scripts/safe-restart.sh restarts, and the unit sets
@@ -495,6 +514,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
   worktreeCleanup = () => true, liveCwds = async () => [], leaseHeld = async () => false, liveCheckouts = [],
   pollMs = 15_000, mainRedPollMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), restart = createTmuxRestart(), pidAlive = waiterAlive,
+  cliCopy = null,   // path of the installed `integrate` copy a self deploy keeps current; null = off
   docReads = undefined } = {}) {   // the recorder's command prefix; null = off (undefined: found once, defaultDocReads)
   const run = runGiven || createDefaultRun({ groupsDir });
   if (!stateDir) throw coded('E_CONFIG', 'integration lane: stateDir required');
@@ -1942,6 +1962,13 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         return { ok: res.code === 0 && !res.timedOut, tail: res.out };
       });
       if (!inst.ok) return selfFail(r, 'install_failed', `${INSTALL_CMD} failed in ${live} at ${short(sd.newSha)}: NOT restarted, the service still runs ${short(sd.prevSha)}`, inst.tail);
+    }
+
+    // Best effort, on every pull: a failure is recorded and never blocks the deploy (the installed-copies daily check reports drift).
+    if (cliCopy) {
+      try {
+        if (refreshCopy(path.join(live, 'scripts/integrate'), cliCopy)) { sd.cliCopy = 'updated'; persist(r); }
+      } catch (e) { sd.cliCopy = 'failed'; persist(r); log('installed integrate not refreshed', r.id, e?.message); }
     }
 
     // Docs-only pull (owner 2026-11-14): the service reads no doc at start, so the checkout is updated and nothing restarts.
