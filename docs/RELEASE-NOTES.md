@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The feed says when a queued message could not be confirmed** — when mycodebox gives up without knowing the result, you can check the session instead of seeing nothing · area: sessions
+
 - **The MiniMax task bar is hidden in all its forms** — once the work finished, the bar ("✓ Tasks · 1 result ready") still showed as the reply · area: reader
 
 - **A session waiting on something is no longer left unwoken after a short last turn** — a pane ending on `STATUS: waiting` read as idle, which silently dropped its wake; it now counts as a finished turn, and any wake dropped before it was sent leaves a `parked_wake_dropped` record the daily health check counts · area: manager

@@ -3042,6 +3042,7 @@ function reportQueuedSent(e, extra = {}) {
 function queuedRecordEnded(r, how) {
   if (how === 'taken') return reportQueuedSent({ session: r.session, by: r.by, id: r.queueId, keys: r.keys });
   logEvent({ type: 'send-queued-unconfirmed', session: r.session, by: r.by, id: r.queueId, text: r.keys.slice(0, 200) });
+  push.record({ title: `Queued message not confirmed: ${r.session}`, body: `Could not confirm it was sent; check the session before sending it again: "${oneLine(r.keys, 120)}"`, url: `/?s=${encodeURIComponent(r.session)}`, tag: `send-queue-${r.session}` });
 }
 // A delivery a restart or a swallowed Enter left behind was settled (send-journal.js). Unless it never reached the box, the copies that would
 // type it a second time go: its queue entry and its kept wake.
