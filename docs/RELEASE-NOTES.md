@@ -7,6 +7,7 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A half-typed Claude command is no longer submitted by a manager or automatic send** — with the command list open under the box (after `/` or `/m`), the dashboard saw no unsent text and sent its own message on top of it. The text is now held whatever the list's height · area: dashboard
+- **"Queued message sent" waits for the real submit** — the feed and the log no longer say sent while Enter is unconfirmed, or when it did not submit the message · area: sessions
 
 - **No repeat tester for an unrelated later merge** — once every "Done when" line that is not deferred has passed, a later merge of the task that changes none of the tested lines starts no tester, and the tester run log says why. It compares lines, not meaning, and starts a tester whenever it cannot tell · area: harness
 

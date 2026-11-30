@@ -371,8 +371,13 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
   send-queue entry is removed, so the message is not typed twice; the kept wake is removed too, except on `stuck`. A removed queue entry is
   logged `send-queued-delivered`, or `send-queued-unsent` when the text is still in the box (`edited`, `stuck`). While a record is unsettled (max 2 min after the send) the queue
   does not type into that session;
+- **a queued message is called sent only once it was submitted** (`Queued message sent` in the feed, `send-queued-delivered`). When the send
+  itself confirmed it, at once; else the journal record is held (`awaiting`, saved, so a restart keeps it) and its end reports: the text left the
+  box (or no box can be read after the Enter, as on another agent's screen) -> sent; `stuck` / `edited` -> the unsent notice below, never "sent"; given up on (older than the limits above, session gone, box never
+  readable) -> only `send-queued-unconfirmed` in the log. The queue entry is dropped when typed either way, so it is not typed twice. "Left the
+  box" keeps the recovery rules: text added after an Enter that did not take still counts as taken.
 - **the sender is told** when recovery ends a queued message as `edited` or `stuck`, because it will not be retried (`tellUnsent`). This holds with
-  or without a restart: without one the queue already removed the entry when it typed it (and logged `send-queued-delivered`). Each notice says why;
+  or without a restart: without one the queue already removed the entry when it typed it. Each notice says why;
   for `stuck` it says to check the box before sending again, as a later Enter may still submit that text. The dashboard feed always
   records it (target, sender, message cut to 160 characters, why). A manager sender (`manager-agent` or a name in `managerSessions`) also gets the
   event `<target>:send-unsent`, which wakes it; a live session named in `by` gets a kept wake (typed directly, never queued). The owner, automatic
