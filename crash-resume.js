@@ -38,6 +38,17 @@ export function scanCrash(lines) {
   return { line: text, cwdGone: rest.some((l) => GETCWD_RE.test(l)) };
 }
 
+// Is something typed at the dead shell's last prompt? The resume command would be added to it and Enter would run both.
+export function typedAtPrompt(lines) {
+  const all = (Array.isArray(lines) ? lines : []).map((x) => String(x ?? ''));
+  for (let i = all.length - 1; i >= 0; i--) {
+    const l = cutRight(all[i]).trim();
+    if (!l || GETCWD_RE.test(l) || NOISE_RE.test(all[i])) continue;
+    return /^(?:\S+@\S+:\S*|[\w.-]*)[$#]\s+\S/.test(l);
+  }
+  return false;
+}
+
 export function crashLineOf(lines) {
   return scanCrash(lines)?.line || null;
 }
@@ -81,7 +92,7 @@ export function decideCrashResume({ state, consecutiveNoAgent = 0, managerSessio
   if (!state || managerSessions.includes(state.name)) return { ok: false, reason: 'manager-session' };
   if (closed || state.closed) return { ok: false, reason: 'closed' };
   if (state.scriptBusy) return { ok: false, reason: 'script-busy' };
-  if (state.input) return { ok: false, reason: 'input-not-empty' };
+  if (state.input || typedAtPrompt(state.lines)) return { ok: false, reason: 'input-not-empty' };
   if (!state.shellForeground) return { ok: false, reason: 'not-shell' };
   if (state.agent && AGENTS.has(state.agent)) return { ok: false, reason: 'agent-alive' };
   if (consecutiveNoAgent < 2) return { ok: false, reason: 'agent-not-absent-twice' };

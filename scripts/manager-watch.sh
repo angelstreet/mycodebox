@@ -101,6 +101,11 @@ fi
 
 if [ "$DRY" = 1 ]; then say "dry-run: last turn/send $(( age/60000 )) min ago (> 75) with state=$st, would nudge the manager"; exit 0; fi
 mkdir -p "$STATE_DIR"
-python3 -c "import json,sys;print(json.dumps({'keys':sys.argv[1],'enter':True}))" "$NUDGE" | curl -s -X POST "$BASE/api/send/$S" "${H[@]}" -d @- >/dev/null
+# A named sender: onto a person's unsent text the dashboard holds the nudge and types it alone once the box is empty.
+reply=$(python3 -c "import json,sys;print(json.dumps({'keys':sys.argv[1],'enter':True,'by':'manager-watch'}))" "$NUDGE" | curl -s -X POST "$BASE/api/send/$S" "${H[@]}" -d @-)
+case "$reply" in
+  *'"held":"draft"'*) say "a person's unsent text is in the box: the nudge waits in the send queue";;
+  *'"ok":false'*) say "nudge refused, nothing typed: $reply"; exit 1;;
+esac
 printf '%s %s %s\n' "$now" "$turnAt" "$streak" > "$STAMP"
 say "nudged the manager at $(date -u +%FT%TZ) (no turn for $(( age/60000 )) min)"

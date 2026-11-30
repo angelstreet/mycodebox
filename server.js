@@ -487,9 +487,12 @@ async function sendKey(session, key, { by = null } = {}) {
 }
 
 const typedByServer = createTypedLog();   // everything this server types, whoever asked for it (suggestions.js: the rest is the owner's)
-async function sendKeys(session, keys, enter = true, origin = {}) {   // origin: { by, queueId }; no `by` = automatic
+// For the draft hold only: the owner is named, or is a browser. A script's POST that names no one would otherwise count as the owner
+// (actorOf) and type onto a person's unsent text, as manager-watch.sh and manager-fresh.sh did (2026-11-30).
+const holdActor = (req, payload) => (payload.by || /Mozilla\//.test(String(req.headers['user-agent'] || '')) ? actorOf(payload) : null);
+async function sendKeys(session, keys, enter = true, origin = {}) {   // origin: { by, queueId, holdBy }; no `by` = automatic
   // before the notes: a held message keeps them for the day it is typed
-  const parked = await draftHold.text(session, { by: origin.by, keys: String(keys || ''), enter, queueId: origin.queueId });
+  const parked = await draftHold.text(session, { by: origin.holdBy === undefined ? origin.by : origin.holdBy, keys: String(keys || ''), enter, queueId: origin.queueId });
   if (parked) return parked;
   // parked notes go along with a real message when the session's agent has no hook that takes them (session-notes.js)
   const st = latest?.status?.[session];
@@ -1677,6 +1680,7 @@ function guardOwnerChoice(req, session, by, payload) {
   if (!open.length || fromOwnerUi(req, by)) return payload;
   if (by === MANAGER_ACTOR && managerOwned(session)) return managerChoice(session, open.map((i) => i.n), payload);
   if (payload.key !== undefined || answersOf(payload.keys, open.map((i) => i.n))) throw httpError(409, `${session} has ${open.length} improvement suggestion(s) only the owner may answer (dashboard, or typed in the session): "${by}" cannot say yes or no for them`);
+  if (/^\/(?:exit|quit)$/.test(String(payload.keys || '').trim())) return payload;   // a command with a note appended is no command
   return { ...payload, keys: `${payload.keys || ''}\n[mycodebox: this message is from "${by}", not the owner's answer to your ${open.length} open improvement suggestion(s). Build none of them.]` };
 }
 // The manager answering a session it started: its yes / no is typed as it is (and recorded once sent, recordChoice).
@@ -2727,7 +2731,7 @@ async function killOwnChildren(name, claudePid, { killGraceMs = 4000 } = {}) {
   }
   return killed;
 }
-async function parkSession(name, { limitStop = false, force = false, killGraceMs } = {}) {
+async function parkSession(name, { limitStop = false, force = false, killGraceMs, ownerAsked = false } = {}) {
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid session name');
   const facts = await parkFacts(name);
   focus.seen(name, await tmuxCreated(name));   // a reused name nobody reported must not hand its predecessor's project to the parked record
@@ -2737,6 +2741,7 @@ async function parkSession(name, { limitStop = false, force = false, killGraceMs
   const forceClaude = force && !!facts.claude;
   const rec = await parking.park(name, facts, {
     force: forceClaude,
+    keepDraft: ownerAsked && force ? null : () => boxHasText(name),   // the owner's own "park it anyway" stays as it was
     interrupt: forceClaude ? () => killOwnChildren(name, facts.claude.pid, { killGraceMs }) : null,
     claudeAlive: pidAlive,
     readPane: async (n) => (await exec(TMUX, ['capture-pane', '-p', '-t', `=${n}:`], { timeout: 5000 })).stdout,
@@ -2842,12 +2847,12 @@ async function claudeAccountsRefresh() {
   return r;
 }
 // Park the Claude session and resume the same conversation on `account`, then say "continue" (the last prompt hit the limit).
-async function swapClaudeAccount(name, account, by, { limitStop = false, force = false } = {}) {
+async function swapClaudeAccount(name, account, by, { limitStop = false, force = false, ownerAsked = false } = {}) {
   if (!claudeAccounts.byId(account)) throw httpError(400, 'unknown claude account');
   const row = latest?.status?.[name];
   if (row && row.agent !== 'claude') throw httpError(400, 'not a Claude session');
   if (limitStop) { try { await sendKey(name, 'Escape'); await new Promise((r) => setTimeout(r, 1500)); } catch { /* the limit menu may be gone already */ } }
-  const parkOut = await parkSession(name, { limitStop, force });
+  const parkOut = await parkSession(name, { limitStop, force, ownerAsked });
   // a Fable session resumed on another account stops at the "Fable now runs on usage credits" prompt: come back on opus
   const parkedArgs = String((await parking.get(name))?.args || '');
   const out = await resumeSession(name, { claudeAccount: account, ...(/--model[= ]fable/i.test(parkedArgs) ? { model: 'opus' } : {}) });
@@ -3048,8 +3053,8 @@ async function sendMany(sessions, payload, req) {
       const mine = guardOwnerChoice(req, session, by, payload);
       requireFinalWord(session, by, mine);
       const out = mine.key !== undefined
-        ? await sendKey(session, String(mine.key), { by })
-        : await sendKeys(session, mine.keys, mine.enter !== false, { by });
+        ? await sendKey(session, String(mine.key), { by: holdActor(req, payload) })
+        : await sendKeys(session, mine.keys, mine.enter !== false, { by, holdBy: holdActor(req, payload) });
       afterSend(session, () => { logSend(session, by, mine); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
     } catch (err) {
@@ -3611,13 +3616,14 @@ async function handleHttp(req, res) {
       }
       // queued, the acceptance would be reopened by its own delivery: refuse instead, nothing recorded
       if (accepting && by !== 'owner' && await boxHasText(session)) throw httpError(409, "a person's unsent text is in the input box: record it with POST /api/manager/accept-final/:session");
+      const holdBy = holdActor(req, asked);
       const hadFinal = accepting && finalAccept.has(session);
       if (accepting) acceptFinal(session, by, payload.keys);
       let out;
       try {
         out = payload.key !== undefined
-          ? await sendKey(session, String(payload.key), { by })
-          : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
+          ? await sendKey(session, String(payload.key), { by: holdBy })
+          : await sendKeys(session, payload.keys || '', payload.enter !== false, { by, holdBy });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
       afterSend(session, () => { logSend(session, by, payload); answering(); });
@@ -3755,7 +3761,7 @@ async function handleHttp(req, res) {
       try {
         await diskGuard.assertStart('Resuming a session');
         const body = await readJsonBody(req);
-        return json(res, 200, await swapClaudeAccount(decodeURIComponent(m[1]), String(body?.account || ''), actorOf(body) || 'owner', { force: body?.safe !== true }));
+        return json(res, 200, await swapClaudeAccount(decodeURIComponent(m[1]), String(body?.account || ''), actorOf(body) || 'owner', { force: body?.safe !== true, ownerAsked: holdActor(req, body || {}) === 'owner' }));
       } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, reasons: err.reasons }); }
     }
   }
@@ -3777,9 +3783,9 @@ async function handleHttp(req, res) {
         // A resume starts a new agent and writes more to the disk: it is refused while the disk is low. Parking frees space.
         if (m[2] === 'resume') await diskGuard.assertStart('Resuming a session');
         if (m[2] === 'park' && name.startsWith('mac:')) { const had = remote.drop(name); return json(res, 200, { ok: true, removed: true, remote: true, existed: had }); }   // a Mac session has no tmux pane: Park removes its row
-        let force = false;
-        if (m[2] === 'park') { const b = await readJsonBody(req).catch(() => ({})); force = b?.force === true; }   // the dashboard button sends force (owner-initiated)
-        return json(res, 200, m[2] === 'park' ? await parkSession(name, { force }) : await resumeSession(name));
+        let force = false, ownerAsked = false;
+        if (m[2] === 'park') { const b = await readJsonBody(req).catch(() => ({})); force = b?.force === true; ownerAsked = holdActor(req, b || {}) === 'owner'; }   // the dashboard button sends force (owner-initiated)
+        return json(res, 200, m[2] === 'park' ? await parkSession(name, { force, ownerAsked }) : await resumeSession(name));
       }
       catch (err) { return json(res, err.status || 500, { ok: false, error: err.message, reasons: err.reasons, ...(err.reason ? { reason: err.reason } : {}) }); }
     }

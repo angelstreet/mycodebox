@@ -25,7 +25,8 @@ ONCE=0; DRY=0
 for a in "$@"; do case "$a" in --once) ONCE=1;; --dry) DRY=1; ONCE=1;; *) echo "usage: $0 [--once] [--dry]" >&2; exit 2;; esac; done
 
 note() { echo "$(date -u '+%F %H:%M') $*"; [ "$DRY" = 1 ] || { mkdir -p "$(dirname "$LOG")"; echo "- $(date -u '+%F %H:%M') failover: $*" >> "$LOG"; }; }
-say() { tmux send-keys -t "=$1:0" -l "$2" && sleep 1 && tmux send-keys -t "=$1:0" C-m; }
+draft() { tmux capture-pane -p -e -t "=$1:0" 2>/dev/null | node "$(dirname "$(readlink -f "$0")")/pane-draft.js"; }  # 0 = a person's unsent text is in the box
+say() { if draft "$1"; then note "$1 holds a person's unsent text: nothing typed"; return 1; fi; tmux send-keys -t "=$1:0" -l "$2" && sleep 1 && tmux send-keys -t "=$1:0" C-m; }
 busy() { tmux capture-pane -p -t "=$1:0" 2>/dev/null | tail -8 | grep -q -i "esc to interrupt"; }  # never type into a working session
 setstate() { [ "$DRY" = 1 ] || { mkdir -p "$(dirname "$STATE")"; echo "$1" > "$STATE.tmp.$$" && mv -f "$STATE.tmp.$$" "$STATE"; }; }   # atomic: a reader never sees a half-written state
 
@@ -90,7 +91,7 @@ pass() {
     fi
     if ! tmux has-session -t "=${STANDBY}" 2>/dev/null; then note "Claude limited but ${STANDBY} could not be started: retry next poll"; return; fi
     if busy "$STANDBY"; then echo "$(date -u '+%F %H:%M') ${STANDBY} is working: standby message deferred"; return; fi
-    say "$STANDBY" "$(standby_msg "$H" "$W" "$resets")"
+    say "$STANDBY" "$(standby_msg "$H" "$W" "$resets")" || return 0   # not typed: not promoted, retried next poll
     setstate minimax; note "Claude limited (5h ${H}%, week ${W}%, pane ${pane_limited}) -> ${STANDBY} standby active (${STANDBY} at 5h ${SH}%, week ${SW}%)"
   elif [ "$back" = 1 ] && [ "$cur" = minimax ]; then
     if [ "$DRY" = 1 ]; then note "DRY: would ask ${STANDBY} for a handback note and tell ${MANAGER} to read it (5h ${H}%, week ${W}%); state minimax -> claude"; return; fi
@@ -100,7 +101,7 @@ pass() {
     fi
     if tmux has-session -t "=${MANAGER}" 2>/dev/null; then
       busy "$MANAGER" && { echo "$(date -u '+%F %H:%M') ${MANAGER} is working: handback message deferred"; return; }
-      say "$MANAGER" "${STANDBY} (MiniMax) acted as manager while you were out of quota. Read the last entries of ${LOG}, then continue your loop from there."
+      say "$MANAGER" "${STANDBY} (MiniMax) acted as manager while you were out of quota. Read the last entries of ${LOG}, then continue your loop from there." || return 0
     fi
     setstate claude; note "Claude back (5h ${H}%, week ${W}%) -> handback to ${MANAGER}"
   else

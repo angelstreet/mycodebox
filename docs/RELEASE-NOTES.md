@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The manager's timers, parking and restarts leave your half-written text alone too** — the watchdog message and the nightly restart no longer count as you, and a restart, account move or recovery that would send your unfinished text now holds back · area: sessions
 - **A merge request is no longer sent back by a passing git hiccup** — a fetch that met a worktree still being created (the review after a push) failed the request; it is now run again · area: integration
 - **Restart recovery only submits its own pasted block** — it remembers which `[Pasted text #n]` is ours (never seen: line count alone, 1 min, not 10); `scripts/send-drill.mjs` reruns the restart cases on a real Claude Code · area: sessions
 - **Automatic checks wait for your typing and leave test sessions alone** — the done check, goal question and job wake-ups now hold back while there is text in the box or the screen cannot be read, and try again later; throwaway `zz-` test sessions no longer receive them · area: sessions
