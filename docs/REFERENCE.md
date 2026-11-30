@@ -2274,7 +2274,27 @@ last tester's; with no earlier tester, the "Done when" lines in the task's goal 
 request queued by the owner's approval keep the task of the request they replace.
 
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
-with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
+with `unrelated: true` and its reason in `skipped`, and no tester, when either the lines' own files are unchanged (next
+paragraph) or all of the list after it holds. Both stay off for a linked fix, a builder's code under another task and with the
+switch below.
+
+**The lines' own files are unchanged** (2026-11-30, `lineFilesUnchanged`: one suggestion line got five testers while the two
+files behind it never changed; other code of the task and the "other tester" rules below started them). The earlier pass is
+reused, whatever else the merge changes and even while another tester waits or gave no verdict, only when all of this holds:
+
+- Every line passed as in the first point of the list below, and the latest passing verdict is a `pass` with no held line whose
+  run had all of them, in this repo.
+- Every line that is not deferred is a `suggestion <n> - ` line. Its work is the commits naming suggestion `<n>` in the
+  task's merged requests and in the developer's since the task's goal (as the brief lists them, under any task).
+- The passing proof cites one of those commits (8 characters or more of its sha) or the request that landed it.
+- None of them is newer than what passed.
+- They change at least one code file that is not a test (`docs/` and `*.md` are left out).
+- All their code and test files are the same in the passing merge and the later one (whole files, so every merge between counts).
+
+Anything else, a git or lane error included, is left to the list below. **Limit:** a change in another file that alters what
+the line does (a caller, a config) starts no tester.
+
+**The other way**, for any wording, only when all of this holds:
 
 - Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
   deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass

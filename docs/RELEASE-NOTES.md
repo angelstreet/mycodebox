@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No repeat tester when a passed check's own files have not changed** — for a check on an approved suggestion, the earlier pass is reused while the code and test files behind it are unchanged, even if the task shipped other code or another tester is still out; any doubt still starts a tester, and the existing off switch covers it · area: harness
 - **How often testers are shown the right merge can be counted** — one read-only command reports how many suggestion lines in real tester briefs name a merge · area: testing
 
 - **A warning for crowded task checks** — when a new task puts several numbered parts in one check, whoever starts it and the session doing it are told, since any failed part would read as that one check · area: harness
