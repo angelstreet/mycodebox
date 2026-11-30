@@ -2536,6 +2536,10 @@ servers and stand-in agents stayed alive for hours. When the test runner ends, `
 process whose `TMPDIR` or working folder is the run's own temp folder or inside it, and prints `ended N process(es) the tests left
 running`. A command line that only names the folder is not matched, so other runs' and sessions' processes are left alone. Not
 covered: `test-run.js` itself killed with SIGKILL, and processes left by runs before this change.
+A run whose output reader goes away is stopped the same way (2026-11-30): a dashboard restart takes the pipes of a lane run with it, and
+the next forwarded line ended `test-run.js` with `EPIPE` before the sweep, with the tests still running and the lane's recorded process
+gone, so the next server found nothing to stop. A closed output pipe (also `npm test | head`) now ends the tests, runs the sweep, frees
+the ticket and exits non-zero. It is noticed at the next line written; a silent run is still stopped by the next server's SIGTERM.
 
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`

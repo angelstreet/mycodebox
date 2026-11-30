@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A test run cut off by a restart now cleans up** — when the program reading a run's output went away, the runner crashed and left its tests and their background processes running; it now ends them and tidies up · area: tests
+
 - **A suggestion that mentions finished work is no longer marked built** — "work that's already done" in an item's text describes other work, so the item stays open for triage; the one item recorded wrongly is open again · area: suggestions
 
 - **A stop made during a dashboard restart is no longer lost** — a session that stopped while the dashboard was restarting now reaches its starter, NEEDS YOU or the fallback like any other stop · area: manager
