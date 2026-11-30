@@ -511,7 +511,8 @@ owner to decide, so the manager decides it and journals it with `owner-ask.js de
 **A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
 GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
 refuses an ask whose question, `--what` or options have the owner add, enter, paste, copy, upload, save, update, store, provide
-or give a value, or tell us a password (`asksOwnerForValue`). Under the `credentials` floor any value counts (keys, certificates,
+or give a value, or tell us a password (`asksOwnerForValue`). So does an ask to reply with, write down or drop into a place
+a secret named right after the verb, and "what is the / your password for ...?". Under the `credentials` floor any value counts (keys, certificates,
 `*_URL` settings); under every other floor what names a secret does: secrets, passwords, tokens, certificates, logins, every kind of
 "key" except plainly harmless ones (remote, keyboard, primary key, "key findings"), and database, webhook or connection URLs (in
 words or as a setting name), so naming another floor is no way around it. "May I
