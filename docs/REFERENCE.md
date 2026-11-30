@@ -284,6 +284,9 @@ phone even with the app closed.
 - Routes: `GET /api/push/key`, `GET /api/push/feed`, `POST /api/push/subscribe|unsubscribe|test`.
 - Test: `curl -XPOST -H 'content-type: application/json' -d '{}' https://<host>:<port>/api/push/test`
 - ntfy is now optional; with `NTFY_TOPIC` set, every alert is also sent there (same debounce).
+- **Repeat limit.** One alert per key per minute (`GHOSTY_ALERT_DEBOUNCE_MS`). A session's question or on-screen prompt is limited by its text too
+  (`what`): a changed question goes out at once, only a repeat of the same one is held back (2026-11-30). In the digest tier an unsent item of the
+  same key is replaced, so the digest carries the newest question. Other alerts (done, disk, quota ...) are limited by the key alone.
 - **Two tiers.** `push.js` `createAlerts()` splits alerts: an *interrupt* is pushed at once, everything else is
   collected and sent as **one digest push** per `pushDigestMinutes` while the owner is awake (nothing in quiet hours).
   `manager.json` `pushDigestMinutes` (30), `pushAwakeFrom` ("07:00"), `pushAwakeTo` ("23:00"), `pushTimezone`
@@ -4099,7 +4102,7 @@ such plugin, changed or not, so the daily run on main (`scripts/full-suite-check
 (a Claude Code upgrade). There a failed, skipped or not runnable plugin run is a `full-suite:red` finding that names it, with its
 failing tests. Not run when test files are named on the command line.
 
-`GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window. It exists so a server
+`GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window (a session's changed question is not held back by it). It exists so a server
 test can prove "no new ask" without waiting a minute (`test/final-accept-wire.test.js`); the live service does not set it.
 
 ## Found bugs (owner, 2026-10-28)

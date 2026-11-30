@@ -2294,6 +2294,8 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   if ((kind === 'waiting' || kind === 'asks') && managerOwned(session)) return askManager(session, meta?.question || body);
   if (askFold.folds(session, kind)) return;   // folded into the session's open ask: no new push, no new event until it is answered or superseded
   const waiting = kind === 'waiting' || kind === 'asks';
+  // what is asked, read before the body is rewritten below (its time and token line differs on every repeat)
+  const what = waiting ? meta?.question || body : undefined;
   // The agent's STATUS verdict + what the turn took (elapsed, tokens) + its own info, first in the body so every cut keeps it.
   const lt = turnMeter.get(session);
   const turn = suggestions.openOf(session).length ? null : lt && meta?.status ? { ...lt, status: meta.status, info: meta.info ?? lt.info } : lt;   // no "STATUS: done" line over open suggestions
@@ -2304,6 +2306,7 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   if (line) body = [line, body && !/^\s*[*_`]*STATUS:/i.test(String(body)) ? body : null].filter(Boolean).join('\n');   // a body that is the STATUS line itself is replaced by the metered one
   const vi = waiting ? voiceItemOf(session, kind, stateHint) : null;   // a stop the owner can answer by voice / from the notification buttons
   alert(`${session}:${kind}`, {
+    what,
     ...(vi ? { voiceId: vi.id, actions: feedActions(vi) || undefined } : {}),
     title: kind === 'asks' ? `${session} asks you` : waiting ? `${session} needs you` : `${session} is done`,
     priority: waiting ? 'high' : 'default',

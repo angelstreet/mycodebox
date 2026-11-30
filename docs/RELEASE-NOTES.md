@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A new question is announced even right after the last one** — a session's different question within a minute of its previous one was silently dropped; only an exact repeat is held back now (suggestion 2) · area: needs-you
+
 - **Changes to the kill and send-keys guards now wait for the manager's approval** — like the other session guard files; a test fails if a new guard module is left off that list · area: integration lane
 
 - **The kill guard also stops `killall` and `pkill` run through `xargs`** — `pgrep ... | xargs killall` used to slip past the check that blocks killing every session's processes · area: session guard

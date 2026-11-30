@@ -71,7 +71,7 @@ done
   cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
   const port = await freePort(), url = `http://127.0.0.1:${port}`;
   const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: tmuxBin, GHOSTY_NO_UI_REVIEW_NIGHTLY: '1',
-    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000', DIGEST_TICK_MS, GHOSTY_ALERT_DEBOUNCE_MS: '1000' };
+    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000', DIGEST_TICK_MS };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
@@ -128,7 +128,7 @@ done
 
   // 3. lead is gone: kid's next needs-owner stop takes today's route (an owner-started chain: the owner)
   // The owner must hear of the NEW stop, by its turn number: the one lead never answered also goes to the owner when lead dies, and must not count.
-  // The short repeat-alert limit above (60 s live) lets the second notice through that close behind the first.
+  // It follows within the live 60 s repeat-alert limit, which holds back only a repeat of the same question.
   const nextTurn = Math.max(...[...typed().matchAll(/turn (\d+)\?/g)].map((m) => Number(m[1]))) + 1;
   execFileSync(tmuxBin, ['kill-session', '-t', 'lead']);
   await until(async () => !(await row()).starter, 'no live spawner any more');
