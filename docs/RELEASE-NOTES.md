@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- Suggestions of a closed or archived session are removed from the Suggestions list, including ones already stuck there; nothing is approved. · area: manager
+
 - **Old cut goals now say so in the tester brief** — goals saved before 2026-11-30 were cut at 300 characters without a mark, and testers were still handed them as whole; the brief now ends such a goal with `… [cut]` (the lost words are gone, the stored goal is unchanged) · area: tester
 
 - **`page rm <slug>` removes one page, and nothing else** — `rm` joins `page remove`; a second argument now removes nothing (it was silently ignored) and a slug whose folder is a link or a file is refused · area: pages

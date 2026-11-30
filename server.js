@@ -1549,6 +1549,11 @@ const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: owner
 // The owner's yes / no to an item the Opus triage parked with the owner (dashboard NEEDS YOU "suggestions" chip). Only the owner's browser answers it.
 // A yes becomes a new round for the session (told at once; a Mac row or a closed session: the manager is told instead).
 // ----- Approved suggestions nobody builds (owner 2026-11-29): the session is gone, so the manager starts a builder or records why not -----
+// which sessions the suggestion lists show: a tmux session or a Mac row. An unreadable tmux list hides nothing.
+async function runningSession() {
+  const names = new Set((await listSessions()).map((x) => x.name));
+  return listOk ? (name) => names.has(name) || remote.owns(name) : () => true;
+}
 async function suggestionBacklog() {
   let live;
   try { live = new Set((await listSessions()).map((x) => x.name)); } catch { return []; }
@@ -2626,6 +2631,7 @@ async function killSession(name, confirm, { by = 'unknown', guard = true, meta =
 }
 // A stopped or archived session leaves NEEDS YOU (owner 2026-11-30). The manager is told, so a question that still matters is asked again from its own session.
 async function dropAsksOfStopped(name, how) {
+  try { suggestions.closeStopped(name, how); } catch (e) { console.error('[suggestions] drop on stop', name, e.message); }
   try {
     for (const a of await closeAsksOfStopped(join(STATE_DIR, 'manager-owner-asks.jsonl'), name, { how })) {
       await managerEvents.record({ key: `${name}:owner-ask-dropped:${a.id}`, title: `${name} ${how}: owner ask ${a.id} removed unanswered`,
@@ -2739,6 +2745,7 @@ async function archiveSyncTick() {
   cloudArchived = archivedIds(list);
   for (const d of macRowsToDrop(remote.archiveRows(), list)) {
     if (!remote.drop(d.name)) continue;
+    await dropAsksOfStopped(d.name, 'archived');
     appendFile(join(STATE_DIR, 'archive-sync.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), session: d.name, id: d.id, by: d.by, action: 'removed' })}\n`, () => {});
     push.record({ session: d.name, title: `Archived in Claude, removed: ${d.name}`, body: 'The Claude app archived this Mac session; it comes back at its next stop.', url: '/', tag: 'auto-park' });
   }
@@ -3970,9 +3977,9 @@ async function handleHttp(req, res) {
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
   if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
-    return json(res, 200, { items: suggestions.chipItems() });
+    return json(res, 200, { items: suggestions.chipItems(await runningSession()) });
   }
-  if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems() });   // technical Fable doubts, the manager's
+  if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems(await runningSession()) });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {
     try { return json(res, 200, await answerParked(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
