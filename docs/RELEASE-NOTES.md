@@ -7,6 +7,9 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **No repeat tester for an unrelated later merge** — once every "Done when" line that is not deferred has passed, a later merge of the task that changes none of the tested lines starts no tester, and the tester run log says why. It compares lines, not meaning, and starts a tester whenever it cannot tell · area: harness
+- **The tester waits for the running code** — for a change to the dashboard itself, the independent tester now starts only once the running dashboard has loaded it, not while the restart is still pending; the manager is told if that takes over an hour · area: harness
+
+- Fewer disk reads on the dashboard: the decision journal (11 MB) is parsed once per appended line instead of read whole every 20 s, and a stopped session's last reply is read again only when its conversation file changes. · area: performance
 
 - **Less dashboard CPU for the project list, and tests no longer leave processes behind** — the folder scan starts about 1/5 of the git processes it did (257 instead of 1319 on codebox, about 2 s of CPU instead of 12-14 s per scan) with the same list and refresh time; the test runner now ends whatever a run's tests left running (private tmux servers and stand-in agents had stayed for up to 37 h) · area: performance
 

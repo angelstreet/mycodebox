@@ -1392,6 +1392,9 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   },
   sendToSession: (name, text) => harnessSend(name, text),
   requestOf: (id) => integrationLane.get(id),
+  loadedOf: (r) => dashboardLoad(r),   // a self deploy's tester waits for the restart that loads its code
+  onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
+    body: `Task ${w.task}: waiting since ${w.at}. The tester starts by itself once the running dashboard has the merged code. Check: integrate status ${w.request} (restart: scripts/safe-restart.sh).` }),
   requestsOf: (task) => integrationLane.ofTask(task),
   eventsOf: (task) => tasks.history(task),
   reopen: (task, o) => tasks.reopen(task, o),
@@ -1399,6 +1402,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
   log: { error: (...a) => console.error(...a) } });
+// a tester waiting for the restart that loads its code (also what starts it in the process that restart brought up)
+setInterval(() => testerWorker.onLoaded().catch((e) => console.error('[tester]', e.message)), 30000).unref();
 // a deferred line whose day came, or a held line whose parts are all in, gets its tester even when the task is not deployed again
 setInterval(() => testerWorker.onDue(tasks.read()).then(() => testerWorker.onHeld(tasks.read())).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
 // Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.

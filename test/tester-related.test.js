@@ -123,3 +123,23 @@ test('worker: a deferred line stays out; on its day a skip row does not stand in
   assert.equal((await w.onDue(tasks.read())).length, 1);
   assert.equal(started.length, 3);
 });
+
+test('worker: a self deploy skips an unrelated merge without waiting for the restart; a waiting tester counts as still out', async () => {
+  const stateDir = tmp('related-l-'), tasks = createTasks({ stateDir }), started = [];
+  let loaded = true, related = false;
+  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
+    startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t),
+    loadedOf: async () => ({ loaded }), relate: async () => ({ related, why: 'no tested line' }) });
+  const land = (n) => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40), selfDeploy: { restart: 'scheduled' } }, { final: true, state: 'deployed' });
+  const first = await land(1);
+  await w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: '1. seen on live dev' });
+  loaded = false;
+  assert.equal((await land(2)).unrelated, true);
+  related = true;
+  assert.equal((await land(3)).kind, 'wait-load');
+  related = false;
+  assert.equal((await land(4)).kind, 'wait-load');   // 3 still waits for its tester
+  loaded = true;
+  await w.onLoaded();
+  assert.equal(started.length, 3);
+});

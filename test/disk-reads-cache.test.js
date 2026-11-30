@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import { writeFileSync, appendFileSync, renameSync, truncateSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp as makeTmpDir } from './helpers-tmp.js';
-import { createJsonFileCache } from '../json-file-cache.js';
+import { createJsonFileCache, createJsonlAppendReader } from '../json-file-cache.js';
+import { readFileSync, rmSync } from 'node:fs';
 import { createGoalStore } from '../goal-check.js';
 import { readLedgerTail, createLedgerTailReader } from '../usage-window.js';
-import { readConversation, createConversationReader } from '../conversation.js';
+import { readConversation, createConversationReader, lastReplyText } from '../conversation.js';
 
 const old = (f) => { const t = new Date(Date.now() - 5000); utimesSync(f, t, t); };   // past the racy window, as a settled file is
 
@@ -149,4 +150,45 @@ test('task docs: the incremental reader returns what taskDocsWritten returns, th
   writeFileSync(f, doc(3) + noise(10));                  // rewritten, shorter
   assert.deepEqual(await read(f), await taskDocsWritten(f, W), 'rewritten');
   assert.deepEqual(await read(join(dir, 'missing.jsonl')), []);
+});
+
+// The decision journal (2026-11-30): the incremental JSONL reader returns what a whole-file read returns, after any mix of appends
+// (half-written lines, bad lines, UTF-8), a rewrite in place, a truncation, a rename over it and a missing file.
+test('createJsonlAppendReader equals a whole-file JSONL read at every step', async () => {
+  const d = makeTmpDir('jsonl-'), f = join(d, 'merge-decisions.jsonl');
+  const whole = () => { try { return readFileSync(f, 'utf8').split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } }); } catch { return []; } };
+  const reader = createJsonlAppendReader(f);
+  let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const line = (i) => JSON.stringify({ decision_id: `d-${i}`, kind: rnd(2) ? 'merge' : 'push', note: rnd(3) ? 'é ✓ naïve' : 'x'.repeat(rnd(300)) });
+  let pending = Buffer.alloc(0), n = 0;
+  for (let k = 0; k < 300; k++) {
+    const op = rnd(20);
+    if (op === 0) { writeFileSync(f, `${line(n++)}\n`); pending = Buffer.alloc(0); }                                   // rewrite in place
+    else if (op === 1) { truncateSync(f, 0); pending = Buffer.alloc(0); }                                              // truncation
+    else if (op === 2) { writeFileSync(join(d, 'n'), `${line(n++)}\n${line(n++)}\n`); renameSync(join(d, 'n'), f); pending = Buffer.alloc(0); }   // rotation
+    else if (op === 3) { rmSync(f, { force: true }); pending = Buffer.alloc(0); }                                      // missing
+    else if (op === 4) appendFileSync(f, 'not json\n');
+    else {
+      if (!pending.length) pending = Buffer.from(`${line(n++)}\n`);
+      const cut = rnd(3) ? pending.length : 1 + rnd(pending.length);   // sometimes half a line, at any byte (inside a UTF-8 char too)
+      appendFileSync(f, pending.subarray(0, cut));
+      pending = pending.subarray(cut);
+    }
+    assert.deepEqual(await reader.read(), whole(), `step ${k} (op ${op})`);
+  }
+});
+
+// lastReplyText keeps its answer for an unchanged file and reads again after any change (2026-11-30).
+test('lastReplyText: a cached answer equals a fresh read after appends and rewrites', async () => {
+  const d = makeTmpDir('reply-'), f = join(d, 's.jsonl');
+  const msg = (t) => `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: t }] } })}\n`;
+  const old = Date.now() / 1000 - 10;
+  const step = async (write) => { write(); utimesSync(f, old, old); const a = await lastReplyText(f), b = await lastReplyText(f, 1024 * 1024 + 1); assert.equal(a, b); return a; };
+  const first = await step(() => writeFileSync(f, msg('one')));
+  assert.equal(await lastReplyText(f), first);
+  const second = await step(() => appendFileSync(f, msg('two')));
+  assert.notEqual(second, first);
+  const third = await step(() => writeFileSync(f, msg('three')));
+  assert.notEqual(third, second);
+  assert.equal(await lastReplyText(join(d, 'missing.jsonl')), '');
 });
