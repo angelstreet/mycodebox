@@ -11,6 +11,7 @@ import { tmp } from './helpers-tmp.js';
 import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { waitServer } from './helpers/wait-server.js';
+import { fileAsk, appendRecord } from '../owner-asks.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -42,7 +43,8 @@ while read -r line; do
   for i in 1 2 3 4 5 6; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done
   clear
   printf '● Turn %s is over.\\n\\n' $n
-  if [[ "$line" == *record-it* ]]; then printf '  STATUS: needs-manager: record your acceptance of the partial result\\n\\n✻ Crunched for 3s\\n\\n'
+  if [[ "$line" == *own-step* ]]; then printf '  STATUS: needs-owner: sign in to the TV app with your own account, then say done\\n\\n✻ Crunched for 3s\\n\\n'
+  elif [[ "$line" == *record-it* ]]; then printf '  STATUS: needs-manager: record your acceptance of the partial result\\n\\n✻ Crunched for 3s\\n\\n'
   elif [ $n = 1 ]; then printf '  STATUS: needs-owner: which of the two layouts should I keep for turn %s?\\n\\n✻ Crunched for 3s\\n\\n' $n
   else printf '  Suggestions:\\n  - add a retry on the walk\\n  - shorter journal rows\\n\\n  STATUS: done — turn-%s finished\\n\\n✻ Crunched for 3s\\n\\n' $n; fi
   box
@@ -119,7 +121,20 @@ done
   // 2b. 2026-11-29: the acceptance is recorded by POST, with no message. The card no longer reads as the manager's turn or shows the old ask,
   // and the manager gets ready-to-close again for it (an accepted result never takes the done path), once.
   assert.equal((await post('/api/send/worker-session', { keys: 'record-it', by: 'manager-agent' })).status, 200);
-  await until(async () => (await row()).stall?.case === 'needs_manager' && (await row()).state === 'done', 'it asks for the acceptance');
+  await until(async () => (await row()).stall?.case === 'needs_manager' && (await row()).state === 'done' && !!(await row()).stall.at, 'it asks for the acceptance');
+  assert.equal(displayState(await row()), 'manager');
+  // 2026-11-30: while an owner question filed for this stop is open the card reads needs you (still no NEEDS YOU of its own); once answered, manager again
+  const ledger = join(state, 'manager-owner-asks.jsonl');
+  const filed = await fileAsk(ledger, { session: 'manager:worker-session', source: 'worker-session', floor: 'credentials', recommend: '1', options: ['1 - Done', '2 - Later'],
+    question: 'Please sign in to the TV app on your phone, then reply: done, or later.', what: 'Open the TV app on your phone and sign in with your own account. About 5 minutes.',
+    why: 'It needs your login, which agents must not use.' });
+  assert.equal(filed.ok, true, filed.why);
+  await until(async () => (await row()).ownerStep === 'ask', 'the row says the stop is the owner\'s step');
+  card = await row();
+  assert.equal(displayState(card), 'waiting');
+  assert.equal(isOwnersTurn(card), false);
+  await appendRecord(ledger, { at: new Date().toISOString(), id: filed.id, state: 'answered', answer: 'done' });
+  await until(async () => !(await row()).ownerStep, 'answered: the manager\'s again');
   assert.equal(displayState(await row()), 'manager');
   const before = ready().length;
   assert.equal((await post('/api/manager/accept-final/worker-session', { by: 'manager-agent' })).status, 200);
@@ -133,6 +148,15 @@ done
   await sleep(3000);
   assert.equal(ready().length, before + 1, 'once');
   assert.ok(await row(), 'the session is still there');
+
+  // 2c. a needs-owner line only a person can do, with nothing filed: the session itself is needs you and in the list, still with no push
+  assert.equal((await post('/api/send/worker-session', { keys: 'own-step', by: 'manager-agent' })).status, 200);
+  await until(async () => (await row()).ownerStep === 'line' && (await row()).state === 'done', 'a person-only step');
+  card = await row();
+  assert.equal(displayState(card), 'waiting');
+  assert.equal(isOwnersTurn(card), true);
+  await sleep(3000);
+  await noOwnerAsk();
 
   // 3. a session this one starts is the manager's too (its name used to be refused as started_by, so nothing was recorded)
   const token = readFileSync(join(state, 'reporter.token'), 'utf8').trim();

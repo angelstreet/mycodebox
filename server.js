@@ -162,7 +162,7 @@ import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
-import { statusLine, endsHandedOver, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart } from './stall.js';
+import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createLastSend } from './last-send.js';
@@ -247,6 +247,7 @@ import { appendRegret, readRegrets, effectiveRegrets, regretKey } from './regret
 import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
+import { createOwnerStep } from './owner-step.js';
 import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
 import { createAskReply, ownerRepliedEvent, SYSTEM as ASK_REPLY_SYSTEM } from './ask-reply.js';
 import { createAskFold } from './ask-fold.js';
@@ -692,7 +693,7 @@ function replyOf(lines, end) {
     if (!/^\s*(?:⎿\s*)?Tip:/.test(lines[i])) continue;
     for (let j = i + 1; j < Math.min(end, i + 3) && /^\s{3,}\S/.test(lines[j]) && !BULLET_RE.test(lines[j]); j++) lines[j] = '';
   }
-  let hi = end - 1;
+  let hi = mcodeToolsStart(lines, end) - 1;   // a working MiniMax screen ends on tool rows: its last text is above them
   while (hi >= 0) {
     const l = lines[hi];
     const bare = l.replace(/[│┃]/g, ' ');
@@ -1376,6 +1377,10 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
     await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: 180000 });
   },
   sendToSession: (name, text) => harnessSend(name, text),
+  // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
+  closeSession: (name) => killSession(name, name, { by: 'tester-worker', meta: { why: 'tester verdict recorded' } }),
+  onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
+    body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
   loadedOf: (r) => dashboardLoad(r),   // a self deploy's tester waits for the restart that loads its code
   onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
@@ -1394,6 +1399,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   log: { error: (...a) => console.error(...a) } });
 // a tester waiting for the restart that loads its code (also what starts it in the process that restart brought up)
 setInterval(() => testerWorker.onLoaded().catch((e) => console.error('[tester]', e.message)), 30000).unref();
+// a tester whose verdict is recorded is closed (tester-worker.js onClose): no finished tester stays open
+setInterval(() => testerWorker.onClose().catch((e) => console.error('[tester] close', e.message)), 60000).unref();
 // a deferred line whose day came, or a held line whose parts are all in, gets its tester even when the task is not deployed again
 setInterval(() => testerWorker.onDue(tasks.read()).then(() => testerWorker.onHeld(tasks.read())).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
 // Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.
@@ -2065,6 +2072,7 @@ const askReview = createAskReview({ stateDir: STATE_DIR, run: uiReviewRun,
   journal: (e) => appendJsonLine(join(STATE_DIR, 'ui-review-ask.jsonl'), { at: new Date().toISOString(), ...e }),
   log: (...a) => console.error('[ui-review]', ...a) });
 const askFold = createAskFold({ file: join(STATE_DIR, 'manager-owner-asks.jsonl') });
+const ownerStep = createOwnerStep({ file: join(STATE_DIR, 'manager-owner-asks.jsonl') });
 askFold.refresh();
 // The owner's words in a session close its open question, or mark it replied and wake the manager (ask-reply.js, owner 2026-11-30).
 const askReply = createAskReply({
@@ -2277,6 +2285,9 @@ async function pollOnce() {
       else if (endsHandedOver(plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
       // so does one ending on running / waiting while its own background work is alive: it shows as working (public/state.js)
       else if (endsOnLiveWork(plain, paneShellOf(plain) || paneBackgroundOf(plain) || reporter.activityOf(s.name)?.backgroundWork > 0)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
+      // A recent turn ending on STATUS: waiting / running is finished too, even when no working state was seen after the last send
+      // (2026-11-30: a 3 s turn read idle, and the parked wake of its waiting stop was dropped). Old ones stay idle, as before.
+      else if (recent && hasTurnMarker(plain, end) && endsOnStatus(plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
     }
     if (state === 'done') {
       if (t.prevState !== 'done' && (t.realWork || !t.doneAt)) {
@@ -2348,7 +2359,8 @@ async function pollOnce() {
 
     status[s.name] = {
       state, agent, agentCmd, waitReason,
-      ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // never the owner's turn (public/ask-model.js)
+      ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
+      ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
       ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
       ...(() => { const f = standbyFlagsOf(s.name); return { managerSession: loadManagerSessions().includes(s.name) || f.standby, standby: f.standby, hidden: f.hidden }; })(),   // operational manager stops are not NEEDS YOU; a standby in shadow is hidden entirely
       stall: stallOf(s.name),
@@ -3048,6 +3060,7 @@ function reportQueuedSent(e, extra = {}) {
 function queuedRecordEnded(r, how) {
   if (how === 'taken') return reportQueuedSent({ session: r.session, by: r.by, id: r.queueId, keys: r.keys });
   logEvent({ type: 'send-queued-unconfirmed', session: r.session, by: r.by, id: r.queueId, text: r.keys.slice(0, 200) });
+  push.record({ title: `Queued message not confirmed: ${r.session}`, body: `Could not confirm it was sent; check the session before sending it again: "${oneLine(r.keys, 120)}"`, url: `/?s=${encodeURIComponent(r.session)}`, tag: `send-queue-${r.session}` });
 }
 // A delivery a restart or a swallowed Enter left behind was settled (send-journal.js). Unless it never reached the box, the copies that would
 // type it a second time go: its queue entry and its kept wake.

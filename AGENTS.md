@@ -172,7 +172,10 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   things i need to answer it has to come from your session"). This covers every session the manager started and every session those start (`manager-owned.js`: the
   recorded starter, else `manager-children.jsonl`). Where any other line says "ask the owner", "`needs-owner`" or "only the owner answers", this one wins for them:
   - they never ask the owner and never end `needs-owner`: questions, decisions and suggestion lists end `needs-manager`, owner-only items included. No owner push,
-    NEEDS YOU row, voice question or mockup feed item is raised for them; each ask is a manager event (`<session>:needs-manager`, a mockup `<session>:mockup`).
+    voice question or mockup feed item is raised for them; each ask is a manager event (`<session>:needs-manager`, a mockup `<session>:mockup`).
+  - **a real owner step shows as yours** (owner 2026-11-30: "if it needs me should see needs-owner and need you"): when such a stop is a step only the owner
+    can do (a filed owner question is open for it, or its `needs-owner` line is plainly person-only), the card reads needs you and it is in NEEDS YOU. "needs
+    manager" is only what the manager still has to do; a technical line it answers itself stays with it ([REFERENCE](docs/REFERENCE.md#sessions-the-manager-started-owner-2026-11-26)).
   - the manager records yes / no per suggestion (`POST /api/send/<s>` `{"keys":"yes 1, no 2","by":"manager-agent"}`; recorded as the manager's, shown to the owner
     in "Decided for you"). The server refuses that for owner-started sessions, and from any other or automatic sender for every session.
   - the hard floor does not change: the manager never answers money, customers, publishing, credentials, data deletion or a physical action. It asks the owner from
@@ -182,7 +185,7 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   - **the requester closes** (owner 2026-11-29: "if I ask manager create a session I am the one asking and I should be closing it ... if manager
     or any other agent create a session on their own will they should close it and handle it"): a session the owner explicitly asked for
     ("start a session for X", not "focus on X") is started with `cbsession -O`; it records `requestedBy: owner`, gets no `ready-to-close` and
-    only the owner may delete it. Questions still go to the manager. A session with no record keeps the rules above; nothing is closed on a guess.
+    only the owner or its own starter may delete it (owner 2026-11-30). Questions still go to the manager. A session with no record keeps the rules above; nothing is closed on a guess.
 
   Owner-started sessions are unchanged. [REFERENCE](docs/REFERENCE.md#sessions-the-manager-started-owner-2026-11-26).
 - Owner-reported bug queues are drained, not negotiated (owner, 2026-10-21): work every reported problem through to

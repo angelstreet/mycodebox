@@ -474,6 +474,23 @@ test('unsent notice: a real stuck recovery of a queued send reaches its sender',
   assert.deepEqual(got.wake.map((w) => [w.session, w.key]), [['builder', 'send-unsent:q-7']]);
 });
 
+test("a command list under Claude's box does not hide the draft, however many rows it takes (T-261130-85569a)", () => {
+  const rule = `\x1b[38;5;244m${'─'.repeat(60)}`;
+  const popup = (n) => ['  \x1b[38;5;153m❯ /sample-0   Example command', ...Array.from({ length: n - 2 }, (_, i) => `    \x1b[38;5;246m/sample-${i + 1}   Example command`), '    ↓ 84 more'];
+  const box = (row, below, glyph = '❯ ') => ['⏺ Done.', '', rule, `\x1b[39m${glyph}${row}`, rule, ...below, '', ''].join('\n');
+  for (const n of [7, 14, 15, 20, 22, 60, 150]) {
+    for (const words of ['/', '/c', '/co', '/m', '/mod', '/re']) {
+      assert.equal(typedDraft(box(words, popup(n))), words, `${words} over ${n} rows`);
+      assert.equal(promptDraft(box(words, popup(n))), words);
+    }
+  }
+  assert.equal(typedDraft(box('rm -r build', popup(30), '! ')), '!rm -r build');
+  assert.equal(typedDraft(box('\x1b[2mTry "fix the tests"\x1b[0m', popup(30))), null);
+  // far up, only Claude's own live box counts: not an echoed message, nor a box that column-0 output or a shell has followed
+  assert.equal(boxContent(box('an older message', popup(30), '❯ ').split('\n')), null);
+  for (const after of ['⏺ Later output.', 'user@box:~$ ']) assert.equal(boxContent(box('stale', [...popup(30), after]).split('\n')), null, after);
+});
+
 // the server's own reporting functions and its queue wiring, run with fakes against a real journal
 function queuedRig(opts = {}) {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
@@ -502,6 +519,7 @@ function queuedRig(opts = {}) {
   return Object.assign(r, { events, feed, told });
 }
 const SENT = 'Queued message sent: target';
+const UNCONFIRMED = 'Queued message not confirmed: target';
 
 test('queued report: a confirmed submit is called sent at once, and only once', async () => {
   const r = queuedRig();
@@ -530,7 +548,7 @@ test('queued report: still in the box gets one Enter, then one report with the r
   }
 });
 
-test('queued report: a restart keeps the held report; a record given up on is never called sent', async () => {
+test('queued report: a restart keeps the held report; a record given up on is called not confirmed, never sent', async () => {
   const file = join(tmp('send-journal-'), 'send-journal.json');
   const r = queuedRig({ file });
   r.deliver(false); r.restart();
@@ -539,5 +557,17 @@ test('queued report: a restart keeps the held report; a record given up on is ne
   const old = queuedRig({ screen: pane(wrap(MSG)) });
   old.deliver(false); old.t += 3 * 60_000;
   await old.sweeps();
-  assert.deepEqual([old.feed, old.events, old.enters], [[], ['send-queued-unconfirmed'], 0]);
+  assert.deepEqual([old.feed, old.events, old.enters], [[UNCONFIRMED], ['send-queued-unconfirmed'], 0]);
+});
+
+test('queued report: a gone session or an unreadable box gives one not-confirmed notice', async () => {
+  const gone = queuedRig({ screen: pane(wrap(MSG)), exists: false });
+  gone.deliver(false);
+  await gone.sweeps();
+  const blind = queuedRig({ screen: '$ a shell' });
+  const id = blind.journal.begin({ session: 'target', text: MSG, by: 'builder', queueId: 'q-1' });
+  blind.journal.pasted(id); blind.journal.release(id); blind.journal.awaitResult('q-1');
+  blind.t += 11 * 60_000;
+  await blind.sweeps();
+  for (const r of [gone, blind]) assert.deepEqual([r.feed, r.events, r.enters], [[UNCONFIRMED], ['send-queued-unconfirmed'], 0]);
 });

@@ -374,7 +374,8 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
 - **a queued message is called sent only once it was submitted** (`Queued message sent` in the feed, `send-queued-delivered`). When the send
   itself confirmed it, at once; else the journal record is held (`awaiting`, saved, so a restart keeps it) and its end reports: the text left the
   box (or no box can be read after the Enter, as on another agent's screen) -> sent; `stuck` / `edited` -> the unsent notice below, never "sent"; given up on (older than the limits above, session gone, box never
-  readable) -> only `send-queued-unconfirmed` in the log. The queue entry is dropped when typed either way, so it is not typed twice. "Left the
+  readable) -> `send-queued-unconfirmed` in the log and one `Queued message not confirmed: <session>` feed item (check the session before
+  sending it again). The queue entry is dropped when typed either way, so it is not typed twice. "Left the
   box" keeps the recovery rules: text added after an Enter that did not take still counts as taken.
 - **the sender is told** when recovery ends a queued message as `edited` or `stuck`, because it will not be retried (`tellUnsent`). This holds with
   or without a restart: without one the queue already removed the entry when it typed it. Each notice says why;
@@ -397,6 +398,10 @@ could submit a draft typed in a fresh session, together with the message. `when:
 kept wakes (also on their timeout path) and integration, lease-nudge, lease-watchdog and lease-service notes now read the whole box
 (`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out; a menu's cursor row is not a draft) and wait while it holds
 text or the pane cannot be read.
+**Claude's command list under the box (2026-11-30, T-261130-85569a).** Typing `/` or `/m` opens a command list under the box that takes up to
+half the pane (7 rows on a 15-row pane, 22 on 45, 60 on 120; 2.1.332). A box more than 14 rows up was ignored, so a manager send submitted the
+typed command. Rows are no longer counted for Claude's live box: farther up, it is read when its prompt mark is `❯` or `!` with a no-break
+space and every row under it is indented (output and a shell write in column 0, so a left-behind box stays ignored).
 **Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
 box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
 (`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
@@ -523,7 +528,16 @@ secret store) and `--why-not-reuse` (at least four words: why no existing copy c
 string in either line is refused under every floor and not echoed (a value that is a plain word cannot be told from prose). A usable copy means no
 question: use it. Both lines are kept in the ledger record (`searched`, `whyNotReuse`). The gate checks that the search is
 stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
-asking permission to do something itself ("may I ...", "the session would ...") do not need them.
+asking permission to do something itself ("may I ...", "the session would ...") do not need them. Nor does the owner's own
+sign-in on their own device (2026-11-30, an Xcode install was refused twice): "type / enter your Mac (iPhone, Apple ID, Google
+account ...) password" hands nothing over. The exemption is closed: it applies only when **every** clause of the question, what and
+options is a listed one, namely that sign-in phrase, "on your Mac", opening / downloading / installing / updating Xcode, the installer,
+the app or the device (from Apple's pages or the App Store), "put it in Applications", "accept the terms", selecting a listed button or
+platform (tvOS, Trust, OK ...), waiting, a time estimate, "it needs your ... sign-in; agents must not use either", and done / later
+answers ("reply: done, or later"). Any other wording keeps the two lines, so word a person-only step with these (`OWN_STEP_CLAUSE_RE`
+in `owner-asks.js`; add a new local step there with a refusal test). A list of forbidden follow-ups is not enough: "DM it over" and
+"press Send" walked through the first version. Tokens, keys and "your password" with no device or account named are never exempt;
+a phone passcode or PIN counts as a secret.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
@@ -924,7 +938,8 @@ row. One stop can show both kinds of doubt and a call is not tied to one, so the
 **Answer popup (TASK-44 phase 11).** One centred popup (owner 2026-11-29: no dialog sits at the bottom) shows every session that needs you
 (the same set the NEEDS YOU strip does, `isOwnersTurn`: `waiting`, a `done` stop on `STATUS: needs-owner`, or another `done` question with a non-pending triage). Each item: the
 question (max 220 chars), the answer buttons from `public/buttons.js` (`yesno` → Yes / No + Reply…,
-`menu` / `either` → one numbered row per option + Reply…, `open` → Reply…), the AI reviewer's pick
+`menu` / `either` → one numbered row per option + Reply…, `open` → Reply…; a question ending in a `[1 a / 2 b / 3 c]` list is `either`,
+each row replying its number, `parseBracketOptions`), the AI reviewer's pick
 pre-highlighted with a ★ (only when the proposal maps to a button that has no `confirm` and the AI
 didn't mark it `owner_needed`), and the bottom line `AI ★ <confidence %>   Jev: continue <p%> · recommended <p%> · ask you <p%>`
 (omitted when Jev didn't run). Cards keep only a one-line "asks you ★" chip; tapping it (or a name on
@@ -2130,7 +2145,8 @@ with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/t
 | `reopen` | `--line <n>`, proof | `tasks.reopen(task, cause: tester)`, the developer is woken once with the line and the proof; its done line is refused while the reopen is open (goal gate `reopenedOf`) |
 | `found-bug` | `--bug <id>` (filed first), proof; optional `--passed <n,n>`: the brief's lines the tester saw pass | task event `tested` (found-bug, with the passed lines); the task is not reopened; an earlier tester reopen of a passed line closes |
 
-Refused: a verdict from the developer session (403), without proof (400), a second verdict for the same request (409). One tester
+Refused: a verdict from the developer session (403), without proof (400), with a proof over 2000 characters (400, nothing is
+recorded: until 2026-11-30 it was cut without a word; an accepted proof is kept and sent to the developer whole), a second verdict for the same request (409). One tester
 per request (`runs.jsonl` row `kind: run`). The developer's own done no longer closes the task: the task's summary carries
 `tested` (the last verdict), and a task is closed only by a `pass` after its last reopen; the developer is free after its done
 (nobody waits on the tester), and a later `reopen` brings it back. The run row is written before the tester starts (a self deploy restarts the server while cbsession runs);
@@ -2147,6 +2163,14 @@ repos only and the others stay `dry`. Read live (no restart: the file is parsed 
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
+
+**The harness closes a tester after its verdict** (owner 2026-11-30, `onClose`, a 60 s server tick). Every verdict posted by a
+`tester-*` session that is 5 minutes old (`CLOSE_AFTER_MS`: time for its done line and a quick `--note`) is closed through the normal
+guarded path (`killSession`, `by: tester-worker`, a row in `session-deletes.jsonl`), and `runs.jsonl` gets `kind: closed`
+(`how: closed`, or `gone` when it had already ended). A refused close (409: uncommitted or unmerged work, a lease, an open owner ask)
+writes `close-refused` and hands the refusal back to the tester once (commit and integrate what matters, discard the rest, release
+the lease); each tick tries again. Still refused 15 minutes later (`HANDBACK_MS`), the manager gets one event
+`tester-close:<tester>:<request>` and a `close-escalated` row; the tick keeps trying. The brief tells the tester it is closed.
 
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
@@ -2506,7 +2530,10 @@ A session that ends `STATUS: done` but lists work it can do itself ("Left to do"
 used to sit idle until the owner typed "continue". `done-leftovers.js` parses the closing text (`leftoversOf`, pure); items
 that name the owner, an account, a purchase, money, credentials or a physical action (replug, press) are owner-only and
 do not count. A combined "Leftovers and unverified items: none" line, followed only by more "no ..." sentences, lists
-nothing; real work on such a line still counts (bug-f2f6f40b). When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
+nothing; real work on such a line still counts (bug-f2f6f40b). When the STATUS line's closing review says bare `leftovers none`
+(or `none (checked: ...)`), nothing above that line is read as open work (2026-11-30: a finished tester's "Leftovers: I have none. ..."
+explanation was sent back and cost a turn). So a list above such a line no longer counts, even a real one: the fields decide. `open:` on
+the line, any other `leftovers` or `unverified` value, "not fully confirmed" and a failed `Verification:` row are checked as before. When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
 event `<session>:leftovers` (kind `leftovers`, `items`: up to 8) per session turn. Gates: no draft, not working, not paused or
 held, not a manager session, at most 4 events per session per hour. Nothing is typed: the manager decides and sends the push.
 `scripts/manager-status-scan.sh` prints `<session>: done-with-leftovers: <first item>` for the same sessions.
@@ -2833,6 +2860,9 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   or is dropped because the session moved on writes `parked_wake_held` once per stop and reason; still held after `heldAlertMin` (15) it writes
   `parked_wake_stuck` and a manager event `<session>: wake held N min`. `scripts/harness-health-check.js` counts sent / held / stuck / lost per day
   and raises `harness-health:parked-wake-held` when any is stuck or lost.
+  A parked watch removed before its wake was sent (`forget()`: the session moved on, its final result was accepted, or it was removed) writes
+  `parked_wake_dropped` (`why`, `due`, `deps`, `parkedMin`); one dropped while due counts as lost. A recent idle pane that ends on
+  `STATUS: waiting` / `running` reads `done`, like a hand-over line, so a short turn the poll never saw working keeps its parked wake (2026-11-30).
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
   that came free, one P3 session yielded to a P1 CI claim and never retried, and lane results were dropped after `pending-wakes` gave up.
@@ -2923,18 +2953,23 @@ repository, run by the server in its own clone, one request at a time per repo (
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
 - **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` / `checkMainRed` in `integration-lane.js`).** When a
-  run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
-  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A repo
-  whose test names no files (pytest, a shell command) is checked only when it sets `baseTest`: that whole command then runs on the target, and
-  red there means main red. Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red: ... nothing to
+  run is red, the lane runs a check on a worktree of the target alone. Failing test files are read from node's failing block (`test at <file>`
+  lines) or from the `FAILED` / `ERROR` lines under pytest's `short test summary info` header (`pytestFailures`; one line there that names no
+  test file of the tree gives no names), and those files alone run again: with `baseTest` from the repo config, else `<test> --` for a test that
+  ends in `npm test`, else `python3 -m pytest -q -p no:cacheprovider` for a test that runs `python3 -m pytest`. `baseTest: false` turns the
+  check off. Pytest names are never appended to a hand-set `baseTest`. With such a `baseTest` and pytest names, or with no names at all (a shell
+  check), the whole `baseTest` command runs on the target instead; without a `baseTest` a run with no names is not checked. `lane_guards.py`
+  prints no pytest header and already compares with the target itself. When the target is red too (every named failing test fails there; in
+  the whole-command form see "VirtualPyTest main red" below), the request is returned with `outcome: main_red` ("main is red: ... nothing to
   fix on the branch") and queued again by itself as a new request each time the target moves past the red commit, by a lane merge or any push
   (the remote tip is read every 30 s while one waits): `by: lane`, `mainRedOf`, same session, deploy, worktree, note and approval (a manager's
   or the owner's, still bound to its commit). Never when the author requested the branch again. A chain is retried for 24 h after its first
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
-  no rebase. A run with one failure of the branch's own is returned as before. Tests: `test/integration-lane-main-red.test.js`.
+  no rebase. A run with one named failure of the branch's own is returned as before (the whole-command limit is below). Tests: `test/integration-lane-main-red.test.js`.
 - **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
-  command as `test`: keep the two the same when `test` changes. In that whole-command form the lane cannot tell failures apart: a
-  branch's own failure on an already red main is returned `main_red`, and shows as the branch's own once main is green. VirtualPyTest's
+  command as `test`: keep the two the same when `test` changes. In that whole-command form the lane compares failures only when both
+  runs name pytest tests; otherwise (the shell check, an unnamed failure) it cannot tell them apart: a branch's own failure on an
+  already red main is returned `main_red`, and shows as the branch's own once main is green. VirtualPyTest's
   `lane_guards.py` already lets a test that also fails on the target through, so main red there means an earlier step or a broken run.
   A compound `baseTest` takes no file names: nothing may append any to it.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view
@@ -3411,7 +3446,20 @@ started answer to the manager". Owner-started sessions behave as before.
   text that names `needs-owner` (done-check, goal-check, UI review) is rewritten on send (`forManagerSession`).
 - **No owner ask:** `waiting` / `asks` alerts become the manager event `<session>:needs-manager` instead of a push; a stop the rules would have
   escalated to the owner is a manager item (`manager.js` `escalate`); no "is done" push for a turn that ends `needs-*`; the status row carries
-  `managerStarted`, so it is never in NEEDS YOU, the answer popup or the voice queue and shows as **manager**. Health, bug and hold notices are unchanged.
+  `managerStarted`, so it is never in the voice queue, and it shows as **manager** and stays out of NEEDS YOU and the answer popup except for
+  an owner step (next item). Health, bug and hold notices are unchanged.
+- **A step only the owner can do is "needs you"** (owner 2026-11-30: "if it needs me should see needs-owner and need you"; `owner-step.js`,
+  status row `ownerStep`). "needs manager" means the manager has something left to do. It applies to such a session stopped on `needs-owner`
+  or `needs-manager`:
+  - `ask`: an owner question filed for it (`--source <s>`) covers the stop (filed after the stop began, or the stop line names its id) and
+    is open. The card reads needs you; NEEDS YOU and the popup hold that question, which names the session, so there is no second row.
+    Once all covering questions are closed it reads manager again. A stop already on screen at a server restart has no start time: then
+    only an open question counts, on a `needs-owner` stop or a line that says "owner".
+  - `line`: none covers it and the `needs-owner` line is plainly person-only (their own Apple ID or account sign-in, their own device,
+    unplug / by hand, an SMS code, a QR code). The card reads needs you and the session itself is a NEEDS YOU / popup row. Not when the
+    needs-owner check (`ownerStop`) judged the line technical or is still reading it.
+  - Unchanged: a technical stop, a `needs-manager` stop with no question, a live prompt, open suggestions and an accepted result stay the
+    manager's. No push and no voice item is added. Not covered: wording outside the person-only list reads manager until the question is filed.
 - **Suggestions:** `POST /api/send/<s>` (or `/api/send-many`) with `by: "manager-agent"` and a yes / no records it with `by: "manager"`
   (`suggestions.json`, `suggestions.jsonl`, "Decided for you"). "do the N" of N items gets 400, a menu key 409. For an owner-started session, and for any
   other sender, the 409 of [No done while a suggestion has no yes / no](#no-done-while-a-suggestion-has-no-yes--no-owner-2026-11-26-suggestionsjs) stands. The owner can still answer.
@@ -3428,7 +3476,7 @@ started answer to the manager". Owner-started sessions behave as before.
   guard is unchanged and nothing closes by itself. With `reflection` or `goalCheck` off there is no such event.
 - **The requester closes (owner 2026-11-29):** `cbsession -O` (the owner explicitly asked for this session) sends `requested_by: owner` with the start;
   `sessions.json` keeps `requestedBy: "owner"` (`session-meta.js`). Such a session gets no `ready-to-close` (`starterCloses`, `manager-owned.js`) and
-  `deleteVerdict` refuses every caller but `by=owner`, its starter included. Questions still go to the manager. No record (every session started
+  `deleteVerdict` refuses every caller but `by=owner` and its own starter (`by=<starter session>`, owner 2026-11-30: a starter could not close a session it started by mistake). Questions still go to the manager. No record (every session started
   before, and every start without `-O`) keeps the rules above: nothing is decided on a guess.
 - **Limits:** `by` is declared by the caller (no login), as for every manager send. Mac sessions are never the manager's.
 
@@ -3766,7 +3814,8 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   calls and task notices left out); the file's copy replaces it when it arrives (owner 2026-11-29).
 - A session read from its terminal (MiniMax: no session file) ends where the input box starts. mcode also draws its task list and
   `Tasks · N background active` above that box; `stall.js` `todoPanelStart` cuts them, found by the footer within the last 6 rows. The
-  list's current item starts with `●`, so uncut it was read as the newest reply (owner 2026-11-30).
+  list's current item starts with `●`, so uncut it was read as the newest reply (owner 2026-11-30). Its last reply is read
+  from above the trailing `├ •` / `└ •` tool rows (`mcodeToolsStart`), so a working session still shows it.
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
   end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
   whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.

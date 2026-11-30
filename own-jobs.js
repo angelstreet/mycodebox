@@ -189,7 +189,14 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
     log({ type: 'own_job_watch', session, job: job.kind || 'unknown', label: job.label, detached: !!job.detached, harnessOwned: !!job.harnessOwned });
     return { kind: job.kind, label: job.label, detached: !!job.detached, unseen: !!job.unseen, harnessOwned: !!job.harnessOwned, pid: job.pids?.[0] ?? null };
   }
-  const forget = (session) => { watched.delete(session); parked.delete(session); };
+  // a parked wake dropped before it was sent leaves a record (why: moved-on / final-accepted / session-removed), so a lost wake is visible
+  const forget = (session, why = 'moved-on', extra = {}) => {
+    watched.delete(session);
+    const p = parked.get(session);
+    if (!p) return;
+    parked.delete(session);
+    log({ type: 'parked_wake_dropped', session, stopAt: p.stopAt, why, due: !!p.due, parkedMin: Math.round((now() - (p.since ?? now())) / 60e3), deps: (p.deps || []).map((d) => `${d.kind}:${d.id}`), ...extra });
+  };
   // a watch restored from the store, for the session's stop with this key (manager.js re-attaches its stop id): -> stopAt | null
   const restored = (session, key) => { const w = watched.get(session); return w?.restored && key && w.key === key ? w.stopAt : null; };
   const jobOf = (session) => watched.get(session)?.job || null;

@@ -547,3 +547,12 @@ test('parkedWakeStats: a wake held 15 min or lost is a finding, a sent one is no
   assert.match(s.report, /\| parked wakes sent \/ held \/ stuck \/ lost \| 1 \/ 2 \/ 1 \/ 1 \|/);
   assert.equal(summarize({ ...base, parkedWakes: { woken: 3, held: 1, stuck: 0, lost: 0, stuckSessions: [] } }, null).findings.some((x) => x.key === 'harness-health:parked-wake-held'), false);
 });
+
+test('parkedWakeStats: a parked wake dropped while due is lost; one dropped before it was due is not (2026-11-30)', () => {
+  const now = Date.UTC(2026, 10, 30, 14, 0), at = (h) => new Date(now - h * 3600e3).toISOString();
+  const L = [
+    JSON.stringify({ at: at(1), type: 'parked_wake_dropped', session: 'a', why: 'moved-on', due: true }),
+    JSON.stringify({ at: at(1), type: 'parked_wake_dropped', session: 'b', why: 'moved-on', due: false }),
+  ];
+  assert.deepEqual(parkedWakeStats(L, { now, hours: 24 }), { woken: 0, held: 0, stuck: 0, lost: 1, stuckSessions: [] });
+});
