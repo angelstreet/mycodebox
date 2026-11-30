@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The owner is no longer asked to type a secret we may already hold** — a credentials question that has the owner add, enter or provide a value is refused unless it says which setting names were searched for, in which places (`--searched`), and why no existing copy can be used (`--why-not-reuse`), never a value; the refusal says to look first and to use a found copy without asking (Q340: the session waited about 8 h for two secrets we already held) · area: owner questions
+
 - **A helper Claude started inside a session no longer gives away that session's devices** — a background `claude -p` (a script, a triage call or a test server run from a session's window) took the session's name from its window and, when it finished, released that session's device leases; only the session's own interactive Claude releases them now (bug-9f650428) · area: leases
 
 - **A tester is no longer asked to fix a bug it filed** — the bug goes to the bug drain at once, which starts another session or tells the manager to give it to one; testers are told not to claim or fix it · area: tester

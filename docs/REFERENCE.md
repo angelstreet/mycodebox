@@ -470,6 +470,17 @@ owner to decide, so the manager decides it and journals it with `owner-ask.js de
 `scripts/owner-ask.js ask`, `scripts/manager-ask.js ask` (the same flags: `--what`, `--options`, `--recommend` or
 `--recommendation`, `--floor`, `--why`), and the guard's auto-registration. A refused ask writes nothing and exits 2.
 
+**A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
+GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
+refuses a `credentials` ask whose question, `--what` or options have the owner add, enter, paste, provide or give a value
+(`asksOwnerForValue`) unless it carries both:
+`--searched` (the setting names, UPPER_CASE or in backticks, and the places looked in: `.env`, a file path, service settings, a
+secret store) and `--why-not-reuse` (at least four words: why no existing copy can be used). Names and places only: a
+`NAME=value`, a URL with a password or a long random string in either line is refused and not echoed. A usable copy means no
+question: use it. Both lines are kept in the ledger record (`searched`, `whyNotReuse`). The gate checks that the search is
+stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
+asking permission to do something itself ("may I ...", "the session would ...") do not need them.
+
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
 printed in chat) is never shown: `readOpenAsks` / `GET /api/owner-asks` list only the asks that passed, and the rest is
