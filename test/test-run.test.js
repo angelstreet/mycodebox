@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { BIG_RUN, KEPT, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf } from '../scripts/test-run.js';
+import { execFileSync, spawn } from 'node:child_process';
+import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -225,6 +225,30 @@ test('TEST_LANE=1 gives a big run the lane ticket, and the tests it starts do no
   assert.match(other.out, /waiting for a ticket/);
   assert.doesNotMatch(other.out, /ℹ pass/);
   other.child.kill('SIGKILL'); await other.exited;
+});
+
+test('changed paths: during an uncommitted merge of main only the branch\'s own change counts; another merge hides nothing', () => {
+  const d = tmp('slow-pipe-');
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: d, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const commit = (file, text = file) => { writeFileSync(path.join(d, file), `${text}\n`); git('add', file); git('commit', '-q', '-m', file); return git('rev-parse', 'HEAD'); };
+  const changed = (env = {}) => changedPaths(d, env).changed.sort();
+  git('init', '-q', '-b', 'main');
+  const start = commit('start.js');
+  git('checkout', '-q', '-b', 'work'); commit('mine.js');
+  git('checkout', '-q', 'main'); const main = commit('theirs.js');
+  git('update-ref', 'refs/remotes/origin/main', main);
+  git('checkout', '-q', 'work');
+  assert.deepEqual(changed(), ['mine.js']);
+  git('merge', '-q', '--no-ff', '--no-commit', 'main');
+  assert.deepEqual(changed(), ['mine.js'], 'what main brings in is not the branch\'s change');
+  assert.equal(changedPaths(d, {}).base, main.slice(0, 8));
+  assert.deepEqual(changed({ V2_BASE_SHA: start }), ['mine.js', 'theirs.js'], 'a base the lane names still wins');
+  git('commit', '-q', '-m', 'merge main');
+  assert.deepEqual(changed(), ['mine.js']);
+  git('checkout', '-q', '-b', 'side', start); commit('side.js');
+  git('checkout', '-q', 'work');
+  git('merge', '-q', '--no-ff', '--no-commit', 'side');
+  assert.deepEqual(changed(), ['mine.js', 'side.js'], 'a branch that is not on main is still tested');
 });
 
 test('the scope is repeated under the totals in their ℹ form', async () => {

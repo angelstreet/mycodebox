@@ -126,9 +126,14 @@ test('a manager link closes nothing while the fixing task has no pass, or is its
 });
 
 test('who may link, and to what', async () => {
-  const { link } = await world();
+  const { link, tasks } = await world();
   assert.equal(link({ session: 'somebody' }).status, 403);
   assert.equal(link({ session: 'tester-1' }).status, 403);
+  // a tester that built the fix in its own approved round is its developer
+  tasks.record(FIX, 'goal', { session: 'tester-2', source: 'cbsession' });
+  assert.equal(link({ session: 'tester-2' }).status, 403);
+  tasks.record(FIX, 'goal', { session: 'tester-2', source: 'suggestions' });
+  assert.equal(link({ session: 'tester-2' }).status, 200);
   assert.equal(link({ session: 'dev-fix', by: 'manager-agent' }, { manager: true }).status, 403);
   assert.equal(link({ fixes: FIX }).status, 400);
   assert.equal(link({ why: 'short' }).status, 400);

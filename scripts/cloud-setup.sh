@@ -34,4 +34,4 @@ if [ "$(cat "$stamp" 2>/dev/null)" != "$want" ]; then
   npm ci --no-audit --no-fund
   echo "$want" > "$stamp"
 fi
-echo "cloud-setup: mycodebox ready (node $(node -v)); run tests with: npm test"
+echo "cloud-setup: mycodebox ready (node $(node -v)); test the files you touched: npm test -- test/<name>.test.js"

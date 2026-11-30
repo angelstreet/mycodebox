@@ -24,6 +24,9 @@ export const unmuteOnReopen = (reopen, drop) => (task, o) => {
   if (ev && o?.session) drop(o.session, o.cause === 'tester' ? 'tester' : 'harness', `task ${task} reopened (${o.cause})`);
   return ev;
 };
+// Does the lane's word on this request ask its developer for new work? A reopen is not the only way to give some. No: a main-red return ("nothing to do",
+// the lane queues it again itself), a request on its way, and merged_ci_red (the manager decides).
+export const laneAsksWork = (r) => (r?.state === 'returned' && r.outcome !== 'main_red') || r?.state === 'deploy_failed' || r?.state === 'returned_after_deploy';
 // TUI housekeeping typed into a pane is not a task.
 const HOUSEKEEPING = /^\/(?:exit|quit|clear|compact|status|cost|usage|context|model|rename|remote-control)\b/i;
 export const isTaskMessage = (by, text) => isTaskActor(by) && !!String(text || '').trim() && !HOUSEKEEPING.test(String(text).trim());

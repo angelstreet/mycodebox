@@ -26,6 +26,7 @@ import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 import { standingPass, touchesTested } from './tester-related.js';
+import { laneAsksWork } from './final-accept.js';
 
 // A repo the dashboard deploys itself is `deployed` BEFORE its restart runs: the tester waits (a `wait-load` row, which outlives that
 // restart) until the running dashboard has loaded the merged code, and `onLoaded` (a server tick) starts it then. A wait is never
@@ -70,15 +71,19 @@ export function abandonedWhy(x, { now, gone = false }) {
   return age >= ABANDONED_AFTER_MS ? `${x.state} ${Math.floor(age / 3600e3)} h ago and not requested again` : '';
 }
 
-// Pure: the final lane notice -> why no tester is due ('' = due)
-export function notDue(r, e) {
+// Pure: the task's events -> was it opened for this session's approved suggestions? That code is new work, not a testing round
+export const improvementRound = (events = [], session) => events.some((x) => x.kind === 'goal' && x.source === 'suggestions' && x.session === session);
+
+// Pure: the final lane notice (and the task's events) -> why no tester is due ('' = due)
+export function notDue(r, e, events = []) {
   if (!e?.final) return 'not final';
   if (!(r.state === 'deployed' || (r.state === 'merged' && !r.deployScope))) return `state ${r.state}`;
   if (r.docsOnly) return 'docs only';
   if (!isTask(r.task)) return 'no task';
   const dev = r.forSession || r.session;
   if (!dev) return 'no developer session';
-  if (String(dev).startsWith(TESTER_PREFIX)) return 'the developer is a tester';
+  // testers do not test testers: only what a tester ships from an approved improvement round gets one
+  if (String(dev).startsWith(TESTER_PREFIX) && !improvementRound(events, dev)) return 'the developer is a tester, outside an approved improvement round';
   return '';
 }
 
@@ -193,7 +198,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, goalAtOf = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, goalAtOf = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -234,7 +239,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   async function onLane(r, e, given = null) {
     const m = mode(r?.repo);
     if (m === 'off' || !e?.final) return null;
-    const why = notDue(r, e);
+    const why = notDue(r, e, eventsOf(r.task));
     if (why) return null;
     if (runOf(r.id)) return null;
     const wait = pendingLoads(read()).find((w) => w.request === r.id);
@@ -385,7 +390,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     // no row (written before the fix by a process the restart cut): rebuild it from the lane's request when the sender is its tester
     if (!run && by) {
       const r = await Promise.resolve(requestOf(request)).catch(() => null);
-      if (r?.task && by === testerName(r) && mode(r.repo) === 'live' && !notDue(r, { final: true, state: r.state })) {
+      if (r?.task && by === testerName(r) && mode(r.repo) === 'live' && !notDue(r, { final: true, state: r.state }, eventsOf(r.task))) {
         run = write({ kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: r.forSession || r.session, tester: by, state: r.state, mergeSha: r.mergeSha || null, mode: 'live', started: true, recovered: true });
       }
     }
@@ -444,6 +449,9 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed } : {}), ...scope, proof: proof.slice(0, 300) });
     if (waiting.length) {
       record(run.task, 'held', { session: by, request, lines: waiting, parts: unlanded });
+      // parts only on their way make the notice information; a returned or failed one is work for the developer
+      const redo = requestsOf(run.task).filter((x) => unlanded.some((p) => p.id === x.id) && laneAsksWork(x));
+      if (redo.length) newWork(run.developer, `task ${run.task}: tester holds lines on ${redo.map((x) => x.id).join(', ')}, to be fixed`);
       try {
         await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that have not landed (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\nA returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
       } catch (e) { log.error?.('[tester] held', e.message); }
@@ -497,14 +505,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   }
 
   // POST /api/tasks/link -> { status, body }. `task` carries the fix of `fixes`' open tester reopen. From the fixing task's developer,
-  // or the manager / owner (`manager`, checked by the server); never a tester. `session` is where the command ran.
+  // or the manager / owner (`manager`, checked by the server); a tester only for its own approved improvement round. `session` is where the command ran.
   function link(b = {}, { manager = false } = {}) {
     const bad = (error, status = 400) => ({ status, body: { ok: false, error } });
     const task = String(b.task || ''), fixes = String(b.fixes || ''), from = String(b.session || ''), why = oneLine(b.why);
     if (!isTask(task) || !isTask(fixes) || task === fixes) return bad('task and fixes are two different task ids (T-yymmdd-xxxxxx)');
     if (why.length < 10) return bad('why is required: how this task fixes that failure');
-    if (from.startsWith(TESTER_PREFIX)) return bad('a tester cannot link tasks', 403);
     const events = eventsOf(task);
+    if (from.startsWith(TESTER_PREFIX) && !improvementRound(events, from)) return bad('a tester cannot link tasks, outside its own approved improvement round', 403);
     if (!events.length) return bad(`no record of task ${task}`, 404);
     const developers = new Set(events.filter((e) => e.kind === 'goal' || e.kind === 'lane').map((e) => e.session).filter(Boolean));
     if (!manager && !developers.has(from)) return bad(`only the developer of ${task} (${[...developers].join(', ') || 'unknown'}), the manager or the owner links it`, 403);
@@ -537,6 +545,11 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
   }
 
+  // a tester of this session's own code waits for a restart, or started (within TESTER_RUNS_MS) and gave no verdict yet
+  const underTest = (name, rows) => pendingLoads(rows).some((w) => (w.lane?.forSession || w.lane?.session) === name)
+    || rows.some((x) => x.kind === 'run' && x.developer === name && x.mode === 'live' && (x.started || x.starting) && now() - Date.parse(x.at) < TESTER_RUNS_MS
+      && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
+
   // Each verdict posted by a tester session -> close it once CLOSE_AFTER_MS old. closeSession(name) is the server's guarded killSession:
   // it throws { status: 409 } when the guard refuses and 404 when the session is gone. Rows: `closed` (how: closed | gone),
   // `close-refused` (once, with the hand-back), `close-escalated` (once, the manager event). A server tick runs it.
@@ -544,10 +557,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   // suggestion open") after the verdict and after its latest goal, CLOSE_AFTER_MS old. A goal taken after that (approved suggestions:
   // a later round) makes it a working session again. Without a round-done (reflection off, a stuck goal check): SETTLE_MAX_MS after the
   // verdict, no suggestion open and no later goal. (2026-11-30: closing on the verdict alone cut later rounds short.)
+  // A tester that developed code also stays while a tester of that code is due or at work, and after that one's reopen until a later
+  // round-done: the reopen wakes this session, so it must still be there.
   function settled(name, v, rows) {
-    if (openSuggestionsOf(name) > 0) return false;
+    if (openSuggestionsOf(name) > 0 || underTest(name, rows)) return false;
     const vAt = Date.parse(v.at), goalAt = Date.parse(goalAtOf(name) || '') || 0;
     const rd = rows.filter((x) => x.kind === 'round-done' && x.tester === name).at(-1), rdAt = rd ? Date.parse(rd.at) : 0;
+    const back = rows.filter((x) => x.kind === 'verdict' && x.verdict === 'reopen' && x.developer === name && x.mode === 'live').at(-1);
+    if (back && !(rdAt > Date.parse(back.at))) return false;
     if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= CLOSE_AFTER_MS;
     return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
   }

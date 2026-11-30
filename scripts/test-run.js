@@ -3,7 +3,8 @@
 // V2_BASE_SHA to the target before the merge); the full suite runs once a day on main (scripts/full-suite-check.js,
 // a daily check). At most TEST_SLOTS (default 2) big runs share the host at once. Five full suites at once
 // on 6 cores made each 3-5x slower and timed tests out, so the extra runs bought nothing.
-//   npm test                         changed-only vs V2_BASE_SHA, else merge-base with origin/main (falls back to full)
+//   npm test                         changed-only vs V2_BASE_SHA, else the main commit being merged, else merge-base with
+//                                    origin/main (falls back to full)
 //   TEST_SCOPE=full npm test         the whole suite (npm run test:full)
 //   npm test -- test/a.test.js ...   exactly these files
 // A run of BIG_RUN files or more waits for a ticket: a slot file in TEST_SLOT_DIR holding the owner's pid, freed on
@@ -66,10 +67,20 @@ export function select(changed, all, read, browser = []) {
   return { files: all.filter((t) => picked.has(t)) };
 }
 
-function changedPaths(root) {
+// While a merge of main is not committed yet, HEAD's merge-base is still the old one, so everything new on main counted as the
+// branch's change (2026-11-30: 316 test files instead of 137). The commit being merged is the base then. A merge of anything that is
+// not on origin/main keeps the old base: what it brings in still has to be tested.
+export function changedPaths(root, env = process.env) {
   const g = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const mergingMain = () => {
+    try {
+      const head = g('rev-parse', '-q', '--verify', 'MERGE_HEAD');
+      g('merge-base', '--is-ancestor', head, 'origin/main');
+      return head;
+    } catch { return null; }   // no merge in progress, or not one of main
+  };
   try {
-    const base = process.env.V2_BASE_SHA || g('merge-base', 'HEAD', 'origin/main');
+    const base = env.V2_BASE_SHA || mergingMain() || g('merge-base', 'HEAD', 'origin/main');
     const out = [g('diff', '--name-only', '--no-renames', base), g('ls-files', '--others', '--exclude-standard')].join('\n');
     return { base: base.slice(0, 8), changed: [...new Set(out.split('\n').filter(Boolean))] };
   } catch { return { base: null, changed: null }; }
