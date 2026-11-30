@@ -1762,9 +1762,11 @@ function showParked(anchor) {
           state.undelivered = b.dataset.a === 'yes' ? state.undelivered.map((i) => (same(i) ? { ...i, by: 'owner' } : i)) : state.undelivered.filter((i) => !same(i));
           state.undeliveredKey = JSON.stringify(state.undelivered.map((i) => [i.session, i.n, i.by]));
           toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved by you' : 'dropped'}`, 2500);
-          pop.remove(); renderSuggBar(); renderSummary();
-          const head = anchor.isConnected ? anchor : $('#suggBar .th');
-          if (state.parked.length || state.undelivered.length) showParked(head);
+          // the row changes where it is: reopening the list failed on a phone, where the chip it hangs from is redrawn
+          if (b.dataset.a === 'yes') { row.querySelector('.undtag').textContent = 'Approved by you'; row.querySelector('.prkbtns').remove(); }
+          else row.remove();
+          if (!pop.querySelector('.prk, .und')) pop.remove();
+          renderSuggBar(); renderSummary();
           return;
         }
         row.remove();
