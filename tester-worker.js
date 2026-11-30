@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 import { standingPass, touchesTested } from './tester-related.js';
+import { laneAsksWork } from './final-accept.js';
 
 // A repo the dashboard deploys itself is `deployed` BEFORE its restart runs: the tester waits (a `wait-load` row, which outlives that
 // restart) until the running dashboard has loaded the merged code, and `onLoaded` (a server tick) starts it then. A wait is never
@@ -188,7 +189,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, goalAtOf = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -238,6 +239,12 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
     let g = given || { goal: '', parts: [] };
     if (!given) try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
+    // the developer is on another task (a follow-up on an earlier one): test this task's lines, as its last tester had them
+    if (!given && g.task && g.task !== r.task) {
+      const prev = read().filter((x) => x.kind === 'run' && x.task === r.task && x.lineTexts?.length).at(-1);
+      const asked = eventsOf(r.task).filter((x) => x.kind === 'goal').at(-1);
+      g = prev ? { goal: prev.goal || '', parts: prev.lineTexts } : { goal: asked?.goal || '', parts: asked?.lines || [] };
+    }
     // before any wait for a restart: a skipped merge has nothing to wait for. Not for a due or held line (given its goal, no wait)
     const skip = async () => {
       const lineTexts = linesOf(g), deferred = heldLines(lineTexts, deferredOf(r.task));
@@ -431,6 +438,9 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed } : {}), ...scope, proof: proof.slice(0, 300) });
     if (waiting.length) {
       record(run.task, 'held', { session: by, request, lines: waiting, parts: unlanded });
+      // parts only on their way make the notice information; a returned or failed one is work for the developer
+      const redo = requestsOf(run.task).filter((x) => unlanded.some((p) => p.id === x.id) && laneAsksWork(x));
+      if (redo.length) newWork(run.developer, `task ${run.task}: tester holds lines on ${redo.map((x) => x.id).join(', ')}, to be fixed`);
       try {
         await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that have not landed (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\nA returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
       } catch (e) { log.error?.('[tester] held', e.message); }
@@ -493,6 +503,12 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     || rows.some((x) => x.kind === 'run' && x.developer === name && x.mode === 'live' && (x.started || x.starting) && now() - Date.parse(x.at) < TESTER_RUNS_MS
       && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
 
+  // the latest run of each request this session developed that got no verdict, none later on its task either, and was not reported yet
+  const unjudged = (name, rows) => [...new Map(rows.filter((x) => x.kind === 'run' && x.developer === name && x.mode === 'live').map((x) => [x.request, x])).values()]
+    .filter((u) => !u.skipped && (u.started || u.starting || u.error)
+      && !rows.some((y) => y.kind === 'unjudged' && y.request === u.request)
+      && !rows.some((y) => y.kind === 'verdict' && (y.request === u.request || (y.task === u.task && Date.parse(y.at) > Date.parse(u.at)))));
+
   // Each verdict posted by a tester session -> close it once CLOSE_AFTER_MS old. closeSession(name) is the server's guarded killSession:
   // it throws { status: 409 } when the guard refuses and 404 when the session is gone. Rows: `closed` (how: closed | gone),
   // `close-refused` (once, with the hand-back), `close-escalated` (once, the manager event). A server tick runs it.
@@ -500,14 +516,16 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   // suggestion open") after the verdict and after its latest goal, CLOSE_AFTER_MS old. A goal taken after that (approved suggestions:
   // a later round) makes it a working session again. Without a round-done (reflection off, a stuck goal check): SETTLE_MAX_MS after the
   // verdict, no suggestion open and no later goal. (2026-11-30: closing on the verdict alone cut later rounds short.)
-  // A tester that developed code also stays while a tester of that code is due or at work, and after that one's reopen until a later
-  // round-done: the reopen wakes this session, so it must still be there.
+  // A tester that developed code also stays while a tester of that code is due or at work, and while that one's reopen is open: the reopen
+  // wakes this session. Once it is closed, a later round-done or SETTLE_MAX_MS after the last verdict on its code (a reopened done is not
+  // always asked the reflection again, so no new round-done may come).
   function settled(name, v, rows) {
     if (openSuggestionsOf(name) > 0 || underTest(name, rows)) return false;
-    const vAt = Date.parse(v.at), goalAt = Date.parse(goalAtOf(name) || '') || 0;
+    const own = rows.filter((x) => x.kind === 'verdict' && x.developer === name && x.mode === 'live');
+    const reopens = own.filter((x) => x.verdict === 'reopen');
+    if (reopens.some((x) => openReopenOf(x.task))) return false;
+    const vAt = Math.max(Date.parse(v.at), reopens.length ? Date.parse(own.at(-1).at) : 0), goalAt = Date.parse(goalAtOf(name) || '') || 0;
     const rd = rows.filter((x) => x.kind === 'round-done' && x.tester === name).at(-1), rdAt = rd ? Date.parse(rd.at) : 0;
-    const back = rows.filter((x) => x.kind === 'verdict' && x.verdict === 'reopen' && x.developer === name && x.mode === 'live').at(-1);
-    if (back && !(rdAt > Date.parse(back.at))) return false;
     if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= CLOSE_AFTER_MS;
     return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
   }
@@ -527,6 +545,13 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
         // a newer run of the same tester name (a later round reusing it) is not this verdict's session: leave it
         if (rows.some((x) => x.kind === 'run' && x.tester === name && x.request !== v.request && Date.parse(x.at) > Date.parse(v.at))) { done.add(key); continue; }
         if (!settled(name, v, rows)) continue;
+        // its code that no tester judged (the wait ran out, a failed start): the manager hears before the session goes
+        try {
+          for (const u of unjudged(name, rows)) {
+            await onUntested({ developer: name, request: u.request, task: u.task, tester: u.tester, why: u.error ? `the tester did not start: ${u.error}` : 'the tester gave no verdict' });
+            write({ kind: 'unjudged', request: u.request, task: u.task, developer: name });
+          }
+        } catch (e) { log.error?.('[tester] unjudged', e.message); continue; }
         let how = null, err = null;
         try {
           if (await sessionGone(name)) how = 'gone';

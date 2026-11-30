@@ -634,7 +634,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
       try {
         const again = `again after main moved: ${r.id} was returned because ${r.target} ${r.mainRed.targetSha.slice(0, 12)} was red (retry ${n})`;
         const q = api.enqueue({ repo, branch: r.branch, session: r.session, forSession: r.forSession, worktree: r.worktree,
-          deploy: r.deployExplicit ? r.deployScope : undefined, external: r.externalLabel || undefined, by: 'lane',
+          deploy: r.deployExplicit ? r.deployScope : undefined, external: r.externalLabel || undefined, by: 'lane', task: r.task,
           note: [r.note, again].filter(Boolean).join('\n').slice(-500),
           mainRedOf: r.id, mainRedRetry: n, mainRedSince: r.mainRed.since || r.mainRed.at });
         const x = reqs.get(q.id);
@@ -3158,7 +3158,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (tips.branch !== sha) throw coded('E_STATE', `approval void: ${o.branch} moved to ${tips.branch.slice(0, 12)} since it was held at ${sha.slice(0, 12)}; it needs a new request`);
       held();   // again, with no await up to the enqueue: a second tap or a new request may have arrived
       const out = this.enqueue({ repo: o.repo, branch: o.branch, session: o.session, claimant: null, forSession: o.forSession, external: o.origin === 'external' ? o.externalLabel : null,
-        worktree: o.worktree, deploy: o.deployExplicit ? o.deployScope : null, note: o.note, sha, by: 'owner' }, { sha, request: o.id, identity });
+        worktree: o.worktree, deploy: o.deployExplicit ? o.deployScope : null, note: o.note, task: o.task, sha, by: 'owner' }, { sha, request: o.id, identity });
       askItem({ key: `lane:owner-approval:${out.id}`, title: `${o.repo}: the owner approved ${o.branch}`, priority: 'default', url: '/?integration=1',
         body: `The owner approved ${o.id} at ${sha.slice(0, 12)} on the dashboard; it is queued as ${out.id}. Do not approve or request it again.` });
       return { ...out, approvedSha: sha };

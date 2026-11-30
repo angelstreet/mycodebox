@@ -38,9 +38,9 @@ async function boot(w, test_, cfg = {}) {
   });
   // the owner's browser as Tailscale Serve hands it on: local socket, marked as forwarded from another machine
   const browser = { 'sec-fetch-site': 'same-origin', 'user-agent': 'Mozilla/5.0 (iPhone) Safari', 'x-forwarded-for': '192.0.2.50' };
-  const held = async (branch = 'infra', files = infra) => {
+  const held = async (branch = 'infra', files = infra, more = {}) => {
     w.branch(branch, files);
-    const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch, session: 'worker' }).id, 30000);
+    const r = await lane.wait(lane.enqueue({ repo: 'env-a', branch, session: 'worker', ...more }).id, 30000);
     assert.equal(r.outcome, 'needs_approval', JSON.stringify(r));
     return r;
   };
@@ -130,9 +130,10 @@ test('a changed sha voids the approval: before the tap, and between the tap and 
 
 test('a repeat request keeps the owner approval unless it carries a claim or changes the deploy', async (tc) => {
   const w = makeWorld(); const t = await boot(w, tc, { deploy: { env: 'env-a', cmd: 'true' } });
-  const h = await t.held();
+  const h = await t.held('infra', infra, { task: 'T-261130-abc123' });
   t.lane.stop();   // keeps the approved request queued
   const q = await t.lane.ownerApprove(h.id, { sha: h.branchSha });
+  assert.equal(t.lane.get(q.id).task, 'T-261130-abc123', 'the approved request keeps the task');
   const ask = (more = {}) => t.lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker', ...more });
   assert.equal(ask().id, q.id);
   assert.equal(t.lane.get(q.id).approvedBy, 'owner');
