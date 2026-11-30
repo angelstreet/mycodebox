@@ -736,7 +736,12 @@ export function createTesterWorker({
   // A run only begun (`starting`, its cbsession cut) and then started by hand counts: its session is the tester.
   async function closeSilent(rows) {
     const latestRun = new Map();
-    for (const x of rows) if (x.kind === 'run' && x.mode === 'live' && (x.started || x.starting) && String(x.tester || '').startsWith(TESTER_PREFIX)) latestRun.set(x.tester, x);
+    for (const x of rows) {
+      if (!(x.kind === 'run' && x.mode === 'live' && (x.started || x.starting) && String(x.tester || '').startsWith(TESTER_PREFIX))) continue;
+      const prev = latestRun.get(x.tester);
+      // `started` only confirms the `starting` row before it: the run began there, and a quick verdict lands between the two
+      latestRun.set(x.tester, !x.starting && prev?.starting && prev.request === x.request ? { ...x, at: prev.at } : x);
+    }
     for (const [name, run] of latestRun) {
       if (rows.some((x) => x.kind === 'verdict' && x.by === name && Date.parse(x.at) >= Date.parse(run.at))) continue;
       if (rows.some((x) => x.kind === 'closed' && x.tester === name && x.request === run.request)) continue;

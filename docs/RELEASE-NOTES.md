@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A quick tester is no longer told it gave no verdict** — a verdict posted before the tester's start had returned was missed by the silent-tester check, which nudged the tester, told the manager the code was unjudged and would later have closed the session · area: testers
+
 - **The test dashboard can start with prepared data** — `--seed <dir>` loads test files before the server starts, so a tester no longer writes their own launcher; the live data and links are refused (suggestion 2) · area: test
 
 - **The plain-words rule is counted, and a manager question must open with a full sentence** — a count of questions sent back, fixed or shown as written reports itself after a week; the one description line your card shows must make sense alone · area: needs-you
