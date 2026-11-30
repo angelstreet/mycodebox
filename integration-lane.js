@@ -618,7 +618,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
   worktreeCleanup = () => true, liveCwds = async () => [],
-  sessionAlive = async () => true,   // may this session be named to fix a shared red test run (lane-red-run.js) leaseHeld = async () => false, liveCheckouts = [],
+  leaseHeld = async () => false, liveCheckouts = [],
+  sessionAlive = async () => true,   // may this session be named to fix a shared red test run (lane-red-run.js)
   pollMs = 15_000, mainRedPollMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), restart = createTmuxRestart(), pidAlive = waiterAlive,
   cliCopy = null,   // path of the installed `integrate` copy a self deploy keeps current; null = off
   docReads = undefined } = {}) {   // the recorder's command prefix; null = off (undefined: found once, defaultDocReads)
