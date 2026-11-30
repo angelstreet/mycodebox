@@ -1682,7 +1682,7 @@ function confirmDelivery(req, body = {}) {
 function linkTasks(res, req, body = {}) {
   const by = actorOf(body), session = String(body.session || ''), manager = by === 'manager-agent' || fromOwnerUi(req, by);
   const r = testerWorker.link({ ...body, task: body.task || (session ? goals.get(session)?.task : '') || '', by: manager ? by : session }, { manager });
-  if (r.body.ok) logEvent({ type: 'task-linked', task: r.body.task, fixes: r.body.fixes, line: r.body.line, closed: r.body.closed, by: manager ? by : session });
+  if (r.body.ok && !r.body.preview) logEvent({ type: 'task-linked', task: r.body.task, fixes: r.body.fixes, line: r.body.line, closed: r.body.closed, by: manager ? by : session });
   return json(res, r.status, r.body);
 }
 function deferLine(res, req, body = {}) {

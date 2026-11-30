@@ -170,3 +170,34 @@ test('the manager closing after the pass is told every failure that went with it
   assert.equal(tasks.openReopen(OLD), null);
 });
 
+test('preview: the same checks and list, nothing recorded or closed', async () => {
+  const { tasks, fixReq, link, test1 } = await world();
+  await test1(fixReq, { verdict: 'pass' });
+  const rows = () => [OLD, FIX].map((id) => tasks.history(id).length);
+  const before = rows();
+  const mine = link({ session: '', by: 'manager-agent', preview: true }, { manager: true });
+  assert.deepEqual([mine.status, mine.body.preview, mine.body.closed, mine.body.wouldClose, mine.body.count], [200, true, false, true, 1]);
+  assert.equal(mine.body.closes[0].proof, FAILURE);
+  assert.equal(link({ preview: true }).body.wouldClose, false, 'the developer\'s link only records');
+  assert.equal(link({ session: 'tester-1', preview: true }).status, 403);
+  assert.deepEqual(rows(), before);
+  assert.ok(tasks.openReopen(OLD));
+  assert.equal(link({ session: '', by: 'manager-agent' }, { manager: true }).body.closed, true);
+});
+
+test('task-link: --preview is sent whatever its place; an unknown argument sends nothing', async () => {
+  const { createServer } = await import('node:http');
+  const { execFile } = await import('node:child_process');
+  const got = [];
+  const server = createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { got.push(JSON.parse(b)); res.end('{"ok":true}'); }); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const run = (...args) => new Promise((r) => execFile(process.execPath, ['scripts/task-link', ...args],
+    { env: { PATH: process.env.PATH, GHOSTY_URL: `http://127.0.0.1:${server.address().port}` } }, (err) => r(err ? err.code : 0)));
+  try {
+    assert.equal(await run('--fixes', OLD, '--preview', '--by', 'manager-agent', '--why', WHY), 0);
+    assert.deepEqual([got[0].preview, got[0].by, got[0].why], [true, 'manager-agent', WHY]);
+    for (const bad of ['--dry-run', '--preveiw', 'preview']) assert.equal(await run('--fixes', OLD, '--why', WHY, bad), 2, bad);
+    assert.equal(got.length, 1);
+  } finally { server.close(); }
+});
+
