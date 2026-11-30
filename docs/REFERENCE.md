@@ -933,7 +933,8 @@ row. One stop can show both kinds of doubt and a call is not tied to one, so the
 **Answer popup (TASK-44 phase 11).** One centred popup (owner 2026-11-29: no dialog sits at the bottom) shows every session that needs you
 (the same set the NEEDS YOU strip does, `isOwnersTurn`: `waiting`, a `done` stop on `STATUS: needs-owner`, or another `done` question with a non-pending triage). Each item: the
 question (max 220 chars), the answer buttons from `public/buttons.js` (`yesno` → Yes / No + Reply…,
-`menu` / `either` → one numbered row per option + Reply…, `open` → Reply…), the AI reviewer's pick
+`menu` / `either` → one numbered row per option + Reply…, `open` → Reply…; a question ending in a `[1 a / 2 b / 3 c]` list is `either`,
+each row replying its number, `parseBracketOptions`), the AI reviewer's pick
 pre-highlighted with a ★ (only when the proposal maps to a button that has no `confirm` and the AI
 didn't mark it `owner_needed`), and the bottom line `AI ★ <confidence %>   Jev: continue <p%> · recommended <p%> · ask you <p%>`
 (omitted when Jev didn't run). Cards keep only a one-line "asks you ★" chip; tapping it (or a name on
