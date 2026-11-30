@@ -7,7 +7,13 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - Suggestions of a closed or archived session are removed from the Suggestions list, including ones already stuck there; nothing is approved. · area: manager
+- **Opus decides the technical suggestions; the owner sees only new features, on-screen adds or removes and real floors** — the owner list had grown to 30, most of them technical (keyword hits like "drops", "rm", "reboot" and Opus doubts). Opus now answers yes / no for everything technical, Fable reads its doubts and keyword-flagged yeses, nothing goes to the manager, and the items already parked are judged once under the new rule · area: suggestions
+
 - **A stopped or archived session leaves "needs you"** — its open questions are closed unanswered and the manager is told · area: manager
+
+- **A helper Claude started inside a session no longer gives away that session's devices** — a background `claude -p` (a script, a triage call or a test server run from a session's window) took the session's name from its window and, when it finished, released that session's device leases; only the session's own interactive Claude releases them now (bug-9f650428) · area: leases
+
+- **A tester is no longer asked to fix a bug it filed** — the bug goes to the bug drain at once, which starts another session or tells the manager to give it to one; testers are told not to claim or fix it · area: tester
 
 - **An open card no longer makes an idle session be captured every second** — opening a card deepens the capture; when the text came back the same, the new depth was not remembered, so the idle pane was captured again on every tick while the card stayed open (3 of 30 live sessions, about 30% of all captures); the depth of each real capture is now kept · area: dashboard
 - **The registry install also installs the token tool** — `scripts/registry-install.sh` now copies `scripts/lease-token.js` (it left the 2026-10-18 copy on the registry host, which silently ignored `--read-only` and issued a full-write token); a file new on the host is installed without a backup and removed on rollback; `lease-token.js` refuses an unknown flag or extra word instead of issuing a token (TASK-276) · area: lease

@@ -182,6 +182,8 @@ const openOf = (r) => (r?.items || []).filter((i) => !i.answer);
 // parked with the owner by the Opus triage (suggestion-triage.js): the session does not wait on them; only the owner answers them later
 // An owner-parked item whose proposed answer Opus gave as 'no' is not shown: 'no clear answer' (no verdict line) stays visible.
 const hiddenNo = (i) => i.proposed === 'no' && !i.unclear && i.why !== 'Opus gave no verdict for this item' && i.why !== 'no verdict';
+// the owner rule every parked item is judged under once (suggestion-triage.js SYSTEM, owner 2026-11-30)
+const RULE = '2026-11-30';
 const ownerOf = (r) => (r?.items || []).filter((i) => i.answer === 'owner');
 // parked with the manager: a purely technical Fable doubt (suggestion-triage.js technicalDoubt, owner / manager 2026-11-29); the manager answers it
 const managerOf = (r) => (r?.items || []).filter((i) => i.answer === 'manager');
@@ -341,7 +343,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
       const i = open.get(d.n);
       if (!i || !['yes', 'no', 'owner', 'manager'].includes(d.decision)) continue;
       const parked = d.decision === 'owner' || d.decision === 'manager';
-      Object.assign(i, { answer: d.decision, by: d.fable && !parked ? 'fable' : d.decision === 'manager' ? 'fable' : 'opus', via: 'triage', answeredAt: now(), ...(d.fable ? { fable: d.fable } : {}), ...(d.who ? { who: d.who } : {}), ...(parked ? { proposed: d.proposed, why: d.why, ...(d.unclear ? { unclear: true } : {}), ...(d.floor ? { floor: d.floor } : {}) } : { why: d.why }) });
+      Object.assign(i, { answer: d.decision, by: d.fable && !parked ? 'fable' : d.decision === 'manager' ? 'fable' : 'opus', via: 'triage', answeredAt: now(), ...(d.fable ? { fable: d.fable } : {}), ...(d.who ? { who: d.who } : {}), ...(parked ? { proposed: d.proposed, why: d.why, ...(d.unclear ? { unclear: true } : {}), ...(d.floor ? { floor: d.floor } : {}), ...(d.ownerKind ? { ownerKind: d.ownerKind, rule: RULE } : {}) } : { why: d.why }) });
       answered.push(i);
     }
     if (!answered.length) return { answered, open: openOf(r).length, approved: [] };
@@ -370,6 +372,23 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     save();
     return { answered, toManager };
   }
+  // Owner rule 2026-11-30 (suggestion-triage.js SYSTEM): the items parked with the owner or the manager before it are judged once more.
+  // decisions: [{ n, decision: 'yes'|'no'|'owner', ownerKind?, why }] -> { answered: [items] }; an item kept for the owner is marked, never judged again
+  function rejudged(name, decisions = []) {
+    const r = rec(name);
+    const parked = new Map([...ownerOf(r), ...managerOf(r)].filter((i) => i.rule !== RULE).map((i) => [i.n, i]));
+    const answered = [];
+    for (const d of decisions) {
+      const i = parked.get(d.n);
+      if (!i) continue;
+      if (d.decision === 'yes' || d.decision === 'no') { Object.assign(i, { answer: d.decision, by: d.fable === 'yes' || d.fable === 'no' ? 'fable' : 'opus', via: 'rejudge', answeredAt: now(), rule: RULE, earlierWhy: i.why, why: d.why || i.why }); answered.push(i); }
+      else Object.assign(i, { answer: 'owner', rule: RULE, ownerKind: d.ownerKind || 'floor', proposed: d.proposed || i.proposed, why: d.why || i.why, ...(d.floor ? { floor: d.floor } : {}) });
+    }
+    note({ session: name, rejudged: decisions.map((d) => `${d.n}:${d.decision}`), rule: RULE });
+    save();
+    return { answered };
+  }
+  const toRejudge = () => Object.entries(st.s).map(([session, r]) => ({ session, items: [...ownerOf(r), ...managerOf(r)].filter((i) => i.rule !== RULE && !hiddenNo(i)).map((i) => ({ n: i.n, text: i.text, tier: i.tier })) })).filter((x) => x.items.length);
   // the parked items Fable has not read yet (no floor), and its doubts read before the "for manager" tag (2026-11-29, read once more): [{ session, items }]
   const toReconsider = () => Object.entries(st.s).map(([session, r]) => ({ session, items: ownerOf(r).filter((i) => !i.floor && (!i.fable || (i.fable === 'doubt' && !i.who))) })).filter((x) => x.items.length);
   // A message that reached the session and was typed by the owner: records it when it reads as an answer. -> answer() result or null
@@ -459,7 +478,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // Nothing is written, so a session lost in a crash shows its items again once it runs.
   const entriesOf = (live) => Object.entries(st.s).filter(([session]) => live(session));
   // every item parked with the owner, across sessions: [{ session, n, text, proposed, why, floor?, at }]
-  const ownerItems = (live = () => true) => entriesOf(live).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i)).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), at: i.answeredAt })));
+  const ownerItems = (live = () => true) => entriesOf(live).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i)).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), at: i.answeredAt })));
   // the quiet chip lists the parked items and the ones Opus has not answered yet; built, duplicate and answered items never show
   // Two sessions that ask the owner for the same action are asked once (owner / manager 2026-11-29): the later one rides on the first row as `also`,
   // both names visible, and one answer answers both. Only parked items with the same floor (or none) and sameItem() merge; in doubt they stay apart.
@@ -477,7 +496,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

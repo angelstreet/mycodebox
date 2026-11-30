@@ -11,7 +11,7 @@ import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
-import { testerDoneMessage } from './tester-worker.js';
+import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
 import { summaryOf } from './public/reader-summary.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -694,7 +694,7 @@ export function createDoneCheck({
         if (st.toldOpen[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, doneWithOpen: od.open }); st.toldOpen[s.name] = { sig, dry: true }; continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
-        try { await send(s.name, doneWithOpenMessage(od)); st.toldOpen[s.name] = { sig }; nudged++; await note({ session: s.name, doneWithOpen: od.open }); }
+        try { await send(s.name, doneWithOpenMessage(od, { tester: String(s.name).startsWith(TESTER_PREFIX) })); st.toldOpen[s.name] = { sig }; nudged++; await note({ session: s.name, doneWithOpen: od.open }); }
         catch (e) { log.error?.('[done-check] send done-with-open', s.name, e.message); }
       }
       // (O) release note and bug record after a code fix: one push per done line (see evidenceGapOf); runs after (N), before the goal question.

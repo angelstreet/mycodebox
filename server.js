@@ -132,7 +132,7 @@ import { createSessionNotes, carryNotes, hookDelivers } from './session-notes.js
 import { createOverlapGuard, DEFAULT_IGNORE } from './overlap-guard.js';
 import { createProgressWatch } from './progress-watch.js';
 import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.js';
-import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed } from './found-bugs.js';
+import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf } from './goal-check.js';
@@ -1084,7 +1084,8 @@ const foundBugs = createFoundBugs({ stateDir: STATE_DIR, proof: bugProof, commit
     url: `/?s=${encodeURIComponent(b.session)}`, priority: b.blocking ? 'high' : 'low', ntfyTags: 'bug', meta: { bug: { id: b.id, title: b.title, repo: b.repo, endpoint: b.endpoint, blocking: b.blocking, why: b.why, ...(b.test ? { test: true } : {}) } } }, 0);
   // bug-67c65223: a blocking filing goes to the bug drain first (it claims and starts a worker when it can); the manager hears of it
   // only through a `bug-drain-cannot` line when the drain cannot start it. Test reports and the GHOSTY_BUG_DRAIN_ON_BLOCKING=0 switch skip it.
-  if (b.blocking && !b.test && process.env.GHOSTY_BUG_DRAIN_ON_BLOCKING !== '0') {
+  // A tester's bug, blocking or not, goes the same way at once: the tester is never asked to fix it.
+  if ((b.blocking || testerFiled(b)) && !b.test && process.env.GHOSTY_BUG_DRAIN_ON_BLOCKING !== '0') {
     setTimeout(() => execFile(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'bug-drain-tick.js'), '--bug', b.id, '--json'],
       { env: { ...process.env, GHOSTY_STATE_DIR: STATE_DIR, GHOSTY_URL: `http://127.0.0.1:${PORT}` }, timeout: 300000 },
       (err) => { if (err) console.error('[found-bugs] drain for', b.id, String(err.message).slice(0, 200)); }), 3000).unref?.();
@@ -1486,7 +1487,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   onReconsidered: (name, answered) => {
     if (!answered.length) return;
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
-      why: 'An Opus doubt with no owner floor gets one Fable read; only a Fable doubt reaches the owner (owner 2026-11-29).', undo: `Answer the item on the dashboard, or tell the manager.` }).catch((e) => console.error('[triage] decision', e.message));
+      why: 'Owner rule 2026-11-30: Opus (then Fable on a doubt) decides every technical suggestion; only a new feature, a visible frontend add or remove, or a real owner floor reaches the owner.', undo: `Answer the item on the dashboard, or tell the manager.` }).catch((e) => console.error('[triage] decision', e.message));
   },
   // on a Claude account with headroom (claude-accounts.js usableAccounts: active first, used-up ones skipped), the next one once on a limit error; the binary is found outside the service's PATH (claudeBin)
   ask: (prompt) => askOpusOnAccounts(prompt, { accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage' }).catch(() => {}); } }),

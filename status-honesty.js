@@ -213,10 +213,11 @@ export function doneWithOpenOf(text, { elsewhere = null } = {}) {
   if (unv && !isNothing(unv)) open.push(`unverified: ${unv.slice(0, 160)}`);
   return open.length ? { open, ids: ids.length - theirs.length, ...(theirs.length ? { theirs } : {}) } : null;
 }
-export function doneWithOpenMessage(f) {
+export function doneWithOpenMessage(f, { tester = false } = {}) {
   const theirs = f.theirs?.length ? `${f.theirs.join(', ')} ${f.theirs.length > 1 ? 'are' : 'is'} claimed by another live session: that work is theirs now, do not claim or fix it; name it in \`bugs: reported <id>\`, not in leftovers. ` : '';
   return `Status check: done is only for a task with nothing open, and your done line lists ${f.open.join(' · ')}. A filed bug is not a finished task and an unverified item is a check not made. ${theirs}`
-    + 'Finish or verify each other item now (a bug of yours: `found-bug --claim <id>`, exit 3 means someone else is fixing it: leave it; else fix, ship, `found-bug --resolve <id> --commit <sha|integration id>`), then write the done line with `leftovers none · unverified none` (bare, or `none (checked: <what>)`; anything else after none counts as open). '
+    + `Finish or verify each other item now (${tester ? 'you are a tester: do not claim or fix a bug you filed, it goes to another session; name it in `bugs: reported <id>`, not in leftovers'
+      : 'a bug of yours: `found-bug --claim <id>`, exit 3 means someone else is fixing it: leave it; else fix, ship, `found-bug --resolve <id> --commit <sha|integration id>`'}), ` + 'then write the done line with `leftovers none · unverified none` (bare, or `none (checked: <what>)`; anything else after none counts as open). '
     + `${DECIDED_RULE} `
     + 'If you cannot, the status is not done: `running` / `waiting` (something is going), `needs-manager`, `blocked: ... · tried: ... · need: ...`, or `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. One push only.';
 }

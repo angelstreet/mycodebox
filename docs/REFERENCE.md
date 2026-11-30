@@ -2063,6 +2063,14 @@ tester's done check, and nobody is woken. The tester's brief names the command. 
 posted the verdict (403), no verdict for the request (404), an empty note or one over 2000 characters, or a note sent with a
 verdict field (400).
 
+**A tester does not fix what it files** (owner-approved 2026-11-30). For a bug filed by a `tester-` session this replaces
+fix-first. No send-back, sweep or `fixing-now` follow-up goes to it (`testerFiled`, `found-bugs.js`), the done-with-open push and
+the goal check's fix-first never tell it to claim or fix, its brief says so, and `found-bug` answers "sent to another session".
+Right after the filing, blocking or not, the server runs `bug-drain-tick.js --bug <id>`: the drain holds nothing for the live
+tester and may start a worker; when it starts none (dry mode, floor, quota) the manager gets one `bug-drain-cannot:<id>` line
+(normal priority unless blocking) saying to give the bug to another session. No line once another session has claimed it.
+`GHOSTY_BUG_DRAIN_ON_BLOCKING=0` switches off this run too. A tester in an approved suggestions round is routed the same way.
+
 **A tester's own done** (bug-ff51720d, 2026-11-30): its brief quotes the tested task's "Done when" lines, so they are stored as
 its parts, but they are what it tests. For a tester this worker started live, the done checks (done-check and goal gate,
 `testerWorker.doneOf`) use the recorded verdict instead: the done line is accepted when it names it (`tester verdict <verdict>`),
@@ -2963,6 +2971,16 @@ doing" and "smaller", a recommendation, "should I do them?", none built.
   and was asked the goal question again (49 repeated asks in the journal). It now keeps every pane that exists.
 
 #### Opus triages the suggestions (owner, 2026-11-27, `suggestion-triage.js`)
+
+**Owner rule 2026-11-30 (supersedes the doubt, floor and manager paths below):** "if technical opus does, if it is a new feature or impacts the
+frontend in terms of adding or removing i am asked". Verdicts are `<n>: YES | NO | OWNER feature|frontend|floor [proposed yes|no] - why`; Opus
+is told never to answer doubt. `floorOf` no longer parks an item by itself: its words go to Opus as `[keyword check: "<words>"]`. A YES on a
+flagged item (`check: floor-yes`) and any DOUBT (`check: doubt`) get one Fable read with the same prompt: YES / NO decide, OWNER parks it with
+the owner (`ownerKind`); with Fable unsure or failing, a doubt takes the stated proposal (Fable's, else Opus's; `no` when none) and a flagged YES
+stays with the owner as a floor. No item goes to the manager any more. `reconsider()` (the 5-min sweep, 3 sessions per pass) judges every item
+parked with the owner or the manager before the rule once (`ledger.toRejudge` / `rejudged`, marked `rule: '2026-11-30'`; records `via:
+rejudge-20261130`); its yes items start a round and the session is told. The owner row's third column names why: `new feature: ...`,
+`adds or removes on screen: ...` or `floor: ...`.
 
 Owner: agents got stuck for ages waiting on suggestion answers. When a finished turn leaves open items in the ledger, the server starts ONE
 Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time per session) with the items and the session's goal.
