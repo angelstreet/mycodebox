@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { BROWSER_UA } from './helpers/dashboard.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,6 +27,7 @@ test('server: a nameless send is held on a typed draft unless the dashboard itse
   // an open owner question, so the voice route has something to answer (its answer is typed into the manager's pane: the box)
   writeFileSync(join(state, 'manager-owner-asks.jsonl'), `${JSON.stringify({ id: 'Q1', state: 'open', at: new Date().toISOString(), session: 'asker', question: 'Which colour for the card?', options: ['Blue', 'Red'], floor: 'owner_fact' })}\n`);
   const socket = `holdwire${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   // the box always shows a person's unsent text (or $1, the prompt row); every line that is submitted is logged
   writeFileSync(join(bin, 'claude'), `#!/bin/bash

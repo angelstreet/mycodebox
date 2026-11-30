@@ -13,6 +13,7 @@ import { shortlist, promptOf, parseReply, dupMessage, createDupCheck, BUILT_WIND
 import { roundListText, checklistFields } from '../goal-check.js';
 import { sessionMessage, reconsideredMessage } from '../suggestion-triage.js';
 import { forManagerSession } from '../manager-owned.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const NOW = 1_800_000_000_000, H = 3600_000;
 const yes = (n, text, over = {}) => ({ n, text, answer: 'yes', answeredAt: NOW - H, ...over });
@@ -106,6 +107,7 @@ test('server: an approval sends the list, logs that it was complete, and the dup
   const model = join(bin, 'fake-claude');
   writeFileSync(model, '#!/bin/sh\ncat > /dev/null\necho "3: SAME A - the same split of the lease view"\n'); chmodSync(model, 0o755);
   const socket = `dupwire${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'zz-asker', '-x', '200', '-y', '50', 'cat']);

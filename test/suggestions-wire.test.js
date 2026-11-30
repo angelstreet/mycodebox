@@ -13,6 +13,7 @@ import { isOwnersTurn } from '../public/ask-model.js';
 import { hashToken } from '../lease-routes.js';
 import { waitServer } from './helpers/wait-server.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const MAC = 'tok-wire-0123456789abcdef';   // leak-scan: allow (fake test token)
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,6 +29,7 @@ test('server: a listed suggestion keeps a done session out of done; only the own
   writeFileSync(join(state, 'leases', 'clients.json'), JSON.stringify({ clients: [{ name: 'mac-a', sha256: hashToken(MAC), remote: true }] }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', routerShadow: false, wakeShadow: false }));
   const socket = `suggwire${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   // every typed line is echoed to a file; the first turn ends on a list above a done line, later turns on a plain done line
   const got = join(base, 'typed.log');
