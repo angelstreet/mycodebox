@@ -404,6 +404,9 @@ typed command. Rows are no longer counted for Claude's live box: farther up, it 
 space and every row under it is indented (output and a shell write in column 0, so a left-behind box stays ignored).
 The saved draft flag (`stall.draft`: cards, send queue, automatic decisions, done check) uses the same reader: `manager.js` hands `typedDraft`
 to `classifyStall` as `readDraft` (`send-journal.js` imports `stall.js`, so it cannot be imported there). Offline callers keep `inputBox`.
+The dashboard's other pane readers (`bodyEnd`, `bodyLines`) look 14 lines back too: with a tall list open a finished turn read `idle` and lost
+its stop and flag (seen live, 23 rows under the box). The status tick now cuts the list first (`withoutCommandList`), so state, closing text and
+stop id stay as with the list closed.
 **Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
 box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
 (`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
@@ -1396,6 +1399,7 @@ Claude session on the box loads. It is an **observer** (one exception: [session 
 untouched, reports after that with an 800 ms bound, swallows every error and prints nothing. If ghosty is
 down the session behaves as without the plugin (one failed try, then 30 s of silence; a send that only answered late ends that silence,
 so a slow cold start does not lose the first turn).
+One thing is retried: the fact that a message arrived (`heard` below).
 
 **Install for all sessions** (owner action, one line in `~/.claude/settings.json`; the plugin is not part of the
 settings otherwise):
@@ -1423,6 +1427,7 @@ event) plus the Claude session id and cwd; a session outside tmux is ignored.
 |---|---|---|
 | `session.start` / `session.end` (`session.start`, `session.end`) | reason | session is `live` / not |
 | `prompt` (`prompt.submit`) | the submitted text (exact, 8 KB cap), `synthetic` for engine-raised prompts such as a finished background task | the owner's reply in the stall `outcome` (`via: "reporter"`); a prompt after a stall also counts as the session moving on |
+| `heard` (retry of a `prompt` or `peer.recv` that was skipped or failed) | `ago`: ms since the message arrived | only when the session last [received a message](READER-SUMMARY.md); nothing else of the session changes. Sent 2, 7, 17, 37 and 77 s after the loss, until one answers, also during the 30 s quiet period; never for a headless run |
 | `turn.end` (`turn.complete`) | the final answer (exact), reason, usage; subagent turns carry `agentId` and are ignored as the session's turn | closing text of the stall classifier |
 | `stop` (`classic.Stop`) | `last_assistant_message`, `backgroundWork` = background tasks in flight | `background_wait` when > 0 and the turn does not end on a hand-over STATUS line (below); artifact live-update monitors are not counted |
 | `notes.take` / `notes.ack` (`prompt.submit`, `classic.PostToolUse(Failure)`) | the ids delivered | answers the parked [session notes](#session-notes-owner-2026-11-26); this is the one place the plugin is not a pure observer (it adds `context` to the prompt or tool result) |
@@ -2188,15 +2193,23 @@ and integrate an edit that matters, undo a mistaken one, release the lease); eac
 (`HANDBACK_MS`, a lane wait fits inside it), the manager gets one event `tester-close:<tester>:<request>` and a `close-escalated` row.
 The brief tells the tester it is closed.
 
+**Testers do not test testers, except new code** (owner-approved 2026-11-30). A request whose developer is a `tester-*` session
+gets no tester, unless its task has a goal event of source `suggestions` from that same session: what a tester ships from its own
+approved improvement round is new work, and another tester checks it (`improvementRound`, `notDue`). The ordinary testing round
+(its brief, source `cbsession`) stays excluded. Such a developer is not closed while a tester of its code waits for a restart or is at
+work (no verdict yet, 6 h at most), nor after that tester's `reopen` until a later `round-done`: the reopen wakes it.
+
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
 
 - Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
   deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass.
-- No live tester started, or failed to start, after the passing one and left no verdict, and none waits for a restart. A skip
-  is decided before the wait for a self deploy's restart.
+- No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
 - git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
   nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
+
+The rule is asked before the wait for a self deploy's restart (a skipped merge waits for nothing) and, for a merge that had to
+wait, again when its tester is due, leaving out its own wait row: a pass posted during the wait counts then.
 
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
@@ -3002,9 +3015,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
   no rebase. A run with one named failure of the branch's own is returned as before (the whole-command limit is below). Tests: `test/integration-lane-main-red.test.js`.
 - **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
-  command as `test`: keep the two the same when `test` changes. In that whole-command form the lane compares failures only when both
-  runs name pytest tests; otherwise (the shell check, an unnamed failure) it cannot tell them apart: a branch's own failure on an
-  already red main is returned `main_red`, and shows as the branch's own once main is green. VirtualPyTest's
+  command as `test`: keep the two the same when `test` changes. When they are the same plain `a && b && c` chain (no quotes, `;`, `||`,
+  pipe, redirect or grouping), both runs print `[lane step N]` before each step (`testCmd`), and `main_red` needs the branch and the
+  target to stop at the **same step**; another step is the branch's own and returned as tests red. Within one step the lane compares
+  failures only when both runs name pytest tests; otherwise (an unnamed failure, or a command that is not marked) it cannot tell them
+  apart: a branch's own failure there on an already red main is returned `main_red`, and shows as the branch's own once main is green.
+  VirtualPyTest's
   `lane_guards.py` already lets a test that also fails on the target through, so main red there means an earlier step or a broken run.
   A compound `baseTest` takes no file names: nothing may append any to it.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view
@@ -3528,6 +3544,11 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
   line naming a task that is not reopened, gives a new id. A later suggestions round gets a new id, as before.
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
+  On codebox, leave `--task` out. An earlier task of the same session is refused (E_INVALID, nothing queued) when nothing of it
+  is waiting (no open reopen, held or deferred line): its testers would recheck old lines. It is kept for a branch already filed
+  under it, with `--follow-up` (this branch fixes that task's work) and for a Mac / cloud request; another session's task is
+  taken as named. **Limit:** work with no new goal stays under the current task; whether it needs a tester is then the skip
+  rule's call ("No tester for an unrelated later merge").
 - **Recorded.** Each step is one line of `<state>/tasks.jsonl`: `goal`, `lane` (every lane state of its requests, with the merge
   sha and the deploy id and version), `done` (the session's done line, once per distinct line, from the goal gate), `live` (step 2)
   and `reopened` (step 3).
@@ -3741,7 +3762,7 @@ of 2026-11-11, one of 2026-11-28, one of 2026-11-30) with the fix printed (pure 
 | `sql` | `psql` / `pgcli` with UPDATE ... SET, INSERT INTO, DELETE FROM, DROP, TRUNCATE, ALTER TABLE (inline, or in a readable `-f` file; heredocs that only write a file are not calls). A local `*test*` database passes | write through the platform PUT routes (node / edge PUT, settings routes); reads are fine; no route -> `STATUS: needs-manager` with the statement and its rollback | kpi-web wrote `navigation_edges` by psql over the jump host |
 | `restart` | `systemctl restart|stop <vpt-*>` after a `vpt-lease claim` joined by `;`, `||`, newline or a pipe; on the host of the nearest `ssh [-p N] [user@]<host>` before it (lab hosts are named `vpt-*` too; only unit names are skipped) when this session holds no exclusive host or device lease there (text in a heredoc, a `found-bug` argument or an `/api/send` message is not a restart); or (restart) while another session's lease covers it (`restartBlocker`, bug-486f0188) | `vpt-lease claim <env>/<host> --kind host --wait && ssh <host> sudo systemctl ...` or `vpt-lease run ... -- ...` | fp194-opus-status restarted vpt-host after a BUSY claim |
 | `live-checkout` | `git switch`, `git checkout <branch>` or `gh pr checkout` in the live dashboard checkout (`~/ghosty-sessions`, env `GHOSTY_LIVE_CHECKOUT`). The rule follows `cd` and `-C` from the hook's `cwd`, so a failed `cd` joined by `;` leaves git in the old folder (`scripts/live-checkout-guard.js`). Passes: going back to `main`, file restores, worktrees, an unknown folder (unresolved variable) and the lane's rollback `git -C <live> checkout --detach <sha>`. Not covered: `bash -c`, scripts, Codex and MiniMax sessions | work in a worktree, with `cd <worktree> \|\| exit 1` before git commands | `cd <removed worktree>; git switch --detach origin/main` ran in the live checkout. Replay of 36,323 Bash commands from 3 days of transcripts: 1 refused, that one |
-| `send-keys` | `tmux send-keys` / `send` / `paste-buffer` (and their short forms) on the default tmux server into **another** session whose pane runs Claude, Codex or MiniMax, or at a target the command does not spell out (a loop variable, `$(...)`, `xargs`). Also read inside `bash -c`, `eval` and `ssh codebox`. Passes: the session's own pane, a private server (`-L` / `-S` / `TMUX_TMPDIR`), a `zz-` throwaway name, a pane that runs no agent (helper shell, game, REPL), copy-mode `-X`, another box over `ssh`, and text that only mentions the command (`scripts/send-keys-guard.js`). **Not covered:** scripts and programs (`cbsession`, `manager-fresh.sh`, a Python call), shell functions, a heredoc fed to a shell, Codex, MiniMax, OpenCode and Mac sessions. It reads one command line: a guard against habit, not a wall | `POST /api/send/<session>` with `{"by":"<own name>","keys":"[note from <own name>] ..."}` (`"key":"Escape"` for a menu key), or the SendMessage tool. The server records the sender and never counts it as the owner's typing; `by` itself is not authenticated | notes a tester session typed with raw send-keys sat in the receiving transcripts as the owner's own typing (origin `human`) and were kept as owner words |
+| `send-keys` | `tmux send-keys` / `send` / `paste-buffer` (and their short forms) on the default tmux server into **another** session whose pane runs Claude, Codex or MiniMax, or at a target the command does not spell out (a loop variable, `$(...)`, `xargs`). Also read inside `bash -c`, `eval` and `ssh codebox`, behind `sudo` and `timeout` with their options, inside `$(...)` and backticks (double quotes too, not single quotes), and in a script fed to a shell: a heredoc (`bash <<E`, `ssh codebox <<E`, `cat <<E \| bash`), a here-string, or `echo` / `printf` piped to a shell. Passes: the session's own pane, a private server (`-L` / `-S` / `TMUX_TMPDIR`), a `zz-` throwaway name, a pane that runs no agent (helper shell, game, REPL), copy-mode `-X`, another box over `ssh`, and text that only mentions the command (`scripts/send-keys-guard.js`). **Not covered:** scripts and programs (`cbsession`, `manager-fresh.sh`, a Python call), shell functions, a script file or a redirected one (`bash x.sh`, `bash < x.sh`), other wrappers or text piped into a shell (`base64 -d \| bash`), Codex, MiniMax, OpenCode and Mac sessions. It reads one command line: a guard against habit, not a wall | `POST /api/send/<session>` with `{"by":"<own name>","keys":"[note from <own name>] ..."}` (`"key":"Escape"` for a menu key), or the SendMessage tool. The server records the sender and never counts it as the owner's typing; `by` itself is not authenticated | notes a tester session typed with raw send-keys sat in the receiving transcripts as the owner's own typing (origin `human`) and were kept as owner words |
 | `host-config` | `curl` POST / PUT to `/host/system/config` or `/server/settings/host-config` whose body has no `devices` object, an empty one, or comes from stdin / an unreadable file | GET the config, change only your key, send it back with `devices` filled | web-kpi-unblock's `devices:{}` deleted every DEVICE key of a host (bug-591e8166) |
 
 Owner override: `GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|send-keys|all` in the session's environment; the same variable typed into a command is
@@ -3957,7 +3978,7 @@ prints `<session>: no-progress: <evidence>`. `manager.json` `progressWatch`: `"l
 
 Two sessions changing the same file cost hours on 2026-10-28 (script-naming, migration-virtual and task168-resume all edited `scripts/agent/vod_radio_*.py`; the integrations came back `conflicts outside convention`). `overlap-guard.js` runs every minute (first check 1 min after start): for each live agent session (same target list as rules-watch) it takes the paths changed vs origin/main, names only (`git diff --name-status -M origin/main...HEAD` plus `git status --porcelain`), and finds paths changed by two sessions of the same repo in different checkouts. A delete or a rename in one and an edit in the other counts (`destructive: true`); a rename is a delete of the old path plus an add of the new one.
 
-- **Ignored paths.** `DEFAULT_IGNORE`: `VERSION.txt`, `docs/REFERENCE.md`, `package-lock.json`, release-note files, `generated/` dirs, `*.min.js`, `__pycache__`. `manager.json` `overlapIgnore` (list of globs, `*` within a segment, `**` across) replaces it.
+- **Ignored paths.** `DEFAULT_IGNORE`: `VERSION.txt`, `docs/REFERENCE.md`, `package-lock.json`, release-note files (`release_notes*`, `RELEASE_NOTES*`, `RELEASE-NOTES.md`, VirtualPyTest's `docs/release_note/README.md`), `generated/` dirs, `*.min.js`, `__pycache__`. `manager.json` `overlapIgnore` (list of globs, `*` within a segment, `**` across) replaces it.
 - **Surface.** `GET /api/overlaps` (`overlaps: [{key, pair:[older,newer], paths:[{path, by:{session: M|A|D}, destructive}], firstSeen}]`); a manager event `<older>+<newer>:overlap` (kind `overlap`, `items` the paths, `overlap` object) once per pair per UTC day; `scripts/manager-status-scan.sh` prints `<a>+<b>: overlap: <paths>`.
 - **Tell the sessions.** Each session of the pair gets one [session note](#session-notes-owner-2026-11-26) per day (`[overlap-guard: no reply needed]`): "<other> also changes <paths>; coordinate with it (one message) before your next commit; the one that started later waits or takes a different slice". Nothing is typed, so busy and idle sessions are treated alike; an overlap that ends drops the unread note. Nothing is checked while the host is busy. It never blocks, pauses or kills.
 - **Switch.** `manager.json` `overlapGuard`: `"live"` (default) | `"dry"` (detect and journal only) | `"off"`. State `overlap-guard.json`, journal `overlap-guard.jsonl` in the state dir.
@@ -3990,6 +4011,10 @@ runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended 
 - **Done-check (P)**: a closing text that claims deployed / live / in prod (`claimsLive`, not a negation, not a `waiting: deploy|integration` line) for a session's pending integration gets one push per set of pending integrations
   (`claimMessage`: "not live on <hosts> yet; end on STATUS: waiting: deploy <id>"). Dep `pendingLiveOf(session)`.
 - Limits: a catch-up that the runner never queued (cap of 3 reached, "not requested") leaves the host looking live here; the cap already raises its own manager item. Tests: `test/deploy-live.test.js`.
+
+## The single card's session age (owner, 2026-11-30)
+
+On a computer (721 px and wider) the single card's header shows how long the session has been open (`2d 4h 12m`; the tooltip gives the date). It is not shown in the grid, the board or on a phone. `openedAt` in `/ws/status` is the earliest start of that name in `session-history.jsonl` (`firstStarts()`; `tmux_created` for a session older than the log), else the tmux creation time, so a reopen under the same name keeps counting. A reopen under a new name starts its own clock, and a name used again for unrelated work counts from its first use. A header short of room drops the model, then the project chip, then the age (`fitHead`), so the name and the buttons stay.
 
 ## The single card's right panel (owner, 2026-11-30)
 

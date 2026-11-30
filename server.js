@@ -166,7 +166,7 @@ import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines,
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createLastSend } from './last-send.js';
-import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
+import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
 import { checksSkip, noticeSkip, itemSession, managerSkip, managerSkipEvent } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
@@ -2232,6 +2232,7 @@ async function pollOnce() {
   const now = Date.now();
   const sessionNames = sessions.map((x) => x.name);
   const status = {};
+  const firstStart = history.firstStarts();
   const changedSessions = [];
   await turnMeter.refresh();
   await pool(sessions, CONCURRENCY, async (s) => {
@@ -2269,7 +2270,8 @@ async function pollOnce() {
     if (sentAt && t.ackFor !== sentAt) { t.ackFor = sentAt; t.ackAt = null; }
     if (sentAt && t.ackAt == null && paneChanged && now > sentAt) t.ackAt = now;
 
-    const plain = offline ? [] : plainLines(pane);
+    const screen = offline ? pane : withoutCommandList(pane);   // Claude's tall command list under the box is cut: the readers below see the turn above it
+    const plain = offline ? [] : plainLines(screen);
     const tail = plain.filter((l) => l.trim()).slice(-15);
     const tailText = tail.join('\n');
     const ag = (!offline && agentFromTree(p.pid, table)) || (!offline && agentFromText(tailText)) || null;
@@ -2362,7 +2364,7 @@ async function pollOnce() {
     const scriptBusy = !offline && scriptBusyOf(p.pid, table) && !interactiveAgentOf(p.pid, table);
     const apiKeyBilling = !offline && apiKeyBillingOf(p.pid, table);
     if (!offline) {
-      observe({ name: s.name, state, agent, plain, raw: pane.split('\n').slice(0, plain.length), changed: paneChanged || t.prevObserved !== state, realWork: spinning,
+      observe({ name: s.name, state, agent, plain, raw: screen.split('\n').slice(0, plain.length), changed: paneChanged || t.prevObserved !== state, realWork: spinning,
         project: meta.project ?? null, cwd: meta.cwd || null, lastSendAt: sentAt, lastSendText: lastSendText.get(s.name) ?? null, now,
         scriptBusy,
         // a quiet reporter still holds the finished turn (turnForStop); the rest keeps the LIVE_MS window
@@ -2379,8 +2381,10 @@ async function pollOnce() {
     // a finished turn that waits for its question: the done check runs early instead of at its next 5-minute tick
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
 
+    const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));
     status[s.name] = {
       state, agent, agentCmd, waitReason,
+      ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
       ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
@@ -4321,7 +4325,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
     return integrationHooks.notify(r, e);
-  }, taskOf: (s) => (s ? goals.taskOf(s) : null), log: (...a) => console.error('[integration]', ...a),
+  }, taskOf: (s) => (s ? goals.taskOf(s) : null), staleTask: (t, s) => (s ? tasks.staleFor(t, s, goals.taskOf(s)) : null), log: (...a) => console.error('[integration]', ...a),
   // deploy.kind 'self': safe-restart.sh is launched via the tmux server (outside this unit) as the last step, after the request is done
   restart: createTmuxRestart({ tmux: TMUX }),
   // a merge item (infra paths, no owner push) is mapped to a manager event; other items (self-deploy refusals, restart errors) arrive as ready events
