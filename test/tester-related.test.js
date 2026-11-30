@@ -63,12 +63,12 @@ test('standing pass: every line not deferred; voided by a reopen, a hold, a due 
   assert.equal(at([pass(), { kind: 'deferred', line: '2', lineText: LINES[1], until: '2026-01-01' }]), null);
 });
 
-function world({ relate = async () => ({ related: false, why: 'it changes no tested line' }) } = {}) {
+function world({ relate = async () => ({ related: false, why: 'it changes no tested line' }), skipUnrelated } = {}) {
   const stateDir = tmp('related-w-'), tasks = createTasks({ stateDir }), started = [], asked = [];
   const reqs = [];
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
     startSession: async (o) => { started.push(o.name); }, reopen: (t, o) => tasks.reopen(t, o), record: (t, k, d) => tasks.record(t, k, d),
-    eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, relate: relate && ((o) => { asked.push(o); return relate(o); }), log: { error() {} } });
+    eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, relate: (o) => { asked.push(o); return relate(o); }, skipUnrelated, log: { error() {} } });
   const land = (n) => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40) }; reqs.push(r); return w.onLane(r, { final: true, state: 'deployed' }); };
   const say = (row, verdict = 'pass', extra = {}) => w.verdict({ request: row.request, verdict, by: row.tester, proof: '1. seen on live dev', ...extra });
   return { w, tasks, started, asked, land, say };
@@ -86,8 +86,20 @@ test('worker: after a pass an unrelated merge starts no tester and the run row s
   assert.equal(x.started.length, 1);
 });
 
+test('worker: the live switch turns the skip off for the next merge, and back on, with no restart', async () => {
+  let on = false;
+  const x = world({ skipUnrelated: () => on });
+  await x.say(await x.land(1));
+  const row = await x.land(2);
+  assert.deepEqual([x.started.length, x.asked.length, row.unrelated], [2, 0, undefined]);
+  await x.say(row);
+  on = true;
+  assert.equal((await x.land(3)).unrelated, true);
+  assert.equal(x.started.length, 2);
+});
+
 test('worker: a tester still starts for a related merge, an unknown answer, an open or reopened line, or a tester still out', async () => {
-  for (const relate of [async () => ({ related: true, why: 'x' }), async () => { throw new Error('git'); }, async () => null, null]) {
+  for (const relate of [async () => ({ related: true, why: 'x' }), async () => { throw new Error('git'); }, async () => null]) {
     const x = world({ relate });
     await x.say(await x.land(1)); await x.land(2);
     assert.equal(x.started.length, 2);

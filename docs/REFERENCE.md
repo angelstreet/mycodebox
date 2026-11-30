@@ -511,7 +511,8 @@ owner to decide, so the manager decides it and journals it with `owner-ask.js de
 **A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
 GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
 refuses an ask whose question, `--what` or options have the owner add, enter, paste, copy, upload, save, update, store, provide
-or give a value, or tell us a password (`asksOwnerForValue`). Under the `credentials` floor any value counts (keys, certificates,
+or give a value, or tell us a password (`asksOwnerForValue`). So does an ask to reply with, write down or drop into a place
+a secret named right after the verb, and "what is the / your password for ...?". Under the `credentials` floor any value counts (keys, certificates,
 `*_URL` settings); under every other floor what names a secret does: secrets, passwords, tokens, certificates, logins, every kind of
 "key" except plainly harmless ones (remote, keyboard, primary key, "key findings"), and database, webhook or connection URLs (in
 words or as a setting name), so naming another floor is no way around it. "May I
@@ -1586,6 +1587,18 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   which a 15 s poll missed; the 10 min of `--wait` went on deploy-busy polls before the lane limit (40 min) ran out; and
   each retry waiter started the limits again. After 3 retries nothing waits any more: the manager item is raised and the code
   stays unloaded until a later mycodebox merge starts a new waiter (3 retries again) or someone runs the script.
+  **One unanswered poll does not end a wait** (2026-11-30): once the deploy API has answered in this run, a failed call under
+  `--wait` is retried every 15 s, 3 times in a row at most (then exit 2), and is never read as idle. An API that never answered,
+  or no `--wait`, still refuses at once. A single 5 s timeout had ended a waiter after 8.5 min and used up one of the 3 retries.
+  **"Up to N min" is not a bound on the total** (2026-11-30): each kind of lane wait has its own limit, none of them counts
+  against `--wait` (mycodebox: `restartWaitMin` 10), and each retry waiter starts them again. Every wait line carries its UTC
+  time and the log ends with `waited N min in all before the restart`. Case int-1a22bf13a2829e69f (deployed 10:51:30Z, live
+  11:45:46Z, 54 min): waiter 1 ended on one API timeout (11:00:03Z); waiter 2 waited for lane work, then ran out of its
+  `--wait` minutes on running deploys (11:35:20Z); all 36 polls of waiter 3 were deploy-busy (11:36:16Z to the restart). From
+  the lane's step times and the deploy runner's start and end files, some lane test (either repo) ran 3091 s of those 3256 s,
+  some deploy 1437 s, one of the two 3220 s (an upper bound on what the guard waits for). So the main cause was nearly
+  unbroken work on the host; the guard does not restart over a running deploy, so no limit here bounds the total. The
+  young-test starvation above was fixed that day while this chain ran, and only waiter 3 started after the fix entered main.
   **An in-turn lane UI review and a queued self deploy are waited for too** (2026-11-29; five self-deploy restarts in 23 min had
   each cut one VirtualPyTest turn's review). The lane writes `integration/restart-hold.json` `{pid, at, turnReviews, selfAhead}`:
   the requests whose `ui-review` step runs now (for the whole step, its wait for its own queued verdict and for the machine
@@ -1598,6 +1611,18 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   says `CUT A TURN` and `integration/restart-cuts.jsonl` gets `{at, kind: 'turn-review-cut', ids, waitedMin}`. While it
   waits the log says `restart pending, not live yet`, and the lane's notice says the merged code is not loaded yet.
   `GHOSTY_REVIEW_WAIT_MIN=0` turns every lane wait off (restart at once); the deploy guard applies to every restart.
+
+## Disk-read measurement (2026-11-30)
+
+`node scripts/disk-reads.js --limit <MB/min>` is the one way to measure how much the dashboard reads, for a change's developer
+and its tester alike: quote its last line and keep the traces (`--out <dir>`; `--replay <traces>` re-reads them). It counts
+every regular file read by the `ghosty-sessions` process (all threads; `--pid` / `--unit` for another), chosen in the kernel by
+file type: no sockets, pipes, `/proc`, `/sys` or cgroup files, and no top-N cut. Default 5 windows of 180 s (15 min). A window
+in which the process restarted is flagged, discarded and measured again (at most twice the wanted tries). `PASS` needs every
+wanted window counted and each at or under the limit; one over = `FAIL` (exit 1); too few = `INCONCLUSIVE` (exit 2); without
+`--limit` it only reports `MEASURED`. All conversation files show as one line. These are bytes through `vfs_read`, page cache
+hits included, not device I/O; child processes, mmap, readv and sendfile are not counted. Needs bpftrace and `sudo -n` (codebox).
+Compare two versions only under similar load (each window prints it). Numbers from before this script are not comparable.
 
 ## Platforms page, lease ownership, waiting for a deploy (TASK-44)
 
@@ -1758,6 +1783,7 @@ tokens but re-reads ~200K of cached context), so sessions are ranked by calls; n
   `window` / `h24` with `byModel` `m3` | `flash` | `other` (a row without a model field is `other`), `share` (% of the window's calls),
   `top`, `manager`, `pollLoop`.
 - Status payload: `minimax: {calls, share, pollLoop, top}` on MiniMax sessions; the card shows a "N calls" chip (amber "possible poll loop").
+- Usage page loading: the first load paints as soon as `/api/usage` answers; the scorecard (quality row) and `/api/jev-ai` (about 2 s, it asks another server; Jev credits row) fill in as they land (`loadFeeds` in `public/usage-view.js`).
 - Usage page (`/?usage-page=1`, alias `/?usage=1`) has a **MiniMax** view: the plan's 5h bar, sessions ranked by call share, manager sessions marked, top consumer highlighted.
 - **Poll loop**: at least `minimaxPollLoopCalls` (40) calls in the last `minimaxPollLoopMinutes` (10) with fewer than `minimaxPollLoopMaxNewTokens` (300) new tokens per call on average.
 - **Share push**: once per session and window, when one session has more than `minimaxSharePct` (40) % of the window's calls and the window has at least
@@ -2135,7 +2161,8 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
 reads lines, not meaning. A change elsewhere that alters the tested behaviour (called code the task did not write, a line added
-just before or after the tested ones) starts no tester. No switch: `relate: null` in `createTesterWorker` turns it off. Tests:
+just before or after the tested ones) starts no tester. Off switch, read live (no restart): `manager.json`
+`testerWorker: { "mode": "live", "skipUnrelated": "off" }` (keep your `mode` and other keys); every later merge gets a tester again. Tests:
 `test/tester-related.test.js`.
 
 **A note on a posted verdict** (2026-11-30): a check made after the verdict goes in with
@@ -2159,6 +2186,12 @@ its parts, but they are what it tests. For a tester this worker started live, th
 also on `reopen` with a failed line or "failed" wording. With no verdict, or another one named, the tester is told once. The
 closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
 lines, and every other session as before. Tests: `test/tester-worker.test.js`.
+
+**Earlier verdicts in the brief (owner-approved 2026-11-30).** A later tester of a task gets what the earlier ones posted
+(`earlierVerdicts`, from `runs.jsonl`), oldest first: tester, request and merged commit, verdict, failed / passed / held lines,
+proof and later notes (the newest 6 verdicts and 3 notes each; long text is cut and marked). When that run numbered other lines, its
+wording is given. It is information, not proof: the brief tells the tester to check every line itself. Each quoted line starts
+with `>`, so the goal parser never takes one for a "Done when" item. Tests: `test/tester-worker.test.js`.
 
 **Not before the code runs (2026-11-30).** A self-deploy of the dashboard is `deployed` before its restart runs (restarts coalesce
 and the lane holds them while self-deploys are queued), so a tester started on that notice read the old code. When the running
@@ -2186,6 +2219,9 @@ what has landed. Unlanded: the newest request of a branch (cancelled ones aside)
 - A returned request cannot be cancelled. One that will never come is released by the manager or the owner:
   `scripts/tester-defer --request <tester run id> --release <its id> --why "..." --by manager-agent`. A newer request of that branch
   counts again. The daily dated-tasks check reports lines still held after 24 h.
+- When a tester starts and an unlanded request looks abandoned (not queued or running, and its developer session is gone or it
+  ended 6 h ago or more), the manager gets one event `tester-abandoned:<its id>` with the release command, once per request.
+  Nothing is released by itself; a request that still comes is left as it is.
 
 **A line that waits on a date (2026-11-30).** A "Done when" line that cannot pass before a date (a week of live data) is deferred, so it
 stops starting reopens that no one can fix. Only the manager agent or the owner (dashboard origin; there is no button for it) may do it: `POST /api/tester/defer`,
@@ -2272,7 +2308,10 @@ sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on
 it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
 state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
 queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
-`TEST_SLOTS=1` nothing is reserved. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
+`TEST_SLOTS=1` nothing is reserved. Waiting runs other than the lane's take turns in the order they came (2026-11-30: with no
+order one run waited 2 h while later ones got in): each keeps a file `wait-<arrival ms>-<pid>` there and rewrites it on every poll,
+only the oldest one may take a freed slot, and a new run does not pass a waiter. The place of a dead run, or one not rewritten for
+60 s, is dropped. A checkout made before the queue takes no place and can still get in first until it has merged main. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
 `slot-1` is free) instead of an empty place: a checkout made before the reservation reads no pid there, so it neither opens the slot nor takes it over, and only a lane run does. Without the mark (before
 the first lane run, after a reboot, after a lane run that was killed) such a checkout can still take either slot until it has
 merged main; the lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
@@ -2280,6 +2319,12 @@ merged main; the lane then polls every 250 ms (others every 2 s) and gets the ne
 `<tmp>/mycodebox-test-slots/slot-1` if it reads `lane-reserved`, or the lane keeps only the shared slot. Measured on 2026-11-30 before the change (68 green mycodebox lane
 test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
 of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
+
+**A run ends what its tests left** (2026-11-30). A killed or force-exited test file never runs its `after()`, so its private tmux
+servers and stand-in agents stayed alive for hours. When the test runner ends, `test-run.js` sends SIGTERM, then SIGKILL, to every
+process whose `TMPDIR` or working folder is the run's own temp folder or inside it, and prints `ended N process(es) the tests left
+running`. A command line that only names the folder is not matched, so other runs' and sessions' processes are left alone. Not
+covered: `test-run.js` itself killed with SIGKILL, and processes left by runs before this change.
 
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
@@ -2350,6 +2395,13 @@ merge when the merge evaluation passes, push, deploy) or say in one line why it 
 check, and none while the session works or the host is busy (load above 1.5 per core, under 20% RAM available).
 `manager.json` `doneCheck`: `"dry"` (journal `done-check.jsonl` only) or `"off"`; default live. `GET /api/done-check`
 shows the last check and its findings.
+
+**Another session's work is not counted (2026-11-30).** A name in the closing text is only a candidate: the screen also shows
+command output (a tester was told to merge the developer's branch it had listed). A named path or branch is skipped when there
+is evidence it is another session's: the path, or the worktree the branch is checked out in, is the folder another live session
+sits in; or every lane request for the branch was sent by, and for, other sessions. The session's own folder, a branch it sent to
+the lane or that was sent for it, and a named branch with no such evidence are counted as before, so work of a stopped session
+that never went to the lane can still be named.
 
 Right before it sends a git finding, the check re-reads main (a fresh fetch when the last one is over 1 min old) and drops
 the finding when main now has the commits; a branch with a `queued` or `running` integration lane request counts as on its
@@ -2519,6 +2571,14 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   Messages from up to 60 min before the filing are checked too (15 s sweep, `<state>/owner-said.jsonl`). Owner messages are: a
   dashboard send of the owner (`fromDashboard`: never a script or `HeadlessChrome`; never a menu key), the owner's own voice send, and a prompt the session received that this
   server did not type (`isOwnerTyped`: terminal typing; Mac sessions the same way). A send by any other actor never counts.
+  Only a person's own prompt counts, for this check, suggestion answers and the first-prompt goal alike (`suggestions.js` `fromPerson`):
+  never a headless run (`claude -p`: ask-opus, a script), and Claude Code's `origin` must be `composer` (keyboard) or `bridge`
+  (Remote Control), so a scheduled trigger, a peer or a task notice never counts. A plugin older than 2026-11-30 sends neither field.
+  A headless run inside a pane reports under that session's name: the plugin marks all its events `headless`, and the server drops
+  them while the pane's own session is live (its turn, meter, life and kept wakes stay); a headless-only pane still reports.
+  A Mac prompt counts only when the hook says `prompt_interactive`: an interactive entrypoint (never `sdk-*`), not `isMeta` or a
+  system prompt, no non-human origin. An older hook copy sends none, so until it is updated a Mac's words answer nothing.
+  The `owner-replied` event is priority high: its kind carries the ask id, so no wake policy names it, and only that wakes at once.
   A direct `tmux send-keys` that bypasses the server looks typed; that is why only `owner_fact` can close and the manager is told.
   Switch: `askReply: off` in `manager.json`.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
@@ -2878,6 +2938,11 @@ repository, run by the server in its own clone, one request at a time per repo (
   or the owner's, still bound to its commit). Never when the author requested the branch again. A chain is retried for 24 h after its first
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
   no rebase. A run with one failure of the branch's own is returned as before. Tests: `test/integration-lane-main-red.test.js`.
+- **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
+  command as `test`: keep the two the same when `test` changes. In that whole-command form the lane cannot tell failures apart: a
+  branch's own failure on an already red main is returned `main_red`, and shows as the branch's own once main is green. VirtualPyTest's
+  `lane_guards.py` already lets a test that also fails on the target through, so main red there means an earlier step or a broken run.
+  A compound `baseTest` takes no file names: nothing may append any to it.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view
   (`POST /api/integration/requests/:id/owner-approve { sha }`): that commit only, the owner's browser only, recorded `approved by owner`; the UI
   review is not waived. Who is refused and the limit of a login-free server: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md#infra-paths-and-manager-approval).
@@ -2902,6 +2967,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   pending, do not check it live yet). Read again: integrate status <id>.`, or `unknown`. It is read each time from the commit the process started on (does it contain the merge?),
   not from the restart plan or `times.liveAt`, which only a passing `restart-check.js` sets. JSON / kv: `dashboardLoaded=yes|no|unknown`. The message sent before the restart
   says NOT loaded: read the status again before a live check. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
+- **Self-deploy keeps the installed `integrate` current (2026-11-30; `refreshCopy` in `integration-lane.js`, lane option `cliCopy`, set by
+  `server.js` to `~/.local/bin/integrate` or `$MYCODEBOX_BIN_DIR/integrate`).** After every pull of the live checkout (docs-only too) a plain-file
+  copy that differs from `scripts/integrate` is replaced (`sh -n` first, `.bak` kept, installed by rename). A missing copy or a link is left
+  alone. Best effort: a failure is recorded (`selfDeploy.cliCopy: 'failed'`, server log) and never blocks the deploy; the `installed-copies`
+  daily check still reports drift. The running server does the deploy, so a change to this logic acts from the deploy after its own restart.
+  Tests: `test/integration-self-deploy.test.js`.
 - **Self-deploy restart (one waiter).** For `deploy.kind: 'self'` the lane launches one `safe-restart` waiter (files `<state>/integration/restart/<id>.{log,exit,pid}`). While it is alive (no `.exit`, pid file names a live safe-restart shell; a dead or recycled pid does not count) a later self-deploy pulls and checks as usual but launches no second waiter: `selfDeploy.restart: 'coalesced'`, `restartWaiter: <id>`, notice "restart pending (coalesced with <id>)". The pending waiter restarts into whatever the live checkout holds then, so the latest pulled sha goes live. Read from the persisted requests, so it survives a lane restart. **A waiter that gives up is retried (2026-11-29).** When it exits non-zero with a unit still on old code, `restart-check.js` (every 2 min) calls the lane's `retryRestart` before raising anything: a new guarded waiter, 3 per chain at most. The high manager item `integration:<id>:not-live` is raised when a retry is refused or all are used up. Detail: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md).
 
 - **Config** `<state>/integration.json`: `{ repos: { <key>: { clone, remote: 'origin', target: 'main', test: '<cmd>'|null, testTimeoutMin: 30,
@@ -2943,7 +3014,7 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Early conflict return (2026-11-28).** A request that cannot merge no longer waits for its turn to say so. When a request is queued, after each push
   to the repo's target and at lane start, every **queued** request of that repo is merged on paper: `git merge-tree --write-tree` of the remote's
   target and branch tips (`ls-remote`; missing objects are fetched into the lane clone without moving any ref). The conflicting files are sorted by the
-  real merge's own rules; only a file outside `conventions`, `unionFiles` and `regenerate` returns the request, as
+  real merge's own rules; only a file outside `conventions`, `unionFiles` and `regenerate` that is no mergeable marked name list (below) returns the request, as
   `merge conflict outside convention files: <files>` (only the files the session has to resolve, not those the lane resolves itself) with `conflicts`, `early: {targetSha, branchSha, at}` and no `startedAt`. It stays queued for the
   real merge on any doubt: a git error or timeout, an unknown or already merged branch, a tip that moved during the check, a `merge=` / `binary`
   `.gitattributes` on either side, a renamed-aside path, a revert (or one of this repo not yet pushed), a V2 `task/` branch, or an approval of another
@@ -3016,6 +3087,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   **mycodebox** (`unionFiles: ["docs/RELEASE-NOTES.md"]`, owner 2026-11-26): the same file is one flat list. The branch's new whole entries go on top
   of the target's, matched by full text only (never by id), each once; a branch that edits, removes or moves a line, adds anything but whole `- ` entries
   (with indented continuations), or changes the text above `## Unreleased` is returned with `release note conflict with main: ...`.
+  **Marked name lists** (`union-list-merge.js`; no lane setting): a file whose target version holds one array of quoted names, one per line,
+  between `// lane:union-list` and `// lane:union-list-end` (`TMP_PREFIXES` in `scripts/health-watch.js`) merges that block as a set: both sides'
+  additions are kept, a removal stays removed and each name appears once, also after a clean merge. It applies only when every line in the block is a
+  plain entry (no comment, no code) in the base, the target and the branch, and the rest of the file merges cleanly; any other conflict returns the
+  request. The check while queued, the merge floor and the merge step use the same rule; the merge commit says `resolved <file> (union list)`. The file
+  is still scanned like any changed file. Tests: `test/union-list-merge.test.js`.
   Other union files keep the plain line union; generated indexes (`docs/bugs/README.md` via `scripts/docs/build_bug_index.py`) belong in `regenerate`.
 - **Telling the session** (`integration-notify.js`, `notify(request, event)`): on a final state a feed notice (`kind: integration`) and a manager event;
   a codebox session that is stopped (done, no draft, no menu) also gets one line through the guarded send (`by: 'integration'`):
@@ -3185,6 +3262,11 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   (Mac row, closed session) the manager gets `suggestions-owner-yes:<s>` to pass it on.
 - **Triaging state:** while the Opus call runs, the status row's `suggestions.state` is `triaging`: the session shows as working, is not
   the owner's turn and gets no answer buttons (a live prompt in the pane still wins). An Opus failure turns it back to `open`.
+- **The round's list is sent with the approval (2026-11-30):** an approval records the next round's "Done when" lines, one per
+  approved item (at most 8), and the status check holds the done line to them. The message that announces an approval (triage,
+  re-judging, a parked item's answer) ends with that numbered list; after an answer the owner or manager typed, it is sent as a
+  message of its own, to a session with a pane (a Mac session does not get that one). A line break in an item's text no longer
+  cuts the list. The list is still recorded from the approved items, not from what the session writes.
 - **Context:** Opus reads the closing text the items came from (`context` in the ledger record, the last 2,000 characters, as data), with
   the session's goal.
 - **Account:** the Opus call runs on the first Claude account with headroom (`usableAccounts`: active first; used-up, over-limit or login-less accounts skipped; `CLAUDE_CONFIG_DIR` set for the child) and retries once on the next after a limit error, marking the first used up. `scripts/ask-opus.js` does the same. A 5-minute `sweep()` retries lists whose triage errored after the cool-down. Each switch is one `manager-asks.jsonl` row (`point: claude-account-switch`, from, to, source); `/api/health` has `claudeAccounts: { total, usable, allUsedUp }`.
@@ -3568,6 +3650,12 @@ are blocked; `c.fake(path, data)` answers a GET; `mute_ws=True` or `status={...}
 sends on them). Do not add a `page.route()` of your own (it runs before the gate), and `page.request` bypasses it. The default URL is
 `$GHOSTY_URL`, else the local dashboard. Tests: `test/live-check.test.js` (what reaches a fixture server is the proof) and
 `test/needs-you-visibility.test.js` (the Needs you tile per state and width). Both skip only where Python Playwright or its browser is missing.
+
+That gate is the script's own choice, so the server also refuses `PUT /api/layout` from a headless Chrome / Chromium user agent
+with 403 `headless`, even when `allow` lists it (2026-11-30: a verify run saved a favorite into the owner's real layout). A temp-state test server
+sets `GHOSTY_HEADLESS_LAYOUT=1` to allow it. Like the resize guard it reads the user agent, so a spoofed one, Firefox or WebKit is not caught
+(`api-extras.js` `headlessLayoutRefused`, `test/headless-layout-wire.test.js`).
+
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
 each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.
@@ -3659,6 +3747,10 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   0.6 to 2.9 s after the screen): while the session is working, the reader repaints on every screen change and adds the reply text of the
   current turn that is on screen but not yet in the file (`public/reader-live.js` `liveTailOf`: compared on letters and digits only, tool
   calls and task notices left out); the file's copy replaces it when it arrives (owner 2026-11-29).
+- A session read from its terminal (MiniMax: no session file) ends where the input box starts. mcode also draws its task list and
+  `Tasks · N background active` above that box; `stall.js` `todoPanelStart` cuts them, found by the footer within the last 6 rows. The
+  list's current item starts with `●`, so uncut it was read as the newest reply (owner 2026-11-30). Its last reply is read
+  from above the trailing `├ •` / `└ •` tool rows (`mcodeToolsStart`), so a working session still shows it.
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
   end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
   whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.
@@ -3793,4 +3885,32 @@ typed), `files` (`sent` / `edited` / `mentioned`), `links` and `summary` (the la
 `manager-asks.jsonl`, the manager's answers in `suggestions.jsonl` and `accepted-final.jsonl`, `decidedItems()` and the escalations and
 manager approvals of the merge journals. No `session` = every session. Routine steps (what the lane rules merged or deployed, and
 "continue" replies) are counted in `hidden` and returned only with `auto=1`. The merged list is cached for 20 s.
+
+
+## One project at a time in the top-row lists (owner, 2026-11-30)
+
+Needs you, Suggestions and Integration each carry their own project choice (`localStorage` `ghosty.tileProject`: `ny`, `sg`, `in`), so one
+list's filter never hides another's items. Builders: `inProject`, `projectBarHtml` and the three models in `public/status-tiles.js`; wiring:
+`tileProject` / `wireProjectBar` in `public/app.js`. A session's project is the sidebar's (`projectOf`: no repo counts as virtualpytest,
+owner 2026-11-12); a lane request's is its `repo`; a merged suggestion counts for every session it names. An item with no known project is
+shown under every choice. A tile with items only elsewhere stays enabled ("Nothing for X · n elsewhere") so the choice stays reachable.
+The lane view uses the Integration choice; a single opened request and the timing tables are not filtered. Integration rows and the tile line
+lead with the session (else the external label, else the branch).
+
+## A running session stays green (owner, 2026-11-30)
+
+A finished turn ages to `idle` after `DONE_IDLE_MS`, except when the pane ends on a hand-over STATUS line, or on `running` / `waiting`
+while something of the session's own is alive (Claude's shell footer, a background footer, or a counted background task)
+(`stall.js` `endsOnLiveWork`). It then stays `done` underneath and `public/state.js` shows it as working. With no live signal it turns idle.
+
+## Fixed openings that are never the owner's (owner, 2026-11-30)
+
+`public/prompt-sig.js` `aiSenderOf` knows the AI side's prompts from the send record and, with no record at all, from a fixed
+opening: the checks, `Manager:`, the lane result, the context summary, the go-ahead on a minor choice (`The owner's rule (<date>):`),
+the lane hand-off (`Merges are not yours or the owner's:`) and the `cbsession` start brief (`Ship rule (owner <date>):`). The reader,
+the terminal tint, the side panel and `isOwnerTyped` (what counts as the owner replying) all use it. A new text a program types
+needs an opening listed there, or a send through the server.
+
+The Claude footer's shell count is also read as part of a list (`1 shell, 1 monitor`, `2 shells, 1 local agent`), 2026-11-30
+(`PANE_SHELL_RE`, `api-extras.js`). A monitor with no shell beside it is not read from the pane.
 

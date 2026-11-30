@@ -23,7 +23,7 @@ const PEER_DEDUPE_MS = 120_000;       // a recv that repeats a send within 2 min
 const LIVE_MS = 10 * 60 * 1000;       // a reporter that was silent this long is not "live" (turns can be long: any event refreshes it)
 const SAVE_MS = 500;                  // events come in bursts (turn.end + stop + agents): one write per burst
 const RESTORE_MAX_MS = 24 * 3600 * 1000;   // an older saved session is dropped: its tmux name may belong to something else by now
-const SAVED = ['sessionId', 'cwd', 'reporterSeenAt', 'live', 'lastTurn', 'meter', 'lastPrompt', 'takesNotes'];
+const SAVED = ['sessionId', 'cwd', 'reporterSeenAt', 'live', 'lastTurn', 'meter', 'lastPrompt', 'takesNotes', 'headless'];
 const MERGE_MS = 15000;               // turn.end (turn.complete) and stop (Stop hook) of the same turn arrive within this
 
 // Claude Code lists its own artifact live-update monitors as background tasks. They never end and nobody waits on them, so they are not
@@ -105,9 +105,17 @@ export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE
   function ingest(ev) {
     if (!ev || typeof ev !== 'object' || ev.v !== 1 || typeof ev.event !== 'string') throw Object.assign(new Error('bad event'), { status: 400 });
     if (typeof ev.session !== 'string' || !ev.session) return { ok: true, ignored: 'not in tmux' };
+    // a headless child's prompt (ask-opus run from inside the pane) is not a reply to this session: it must not touch its facts
+    if (ev.event === 'prompt' && ev.headless === true) return { ok: true, ignored: 'headless prompt' };
+    // A headless child of a pane whose own session is live replaces none of its facts: not the turn, the meter or its life.
+    // A pane that runs only a headless agent keeps reporting.
+    const headless = ev.headless === true || (ev.event === 'session.start' && ev.interactive === false);
+    const own = sessions.get(ev.session);
+    if (headless && own?.live && !own.headless && own.sessionId && ev.sessionId && own.sessionId !== ev.sessionId) return { ok: true, ignored: 'headless child' };
     const t = now();
     const s = slot(ev.session);
     s.reporterSeenAt = t;
+    if (typeof ev.sessionId === 'string' && ev.sessionId) s.headless = headless || (s.headless === true && s.sessionId === ev.sessionId);
     if (typeof ev.sessionId === 'string' && ev.sessionId) {
       if (s.sessionId && s.sessionId !== ev.sessionId && ev.event !== 'session.end') { s.lastTurn = null; s.meter = null; s.waiting = null; s.lastPrompt = null; s.agents = []; }   // /clear or resume: a new conversation
       s.sessionId = ev.sessionId;

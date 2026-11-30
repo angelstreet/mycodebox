@@ -163,8 +163,9 @@ work_running() {
 check_idle() {
   local response now
   if ! response=$(curl --fail --silent --show-error --max-time 5 --write-out '\n%{http_code}' "$BASE/api/deploys"); then
-    echo 'NOT restarting: deploy API unavailable' >&2; return 2
+    echo 'NOT restarting: deploy API unavailable' >&2; return 4
   fi
+  answered=1; misses=0
   now=$(date +%s%3N)
   # Exit 1 means known busy; exit 3 means the registry is unavailable (retried under --wait, never idle); exit 2 means unknown.
   printf '%s' "$response" | python3 -c '
@@ -216,6 +217,10 @@ sys.exit(1 if busy else 0)
 
 deadline=$(( $(date +%s) + WAIT_MIN * 60 ))
 review_deadline=''; lane_deadline=''; turn_deadline=''; gather_deadline=''
+# One slow answer must not end a wait: a 5 s timeout killed a waiter after 8.5 min on a loaded host (2026-11-30). Only after the API
+# has answered in this run, only under --wait, MISS_MAX times in a row at most, never read as idle. Never answered = refuse at once.
+answered=0; misses=0; MISS_MAX=3
+started=$(date +%s)
 # Each in-turn review gets its own TURN_WAIT (a turn that starts while an earlier one was waited for did not get 2 min of its
 # 8 on 11-29 22:15Z), and at most TURN_MAX turns are waited for in a row: TURN_WAIT x TURN_MAX minutes at most in all.
 turn_ids=''; turn_n=0; TURN_MAX=2
@@ -255,6 +260,13 @@ while :; do
   else
     status=$?
   fi
+  if [ "$status" -eq 4 ]; then
+    { [ "$WAIT_MIN" -gt 0 ] && [ "$answered" -eq 1 ] && [ "$misses" -lt "$MISS_MAX" ] && [ "$(date +%s)" -lt "$deadline" ]; } || exit 2
+    misses=$(( misses + 1 ))
+    echo "$(date -u +%H:%M:%SZ) the deploy API did not answer, trying again ($misses of $MISS_MAX)..." >&2
+    sleep 15
+    continue
+  fi
   { [ "$status" -eq 1 ] || { [ "$status" -eq 3 ] && [ "$WAIT_MIN" -gt 0 ]; }; } || exit 2
   if [ "$(date +%s)" -ge "$deadline" ]; then
     if [ "$status" -eq 3 ]; then echo 'NOT restarting: the lease registry stayed unavailable for the whole wait' >&2; exit 2; fi
@@ -262,10 +274,12 @@ while :; do
     echo 'wait for completion, or use: scripts/safe-restart.sh --wait 15' >&2
     exit 1
   fi
-  [ "$status" -eq 3 ] && echo 'lease registry unavailable, waiting...' >&2 || echo 'deploy work pending, waiting...' >&2
+  [ "$status" -eq 3 ] && what='lease registry unavailable' || what='deploy work pending'
+  echo "$(date -u +%H:%M:%SZ) $what, waiting..." >&2
   sleep 15
 done
 
+echo "$(date -u +%H:%M:%SZ) waited $(( ($(date +%s) - started) / 60 )) min in all before the restart" >&2
 young=''
 [ "$LANE_WAIT" -gt 0 ] && young=$(lane_test_running | tr '\n' ' ' || true)
 [ -n "$young" ] && echo "$(date -u +%H:%M:%SZ) not waiting for a lane test just started (it starts over): $young" >&2

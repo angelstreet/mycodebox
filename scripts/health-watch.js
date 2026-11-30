@@ -463,8 +463,12 @@ function readDisk() {
 
 // ---------------------------------------------------------------- tmp auto-clean + inodes
 // Test suites leak mkdtemp dirs in os.tmpdir() (2026-10-20: 186k entries ate every inode). Names of every
-// mkdtemp prefix (join of tmpdir and a literal) in test/ and scripts/; test/health-watch.test.js asserts the list stays complete.
+// mkdtemp prefix (join of tmpdir and a literal) in test/ and scripts/; test/health-watch.test.js asserts the list stays complete and without repeats.
+// The lane:union-list markers let the integration lane merge two branches' additions (union-list-merge.js): entry lines only.
+// lane:union-list
 export const TMP_PREFIXES = [
+  'ownerwords-',
+  'mac-hook-src-',
   'pipeout-',
   'dated-',
   'lease-ro-',
@@ -481,6 +485,7 @@ export const TMP_PREFIXES = [
   'ghosty-sessusage-',
   'diskfull-',
   'dirs-scan-',
+  'git-info-',
   'altscroll-',
   'viewersnap-',
   'side-panel-',
@@ -661,8 +666,6 @@ export const TMP_PREFIXES = [
   'rv2-fresh-',
   'self-out-',
   'pane-claude-',
-  'poke-ret-',
-  'prune-daily-',
   'self-root-',
   'send-ui-shots-',
   'send-ui-work-',
@@ -738,11 +741,9 @@ export const TMP_PREFIXES = [
   'voice-push-',
   'vpt-lease-test-',
   'ghosty-tbr-',
-  'lease-ro-',
-  'lease-ro-tok-',
-  'lease-ro-tok2-',
-  'lt-unknown-',
+  'test-run-queue-',
 ];
+// lane:union-list-end
 export const TMP_MAX_AGE_MS = 2 * 3600e3, TMP_MAX_REMOVALS = 2000, TMP_BUDGET_MS = 20000;
 
 // Remove stale test dirs directly in `root`: own uid, known prefix, real directory (lstat: symlinks are never followed),

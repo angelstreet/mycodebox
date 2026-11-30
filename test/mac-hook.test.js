@@ -201,3 +201,25 @@ test('the payload carries the last Remote Control URL from the transcript (archi
   const none = JSON.parse((await run(['--dry-run'], setup({ url: 'http://127.0.0.1:1' }))).out.trim().split('\n')[0]);
   assert.equal(none.remote_control_url, undefined, 'no bridge line: no URL');
 });
+
+test('the typed prompt is marked interactive only for an interactive entrypoint: never for claude -p, the SDK or an unknown one', { skip }, async () => {
+  for (const [entrypoint, want] of [['cli', true], ['claude-desktop', true], ['sdk-cli', undefined], ['sdk-ts', undefined], [undefined, undefined]]) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-hook-ep-'));
+    const t = path.join(d, 'transcript.jsonl');
+    const row = (o) => JSON.stringify({ ...o, ...(entrypoint ? { entrypoint } : {}), timestamp: '2026-10-15T08:30:00.000Z' });
+    fs.writeFileSync(t, `${row({ type: 'user', message: { role: 'user', content: 'yes 1' } })}\n${row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } })}\n`);
+    const r = await run(['--dry-run'], setup({ url: 'http://127.0.0.1:1', transcript: t }));
+    const payload = JSON.parse(r.out.trim().split('\n')[0]);
+    assert.equal(payload.last_prompt, 'yes 1', String(entrypoint));
+    assert.equal(payload.prompt_interactive, want, String(entrypoint));
+    assert.equal(validateStop(payload).v.prompt_interactive, want, String(entrypoint));
+  }
+  // an interactive session's scheduled, system or non-human prompt is not typed either
+  for (const [extra, want] of [[{ isMeta: true }, undefined], [{ promptSource: 'system' }, undefined], [{ origin: { kind: 'task-notification' } }, undefined], [{ origin: { kind: 'human' }, promptSource: 'typed' }, true]]) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-hook-src-'));
+    const t = path.join(d, 'transcript.jsonl');
+    fs.writeFileSync(t, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'yes 1' }, entrypoint: 'cli', ...extra, timestamp: '2026-10-15T08:30:00.000Z' })}\n${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } })}\n`);
+    const r = await run(['--dry-run'], setup({ url: 'http://127.0.0.1:1', transcript: t }));
+    assert.equal(JSON.parse(r.out.trim().split('\n')[0]).prompt_interactive, want, JSON.stringify(extra));
+  }
+});

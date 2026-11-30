@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, quotaHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore } from '../public/usage-view.js';
+import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, quotaHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds } from '../public/usage-view.js';
 
 // The page renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
 const NOW = Date.now();
@@ -143,12 +143,15 @@ test('trending: 7 days against the 7 before, and it refuses to invent a split', 
 test('quota: a plan per agent with the window, the percentage and the reset', () => {
   const reset = Math.floor((NOW + 3600000) / 1000);
   const q = { plans: [{ plan: 'claude', label: 'Claude Max', windows: [{ name: 'week', usedPercent: 88, resetsAt: reset }] }, { plan: 'codex', error: 'login expired' }] };
-  const h = quotaHtml(q, { credits: 42 });
+  const h = quotaHtml(q, { credits: { ok: true, balance: 42 } });
   assert.match(h, /Quota &amp; pace/);
   assert.match(h, /88%/);
   assert.match(h, /resets/);
   assert.match(h, /login expired, open mcode once/, 'an expired login is explained, not shown as 0%');
-  assert.match(h, /42/, 'Jev credits');
+  assert.match(h, /Jev credits[\s\S]*\$42\.00/, 'Jev credits');
+  assert.doesNotMatch(h, /object Object/);
+  assert.match(quotaHtml(q, { credits: { ok: true, balance: -1.5 } }), /-\$1\.50/);
+  for (const credits of [{ ok: false, error: 'server not configured' }, { ok: true, balance: null }, null]) assert.doesNotMatch(quotaHtml(q, { credits }), /Jev credits/);
   assert.match(quotaHtml(null, null), /no quota reading yet/);
 });
 
@@ -204,4 +207,30 @@ test('the quality row renders from the API reply shape { today, days }', () => {
   const s = pageScore({ today: score, days: [score], bugs: {} });
   assert.match(qualityHtml(s), /manager score/);
   assert.equal(pageScore(null), null);
+});
+
+test('loadFeeds: the first load paints on the usage summary and does not wait for a slow or failing optional feed', async () => {
+  const gates = {}, v = {}, seen = [];
+  const getJson = (url) => new Promise((ok, no) => { gates[url.split('?')[0]] = { ok, no }; });
+  const tick = () => new Promise((r) => setImmediate(r));
+  const paint = () => seen.push([!!v.usage, !!v.score, !!v.jev]);
+  const done = loadFeeds(getJson, v, paint);
+  gates['/api/usage'].ok({ today: {} }); await tick();
+  assert.deepEqual(seen, [[true, false, false]], 'painted while both optional feeds are still open');
+  gates['/api/manager/scorecard'].ok({ today: { score: 53 }, days: [] }); await tick();
+  assert.deepEqual(seen.at(-1), [true, true, false]);
+  gates['/api/jev-ai'].no(new Error('down')); await done;
+  assert.equal(seen.length, 2, 'a failed feed paints nothing and breaks nothing');
+  const again = loadFeeds(getJson, v, paint);
+  gates['/api/usage'].ok({ today: {} }); await tick();
+  gates['/api/manager/scorecard'].ok(null); await tick();
+  assert.equal(seen.length, 2, 'a later load waits, so the open view is rebuilt once');
+  gates['/api/jev-ai'].ok({}); await again;
+  assert.equal(seen.length, 3);
+});
+
+test('loadFeeds: no usage summary still marks the page loaded', async () => {
+  const v = {}; let n = 0;
+  await loadFeeds(async (u) => { if (u === '/api/usage') throw new Error('404'); return null; }, v, () => n++);
+  assert.equal(v.usage, null); assert.equal(v.loaded, true); assert.ok(n >= 1);
 });

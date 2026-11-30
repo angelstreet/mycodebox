@@ -58,6 +58,14 @@ export const actionOf = (ask, verdict) => (verdict === 'no' ? 'none' : verdict =
 
 const excerpt = (t, n = 300) => String(t).replace(/\s+/g, ' ').trim().slice(0, n);
 
+// The manager-feed event of a reply the manager must check. Priority high: its key makes the kind `owner-replied:<id>`, which no wake
+// policy names, and only an urgent line wakes the manager at once instead of after the batch window.
+export const ownerRepliedEvent = (r) => ({
+  key: `${r.session}:owner-replied:${r.id}`, title: `${r.session}: the owner replied on ${r.id}, check it now`,
+  url: `/?s=${encodeURIComponent(r.session)}`, priority: 'high',
+  body: `${r.id} (${r.floor}) stays open. Owner${r.before ? ', before it was filed' : ''}: "${r.text.slice(0, 120)}". Check the words and the session; if answered or done, manager-ask --resolve ${r.id} with the evidence.`,
+});
+
 // file: the asks ledger; saidFile: the owner's recent messages (kept so a restart or a later filing still finds them);
 // ask(prompt) -> { ok, text, error } (a model); onClosed(info) / onReplied(info): { session, id, floor, via, why, text, before }.
 export function createAskReply({ file, saidFile, ask, mode = () => 'live', onClosed = () => {}, onReplied = () => {}, now = Date.now, log = console } = {}) {

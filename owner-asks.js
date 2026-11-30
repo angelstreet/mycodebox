@@ -380,16 +380,27 @@ function valueWords(secretOnly) {
   return {
     word: new RegExp(`\\b${words}\\b`, 'i'),
     name: new RegExp(`\\b${name}\\b`),
+    // these verbs count only when the secret directly follows ("reply with yes if the token ..." is not a handover),
+    // and "drop" only with a place to put it ("drop the token column" deletes)
+    direct: new RegExp(`\\b(?:(?:reply|respond|answer)\\s+with|write\\s+(?:down|out)|(drop))\\s+(?:(?:the|your|a|an)\\s+)?`
+      + `(?:(?!(?:for|of|about|if|on|in|to|that|whether|and|or)\\b)[\\w-]+\\s+){0,3}?(?:${words}|${name})\\b`
+      + `(?!\\s+(?:policy|rule|rotation|screen|page)\\b)`, 'gi'),
     fromOwner: new RegExp(`\\b${words}\\b[^.;|]{0,40}\\bfrom you\\b|\\bneeds?\\s+your\\s+(?:[\\w-]+\\s+){0,3}${words}\\b`
-      + `|\\b(?:what(?:'s| is| are)|tell (?:me|us))\\s+(?:the|your)\\s+(?:[\\w-]+\\s+){0,2}${SECRET_WORDS}\\b(?!\\s+(?:policy|rule|file|rotation|screen|page|for\\b))`, 'i'),
+      + `|\\b(?:what(?:'s| is| are)|tell (?:me|us))\\s+(?:the|your)\\s+(?:[\\w-]+\\s+){0,2}${SECRET_WORDS}\\b(?!\\s+(?:policy|rule|file|rotation|screen|page)|\\s+for\\s*(?:[?.|]|$))`, 'i'),
   };
 }
+const DROP_PLACE_RE = /^\s+(?:in|into|here|to (?:me|us))\b/i;
 const ANY_VALUE = valueWords(false), SECRET_VALUE = valueWords(true);
 const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,40}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\byes,\s+(?:and\s+)?|\b(?:controller|dongle|blaster|emitter)\s+(?:(?:now|still)\s+)?|\b(?:do not|don't|never|no need to)\s+)$/i;
 export function asksOwnerForValue(text, { secretOnly = false } = {}) {
   const s = String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code');
   const re = secretOnly ? SECRET_VALUE : ANY_VALUE;
   if (re.fromOwner.test(s)) return true;
+  for (const m of s.matchAll(re.direct)) {
+    const before = s.slice(Math.max(0, m.index - 70), m.index);
+    if (NOT_THE_OWNER_RE.test(before) || /\bI(?:\s+will)?\s+$/.test(before)) continue;
+    if (!m[1] || DROP_PLACE_RE.test(s.slice(m.index + m[0].length))) return true;
+  }
   for (const m of s.matchAll(HANDOVER_RE)) {
     const before = s.slice(Math.max(0, m.index - 70), m.index);
     if (NOT_THE_OWNER_RE.test(before) || (OWN_WORK_VERB_RE.test(m[0]) && /\bI(?:\s+will)?\s+$/.test(before))) continue;

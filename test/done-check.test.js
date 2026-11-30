@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { finding, shipOfferOf, shipOfferMessage, message, uncommittedOf, namedRefs, createDoneCheck } from '../done-check.js';
+import { finding, shipOfferOf, shipOfferMessage, message, uncommittedOf, namedRefs, othersBranches, createDoneCheck } from '../done-check.js';
 
 test('finding: commits not on main and uncommitted files disagree with done; a clean checkout agrees', () => {
   assert.equal(finding({ branch: 'main', notOnMain: [], uncommitted: [] }), null);
@@ -87,7 +88,8 @@ test('tick: a session on main whose STATUS names a branch with unmerged commits 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const git = async (cwd, args) => {
     if (args[0] === 'rev-parse' && args[1] === '--path-format=absolute') return args[2] === '--git-dir' ? '/r/.git/worktrees/w\n' : '/r/.git\n';
-    if (args[0] === 'rev-parse' && args[1] === '-q') { if (args[3] === 'origin/main' || args[3] === 'refs/remotes/origin/task59-ui') return 'x\n'; throw new Error('no ref'); }
+    if (args[0] === 'for-each-ref') return 'refs/heads/main\nrefs/remotes/origin/task59-ui\n';
+    if (args[0] === 'rev-parse' && args[1] === '-q') { if (args[3] === 'origin/main') return 'x\n'; throw new Error('no ref'); }
     if (args[0] === 'rev-parse') return 'main\n';
     if (args[0] === 'log') return args.includes('origin/main...refs/remotes/origin/task59-ui') ? 'cdc80ab3a\tfix(ui): widths\n' : '';
     return '';
@@ -193,4 +195,42 @@ test('tick (E): dry mode and a drafting owner send nothing', async (t) => {
   const h2 = harness(t, { sessions: () => [{ name: 'haiku', cwd: '/w/dirty', text: HAIKU_VARIANT, draft: true }] });
   await h2.w.tick();
   assert.equal(h2.sent.length, 0);
+});
+
+test('othersBranches: a branch only other sessions sent to the lane; one this session sent or asked for stays its own', () => {
+  const rows = [{ branch: 'theirs', session: 'dev' }, { branch: 'mine', session: 'me' }, { branch: 'mine', session: 'dev' }, { branch: 'for-me', session: 'mgr', forSession: 'me' }];
+  assert.deepEqual(othersBranches(rows, 'me'), ['theirs']);
+});
+
+// 2026-11-30: a tester's screen listed the developer's cancelled request, and the done check told the tester to merge that branch.
+test('a branch or worktree on screen that is another session\'s is not this session\'s unfinished work; its own still is', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'done-check-own-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const run = (cwd, args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const main = join(root, 'repo'), mine = join(root, 'mine'), theirs = join(root, 'theirs'), side = join(root, 'side');
+  run(root, ['init', '-q', '-b', 'main', main]);
+  run(main, ['commit', '-q', '--allow-empty', '-m', 'base']);
+  run(main, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+  for (const [dir, branch] of [[mine, 'feat/my-work'], [theirs, 'fix/their-work'], [side, 'feat/my-side']]) run(main, ['worktree', 'add', '-q', '-b', branch, dir]);
+  let n = 0;
+  const commit = (dir) => { writeFileSync(join(dir, `f${++n}.txt`), 'x'); run(dir, ['add', '.']); run(dir, ['commit', '-q', '-m', 'work']); };
+  commit(theirs); commit(side);
+  run(main, ['branch', 'fix/their-queued', 'fix/their-work']);
+  const text = `listed fix/their-work and fix/their-queued in ${theirs} ; I also used feat/my-side. STATUS: done`;
+  const check = async (others) => {
+    const sent = [], stateDir = mkdtempSync(join(root, 'state-'));
+    const w = createDoneCheck({ stateDir, git: async (cwd, args) => run(cwd, args), log: { error() {} }, mode: () => 'live',
+      pressure: () => ({ loadPerCore: 0, ramAvailPct: 90 }), listDone: async () => [{ name: 'me', cwd: mine, text }],
+      othersOf: others, send: async (n, m) => { sent.push(m); } });
+    await w.tick();
+    return sent.join('\n');
+  };
+  // without knowing about the other session, its branch is blamed on this one (the old behaviour)
+  assert.match(await check(async () => ({ dirs: [], branches: [] })), /fix\/their-work/);
+  const told = await check(async () => ({ dirs: [theirs], branches: ['fix/their-queued'] }));
+  assert.doesNotMatch(told, /their/);
+  assert.match(told, /1 commit\(s\) on feat\/my-side not on main/);
+  // the session's own folder stays checked even when another session sits in it too
+  commit(mine);
+  assert.match(await check(async () => ({ dirs: [mine, theirs], branches: [] })), /feat\/my-work/);
 });

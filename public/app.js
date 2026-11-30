@@ -36,7 +36,7 @@ import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
-import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel } from '/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
@@ -1377,6 +1377,18 @@ const LS_FTASK = 'ghosty.fTask';   // '1' / '0'; absent = use the viewport defau
 const PROJECT_ALIAS = { 'virtualpytest-internal': 'virtualpytest' };
 const FALLBACK_PROJECT = 'virtualpytest';
 function projectOf(n) { const st = state.status[n]; const p = st?.project || st?.repo || (st ? FALLBACK_PROJECT : ''); return PROJECT_ALIAS[p] || p; }
+// the project each top-row list is cut down to ('' = all), remembered per list: ny Needs you, sg Suggestions, in Integration
+const LS_TILE_PROJECT = 'ghosty.tileProject';
+function tileProject(list) { try { return JSON.parse(localStorage.getItem(LS_TILE_PROJECT) || '{}')[list] || ''; } catch { return ''; } }
+function setTileProject(list, project) {
+  let all = {}; try { all = JSON.parse(localStorage.getItem(LS_TILE_PROJECT) || '{}') || {}; } catch { /* start over */ }
+  try { localStorage.setItem(LS_TILE_PROJECT, JSON.stringify({ ...all, [list]: project })); } catch { /* private mode: this page only */ }
+}
+function wireProjectBar(pop, list, redraw) {
+  for (const b of pop.querySelectorAll('[data-pf]')) b.onclick = (e) => { e.stopPropagation(); setTileProject(list, b.dataset.pf); redraw(); };
+}
+const noneForHtml = (project) => `<div class="pfnone">Nothing for ${escapeHtml(project)}</div>`;
+const laneProject = (r) => PROJECT_ALIAS[r.repo] || r.repo || '';
 function isTaskSession(n) { return /^TASK[-_]/i.test(displayName(n)); }
 function taskFilterActive() {
   return !phoneView.matches && state.fTask && state.sessions.some(({ name }) => !state.layout.hidden.includes(name) && isTaskSession(name));
@@ -1679,20 +1691,21 @@ function renderAttention() {
     return a && a.proposed_reply ? `${displayName(k)}: AI suggests "${a.proposed_reply}"` : `${displayName(k)} needs your answer.`;
   };
   renderSuggBar();
-  const key = state.filter.join() + '#' + waiting.map((s) => s.name + displayName(s.name) + prioOf(s.name) + line(s.name)).join('|') + '#' + (state.ownerAsksKey || '');
+  const nyProject = tileProject('ny');
+  const key = state.filter.join() + '#' + nyProject + '#' + [...waiting.map((s) => projectOf(s.name)), ...mgrAsks.map((q) => projectOf(q.session))].join() + '#' + waiting.map((s) => s.name + displayName(s.name) + prioOf(s.name) + line(s.name)).join('|') + '#' + (state.ownerAsksKey || '');
   const el = els.attention;
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   // one tile (owner 2026-11-29): the count, the most urgent item on one line, every item in the dropdown
   const m = needsModel({
     waiting: waiting.map((s) => ({ name: s.name, label: label(s.name), hasq: groups.has(s.name), sub: groups.has(s.name) ? `${groups.get(s.name).length} question${groups.get(s.name).length === 1 ? '' : 's'}` : line(s.name) })),
-    mgrAsks,
+    mgrAsks, project: nyProject, projectFor: projectOf,
   });
   el.className = `tile ny${m.idle ? ' idle' : ''}${state.filter.includes('waiting') ? ' on' : ''}`;
   el.dataset.count = String(total);
-  el.innerHTML = tileHeadHtml({ count: total, title: 'Needs you', line: m.line, meta: m.meta, idle: m.idle });
+  el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle });
   // the click opens every question at once, answer buttons included (owner 2026-11-29: "on needs you i want to see directly the list")
-  state.needs = { mgrAsks, groups, waiting: waiting.map((s) => ({ name: s.name, label: label(s.name), sub: line(s.name) })) };
+  state.needs = { mgrAsks: m.shownMgr, groups, projects: m.projects, waiting: m.shownWaiting.map((w) => ({ name: w.name, label: w.label, sub: line(w.name) })) };
   setTilePop(el, null);
   const head = el.querySelector('.th');
   if (head && !m.idle) head.onclick = (e) => { e.stopPropagation(); closeTilePop(); if (document.getElementById('askListPop')?.dataset.needs) { document.getElementById('askListPop').remove(); head.setAttribute('aria-expanded', 'false'); } else { showNeedsList(head); head.setAttribute('aria-expanded', 'true'); } };
@@ -1702,11 +1715,11 @@ function renderAttention() {
 function renderSuggBar() {
   const el = $('#suggBar');
   if (!el) return;
-  const m = suggestionsModel(state.parked || [], { name: displayName, undelivered: state.undelivered || [] });
+  const m = suggestionsModel(state.parked || [], { name: displayName, undelivered: state.undelivered || [], project: tileProject('sg'), projectFor: projectOf });
   if (el.dataset.key === m.key) return;
   el.dataset.key = m.key;
   el.className = `tile sg${m.idle ? ' idle' : ''}`;
-  el.innerHTML = tileHeadHtml({ count: m.count, title: 'Suggestions', line: m.line, meta: m.meta, idle: m.idle });
+  el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle });
   const head = el.querySelector('.th');
   head.dataset.parked = '1';   // the global pointerdown keeps #parkPop open for a [data-parked] target, so this click toggles it
   head.onclick = (e) => { e.stopPropagation(); closeTilePop(); const open = document.getElementById('parkPop'); if (open) { open.remove(); head.setAttribute('aria-expanded', 'false'); } else { showParked(head); head.setAttribute('aria-expanded', 'true'); } };
@@ -1717,10 +1730,20 @@ function showParked(anchor) {
   document.getElementById('attnPop')?.remove(); document.getElementById('parkPop')?.remove(); document.getElementById('askListPop')?.remove();
   const pop = document.createElement('div');
   pop.id = 'parkPop'; pop.className = 'attnpop qpop';   // its own id: a strip redraw (markAttentionOverflow) must not close it between two answers
-  pop.innerHTML = parkedRowsHtml(state.parked || [], { name: displayName }) + undeliveredRowsHtml(state.undelivered || [], { name: displayName });
+  const project = tileProject('sg');
+  const m = suggestionsModel(state.parked || [], { undelivered: state.undelivered || [], project, projectFor: projectOf });
+  pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
+    ? (m.shown.length ? parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
+    : noneForHtml(project));
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
   document.body.appendChild(pop);
+  wireProjectBar(pop, 'sg', () => {
+    renderSuggBar();
+    const head = anchor.isConnected ? anchor : $('#suggBar .th');   // the tile redraws its head; the phone chip stays
+    showParked(head);
+    if (head.classList.contains('th')) head.setAttribute('aria-expanded', 'true');
+  });
   for (const b of pop.querySelectorAll('.prkbtns button')) {
     b.onclick = async (e) => {
       e.stopPropagation();
@@ -1767,12 +1790,14 @@ async function fetchIntegration() {
 function renderIntegBar() {
   const el = $('#integBar');
   if (!el) return;
-  const m = integrationModel(state.integ?.requests || [], { error: state.integ?.error || null });
+  const project = tileProject('in');
+  const m = integrationModel(state.integ?.requests || [], { error: state.integ?.error || null, project, projectFor: laneProject, name: displayName });
   if (el.dataset.key === m.key) return;
   el.dataset.key = m.key;
   el.className = `tile in${m.idle ? ' idle' : ''}`;
-  el.innerHTML = tileHeadHtml({ count: m.count, title: 'Integration', line: m.line, meta: m.meta, idle: m.idle });
-  setTilePop(el, m.idle ? null : () => integrationRowsHtml(m.rows), (pop) => {
+  el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle });
+  setTilePop(el, m.idle ? null : () => projectBarHtml(m.projects, project) + (m.rows.length ? '' : noneForHtml(project)) + integrationRowsHtml(m.rows), (pop) => {
+    wireProjectBar(pop, 'in', renderIntegBar);
     for (const b of pop.querySelectorAll('[data-iv], [data-iv-all]')) b.onclick = () => { closeTilePop(); openIntegrationView(b.dataset.iv || null); };
   });
   syncAlertRowVisibility();
@@ -1796,7 +1821,8 @@ function askRowsHtml(qs, { copy = true } = {}) {
 // its own session (manager-ask.js answerTarget).
 function showNeedsList(anchor) {
   document.getElementById('attnPop')?.remove(); document.getElementById('askListPop')?.remove(); document.getElementById('parkPop')?.remove();
-  const n = state.needs || { mgrAsks: [], groups: new Map(), waiting: [] };
+  const n = state.needs || { mgrAsks: [], groups: new Map(), waiting: [], projects: [] };
+  const project = tileProject('ny');
   const secs = [...(n.mgrAsks.length ? [{ sess: 'manager', title: 'manager', qs: n.mgrAsks, sub: '' }] : []),
     ...n.waiting.map((w) => ({ sess: w.name, title: w.label, qs: n.groups.get(w.name) || [], sub: w.sub }))];
   const all = secs.flatMap((x) => x.qs);
@@ -1804,7 +1830,8 @@ function showNeedsList(anchor) {
   const has = (k) => state.sessions.some((s) => s.name === k);
   const pop = document.createElement('div');
   pop.id = 'askListPop'; pop.className = 'attnpop qpop needslist'; pop.dataset.needs = '1';
-  pop.innerHTML = `<div class="qrow-audio">${audioChipHtml({ text: audio, label: 'Read everything that needs you aloud' })}</div>`
+  pop.innerHTML = projectBarHtml(n.projects, project)
+    + (secs.length ? `<div class="qrow-audio">${audioChipHtml({ text: audio, label: 'Read everything that needs you aloud' })}</div>` : noneForHtml(project))
     + secs.map((x) => `<div class="nlhead"><b>${escapeHtml(x.title)}</b>${x.qs.length ? `<span>${x.qs.length} question${x.qs.length === 1 ? '' : 's'}</span>` : ''}${has(x.sess) ? `<button class="nlopen" data-session="${escapeHtml(x.sess)}">Open</button>` : ''}</div>`
       + (x.qs.length ? askRowsHtml(x.qs) : `<div class="qrow1 nlstop">${escapeHtml(x.sub || 'Stopped: needs your answer in the session')}</div>`)).join('')
     + `<button class="nlfilter" data-needs-filter>${state.filter.includes('waiting') ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
@@ -1812,6 +1839,11 @@ function showNeedsList(anchor) {
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 600))}px`;
   document.body.appendChild(pop);
   const done = () => { pop.remove(); anchor.setAttribute('aria-expanded', 'false'); };
+  wireProjectBar(pop, 'ny', () => {
+    els.attention.dataset.key = ''; renderAttention();   // a new tile head: the list reopens under it
+    const head = els.attention.querySelector('.th');
+    if (head) { showNeedsList(head); head.setAttribute('aria-expanded', 'true'); }
+  });
   for (const b of pop.querySelectorAll('.nlopen')) b.onclick = (e) => { e.stopPropagation(); done(); openCard(b.dataset.session); };
   pop.querySelector('[data-needs-filter]').onclick = (e) => { e.stopPropagation(); done(); setFilter(toggleIn(state.filter, 'waiting')); };
   wireAskOptions(pop, all, { statuses: () => state.status, sent: askSent, send: (t, text) => postSend(t, { keys: sanitizeForAgent(text) }),
@@ -2893,6 +2925,7 @@ function getJson(url, ms, signal = null) {
 }
 function loadTranscript(n, c, opts) {
   const tail = opts?.full ? false : c.full == null ? !(c.wantFull || state.terms.get(n)?.alt) : !!c.fullPartial;
+  if (c.olderP && c.fullPartial && !opts?.full) return Promise.resolve(false);   // a tail answering first would throw away the older text on its way
   const seq = c.tseq = (c.tseq || 0) + 1;   // answers apply in the order asked: a tail refresh still on its way must not replace the older text that was loaded after it
   const q = new URLSearchParams(tail ? { max: TAIL_CHARS } : {});
   if (c.full != null && c.fullHash && !!c.fullPartial === tail) q.set('since', c.fullHash);   // nothing new: the answer is a few bytes
@@ -2902,15 +2935,17 @@ function loadTranscript(n, c, opts) {
 // the rest of the conversation, prepended; the reader keeps showing what it showed (scroll position held at the old top)
 async function loadOlderConversation(n) {
   const c = state.replies.get(n);
-  if (!c || !c.fullPartial || c.olderBusy) return;
-  c.olderBusy = true; c.wantFull = true;
+  if (!c || !c.fullPartial) return;
+  if (c.olderP) return c.olderP;   // one request; whoever asks meanwhile (a prompt jump) waits for it
+  c.wantFull = true;
   const cell = cardCell(n), el = cell?.querySelector('.reader');
   const h0 = el ? el.scrollHeight : 0, t0 = el ? el.scrollTop : 0;
-  try {
+  c.olderP = (async () => {
     await loadTranscript(n, c, { full: true });
     if (c.fullPartial) return;   // the request failed: stay on the tail, try again on the next scroll
     if (el && cell.isConnected) { paintReader(cell, n, { keepTop: true }); el.scrollTop = t0 + (el.scrollHeight - h0); }   // keepTop swaps the text at once (a plain paint defers while the reader is not at the bottom)
-  } finally { c.olderBusy = false; }
+  })().finally(() => { c.olderP = null; });
+  return c.olderP;
 }
 // the reader card on screen for a session, or null (another tab, another card, terminal view)
 function visibleReader(n) {
@@ -3482,7 +3517,7 @@ async function jumpToPromptIn(n, text, newerSame) {
   let target = find();
   if (!target && c.full == null) { await switchReaderMode(n, 'more'); target = find(); }
   if (!target && c.fullPartial) { await loadOlderConversation(n); target = find(); }
-  if (!target) { toast('that prompt is older than the loaded conversation', 2600); return; }
+  if (!target) { toast(c.fullPartial || c.full == null ? 'the older conversation did not load, try again' : 'that prompt is older than the loaded conversation', 2600); return; }
   for (let d = target.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
   el._busyUntil = Date.now() + 2500;   // no repaint under the jump
   el.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 8) });
@@ -4574,21 +4609,9 @@ async function openUsagePage() {
       fillOptions();
     };
 
-    const load = async () => {
-      try {
-        const r = await fetch('/api/usage');
-        v.usage = r.ok ? await r.json() : null;
-        if (!r.ok) v.usage = null;
-      } catch { v.usage = null; }
-      v.loaded = true;
-      // the scorecard and the Jev tab feed the tiles and the quality row; either may be missing, so neither blocks the page
-      await Promise.all([
-        fetch('/api/manager/scorecard?days=14').then((r) => (r.ok ? r.json() : null)).then((j) => { v.score = uv.pageScore(j); }).catch(() => {}),
-        fetch('/api/jev-ai').then((r) => (r.ok ? r.json() : null)).then((j) => { v.jev = j; }).catch(() => {}),
-      ]);
-      v.quota = state.quota;
-      if (body.isConnected) paint();
-    };
+    const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null));
+    // the scorecard and the Jev tab feed the quality and credits rows; either may be missing or slow, and neither holds back the page
+    const load = () => uv.loadFeeds(getJson, v, () => { v.quota = state.quota; if (body.isConnected) paint(); });
 
     foot.onclick = (e) => {
       const a = e.target.closest('[data-a]')?.dataset.a;
@@ -4917,7 +4940,15 @@ async function openIntegrationView(focus = null) {
     foot.classList.remove('hidden');
     foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
     const v = { data: null, armed: null, timer: null, poll: null, stats: null, statsAt: 0, sv: null, focus: typeof focus === 'string' ? focus : null };
-    const paint = () => { body.innerHTML = v.data ? (v.stats && v.sv && !v.focus ? v.sv.statsHtml(v.stats) : '') + iv.viewHtml(v.data, { now: Date.now(), armed: v.armed, focus: v.focus }) : '<div class="sheet-empty">loading…</div>'; };
+    // one project at a time, the Integration tile's choice, picked at the top; a single opened request is shown whatever it is
+    const paint = () => {
+      if (!v.data) { body.innerHTML = '<div class="sheet-empty">loading…</div>'; return; }
+      const opts = { now: Date.now(), armed: v.armed, focus: v.focus }, stats = v.stats && v.sv && !v.focus ? v.sv.statsHtml(v.stats) : '';
+      if (v.focus || v.data.ok === false) { body.innerHTML = stats + iv.viewHtml(v.data, opts); return; }
+      const project = tileProject('in'), all = iv.rowsOf(v.data), mine = all.filter((r) => inProject([laneProject(r)], project));
+      body.innerHTML = projectBarHtml(all.filter((r) => r.state === 'queued' || r.state === 'running').map((r) => [laneProject(r)]), project)
+        + stats + (project && !mine.length ? noneForHtml(project) : iv.viewHtml({ ...v.data, requests: mine }, opts));
+    };
     // integration time (owner 2026-11-29): fetched once a minute, not on every 4 s poll
     const loadStats = async () => {
       if (Date.now() - v.statsAt < 60_000) return;
@@ -4931,6 +4962,8 @@ async function openIntegrationView(focus = null) {
     };
     foot.onclick = (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'close') { clearInterval(v.poll); close(); } else if (a === 'refresh') load(); };
     body.addEventListener('click', async (e) => {
+      const pf = e.target.closest('[data-pf]');
+      if (pf) { setTileProject('in', pf.dataset.pf); renderIntegBar(); paint(); return; }
       const o = e.target.closest('[data-iv-open]');
       if (o) { e.preventDefault(); clearInterval(v.poll); close(); openCard(o.dataset.ivOpen); return; }
       const b = e.target.closest('[data-iv-cancel], [data-iv-approve]');

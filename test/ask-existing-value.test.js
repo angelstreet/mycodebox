@@ -107,6 +107,21 @@ test('the tester\'s Q340 rewordings are refused too (copy, upload, save, update,
   }
 });
 
+test('a reply, a note, a drop or a question about the secret asks for it, under every floor', () => {
+  for (const t of ['Reply with the password.', 'What is your password for the router?', 'Write down the token.',
+    'Drop the token in the .env file.', 'Respond with your API key.', 'Write out FAKE_INGEST_TOKEN here.']) {
+    assert.equal(asksOwnerForValue(t), true, t);
+    assert.equal(asksOwnerForValue(t, { secretOnly: true }), true, t);
+  }
+  for (const t of ['Reply with yes if the old token may be revoked.', 'Reply with 1 or 2.', 'What is the token for?',
+    'What is the password policy for guests?', 'Drop the old token.', 'Drop the token column in the database.',
+    'Write down the steps for token rotation.', 'May I write down the token name in the doc?', 'I will drop the token into the .env file.',
+    'Do not reply with the password.', 'The script writes the token into the settings file.']) {
+    assert.equal(asksOwnerForValue(t), false, t);
+    assert.equal(asksOwnerForValue(t, { secretOnly: true }), false, t);
+  }
+});
+
 test('asking leave to do it ourselves stays free', () => {
   for (const t of [
     'May I copy the lab login onto the two browser hosts? | 1 Yes, copy the lab login to both hosts | 2 No, leave it',

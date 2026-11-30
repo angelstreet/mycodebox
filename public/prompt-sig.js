@@ -7,7 +7,7 @@ export function promptSig(text) {
   return String(text || '').replace(/\x1b\[[0-9;:]*[A-Za-z]/g, '').replace(/^\s*[❯>]\s?/, '').replace(/^\s*<pasted_content\b[^>]*>\s*/, '').replace(/\s+/g, ' ').trim().slice(0, SIG_CHARS).toLowerCase();
 }
 // Short label for an AI actor, shown on its prompt in the reader.
-const LABELS = { 'manager-agent': 'manager', manager: 'manager', 'stop-answer': 'manager', harness: 'check', compaction: 'context summary', integration: 'integration lane', 'found-bugs': 'bug intake', 'lease-nudge': 'lease', 'quota-resume': 'quota', 'claude-accounts': 'accounts' };
+const LABELS = { 'manager-agent': 'manager', manager: 'manager', 'stop-answer': 'manager', harness: 'check', auto: 'automatic', brief: 'start brief', compaction: 'context summary', integration: 'integration lane', 'found-bugs': 'bug intake', 'lease-nudge': 'lease', 'quota-resume': 'quota', 'claude-accounts': 'accounts' };
 export const senderLabel = (by) => LABELS[by] || String(by || 'AI');
 // ai: [{ sig, by }] from /api/senders. -> the AI actor of the prompt, or null (the owner's, or not recorded: shown as the owner's).
 // The dashboard's own checks open with a fixed phrase: recognised even when the send was never logged (before 2026-11-22).
@@ -17,6 +17,10 @@ const CHECK_RE = /^(?:goal check|done check|status check):/;
 // send was not logged (owner 2026-11-23: they showed owner-blue)
 const MANAGER_RE = /^manager:/, LANE_RE = /^integration int-[0-9a-f]{6,}/;
 const COMPACT_RE = /^this session is being continued from a previous\b/;   // the signature keeps 48 chars
+// Fixed openings of other texts a program types (owner 2026-11-30: "we are still mixing owner and manager response"): the go-ahead on a
+// minor choice reached a session with no send on record, showed as the owner's and was kept as something the owner said. The new-session
+// brief and the lane hand-off line are not the owner's words either.
+const AUTO_RE = /^(?:the owner's rule \(\d{4}-\d{2}-\d{2}\): |merges are not yours or the owner's: )/, BRIEF_RE = /^ship rule \(owner \d{4}-\d{2}-\d{2}\): /;
 export function aiSenderOf(text, ai = []) {
   const s = promptSig(text);
   if (s.length < 8) return null;
@@ -24,6 +28,8 @@ export function aiSenderOf(text, ai = []) {
   if (COMPACT_RE.test(s)) return 'compaction';
   if (MANAGER_RE.test(s)) return 'manager';
   if (LANE_RE.test(s)) return 'integration';
+  if (AUTO_RE.test(s)) return 'auto';
+  if (BRIEF_RE.test(s)) return 'brief';
   for (const x of ai) if (x.sig && (s.startsWith(x.sig) || x.sig.startsWith(s))) return x.by;
   return null;
 }
