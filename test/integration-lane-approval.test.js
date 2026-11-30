@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createIntegrationLane } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
+import { git } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
 
 const MANAGERS = ['manager'];
@@ -103,5 +104,71 @@ test('without the managerSessions option every caller keeps today\'s behaviour',
   assert.equal(r.approvalRefused, undefined);
   assert.equal(journal.filter((j) => j.approvedBy).length, 1);
   assert.equal(items.filter((i) => String(i.key || '').startsWith('lane:self-approval:')).length, 0);
+  lane.stop();
+});
+
+// 2026-11-30 int-1a22c293324637a25: a session's plain repeat 16 s after the manager's approval dropped it.
+const queuedApproved = (extra = {}) => {
+  const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
+  const m = mk(w, { cfg: { settleMs: 60000, deploy: { env: 'env-a' } }, lane: { managerSessions: () => MANAGERS, settleQuietMs: 0 } });
+  const tip = git(w.dev, 'rev-parse', 'origin/infra').trim();
+  const first = m.lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager', approveSha: tip, sha: tip, deploy: 'server', note: 'one', ...extra });
+  const repeat = (o = {}) => { m.lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker', sha: tip, ...o }); return m.lane.get(first.id); };
+  return { w, ...m, tip, id: first.id, repeat };
+};
+
+test('a plain repeat of the same tip and deploy scope keeps the manager approval, from any session', () => {
+  const q = queuedApproved();
+  const at = q.lane.get(q.id).approvedAt;
+  for (const o of [{}, { deploy: 'server' }, { note: 'two' }, { session: 'manager' }]) {
+    const r = q.repeat(o);
+    assert.deepEqual([r.id, r.state, r.approvedBy, r.approvedSha, r.approvedAt], [q.id, 'queued', 'manager', q.tip, at], JSON.stringify(o));
+  }
+  assert.equal(q.journal.filter((j) => j.approvedBy).length, 1, 'kept, not approved again');
+  q.lane.stop();
+});
+
+test('a repeat with another tip, no tip, another deploy scope or a newly named retest report drops the manager approval', () => {
+  for (const o of [{ sha: 'b'.repeat(40) }, { sha: undefined }, { deploy: 'host' }, { note: 'see docs/agent/navigation/retest-reports/old.md' }]) {
+    const q = queuedApproved();
+    const r = q.repeat(o);
+    assert.deepEqual([r.approvedBy, r.approvedSha], [undefined, undefined], JSON.stringify(o));
+    q.lane.stop();
+  }
+  const named = queuedApproved({ note: 'docs/agent/navigation/retest-reports/r.md' });
+  assert.equal(named.repeat({ note: 'docs/agent/navigation/retest-reports/r.md' }).approvedBy, 'manager', 'the report the approval came with stays');
+  named.lane.stop();
+});
+
+// the dashboard's merge handoff (manager.js) sends no tip
+test('the automatic merge handoff keeps the manager approval; with a claim, a deploy scope or a new report it does not', () => {
+  const q = queuedApproved();
+  assert.equal(q.repeat({ sha: undefined, by: 'manager', handoff: true }).approvedBy, 'manager');
+  q.lane.stop();
+  for (const o of [{ approvedBy: 'manager' }, { deploy: 'host' }, { note: 'docs/agent/navigation/retest-reports/new.md' }, { sha: 'b'.repeat(40), handoff: 'yes' }]) {
+    const p = queuedApproved();
+    assert.equal(p.repeat({ sha: undefined, handoff: true, ...o }).approvedBy, undefined, JSON.stringify(o));
+    p.lane.stop();
+  }
+});
+
+test('a repeat that claims an approval is judged as a claim: a non-manager one drops the manager approval', () => {
+  for (const o of [{ approvedBy: 'manager' }, { migrationApplied: true }]) {
+    const q = queuedApproved();
+    const r = q.repeat(o);
+    assert.equal(r.approvedBy, undefined, JSON.stringify(o));
+    assert.equal(r.approvalRefused.session, 'worker');
+    q.lane.stop();
+  }
+});
+
+test('the approved request still merges after a plain repeat', async () => {
+  const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
+  const { lane } = mk(w, { cfg: { settleMs: 300 }, lane: { managerSessions: () => MANAGERS, settleQuietMs: 0 } });
+  const tip = git(w.dev, 'rev-parse', 'origin/infra').trim();
+  const q = lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager', approveSha: tip, sha: tip });
+  assert.equal(lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'worker', sha: tip }).id, q.id);
+  const r = await lane.wait(q.id, 30000);
+  assert.equal(r.state, 'merged', JSON.stringify(r));
   lane.stop();
 });

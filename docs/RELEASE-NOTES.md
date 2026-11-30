@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A repeated integration request no longer throws away an approval** — if a session asked again for the same change while it waited in the queue, or the dashboard asked on its behalf, the manager's approval was dropped and the change came back to be approved again. The approval now stays when nothing about the change or what it deploys is different, and the dashboard no longer asks again for a change already in the queue · area: integration
+
 - **No 60 s hold for VirtualPyTest integrations, and a way to count what it costs** — the live config has had `settleMs: 0` since 2026-11-29; a test now pins that it removes the hold on a re-send too, and `scripts/hold-extra-runs.js` counts the extra lane runs and extra pushes since then · area: integration lane
 
 - **The "queued message not sent" notice also goes out with no restart** — the queue removes a message as soon as it has typed it, so the notice stayed silent outside restart recovery · area: sessions

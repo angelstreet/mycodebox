@@ -2102,11 +2102,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
   // Apply one approval claim (--approved-by / --migration-applied) to a request: honoured -> approvedBy / migrationApplied are
   // written, refused -> they are left unset (so a floor still returns the request) and the attempt is stored as approvalRefused.
-  // A request that no longer carries a claim loses the one it had, exactly as before. `claim` is the session making this claim
+  // A request that no longer carries a claim loses the one it had, except as said below (keepable). `claim` is the session making this claim
   // (null when the caller named none): the gate reads it, not the session stored on an earlier request, so a session-less
   // caller cannot ride on the manager's name.
   // -> { honoured: boolean, refused: boolean }
-  function applyApproval(r, input, claim, bound = reviewedSha(r)) {
+  function applyApproval(r, input, claim, bound = reviewedSha(r), keepable = false) {
     const who = claim == null ? null : String(claim);
     let by = input.approvedBy ? String(input.approvedBy).slice(0, 80) : null;
     // "owner" alone is the record of the owner's own tap (ownerApprove): a typed claim may cite the owner, never be them.
@@ -2115,6 +2115,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // The owner's approval is bound to its commit (a moved tip drops it), so a plain repeat of the request (no claim of its
     // own) leaves it in place. Any claim goes through the rules below.
     if (r.ownerApproval && !by && !wantsMigration) return { honoured: false, refused: false };
+    // A manager approval too (2026-11-30, int-1a22c293324637a25: a plain repeat 16 s after it dropped it and the request came
+    // back for approval), more strictly: only when this repeat read the approved commit as origin's tip (none read: dropped)
+    // and `keepable`: it changes neither the deploy scope nor which retest reports the note names (coalesce). The dashboard's
+    // own merge handoff (manager.js) reads no tip and asks for nothing: the approval stays bound to approvedSha, which the
+    // lane compares with the branch's tip before it uses it (approvalStale).
+    if (keepable && !by && !wantsMigration && r.approvedBy && r.approvedSha && (input.handoff === true || input.sha === r.approvedSha)) return { honoured: false, refused: false };
     delete r.ownerApproval;
     if (!by && !wantsMigration) {
       delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; delete r.migrationApplied; delete r.migrationAppliedBy; delete r.migrationAppliedAt; delete r.approvalRefused;
@@ -2140,6 +2146,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // the notes appended, the widest deploy scope and the newest manager flags. A coalesce restarts the settle window.
   function coalesce(r, input, v) {
     const note = input.note ? String(input.note).slice(0, 500) : null;
+    // the fingerprint floor takes an approval plus a passing report named in the note: a report named later was not approved
+    const reportsNamed = () => String(r.note || '').match(/[^\s"'(),]*retest-reports\/[^\s"'),]+/g) || [];
+    const approvedReports = new Set(reportsNamed());
     if (note) {
       const parts = [r.note, note].filter(Boolean).flatMap((n) => String(n).split('\n')).map((l) => l.trim()).filter(Boolean);
       const merged = [...new Set(parts)].join('\n');
@@ -2161,7 +2170,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // The owner approved the request as shown: a repeat that changes what it deploys needs a new approval.
     if (r.ownerApproval && r.deployScope !== approvedScope) { delete r.ownerApproval; delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; }
     const wasApproved = r.approvedBy;
-    const ap = applyApproval(r, input, claimantOf(input, input.session), v.bound === undefined ? reviewedSha(r) : v.bound);
+    const keepable = r.deployScope === approvedScope && reportsNamed().every((p) => approvedReports.has(p));
+    const ap = applyApproval(r, input, claimantOf(input, input.session), v.bound === undefined ? reviewedSha(r) : v.bound, keepable);
     r.head = /^[0-9a-f]{7,64}$/.test(String(input.sha || '')) ? String(input.sha) : null;   // the caller's tip; the lane re-reads it from the remote
     if (!r.priority) prioritise(r, r.head);
     r.settleUntil = settleUntilOf(v.key);
