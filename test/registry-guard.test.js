@@ -98,7 +98,8 @@ test('the lease statistics read no registry audit over ssh next to a fake regist
 
 test('a real server.js with a fake registry reads only the fake, bug intake included; without one the intake reads nothing', async () => {
   const root = join(import.meta.dirname, '..');
-  const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  const rev = (r) => execFileSync('git', ['rev-parse', '--verify', '-q', r], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  let sha; try { sha = rev('origin/main'); } catch { sha = rev('HEAD'); }   // the proof gate takes a commit of origin/main
   for (const withFake of [true, false]) {
     const ssh = fakeSsh(), reg = fakeRegistry(), state = tmp('srv-state-'), client = join(ssh.bin, 'client-calls');
     // the installed client, as bug intake would find it on PATH: it talks to the real registry
