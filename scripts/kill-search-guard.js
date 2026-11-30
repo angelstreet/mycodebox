@@ -10,12 +10,25 @@ import { basename } from 'node:path';
 import { shellSegments } from './live-checkout-guard.js';
 import { splitHeredocs, substitutions, unwrap, noRedirects, sshHere, SHELL } from './send-keys-guard.js';
 
-// every simple command the line shows, in order, also inside heredoc scripts, `$(..)`, `<(..)`, `bash -c`, `eval`, `ssh` to this box and
-// the shell `xargs` starts. `from`: { fed: run by xargs, so its words are the lines piped in; piped: inside a `<(..)` }
+// the commands `find` itself runs: the words after each `-exec` / `-execdir` / `-ok` / `-okdir`, up to `;` or `{} +`
+function findRuns(args) {
+  const runs = [];
+  for (let i = 0; i < args.length; i++) {
+    if (!/^-(?:exec|ok)(?:dir)?$/.test(args[i])) continue;
+    let end = i + 1;
+    while (end < args.length && args[end] !== ';' && !(args[end] === '+' && args[end - 1] === '{}')) end++;
+    if (end > i + 1) runs.push(args.slice(i + 1, end));
+    i = end;
+  }
+  return runs;
+}
+
+// every simple command the line shows, in order, also inside heredoc scripts, `$(..)`, `<(..)`, `bash -c`, `eval`, `ssh` to this box,
+// what `find -exec` runs and the shell `xargs` starts. `from`: { fed: run by xargs, so its words are the lines piped in; piped: inside a `<(..)` }
 function commands(cmd, depth = 0, out = [], from = {}) {
   const { outer, scripts } = splitHeredocs(cmd);
   const inner = (text, more) => { if (depth < 3) commands(String(text).replace(/\0/g, '$'), depth + 1, out, { ...from, ...more }); };
-  for (const { words, op } of shellSegments(outer)) {
+  const one = (words, op) => {
     const assign = (name, value) => out.push({ assign: name, value });
     let [first, ...args] = noRedirects(unwrap(words, assign));
     while (basename(first || '') === 'setsid') {
@@ -31,7 +44,9 @@ function commands(cmd, depth = 0, out = [], from = {}) {
     }
     else if (bin === 'eval') inner(args.join(' '));
     else if (bin === 'ssh') { const there = sshHere(args); if (there) inner(there.join(' ')); }
-  }
+    else if (bin === 'find') for (const run of findRuns(args)) one(run, op);
+  };
+  for (const { words, op } of shellSegments(outer)) one(words, op);
   const procs = [], subs = substitutions(outer, procs);
   for (const text of [...scripts, ...subs]) inner(text);
   for (const text of procs) inner(text, { piped: true });
