@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A mycodebox deploy no longer fails when two git fetches collide** — the live checkout's fetch is tried again after a ref-lock race instead of refusing the deploy · area: integration
+
+- **Approved suggestions say who approved them, and you can say yes or no** — rows read only "Not delivered", so it looked like they waited for you with no buttons; each now names the approver, and any approval that is not yours has Yes (keep) and No (drop) until it reaches its session · area: dashboard
+
+- **The `cbsession -x` dry run works in sessions that may not start workers** — a tester can now check the launch command; real starts are still refused, and such a dry run writes to a temp folder, not over a session's own prompt files · area: harness
+
 - **Linking a fix shows every earlier failure it will clear** — the follow-up's tester and the link reply now list them all, and a tester's pass no longer clears a failure that arrived after it was briefed · area: harness
 
 - **A builder stays open while its code is unchecked** — it was still closed after six hours when its tester said nothing or never started; it now stays until the code gets a verdict, and the manager is told at once about a failed start · area: testing

@@ -3540,8 +3540,10 @@ reflection reply.
   "by":"manager-agent"}` (manager or the owner's dashboard; `how` required, at most the close `why` length; use it after `SendMessage` to that
   session reported it sent, or the session answered); the owner's yes typed in the Mac session itself (recorded by its Stop hook); or the
   item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them in `.undelivered` of `GET /api/suggestions`
-  and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), its list marks each **Not delivered**
-  (no button), and the phone chip counts them. The manager event for such an approval ends with how to record the delivery. Items approved
+  and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), each row of its list says **Approved by**
+  you / the manager / Opus / Fable and "Not delivered to the Mac session yet", and the phone chip counts them. A row that is not the owner's
+  approval has **Yes / No** (owner 2026-11-30), `POST /api/suggestions/owner` from the dashboard: yes makes the approval the owner's (it stays
+  undelivered), no closes it as dropped; either way the manager gets an event, and a no says not to pass it on. The manager event for such an approval ends with how to record the delivery. Items approved
   before this rule have no confirmation and show as undelivered too.
 
 ### Sessions an agent session started (owner, 2026-11-30)
@@ -4102,7 +4104,7 @@ Two sessions changing the same file cost hours on 2026-10-28 (script-naming, mig
 
 ## No workers by default (owner, 2026-11-13)
 
-A session started by the owner or the dashboard does all the work itself; it starts no workers (cbsession, other sessions, V2 tasks) and hands nothing to peers unless its brief or the owner says `workers: allowed`. The manager and the workers it starts for the owner are exempt. `scripts/cbsession` writes the rule into every prompt (`**No workers**`, or `**Workers**` with `-K`), exports `CBSESSION_PARENT=<name>` (and `CBSESSION_WORKERS_OK=1` with `-K`) in the launch file, and refuses (exit 2) a start whose caller has `CBSESSION_PARENT` without `CBSESSION_WORKERS_OK`; `-A` automation (lane, bug-drain, ci-watch) and callers outside cbsession sessions are not checked. Light enforcement: a session can still bypass it by editing its env, the rule text is the primary control.
+A session started by the owner or the dashboard does all the work itself; it starts no workers (cbsession, other sessions, V2 tasks) and hands nothing to peers unless its brief or the owner says `workers: allowed`. The manager and the workers it starts for the owner are exempt. `scripts/cbsession` writes the rule into every prompt (`**No workers**`, or `**Workers**` with `-K`), exports `CBSESSION_PARENT=<name>` (and `CBSESSION_WORKERS_OK=1` with `-K`) in the launch file, and refuses (exit 2) a start whose caller has `CBSESSION_PARENT` without `CBSESSION_WORKERS_OK` (a dry run `-x` starts nothing and is allowed, 2026-11-30; its prompt and launch files go to a temp dir, never over `~/handovers/<name>.*`); `-A` automation (lane, bug-drain, ci-watch) and callers outside cbsession sessions are not checked. Light enforcement: a session can still bypass it by editing its env, the rule text is the primary control.
 
 ## Live truth of a deploy (owner, 2026-11-25)
 
