@@ -167,6 +167,7 @@ ${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}
 Do this:
 1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
    per the vpt-headless-verify skill for a web page). Keep the proof: a screenshot path, a command and its output, a run id.
+   Need a mycodebox dashboard you may write to? In your worktree: node scripts/test-dashboard.js -- <command> (temp copy, removed after).
    A line you cannot check from here: say why, it is not a pass.
 2. End with exactly one verdict, posted once (--proof at most ${PROOF_MAX} characters; a longer one is refused):
    scripts/tester-verdict --request ${r.id} --verdict pass --proof "<per line: n. evidence>"

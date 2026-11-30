@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Copied browser details no longer make a script count as you** — a script on the dashboard's own machine that faked them closed a money question; an answer or approval now counts only from another device, directly or through Tailscale's proxy (a browser on that machine itself needs `GHOSTY_OWNER_LOCAL=allow`) · area: needs-you
+- **Testers get a ready-made test dashboard** — one command starts a separate copy with a model login and a stand-in session and removes it afterwards, so testers no longer build their own · area: testing
 - **Less load from the dashboard and its tests** — the file of a session's conversation is remembered instead of searched for in every project folder each time, bug titles are processed once when matched to merged fixes (same answers; a small extra saving of about 6% on top of the larger fix made the same day), and the restart-safety test uses lightweight shell stand-ins (about 40 CPU seconds a run instead of about 90) · area: performance
 - **Sessions can no longer type notes into each other as if they were you** — a note typed straight into another session's terminal showed up there as your own typing. Claude sessions are now refused that command and told to send the note through the dashboard, which records who sent it. Scripts and other kinds of agent are not covered.
 

@@ -434,6 +434,13 @@ Owner sends (what the owner types or taps in the dashboard, voice) are typed at 
 **Who a request is from** (`api-extras.js` `senderOf`, every route that types for a request: send, send-many, "Decided for you" revert, mockup
 objection, park and account swap): its `by`; with none, `owner` only for the dashboard itself (`fromDashboard`: a browser user agent that is not
 headless **and** an `Origin` equal to the `Host`; neither alone, since the manager scripts sent the `Origin` header from `curl`). Anything else is
+**Owner proof (2026-11-30, `owner-peer.js`).** Those headers can be copied (a copied pair closed a money question), so recording an owner
+answer or approval (`fromOwnerUi`, and the owner's voice) also needs a connection a script on this host cannot have: another machine, or a
+root-run proxy (Tailscale Serve, uid read from `/proc/net/tcp`) forwarding an address that is not this host's. A browser **on the dashboard's
+own host**, or one coming in through an SSH port forward or a non-root reverse proxy, is therefore not counted once the server listens beyond
+loopback or sits behind a proxy; a plain loopback install is unchanged. `GHOSTY_OWNER_LOCAL=allow` turns the check off, `refuse` forces it.
+The journal says why, at most once a minute per reason (`[owner-screen] ...`). Not stopped: root, another machine that may reach the
+dashboard, a program editing the state files, and typing straight into a terminal. A refused request is still sent; it just is not the owner's answer.
 `unnamed`, which is an automatic sender everywhere, not only for the hold: it needs a live agent pane, is logged and queued (`when:"idle"`) as
 `unnamed`, closes no owner ask, answers no suggestion and cannot `accept_final`. `POST /api/voice/answer` takes no `by`: from the dashboard (voice
 view, notification button) it is `owner-voice` and types as the owner; from anything else it is `unnamed`, is not recorded as the owner's choice,
@@ -3757,6 +3764,13 @@ That gate is the script's own choice, so the server also refuses `PUT /api/layou
 with 403 `headless`, even when `allow` lists it (2026-11-30: a verify run saved a favorite into the owner's real layout). A temp-state test server
 sets `GHOSTY_HEADLESS_LAYOUT=1` to allow it. Like the resize guard it reads the user agent, so a spoofed one, Firefox or WebKit is not caught
 (`api-extras.js` `headlessLayoutRefused`, `test/headless-layout-wire.test.js`).
+
+**Throwaway dashboard for testers** (`scripts/test-dashboard.js`, 2026-11-30): `node scripts/test-dashboard.js [--session name]...
+[--account id | --no-model] [-- command...]` starts this checkout's server with a temp state dir and HOME, a private tmux server with a
+stand-in Claude per session, a free loopback port and one Claude login (the active account if logged in), with the manager and
+triage jobs off. It sets `TEST_DASHBOARD_URL`, `_STATE`, `_TMUX` for the command (without one it prints them and stays) and removes
+everything on exit, Ctrl-C, SIGTERM or when its parent goes; a run killed outright is removed by the next start. Model calls cost money
+on that account. Tests import `start()` from it (`test/test-dashboard.test.js`).
 
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
