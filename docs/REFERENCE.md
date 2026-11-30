@@ -2273,6 +2273,9 @@ The brief tells the tester it is closed.
 A tester that goes quiet with no verdict (`closeSilent`, 2026-11-30): idle `SETTLE_MAX_MS` (1 h) on its latest run, it gets one nudge and the manager one
 event `tester-silent:<tester>:<request>` (a `silent` row); still idle with no verdict 6 h after the run (`TESTER_RUNS_MS`), it is closed
 (`closed` how `silent`) and the manager is told its code is unjudged. A working tester is left alone.
+The server wiring of this decision is tested on a real server by `test/tester-close-wire.test.js`; `TESTER_CLOSE_TICK_MS` (60 s) and
+`TESTER_CLOSE_AFTER_MS` (5 min) shorten the close pass and the idle wait for it. The refused check reads the last poll when a close has cleared
+the current one.
 
 **Testers do not test testers, except new code** (owner-approved 2026-11-30). A request whose developer is a `tester-*` session
 gets no tester, unless its task has a goal event of source `suggestions` from that same session: what a tester ships from its own

@@ -247,6 +247,7 @@ export function createTesterWorker({
   idleAt = () => null,
   onSilent = async () => {},
   openSuggestionsOf = () => 0,
+  closeAfterMs = CLOSE_AFTER_MS,
   sendToSession = async () => {},
   newWork = () => {},
   reopen = () => null,
@@ -724,8 +725,8 @@ export function createTesterWorker({
     // (2026-11-30: most testers never answer it, so no round-done came and five done testers stayed open). Unbuilt approved items of a
     // closed session go to the manager's backlog.
     const dAt = Number(idleDoneAt(name)) || 0;
-    if (dAt > vAt && dAt > goalAt) return now() - dAt >= CLOSE_AFTER_MS;
-    if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= CLOSE_AFTER_MS;
+    if (dAt > vAt && dAt > goalAt) return now() - dAt >= closeAfterMs;
+    if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= closeAfterMs;
     return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
   }
 
