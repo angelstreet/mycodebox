@@ -19,6 +19,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { fixingNow } from '../found-bugs.js';
+import { leaseClientArgv } from '../leases.js';
 
 export const TICK_LIMIT = 3;          // bugs per tick
 export const MAX_ALIVE = 2;           // drain workers alive at once
@@ -188,7 +189,10 @@ STATUS vocabulary (owner 2026-11-11): end every turn with a STATUS line. \`done\
 
 const j = (r) => JSON.stringify(r);
 function defaultReachable() {
-  const r = spawnSync(process.env.BUG_DRAIN_LEASE || 'vpt-lease', ['inventory', process.env.BUG_DRAIN_LEASE_ENV || 'node1-vpt'], { encoding: 'utf8', timeout: 20000 });
+  let argv;
+  try { argv = process.env.BUG_DRAIN_LEASE ? [process.env.BUG_DRAIN_LEASE] : leaseClientArgv(); } catch (e) { console.error(`bug-drain-tick: lease inventory not read: ${e.message}`); return null; }
+  const [cmd, ...pre] = argv;
+  const r = spawnSync(cmd, [...pre, 'inventory', process.env.BUG_DRAIN_LEASE_ENV || 'node1-vpt'], { encoding: 'utf8', timeout: 20000 });
   return r.status === 0 ? reachableFrom(r.stdout) : null;
 }
 async function get(url, path) {

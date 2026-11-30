@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { LIVE_STATE_DIR, registryRefused, sshRun } from '../leases.js';
@@ -96,7 +96,7 @@ test('the lease statistics read no registry audit over ssh next to a fake regist
   });
 });
 
-test('a real server.js with a fake registry reads only the fake, bug intake included; without one the intake reads nothing', async () => {
+test('a real server.js with a fake registry reads only the fake, bug intake and the bug drain of a blocking bug included; without one they read nothing', async () => {
   const root = join(import.meta.dirname, '..');
   const rev = (r) => execFileSync('git', ['rev-parse', '--verify', '-q', r], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   let sha; try { sha = rev('origin/main'); } catch { sha = rev('HEAD'); }   // the proof gate takes a commit of origin/main
@@ -104,22 +104,31 @@ test('a real server.js with a fake registry reads only the fake, bug intake incl
     const ssh = fakeSsh(), reg = fakeRegistry(), state = tmp('srv-state-'), client = join(ssh.bin, 'client-calls');
     // the installed client, as bug intake would find it on PATH: it talks to the real registry
     writeFileSync(join(ssh.bin, 'vpt-lease'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(client)}\n`); chmodSync(join(ssh.bin, 'vpt-lease'), 0o755);
+    // a blocking bug starts the drain (2026-11-30: it ran the installed client itself). Fake worker starter too; a temp state dir drains dry.
+    const worker = join(ssh.bin, 'worker-calls');
+    writeFileSync(join(ssh.bin, 'cbsession'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(worker)}\n`); chmodSync(join(ssh.bin, 'cbsession'), 0o755);
     const sock = tmp('tmux-');
     const port = await new Promise((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
-    const env = { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: state, TMUX_TMPDIR: sock, PORT: String(port), TLS_PORT: '0', DEPLOY_POLL_MS: '200', BUG_REPO_VIRTUALPYTEST_DIR: join(state, 'none'), GHOSTY_BUG_DRAIN_ON_BLOCKING: '0' };
+    const env = { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: state, TMUX_TMPDIR: sock, PORT: String(port), TLS_PORT: '0', DEPLOY_POLL_MS: '200', BUG_REPO_VIRTUALPYTEST_DIR: join(state, 'none'), HOME: tmp('home-'), BUG_DRAIN_DIR: tmp('drain-dir-') };
+    for (const k of Object.keys(env)) if (/NTFY|^BUG_DRAIN_(LEASE|CBSESSION|MODE)$|^GHOSTY_BUG_DRAIN/.test(k)) delete env[k];
     delete env.TMUX; delete env.DEPLOY_REGISTRY; delete env.GHOSTY_REAL_REGISTRY; if (withFake) env.DEPLOY_REGISTRY = reg.env;
     const srv = spawn(process.execPath, ['server.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; srv.stdout.on('data', (b) => { out += b; }); srv.stderr.on('data', (b) => { out += b; });
     try {
       const end = Date.now() + 30000;
       while (!/listening on/.test(out)) { assert.ok(Date.now() < end && srv.exitCode == null, `server did not start:\n${out.slice(-800)}`); await new Promise((r) => setTimeout(r, 100)); }
-      const r = await fetch(`http://127.0.0.1:${port}/api/bugs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 'zz-filer', title: 'fake device stuck', why: 'host-or-device', reason: 'the fake device is offline',
+      const r = await fetch(`http://127.0.0.1:${port}/api/bugs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 'zz-filer', blocking: true, title: 'fake device stuck', why: 'host-or-device', reason: 'the fake device is offline',
         checkedMain: sha, error: 'fake error text', tried: 'ran the fake repro twice', repro: 'run the fake', endpoint: '/fake' }) });
       assert.equal(r.status, 200, await r.text());
-      await new Promise((res) => setTimeout(res, 3000));
+      const drained = () => { try { return readdirSync(join(state, 'bug-drain')).some((n) => n !== 'mode'); } catch { return false; } };
+      const until = Date.now() + 40000;
+      while (!drained()) { assert.ok(Date.now() < until, `the drain of the blocking bug never ran:\n${out.slice(-800)}`); await new Promise((res) => setTimeout(res, 200)); }
+      await new Promise((res) => setTimeout(res, 1000));
+      assert.ok(!existsSync(worker), 'a worker was started');
       assert.deepEqual(ssh.calls().filter((c) => /vpt-lease|proxmox/.test(c)), [], 'ssh to the registry');
       assert.ok(!existsSync(client), `the installed lease client ran: ${existsSync(client) ? readFileSync(client, 'utf8') : ''}`);
-      if (withFake) assert.ok(reg.calls().some((c) => c.startsWith('pre inventory ')), `the intake did not ask the fake:\n${reg.calls().join('\n')}`);
+      // one inventory read by the intake, one by the drain
+      if (withFake) assert.ok(reg.calls().filter((c) => c.startsWith('pre inventory ')).length >= 2, `intake and drain did not both ask the fake:\n${reg.calls().join('\n')}`);
       else assert.deepEqual(reg.calls(), []);
     } finally { srv.kill('SIGTERM'); try { execFileSync('tmux', ['kill-server'], { env, stdio: 'ignore' }); } catch {} }
   }

@@ -30,6 +30,16 @@ export function customRegistry(env = process.env) {
   return a;
 }
 
+// The command in place of the installed `vpt-lease` client, which reaches the real registry: the fake one when set, the client only
+// where the real registry is allowed. Throws otherwise. Every script that would run the client for the dashboard goes through this.
+export function leaseClientArgv(env = process.env) {
+  const custom = customRegistry(env);
+  if (custom) return custom;
+  const refused = registryRefused(env);
+  if (refused) throw new Error(refused);
+  return ['vpt-lease'];
+}
+
 const SAFE = /^[A-Za-z0-9_.\/:@=+-]+$/;
 export function sshRun(args) {
   const refused = registryRefused();
