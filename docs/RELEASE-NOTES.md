@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A lighter status line** — every open Claude session redraws it, and each redraw started `jq` up to five times; it now starts it once, with the same text and saved files (a redraw measured about 140 ms before and 40 ms after) · area: harness
+
 - **The summary reminder also waits after messages the dashboard did not send** — a background-job notice, another session's message or a line typed in the terminal now starts the same 2-minute hold (Claude sessions, which report them), so the reminder no longer lands on top of them · area: done check
 
 - **"Nothing is built" no longer marks a suggestion as built** — a negated or conditional wording (nothing, not, never, until, if, once) earlier in the same clause is not a build report, so the item stays open for its yes or no. The one record this hid from the manager is put back · area: manager
