@@ -126,6 +126,7 @@ import { createLeaseRoutes, PREFIX as LEASE_API } from './lease-routes.js';
 import { createRemoteStops, PREFIX as REMOTE_API } from './remote-stops.js';
 import { fetchAll as fetchCloudSessions, archivedIds, macRowsToDrop, cseOf } from './archive-sync.js';
 import * as managerApi from './manager.js';
+import { createStarterPending, STARTER_PENDING_FILE, STARTER_TIMEOUT_MS } from './starter-pending.js';
 import { createReadyStore } from './ready-window.js';
 import { noteKey as leaseNoteKey, normAuthority, createLeaseSource, createSessionTracker, summarize as leaseSummary, createLiveness, pinOverrideNote, requestIdentity, eventRecord, eventNote, eventSession, isNoteEvent, noteAllowed, activeHolds, renewalIdleMin, informsOnly } from './lease-source.js';
 import { idleHoldEvent } from './lease-ask.js';
@@ -1468,19 +1469,40 @@ let managerOwnedImpl = null;   // built on first use: history and sessionMeta ar
 // A spawner counts while it is a local agent session that runs now (a Mac row has no pane to type into).
 const liveAgentSession = (n) => { const st = latest?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
 const managerOwnedFn = () => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: liveAgentSession }));
-const managerOwned = (name) => managerOwnedFn()(name);
+// today's route, as if no spawner were live: the manager for a chain it started, else the owner (a stop that fell back from its starter)
+let managerOwnedGoneImpl = null;
+const managerOwnedGone = () => (managerOwnedGoneImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: () => false }));
+// Stops typed into a starter's pane and not answered yet (starter-pending.js): a time out, a failed delivery or a gone starter sends them on, once.
+const starterPending = createStarterPending({ file: join(STATE_DIR, STARTER_PENDING_FILE), timeoutMs: () => { const m = Number(readManagerConfig().starterTimeoutMin); return Number.isFinite(m) && m >= 0 ? m * 60_000 : STARTER_TIMEOUT_MS; } });
+const managerOwned = (name) => (starterPending.fellBack(name) ? managerOwnedGone()(name) : managerOwnedFn()(name));
 // Sessions an agent session spawned answer to that spawner (owner 2026-11-30, manager-owned.js routeOf): the live spawner, or null.
-const starterOf = (name) => managerOwnedFn().starterOf(name);
-// Types a stop of `child` into its spawner's pane, once per question (a live prompt and its settled stop are one ask).
-const starterAsked = new Map();   // child -> sig of the last ask sent
+const starterOf = (name) => (starterPending.fellBack(name) ? null : managerOwnedFn().starterOf(name));
+// Types a stop of `child` into its spawner's pane, once per question (a live prompt and its settled stop are one ask; a restart does not type it again).
 function askStarter(child, starter, text) {
   const open = suggestions.openOf(child);
   const what = open.length ? `${open.length} improvement suggestion(s): ${open.map((i) => `${i.n}. ${i.text.slice(0, 60)}`).join(' | ')}` : text;
-  const sig = shortHash(`${starter}\n${what}`);
-  if (starterAsked.get(child) === sig) return;
-  starterAsked.set(child, sig);
+  if (!starterPending.note(child, starter, shortHash(`${starter}\n${what}`)).fresh) return;
   logEvent({ type: 'starter-ask', session: child, starter, text: String(what || '').slice(0, 200) });
-  harnessSend(starter, starterAskText(child, starter, what, { suggestions: open.length })).catch((e) => console.error('[starter-route]', e.message));
+  harnessSend(starter, starterAskText(child, starter, what, { suggestions: open.length }))
+    .catch((e) => { console.error('[starter-route]', e.message); starterPending.failed(child); });
+}
+// Each tick: a child that works again or is gone has nothing pending; a due one takes today's route once (starter-pending.js).
+function starterPendingTick(status) {
+  if (!status) return;
+  for (const [child] of Object.entries(starterPending.list())) {
+    const st = status[child];
+    if (!st || st.state === 'working') starterPending.clear(child);
+  }
+  for (const d of starterPending.due({ live: liveAgentSession })) {
+    if (!starterPending.markFellBack(d.child, d.why)) continue;
+    const reason = `${d.starter} (it started this session): ${d.why}`;
+    logEvent({ type: 'starter-fallback', session: d.child, starter: d.starter, why: d.why, to: managerOwned(d.child) ? 'manager' : 'owner' });
+    const id = managerApi.pendingIdOf(d.child);
+    if (id && managerApi.starterFallback(d.child, id, reason)) continue;
+    // no stop id (a restart dropped the manager's watch): today's route from here, with the question itself
+    const q = status[d.child]?.stall?.question || status[d.child]?.lastMessage || '';
+    notifySession(d.child, suggestions.openOf(d.child).length ? 'asks' : 'waiting', [q, `(${reason})`].filter(Boolean).join('\n'), { question: q || undefined, case: 'starter_fallback' });
+  }
 }
 // Under 300 characters of an event body: what the manager reads and how it answers.
 function managerAskBody(name, text) {
@@ -4508,6 +4530,7 @@ async function tick() {
     await claudeLimitTick(status).catch((e) => console.error('[claude-accounts]', e.message));
     await sendJournal.sweep();   // first: a message left in a box is submitted before the queue looks at that session
     await sendQueueTick(status);
+    try { starterPendingTick(status); } catch (e) { console.error('[starter-pending]', e.message); }
     for (const name of remote.names()) {   // a Mac session's card follows its stops
       const pane = remote.paneText(name);
       if (pane && macPanes.get(name) !== pane) { macPanes.set(name, pane); broadcast(name, { type: 'snapshot', session: name, pane }); }

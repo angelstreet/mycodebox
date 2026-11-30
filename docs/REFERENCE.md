@@ -3498,6 +3498,16 @@ STATUS table.
 - **Suggestions:** `POST /api/send/<s>` with `by: "<starter>"` and a yes / no is recorded as the starter's. Every other non-owner sender (automatic, a peer,
   `manager-agent`) keeps the 409.
 - **Fallback:** once the starter's pane is gone the next stop takes the route above (`test/starter-route-wire.test.js`).
+- **Never lost** (owner 2026-11-30: "it must surface again"): each stop typed into a starter is recorded in `<state>/starter-pending.json`
+  (`starter-pending.js`: child, starter, the ask's signature, when it was typed). The tick moves it on to today's route (the manager for a chain it
+  started, else the owner), once, when the starter did not answer within 30 min (`manager.json` `starterTimeoutMin`), the delivery to its pane failed
+  (send-keys error) or the starter is gone. The move is the event `starter-fallback` (`session`, `starter`, `why`, `to`); the manager's pending stop is
+  re-escalated without the starter (`manager.js` `starterFallback`), or, with no stop id after a restart, the owner / manager alert carries the
+  question. A child that works again clears its record; a fallen-back child gets the manager / owner route for that ask and is not typed into the
+  starter again. The file survives a dashboard restart: the same ask is not typed twice and its clock keeps running.
+- **Floor** (`STARTER_FLOOR`, in `starterRule` and the typed ask): a starter never answers a person-only confirm (`user_ok`) or a hard-floor item
+  (money, customers, publishing, credentials, data deletion, a physical action) for the session it started; it raises it to the owner from its own
+  session (`scripts/manager-ask.js --source <child>` or its own needs-owner line).
 - **Limits:** `by` is declared by the caller, as for the manager. A live prompt is typed once it settles, not while the session still works.
 
 ### Sessions the manager started (owner, 2026-11-26)

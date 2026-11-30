@@ -114,3 +114,91 @@ done
   assert.equal(isOwnersTurn(card), true);
   assert.notEqual(displayState(card), 'starter');
 });
+
+// Follow-up (owner 2026-11-30): a stop typed into the starter's pane is never lost. Not answered within the time out (here 20 s), it takes today's route
+// once; a dashboard restart in between neither types it again nor restarts its clock; a failed delivery takes today's route at once.
+test('server: a starter that does not answer, a restart and a failed delivery: the stop takes today\'s route once', { timeout: 280_000, skip: !hasTmux && 'no tmux' }, async () => {
+  const base = tmp('starter-fallback-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
+  [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
+  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, starterTimeoutMin: 20 / 60, pushDigestMinutes: 0.05 }));
+  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now() } }));
+  const socket = `starterfb${process.pid}`, tmuxBin = join(bin, 'tmux'), failFlag = join(base, 'fail-lead');
+  // send-keys into lead fails while the flag file exists (a lost delivery); everything else is the real tmux
+  writeFileSync(tmuxBin, `#!/bin/sh\nif [ -f ${failFlag} ] && [ "$1" = send-keys ] && echo "$*" | grep -q lead; then echo "no pane" >&2; exit 1; fi\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
+  const kidLog = join(base, 'kid.log'), leadLog = join(base, 'lead.log');
+  writeFileSync(join(bin, 'claude'), `#!/bin/bash
+box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
+n=0
+box
+while read -r line; do
+  [ -z "$line" ] && continue
+  printf '%s\\n' "$line" >> "$1"
+  [ "$2" = listen ] && continue
+  case "$line" in *mycodebox:*) continue;; esac
+  n=$((n+1))
+  clear
+  for i in 1 2 3 4 5 6; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done
+  clear
+  printf '● Turn %s is over.\\n\\n  STATUS: needs-owner: which of the two layouts should I keep for turn %s?\\n\\n✻ Crunched for 3s\\n\\n' $n $n
+  box
+done
+`);
+  chmodSync(join(bin, 'claude'), 0o755);
+  execFileSync(tmuxBin, ['new-session', '-d', '-s', 'lead', '-x', '200', '-y', '50', `${join(bin, 'claude')} ${leadLog} listen`]);
+  execFileSync(tmuxBin, ['new-session', '-d', '-s', 'kid', '-x', '200', '-y', '50', `${join(bin, 'claude')} ${kidLog}`]);
+  cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
+  cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
+  const port = await freePort(), url = `http://127.0.0.1:${port}`;
+  const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: tmuxBin, GHOSTY_NO_UI_REVIEW_NIGHTLY: '1',
+    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000' };
+  let log = '', child = null;
+  const start = async () => {
+    child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const me = child; cleanups.push(() => me.kill('SIGKILL'));
+    child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
+    await waitServer(`${url}`, () => log); await sleep(3000);
+  };
+  await start();
+  const post = async (path, body) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify(body) }); return r.status; };
+  const feed = async () => (await (await fetch(`${url}/api/push/feed?since=0`)).json()).items;
+  const row = async () => (await (await fetch(`${url}/api/sessions`)).json()).status.kid;
+  const events = () => (existsSync(join(state, 'stalls.jsonl')) ? readFileSync(join(state, 'stalls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const fallbacks = () => events().filter((e) => e.type === 'starter-fallback');
+  const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');
+  const ownerHeard = async (n) => (await feed()).filter((x) => new RegExp(`\\bkid\\b[\\s\\S]*layouts should I keep for turn ${n}\\?`).test(`${x.title} ${x.body}`));
+  const until = async (ok, what, tries = 80) => { for (let i = 0; i < tries; i++) { if (await ok()) return; await sleep(500); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(fallbacks())}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
+  await until(async () => (await row())?.starter === 'lead', 'kid answers to lead');
+
+  // 1. turn 1 is typed into lead; the dashboard restarts before the time out: not typed again, and still on lead
+  const t0 = Date.now();
+  assert.equal(await post('/api/send/kid', { keys: 'start the task' }), 200);
+  await until(() => /needs you: which of the two layouts should I keep for turn 1\?/.test(typed()), 'turn 1 reaches lead');
+  const typedAt = Date.now();
+  child.kill('SIGTERM'); await new Promise((r) => child.once('exit', r));
+  await start();
+  await sleep(4000);
+  assert.equal((typed().match(/turn 1\?/g) || []).length, 1, 'a restart does not type it again');
+  assert.deepEqual(await ownerHeard(1), [], 'not the owner yet');
+  assert.ok(existsSync(join(state, 'starter-pending.json')));
+  // 2. lead does not answer: about 20 s after the first typing (not after the restart) the stop takes today's route, once
+  await until(async () => (await ownerHeard(1)).length > 0, 'the owner hears of turn 1 after the time out', 200);   // the digest is flushed once a minute
+  assert.ok(Date.now() - typedAt >= 18_000, `not before the time out (${Date.now() - typedAt} ms)`);
+  assert.deepEqual(fallbacks().map((e) => [e.session, e.starter, e.to]), [['kid', 'lead', 'owner']]);
+  assert.match(fallbacks()[0].why, /did not answer within/);
+  let card = await row();
+  assert.equal(card.starter, undefined); assert.equal(isOwnersTurn(card), true);
+  await sleep(4000);
+  assert.equal(fallbacks().length, 1, 'recorded once');
+  assert.equal((typed().match(/turn 1\?/g) || []).length, 1, 'never typed again');
+
+  // 3. kid works on (its record is cleared), then its turn-2 stop cannot be delivered to lead: today's route at once, not after 20 s
+  writeFileSync(failFlag, '1');
+  assert.equal(await post('/api/send/kid', { keys: 'go on' }), 200);
+  const t2 = Date.now();
+  await until(async () => (await ownerHeard(2)).length > 0, 'the owner hears of turn 2 after the failed delivery', 200);
+  assert.deepEqual(fallbacks().slice(1).map((e) => [e.session, e.why]), [['kid', 'delivery to the starter failed']]);
+  assert.ok(Date.parse(fallbacks()[1].at) - t2 < 18_000, 'at once, not after the time out');
+  assert.doesNotMatch(typed(), /turn 2\?/);
+  card = await row();
+  assert.equal(isOwnersTurn(card), true);
+});
