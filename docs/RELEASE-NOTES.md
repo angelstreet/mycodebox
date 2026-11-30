@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The "queued message not sent" notice also goes out with no restart** — the queue removes a message as soon as it has typed it, so the notice stayed silent outside restart recovery · area: sessions
+
 - **The integration lane no longer waits to test** — one of the two big-test places is now kept for the lane; on 2026-11-30 it had waited up to 8 minutes for a session's test run before testing a change. The limit of two big runs is unchanged, so sessions' own big runs now go one at a time · area: integration
 
 - **An internal publish is no longer read as the publishing floor** — a suggestion that mentions a userinterface dev -> prod publish or a dashboard page publish (both ours, owner 2026-11-28) was parked with the owner on the word alone; public publishing (YouTube, blog, stores, npm) still is the owner's · area: suggestions
