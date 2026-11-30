@@ -5601,11 +5601,10 @@ function openNewSession() {
       projBtn.querySelector('.ucl').textContent = d ? `${d.name || baseName(p)}${d.branch ? ` · ${d.branch}` : ''}` : baseName(p) || p;
       projBtn.title = p;
       projBtn.classList.add('sel');
-      panel.classList.add('hidden');
       suggest();
     };
     projBtn.onclick = (e) => { e.stopPropagation(); const open = panel.classList.contains('hidden'); panel.classList.toggle('hidden', !open); if (open) { search.value = ''; drawDirs(); search.focus(); } };
-    panel.onclick = (e) => { e.stopPropagation(); const s = e.target.closest('.nsfav'); if (s) { toggleFavDir(s.dataset.fav, () => { const top = list.scrollTop; drawDirs(); list.scrollTop = top; }); return; } const b = e.target.closest('.uci'); if (b) pick(b.dataset.p); };
+    panel.onclick = (e) => { e.stopPropagation(); const s = e.target.closest('.nsfav'); if (s) { toggleFavDir(s.dataset.fav, () => { const top = list.scrollTop; drawDirs(); list.scrollTop = top; }); return; } const b = e.target.closest('.uci'); if (b) { pick(b.dataset.p); panel.classList.add('hidden'); } };   // a click closes the list; the preselect must not
     search.oninput = drawDirs;
     body.addEventListener('click', (e) => { if (!e.target.closest('.nsproj')) panel.classList.add('hidden'); });
     nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); };   // emptied again: back to automatic

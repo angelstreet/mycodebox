@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The project list no longer closes by itself** — opened while the projects were still loading (a browser's first visit), it shut when the default project was preselected · area: dashboard
+
 - **Favorite projects in New session** — a star on each project row keeps that project at the top of the list, on every device · area: dashboard
 
 - **A branch that is red only because main is red is retried by the lane** — the lane re-runs the failing test files on main alone; when they fail there too, the request comes back as "main is red, nothing to fix on the branch" and is queued again by itself once the next merge moves main, so its author no longer rebases and force-pushes to retry · area: integration lane
