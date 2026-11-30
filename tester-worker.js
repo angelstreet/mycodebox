@@ -204,7 +204,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
 
   // why this merge needs no tester, or null: any open question starts one
   async function unrelatedWhy(r, cwd, lineTexts, deferred) {
-    if (!skipUnrelated() || !r.mergeSha) return null;
+    // never for a task with a linked fix to confirm: only a tester can close it
+    if (!skipUnrelated() || !r.mergeSha || linkedOf(r.task).length) return null;
     try {
       const rows = read().filter((x) => x.task === r.task);
       const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
@@ -244,8 +245,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!given) try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
     // before any wait for a restart: a skipped merge has nothing to wait for. Not for a run that was given its goal (a due or held
     // line, a wait already open)
-    // (nor one with a linked fix to confirm: only a tester can close it)
-    if (!given && !linkedOf(r.task).length) {
+    if (!given) {
       const lineTexts = linesOf(g), deferred = heldLines(lineTexts, deferredOf(r.task));
       const why2 = await unrelatedWhy(r, cwd, lineTexts, deferred);
       if (runOf(r.id)) return null;

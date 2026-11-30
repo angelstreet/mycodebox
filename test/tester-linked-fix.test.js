@@ -62,6 +62,24 @@ test('linked: the tester is shown the failure, and only its pass with --confirms
   assert.deepEqual([row.kind, row.from, row.session, row.request], ['linked-pass', FIX, testerName(fixReq), fixReq.id]);
 });
 
+test('linked: no merge of the fixing task is skipped as unrelated', async () => {
+  const stateDir = tmp('linked-skip-');
+  const tasks = createTasks({ stateDir });
+  const asked = [];
+  let linked = [];
+  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: ['held'] }),
+    reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data), eventsOf: (task) => tasks.history(task),
+    openLinksOf: () => linked, relate: async () => { asked.push(1); return { related: false, why: 'it touches nothing tested' }; } });
+  tasks.record(FIX, 'goal', { session: 'dev-fix' });
+  const first = req('int-1a2290000000ccccc', FIX, 'dev-fix');
+  await w.onLane(first, FINAL);
+  await w.verdict({ request: first.id, by: testerName(first), verdict: 'pass', proof: 'what was run and seen' });
+  assert.match((await w.onLane(req('int-1a2290000000ddddd', FIX, 'dev-fix'), FINAL)).skipped, /^unrelated merge/);
+  linked = [{ link: { fixes: OLD, line: '1', lineText: 'x' }, reopen: { request: 'int-old' } }];
+  const run = await w.onLane(req('int-1a2290000000eeeee', FIX, 'dev-fix'), FINAL);
+  assert.ok(!run.skipped, run.skipped);
+});
+
 test('linked: a pass without --confirms says the other task stays reopened; a later reopen is not undone by an old confirmation', async () => {
   const { tasks, fixReq, link, test1 } = await world();
   link();
