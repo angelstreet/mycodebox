@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A quick tester is no longer told it gave no verdict** — a verdict posted before the tester's start had returned was missed by the silent-tester check, which nudged the tester, told the manager the code was unjudged and would later have closed the session · area: testers
+
 - **The plain-words rule is counted, and a manager question must open with a full sentence** — a count of questions sent back, fixed or shown as written reports itself after a week; the one description line your card shows must make sense alone · area: needs-you
 
 - **Improvement suggestions left to you are in everyday words** — each is rewritten and checked before you read it, and the list says what yes, no and no answer do; the screen test also checks the recommended mark on a manager question · area: harness

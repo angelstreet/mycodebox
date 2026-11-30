@@ -24,7 +24,7 @@ async function world({ close, start, verdict = 'pass', accepted, refusedDone } =
   const untested = [], closes = [], sent = [], events = [], silent = [], open = new Set(), goalAt = {}, openSugg = {}, doneAt = {}, idle = {};
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', now: () => t,
     goalOf: async () => ({ goal: 'G', parts: ['the page shows X'] }),
-    startSession: async (o) => { start?.(o); open.add(o.name); goalAt[o.name] = new Date(t).toISOString(); },
+    startSession: async (o) => { await start?.(o, w, (ms) => { t += ms; }); open.add(o.name); goalAt[o.name] = new Date(t).toISOString(); },
     closeSession: async (name) => { closes.push(name); if (close) await close(name); open.delete(name); return { ok: true, name }; },
     sessionGone: async (name) => !open.has(name),
     goalAtOf: (name) => goalAt[name] || null, idleDoneAt: (name) => doneAt[name] || null, idleAt: (name) => idle[name] || null, onSilent: async (x) => { silent.push(x); }, openSuggestionsOf: (name) => openSugg[name] || 0,
@@ -345,6 +345,23 @@ test('a silent tester: one nudge and one event after 1 h idle, closed 6 h after 
   x.tick(RUNS_MS);
   await x.w.onClose();
   assert.deepEqual(x.closes, [x.name], 'closed once');
+});
+
+// 2026-11-30: a quick tester posted its verdict while cbsession had not returned yet; the `started` row written after it hid the verdict,
+// so the tester was told it had given none and the manager that the code was unjudged.
+test('a verdict given while the start was still returning counts: no nudge, no close', async () => {
+  const x = await world({ verdict: null, start: async (o, w, tick) => {
+    tick(45e3);
+    assert.equal((await w.verdict({ request: req().id, verdict: 'pass', by: o.name, proof: PROOF })).status, 200);
+    tick(16e3);
+  } });
+  x.idle[x.name] = x.now();
+  x.tick(SETTLE_MAX_MS);
+  await x.w.onClose();
+  x.tick(RUNS_MS);
+  await x.w.onClose();
+  assert.deepEqual(x.silent, []);
+  assert.ok(!x.sent.some(([, t]) => /without a verdict/.test(t)));
 });
 
 test('a silent tester that is working is left alone', async () => {
