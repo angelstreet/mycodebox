@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An automatic message is no longer shown as yours** — the go-ahead on a minor choice ("The owner's rule …"), the lane hand-off line and the new-session brief showed in the owner's blue when no send was on record, and the go-ahead was kept as something the owner said, which can count as a reply to an open question; their fixed openings now mark them in the reader, terminal and side panel, whatever typed them · area: reader
+
 - **A running session stays green** — about 10 minutes after a turn ended on `STATUS: running` or `waiting`, its dot turned grey although its test run or shell was still going; it now stays green while that work is alive, and still turns grey when nothing is · area: dashboard
 
 - **A prompt jump waits for the older conversation** — clicking a prompt in the session panel while the older conversation was still loading said it was too old and did not move, and a short refresh answering first could throw the long answer away; both now wait for it, and a failed load says so · area: dashboard

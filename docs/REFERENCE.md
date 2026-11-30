@@ -3707,3 +3707,12 @@ lead with the session (else the external label, else the branch).
 A finished turn ages to `idle` after `DONE_IDLE_MS`, except when the pane ends on a hand-over STATUS line, or on `running` / `waiting`
 while something of the session's own is alive (Claude's shell footer, a background footer, or a counted background task)
 (`stall.js` `endsOnLiveWork`). It then stays `done` underneath and `public/state.js` shows it as working. With no live signal it turns idle.
+
+## Fixed openings that are never the owner's (owner, 2026-11-30)
+
+`public/prompt-sig.js` `aiSenderOf` knows the AI side's prompts from the send record and, with no record at all, from a fixed
+opening: the checks, `Manager:`, the lane result, the context summary, the go-ahead on a minor choice (`The owner's rule (<date>):`),
+the lane hand-off (`Merges are not yours or the owner's:`) and the `cbsession` start brief (`Ship rule (owner <date>):`). The reader,
+the terminal tint, the side panel and `isOwnerTyped` (what counts as the owner replying) all use it. A new text a program types
+needs an opening listed there, or a send through the server.
+
