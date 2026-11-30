@@ -9,7 +9,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
-import { fileAsk, newestPerSession, readOpenAsks, supersedeOlder } from '../owner-asks.js';
+import { appendRecord, fileAsk, newestPerSession, readOpenAsks, supersedeOlder } from '../owner-asks.js';
 import { createAskGuard } from '../ask-guard.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,6 +61,17 @@ test('a question that names the older one (supersedes) replaces it and names it'
   const sup = (await recordsOf(file)).filter((r) => r.state === 'superseded');
   assert.deepEqual(sup.map((r) => [r.id, r.by]), [['Q1', filed.id]], 'the older ask is closed by the new question');
   assert.deepEqual((await readOpenAsks(file)).map((a) => a.id), [filed.id], 'only the replacement is open');
+});
+
+// 2a: a permission is replaced only by a permission. An owner_fact may be closed on inference, so it never takes a permission's place.
+test('an owner_fact question does not supersede a permission question; it does supersede another owner_fact', async () => {
+  const fact = (n) => ({ ...ask(n), floor: 'owner_fact' });
+  const file = await ledgerIn('downgrade', [JSON.stringify(ask(1)), JSON.stringify(fact(2))]);
+  await appendRecord(file, fact(3));
+  const said = [];
+  assert.deepEqual(await supersedeOlder(file, 'S', 'Q3', { report: (m) => said.push(m) }), ['Q2']);
+  assert.deepEqual((await readOpenAsks(file)).map((a) => a.id).sort(), ['Q1', 'Q3']);
+  assert.match(said.join(' '), /Q1 \(a permission\) stays open/);
 });
 
 // 2b (owner, 2026-10-26: Q237 closed Q236, a different question): a different question of the same session leaves the

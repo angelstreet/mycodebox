@@ -61,18 +61,20 @@ export function createSendQueue({ file, now = Date.now, maxPerSession = MAX_PER_
   const view = (e) => ({
     id: e.id, session: e.session, ...(e.key !== undefined ? { key: String(e.key) } : { keys: e.keys }),
     enter: e.enter !== false, by: e.by, queuedAt: e.queuedAt, expiresAt: e.expiresAt,
+    ...(e.ownerScreen === true ? { ownerScreen: true } : {}),
     ageMin: Math.max(0, Math.round((now() - e.queuedAt) / 60000)),
   });
 
   return {
     // Park one message for `session`. Refuses (409) once the session already has maxPerSession pending rather than
     // dropping an older message the caller asked for.
-    enqueue({ session, key, keys, enter = true, by = 'owner' }) {
+    // ownerScreen: queued from the owner's dashboard (server.js fromOwnerUi, never from a request body); the delivery has no request to ask.
+    enqueue({ session, key, keys, enter = true, by = 'owner', ownerScreen = false }) {
       live();
       const pending = entries.filter((e) => e.session === session);
       if (pending.length >= maxPerSession) throw Object.assign(new Error(`queue full for ${session} (max ${maxPerSession} pending)`), { status: 409 });
       const t = now();
-      const e = { id: randomUUID(), session, ...(key !== undefined ? { key: String(key) } : { keys: String(keys ?? '') }), enter: enter !== false, by: String(by).slice(0, 40), queuedAt: t, expiresAt: t + ttlMs, seq: ++seq };
+      const e = { id: randomUUID(), session, ...(key !== undefined ? { key: String(key) } : { keys: String(keys ?? '') }), enter: enter !== false, by: String(by).slice(0, 40), ...(ownerScreen === true ? { ownerScreen: true } : {}), queuedAt: t, expiresAt: t + ttlMs, seq: ++seq };
       entries.push(e); save();
       return { ...view(e), pending: pending.length + 1 };
     },

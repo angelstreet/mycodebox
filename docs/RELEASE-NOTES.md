@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A script can no longer answer a question as you** — a send that only claimed to be yours closed a money question; a tap or typed number now counts only from the dashboard in your browser, and a permission question can no longer be swapped for a plain fact question · area: needs-you
+
 - **The session that started a session for you can close it again** — a session started at your request could be closed only by you, even when its starter had opened it by mistake (2026-11-30: a review started on the wrong model). Its own starter may now close it too; any other agent is still refused · area: sessions
 
 - **"Needs manager" now means the manager has something left to do** — a step only you can do (your own sign-in or install, or an open owner question) reads "needs you" and is in your needs-you list, also for a session the manager started; a question for such a step is no longer refused as a request for a stored value · area: sessions

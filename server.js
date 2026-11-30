@@ -2987,7 +2987,8 @@ async function harnessSend(name, text) {
   promptSenders.note(name, 'harness', String(text || ''));
   return r;
 }
-function logSend(session, by, payload) {
+// ownerScreen: this send came from the dashboard in the owner's browser (fromOwnerUi). Only such a send closes an owner ask; a `by` alone never does.
+function logSend(session, by, payload, { ownerScreen = false } = {}) {
   if (payload.key === undefined && draftHold.wasHeld(session, payload.keys || '')) return;   // parked, not sent: the queue delivery records it
   // a later owner / manager task message reopens an accepted final result; the send that records the acceptance does not
   if (payload.key === undefined && payload.accept_final !== true && isTaskMessage(by, payload.keys)) reopenFinal(session, by, String(payload.keys));
@@ -2998,10 +2999,10 @@ function logSend(session, by, payload) {
   // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
   if (payload.key === undefined) {
     const ledger = join(STATE_DIR, 'manager-owner-asks.jsonl'), stop = stallOf(session);
-    recordOwnerAnswer(ledger, { session, by, text: payload.keys })
+    recordOwnerAnswer(ledger, { session, by, ownerScreen, text: payload.keys })
       .then(async (id) => {
         if (id) { logEvent({ type: 'owner-ask-answered', session, id }); askFold.refresh(); return; }
-        const r = await recordOwnerTyped(ledger, { session, by, text: payload.keys, stop });
+        const r = await recordOwnerTyped(ledger, { session, by, ownerScreen, text: payload.keys, stop });
         if (r?.id) {
           logEvent({ type: 'owner-ask-answered', session, id: r.id, via: 'owner-typed' }); askFold.refresh();
           ownerAskClosedEvent(session, { id: r.id, via: 'owner-typed', reason: `the owner typed "${String(payload.keys).trim()}" on the card: option ${r.option}: ${r.label}` });
@@ -3090,7 +3091,7 @@ async function guardedSend(session, payload) {
   const out = payload.key !== undefined
     ? await sendKey(session, String(payload.key), { by: actorOf(payload) })
     : await sendKeys(session, payload.keys || '', payload.enter !== false, { by: actorOf(payload), queueId: payload.queueId });
-  if (actorOf(payload) !== 'harness') logSend(session, actorOf(payload), payload);
+  if (actorOf(payload) !== 'harness') logSend(session, actorOf(payload), payload, { ownerScreen: payload.ownerScreen === true });
   else {   // a held harness check (draft-hold.js): recorded as harnessSend records it
     logEvent({ type: 'send', session, by: 'harness', text: String(payload.keys || '').slice(0, 200) });
     promptSenders.note(session, 'harness', String(payload.keys || ''));
@@ -3114,7 +3115,7 @@ async function sendMany(sessions, payload, req) {
       const out = mine.key !== undefined
         ? await sendKey(session, String(mine.key), { by })
         : await sendKeys(session, mine.keys, mine.enter !== false, { by });
-      afterSend(session, () => { logSend(session, by, mine); recordChoice(req, session, by, payload); });
+      afterSend(session, () => { logSend(session, by, mine, { ownerScreen: fromOwnerUi(req, by) }); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
     } catch (err) {
       const fail = (await failureOf(err, homedir())).body;
@@ -3635,7 +3636,7 @@ async function handleHttp(req, res) {
       // message instead. The poll loop's tick delivers it at the next idle moment. No `when`: unchanged, typed now.
       if (planSend({ when, ctx: { ...sendCtxOf(session), draft: !!when && await liveDraft(session) } }).mode === 'queue') {
         if (payload.key === undefined && typeof payload.keys !== 'string') throw httpError(400, 'keys (string) or key required');
-        const entry = sendQueue.enqueue({ session, key: payload.key, keys: payload.keys, enter: payload.enter !== false, by });
+        const entry = sendQueue.enqueue({ session, key: payload.key, keys: payload.keys, enter: payload.enter !== false, by, ownerScreen: fromOwnerUi(req, by) });
         answering();
         logEvent({ type: 'send-queued', session, by, id: entry.id, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
         return json(res, 200, { ok: true, queued: true, id: entry.id, session, pending: entry.pending, expiresAt: entry.expiresAt });
@@ -3651,7 +3652,7 @@ async function handleHttp(req, res) {
           : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
-      afterSend(session, () => { logSend(session, by, payload); answering(); });
+      afterSend(session, () => { logSend(session, by, payload, { ownerScreen: fromOwnerUi(req, by) }); answering(); });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(out));
     } catch (err) {
@@ -4471,7 +4472,7 @@ async function sendQueueTick(status) {
       isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
       hasDraft: liveDraft,
-      deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id }),
+      deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
       onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },
       onError: (e, err) => console.error('[send-queue]', e.session, err.message),
     });

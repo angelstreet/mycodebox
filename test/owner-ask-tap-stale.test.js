@@ -26,13 +26,14 @@ test('an owner tap closes the open ask; a manager send or a closed ask changes n
   const dir = seed([ask(1), ask(2), ask(3), { id: 'Q3', state: 'answered', answer: 'x' }]);
   const file = join(dir, 'manager-owner-asks.jsonl');
   const text = (id) => answerText({ id }, { n: '2', label: 'no' });
-  assert.equal(await recordOwnerAnswer(file, { session: 'S2', by: 'manager-agent', text: text('Q2') }), null, 'not the owner');
-  assert.equal(await recordOwnerAnswer(file, { session: 'S3', text: text('Q3') }), null, 'already closed');
-  assert.equal(await recordOwnerAnswer(file, { session: 'manager', text: text('Q2') }), 'Q2', 'sent to the manager still counts');
+  assert.equal(await recordOwnerAnswer(file, { session: 'S2', by: 'manager-agent', ownerScreen: true, text: text('Q2') }), null, 'not the owner');
+  assert.equal(await recordOwnerAnswer(file, { session: 'S2', by: 'owner', text: text('Q2') }), null, 'by "owner" alone is a claim, not the owner screen');
+  assert.equal(await recordOwnerAnswer(file, { session: 'S3', ownerScreen: true, text: text('Q3') }), null, 'already closed');
+  assert.equal(await recordOwnerAnswer(file, { session: 'manager', ownerScreen: true, text: text('Q2') }), 'Q2', 'sent to the manager still counts');
   assert.deepEqual(await open(dir), ['Q1']);
   const last = (await readLedger(file)).records.at(-1);
   assert.equal(last.state, 'answered'); assert.equal(last.answer, 'option 2: no'); assert.equal(last.via, 'owner-tap');
-  assert.equal(await recordOwnerAnswer(file, { session: 'S2', text: text('Q2') }), null, 'a second tap writes nothing');
+  assert.equal(await recordOwnerAnswer(file, { session: 'S2', ownerScreen: true, text: text('Q2') }), null, 'a second tap writes nothing');
 });
 
 test('staleAsks lists open asks at or over the age, oldest first; closed and fresh ones are not listed', () => {
