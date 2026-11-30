@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A script that leaves out its name is no longer taken for you** — a send with no sender name counts as yours only when the dashboard itself made it (a real browser on this dashboard's page; the origin header alone, a copied browser name alone and a headless browser do not count). Anything else is logged as `unnamed`: it waits while your unsent text is in the box, closes no question of yours, answers no suggestion and accepts no result. The voice answer route follows the same rule · area: dashboard
+
 - **The load check and a live deploy say what they mean** — `codebox-spawns` states that its counts are minimums (`at least N`, `--json` field `note`), and once a self-deploy is live the first line of `integrate status` shows "live since HH:MM:SS UTC" in place of "restart pending" / "restart scheduled". · area: host
 
 - **The sender is also told when Enter does not submit a queued message** — recovery gives it one Enter and then drops it from the queue; until now only the log said so · area: sessions

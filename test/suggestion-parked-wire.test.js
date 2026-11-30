@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
+import { dashboardHeaders } from './helpers/dashboard.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,16 +45,17 @@ test('server: a parked suggestion is listed and only the owner\'s dashboard answ
   const list = await parked();
   assert.deepEqual(list.map((i) => [i.session, i.n, i.proposed, i.floor]), [['gone-session', 2, 'yes', 'money'], ['gone-session', 3, 'yes', undefined]]);
   // not the owner: the manager, or a script with no browser origin, cannot answer it
-  assert.equal((await post({ session: 'gone-session', n: 2, answer: 'yes', by: 'manager-agent' }, { origin: url })).status, 403);
+  assert.equal((await post({ session: 'gone-session', n: 2, answer: 'yes', by: 'manager-agent' }, dashboardHeaders(url))).status, 403);
   assert.equal((await post({ session: 'gone-session', n: 2, answer: 'yes' })).status, 403);
-  assert.equal((await post({ session: 'gone-session', n: 1, answer: 'yes' }, { origin: url })).status, 404);   // not parked
-  assert.equal((await post({ session: 'gone-session', n: 2, answer: 'maybe' }, { origin: url })).status, 400);
+  assert.equal((await post({ session: 'gone-session', n: 2, answer: 'yes' }, { origin: url })).status, 403);   // a script that sets only the Origin header
+  assert.equal((await post({ session: 'gone-session', n: 1, answer: 'yes' }, dashboardHeaders(url))).status, 404);   // not parked
+  assert.equal((await post({ session: 'gone-session', n: 2, answer: 'maybe' }, dashboardHeaders(url))).status, 400);
   // the owner's dashboard: recorded as the owner's
-  const ok = await post({ session: 'gone-session', n: 2, answer: 'no' }, { origin: url });
+  const ok = await post({ session: 'gone-session', n: 2, answer: 'no' }, dashboardHeaders(url));
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.deepEqual([ok.body.answer, ok.body.parked], ['no', 1]);
   // a yes for a session with no pane: the manager is told to pass it on
-  const yes = await post({ session: 'gone-session', n: 3, answer: 'yes' }, { origin: url });
+  const yes = await post({ session: 'gone-session', n: 3, answer: 'yes' }, dashboardHeaders(url));
   assert.equal(yes.status, 200, JSON.stringify(yes.body));
   assert.deepEqual(await parked(), []);
   const events = readFileSync(join(state, 'manager-events.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));

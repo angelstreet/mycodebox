@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createDraftHold } from '../draft-hold.js';
 import { createSendQueue } from '../send-queue.js';
+import { senderOf } from '../api-extras.js';
+import { BROWSER_UA } from './helpers/dashboard.js';
 import { typedDraft } from '../send-journal.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -89,6 +91,37 @@ test('a queued delivery that finds a draft stays queued; a full queue refuses', 
 test('a menu cursor is not a draft', () => {
   assert.equal(typedDraft([RULE, ' Which one?', '', ' ❯ 1. Apples', '   2. Pears', '', ' Enter to select · Esc to cancel'].join('\n')), null);
   assert.equal(typedDraft([RULE, '❯ 1. buy milk', RULE].join('\n')), '1. buy milk');   // a typed numbered line in the box stays a draft
+});
+
+test('who sent a request: its name, else the owner only for the dashboard itself', () => {
+  const host = 'dash.example:7443', own = { host, origin: `https://${host}`, 'user-agent': BROWSER_UA };
+  assert.equal(senderOf(own, {}), 'owner');
+  assert.equal(senderOf(own, undefined), 'owner');
+  assert.equal(senderOf({ ...own, 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' }, {}), 'owner', 'an installed phone app');
+  for (const [what, headers] of [
+    ['curl with the Origin header, as the watchdog sent it', { ...own, 'user-agent': 'curl/8.0' }],
+    ['a browser user agent with no Origin', { host, 'user-agent': BROWSER_UA }],
+    ['a sec-fetch-site header instead of an Origin', { host, 'user-agent': 'node', 'sec-fetch-site': 'same-origin' }],
+    ['another site', { ...own, origin: 'https://elsewhere.example' }],
+    ['an opaque origin', { ...own, origin: 'null' }],
+    ['a headless browser', { ...own, 'user-agent': BROWSER_UA.replace('Chrome', 'HeadlessChrome') }],
+    ['no headers', {}],
+  ]) assert.equal(senderOf(headers, {}), 'unnamed', what);
+  assert.equal(senderOf(own, { by: 'manager-agent' }), 'manager-agent', 'a name wins over the browser');
+  assert.equal(senderOf({}, { by: 'owner' }), 'owner');
+  assert.throws(() => senderOf(own, { by: '' }), { status: 400 });
+});
+
+test('server wiring: every route that types for a request names its sender with senderOf', () => {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  for (const [route, re] of [
+    ['send', /p\.startsWith\('\/api\/send\/'\)\) \{[\s\S]{0,500}?const by = senderOf\(req\.headers, payload\);/],
+    ['send-many', /async function sendMany\([^\n]*\n\s*const by = senderOf\(req\.headers, payload\);/],
+    ['mockup objection', /mockups\.object\(mo\[1\], \{ by: senderOf\(req\.headers, b\) \}\)/],
+    ['revert', /const by = senderOf\(req\.headers, b\);\n\s*const item = await decidedItem/],
+    ['voice', /voice\.route\([^\n]*owner: fromDashboard\(req\.headers\)/],
+  ]) assert.match(src, re, route);
+  assert.match(src, /if \(!owner && await liveDraft\(session\)\) throw httpError\(409/, 'a script answering by voice never types onto unsent text');
 });
 
 test('server wiring: both typing functions ask the hold, and every call names who types', () => {
