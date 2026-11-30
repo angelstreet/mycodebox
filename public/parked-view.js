@@ -17,3 +17,8 @@ export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
   return items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b>${(i.also || []).map((t) => ` <b>+ ${esc(name(t.session))} · ${esc(t.n)}</b>`).join('')} ${esc(i.text)}`
       + `<div class="prkbtns"><button class="prk-yes${rec(i, 'yes')}" data-a="yes">Yes</button><button class="prk-no${rec(i, 'no')}" data-a="no">No</button></div></div>`).join('');
 }
+
+// Approved for a Mac session, with no confirmation that it arrived (suggestions.js undelivered). Nothing to press: the manager passes it on.
+export function undeliveredRowsHtml(items = [], { name = (s) => s } = {}) {
+  return items.map((i) => `<div class="qrow1 und" title="Approved; nothing confirms this Mac session got it"><span class="undtag">Not delivered</span> <b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.text)}</div>`).join('');
+}

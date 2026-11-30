@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An approval for a Mac session now shows as not delivered until someone confirms it arrived**: nothing can be typed into a Mac session, and one approval was passed to another session and held with nothing showing it never arrived. The Suggestions tile and its list mark these; passing the message on is recorded as delivery only once confirmed for that session, or when the item is closed as built or dropped. Older approvals with no confirmation show too. · area: dashboard
+
 - **A test now catches scripts that would cut off piped output**: a command-line script that prints and then forces an exit now fails the tests unless it is listed with why its output stays small; `npm test` runs the check for any changed script. · area: host
 
 - **The task-doc buttons stop re-reading every session file** — every 30 s the dashboard read the newest 3 MB of each session's conversation file to find the task docs it wrote (the largest disk reader left: about 140 MB in 3 minutes over 19 sessions); it now reads only what was appended, and an unchanged file not at all, with the same result · area: dashboard

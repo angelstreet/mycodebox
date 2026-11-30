@@ -35,7 +35,7 @@ import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
-import { parkedRowsHtml } from '/parked-view.js';
+import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
@@ -1618,7 +1618,7 @@ function renderSummary() {
     .map(([k, n, t]) => `<button class="chip ${k}${state.filter.includes(k) ? ' on' : ''}" data-filter="${k}" title="${t}" aria-label="${n} ${t}">${k === 'deploy' ? icon('timer', 13, 'sticon') : `<i class="dot ${k}"></i>`}${n}</button>`)
     .join('')
     // suggestions the Opus triage parked with the owner: the phone hides the NEEDS YOU strip, so they get a chip here too (parked-view.js)
-    + ((state.parked || []).length ? `<button class="chip parked" data-parked-chip="1" title="${state.parked.length} suggestion(s) for you" aria-label="${state.parked.length} suggestions for you">${icon('note', 13, 'sticon')}${state.parked.length}</button>` : '');
+    + parkedChip(state.parked || [], state.undelivered || []);
   if (els.summary.innerHTML !== html) {
     els.summary.innerHTML = html;
     for (const b of els.summary.querySelectorAll('.chip')) {
@@ -1628,6 +1628,14 @@ function renderSummary() {
   }
   // tab title badge so the PWA / browser tab shows how many need you
   document.title = counts.waiting ? `(${counts.waiting}) mycodebox` : 'mycodebox';
+}
+
+// the phone chip: suggestions left to you, and approvals not delivered to their Mac session
+function parkedChip(parked, undelivered) {
+  const n = parked.length + undelivered.length;
+  if (!n) return '';
+  const what = [parked.length ? `${parked.length} suggestion(s) for you` : '', undelivered.length ? `${undelivered.length} approval(s) not delivered` : ''].filter(Boolean).join(', ');
+  return `<button class="chip parked" data-parked-chip="1" title="${what}" aria-label="${what}">${icon('note', 13, 'sticon')}${n}</button>`;
 }
 
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#attnPop, .anmore')) document.getElementById('attnPop')?.remove(); if (!e.target.closest('#askListPop, [data-mgr], [data-hasq], #attention .th')) { document.getElementById('askListPop')?.remove(); document.querySelector('#attention .th')?.setAttribute('aria-expanded', 'false'); } if (!e.target.closest('#parkPop, [data-parked], [data-parked-chip]')) document.getElementById('parkPop')?.remove(); if (!e.target.closest('#focusPop, [data-focus-chip]')) document.getElementById('focusPop')?.remove(); });
@@ -1684,7 +1692,7 @@ function renderAttention() {
 function renderSuggBar() {
   const el = $('#suggBar');
   if (!el) return;
-  const m = suggestionsModel(state.parked || [], { name: displayName });
+  const m = suggestionsModel(state.parked || [], { name: displayName, undelivered: state.undelivered || [] });
   if (el.dataset.key === m.key) return;
   el.dataset.key = m.key;
   el.className = `tile sg${m.idle ? ' idle' : ''}`;
@@ -1699,7 +1707,7 @@ function showParked(anchor) {
   document.getElementById('attnPop')?.remove(); document.getElementById('parkPop')?.remove(); document.getElementById('askListPop')?.remove();
   const pop = document.createElement('div');
   pop.id = 'parkPop'; pop.className = 'attnpop qpop';   // its own id: a strip redraw (markAttentionOverflow) must not close it between two answers
-  pop.innerHTML = parkedRowsHtml(state.parked || [], { name: displayName });
+  pop.innerHTML = parkedRowsHtml(state.parked || [], { name: displayName }) + undeliveredRowsHtml(state.undelivered || [], { name: displayName });
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
   document.body.appendChild(pop);
@@ -5786,10 +5794,13 @@ async function pollParked() {
   try {
     const r = await fetch('/api/suggestions/owner');
     if (!r.ok) return;
-    const items = (await r.json()).items || [];
+    const j = await r.json();
+    const items = j.items || [], undelivered = j.undelivered || [];
+    const lostKey = JSON.stringify(undelivered.map((i) => [i.session, i.n]));
     const key = JSON.stringify(items.map((i) => [i.session, i.n]));
-    if (key === state.parkedKey) return;
+    if (key === state.parkedKey && lostKey === state.undeliveredKey) return;
     state.parkedKey = key; state.parked = items;
+    state.undeliveredKey = lostKey; state.undelivered = undelivered;
     els.attention.dataset.key = '';
     renderAttention(); renderSummary();
   } catch { /* offline: keep what we had */ }
