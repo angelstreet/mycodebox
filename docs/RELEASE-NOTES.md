@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The dashboard stops re-reading the same files** — measured with a kernel trace, it read about 244 MB a minute: the manager settings ~300 times a second, the 300 KB goals file ~5 times a second, a 16 MB tail of the usage ledger every 20 s and other sessions' conversations backwards in 4 MB chunks each time they grew; the two settings files are now parsed again only when they change (a change still takes effect at once, no restart), and the ledger and conversation readers read only the appended bytes, with the same results · area: dashboard
+
 - **A server deploy now also waits for a deploy of the Pis that run a secondary server (and the other way round)** — they share one code tree there; the box list is the `serverBoxes` key of manager.json per environment (default vpt-pi1 and vpt-pi4) · area: deploy
 
 - **A host deploy no longer blocks a server deploy of the same environment** — the deploy queue now has one lane per target (server, frontend, each host); a full deploy waits for all of them and holds them; `perTargetQueues: false` in manager.json restores the two lanes per environment · area: deploy

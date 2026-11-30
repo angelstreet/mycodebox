@@ -2,7 +2,7 @@
 // The plan's 5h window looks counted in model CALLS, not tokens (each call re-reads ~200K of cached context), so the
 // meter ranks sessions by calls and shows new tokens (input+output) and cache reads next to them. MiniMax is unpriced,
 // so nothing here is money. Pure functions plus a small cached reader; nothing here changes a session.
-import { readLedgerTail } from './usage-window.js';
+import { createLedgerTailReader } from './usage-window.js';
 
 const H = 3600000, MIN = 60000;
 export const WINDOW_MS = 5 * H;
@@ -106,7 +106,7 @@ export function newPollAlerts(snap, config, told, now = Date.now()) {
 }
 
 // Cached snapshot over the ledger tail. quota: () => plan list (quota.get()); cfg: () => meterConfig; isManager: (name) => bool.
-export function createMinimaxMeter({ ledgerFile, quota, config = () => METER_DEFAULTS, isManager = () => false, ttlMs = 20000, now = () => Date.now(), read = readLedgerTail } = {}) {
+export function createMinimaxMeter({ ledgerFile, quota, config = () => METER_DEFAULTS, isManager = () => false, ttlMs = 20000, now = () => Date.now(), read = createLedgerTailReader() } = {}) {   // read: only the appended bytes after the first call
   let cached = null, at = 0;
   const resetsAt = () => {
     const p = (quota?.()?.plans || []).find((x) => x.plan === 'minimax');
