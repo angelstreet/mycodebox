@@ -9,20 +9,24 @@ import { fileURLToPath } from 'node:url';
 const SELF = fileURLToPath(import.meta.url);
 const DIR = dirname(SELF);
 
-// A start is 'new-session' as the first argument of a call or of an argv list; tmux named inside a shell-command string is not one.
-const START = /[([]\s*['"]new-session['"]/;
+// A start is read from the text, wherever it stands: new-session as any argument or inside a command string, the `new` alias and
+// start-server. A line that only holds such text as data (never run) ends in `// not a tmux start`. Not read: a command put
+// together at run time, a shortened command name, a start inside a helper file.
+const START = /(?<![\w./-])(?:new-session|start-server)(?![\w.-])|['"`]new['"`]\s*,\s*['"`]-|\btmux\b[^\n]*?\snew\s+-/;
+const DATA = /^.*\/\/ not a tmux start\s*$/gm;
+// a private server by name or socket path, as an argument ('-L', name) or in a command string (tmux -L name)
+const NAMED = /['"`]-[LS]['"`]\s*,|-L \$\{|-L "\$|\btmux\b[^\n]*?\s-[LS]\s/;
 const CALL = /reapTmuxWhenGone\(/;
 
 // -> what is wrong with a test file's source, or null. Order is read by position in the file, so a start wrapped in a function
 // has to be defined below the call too.
 function problem(source) {
-  const s = source.replace(/^\s*\/\/.*$/gm, '');   // a comment naming either is not code
-  const named = /(?:'-L',|-L \$\{|-L "\$)/.test(s);
+  const s = source.replace(DATA, '').replace(/^\s*\/\/.*$/gm, '');   // a comment naming either is not code
+  const named = NAMED.test(s);
   const ownDir = /TMUX_TMPDIR/.test(s) && /\/usr\/bin\/tmux|command -v tmux|which tmux/.test(s);   // a stub tmux names neither
-  if (!/new-session/.test(s) || !(named || ownDir)) return null;
+  if (!START.test(s) || !(named || ownDir)) return null;
   const at = (re, text) => text.search(re);
   if (at(CALL, s) < 0) return 'no reapTmuxWhenGone call';
-  if (at(START, s) < 0) return "no start the guard can read (pass 'new-session' as the first argument)";
   // the whole file, then each top-level test on its own: a later test starts its own server after its own call
   for (const part of [s, ...s.split(/^(?=test\()/m)]) {
     const call = at(CALL, part), start = at(START, part);
@@ -47,5 +51,33 @@ test('the guard fails on a missing call and on a call that comes after the start
   assert.match(problem(head + start + call), /before the reapTmuxWhenGone call/);
   assert.match(problem(`${head}// reapTmuxWhenGone(SOCK) comes later\n${start}${call}`), /before the reapTmuxWhenGone call/);
   assert.match(problem(head + inTest(call + start) + inTest(start + call)), /before the reapTmuxWhenGone call/);
-  assert.match(problem(`${head}${call}run('tmux new-session -d');\n`), /no start the guard can read/);
+});
+
+test('the guard reads a start however it is written, also with a later plain one after the call', () => {
+  const call = 'reapTmuxWhenGone(SOCK);\n';
+  const later = "execFileSync(TMUX, ['new-session', '-d']);\n";
+  const head = "execFileSync(TMUX, ['-L', SOCK, 'kill-server']);\n";
+  const ways = [
+    "execFileSync('tmux', ['-L', SOCK, 'new-session', '-d']);",
+    "tmux('-f', '/dev/null', \"new-session\", '-d');",
+    "execFileSync('tmux', [\n  '-L', SOCK,\n  'new-session', '-d']);",
+    "execSync('tmux new-session -d');",
+    'execSync(`tmux -L ${SOCK} new-session -d`);',
+    "execFileSync('sh', ['-c', 'cd /tmp && tmux new-session -d']);",
+    "tmux('new', '-d');",
+    "execFileSync('tmux', ['-L', SOCK, 'new', '-s', 'x']);",
+    "execSync('tmux -L x new -d');",
+    "tmux('start-server');",
+  ];
+  for (const way of ways) {
+    assert.match(String(problem(`${head}${way}\n${call}${later}`)), /before the reapTmuxWhenGone call/, way);
+    assert.match(String(problem(`${head}${way}\n`)), /no reapTmuxWhenGone call/, way);
+    assert.equal(problem(`${head}${call}${way}\n`), null, way);
+  }
+  // the private server is named only inside the command string
+  assert.match(String(problem("execSync('tmux -L abc new-session -d');\n")), /no reapTmuxWhenGone call/);
+  assert.match(String(problem("execFileSync('tmux', [\"-S\", path, 'new-session']);\n")), /no reapTmuxWhenGone call/);
+  // marked data is not a start; names that only contain the words are not either
+  assert.equal(problem(`${head}  'tmux new-session -d',   // not a tmux start\n${call}${later}`), null);
+  assert.equal(problem(`${head}import x from '../public/new-session-error.js';\nread('new-session.js'); const a = ['new', 'old'];\n${call}${later}`), null);
 });

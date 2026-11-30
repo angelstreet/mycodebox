@@ -2560,7 +2560,9 @@ For that case every test file that starts a private tmux server calls `reapTmuxW
 `reapTmuxWhenGone('default', <dir>)` (the real tmux under its own `TMUX_TMPDIR`). The watcher ends a server by socket path: with that dir gone, tmux falls back to `/tmp`.
 Call the helper (`test/helpers/reap-tmux.js`) before the first `new-session`: a watcher outside the process group ends that server once the test process is gone,
 however it ended; `test/tmux-reap-guard.test.js` fails on a file that starts one without it, or calls it after the start (the file as a whole and each top-level test,
-read by position; pass `'new-session'` as the first argument so the guard sees the start) (bug-bf40f5b6, 2026-11-30). A test's own cleanup of a `default` server
+read by position) (bug-bf40f5b6, 2026-11-30). The guard reads a start however it is written: `new-session` as any argument or in a command
+string, the `new` alias, `start-server`; a line holding such text as data that never runs ends in `// not a tmux start`. It does not read a
+command put together at run time, a shortened command name or a start inside a helper file. A test's own cleanup of a `default` server
 names the socket path too (`tmux -S <dir>/tmux-<uid>/default kill-server`), for the same fallback.
 
 **A run whose output reader goes away** also ends its tests and sweeps (2026-11-30): a dashboard restart takes the pipes of a lane run with it, and

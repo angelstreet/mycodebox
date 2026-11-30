@@ -41,7 +41,7 @@ test('typing into another agent session is refused in every form the command lin
     'tmux -L default send-keys -t other hi',
     'tmux -S /tmp/tmux-1000/default send-keys -t other hi',
     'if true; then tmux send-keys -t other hi; fi',
-    "tmux new-session -d -s fresh claude && sleep 9 && tmux send-keys -t fresh 'yes'",
+    "tmux new-session -d -s fresh claude && sleep 9 && tmux send-keys -t fresh 'yes'",   // not a tmux start
   ]) {
     const r = guard(cmd);
     assert.equal(r?.rule, 'send-keys', cmd);
@@ -67,7 +67,7 @@ test('own pane, helpers, private servers, zz- sessions, other boxes and mere men
     'tmux send-keys -t "$TMUX_PANE" Enter',
     'tmux send-keys Enter',
     'tmux send-keys -t helper "ls" Enter',
-    'tmux new-session -d -s helper2 bash && tmux send-keys -t helper2 ls Enter',
+    'tmux new-session -d -s helper2 bash && tmux send-keys -t helper2 ls Enter',   // not a tmux start
     'tmux -L probe send-keys -t other hi',
     'tmux -Lprobe send-keys -t other hi',
     'tmux -S /tmp/x/sock send-keys -t other hi',
