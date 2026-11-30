@@ -2924,6 +2924,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return out;
     },
     get: (id) => (reqs.has(id) ? view(reqs.get(id)) : null),
+    // every request stamped with this task, newest first (tester-worker.js openParts)
+    ofTask: (task) => [...reqs.values()].filter((x) => task && x.task === task).sort((a, b) => b.seq - a.seq).map(view),
     // every request's repo, state and times (GET /api/integration/stats): no tails, no views
     records: () => [...reqs.values()].map((x) => ({ repo: x.repo, state: x.state, createdAt: x.createdAt, startedAt: x.startedAt, endedAt: x.endedAt })),
     // when this session's requests sat queued -> [[fromMs, toMs | null]] for the time box (status-honesty.js laneWaitOf)

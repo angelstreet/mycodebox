@@ -1390,13 +1390,15 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   },
   sendToSession: (name, text) => harnessSend(name, text),
   requestOf: (id) => integrationLane.get(id),
+  requestsOf: (task) => integrationLane.ofTask(task),
+  eventsOf: (task) => tasks.history(task),
   reopen: (task, o) => tasks.reopen(task, o),
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
   log: { error: (...a) => console.error(...a) } });
-// a deferred line whose day came gets its tester even when the task is not deployed again
-setInterval(() => testerWorker.onDue(tasks.read()).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
+// a deferred line whose day came, or a held line whose parts are all in, gets its tester even when the task is not deployed again
+setInterval(() => testerWorker.onDue(tasks.read()).then(() => testerWorker.onHeld(tasks.read())).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
 // Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.
 // manager.json `codeReviewTrial`: { mode: off (default) | dry | report, repos, model (fable), maxPerDay (40), risky }.
 const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => liveManagerKey('codeReviewTrial'),
@@ -1591,7 +1593,10 @@ function deferLine(res, req, body = {}) {
   const by = actorOf(body);
   if (by !== 'manager-agent' && !fromOwnerUi(req, by)) throw httpError(403, 'only the manager agent or the owner defers a task line');
   const r = testerWorker.defer({ ...body, by });
-  if (r.body.ok) logEvent({ type: 'task-line-deferred', task: r.body.task, line: r.body.line, until: r.body.until, by });
+  if (r.body.ok && r.body.released) {
+    logEvent({ type: 'task-part-released', task: r.body.task, part: r.body.released, by });
+    testerWorker.onHeld(tasks.read()).catch((e) => console.error('[tester]', e.message));
+  } else if (r.body.ok) logEvent({ type: 'task-line-deferred', task: r.body.task, line: r.body.line, until: r.body.until, by });
   return json(res, r.status, r.body);
 }
 async function answerParked(req, body = {}) {
@@ -4271,7 +4276,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
       tasks.lane(r, e);
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
       if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) tasks.reopen(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
-      if (e?.final) testerWorker.onLane(r, e).catch((err) => console.error('[tester]', err.message));
+      if (e?.final) testerWorker.onLane(r, e).then(() => testerWorker.onHeld(tasks.read())).catch((err) => console.error('[tester]', err.message));
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
     return integrationHooks.notify(r, e);
