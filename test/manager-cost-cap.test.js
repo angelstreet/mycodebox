@@ -282,7 +282,8 @@ test('manager-fresh.sh: a usage-limit stop closes the menu and restarts although
   const r = freshRun({ state: 'error', env: { MANAGER_FRESH_LIMIT: '1' } });
   assert.equal(r.status, 0, r.stderr);
   const keys = r.calls.filter(([c, ...a]) => c === 'tmux' && a[0] === 'send-keys').map((c) => c.at(-1));
-  assert.deepEqual(keys.slice(0, 2), ['Escape', 'C-u']);
+  assert.equal(keys[0], 'Escape');
+  assert.ok(!keys.includes('C-u'), 'nothing clears the box');
   assert.ok(r.calls.some(([c, ...a]) => c === 'curl' && a.includes('{"keys":"/exit","enter":true,"by":"manager-fresh"}')));
   assert.match(r.sent.at(-1), /^Fresh start of the AI manager/);
 });
@@ -294,6 +295,14 @@ test('manager-fresh.sh: a held /exit (a person typed something) is cancelled and
   const refused = freshRun({ env: { MANAGER_FRESH_WAIT_TRIES: '1', FAKE_EXIT_REPLY: '{"ok":false,"error":"x"}' } });
   assert.equal(refused.status, 3, refused.stderr);
   for (const r of [held, refused]) assert.ok(!r.calls.some(([c, ...a]) => c === 'tmux' && a[0] === 'send-keys'), 'nothing typed');
+});
+
+test('manager-fresh.sh: a usage-limit stop with unsent text only presses Escape: nothing cleared, submitted or launched', () => {
+  const r = freshRun({ state: 'error', env: { MANAGER_FRESH_LIMIT: '1', FAKE_EXIT_REPLY: '{"ok":true,"queued":true,"held":"draft","id":"abc-123","session":"manager","pending":1}' } });
+  assert.equal(r.status, 3, r.stderr); assert.match(r.stdout, /unsent text.*not restarted/);
+  assert.deepEqual(r.calls.filter(([c, ...a]) => c === 'tmux' && a[0] === 'send-keys').map((c) => c.at(-1)), ['Escape']);
+  assert.ok(r.calls.some(([c, ...a]) => c === 'curl' && a.includes('DELETE')), 'the parked /exit is cancelled');
+  assert.deepEqual(r.sent, [], 'no kickoff');
 });
 
 test('manager-fresh.sh: the cap reason is named in the kickoff, which still points at the open items; the restart is stamped', () => {

@@ -60,8 +60,9 @@ if [ "$NOW" = 1 ] && [ "$dead" = 1 ]; then
   echo "manager pane has no claude process: relaunching now (--now)"
 else
   if [ "${MANAGER_FRESH_LIMIT:-}" = 1 ]; then
-    # A usage-limit stop is never "idle" on the board (a menu, an error); Escape closes the menu, C-u drops a half-typed line.
-    tmux send-keys -t "=$S:" Escape; sleep 2; tmux send-keys -t "=$S:" C-u
+    # A usage-limit stop is never "idle" on the board (a menu, an error); Escape closes the menu. Nothing clears the box: a person's
+    # half-typed text stays, and the dashboard then holds the /exit below.
+    tmux send-keys -t "=$S:" Escape; sleep 2
   else
   # "waiting ok" counts as restartable: the state lives in files, so a manager that ended its turn on a
   # needs-owner question keeps everything it wrote and just needs its loop restored.
