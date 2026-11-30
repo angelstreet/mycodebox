@@ -355,30 +355,63 @@ export function recommendOf(recommend) {
 
 // ---- a value we may already hold is never asked for blind (2026-11-30, Q340) ----
 // Q340 asked the owner to type two CI secrets into GitHub because "GitHub never shows them"; our own server settings held
-// them, and the session waited about 8 h. A credentials ask that has the owner hand over a value must say where an existing
+// them, and the session waited about 8 h. An ask that has the owner hand over a secret (any floor) must say where an existing
 // copy was searched for and why it cannot be used. Names and places only: a value in either line is refused, never echoed.
 // A one-time code is not a stored value: there is no copy to find.
-const ONE_TIME_CODE_RE = /\b(?:sms|one[- ]time|verification|2fa|otp|\d[- ]digit)\s+(?:code|password|passcode)s?(?:\s+(?:for|to)\s+(?:the\s+)?(?:log ?in|sign[- ]?in))?/gi;
-const HANDOVER_RE = /\b(?:add(?:s|ed|ing)?|enter(?:s|ed|ing)?|types?(?!\s+of\b)|pastes?|provid(?:e|es|ed|ing)|suppl(?:y|ies|ied)|giv(?:e|es|en|ing)|fill(?:s|ed)?|input|puts?|send(?:s|ing)?|sets?(?!\s+of\b)|creat(?:e|es)|generat(?:e|es)|shares?)\b/gi;
-const VALUE_WORD_RE = /\b(?:secrets?|passwords?|passphrases?|tokens?|keys?|credentials?|certificates?|certs?|logins?(?!\s+page)|values?)\b/i;
-const VALUE_NAME_RE = /\b[A-Z0-9_]*_(?:SECRET|TOKEN|KEY|PASSWORD|PASS|LOGIN|CREDENTIALS?|URL|DSN)S?\b/;
-const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,20}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\b(?:do not|don't|never|no need to)\s+)$/i;
-const FROM_OWNER_RE = /\b(?:secrets?|passwords?|passphrase|tokens?|keys?|credentials?|certificate|values?)\b[^.;|]{0,40}\bfrom you\b|\bneeds?\s+your\s+(?:[\w-]+\s+){0,3}(?:secrets?|passwords?|passphrase|tokens?|keys?|credentials?|certificate|login)\b/i;
-export function asksOwnerForValue(text) {
+const ONE_TIME_CODE_RE = /\b(?:(?:sms|one[- ]time|verification|2fa|otp|\d[- ]digit)\s+(?:code|password|passcode)s?(?:\s+(?:for|to)\s+(?:the\s+)?(?:log ?in|sign[- ]?in))?|\d\s+digits)\b/gi;
+const HANDOVER_RE = /\b(?:add(?:s|ed|ing)?|enter(?:s|ed|ing)?|types?(?!\s+of\b)|pastes?|provid(?:e|es|ed|ing)|suppl(?:y|ies|ied)|giv(?:e|es|en|ing)|fill(?:s|ed)?|input|puts?|send(?:s|ing)?|sets?(?!\s+of\b)|creat(?:e|es)|generat(?:e|es)|shares?|copy|copies|uploads?|saves?|updates?|stores?)\b/gi;
+// moving a value we hold: "I copy ..." is the asker describing its own work, not a request to the owner
+const OWN_WORK_VERB_RE = /^(?:copy|copies|uploads?|saves?|updates?|stores?)$/i;
+// Any "key" is a secret unless it is one of these: a list of secret kinds is never complete (Stripe, OpenAI, signing ... got
+// through one), a list of keys that are not secrets errs toward asking for the two lines.
+const PLAIN_KEY_BEFORE = '(?:remote|remote[- ]control|ir|infrared|keyboard|arrow|number|digit|colou?r|channel|volume|power|home|back|menu|media|hot|shortcut|function|primary|foreign|unique|sort|cache|config|dictionary|translation|i18n|map|object|json|idempotency)';
+const PLAIN_KEY_AFTER = '(?:press(?:es)?|strokes?|events?|bindings?|codes?|frames?|names?|metrics?|points?|findings?|steps?|features?|reasons?|questions?|facts?|results?|items?|things?|differences?|lines?)';
+const SECRET_KEY = `(?<!\\b${PLAIN_KEY_BEFORE}[ _-])keys?\\b(?![ -]${PLAIN_KEY_AFTER}\\b)`;
+const SECRET_WORDS = `(?:secrets?|passwords?|passphrases?|tokens?|api[ _-]?keys?|${SECRET_KEY}|credentials?|certificates?|certs?|logins?(?!\\s+page)`
+  + '|(?:database|db|webhook|connection)[ _-](?:urls?|strings?)|(?:recovery|seed)[ _-](?:phrases?|codes?)|service[- ]account (?:file|json))';
+// a *_URL setting is a secret only where such a URL carries a password or token
+const SECRET_NAME = '(?:[A-Z0-9_]*_(?:SECRET|TOKEN|KEY|PASSWORD|PASSPHRASE|PASS|PWD|PIN|PAT|COOKIE|LOGIN|CREDENTIALS?|DSN)S?'
+  + '|(?:[A-Z0-9_]*_)?(?:DATABASE|DB|POSTGRES|PG|MYSQL|MONGO|MONGODB|REDIS|AMQP|SMTP|WEBHOOK|CONNECTION)_(?:URL|URI|STRING)S?)';
+// Under the credentials floor any "key", "value" or *_URL setting counts too; under another floor only what names a secret
+// does (a remote's key or a value in a price list is not one).
+function valueWords(secretOnly) {
+  const words = secretOnly ? SECRET_WORDS : `(?:${SECRET_WORDS}|keys?|certs?|values?)`;
+  const name = secretOnly ? SECRET_NAME : `(?:${SECRET_NAME}|[A-Z0-9_]*_URLS?)`;
+  return {
+    word: new RegExp(`\\b${words}\\b`, 'i'),
+    name: new RegExp(`\\b${name}\\b`),
+    fromOwner: new RegExp(`\\b${words}\\b[^.;|]{0,40}\\bfrom you\\b|\\bneeds?\\s+your\\s+(?:[\\w-]+\\s+){0,3}${words}\\b`
+      + `|\\b(?:what(?:'s| is| are)|tell (?:me|us))\\s+(?:the|your)\\s+(?:[\\w-]+\\s+){0,2}${SECRET_WORDS}\\b(?!\\s+(?:policy|rule|file|rotation|screen|page|for\\b))`, 'i'),
+  };
+}
+const ANY_VALUE = valueWords(false), SECRET_VALUE = valueWords(true);
+const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,40}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\byes,\s+(?:and\s+)?|\b(?:controller|dongle|blaster|emitter)\s+(?:(?:now|still)\s+)?|\b(?:do not|don't|never|no need to)\s+)$/i;
+export function asksOwnerForValue(text, { secretOnly = false } = {}) {
   const s = String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code');
-  if (FROM_OWNER_RE.test(s)) return true;
+  const re = secretOnly ? SECRET_VALUE : ANY_VALUE;
+  if (re.fromOwner.test(s)) return true;
   for (const m of s.matchAll(HANDOVER_RE)) {
-    if (NOT_THE_OWNER_RE.test(s.slice(Math.max(0, m.index - 50), m.index))) continue;
-    // the rest of the same sentence or option, so a verb never borrows a noun from the next one (".env" ends nothing)
-    const rest = s.slice(m.index + m[0].length).split(/[.?!](?=\s|$)|[;|\n]/)[0].slice(0, 80);
-    if (VALUE_WORD_RE.test(rest) || VALUE_NAME_RE.test(rest)) return true;
+    const before = s.slice(Math.max(0, m.index - 70), m.index);
+    if (NOT_THE_OWNER_RE.test(before) || (OWN_WORK_VERB_RE.test(m[0]) && /\bI(?:\s+will)?\s+$/.test(before))) continue;
+    // the rest of the same sentence or option, so a verb never borrows a noun from the next one (".env" ends nothing);
+    // what follows a one-time code ("type the 6 digits, and the login lasts ...") is not what is handed over
+    const rest = s.slice(m.index + m[0].length).split(/[.?!](?=\s|$)|[;|\n]|one-time code/)[0].slice(0, 80);
+    if (re.word.test(rest) || re.name.test(rest)) return true;
   }
   return false;
 }
 
-// What a value looks like: an assignment, a URL with a password, a known key prefix, or a long random string.
+// What a value looks like: an assignment, a short one written after a setting name, a URL with a password, a known key
+// prefix, or a long random string. A plain word after a name ("FAKE_TOKEN: absent") cannot be told from prose.
+const AFTER_NAME_RE = /(?:\b[A-Z][A-Z0-9]*_[A-Z0-9_]+|`[^`]+`)\s*(?::|->|\bis\b|\bwas\b|\bequals\b|\bset to\b)\s*["']?([^\s"',;()<>]+)/g;
+const isShortValue = (t) => {
+  const w = t.replace(/[.:]+$/, '');
+  if (w.length < 5 || /[\/\\]|\.(?:env|json|ya?ml|toml|conf|ini|txt|pem|p12)$|^[a-z]+(?:-[a-z0-9]+)+$|^[A-Z0-9_]+$/.test(w)) return false;
+  return (/[A-Za-z]/.test(w) && /\d/.test(w)) || /[@#$%^&*]/.test(w);
+};
 export function looksLikeValue(text) {
   const s = String(text || '');
+  if ([...s.matchAll(AFTER_NAME_RE)].some((m) => isShortValue(m[1]))) return true;
   if (/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+=["']?[^\s"',;)<]{4,}/.test(s)) return true;
   if (/:\/\/[^\s/:@]+:[^\s/@]+@/.test(s) || /\b(?:sk-|ghp_|gho_|github_pat_|xox[abp]-|eyJ)[A-Za-z0-9._-]{12,}/.test(s)) return true;
   return (s.match(/[A-Za-z0-9+_=-]{24,}/g) || []).some((t) => /^[0-9a-f]{32,}$/i.test(t) || (/\d/.test(t) && /[a-z]/.test(t) && /[A-Z]/.test(t)));
@@ -437,7 +470,10 @@ export function checkAsk({ question, what, options, recommend, floor, why, searc
   if (isBareTermList(y)) return { ok: false, why: '--why is a list of technical terms: say in one plain line what could be lost, exposed or restarted (why it is yours)' };
   if (!FLOOR_RISK[floor].test(y)) return { ok: false, why: `--why does not name the "${floor}" risk: say in one plain line what could be lost, exposed or restarted` };
   if (!FLOOR_HINT[floor].test(`${q} ${w} ${y}`)) return { ok: false, why: `--why does not show why the "${floor}" floor applies: say in one line what makes this a hard-floor item` };
-  if (floor === 'credentials' && asksOwnerForValue([q, w, ...opts].join(' | '))) return checkExistingCopy({ searched, whyNotReuse });
+  // whatever floor is named, so another floor is no way around it; the two lines are checked whenever they are given,
+  // because they are stored
+  if (asksOwnerForValue([q, w, ...opts].join(' | '), { secretOnly: floor !== 'credentials' })) return checkExistingCopy({ searched, whyNotReuse });
+  if (looksLikeValue(searched) || looksLikeValue(whyNotReuse)) return { ok: false, why: '--searched or --why-not-reuse holds what looks like a value (not repeated here): names and places only' };
   return { ok: true };
 }
 

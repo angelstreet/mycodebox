@@ -98,7 +98,12 @@ export function failingFiles(text, root = '') {
 }
 // The command that re-runs some test files on the target alone: `baseTest` from the config, else `<test> --` for a test command that ends in npm test.
 export const baseTestCmd = (c) => (c.baseTest === false ? null : c.baseTest || (/(^|&&\s*)npm (run )?test$/.test(c.test || '') ? `${c.test} --` : null));
-export const MAIN_RED_RETRIES = 3;
+// A main_red chain is retried on every move of the target for this long after its first return, then stopped with a notice
+// (2026-11-30: a count of 3 was spent by unrelated merges while main stayed red, and the branch was never merged).
+export const MAIN_RED_MAX_MS = 24 * 3600e3;
+// With no failing test files to name (a test command that is not node's), the whole test command runs on the target instead, only
+// when the repo sets its own `baseTest` (a command that always fails cannot be told from a red main). -> command | null (off)
+export const baseWholeCmd = (c) => (typeof c.baseTest === 'string' && c.baseTest ? c.baseTest : null);
 
 export function testFailure(text, chars = 6000) {
   const t = redact(String(text ?? ''));
@@ -508,7 +513,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
   worktreeCleanup = () => true, liveCwds = async () => [], leaseHeld = async () => false, liveCheckouts = [],
-  pollMs = 15_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), restart = createTmuxRestart(), pidAlive = waiterAlive,
+  pollMs = 15_000, mainRedPollMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), restart = createTmuxRestart(), pidAlive = waiterAlive,
   cliCopy = null,   // path of the installed `integrate` copy a self deploy keeps current; null = off
   docReads = undefined } = {}) {   // the recorder's command prefix; null = off (undefined: found once, defaultDocReads)
   const run = runGiven || createDefaultRun({ groupsDir });
@@ -523,13 +528,17 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // -> a Ret, or null (not main red, no file names to re-run, or the check itself could not run: the plain red return stands).
   const baseRuns = new Map();      // `${targetSha} ${files}` -> Promise<{ failing } | null>: one base run per red target per batch
   async function mainRedRet(r, c, targetSha, failing, logFile, tail) {
-    const cmd = baseTestCmd(c);
-    if (!cmd || !failing?.length || !targetSha) return null;
+    failing = failing || [];
+    if (!targetSha) return null;
     let text = tail || '';
     try { if (logFile) text = fs.readFileSync(logFile, 'utf8'); } catch { /* the tail stands in */ }
-    const files = failingFiles(text, wtPath(r));
-    if (!files.length) return null;
-    const k = `${targetSha} ${files.join(' ')}`;
+    const files = failing.length ? failingFiles(text, wtPath(r)) : [];
+    // named node test files: those files alone (the npm test selection on the target alone would pick nothing); else the whole
+    // command, except an npm test lane without its own baseTest (the selection on the target would run nothing, or everything)
+    const fileCmd = baseTestCmd(c), whole = !(files.length && fileCmd);
+    const cmd = !whole ? `${fileCmd} ${files.map(sq).join(' ')}` : baseWholeCmd(c);
+    if (!cmd) return null;
+    const k = `${targetSha} ${whole ? '*' : files.join(' ')}`;
     if (!baseRuns.has(k)) baseRuns.set(k, (async () => {
       const bw = path.join(dir, 'wt', `${r.id}-base`), tmpd = path.join(dir, 'tmp', `${r.id}-base`);
       try {
@@ -541,12 +550,13 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
             const i = await run(INSTALL_CMD, { cwd: bw, timeoutMs: c.testTimeoutMin * 60_000, env: { CI: '1' } });
             if (i.code !== 0 || i.timedOut) return { ok: false, tail: i.out, info: { skipped: 'install' } };
           }
-          const res = await run(`${cmd} ${files.map(sq).join(' ')}`, { cwd: bw, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
+          const res = await run(cmd, { cwd: bw, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
             env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });
-          const base = res.code === 0 || res.timedOut ? [] : testFailure(res.out).failing;
-          return { ok: true, tail: testFailure(res.out).tail, info: { code: res.code, failing: base } };
+          const red = res.code !== 0 && !res.timedOut;
+          const base = red ? testFailure(res.out).failing : [];
+          return { ok: true, tail: testFailure(res.out).tail, info: { code: res.code, red, failing: base } };
         });
-        return s.ok ? { failing: s.info?.failing || [] } : null;
+        return s.ok ? { red: !!s.info?.red, failing: s.info?.failing || [] } : null;
       } catch (e) { if (e instanceof Ret) throw e; log('base test failed', r.id, e?.message); return null; }
       finally {
         await G(r, c, ['worktree', 'remove', '--force', bw]).catch(() => {});
@@ -555,24 +565,38 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     })());
     const base = await baseRuns.get(k);
     if (baseRuns.size > 20) baseRuns.delete(baseRuns.keys().next().value);
-    if (!base || !failing.every((n) => base.failing.includes(n))) return null;
+    if (!base?.red) return null;
+    // names on both sides: every failing one fails on the target too. Names on one side only: the target is red as well, and the
+    // retry runs the whole test again once the target moves, so a failure of the branch's own still comes back then.
+    // (a named test file the target lacks gives no names there: not main red)
+    if (failing.length && (base.failing.length || !whole) && !failing.every((n) => base.failing.includes(n))) return null;
     const shown = failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ') + (failing.length > 3 ? '; …' : '');
-    return new Ret(`main is red: the ${failing.length} failing test${failing.length > 1 ? 's' : ''} (${shown}) fail on ${c.target} ${targetSha.slice(0, 12)} without this branch; nothing to fix on the branch, the lane queues it again when ${c.target} moves`,
-      tail, { failing, outcome: 'main_red', mainRed: { targetSha, files, at: iso() } });
+    const what = failing.length ? `the ${failing.length} failing test${failing.length > 1 ? 's' : ''} (${shown}) fail` : 'the test command fails';
+    return new Ret(`main is red: ${what} on ${c.target} ${targetSha.slice(0, 12)} without this branch; nothing to fix on the branch, the lane queues it again when ${c.target} moves`,
+      tail, { failing, outcome: 'main_red', mainRed: { targetSha, files, whole, at: iso(), since: r.mainRedSince || iso() } });
   }
-  // A request returned `main_red` is queued again, as a new request, once the target has moved past the red commit; never when a
-  // later request for the same branch exists (its author re-requested), and at most MAIN_RED_RETRIES times in a chain.
+  // A request returned `main_red` is queued again, as a new request, each time the target moves past the red commit, for
+  // MAIN_RED_MAX_MS after the chain's first return (stopMainRed then says so); never when a later request for the same branch exists
+  // (its author re-requested). The approval it carried (a manager's or the owner's, bound to its commit) goes with it: the lane
+  // checks it against the branch tip as for any request (approvalStale).
+  const redSince = (r) => Date.parse(r.mainRed?.since || r.mainRed?.at || r.endedAt || '') || 0;
   function retryMainRed(repo, tip) {
     for (const r of [...reqs.values()]) {
       if (r.repo !== repo || r.state !== 'returned' || r.outcome !== 'main_red' || r.retriedAs || !r.mainRed || !tip || r.mainRed.targetSha === tip) continue;
       if ([...reqs.values()].some((x) => x.repo === repo && x.branch === r.branch && x.seq > r.seq)) continue;
+      if (now() - redSince(r) > MAIN_RED_MAX_MS) continue;   // stopMainRed tells the session
       const n = (r.mainRedRetry || 0) + 1;
-      if (n > MAIN_RED_RETRIES) continue;
       try {
+        const again = `again after main moved: ${r.id} was returned because ${r.target} ${r.mainRed.targetSha.slice(0, 12)} was red (retry ${n})`;
         const q = api.enqueue({ repo, branch: r.branch, session: r.session, forSession: r.forSession, worktree: r.worktree,
           deploy: r.deployExplicit ? r.deployScope : undefined, external: r.externalLabel || undefined, by: 'lane',
-          note: `again after main moved: ${r.id} was returned because ${r.target} ${r.mainRed.targetSha.slice(0, 12)} was red (retry ${n} of ${MAIN_RED_RETRIES})`,
-          mainRedOf: r.id, mainRedRetry: n });
+          note: [r.note, again].filter(Boolean).join('\n').slice(-500),
+          mainRedOf: r.id, mainRedRetry: n, mainRedSince: r.mainRed.since || r.mainRed.at });
+        const x = reqs.get(q.id);
+        if (x && !x.approvedBy && !x.ownerApproval) {
+          for (const f of ['approvedBy', 'approvedAt', 'approvedSha', 'ownerApproval', 'migrationApplied', 'migrationAppliedBy', 'migrationAppliedAt']) if (r[f] !== undefined) x[f] = r[f];
+          persist(x);
+        }
         r.retriedAs = q.id; persist(r);
         log('main red: queued again', r.id, '->', q.id);
       } catch (e) { log('main red retry failed', r.id, e?.message); }
@@ -725,7 +749,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
       priority: 'high', url: '/?integration=1', session: r.session || undefined });
   }
-  let realertTimer = null;
+  let realertTimer = null, mainRedTimer = null;
   // A picked request: the older queued ones it passed count one more pass; its priority is spent.
   function picked(r) {
     for (const x of reqs.values()) if (x.repo === r.repo && x.state === 'queued' && x !== r && x.seq < r.seq) passedOver.set(x.id, (passedOver.get(x.id) || 0) + 1);
@@ -1717,6 +1741,26 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
   // A deployed change left with no live verdict is told to the manager (manager 2026-11-29: never unchecked in silence). Notice
   // only: nothing is retried, and the request keeps its state. pass, fail, partial and skip are answers; anything else is not.
+  // The target can also move outside the lane (a direct push): while a main_red return waits, read the remote tip every
+  // mainRedPollMs and queue it again when the tip moved. Returns older than a day are left alone.
+  async function checkMainRed() {
+    const waiting = [...reqs.values()].filter((r) => r.state === 'returned' && r.outcome === 'main_red' && !r.retriedAs && r.mainRed);
+    for (const r of waiting) if (now() - redSince(r) > MAIN_RED_MAX_MS) stopMainRed(r);
+    const open = waiting.filter((r) => r.outcome === 'main_red');
+    for (const repo of new Set(open.map((r) => r.repo))) {
+      const c = repoCfg(repo);
+      if (!c) continue;
+      const tip = await remoteTip(open.find((r) => r.repo === repo), c).catch(() => null);
+      if (tip) retryMainRed(repo, tip);
+    }
+  }
+  // The chain ran out of time with main still red: the return is restated so its session is woken with what to do now.
+  function stopMainRed(r) {
+    const h = Math.round(MAIN_RED_MAX_MS / 3600e3);
+    transition(r, 'returned', { outcome: 'main_red_stopped',
+      reason: `main stayed red for ${h} h (${r.target} ${String(r.mainRed?.targetSha || '').slice(0, 12)} last): the lane stopped queueing it again; request it again once ${r.target} is green (no rebase needed)` });
+    log('main red: stopped', r.id);
+  }
   function liveUnchecked(r, why) {
     try {
       Promise.resolve(managerItem({ key: `integration:${r.id}:live-review-unchecked`, title: `${r.repo}: ${r.branch} is deployed but its live UI review did not check it`,
@@ -2864,6 +2908,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     start() {
       load(); started = true; stopped = false; writeHold();
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
+      if (!mainRedTimer) { mainRedTimer = setInterval(() => { checkMainRed().catch((e) => log('main red check failed', e?.message)); }, mainRedPollMs); mainRedTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
       stopOrphanRuns();
       // a test run while queued cut by a restart left <state>/integration/wt/<id>-t: nothing waits for it
@@ -2891,9 +2936,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
-    stop() { stopped = true; if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); },
+    stop() { stopped = true; if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); },
     // The approval reminders, once (the timer calls it every minute; tests call it directly).
     realertApprovals,
+    // The outside-push check for main_red returns, once (the timer calls it every mainRedPollMs).
+    checkMainRed,
     // Queue order of a repo's queued requests (ids), as the picker will take them.
     queueOrder: (repo) => queueOrder(repo).map((x) => x.id),
     // Resolves when every worker has gone idle (tests, graceful shutdown).
@@ -2956,7 +3003,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const r = { id: `int-${now().toString(16)}${randomBytes(3).toString('hex')}`, seq, repo: key, branch, target: c.target, session, forSession, ...(task ? { task } : {}),
         ...(external ? { origin: 'external', externalLabel: external } : {}),
         deployScope, deployExplicit: !!input.deploy, worktree, note: input.note ? String(input.note).slice(0, 500) : null, by: input.by ? String(input.by).slice(0, 80) : null,
-        ...(typeof input.mainRedOf === 'string' ? { mainRedOf: input.mainRedOf, mainRedRetry: Number(input.mainRedRetry) || 1 } : {}),
+        ...(typeof input.mainRedOf === 'string' ? { mainRedOf: input.mainRedOf, mainRedRetry: Number(input.mainRedRetry) || 1, ...(input.mainRedSince ? { mainRedSince: String(input.mainRedSince) } : {}) } : {}),
         state: 'queued', createdAt: iso(), updatedAt: iso(), startedAt: null, endedAt: null, step: null, steps: [], reason: null, tail: '',
         sha: null, branchSha: null, ci: null, deployed: null,
         settleUntil: quietBranch(key, branch, c.target) ? null : settleUntilOf(key), afterId: null };

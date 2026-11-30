@@ -12,8 +12,8 @@
 //     --options "1 ...|2 ..." --recommendation "1 - <your view, one line>" \
 //     --floor <floor> --why "<why you: what could be lost, exposed or restarted>" [--jev "..."] \
 //     [--source <session>]      the ask comes from a session you (the manager) started: filed under manager:<session>, the owner reads its name
-//     --searched "<setting names> looked for in <places>" --why-not-reuse "<why>"   required for a credentials ask that has the
-//                               owner add, enter or provide a value (names and places only, never a value)
+//     --searched "<setting names> looked for in <places>" --why-not-reuse "<why>"   required, under any floor, for an ask that has
+//                               the owner add, enter, copy or provide a secret (names and places only, never a value)
 //     [--supersedes Q12,Q13]     (only these, or the same question reworded, are closed; other open asks stay open)
 //   node scripts/manager-ask.js --resolve Q12 --answer "..."
 //   node scripts/manager-ask.js --stale [hours]   (open asks older than hours, default 48: '!! ask-stale ...' lines, exit 0)

@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkAsk, asksOwnerForValue, looksLikeValue, fileAsk } from '../owner-asks.js';
+import { FLOORS, checkAsk, asksOwnerForValue, looksLikeValue, fileAsk } from '../owner-asks.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ASK = {
@@ -94,9 +94,70 @@ test('which wordings ask the owner for a value', () => {
   ]) assert.equal(asksOwnerForValue(t), false, t);
 });
 
+test('the tester\'s Q340 rewordings are refused too (copy, upload, save, update, store, a direct question)', () => {
+  for (const verb of ['copy', 'upload', 'save']) {
+    const r = checkAsk({ ...ASK, question: `Can you ${verb} the two test database secrets into the protected area on GitHub?`,
+      what: `Open the repository settings and ${verb} FAKE_DATABASE_URL and FAKE_INGEST_TOKEN with the same values as today.`,
+      options: ['1 - Done', '2 - Leave the old copies for now'] });
+    assert.equal(r.ok, false, verb);
+    assert.match(r.why, /--searched/);
+  }
+  for (const t of ['Please update the password in target.env.', 'Can you store the API key in the settings?', 'What is the web password?']) {
+    assert.equal(asksOwnerForValue(t), true, t);
+  }
+});
+
+test('asking leave to do it ourselves stays free', () => {
+  for (const t of [
+    'May I copy the lab login onto the two browser hosts? | 1 Yes, copy the lab login to both hosts | 2 No, leave it',
+    'May a session back up the file and update the token on the lab box?',
+    'Option 1: I copy the key already in the server .env into that file.',
+    'What is the safest way to store it?',
+  ]) assert.equal(asksOwnerForValue(t), false, t);
+});
+
+test('a short value after a setting name is refused, ordinary wording is not', () => {
+  for (const searched of ['FAKE_PASSWORD is fakepass99 in .env', 'FAKE_TOKEN: Hunt3rFake! in .env', '`fake_pin` set to ab#cd in settings']) {
+    for (const base of [ASK, { ...ASK, question: 'May the old test token be replaced?', what: 'A session replaces it on the lab.', options: ['1 yes, replace it', '2 no, keep it'] }]) {
+      const r = checkAsk({ ...base, ...FOUND, searched });
+      assert.equal(r.ok, false, searched);
+      assert.match(r.why, /looks like a value/);
+      assert.ok(!r.why.includes('fakepass99') && !r.why.includes('Hunt3rFake'));
+    }
+  }
+  for (const t of ['FAKE_TOKEN: server ~/app/.env has none', 'FAKE_KEY is missing from vpt-pi4 settings', 'FAKE_LOGIN: vpt-pi4 and stb3 .env', 'FAKE_A_KEY is FAKE_B_KEY there']) {
+    assert.equal(looksLikeValue(t), false, t);
+  }
+});
+
+test('another floor is no way around it when the ask is for a secret', () => {
+  const owner = { ...ASK, floor: 'owner_fact', why: 'Only you know this: it is your personal preference.' };
+  const r = checkAsk(owner);
+  assert.equal(r.ok, false);
+  assert.match(r.why, /use it yourself, no question/);
+  assert.deepEqual(checkAsk({ ...owner, ...FOUND }), { ok: true });
+  for (const t of ['Add the two remote keys to the controller.', 'Please set the price values in the list.', 'You type the 6 digits, and the session finishes the login.']) {
+    assert.equal(asksOwnerForValue(t, { secretOnly: true }), false, t);
+  }
+});
+
+test('no kind of key or secret URL gets through under another floor', () => {
+  const things = ['the Stripe key', 'the OpenAI key', 'the signing key', 'the encryption key', 'the MiniMax keys', 'the two keys', 'the SSH key',
+    'the FAKE_DATABASE_URL setting value', 'FAKE_REDIS_URL', 'DATABASE_URL', 'the FAKE_SLACK_WEBHOOK_URL value', 'the database URL', 'the connection string',
+    'the webhook URL', 'FAKE_GITHUB_PAT', 'the recovery codes', 'the cert', 'the service account file'];
+  for (const floor of FLOORS) for (const x of things) assert.equal(asksOwnerForValue(`Can you paste ${x} into the GitHub settings?`, { secretOnly: floor !== 'credentials' }), true, `${floor}: ${x}`);
+  const r = checkAsk({ ...ASK, floor: 'owner_fact', question: 'Can you paste the Stripe key into the GitHub settings?', what: 'The runs need it there.', why: 'Only you know this: it is your personal preference.' });
+  assert.equal(r.ok, false);
+  assert.match(r.why, /--searched/);
+  assert.equal(asksOwnerForValue('The controller now sends keys through the blaster.', { secretOnly: true }), false);
+  for (const x of ['the remote keys', 'the IR key codes', 'the keyboard shortcut', 'the primary key', 'the key findings', 'FAKE_SERVER_URL', 'the page URL']) {
+    assert.equal(asksOwnerForValue(`Can you add ${x} to the list?`, { secretOnly: true }), false, x);
+  }
+});
+
 test('other credentials asks and other floors need no search', () => {
   assert.equal(checkAsk({ ...ASK, question: 'May the old test token be replaced?', what: 'A session replaces the token on the lab.', options: ['1 yes, replace it', '2 no, accept the risk'] }).ok, true);
-  assert.equal(checkAsk({ ...ASK, floor: 'owner_fact', why: 'Only you know this: it is your personal preference.' }).ok, true);
+  assert.equal(checkAsk({ ...ASK, floor: 'owner_fact', question: 'Which room should the test box live in?', what: 'The box moves to the room you name.', options: ['1 the office', '2 the lab'], why: 'Only you know this: it is your personal preference.' }).ok, true);
 });
 
 test('both commands take the two flags', async () => {
