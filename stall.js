@@ -10,7 +10,7 @@
 //   done              the turn finished, nothing asked
 //   error             usage limit, rate limit, API error
 //   stopped_short     the agent announced its next step and stopped, no question, no blocker
-//   merge_wait        STATUS waiting / blocked / needs-owner on a merge or PR decision (the manager queues an integration; never the owner)
+//   merge_wait        STATUS waiting / blocked / needs-owner on a merge or PR decision (the manager queues an integration; never the owner); not a wait on another session's merge (waitsOnPeer)
 //   needs_starter     STATUS needs-starter: the session's spawner answers (owner 2026-11-30, manager-owned.js); no live spawner -> as needs-owner
 //   needs_manager     STATUS needs-manager: the agent hands the next step to the AI manager (2026-10-20: TASK142 waited ~20 min
 //                     because the parser only knew needs-owner/blocked/waiting, so this stop read as a plain "done"); never a needs-you
@@ -594,6 +594,14 @@ export function mergeWaitOf(text) {
     || /\bmerg(?:e|ing)\s+[`'"]?([\w-]+\/[\w./-]+)/i.exec(t);
   return { pr: pr ? Number(pr[1]) : null, branch: br ? br[1].replace(/[.,;:]+$/, '') : null };
 }
+// A waiting / blocked line that starts by naming another session waits on that session's work, a merge in it included: not a request to merge
+// this one's, whose current branch the handoff would otherwise guess (2026-11-30). "session <name>" also names one that is gone; a bare name counts
+// only for a session in `peers` with a hyphen in its name (old logs hold sessions named "lane" and "merge"). The manager is no peer: its merge decision is asked for. A session named later in the line does not count.
+const PEER_WAIT_RE = /^(?:(?:on|for)\s+)?(?:the\s+)?((?:(?:other|another)\s+)?(?:(?:worker|peer)\s+session|session|worker|peer)\s+)?[`'"]?([\w.-]*\w)/i;
+function waitsOnPeer(text, peers) {
+  const m = PEER_WAIT_RE.exec(String(text || ''));
+  return !!m && m[2].includes('-') && !/manager/i.test(m[2]) && (!!m[1] || peers.includes(m[2]));
+}
 const requested = (text, re) => { for (const v of [String(text), ...textVariants(text)]) { const k = requestHit(v, re); if (k) return k; } return null; };
 // systemctl / pm2 commands stay hard: no deploy topic beside them.
 export const deployMatch = (text) => (matchWith(SERVICE_CTL_RE, text) ? null : requested(text, DEPLOY_RE));
@@ -1087,7 +1095,7 @@ export function stripSeparator(text) {
 // state = ghosty state ('waiting' | 'done' | 'idle' | ...). readDraft(rows) -> string|null: what is typed in the box. The server passes
 // send-journal.js typedDraft (it imports this file, so it is handed in): inputBox() reads 14 lines and missed a draft above Claude's command list.
 // Returns { case, source: 'rule'|'ambiguous', answer, question, forbidden, draft, suggestion, excerpt }.
-export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false, elsewhere = null, readDraft = null }) {
+export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false, elsewhere = null, readDraft = null, peers = [] }) {
   plain = stripSurvey(plain);
   raw = raw ? stripSurvey(raw) : null;
   const close = closingLines(plain, 16);
@@ -1149,7 +1157,7 @@ export function classifyStall({ plain, raw = null, state, fromReport = false, sc
     // into the spawner's pane. With no live spawner it falls back like needs-owner (the manager for its spawns, else the owner): toOwnerCase keeps it.
     if (st.kind === 'needs-starter') { out.case = 'needs_starter'; out.answer = null; out.autoCase = undefined; out.starterAsk = st.text; out.forbiddenText = askText(out, [], close); return finish(out); }
     if (st.kind === 'needs-manager') { out.case = 'needs_manager'; out.answer = null; out.autoCase = undefined; out.managerAsk = st.text; out.forbiddenText = askText(out, [], close); return finish(out); }
-    const mw = ['needs-owner', 'blocked', 'waiting'].includes(st.kind) && !((waitsOnOwnJob(st.text, st.kind) || /\b(?:finish(?:es|ed)?|completes?|ends?)\b/i.test(st.text)) && !/\bPR\s*#?\d|pull request|decision/i.test(st.text)) ? mergeWaitOf(st.text) : null;   // "the nightly job must finish before I can merge" waits on a job, not on a merge decision
+    const mw = ['needs-owner', 'blocked', 'waiting'].includes(st.kind) && !(st.kind !== 'needs-owner' && waitsOnPeer(st.text, peers)) && !((waitsOnOwnJob(st.text, st.kind) || /\b(?:finish(?:es|ed)?|completes?|ends?)\b/i.test(st.text)) && !/\bPR\s*#?\d|pull request|decision/i.test(st.text)) ? mergeWaitOf(st.text) : null;   // "the nightly job must finish before I can merge" waits on a job, not on a merge decision
     if (mw) { out.case = 'merge_wait'; out.mergeAsk = mw; out.answer = null; }
     else if (st.kind === 'needs-owner') { out.case = 'owner_decision'; const o = menuOptions(close); if (o.length >= 2) out.options = o.map((x) => ({ n: x.n, text: x.text, recommended: RECOMMENDED_RE.test(x.text), forbidden: forbiddenMatch(x.text) })); }
     // a job of the session's own, named by a concrete pid / log / run id: the manager wakes it when the job ends (own-jobs.js); never a needs-you.

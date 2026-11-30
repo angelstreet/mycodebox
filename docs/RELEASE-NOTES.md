@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Waiting for another session's merge no longer merges your own work** — a session saying it waits on another session's merge could have its own uploaded, unfinished work queued for merging; it is now treated as a plain wait · area: integration lane
+
 - **No agent can answer another session's permission prompt or person-only confirm** — the send route now refuses it unless it comes from the owner's dashboard; before, this rule was only written in the agents' instructions · area: sessions
 
 - **A question is no longer sent to a plain terminal** — a session counts as another one's starter only while an AI agent runs in it; before, an exited agent's open terminal still counted and the question was typed into its shell (suggestion 1) · area: harness

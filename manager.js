@@ -1550,6 +1550,7 @@ export function observe(s) {
   const key = `${s.state}|${useReport ? turn.at : ''}|${bgWait}`;
   if (s.changed || !w.cls || w.clsKey !== key) {
     w.cls = classifyStall({ plain: useReport ? turn.text.split('\n') : s.plain, raw: s.raw, state: s.state, fromReport: useReport, scriptBusy: s.scriptBusy, elsewhere: handedOff(s.name),
+      peers: [...watch.keys()].filter((n) => n !== s.name && !isManagerSession(n)),
       readDraft: (rows) => typedDraft(rows.join('\n')) });   // the reader that holds sends, so the saved draft flag and the hold agree
     w.cls.textSource = useReport ? 'reporter' : 'pane';
     if (useReport) w.cls.fullText = turn.text;   // the whole reported turn: the menu decision reads every line of it
