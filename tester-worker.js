@@ -927,7 +927,8 @@ export function createTesterWorker({
     const testers = [...latestRun.values()].filter((run) => !rows.some((x) => (x.kind === 'verdict' && x.by === run.tester && Date.parse(x.at) >= Date.parse(run.at))
         || (x.kind === 'closed' && x.tester === run.tester && x.request === run.request)))
       .map((r) => ({ tester: r.tester, developer: r.developer || null, repo: r.repo || '', request: r.request, since: r.at }));
-    const waiting = pendingLoads(rows).map((w) => ({ developer: w.lane?.forSession || w.lane?.session || null, repo: w.repo || '', request: w.request, since: w.at }));
+    // a repo switched off after its wait was written never starts one (onLane writes nothing): not listed
+    const waiting = pendingLoads(rows).filter((w) => mode(w.repo) !== 'off').map((w) => ({ developer: w.lane?.forSession || w.lane?.session || null, repo: w.repo || '', request: w.request, since: w.at }));
     return { testers, waiting };
   }
 
