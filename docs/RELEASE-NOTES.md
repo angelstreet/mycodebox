@@ -6,6 +6,9 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A slow test run after a deploy no longer sends merges back** — running out of time before any test failed now counts as no result: it runs again, and after three such runs the manager is told. A test that had already failed still counts (suggestion 5) · area: testing
+- **The merge status now shows the test running after a deploy** — when it started, how many merges it covers and how many wait for the next one (suggestion 7) · area: testing
+
 - **A final report is no longer read as new suggestions** — lines such as "Suggestion 1: built and live." started a new list, so the report's own sentences came back as five suggestions to judge · area: harness
 
 - **A closed session no longer comes back as a second, unknown one in the history** — a status check that started before the close could add it again; two tests that failed now and then are fixed, one because of this bug and one that relied on a three second timer (suggestion 4) · area: sessions
