@@ -36,6 +36,8 @@ export function summarize(task, events) {
 }
 
 const sameLine = (a, b) => !!a && String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
+// a tester reopen of the line (number and wording) a link or its close names
+export const sameFailure = (o, l) => o.cause === 'tester' && o.line === l.line && sameLine(o.lineText, l.lineText);
 
 // A "Done when" line that only waits on a date (2026-11-30): the manager or the owner defers it. A row is `deferred` { line, lineText,
 // until }, the latest one per line number and wording counts, `until: null` removes it. Before that day (Europe/Zurich) the line is not
@@ -131,7 +133,8 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
         // as passed next to another verdict (found-bug): same number and wording, since a later round has a "line 1" of its own
         else if (e.kind === 'tested') open = open.filter((o) => !(o.cause === 'tester' && o.lineText && (e.passed || []).some((p) => p.line === o.line && sameLine(p.text, o.lineText))));
         // or by a confirmed fix in a linked task, which has its own wording: the row copies this reopen's line and wording
-        else if (e.kind === 'linked-pass') open = open.filter((o) => !(o.cause === 'tester' && o.lineText && o.line === e.line && sameLine(o.lineText, e.lineText)));
+        // (a tester's close carries `upTo`, when it was briefed: a failure seen later than that stays open)
+        else if (e.kind === 'linked-pass') open = open.filter((o) => !(sameFailure(o, e) && !(e.upTo && o.at > e.upTo)));
         // the others also by a good deploy
         else if ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed')) open = open.filter((o) => o.cause === 'tester' || (e.kind === 'lane' && e.request === o.request));
       }
@@ -143,8 +146,8 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
       const found = new Map();
       for (const l of read()) {
         if (l.task !== task || l.kind !== 'linked') continue;
-        const reopen = this.openReopens(l.fixes).filter((o) => o.cause === 'tester' && o.line === l.line && sameLine(o.lineText, l.lineText)).at(-1);
-        if (reopen) found.set(`${l.fixes}|${l.line}`, { link: l, reopen });
+        const reopens = this.openReopens(l.fixes).filter((o) => sameFailure(o, l));   // all of them: one close takes them all
+        if (reopens.length) found.set(`${l.fixes}|${l.line}`, { link: l, reopens });
       }
       return [...found.values()];
     },

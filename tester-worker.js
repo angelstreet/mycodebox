@@ -23,7 +23,7 @@
 // where a tester of that repo starts (cbsession makes its own worktree); a repo without one is skipped with a row that says so.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint } from './tasks.js';
+import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint, sameFailure } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 import { standingPass, touchesTested } from './tester-related.js';
 import { laneAsksWork } from './final-accept.js';
@@ -168,9 +168,11 @@ unlanded a reopen is refused, unless the landed change is wrong by itself: then 
   // quoted with `>` like the earlier verdicts: another task's text must start no "Done when" item
   const fixes = linked.length ? `
 LINKED FIX: this task is linked as the fix of ${linked.length === 1 ? 'a failure' : 'failures'} another task's tester saw. That task stays reopened until you confirm it.
-${linked.map((l) => `> ${l.fixes}, "Done when" line ${l.line}: ${markCut(oneLine(l.lineText), 2000)}\n>   the failure: ${markCut(oneLine(l.failure), PROOF_MAX)}`).join('\n')}
-Check each failure above on live dev as well. For one you saw gone, add --confirms <its task id> (several: comma separated) to a pass
-that holds no line, and name the evidence in --proof. A failure still there, or not checked: leave its id out, say so in --proof.
+${linked.map((l) => `> ${l.fixes}, "Done when" line ${l.line}: ${markCut(oneLine(l.lineText), 2000)}
+${l.failures.map((f, i) => `>   failure ${i + 1} of ${l.failures.length} (${f.at}, ${f.request}): ${markCut(oneLine(f.proof), PROOF_MAX)}`).join('\n')}`).join('\n')}
+Check each failure above on live dev as well: confirming a task closes every failure listed under it. For a task whose failures you all
+saw gone, add --confirms <its task id> (several: comma separated) to a pass that holds no line, and name the evidence for each failure in
+--proof. One of its failures still there, or not checked: leave that task's id out and say so in --proof.
 ` : '';
   return `You are the TESTER of task ${r.task}, not its developer (${dev}). Do not edit, commit or push code; do not message ${dev}.
 
@@ -230,9 +232,12 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   }
 
   // the open reopens this task is linked to fix, with the reopening tester's whole proof (the task event keeps only its start)
-  const linkedOf = (task) => openLinksOf(task).map(({ link: l, reopen: o }) => ({ fixes: l.fixes, line: l.line, lineText: l.lineText, by: l.by, reopen: o,
-    failure: read().find((v) => v.kind === 'verdict' && v.task === l.fixes && v.request === o.request)?.proof || o.detail || '' }));
-  const closeLinked = (l, from, session, request) => record(l.fixes, 'linked-pass', { from, session, request, line: l.line, lineText: l.lineText });
+  const failuresOf = (task, reopens) => reopens.map((o) => ({ request: o.request, at: o.at,
+    proof: read().find((v) => v.kind === 'verdict' && v.task === task && v.request === o.request)?.proof || o.detail || '' }));
+  const linkedOf = (task) => openLinksOf(task).map(({ link: l, reopens }) => ({ fixes: l.fixes, line: l.line, lineText: l.lineText, by: l.by,
+    failures: failuresOf(l.fixes, reopens) }));
+  const closeLinked = (l, from, session, request, upTo) => record(l.fixes, 'linked-pass',
+    { from, session, request, line: l.line, lineText: l.lineText, ...(upTo ? { upTo } : {}) });
 
   const releasedOf = (task) => eventsOf(task).filter((e) => e.kind === 'part-released').map((e) => e.part);
   const unlandedOf = (task, request) => openParts(requestsOf(task), { except: baseId(request), released: releasedOf(task) });
@@ -469,7 +474,9 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       } catch (e) { log.error?.('[tester] held', e.message); }
     }
     const closed = links.filter((l) => confirms.includes(l.fixes));
-    for (const l of closed) closeLinked(l, run.task, by, request);
+    // only what was open when this tester was briefed (its first run row): a failure seen since stays open and is listed as still open
+    const briefed = closed.length ? read().find((x) => x.kind === 'run' && x.request === request && x.tester === by)?.at : null;
+    for (const l of closed) closeLinked(l, run.task, by, request, briefed);
     // a pass that did not confirm a linked failure leaves that task reopened: the tester is told in the reply
     const stillOpen = v === 'pass' ? [...new Set(linkedOf(run.task).map((l) => l.fixes))] : [];
     let reopened = null;
@@ -481,7 +488,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
         catch (e) { log.error?.('[tester] wake', e.message); }
       }
     }
-    return { status: 200, body: { ok: true, verdict: row, reopened: !!reopened, ...(closed.length ? { closedLinked: closed.map((l) => ({ task: l.fixes, line: l.line })) } : {}), ...(stillOpen.length ? { linkedStillOpen: stillOpen } : {}) } };
+    return { status: 200, body: { ok: true, verdict: row, reopened: !!reopened, ...(closed.length ? { closedLinked: closed.map((l) => ({ task: l.fixes, line: l.line, failures: l.failures.filter((f) => !(briefed && f.at > briefed)).map((f) => f.request) })) } : {}), ...(stillOpen.length ? { linkedStillOpen: stillOpen } : {}) } };
   }
 
   // POST /api/tester/defer (the server lets only the manager agent or the owner in) -> { status, body }. The line is named by a tester
@@ -539,11 +546,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     // a clean pass given after the reopen: its tester was not shown the failure, so only the manager's or owner's word closes it with that pass
     const passed = events.filter((e) => e.kind === 'tested' && e.verdict === 'pass' && !e.deferred?.length && Date.parse(e.at) > Date.parse(reopen.at)).at(-1);
     const stands = passed && !openReopensOf(task).length;
+    // every failure closing this link takes with it, oldest first: a line reopened several times is closed all at once
+    const closes = failuresOf(fixes, open.filter((o) => sameFailure(o, reopen))).map((f) => ({ ...f, proof: markCut(oneLine(f.proof), PROOF_MAX) }));
+    const said = { ok: true, task, fixes, line: reopen.line, count: closes.length, closes };
     if (manager && stands) {
       closeLinked(row, task, String(b.by), passed.request);
-      return { status: 200, body: { ok: true, task, fixes, line: reopen.line, closed: true, pass: passed.request } };
+      return { status: 200, body: { ...said, closed: true, pass: passed.request } };
     }
-    return { status: 200, body: { ok: true, task, fixes, line: reopen.line, closed: false, next: stands
+    return { status: 200, body: { ...said, closed: false, next: stands
       ? `${task} already passed without this check: the manager or the owner closes it by running the same command, or its next tester confirms it`
       : `a tester of ${task} that sees the failure gone closes it (pass with --confirms ${fixes}); one briefed before this link was not told, so link before integrate request` } };
   }

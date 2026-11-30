@@ -2201,10 +2201,13 @@ task's session and before its integrate request (the reopen message to the devel
 `scripts/task-link --fixes <reopened task> [--line <n>] --why "<how it fixes it>"` (`POST /api/tasks/link`, loopback;
 `--task <fixing task>` defaults to the sender's own; `--line` is needed when two lines are reopened). It writes a `linked`
 event on the fixing task with the reopened line and its wording. **The link alone closes nothing.**
-- The fixing task's tester gets a `LINKED FIX` block: the other task, its line and the reopening tester's whole proof (quoted
-  with `>`). Having seen that failure gone, it adds `--confirms <task id[,task id]>` to a `pass`. That writes `linked-pass`
+- A line reopened several times is closed all at once, so every open failure of it is shown: the link reply has `count` and
+  `closes` (each failure's request, time and proof), and the tester is shown them all.
+- The fixing task's tester gets a `LINKED FIX` block: the other task, its line and each reopening tester's whole proof (quoted
+  with `>`). Having seen them all gone, it adds `--confirms <task id[,task id]>` to a `pass`. That writes `linked-pass`
   on the reopened task (the fixing task, request and tester), which closes the reopens of that line and wording only; a later
-  reopen opens it again. A pass without `--confirms` leaves it open and the reply lists it (`linkedStillOpen`). While a link
+  reopen opens it again. A tester's close also leaves open a failure recorded after it was briefed (`upTo` on the row; the
+  reply's `closedLinked` names the requests it closed). A pass without `--confirms` leaves it open and the reply lists it (`linkedStillOpen`). While a link
   is open, no merge of the fixing task is skipped as unrelated.
 - `--confirms` is refused with `reopen` or `found-bug`, with a held or deferred line (400), and for a task with no open linked
   reopen (409); nothing is recorded then.
