@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The tester waits for the running code** — for a change to the dashboard itself, the independent tester now starts only once the running dashboard has loaded it, not while the restart is still pending; the manager is told if that takes over an hour · area: harness
+
 - **The owner is no longer asked to type a secret we may already hold** — a credentials question that has the owner add, enter or provide a value is refused unless it says which setting names were searched for, in which places (`--searched`), and why no existing copy can be used (`--why-not-reuse`), never a value; the refusal says to look first and to use a found copy without asking (Q340: the session waited about 8 h for two secrets we already held) · area: owner questions
 
 - **A test now catches scripts that would cut off piped output**: a command-line script that prints and then forces an exit now fails the tests unless it is listed with why its output stays small; `npm test` runs the check for any changed script. · area: host

@@ -23,11 +23,15 @@ import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 
+// A repo the dashboard deploys itself is `deployed` BEFORE its restart runs: the tester waits (a `wait-load` row, which outlives that
+// restart) until the running dashboard has loaded the merged code, and `onLoaded` (a server tick) starts it then. A wait is never
+// dropped: after LOAD_LATE_MS the manager is told once.
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
 export const TESTER_PREFIX = 'tester-';
 export const NOTE_MAX = 2000;
 // a tester with no verdict after this long no longer counts as the one that will judge held lines (its time box)
 const TESTER_RUNS_MS = 6 * 3600e3;
+export const LOAD_LATE_MS = 3600e3;
 const OPEN_STATES = new Set(['queued', 'running', 'returned', 'returned_after_deploy', 'deploy_failed']);
 
 // Pure: the task's lane requests, newest first -> the parts that have not landed. A branch counts by its newest request that was not
@@ -56,6 +60,11 @@ export function notDue(r, e) {
   if (String(dev).startsWith(TESTER_PREFIX)) return 'the developer is a tester';
   return '';
 }
+
+// Pure: the rows -> the `wait-load` rows no run row has answered yet
+export const pendingLoads = (rows = []) => rows.filter((w) => w.kind === 'wait-load' && !rows.some((x) => x.kind === 'run' && x.request === w.request));
+// a self deploy with a restart to wait for ('skipped' = docs only: nothing restarts)
+const restarts = (r) => r.state === 'deployed' && !!r.selfDeploy?.restart && r.selfDeploy.restart !== 'skipped';
 
 // a later run (onDue, onHeld) is the deployed request plus `-due-<day>` or `-parts`, with a tester name of its own
 const LATER_ID = /(?:-due-\d{4}-\d{2}-\d{2}|-parts)+$/;
@@ -126,7 +135,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, requestsOf = () => [], eventsOf = () => [], now = Date.now, log = console } = {}) {
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -144,12 +153,24 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const why = notDue(r, e);
     if (why) return null;
     if (runOf(r.id)) return null;
+    given ||= pendingLoads(read()).find((w) => w.request === r.id)?.goal || null;
     const dev = r.forSession || r.session, name = testerName(r);
     let base = { kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: dev, tester: name, state: r.state, mergeSha: r.mergeSha || null };
     const cwd = dirOf(r.repo);
     if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
     let g = given || { goal: '', parts: [] };
     if (!given) try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
+    if (restarts(r)) {
+      const d = await loadState(r);
+      if (d && d.loaded !== true) {
+        if (pendingLoads(read()).some((w) => w.request === r.id)) return null;
+        // the goal is kept as it is now: by the restart the developer may be on a later round
+        return write({ kind: 'wait-load', request: r.id, task: r.task, repo: r.repo, goal: { goal: g.goal || '', parts: g.parts || [] },
+          lane: { id: r.id, repo: r.repo, branch: r.branch, task: r.task, session: r.session, forSession: r.forSession || null, state: r.state, deployScope: r.deployScope || null,
+            mergeSha: r.mergeSha || null, sha: r.sha || null, deploySha: r.deploySha || null, selfDeploy: { restart: r.selfDeploy.restart } } });
+      }
+    }
+    if (runOf(r.id)) return null;   // asked again: a second notice or the tick may have started it during the waits above
     const lineTexts = (g.parts || []).length ? g.parts : [g.goal].filter(Boolean);   // the numbering the verdict speaks of
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const unlanded = unlandedOf(r.task, r.id);
@@ -168,13 +189,36 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return write({ ...base, mode: 'live', started: true, parts: (g.parts || []).length, promptFile });
   }
 
+  // null = not the dashboard's repo; a check that fails counts as not loaded (asked again on the next tick)
+  const loadState = async (r) => { try { return await loadedOf(r); } catch (e) { log.error?.('[tester] load check', e.message); return { loaded: null }; } };
+
+  // the waits for a restart: start each tester whose code the running dashboard has now; tell the manager once about a late one
+  let loading = false;
+  async function onLoaded() {
+    if (loading) return [];
+    loading = true;
+    const out = [];
+    try {
+      for (const w of pendingLoads(read())) {
+        const d = await loadState(w.lane);
+        if (!d || d.loaded === true) {
+          const row = await onLane(w.lane, { final: true }, w.goal);
+          if (row) out.push(row);
+        } else if (now() - Date.parse(w.at) >= LOAD_LATE_MS && !read().some((x) => x.kind === 'load-late' && x.request === w.request)) {
+          try { await onLate(w); write({ kind: 'load-late', request: w.request, task: w.task }); } catch (e) { log.error?.('[tester] late', e.message); }
+        }
+      }
+    } finally { loading = false; }
+    return out;
+  }
+
   // A deferred line whose day has come: one tester per task, unless a run of the task started on or after that day (a deploy's, or this
   // one's). It gets the wording of the run the line was deferred from: the developer's stored goal may be a later round by then.
   async function onDue(events = []) {
     const out = [];
     for (const d of dueDeferrals(events, deferDay(now()))) {
       const rows = read().filter((x) => x.kind === 'run' && x.task === d.task);
-      if (rows.some((x) => deferDay(Date.parse(x.at)) >= d.until)) continue;
+      if (rows.some((x) => deferDay(Date.parse(x.at)) >= d.until) || pendingLoads(read()).some((w) => w.task === d.task)) continue;
       const from = rows.filter((x) => x.request === d.request).at(-1);
       if (!from?.lineTexts?.length) continue;
       const row = await laterRun(from, `${baseId(d.request)}-due-${d.until}`);
@@ -197,7 +241,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       if (!from?.lineTexts?.length || openParts(requestsOf(h.task), { released: releasedOf(h.task) }).length) continue;
       const atWork = rows.some((x) => x.kind === 'run' && x.task === h.task && x.mode === 'live' && (x.started || x.starting)
         && now() - Date.parse(x.at) < TESTER_RUNS_MS && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
-      if (atWork) continue;
+      if (atWork || pendingLoads(rows).some((w) => w.task === h.task)) continue;
       const row = await laterRun(from, `${h.request}-parts`, { waited: h.lines.map((l) => l.line) });
       if (row) out.push(row);
     }
@@ -335,5 +379,5 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
   }
 
-  return { file, read, onLane, onDue, onHeld, verdict, defer, runOf, doneOf };
+  return { file, read, onLane, onLoaded, onDue, onHeld, verdict, defer, runOf, doneOf };
 }
