@@ -3388,7 +3388,9 @@ async function handleHttp(req, res) {
       // the session's turn ended (not a subagent's): deliver the wakes kept for it, once the pane has settled
       // a headless child's end is not this session's: its kept wakes stay
       const child = r?.ignored === 'headless child';
-      if (!child && body?.event === 'turn.end' && !body.agentId && typeof body.session === 'string' && pendingWakes.has(body.session)) {
+      // a lost end told late counts once ghosty has taken it; a refused one says nothing about the session now
+      const turnEnded = body?.event === 'turn.end' || (body?.event === 'late' && body.of === 'turn.end' && r?.ok === true && !r.ignored);
+      if (!child && turnEnded && !body.agentId && typeof body.session === 'string' && pendingWakes.has(body.session)) {
         setTimeout(() => { latest = null; poll().then(() => pendingWakes.onStop(body.session)).catch((e) => console.error('[pending-wake] stop', e.message)); }, 3000).unref?.();
       }
       if (!child && body?.event === 'session.end' && typeof body.session === 'string') pendingWakes.forget(body.session);
@@ -4514,7 +4516,7 @@ const integrationNotify = createIntegrationNotify({
 });
 pendingWakes.restore();   // wakes kept before a restart are armed again
 // a wake kept for a session that is already stopped is delivered within seconds: the turn-end event is the fast path, this sweep covers one that was lost (restart, hook failure)
-setInterval(() => { if (!pendingWakes.size()) return; poll().then(() => pendingWakes.sweep()).catch((e) => console.error('[pending-wake] sweep', e.message)); }, 20000).unref?.();
+setInterval(() => { if (!pendingWakes.size()) return; poll().then(() => pendingWakes.sweep()).catch((e) => console.error('[pending-wake] sweep', e.message)); }, Number(process.env.GHOSTY_PENDING_WAKE_SWEEP_MS) || 20000).unref?.();
 // Progress watch (progress-watch.js): a looping or no-progress working session -> one `no-progress` manager event per 2 h; never types.
 // manager.json `progressWatch`: "live" (default) | "dry" | "off". `GET /api/progress-watch` shows the last tick.
 const progressWatch = createProgressWatch({
