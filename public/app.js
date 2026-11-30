@@ -2212,6 +2212,26 @@ function sideSig() {
   return state.sessions.map((s) => `${s.name}:${customFor(s.name)}`).join(',');
 }
 // Full rebuild only when the session set / names change; ordering is done in layoutSide().
+// Cloud sessions in the left panel (owner 2026-11-30: "mention on left panel cloud: like we did mac: so that i can distinguish"): the ones started
+// from the New session dialog in the last 7 days, as cloud:<label>; a click opens it on claude.ai. Read-only: no card, no harness state.
+const CLOUD_SIDE_DAYS = 7;
+async function loadCloudSide() {
+  let rows = [];
+  try { const j = await fetch('/api/cloud-sessions?limit=100').then((r) => (r.ok ? r.json() : null)); rows = j?.sessions || []; } catch { /* keep the last list */ return; }
+  const since = Date.now() - CLOUD_SIDE_DAYS * 864e5;
+  state.cloudSide = rows.filter((c) => c.by === 'dialog' && Date.parse(c.at) > since);
+  renderCloudSide();
+}
+function renderCloudSide() {
+  const ul = $('#cloudSideList'); if (!ul) return;
+  const rows = state.cloudSide || [];
+  ul.classList.toggle('hidden', !rows.length);
+  const st = (c) => (c.handoff ? c.handoff.state : 'running');
+  ul.innerHTML = rows.length ? `<li class="grp cloudgrp">${icon('cloud', 12)}<span class="gt">Cloud</span><span class="gc">${rows.length}</span></li>` + rows.map((c) => `
+    <li class="cloudrow"><a href="${escapeHtml(c.url)}" target="_blank" rel="noopener" title="${escapeHtml(`${c.repo || ''}: ${c.task || ''}`)}"><i class="dot"></i><div class="meta">
+      <div class="name">cloud:${escapeHtml(c.label || c.id)}</div><div class="sub">${escapeHtml(st(c))}</div></div></a></li>`).join('') : '';
+}
+loadCloudSide(); setInterval(loadCloudSide, 60e3);
 function renderSide() {
   const list = els.sessionList;
   if (list.querySelector('li.editing')) return;   // never wipe an in-progress rename
@@ -5651,12 +5671,14 @@ function openNewSession() {
   let catalog = state.newModels || NEW_MODELS;
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   let priority = PRIORITIES.includes(last.priority) ? last.priority : DEFAULT_PRIORITY;
+  let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
   openSheet('New session', ({ body, foot, close }) => {
     body.closest('.sheet').classList.add('newsess');
     body.closest('.sheet-back').classList.add('center');
     body.innerHTML = `
       <div class="nsrow"><div class="seg" id="nsAgent">${NEW_AGENTS.map((a) => `<button data-a="${a}" class="${a === agent ? 'on' : ''} ${a}">${a}</button>`).join('')}</div>
-        <div class="seg" id="nsPrio">${PRIORITIES.map((p) => `<button data-p="${p}" class="${p === priority ? 'on' : ''}">${p}</button>`).join('')}</div></div>
+        <div class="seg" id="nsPrio">${PRIORITIES.map((p) => `<button data-p="${p}" class="${p === priority ? 'on' : ''}">${p}</button>`).join('')}</div>
+        <div class="seg" id="nsCloud"><button data-c="1" aria-pressed="false" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch">${icon('cloud', 14)} cloud</button></div></div>
       <div class="seg nsmodel" id="nsModel"></div>
       <div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
@@ -5723,11 +5745,23 @@ function openNewSession() {
       priority = b.dataset.p;
       for (const x of body.querySelectorAll('#nsPrio button')) x.classList.toggle('on', x === b);
     };
+    const cloudBtn = body.querySelector('#nsCloud button');
+    const drawCloud = () => {   // Claude only; on: the first message is the task, the priority does not apply
+      const can = agent === 'claude';
+      body.querySelector('#nsCloud').classList.toggle('hidden', !can);
+      const on = can && cloud;
+      cloudBtn.classList.toggle('on', on); cloudBtn.setAttribute('aria-pressed', String(on));
+      body.querySelector('#nsPrio').classList.toggle('hidden', on);
+      promptIn.placeholder = on ? 'the task for the cloud session (required) — it pushes a claude/ branch' : 'first message (optional) — drop or paste images / .md here';
+      foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
+    };
+    cloudBtn.onclick = () => { cloud = !cloud; drawCloud(); };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
       agent = b.dataset.a;
       for (const x of body.querySelectorAll('#nsAgent button')) x.classList.toggle('on', x === b);
+      drawCloud();
       drawModels(); suggest();
     };
     modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); } };
@@ -5766,6 +5800,23 @@ function openNewSession() {
       if (!name && !prompt) { toast('name required'); return; }
       if (!cwd) { toast('pick a project'); return; }
       const go = foot.querySelector('#nsGo');
+      if (agent === 'claude' && cloud) {   // cloud-start takes up to 2 min: no 20 s abort here
+        if (!prompt) { toast('a cloud session needs its task in the first message'); return; }
+        go.disabled = true; go.textContent = 'starting in cloud…';
+        try {
+          const r = await fetch('/api/cloud-sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd, model, prompt, label: name }) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || !j.ok) { toast(`cloud start failed: ${j.error || r.status}`, 8000); return; }
+          addRecentDir(cwd);
+          if (model) models[agent] = model;
+          lsSet(LS_NEW_LAST, JSON.stringify({ agent, models, cwd, priority, cloud }));
+          close();
+          toast(`started in the cloud${j.branch ? ` — it pushes ${j.branch}` : ''}`, 6000);
+          loadCloudSide();
+        } catch (err) { toast(`cloud start failed: ${err.message}`); }
+        finally { go.disabled = false; drawCloud(); }
+        return;
+      }
       go.disabled = true; go.textContent = name ? 'creating…' : 'naming…';
       try {
         if (!name) {   // the prompt names the session (about 6 s); a failure falls back to the project's name
@@ -5796,7 +5847,7 @@ function openNewSession() {
         if (refused) { toast(refused, 8000); return; }
         addRecentDir(cwd);
         if (model) models[agent] = model;
-        lsSet(LS_NEW_LAST, JSON.stringify({ agent, models, cwd, priority }));
+        lsSet(LS_NEW_LAST, JSON.stringify({ agent, models, cwd, priority, cloud }));
         lsSet('ghosty.newAgent', agent);
         close(); closeSide();
         const real = j.name || name;
@@ -5808,9 +5859,10 @@ function openNewSession() {
       } catch (err) {
         toast(`create failed: ${err.message}`);
       } finally {
-        go.disabled = false; go.textContent = 'create';
+        go.disabled = false; drawCloud();
       }
     };
+    drawCloud();
     drawModels();
     suggest();
     fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); } }).catch(() => {});

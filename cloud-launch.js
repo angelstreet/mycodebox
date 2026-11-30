@@ -1,0 +1,43 @@
+// New-session dialog "cloud" switch (owner 2026-11-30: "add a parameter in new to toggle cloud so that i can test progressively"):
+// POST /api/cloud-sessions starts one Claude Code cloud session through scripts/cloud-start (docs/CLOUD.md) instead of a tmux card.
+// The VM clones the project's current branch as pushed; cloud-start refuses a branch that is not pushed as is.
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
+
+const MODEL = /^[A-Za-z0-9._-]{1,40}$/;
+export const cloudLabel = (s) => String(s || '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+
+// -> { ok: true, cwd, prompt, model, label } | { ok: false, status, error }
+export function checkCloudStart(b = {}, { home = homedir(), exists = existsSync } = {}) {
+  const cwd = typeof b.cwd === 'string' ? b.cwd.trim() : '';
+  if (!cwd || !isAbsolute(cwd) || resolve(cwd) !== cwd || !(cwd === home || cwd.startsWith(`${home}/`))) return { ok: false, status: 400, error: 'pick a project under the home folder' };
+  if (!exists(join(cwd, '.git'))) return { ok: false, status: 400, error: 'the project is not a git checkout' };
+  const prompt = typeof b.prompt === 'string' ? b.prompt.trim() : '';
+  if (!prompt) return { ok: false, status: 400, error: 'a cloud session needs a first message (the task)' };
+  if (prompt.startsWith('-')) return { ok: false, status: 400, error: 'the task must not start with -' };
+  if (/(^|\s)@\//.test(prompt)) return { ok: false, status: 400, error: 'attached files stay on codebox: the cloud session cannot read them' };
+  const model = b.model == null || b.model === '' ? 'sonnet' : String(b.model);
+  if (!MODEL.test(model)) return { ok: false, status: 400, error: 'bad model name' };
+  const label = cloudLabel(b.label);
+  return { ok: true, cwd, prompt, model, label };
+}
+
+// run(file, args, opts) -> Promise<{ stdout, stderr }> (promisified execFile). -> { ok, url, branch } | { ok: false, status, error }
+export async function startCloud(c, { script, run }) {
+  const dir = mkdtempSync(join(tmpdir(), 'cloud-launch-'));
+  try {
+    const f = join(dir, 'task');
+    writeFileSync(f, c.prompt, { mode: 0o600 });
+    const args = ['-C', c.cwd, '-m', c.model, '-f', f, ...(c.label ? ['-l', c.label] : [])];
+    // by=dialog in cloud-sessions.jsonl: the left panel lists the cloud sessions started from the dialog (not probes or scripted starts)
+    const { stdout, stderr } = await run(script, args, { timeout: 180_000, maxBuffer: 1 << 20, env: { ...process.env, MYCODEBOX_SESSION: 'dialog' } });
+    const url = (String(stdout).match(/https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+/) || [])[0];
+    if (!url) return { ok: false, status: 502, error: 'cloud-start printed no session link' };
+    const branch = (String(stderr).match(/pushes (claude\/[A-Za-z0-9._\/-]+)/) || [])[1] || null;
+    return { ok: true, url, branch };
+  } catch (e) {
+    const msg = String(e.stderr || e.message || 'cloud-start failed').trim().split('\n').filter(Boolean).at(-1) || 'cloud-start failed';
+    return { ok: false, status: 502, error: msg.replace(/^cloud-start: /, '').slice(0, 300) };
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Start a session in the cloud from New session** — a cloud switch in the New session dialog starts a Claude cloud session for the chosen project; cloud sessions started that way show in the left panel as cloud:<name> · area: cloud
+
 - **No tester for mycodebox** — mycodebox merges no longer get a tester session; the session that wrote the code reviews its own change before shipping. VirtualPyTest is unchanged · area: tester
 
 - **A restart no longer shortens the wait after a failed suggestion check, and an unwritten message is not counted as sent** — frequent deploys could call the model again every few minutes, and a reminder that failed to save never went out · area: suggestions
