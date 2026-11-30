@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session started by another one keeps its starter right after a dashboard restart** — the first status check had nothing earlier to read, so every starter counted as gone for that check (suggestion 1) · area: harness
+
 - **One session fixes a shared failed test run** — when one run returns several merges, one live session is named to fix it and the others are told to wait · area: integration
 
 - **A returned merge is marked landed by itself** — a later green run that ran the failed tests and contains the merge withdraws the return, so nothing has to be sent again · area: integration
