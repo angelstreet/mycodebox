@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { lastStatus } from './status-honesty.js';
+import { lastStatus, markCut, CUT_MARK } from './status-honesty.js';
 import { aiSenderOf, promptSig } from './public/prompt-sig.js';
 
 const unmark = (s) => String(s || '').replace(/[*`]+/g, '');
@@ -21,6 +21,8 @@ const HEAD_OWN = /^(?:(?:improvement |further |other |some |my )?suggestions?|su
 const HEAD_ANY = /^[^.!?:]{0,100}\b(?:improvements?|suggestions?)\b[^.!?:]{0,100}:\s*$/i;
 const MADE = /\b(?:shipped|built|made|applied|implemented|merged|delivered|deployed|released|done|fixed|added|release notes?|approved|answered|declined|not decided yet by)\b/i;
 const NOT_YET = /\b(?:no (?:worker|one|body)|not (?:yet )?(?:built|done|taken|applied|implemented|made|fixed|started)|none (?:built|done|filed))\b/i;
+// an item's text becomes a "Done when" line once approved (goal-check.js roundLineOf), so it is kept far longer than any list row shows it
+export const ITEM_MAX = 1500;
 const BULLET = /^\s*(?:[-*•○]|\(?\d{1,2}[.)])\s+(.+)$/;
 const NUMBER = /^\s*\(?(\d{1,2})[.)]\s/;
 const NOTHING = /^(?:none|nothing|n\/a|-|no suggestions?)\b[.\s]*$/i;
@@ -47,7 +49,7 @@ export function suggestionsIn(text) {
   const lines = unmark(agentWords(text)).split('\n');
   const out = [];
   let open = null;   // { tier, blank, base }
-  const push = (num, t) => { const s = t.replace(/\s+/g, ' ').trim(); if (s && !NOTHING.test(s)) out.push({ num, tier: open.tier, text: s.slice(0, 300) }); };
+  const push = (num, t) => { const s = t.replace(/\s+/g, ' ').trim(); if (s && !NOTHING.test(s)) out.push({ num, tier: open.tier, text: s }); };
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i], l = raw.trim().replace(/^[#>⏺●]+\s*/, '');
     const bullet = BULLET.exec(raw.replace(/^\s*[⏺●]\s+/, ''));
@@ -66,10 +68,10 @@ export function suggestionsIn(text) {
     if (END_HEAD.test(l)) { open = null; continue; }
     if (bullet) { push(Number(NUMBER.exec(raw)?.[1]) || null, bullet[1]); open.blank = false; continue; }
     if (!l) { open.blank = true; continue; }
-    if (!open.blank && /^\s{2,}\S/.test(raw) && out.length) { const last = out[out.length - 1]; last.text = `${last.text} ${l}`.slice(0, 300); continue; }   // a wrapped row
+    if (!open.blank && /^\s{2,}\S/.test(raw) && out.length) { const last = out[out.length - 1]; last.text = `${last.text} ${l}`; continue; }   // a wrapped row
     open = null;
   }
-  return out;
+  return out.map((x) => ({ ...x, text: markCut(x.text, ITEM_MAX) }));   // after the wrapped rows are joined
 }
 
 // ---- reading the owner's answer ----
@@ -198,6 +200,11 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   st ||= {};
   st.s ||= {};
   st.since ||= now();   // a done turn from before the rule is not held
+  // once: an item exactly as long as the old 300 limit was cut there and does not say so; its lost words are gone, so it is marked
+  if (!st.cutMarked) {
+    for (const i of [...Object.values(st.s).flatMap((r) => r.items || []), ...(st.backlog || [])]) if (i.text?.length === 300) i.text += CUT_MARK;
+    st.cutMarked = now();   // written with the next save; until then the same pass runs again on the same unmarked file
+  }
   function save() {
     try { mkdirSync(stateDir, { recursive: true }); writeFileSync(`${file}.tmp`, JSON.stringify(st)); renameSync(`${file}.tmp`, file); }
     catch (e) { log.error?.('[suggestions] save', e.message); }

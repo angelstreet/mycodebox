@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester's checklist is no longer cut without saying so** — a suggestion was cut at 300 characters when saved, so a tester read half a sentence as the whole point; it is now kept up to 1500, and any wording that still hits a limit ends on a whole word with `… [cut]` (older saved items are marked once; their lost words are gone) · area: tester
+
 - **A line saying nothing is left no longer counts as work left** — the done check sent back a finished session whose summary said "Leftovers and unverified items: none. I found no new bugs."; real items on such a line are still caught · area: done-check
 
 - **Phone top bar** (2026-11-30): after Focus was removed, all the session counts still fit on a narrow phone; the compact spacing stays. · area: dashboard

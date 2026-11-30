@@ -17,7 +17,7 @@ import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { createHash } from 'node:crypto';
-import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFailedOf, proofWithoutEvidenceOf, doneWithOpenOf, verificationOf } from './status-honesty.js';
+import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFailedOf, markCut, CUT_MARK, proofWithoutEvidenceOf, doneWithOpenOf, verificationOf } from './status-honesty.js';
 import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
 import { createSuggestions, answersOf } from './suggestions.js';
@@ -81,7 +81,7 @@ const oneLine = (item) => unmark(item.join(' ')).replace(/\s+/g, ' ').trim();
 const labelOf = (item) => { const t = unmark(item[0]).replace(/\s+/g, ' '); const c = /^(.{6,60}?):\s/.exec(t); return (c ? c[1] : t).slice(0, 120); };
 const wraps = (line) => /^\s{2,}\S/.test(line || '') && !/^\s*(?:\(?\d+[.)]|[-*•])\s/.test(line);
 export const taskPartsOf = (prompt) => listOf(prompt).map(labelOf);
-export const taskLinesOf = (prompt) => listOf(prompt).map((i) => oneLine(i).slice(0, 2000));
+export const taskLinesOf = (prompt) => listOf(prompt).map((i) => markCut(oneLine(i), 2000));
 // A goal stored before `lines` was kept: they come from the first of its prompts that gives the very same labels. A suggestions round has no
 // prompt on disk: each line is rebuilt from the ledger item that gives its label (two different matches: keep the label). Else the labels.
 const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/:/g, ' -')}`;
@@ -89,10 +89,12 @@ export function fullLinesOf(entry, texts = [], items = []) {
   const parts = entry?.parts || [];
   if (entry?.lines?.length === parts.length) return entry.lines;
   for (const t of texts) if (parts.length && JSON.stringify(taskPartsOf(t)) === JSON.stringify(parts)) return taskLinesOf(t);
-  if (entry?.source !== 'suggestions') return parts;
+  // a label that filled its 120 characters was most likely cut: when it stands in for the line, say so
+  const asLine = (p) => (p.length >= 120 ? `${p}${CUT_MARK}` : p);
+  if (entry?.source !== 'suggestions') return parts.map(asLine);
   return parts.map((p) => {
     const found = new Set(items.map(roundLineOf).filter((l) => labelOf([l]) === p).map((l) => oneLine([l])));
-    return found.size === 1 ? [...found][0] : p;
+    return found.size === 1 ? markCut([...found][0], 2000) : asLine(p);
   });
 }
 // the list's items, each as its first line plus the indented lines that wrap it

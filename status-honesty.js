@@ -24,7 +24,16 @@ export function goalOf(prompt) {
   return clip((/^(.{20,}?[.!?])(?=\s+[A-Z"'(\[]|$)/.exec(t) || [, t])[1]);
 }
 import { lastStatus, headlineOf, unmark } from './public/status-line.js';
-const clip = (s, max = 300) => unmark(s).replace(/\s+/g, ' ').trim().slice(0, max);
+// A limit on wording that can reach a tester's brief says that it cut: ends on a whole word with CUT_MARK, never longer than max.
+// (2026-11-30: a suggestion stopped at "which you already have, but it'" and read as the whole line)
+export const CUT_MARK = ' … [cut]';
+export function markCut(s, max) {
+  const t = String(s || '');
+  if (t.length <= max) return t;
+  const head = t.slice(0, max - CUT_MARK.length + 1), sp = head.lastIndexOf(' ');
+  return `${(sp > max / 2 ? head.slice(0, sp) : head.slice(0, -1)).trimEnd()}${CUT_MARK}`;
+}
+const clip = (s, max = 300) => markCut(unmark(s).replace(/\s+/g, ' ').trim(), max);
 
 // ---- the last STATUS line and its claim part: public/status-line.js (shared with the reader) ----
 export { lastStatus, headlineOf };

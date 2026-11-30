@@ -2018,7 +2018,11 @@ developer session: the task's Goal and its "Done when" lines (goal store, the de
 lines (`lines`, up to 2000 characters each; not the goal check's short labels. A goal stored before `lines` takes them from the start
 record's prompt or handover file that gives the same labels, an older suggestions round from the suggestion ledger's item
 texts, else the labels), the integration id, branch
-and merge commit. The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
+and merge commit. No limit on this wording cuts silently (2026-11-30): a suggestion item is kept up to 1500 characters
+(`ITEM_MAX`, it was 300), and text past that, past the 2000 of a goal or line, past the 300 of a goal taken from a first line, or a
+120-character label standing in for its line, carries `… [cut]` (`markCut`, status-honesty.js). Items saved at the old 300 are
+marked once (`cutMarked` in suggestions.json); lines a round had already captured before this stay as they were.
+The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
 with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows):
 
 | Verdict | Needs | What happens |
