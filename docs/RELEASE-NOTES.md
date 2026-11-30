@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The sender is told when a queued message is dropped** — if someone adds to a half-delivered queued message it is never sent; the manager or the sending session now gets a notice naming the target and the message, and the dashboard feed records it · area: sessions
+
 - **A tester can end done after a reopen verdict** — the status check read the tested task's lines as the tester's own, so a correct reopen could never close; it now goes by the recorded verdict · area: sessions
 
 - **An unsent queued message is no longer recorded as delivered** — when an interrupted send stays in the input box (a person added to it, or Enter did not take), the log now says unsent · area: sessions

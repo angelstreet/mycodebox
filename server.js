@@ -160,7 +160,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
-import { createSendJournal, promptDraft, queueEventOf } from './send-journal.js';
+import { createSendJournal, promptDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -2965,7 +2965,11 @@ function settleDelivery(r, outcome) {
     if (r.by) promptSenders.note(r.session, r.by, r.keys);
     pendingWakes.delivered(r.session, r.keys);
   }
-  if (r.queueId && sendQueue.cancel(r.queueId)) logEvent({ type: queueEventOf(outcome), session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
+  if (!r.queueId || !sendQueue.cancel(r.queueId)) return;
+  logEvent({ type: queueEventOf(outcome), session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
+  if (outcome !== 'edited') return;
+  tellUnsent(r, { managers: [MANAGER_ACTOR, ...loadManagerSessions()], exists: sessionExists, feed: (item) => push.record(item), event: (e) => managerEvents.record(e), wake: (w) => pendingWakes.add(w), log: logEvent })
+    .catch((e) => console.error('[send-recovery] unsent notice', e.message));
 }
 
 // What a queued send sees of a session: the last poll status, plus the hold and pause flags, which live off it.
