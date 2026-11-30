@@ -8,6 +8,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A script that leaves out its name is no longer taken for you** — a send with no sender name counts as yours only when the dashboard itself made it (a real browser on this dashboard's page; the origin header alone, a copied browser name alone and a headless browser do not count). Anything else is logged as `unnamed`: it waits while your unsent text is in the box, closes no question of yours, answers no suggestion and accepts no result. The voice answer route follows the same rule · area: dashboard
 
+- **A stopped or archived session leaves "needs you"** — its open questions are closed unanswered and the manager is told · area: manager
+
 - **A helper Claude started inside a session no longer gives away that session's devices** — a background `claude -p` (a script, a triage call or a test server run from a session's window) took the session's name from its window and, when it finished, released that session's device leases; only the session's own interactive Claude releases them now (bug-9f650428) · area: leases
 
 - **A tester is no longer asked to fix a bug it filed** — the bug goes to the bug drain at once, which starts another session or tells the manager to give it to one; testers are told not to claim or fix it · area: tester
