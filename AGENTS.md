@@ -111,6 +111,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   two is the integration lane's, so sessions' big runs take turns on the other ([REFERENCE](docs/REFERENCE.md#test-tickets-the-lanes-own)).
 - Tests must not touch live state: point `GHOSTY_STATE_DIR` at a temp directory, and never write the live
   `layout.json`.
+- A headless check on a running dashboard goes through `scripts/live_check.py` (it answers every write itself unless you allow it). The server
+  also refuses `PUT /api/layout` from a `HeadlessChrome` user agent (2026-11-30); to test saving, use a temp-state server with `GHOSTY_HEADLESS_LAYOUT=1`.
 - A headless browser never resizes a live pane (2026-11-27): the server refuses `POST /api/resize/<s>` from a `HeadlessChrome` user agent except for
   throwaway `zz-` sessions (`GHOSTY_HEADLESS_RESIZE=1` on a temp test server). Stubbing `/api/sessions` does not hide live cards: the list comes over
   the `/ws/status` websocket. Verify UI on a temp-state server, or block `/ws/status` with `route_web_socket` and a silent handler
