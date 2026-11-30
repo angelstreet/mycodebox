@@ -8,6 +8,34 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A merge waiting in the lane no longer runs out a session's time box**: time queued is not on the clock, up to one box and 2 h at most (2026-11-30: 55 min queued ended a 1 h box before the test started). · area: harness
 
+- **Unsent text in Codex and MiniMax is now protected** — in Codex, a message you had typed but not sent was not seen at all, so a manager or automatic send could submit it with its own text; in MiniMax, one starting like its example text ("Message ...") or below an empty first line was missed. Both are held now · area: dashboard
+
+- **A repeated integration request no longer throws away an approval** — if a session asked again for the same change while it waited in the queue, or the dashboard asked on its behalf, the manager's approval was dropped and the change came back to be approved again. The approval now stays when nothing about the change or what it deploys is different, and the dashboard no longer asks again for a change already in the queue · area: integration
+
+- **A right panel on the single card** — on a computer with one card on screen, a panel that closes to a thin strip shows the session's summary, every manager decision (this session or all), your prompts (a click moves the conversation there), its files and its links · area: dashboard
+
+- **A waiting session is woken when what it waits on is done, even with background shells open** — a session sat all morning on "waiting" for an integration that was already live: shells of two stuck subagents made it look busy and every wake was skipped silently. A busy pane now delays a wake 10 min at most, a wait that was already over when the session stopped is told once, and a wake held 15 min goes to the manager and to the daily health check · area: manager
+
+- **An unsent shell command is now protected too** — a message you had typed in Claude's shell mode (the `!` prompt) was not seen as your text: a send with no name could run it, and other messages were added to it and run as commands. That box is now held, also when it is empty, and so are typed words that look like Claude's grey example text · area: dashboard
+
+- **Usage counts only assistant lines** — request snapshots in Claude transcripts (`api-request-blob`) were left out only because they carry no timestamp; the ingest now drops them by type, with a test, so a format change cannot double the counted cost · area: usage
+
+- **A failing lease import keeps its whole printed plan** — when another program read the output, a long plan could be cut off if the import failed after printing it · area: host
+
+- **An open session card no longer misses a screen update** — when a request (not the 1 s refresh) was first to read a changed screen, an open card kept the old text until the screen changed again; every read now sends what it finds, once, and without waiting for the other 1 s jobs · area: dashboard
+
+- **The approval command keeps the deploy** — when a merge waits for the manager, the printed command now repeats the `--deploy` that was asked; run as printed before, it could merge without deploying (installed copies: `integrate self-update`) · area: lane
+
+- **A long closing note is refused, not cut** — closing an approved suggestion with a note over 300 characters now closes nothing and says so; it used to cut the note silently and could lose the test evidence · area: manager
+
+- **Older working copies can no longer take the lane's test place** — working copies made before the lane got its own big-test place could still use it, and the lane waited again. After its first test run the lane now leaves the place marked as reserved; until then, or after a reboot, an older copy can still take it · area: integration
+
+- **A busy lane no longer keeps merged changes from loading** — the dashboard restart waited for every lane test, and on 2026-11-30 one test followed another so closely that merged changes stayed unloaded for over an hour. A test that started less than a minute ago is no longer waited for and simply starts over; a restart still never happens during a deploy · area: integration
+
+- **No 60 s hold for VirtualPyTest integrations, and a way to count what it costs** — the live config has had `settleMs: 0` since 2026-11-29; a test now pins that it removes the hold on a re-send too, and `scripts/hold-extra-runs.js` counts the extra lane runs and extra pushes since then · area: integration lane
+
+- **The "queued message not sent" notice also goes out with no restart** — the queue removes a message as soon as it has typed it, so the notice stayed silent outside restart recovery · area: sessions
+
 - **The integration lane no longer waits to test** — one of the two big-test places is now kept for the lane; on 2026-11-30 it had waited up to 8 minutes for a session's test run before testing a change. The limit of two big runs is unchanged, so sessions' own big runs now go one at a time · area: integration
 
 - **An internal publish is no longer read as the publishing floor** — a suggestion that mentions a userinterface dev -> prod publish or a dashboard page publish (both ours, owner 2026-11-28) was parked with the owner on the word alone; public publishing (YouTube, blog, stores, npm) still is the owner's · area: suggestions
@@ -720,7 +748,6 @@ what changed and why it matters, ending with `· area: <area>`.
 - **A UI fix or feature is no longer accepted as done without a headless browser check on the deployed site; cosmetic changes need none** — the done-check classifies the merged diff (`proof-risk.js`): wording, JSX text, styles, CSS and docs are cosmetic; any logic line or a backend route change under a UI change is a fix / feature and needs a headless run, a screenshot file newer than the deploy and a deployed-host URL in the closing text, asked once, then the manager hears the second miss. Switch: manager.json `proofRisk` live | dry | off · area: done-check
 - **Mockups are checked for readability before the owner sees them** — `POST /api/mockups` reads the page (`/files/<path>` or a loopback url) and refuses it (422, nothing in the feed) when a sentence has over 12 words, a text block over 140 characters, a string repeats, helper text sits on the page (hint / help / note / caption / description classes, "Note:", "This page"...), a table header has over 2 words or 18 characters, or the page has over 250 words; the posting session is sent up to 8 defect lines and re-posts. Tooltips are not counted. Switch `manager.json` `mockupLint` live (default) | dry | off (`mockup-lint.js`) · area: mockups
 
-
 - **The scorecard no longer inflates the server on every refresh (cause of the slow reader opens, owner 2026-11-25)** — one scorecard load is ~2 s of CPU and adds 230 MB (7 days) to 660 MB (30 days) of heap on the server's one thread, and the Usage sheet and cards asked again every minute; the server grew to 2.6 GB resident over a few hours, and then every child process it starts (tmux, git) blocks the thread ~40 ms instead of ~6 ms. The result is now kept 5 min and served stale for up to 30 min while one background load refreshes it (`cachedScorecard`, `scorecard.js`); the first load of a window still waits · area: server
 - **A resumed session no longer shows under Parked (owner 2026-11-25: cockpit)** — the "over the limit" part of Parked lists LIVE sessions to park, and it listed up to 3 more than the number over the limit, including the pinned manager and a session resumed a minute ago; it now shows only the idlest ones (as many as are over the limit), none idle under 10 min and none pinned · area: dashboard
 
@@ -922,7 +949,6 @@ what changed and why it matters, ending with `· area: <area>`.
 - `cbsession` waits for the project's MCP servers before it starts Claude (bug-dfa9f42a): Claude Code connects an MCP server once, at start, so a worker started inside the 15 s of a VirtualPyTest server deploy had no `virtualpytest` tool for its whole life and spent 20 more turns reading code. `scripts/mcp-ready.js` asks each HTTP MCP server of the project until it answers (60 s at most, `CBSESSION_MCP_WAIT`); one still down is named in a warning and in the prompt, with the command-line fallback · area: platform
 - Done-but-failed check: a done line with `goal: achieved`, an all-pass `Verification:` block and a reported bug id is no longer sent back for mentioning the filed out-of-scope failure; "goal not achieved / met" still fires (bug-6b6e6440) · area: platform
 - Manager wakes: a wake that wrote a decision line about a session to manager-actions.jsonl (how a stop that needs no message is answered) is no longer counted as an empty wake; on 2026-11-16 this takes the harness-caused empty share from 26 of 31 to 8 of 32 (bug-2279681a) · area: platform
-
 
 - **Scheduled (P3) leases end 2 min after a dev claim or deploy starts waiting** — a stream-wall run held `vpt-nipogi/device50` for 4.3 min against a waiting claim because the guard only stopped renewing and the 10 min TTL ran out. A P3 lease now also yields to a queued deploy and the lease service ends it 2 min after the first `yield` (`yield-grace`); a missed scheduled run is acceptable, a waiting dev claim is not; the rtsp-nightly repair claim is now P3 ttl 10 (was P1 ttl 20) · area: lease-service
 - **`found-bug` sends back "needs live tuning on a device"** (bug-171d2ca9) — seven bugs were filed as large/host-or-device with only "needs live tuning on device50" as the reason and the intake accepted them. `POST /api/bugs` now answers 400 with the rule (claim the device with `vpt-lease claim <env> --any <group> --wait`, fix it, `integrate request`) when `why` is large, host-or-device or other-area and the reason is only live tuning or runs on a device; a reason that names a real blocker (host unreachable, device absent, busy, credentials) still files · area: found-bug

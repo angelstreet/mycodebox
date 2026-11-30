@@ -51,6 +51,8 @@
 //   GET  /api/manager/merge-decisions?limit=50 → newest journal lines first, kind merge only (alias; the journal is manager-decisions.jsonl + the round-7 merge-decisions.jsonl)
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
 //   GET  /api/manager/roundtrips?hours=24 → { summary, records } owner waits per class (owner-roundtrips.jsonl, roundtrips.js)
+//   GET  /api/session-panel/:name → { prompts, files, links, summary } of a Claude session, newest first (the single card's right panel)
+//   GET  /api/manager/session-decisions?session=&limit=100&auto=0 → { items, total, hidden } every decision about a session, or all
 //   GET  /api/manager/decided?hours=24|since=<iso>&limit=100 → { items, summary }: everything the manager answered for the owner (decided.js, OWNER_DECISIONS §15)
 //   POST /api/manager/decided/:id/revert {by?} → merge/push/deploy: sends the revert text to the session (409 unless it is stopped with no draft); other kinds: { draft }
 //   GET  /api/manager/wakes?day=YYYY-MM-DD → {summary, wakes} per wake of the manager agent, from its Claude transcript (manager-wakes.js, cached 60 s)
@@ -149,7 +151,7 @@ import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.j
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
-import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
+import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -209,6 +211,8 @@ import { createTurnMeter, statusMeterLine } from './turn-meter.js';
 import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
+import { createPanelReader } from './session-panel.js';
+import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
 import { createTts, parseRange } from './tts.js';
 import { publicLinks, loadAssetlinks } from './assetlinks.js';
@@ -468,6 +472,7 @@ async function capturePane(session, lines = PANE_LINES) {
 const paneShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) || 1500 });
 const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${session}|${lines}`, () => capturePane(session, lines));
 const transcriptShared = createFileCache({ stat });
+const panelReader = createPanelReader();   // the single card's right panel: prompts, files, links (session-panel.js)
 const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
 
 const lastSendAt = new Map();    // session -> ms epoch
@@ -1565,7 +1570,7 @@ async function tellBacklog() {
   if (!fresh.length) return;
   for (const b of fresh.slice(0, 10)) {
     await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
-      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
+      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
       url: '/', priority: 'low' }).catch(() => {});
   }
   suggestions.backlogTold(fresh.slice(0, 10));
@@ -1576,6 +1581,7 @@ function closeSuggestion(req, body = {}) {
   const session = String(body.session || ''), n = Number(body.n), outcome = body.outcome, why = String(body.why || '');
   if (!session || !Number.isInteger(n) || !['built', 'dropped'].includes(outcome)) throw httpError(400, 'body: { session, n, outcome: "built" | "dropped", why (required for dropped), by }');
   if (outcome === 'dropped' && !why.trim()) throw httpError(400, 'a dropped suggestion needs its why');
+  if (why.length > CLOSE_WHY_MAX) throw httpError(400, `why is ${why.length} characters, the limit is ${CLOSE_WHY_MAX}: nothing was closed, send a shorter one`);
   const it = suggestions.closeItem(session, n, { outcome, why, by });
   if (!it) throw httpError(404, `no approved, unbuilt suggestion ${n} for ${session}`);
   logEvent({ type: 'suggestion-closed', session, n, outcome, by, why: why.slice(0, 200) });
@@ -2381,9 +2387,18 @@ async function pollOnce() {
 let latest = null; // { at, sessions, status }
 let lastPolled = null; // the last poll's status, kept when `latest` is cleared: enough to find a session's file without waiting on a new poll
 let inflight = null;
+// The poll that finds a changed screen sends it to the viewers, whoever asked for the poll. It stores the new text, so no later poll
+// sees that change: when only tick() sent it, a change found by a request's poll never reached an open card (2026-11-30).
+function sendChanged(names) {
+  for (const name of names) {
+    const c = lastSnapshots.get(name);
+    if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
+  }
+}
 function poll() {
   if (inflight) return inflight;
-  inflight = pollOnce().then((r) => { for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
+  inflight = pollOnce().then((r) => { sendChanged(r.changedSessions);
+    for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
     latest = lastPolled = { at: Date.now(), ...r }; return latest; })
     .finally(() => { inflight = null; });
   return inflight;
@@ -2933,6 +2948,7 @@ async function setSessionMeta(session, body) {
 // Who typed: every send is logged with its actor (the owner's UI sends no `by`, the manager agent sends 'manager-agent').
 // Who typed each prompt (owner 2026-11-22): the AI side's sends, so the reader and the terminal show the owner's own messages apart.
 const promptSenders = createPromptSenders();
+const decisionStore = createDecisionStore({ stateDir: STATE_DIR, stallRecs, readJournal });
 promptSenders.seed(LOG_FILE).catch(() => {});
 // A check of the dashboard itself (done / goal check, rules watch, overlap and checkout guards, bug drain) types into a session: send it and
 // record it as the AI side's (by 'harness'), so the reader and the terminal do not show it as the owner's. Not through logSend: these are
@@ -2999,9 +3015,12 @@ function settleDelivery(r, outcome) {
     if (r.by) promptSenders.note(r.session, r.by, r.keys);
     pendingWakes.delivered(r.session, r.keys);
   }
-  if (!r.queueId || !sendQueue.cancel(r.queueId)) return;
+  if (!r.queueId) return;
+  // without a restart the queue has already removed the entry it typed (and called it delivered): an unsent one is reported all the same
+  const unsent = queueEventOf(outcome) === 'send-queued-unsent';
+  if (!sendQueue.cancel(r.queueId) && !unsent) return;
   logEvent({ type: queueEventOf(outcome), session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
-  if (queueEventOf(outcome) !== 'send-queued-unsent') return;
+  if (!unsent) return;
   tellUnsent(r, outcome, { managers: [MANAGER_ACTOR, ...loadManagerSessions()], exists: sessionExists, feed: (item) => push.record(item), event: (e) => managerEvents.record(e), wake: (w) => pendingWakes.add(w), log: logEvent })
     .catch((e) => console.error('[send-recovery] unsent notice', e.message));
 }
@@ -3505,6 +3524,17 @@ async function handleHttp(req, res) {
     if (!file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('no such file in the session folder'); }
     res.writeHead(302, { location: '/files' + file.split('/').map(encodeURIComponent).join('/'), 'cache-control': 'no-store' });
     return res.end();
+  }
+  if (req.method === 'GET' && p.startsWith('/api/session-panel/')) {   // the single card's right panel (session-panel.js)
+    const session = decodeURIComponent(p.slice('/api/session-panel/'.length));
+    const sid = (latest || lastPolled || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
+    const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+    if (!file) return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // not a Claude session with a file here
+    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.of(session)) });
+  }
+  if (req.method === 'GET' && p === '/api/manager/session-decisions') {   // every decision about a session, or all of them (session-decisions.js)
+    const q = url.searchParams;
+    return json(res, 200, { ok: true, ...await decisionStore.get({ session: q.get('session') || '', limit: q.get('limit') || 100, auto: q.get('auto') === '1' }) });
   }
   if (req.method === 'GET' && p === '/api/file') {   // a text file an agent named, for the file panel (file-view.js)
     const session = url.searchParams.get('s') || '', path = url.searchParams.get('p') || '';
@@ -4413,7 +4443,7 @@ server.on('upgrade', (req, socket, head) => {
 const macPanes = new Map();
 async function tick() {
   try {
-    const { status, changedSessions } = await poll();
+    const { status } = await poll();   // changed screens are already sent (sendChanged)
     if (crashResumeEnabled()) await crashResumer.tick(Object.keys(status));
     if (quotaResumeEnabled()) await quotaResumer.tick(Object.keys(status)).catch((e) => console.error('[quota-resume]', e.message));
     await claudeLimitTick(status).catch((e) => console.error('[claude-accounts]', e.message));
@@ -4422,10 +4452,6 @@ async function tick() {
     for (const name of remote.names()) {   // a Mac session's card follows its stops
       const pane = remote.paneText(name);
       if (pane && macPanes.get(name) !== pane) { macPanes.set(name, pane); broadcast(name, { type: 'snapshot', session: name, pane }); }
-    }
-    for (const name of changedSessions) {
-      const c = lastSnapshots.get(name);
-      if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
     }
     transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.

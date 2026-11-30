@@ -27,14 +27,19 @@ test('server: a nameless send is held on a typed draft unless the dashboard itse
   writeFileSync(join(state, 'manager-owner-asks.jsonl'), `${JSON.stringify({ id: 'Q1', state: 'open', at: new Date().toISOString(), session: 'asker', question: 'Which colour for the card?', options: ['Blue', 'Red'], floor: 'owner_fact' })}\n`);
   const socket = `holdwire${process.pid}`, tmuxBin = join(bin, 'tmux');
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
-  // the box always shows a person's unsent text; every line that is submitted is logged
+  // the box always shows a person's unsent text (or $1, the prompt row); every line that is submitted is logged
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
-box() { clear; printf '──────────────────────────────\\n❯ half written note\\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
+row="\${1:-❯ half written note}" log="\${2:-${got}}"
+box() { clear; printf '\\033[38;5;244m──────────────────────────────\\033[39m\\n%b\\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n' "$row"; }
 box
-while IFS= read -r line; do printf '%s\\n' "$line" >> '${got}'; box; done
+while IFS= read -r line; do printf '%s\\n' "$line" >> "$log"; box; done
 `);
   chmodSync(join(bin, 'claude'), 0o755);
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'box', '-x', '200', '-y', '50', join(bin, 'claude')]);
+  // a draft in Claude's shell mode ('!' and a no-break space), the empty shell box, and typed words that look like a placeholder
+  const others = { shell: '!\\0302\\0240\\033[39mecho PERSON-UNSENT', shellempty: '!\\0302\\0240', lookalike: '\\033[39m❯\\0302\\0240Try "fix the tests"',
+    mcodelike: '  \\033[1m› \\033[0m Message the team' };
+  for (const [name, row] of Object.entries(others)) execFileSync(tmuxBin, ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', join(bin, 'claude'), row, join(base, `got-${name}`)]);
   cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
   cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
   const port = await freePort(), url = `http://127.0.0.1:${port}`;
@@ -53,6 +58,16 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> '${got}'; box; done
   });
   const submitted = async () => { await sleep(1500); return existsSync(got) ? readFileSync(got, 'utf8').split('\n').filter(Boolean) : []; };
 
+  for (const name of Object.keys(others)) {
+    const path = `/api/send/${name}`;
+    assert.equal((await post({ key: 'Enter' }, 'curl/8.0', { path })).status, 409, `${name}: a nameless Enter runs the person's text`);
+    assert.equal((await post({ keys: 'appended by the manager', by: 'manager-agent' }, BROWSER_UA, { path })).body.held, 'draft', name);
+    assert.equal((await post({ keys: 'appended when idle', when: 'idle' }, 'curl/8.0', { path })).body.queued, true, name);
+    assert.equal((await post({ keys: 'appended by nobody' }, 'curl/8.0', { path })).body.held, 'draft', name);
+  }
+  await sleep(1500);
+  for (const name of Object.keys(others)) assert.equal(existsSync(join(base, `got-${name}`)), false, `${name}: nothing was typed or submitted`);
+  for (const e of (await (await fetch(`${url}/api/send-queue`)).json()).entries) await fetch(`${url}/api/send-queue/${e.id}`, { method: 'DELETE' });
   // what manager-watch.sh and manager-fresh.sh sent: an Origin header, curl, no name
   for (const keys of ['Watchdog nudge', '/exit']) assert.equal((await post({ keys }, 'curl/8.0')).body.held, 'draft', keys);
   assert.equal((await post({ key: 'Enter' }, 'curl/8.0')).status, 409);

@@ -123,7 +123,7 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
   // parked-session wake: leaseView: async () => lease view, bugState: async (id) => 'open'|'fixed'|...|null, busy: (session) => live background work,
   // sendParked: (session, text) => Promise (by: harness), parkMode: () => 'off'|'dry'|'live'
   leaseView = async () => null, bugState = async () => null, busy = () => false, sendParked = null, parkMode = () => 'off',
-  parkPollMs = 60e3, parkGraceMin = 3, parkMaxAgeMin = 180, parkPerHour = 2, grantGraceMin = 5,
+  parkPollMs = 60e3, parkGraceMin = 3, parkMaxAgeMin = 180, parkPerHour = 2, grantGraceMin = 5, busyHoldMin = 10, heldAlertMin = 15,
   // store: { load: () => { [session]: watch } | null, save: (obj) => void }. A server restart used to forget every watch (2026-11-29: a session told
   // "you are woken when it is live" was never woken: the dashboard restarted 2 min after its watch, before the deferred host restart caught up).
   store = null } = {}) {
@@ -251,6 +251,22 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
   // ---- parked sessions ----
   const parked = new Map();   // session -> { stopAt, since, status, text, deps: [{ ...dep, before, changedAt, change }], checkedAt }
   const parkedSent = new Map();   // session -> [ms] of parked wakes (dry ones too), for the per-hour cap
+  const overAtParkWoken = new Set();   // `${session} ${kind}:${id}`: a dependency already over at park time is told once, not on every re-stop
+  // already over when the session stopped (2026-11-30, decentralized: "waiting: integration X" 50 min after X was live): the session did not know
+  const OVER_AT_PARK = new Set(['integration', 'deploy', 'script', 'bug']);
+  // a wake that is due but held (busy pane, cannot type) or dropped is written once per stop and reason, so the health check can see it
+  const held = (session, p, why, extra = {}) => { p.held ??= {}; if (p.held[why]) return; p.held[why] = now(); log({ type: 'parked_wake_held', session, stopAt: p.stopAt, why, ...extra }); };
+  // a wake still held after heldAlertMin is told to the manager once per stop: the session sits on a STATUS that is no longer true
+  const alertHeld = async (session, p, t) => {
+    if (!p.held || p.heldAlerted) return;
+    const since = Math.min(...Object.values(p.held));
+    if (t - since < heldAlertMin * 60e3) return;
+    p.heldAlerted = true;
+    const why = Object.keys(p.held).join(', '), min = Math.round((t - since) / 60e3);
+    log({ type: 'parked_wake_stuck', session, stopAt: p.stopAt, dep: p.due, why, heldMin: min });
+    try { await record({ key: `parked:held:${session}:${p.stopAt}`, title: `${session}: wake held ${min} min`,
+      body: `${p.due} changed but ${session} was not told (${why}): its STATUS still says it waits on it. Check the pane (a draft, a paused session) and tell it.` }); } catch { /* best effort */ }
+  };
   // -> { state: 'open'|'changed'|'unknown', change? } of one dependency now. ctx caches the lease view for one sweep.
   async function depNow(d, session, ctx) {
     const t = now();
@@ -292,7 +308,7 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
     ctx.view = await leaseView().catch(() => null);
     const deps = parkedDeps(text, ctx.view, { now: now() });
     for (const d of deps) {
-      const s = await depNow(d, session, ctx); d.before = s.state === 'open' ? s.v : s.state; if (s.state === 'changed') d.before = 'changed';
+      const s = await depNow(d, session, ctx); d.before = s.state === 'open' ? s.v : s.state; if (s.state === 'changed') { d.before = 'changed'; d.overAtPark = s.change; }
       if (d.kind === 'ticket') { d.parkedAt = now(); d.res = ((ctx.view?.tickets || []).find((x) => String(x.id).toLowerCase() === d.id)?.resources || []).slice(0, 8); }
     }
     // a needs-manager / done stop is parked for its ticket grants only: the manager owns the rest of it (no age backstop, no other dependency)
@@ -308,13 +324,17 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
     if (mode === 'off') { parked.clear(); return out; }
     const ctx = {};
     for (const [session, p] of [...parked]) {
-      if (!stillWaiting(session, p.stopAt)) { parked.delete(session); continue; }
+      if (!stillWaiting(session, p.stopAt)) { if (p.due) held(session, p, 'moved-on', { dep: p.due }); parked.delete(session); continue; }
       const t = now();
       if (t - p.checkedAt < parkPollMs) continue;
       p.checkedAt = t;
       let reason = null;
       for (const d of p.deps) {
-        if (d.before === 'changed') continue;   // already over at park time: the session knew it when it stopped; the age backstop covers it
+        if (d.before === 'changed') {   // already over at park time: told once per dependency, after the grace (a ticket / lease the session's own claim handles)
+          const k = `${session} ${d.kind}:${d.id}`;
+          if (!OVER_AT_PARK.has(d.kind) || overAtParkWoken.has(k) || t - p.since < parkGraceMin * 60e3) continue;
+          reason = { kind: 'change', dep: d, overKey: k, text: `${d.overAtPark || `${d.label} was over`}, already before you stopped (your STATUS still waits on it)` }; d.changedAt ??= p.since; break;
+        }
         const now0 = await depNow(d, session, ctx);
         const c = changeOf(d, now0);
         // a grant waits grantGraceMin: the session's own --wait claim usually wakes it within 0-4 min (5 of 6 grants on 2026-11-11); the 6th sat 30 min
@@ -328,7 +348,14 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
       if (!reason && p.grantOnly && ageMin >= parkMaxAgeMin) { parked.delete(session); continue; }
       if (!reason) continue;
       // the gates of a manager reply, re-checked right before typing
-      if (!canSend(session) || (busy(session) && reason.kind !== 'grant')) continue;   // a grant is told even to a busy pane: the busy task is often the --wait claim holding the lease
+      p.due = reason.dep ? `${reason.dep.kind}:${reason.dep.id}` : reason.kind;
+      if (!canSend(session)) { held(session, p, 'cannot-type', { dep: p.due }); await alertHeld(session, p, t); continue; }
+      // a grant is told even to a busy pane (the busy task is often the --wait claim holding the lease). Other wakes wait for the background work at
+      // most busyHoldMin: shells of a stuck subagent kept 'decentralized' busy from 07:20 and its integration wake was held all morning (2026-11-30)
+      if (busy(session) && reason.kind !== 'grant') {
+        p.busySince ??= t;
+        if (t - p.busySince < busyHoldMin * 60e3) { held(session, p, 'busy', { dep: p.due }); continue; }
+      } else p.busySince = null;
       const hour = (parkedSent.get(session) || []).filter((x) => t - x < 3600e3);
       if (hour.length >= parkPerHour) { log({ type: 'parked_wake_capped', session, perHour: hour.length }); continue; }
       const st = p.status === 'blocked' ? 'blocked' : 'waiting';
@@ -340,12 +367,12 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
       if (forbiddenMatch(text)) { parked.delete(session); log({ type: 'parked_skip', session, why: 'forbidden topic in the wake text', text }); continue; }
       if (!stillWaiting(session, p.stopAt)) { parked.delete(session); continue; }
       const rec = { session, stopAt: p.stopAt, why: reason.kind, dep: reason.dep ? `${reason.dep.kind}:${reason.dep.id}` : null, parkedMin: Math.round(ageMin), text, ...(reason.grant ? { lease: reason.grant.leaseId } : {}) };
-      if (mode === 'dry') { parked.delete(session); parkedSent.set(session, [...hour, t]); log({ type: 'parked_wake_dry', ...rec }); out.push({ ...rec, dry: true }); continue; }
+      if (mode === 'dry') { parked.delete(session); parkedSent.set(session, [...hour, t]); if (reason.overKey) overAtParkWoken.add(reason.overKey); log({ type: 'parked_wake_dry', ...rec }); out.push({ ...rec, dry: true }); continue; }
       if (await heldByDraft(hasDraft, session)) continue;   // still parked: asked again on a later check
       if (!stillWaiting(session, p.stopAt)) { parked.delete(session); continue; }
       try { await (sendParked || send)(session, text); } catch (e) { log({ type: 'parked_wake_failed', session, error: e.message }); continue; }
-      parked.delete(session); parkedSent.set(session, [...hour, t]);
-      log({ type: 'parked_wake', ...rec });
+      parked.delete(session); parkedSent.set(session, [...hour, t]); if (reason.overKey) overAtParkWoken.add(reason.overKey);
+      log({ type: 'parked_wake', ...rec, ...(p.held ? { heldMin: Math.round((t - Math.min(...Object.values(p.held))) / 60e3) } : {}) });
       out.push(rec);
     }
     return out;

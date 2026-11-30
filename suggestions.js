@@ -23,6 +23,7 @@ const MADE = /\b(?:shipped|built|made|applied|implemented|merged|delivered|deplo
 const NOT_YET = /\b(?:no (?:worker|one|body)|not (?:yet )?(?:built|done|taken|applied|implemented|made|fixed|started)|none (?:built|done|filed))\b/i;
 // an item's text becomes a "Done when" line once approved (goal-check.js roundLineOf), so it is kept far longer than any list row shows it
 export const ITEM_MAX = 1500;
+export const CLOSE_WHY_MAX = 300;   // the "why" of a closed approved item: longer is refused, never cut
 const BULLET = /^\s*(?:[-*•○]|\(?\d{1,2}[.)])\s+(.+)$/;
 const NUMBER = /^\s*\(?(\d{1,2})[.)]\s/;
 const NOTHING = /^(?:none|nothing|n\/a|-|no suggestions?)\b[.\s]*$/i;
@@ -477,9 +478,10 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     save();
   }
   // close an approved item: outcome 'built' (a builder finished it) or 'dropped' (why required). -> the item or null
+  // A why over CLOSE_WHY_MAX closes nothing: a silent cut lost the test evidence at the end of one (2026-11-30).
   function closeItem(session, n, { outcome, why = '', by = 'manager' } = {}) {
-    if (!['built', 'dropped'].includes(outcome) || (outcome === 'dropped' && !String(why).trim())) return null;
-    const stamp = { closedAt: now(), closedBy: by, outcome, ...(why ? { closeWhy: String(why).slice(0, 300) } : {}) };
+    if (!['built', 'dropped'].includes(outcome) || (outcome === 'dropped' && !String(why).trim()) || String(why).length > CLOSE_WHY_MAX) return null;
+    const stamp = { closedAt: now(), closedBy: by, outcome, ...(why ? { closeWhy: String(why) } : {}) };
     const i = rec(session)?.items?.find((y) => y.n === Number(n) && unbuiltYes(y));
     if (i) { Object.assign(i, stamp, outcome === 'built' ? { built: true } : { dropped: true }); note({ session, n: i.n, closed: outcome, by, why }); save(); return i; }
     const b = (st.backlog || []).find((y) => y.session === session && y.n === Number(n) && !y.closed);

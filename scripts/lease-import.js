@@ -35,14 +35,15 @@ async function main() {
   for (const d of plan.deploys) console.log(`  deploy ${d.id}: ${d.env} ${d.scope} ${d.state}`);
   for (const s of plan.skipped) console.log(`  skipped ${s.id || '?'}: ${s.reason}`);
   if (!a.includes('--apply')) { console.log('dry run: add --apply --url <service> --token-file <file> to import'); return; }
-  if (!opt('--url') || !opt('--token-file')) { console.error('--apply needs --url and --token-file'); process.exit(1); }
+  // once the plan is printed, fail through exitCode, not exit(): exit() drops what a pipe has not taken yet
+  if (!opt('--url') || !opt('--token-file')) { console.error('--apply needs --url and --token-file'); process.exitCode = 1; return; }
   const token = fs.readFileSync(opt('--token-file'), 'utf8').trim();
   const r = await fetch(`${opt('--url').replace(/\/$/, '')}/api/lease/v1/import`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ leases: plan.leases, deploys: plan.deploys, ...(a.includes('--shadow') ? { shadow: true } : {}) }) });
   const j = await r.json().catch(() => ({}));
   console.log(r.ok ? `imported ${j.leases} lease(s), ${j.deploys} deploy(s)` : `import failed: ${j.code || r.status} ${j.error || ''}`);
-  if (!r.ok) process.exit(1);
+  if (!r.ok) { process.exitCode = 1; return; }
   const clash = (j.skipped || []).filter((x) => x.conflict);
   for (const x of clash) console.log(`  NOT imported (conflict) ${x.id}: ${x.reason}`);
-  if (clash.length) { console.error(`${clash.length} lease(s) skipped because they conflict with a live lease: resolve them by hand`); process.exit(1); }
+  if (clash.length) { console.error(`${clash.length} lease(s) skipped because they conflict with a live lease: resolve them by hand`); process.exitCode = 1; }
 }
-if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e.message); process.exit(1); });
+if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e.message); process.exitCode = 1; });

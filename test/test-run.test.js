@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, existsSync, readdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { BIG_RUN, laneRun, select, slotsFor, ticket } from '../scripts/test-run.js';
+import { BIG_RUN, KEPT, laneRun, select, slotsFor, ticket } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -115,6 +115,43 @@ test('ticket: the lane takes the shared slot when its own is held, waits when bo
   shared(); const release = await lane;
   assert.deepEqual(order, ['lane']);
   release(); (await waiting)();
+});
+
+test('ticket: a lane run that had the shared slot marks the kept one when it is free, and never over a holder', async () => {
+  const dir = tmp('slots-');
+  const quiet = () => {};
+  const kept = path.join(dir, 'slot-1');
+  writeFileSync(kept, String(process.pid));                       // a checkout older than the reservation
+  const during = await ticket({ dir, slots: 2, lane: true, log: quiet });
+  during();
+  assert.equal(readFileSync(kept, 'utf8'), String(process.pid), 'its holder keeps it');
+  const next = await ticket({ dir, slots: 2, lane: true, log: quiet });
+  rmSync(kept);                                                    // the older run ends while the lane tests
+  next();
+  assert.deepEqual([held(dir), readFileSync(kept, 'utf8')], [['slot-1'], KEPT]);
+});
+
+// 2026-11-30: a checkout without the reservation took the lane's slot between two lane runs, and the next one waited again.
+test('ticket: between two lane runs the kept slot is marked so that an older checkout leaves it alone', async () => {
+  const dir = tmp('slots-');
+  const quiet = () => {};
+  const f = path.join(dir, 'slot-1');
+  (await ticket({ dir, slots: 2, lane: true, log: quiet }))();
+  assert.equal(readFileSync(f, 'utf8'), KEPT);
+  assert.equal(Number(readFileSync(f, 'utf8')) || 0, 0, 'the older script reads no pid: neither free (the file exists) nor a dead holder');
+  const logs = [];
+  const again = await ticket({ dir, slots: 2, lane: true, log: (m) => logs.push(m) });
+  assert.deepEqual([logs, readFileSync(f, 'utf8'), held(dir)], [[], String(process.pid), ['slot-1']]);
+  again();
+  assert.equal(readFileSync(f, 'utf8'), KEPT);
+  const session = await ticket({ dir, slots: 2, log: quiet });
+  assert.equal(readFileSync(path.join(dir, 'slot-0'), 'utf8'), String(process.pid));
+  assert.equal(readFileSync(f, 'utf8'), KEPT, 'a session run does not take it');
+  session();
+  assert.deepEqual(held(dir), ['slot-1']);
+  const one = tmp('slots-');
+  (await ticket({ dir: one, slots: 1, lane: true, log: quiet }))();
+  assert.deepEqual(held(one), [], 'a single slot is shared: never kept');
 });
 
 test('ticket: a dead holder is taken over', async () => {
