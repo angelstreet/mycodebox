@@ -22,6 +22,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
+import { standingPass, touchesTested } from './tester-related.js';
 
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
 export const TESTER_PREFIX = 'tester-';
@@ -126,13 +127,30 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, requestsOf = () => [], eventsOf = () => [], now = Date.now, log = console } = {}) {
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, requestsOf = () => [], eventsOf = () => [], relate = touchesTested, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
   const read = () => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
   const write = (row) => { try { mkdirSync(dir, { recursive: true }); appendFileSync(file, JSON.stringify({ at: iso(), ...row }) + '\n'); } catch (e) { log.error?.('[tester]', e.message); } return row; };
   const runOf = (request) => read().filter((x) => x.request === request && x.kind === 'run').at(-1) || null;
+
+  // why this merge needs no tester, or null: any open question starts one
+  async function unrelatedWhy(r, cwd, lineTexts, deferred) {
+    if (!relate || !r.mergeSha) return null;
+    try {
+      const rows = read().filter((x) => x.task === r.task);
+      const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
+      const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
+      if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
+      // a tester started (or that failed to start) since the passing one and gave no verdict: what it was to look at is still open
+      const since = rows.slice(rows.indexOf(passRun) + 1);
+      if (since.some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request))) return null;
+      const testedShas = requestsOf(r.task).filter((q) => q.repo === r.repo && q.id !== r.id && q.mergeSha).map((q) => q.mergeSha);
+      const a = await relate({ cwd, mergeSha: r.mergeSha, passSha: passRun.mergeSha, testedShas });
+      return a?.related === false ? `unrelated merge: every line that is not deferred passed (${passRequest}) and ${a.why}` : null;
+    } catch (e) { log.error?.('[tester] related', e.message); return null; }
+  }
 
   const releasedOf = (task) => eventsOf(task).filter((e) => e.kind === 'part-released').map((e) => e.part);
   const unlandedOf = (task, request) => openParts(requestsOf(task), { except: baseId(request), released: releasedOf(task) });
@@ -156,6 +174,9 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const brief = testerBrief(r, { ...g, deferred, unlanded });   // g.waited: a later run for held lines
     base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}), ...(unlanded.length ? { unlanded } : {}) };
     if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
+    // not for a later run of ours (`given`: a due or held line)
+    const unrelated = given ? null : await unrelatedWhy(r, cwd, lineTexts, deferred);
+    if (unrelated) return write({ ...base, mode: m, started: false, unrelated: true, skipped: unrelated });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);
     // the row comes first: a self deploy restarts this server while cbsession is still starting the tester (bug-f5c9906e)
@@ -174,7 +195,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const out = [];
     for (const d of dueDeferrals(events, deferDay(now()))) {
       const rows = read().filter((x) => x.kind === 'run' && x.task === d.task);
-      if (rows.some((x) => deferDay(Date.parse(x.at)) >= d.until)) continue;
+      if (rows.some((x) => !x.unrelated && deferDay(Date.parse(x.at)) >= d.until)) continue;
       const from = rows.filter((x) => x.request === d.request).at(-1);
       if (!from?.lineTexts?.length) continue;
       const row = await laterRun(from, `${baseId(d.request)}-due-${d.until}`);

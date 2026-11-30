@@ -1,0 +1,125 @@
+// A later merge gets no tester only when every line stands passed and it changes no line the tested merges wrote (tester-related.js).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { standingPass, touchesTested } from '../tester-related.js';
+import { createTesterWorker } from '../tester-worker.js';
+import { createTasks } from '../tasks.js';
+import { tmp } from './helpers-tmp.js';
+
+// a repo with an old base, then one merge per branch, like the lane's
+function repo() {
+  const cwd = tmp('related-');
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd, encoding: 'utf8' }).trim();
+  const commit = (files) => { for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(cwd, f)), { recursive: true }); writeFileSync(join(cwd, f), body); } git('add', '-A'); git('commit', '-qm', 'c'); };
+  git('init', '-q', '-b', 'main');
+  commit({ 'app.js': 'a\nb\nc\nd\ne\nf\n', 'docs/n.md': 'one\n' });
+  let n = 0;
+  const merge = (files) => { git('checkout', '-qb', `b${++n}`); commit(files); git('checkout', '-q', 'main'); git('merge', '-q', '--no-ff', '-m', `m${n}`, `b${n}`); return git('rev-parse', 'HEAD'); };
+  const fix = merge({ 'app.js': 'a\nb\nFIX1\nFIX2\nc\nd\ne\nf\n', 'new.js': 'x\ny\n', 'docs/n.md': 'two\n' });
+  return { cwd, git, merge, fix };
+}
+const BASE = 'a\nb\nFIX1\nFIX2\nc\nd\ne\nf\n';
+const check = async (files) => { const r = repo(); const mergeSha = r.merge(files); return touchesTested({ cwd: r.cwd, mergeSha, passSha: r.fix, testedShas: [r.fix] }); };
+
+test('git: other lines, new files, docs and an insertion beside tested code are unrelated', async () => {
+  for (const files of [
+    { 'app.js': BASE.replace('e\n', 'E\n') }, { 'other.js': 'z\n' }, { 'docs/n.md': 'three\n' }, { 'test/t.test.js': 't\n' },
+    { 'app.js': BASE.replace('FIX2\n', 'FIX2\nbeside\n') }, { 'app.js': `${BASE}end\n` },
+  ]) assert.equal((await check(files)).related, false, JSON.stringify(files));
+});
+
+test('git: changing, removing or splitting tested lines, appending to or deleting a tested file are related', async () => {
+  for (const files of [
+    { 'app.js': BASE.replace('FIX1', 'changed') }, { 'app.js': BASE.replace('FIX2\n', '') },
+    { 'app.js': BASE.replace('FIX1\n', 'FIX1\nreturn;\n') }, { 'new.js': 'x\ny\nz\n' }, { 'new.js': '' },
+  ]) assert.equal((await check(files)).related, true, JSON.stringify(files));
+});
+
+test('git: cannot tell -> throws (unknown commit, binary file, a pass commit that already holds the merge)', async () => {
+  const r = repo();
+  await assert.rejects(touchesTested({ cwd: r.cwd, mergeSha: 'f'.repeat(40), passSha: r.fix, testedShas: [] }));
+  await assert.rejects(touchesTested({ cwd: r.cwd, mergeSha: r.fix, passSha: r.fix, testedShas: [] }), /already part/);
+  const bin = r.merge({ 'i.png': Buffer.from([0, 1, 2, 0]) });
+  await assert.rejects(touchesTested({ cwd: r.cwd, mergeSha: bin, passSha: r.fix, testedShas: [] }), /binary/);
+});
+
+const LINES = ['the page shows X', 'count after a week'];
+const pass = (x = {}) => ({ kind: 'tested', request: 'r1', verdict: 'pass', ...x });
+const RUNS = [{ kind: 'run', request: 'r1', lineTexts: LINES }];
+
+test('standing pass: every line not deferred; voided by a reopen, a hold, a due deferral or new wording', () => {
+  const at = (events, o = {}) => standingPass({ lineTexts: LINES, events, runs: RUNS, ...o });
+  assert.equal(at([pass()]), 'r1');
+  assert.equal(at([pass({ covered: [{ line: '1', text: LINES[0] }] })], { deferred: [{ line: '2' }] }), 'r1');
+  assert.equal(at([pass({ covered: [{ line: '1', text: LINES[0] }] })]), null);   // line 2 open
+  assert.equal(at([]), null);
+  assert.equal(at([pass()], { lineTexts: [...LINES, 'a new round line'] }), null);
+  assert.equal(at([pass(), { kind: 'reopened', cause: 'tester', line: '1', lineText: LINES[0] }]), null);
+  assert.equal(at([pass(), { kind: 'reopened', cause: 'live-mismatch' }]), null);
+  assert.equal(at([pass(), { kind: 'held', lines: [{ line: '1', text: LINES[0] }] }]), null);
+  assert.equal(at([pass(), { kind: 'deferred', line: '2', lineText: LINES[1], until: '2026-01-01' }]), null);
+});
+
+function world({ relate = async () => ({ related: false, why: 'it changes no tested line' }) } = {}) {
+  const stateDir = tmp('related-w-'), tasks = createTasks({ stateDir }), started = [], asked = [];
+  const reqs = [];
+  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
+    startSession: async (o) => { started.push(o.name); }, reopen: (t, o) => tasks.reopen(t, o), record: (t, k, d) => tasks.record(t, k, d),
+    eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, relate: relate && ((o) => { asked.push(o); return relate(o); }), log: { error() {} } });
+  const land = (n) => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40) }; reqs.push(r); return w.onLane(r, { final: true, state: 'deployed' }); };
+  const say = (row, verdict = 'pass', extra = {}) => w.verdict({ request: row.request, verdict, by: row.tester, proof: '1. seen on live dev', ...extra });
+  return { w, tasks, started, asked, land, say };
+}
+
+test('worker: after a pass an unrelated merge starts no tester and the run row says why', async () => {
+  const x = world();
+  await x.say(await x.land(1));
+  const row = await x.land(2);
+  assert.equal(x.started.length, 1);
+  assert.deepEqual([row.started, row.unrelated], [false, true]);
+  assert.match(row.skipped, /unrelated merge: every line that is not deferred passed \(int-000000000001\) and it changes no tested line/);
+  assert.deepEqual([x.asked[0].mergeSha, x.asked[0].passSha, x.asked[0].testedShas], ['2'.repeat(40), '1'.repeat(40), ['1'.repeat(40)]]);
+  await x.land(3);   // a skipped merge does not count as a tester still out
+  assert.equal(x.started.length, 1);
+});
+
+test('worker: a tester still starts for a related merge, an unknown answer, an open or reopened line, or a tester still out', async () => {
+  for (const relate of [async () => ({ related: true, why: 'x' }), async () => { throw new Error('git'); }, async () => null, null]) {
+    const x = world({ relate });
+    await x.say(await x.land(1)); await x.land(2);
+    assert.equal(x.started.length, 2);
+  }
+  const open = world();
+  await open.land(1); await open.land(2);   // no verdict yet
+  assert.equal(open.started.length, 2);
+  const re = world();
+  await re.say(await re.land(1), 'reopen', { line: '1' }); await re.land(2);
+  assert.equal(re.started.length, 2);
+  const out = world({ relate: async (o) => ({ related: o.mergeSha === '2'.repeat(40), why: 'x' }) });
+  await out.say(await out.land(1)); await out.land(2); await out.land(3);   // 2 is related and has no verdict: 3 is not skipped
+  assert.equal(out.started.length, 3);
+});
+
+test('worker: a deferred line stays out; on its day a skip row does not stand in for its tester', async () => {
+  let at = Date.parse('2026-11-30T10:00:00Z');
+  const stateDir = tmp('related-d-'), tasks = createTasks({ stateDir, now: () => at }), started = [];
+  const w = createTesterWorker({ stateDir, mode: () => 'live', now: () => at, dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
+    startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t),
+    deferredOf: (t) => tasks.deferred(t), everDeferred: (t) => tasks.everDeferred(t), relate: async () => ({ related: false, why: 'no tested line' }) });
+  const land = (n) => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40) }, { final: true, state: 'deployed' });
+  const first = await land(1);
+  assert.equal(w.defer({ request: first.request, line: '2', until: '2026-12-06', why: 'needs a full week', by: 'manager-agent' }).status, 200);
+  await w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: '1. seen on live dev' });
+  assert.equal((await land(2)).unrelated, true);
+  at = Date.parse('2026-12-06T10:00:00Z');
+  assert.equal((await land(3)).unrelated, undefined);   // line 2 is due and open
+  assert.equal(started.length, 2);
+  // and when the only row of the day is a skip, the due tester still starts
+  const rows = w.read().filter((r) => r.request !== 'int-000000000003');
+  writeFileSync(w.file, [...rows, { at: new Date(at).toISOString(), kind: 'run', task: 'T-261129-abc123', request: 'int-000000000004', mode: 'live', unrelated: true, skipped: 'x' }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  assert.equal((await w.onDue(tasks.read())).length, 1);
+  assert.equal(started.length, 3);
+});
