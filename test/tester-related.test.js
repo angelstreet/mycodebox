@@ -173,7 +173,7 @@ const waiting = () => {
   const o = { loaded: false, related: false, doubt: false };
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
     startSession: async (x) => { started.push(x.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), loadedOf: async () => ({ loaded: o.loaded }),
-    requestsOf: () => [], relate: async () => { if (o.doubt) throw new Error('cannot tell'); return { related: o.related, why: 'no tested line' }; }, log: { error() {} } });
+    requestsOf: () => [], relate: async () => { if (o.doubt) throw new Error('cannot tell'); return { related: o.related, codeFree: o.codeFree, why: 'no tested line' }; }, log: { error() {} } });
   const land = (n, restart = 'scheduled') => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40), selfDeploy: { restart } }, { final: true, state: 'deployed' });
   // 1 is tested at once, 2 starts waiting before 1 has its verdict
   const overlap = async () => { const first = await land(1, 'skipped'); assert.equal((await land(2)).kind, 'wait-load'); return () => w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: '1. seen on live dev' }); };
@@ -323,4 +323,72 @@ test('worker: unchanged line files reuse the pass, even with other testers waiti
   broken = true;
   assert.equal((await land(4, x.merge({ 'app.js': 'z\n' }))).kind, 'wait-load');   // cannot tell: the old rule, which says related
   assert.equal(started.length, 1);
+});
+
+test('git: codeFree only when no file outside docs, test/ and markdown changed', async () => {
+  for (const files of [{ 'docs/n.md': 'three\n' }, { 'test/t.test.js': 't\n' }, { 'README.md': 'r\n', 'test/u.test.js': 'u\n' }]) assert.equal((await check(files)).codeFree, true, JSON.stringify(files));
+  assert.equal((await check({ 'app.js': BASE.replace('e\n', 'E\n'), 'test/t.test.js': 't\n' })).codeFree, false);
+  // an empty file removed or a mode change has no changed line, and is still code
+  for (const act of [(r) => r.git('rm', '-q', 'empty.js'), (r) => r.git('update-index', '--chmod=+x', 'app.js')]) {
+    const r = repo();
+    const pre = r.merge({ 'empty.js': '' });
+    r.git('checkout', '-qb', 'x'); act(r); r.git('commit', '-qm', 'x'); r.git('checkout', '-qf', 'main'); r.git('merge', '-q', '--no-ff', '-m', 'x', 'x');
+    const a = await touchesTested({ cwd: r.cwd, mergeSha: r.git('rev-parse', 'HEAD'), passSha: pre, testedShas: [r.fix] });
+    assert.deepEqual([a.related, a.codeFree], [false, false]);
+  }
+});
+
+const docsOnly = (codeFree) => async (o) => ({ related: false, codeFree: codeFree(o.mergeSha[0]), why: 'it changes no tested line' });
+
+test('worker: with a tester still out a docs or test only merge is skipped, and that tester\'s merge stays open', async () => {
+  const y = world({ relate: async (o) => ({ related: o.mergeSha[0] === '2', codeFree: o.mergeSha[0] === '3', why: 'x' }) });
+  await y.say(await y.land(1));
+  const pending = await y.land(2);   // related: its tester is out
+  const docs = await y.land(3);
+  assert.deepEqual([docs.unrelated, y.started.length], [true, 2]);
+  assert.match(docs.skipped, /another tester is still out, and no code changed here/);
+  // that tester ends with no verdict: its merge has none, and a later code merge still gets a tester although it touches nothing tested
+  assert.equal(y.w.read().some((r) => r.kind === 'verdict' && r.request === pending.request), false);
+  assert.equal((await y.land(4)).started, true);
+  assert.equal(y.started.length, 3);
+});
+
+test('worker: with a tester still out a merge with code, or an answer without codeFree, still starts one; so does docs only with no pass', async () => {
+  for (const codeFree of [false, undefined]) {
+    const x = world({ relate: async (o) => ({ related: o.mergeSha[0] === '2', codeFree: o.mergeSha[0] === '3' ? codeFree : false, why: 'x' }) });
+    await x.say(await x.land(1)); await x.land(2); await x.land(3);
+    assert.equal(x.started.length, 3, String(codeFree));
+  }
+  const open = world({ relate: docsOnly(() => true) });
+  await open.land(1); await open.land(2);   // no line has passed
+  assert.equal(open.started.length, 2);
+});
+
+test('worker: a waiting tester counts as still out: docs only is skipped, and the waiting one still starts after the restart', async () => {
+  const t = waiting(), passFirst = await t.overlap();   // 2 waits
+  await passFirst();
+  t.o.codeFree = true;
+  const lane = (n) => ({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'merged', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40) });
+  assert.equal((await t.w.onLane(lane(3), { final: true, state: 'merged' })).unrelated, true);
+  t.o.codeFree = false;
+  assert.equal((await t.w.onLane(lane(4), { final: true, state: 'merged' })).started, true);
+  t.o.loaded = true; t.o.related = true;
+  assert.equal((await t.w.onLoaded())[0].started, true);
+});
+
+test('worker: with a tester still out, a failed deploy\'s carried code blocks the docs only skip', async () => {
+  for (const [carriedFree, skipped] of [[false, undefined], [true, true]]) {
+    const stateDir = tmp('related-c-'), tasks = createTasks({ stateDir }), reqs = [], started = [];
+    const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
+      startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, log: { error() {} },
+      relate: async (o) => ({ related: o.mergeSha[0] === '2', codeFree: o.mergeSha[0] === '4' || (o.mergeSha[0] === '3' && carriedFree), why: 'x' }) });
+    const req = (n, state = 'deployed') => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state, deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40) }; reqs.push(r); return r; };
+    const land = (r) => w.onLane(r, { final: true, state: r.state });
+    const first = await land(req(1));
+    await w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: '1. seen on live dev' });
+    await land(req(2));   // out
+    tasks.reopen('T-261129-abc123', { request: req(3, 'deploy_failed').id, cause: 'deploy_failed' });
+    tasks.record('T-261129-abc123', 'tested', { request: 'none', verdict: 'found-bug' });
+    assert.equal((await land(req(4))).unrelated, skipped, String(carriedFree));
+  }
 });
