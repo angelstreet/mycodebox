@@ -29,15 +29,16 @@ import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName } from '/platforms.js';
-import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
+import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
-import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
+import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
+import { buildStep } from '/build-reload.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
 import { linkFilePaths, linkUrls } from '/file-links.js';
@@ -266,9 +267,9 @@ const readyChipHtml = (n) => {
 const prioBadgeHtml = (n) => `<button class="prio ${prioOf(n)}" data-prio="${escapeHtml(n)}" aria-label="Priority ${prioOf(n)}, tap to change" title="Priority ${prioOf(n)}">${prioOf(n)}</button>${readyChipHtml(n)}`;
 // Visual state: a session blocked on a deploy shows purple ('deploy'); a live needs-you prompt always wins.
 // Pure helper lives in /state.js so the top-bar summary and the status filter can reuse it.
-const vstateOf = (name) => displayStateOf(name, state.status);
+const vstateOf = (name) => shownState(name, state.status, state.sessions, state.ownerAsks);   // the one colour rule (ask-model.js shownState)
 // what the lists show: a session whose stop needs the owner (the NEEDS YOU strip / answer popup) reads as 'waiting' everywhere, so the lists and the strip agree
-const listStateOf = (name) => (needsOwnerNow(name, state.status, state.sessions, state.ownerAsks) ? 'waiting' : displayStateOf(name, state.status));
+const listStateOf = vstateOf;
 const deployWaitTip = (name) => state.status[name]?.deployWait?.text || '';
 const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
 // filter bar: open by default on desktop, hidden by default on phones; the first tap on the funnel makes it your choice
@@ -1106,6 +1107,7 @@ function connectStatus() {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === 'status') {
+        onBuild(msg.build);
         state.status = msg.status;
         closeStale();
         for (const [name, e] of state.terms) {
@@ -6461,42 +6463,52 @@ async function promptInstall() {
   if (choice?.outcome === 'accepted') toast('installing…');
 }
 
+// ---------- reload onto new code ----------
+// A new service worker, or a deploy that changed the served files (/ws/status `build`, public/build-reload.js), reloads the page ONCE,
+// unless the owner is typing or has a popup Reply open: then a toast, and the reload on tap.
+let swReloading = false;             // guard against reload loops (controllerchange can fire more than once)
+let swReloadToast = null;              // the persistent "New version — tap to reload" toast element
+function showReloadToast() {
+  if (swReloadToast) return;
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'toast-reload';
+  el.style.cssText = 'position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:9999;background:#222;color:#fff;border:none;border-radius:8px;padding:8px 14px;font:13px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:.95';
+  el.textContent = 'New version — tap to reload';
+  el.setAttribute('aria-label', 'New version available, tap to reload');
+  el.onclick = () => { el.remove(); swReloadToast = null; swReloading = true; window.location.reload(); };
+  document.body.appendChild(el);
+  swReloadToast = el;
+}
+function tryReload() {
+  if (swReloading) return;
+  const inputEl = els.sendInput;
+  const inputText = inputEl ? inputEl.value : '';
+  const inputFocused = !!inputEl && document.activeElement === inputEl;
+  const popupEl = document.getElementById('askPopup');
+  // "Popup Reply open" = the popup is visible (not hidden/minimised). The popup uses the
+  // 'hidden' class when minimised; offsetParent is null when display:none.
+  const popupReplyOpen = !!popupEl && !popupEl.classList.contains('hidden') && popupEl.offsetParent !== null;
+  const g = reloadGuard({ inputText, inputFocused, popupReplyOpen, coarse: window.matchMedia('(pointer: coarse)').matches });
+  if (g.shouldReload) { swReloading = true; try { sessionStorage.setItem('ghosty.buildReloadAt', String(Date.now())); } catch {} window.location.reload(); }
+  else if (g.showToast) showReloadToast();
+}
+// The files the server serves changed since this page loaded them (2026-11-30: a tab open across the owner-step fix drew a needs-owner stop teal).
+let loadedBuild = '';
+function onBuild(incoming) {
+  let lastReloadAt = 0;
+  try { lastReloadAt = Number(sessionStorage.getItem('ghosty.buildReloadAt')) || 0; } catch {}
+  const step = buildStep({ loaded: loadedBuild, incoming, lastReloadAt });
+  loadedBuild = step.loaded;
+  if (step.reload) tryReload();
+}
+
 // ---------- service worker ----------
 if ('serviceWorker' in navigator) {
   // The phone app kept running old JS after a deploy: the SW did skipWaiting + clients.claim, but
   // the page never reloaded, so the owner still saw the pre-deploy UI hours later. Poll for updates
-  // every 5 min and on every visibilitychange, and reload ONCE on controllerchange — unless the
-  // owner is typing or has a popup Reply open, in which case show a toast and reload on tap.
-  let swReloading = false;             // guard against reload loops (controllerchange can fire more than once)
-  let swReloadToast = null;              // the persistent "New version — tap to reload" toast element
+  // every 5 min and on every visibilitychange, and reload ONCE on controllerchange (tryReload above).
   const hadControllerAtLoad = !!navigator.serviceWorker.controller;   // skip the first controllerchange (the SW we just registered)
-
-  const showReloadToast = () => {
-    if (swReloadToast) return;
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'toast-reload';
-    el.style.cssText = 'position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:9999;background:#222;color:#fff;border:none;border-radius:8px;padding:8px 14px;font:13px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:.95';
-    el.textContent = 'New version — tap to reload';
-    el.setAttribute('aria-label', 'New version available, tap to reload');
-    el.onclick = () => { el.remove(); swReloadToast = null; swReloading = true; window.location.reload(); };
-    document.body.appendChild(el);
-    swReloadToast = el;
-  };
-
-  const tryReload = () => {
-    if (swReloading) return;
-    const inputEl = els.sendInput;
-    const inputText = inputEl ? inputEl.value : '';
-    const inputFocused = !!inputEl && document.activeElement === inputEl;
-    const popupEl = document.getElementById('askPopup');
-    // "Popup Reply open" = the popup is visible (not hidden/minimised). The popup uses the
-    // 'hidden' class when minimised; offsetParent is null when display:none.
-    const popupReplyOpen = !!popupEl && !popupEl.classList.contains('hidden') && popupEl.offsetParent !== null;
-    const g = reloadGuard({ inputText, inputFocused, popupReplyOpen, coarse: window.matchMedia('(pointer: coarse)').matches });
-    if (g.shouldReload) { swReloading = true; window.location.reload(); }
-    else if (g.showToast) showReloadToast();
-  };
 
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' })

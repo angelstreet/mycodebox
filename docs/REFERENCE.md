@@ -3468,6 +3468,10 @@ started answer to the manager". Owner-started sessions behave as before.
   escalated to the owner is a manager item (`manager.js` `escalate`); no "is done" push for a turn that ends `needs-*`; the status row carries
   `managerStarted`, so it is never in the voice queue, and it shows as **manager** and stays out of NEEDS YOU and the answer popup except for
   an owner step (next item). Health, bug and hold notices are unchanged.
+- **One colour rule on every surface** (owner 2026-11-30): `public/ask-model.js` `shownState` (needs you when `needsOwnerNow`, else
+  `displayState`) colours the dot, card outline, badge, filters and counts, sort order, tile grid, bottom selector and phone view; `app.js`
+  calls nothing else. An open tab reloads onto a deploy: `/ws/status` status messages carry `build` (`frontend-build.js`, a fingerprint of
+  the served files) and the page reloads once when it changes (`public/build-reload.js`, the same typing guard as a new service worker).
 - **A step only the owner can do is "needs you"** (owner 2026-11-30: "if it needs me should see needs-owner and need you"; `owner-step.js`,
   status row `ownerStep`). "needs manager" means the manager has something left to do. It applies to such a session stopped on `needs-owner`
   or `needs-manager`:
@@ -3476,7 +3480,7 @@ started answer to the manager". Owner-started sessions behave as before.
     Once all covering questions are closed it reads manager again. A stop already on screen at a server restart has no start time: then
     only an open question counts, on a `needs-owner` stop or a line that says "owner".
   - `line`: none covers it and the `needs-owner` line is plainly person-only (their own Apple ID or account sign-in, their own device,
-    unplug / by hand, an SMS code, a QR code). The card reads needs you and the session itself is a NEEDS YOU / popup row. Not when the
+    unplug / by hand, an SMS code, a QR code, a payment: a price or paying for an account / plan / licence). The card reads needs you and the session itself is a NEEDS YOU / popup row. Not when the
     needs-owner check (`ownerStop`) judged the line technical or is still reading it.
   - Unchanged: a technical stop, a `needs-manager` stop with no question, a live prompt, open suggestions and an accepted result stay the
     manager's. No push and no voice item is added. Not covered: wording outside the person-only list reads manager until the question is filed.
