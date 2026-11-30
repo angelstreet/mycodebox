@@ -10,7 +10,11 @@ const IDLE = ['done', 'idle', 'waiting'];
 
 export const parisTime = (ms) => (ms ? `${new Date(ms).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} Paris` : 'unknown');
 
-// restart(session, env) -> exit code of manager-fresh.sh. alert(key, {title, body}). record(event) = manager event / feed line.
+// What a manager-fresh.sh run came to: its exit code, and the last line it printed (a script that gives up says why there).
+export const restartResult = (err, stdout) => ({ code: err ? (Number.isInteger(err.code) ? err.code : 1) : 0,
+  reason: String(stdout || '').trim().split('\n').pop().trim().slice(0, 300) });
+
+// restart(session, env) -> restartResult() of manager-fresh.sh. alert(key, {title, body}). record(event) = manager event / feed line.
 export function createManagerRotation({ accounts, restart, alert, record = async () => {}, refresh = () => accounts.refresh(), loggedIn = hasLogin, now = Date.now, log = console.error }) {
   const marked = new Map();     // session -> account whose stop on screen is already marked
   const nextTry = new Map();    // session -> ms
@@ -53,8 +57,8 @@ export function createManagerRotation({ accounts, restart, alert, record = async
     const env = { MANAGER_FRESH_SESSION: session, MANAGER_FRESH_ACCOUNT: to, MANAGER_FRESH_WAIT_TRIES: '1', MANAGER_FRESH_REASON: `Claude account switch to ${to}: ${from} is at its limit`, MANAGER_FRESH_LIMIT: limitStop ? '1' : '' };
     // Not awaited: the script takes up to a minute and calls this server back.
     const job = (async () => {
-      let code = 1;
-      try { code = await restart(session, env); } catch (e) { log('[manager-rotation]', e.message); }
+      let code = 1, reason = '';
+      try { ({ code, reason = '' } = await restart(session, env)); } catch (e) { log('[manager-rotation]', e.message); }
       nextTry.set(session, now() + (code === NOT_IDLE_EXIT ? BUSY_RETRY_MS : RETRY_MS));
       if (code === 0) {
         toldHeld.delete(session);
@@ -62,7 +66,7 @@ export function createManagerRotation({ accounts, restart, alert, record = async
       } else if (code === NOT_IDLE_EXIT && limitStop && !toldHeld.has(session)) {
         // a stopped manager that cannot get /exit would stay down unnoticed: it never clears a person's text by itself
         toldHeld.add(session);
-        await alert(`claude-account:manager-held:${session}`, { title: `${session} is stopped on its limit and not restarted yet`, body: `/exit was not typed, usually because unsent text is in its input box. Send or delete that text: the restart on ${label(to)} is retried every ${BUSY_RETRY_MS / 60e3} min.` });
+        await alert(`claude-account:manager-held:${session}`, { title: `${session} is stopped on its limit and not restarted yet`, body: `The restart script says: ${reason || 'no reason printed (see the dashboard log)'}. The restart on ${label(to)} is retried every ${BUSY_RETRY_MS / 60e3} min.` });
       } else if (code !== NOT_IDLE_EXIT) {
         await alert(`claude-account:manager-failed:${session}`, { title: `${session}: switch to ${label(to)} failed`, body: `${why}; manager-fresh.sh exit ${code}. Retried in ${RETRY_MS / 60e3} min.` });
       }

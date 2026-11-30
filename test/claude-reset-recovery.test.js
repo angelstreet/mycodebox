@@ -45,7 +45,7 @@ test('an old stop cannot re-mark an account after a fresh refill, including a fr
   const restarted = [];
   const row = { agent: 'claude', claudeAccount: 'default', lastActivity: STOP, state: 'idle' };
   // A fresh manager after a service restart sees the old terminal line for the first time.
-  const manager = createManagerRotation({ accounts: e.accounts, now: () => e.clock.t, restart: async (_n, env) => { restarted.push(env); return 0; }, alert: async () => {} });
+  const manager = createManagerRotation({ accounts: e.accounts, now: () => e.clock.t, restart: async (_n, env) => { restarted.push(env); return { code: 0 }; }, alert: async () => {} });
   const r = await manager.tick('manager', row, { limitStop: true }); await r.job;
   assert.equal(e.storedMarks().default, undefined, 'old manager output cannot resurrect a cleared mark');
   assert.equal(e.health().usable.length, 1);
@@ -79,7 +79,7 @@ test('a genuinely new limit stop after the healthy reading still marks the accou
 
 test('a waiting manager sees a fresh refill on its next tick, with no periodic quota poll or manual clear', async () => {
   const e = await rig(), calls = [];
-  const manager = createManagerRotation({ accounts: e.accounts, now: () => e.clock.t, restart: async (_n, env) => { calls.push(env); return 0; }, alert: async () => {} });
+  const manager = createManagerRotation({ accounts: e.accounts, now: () => e.clock.t, restart: async (_n, env) => { calls.push(env); return { code: 0 }; }, alert: async () => {} });
   const row = { agent: 'claude', claudeAccount: 'default', lastActivity: STOP, state: 'idle' };
   assert.equal((await manager.tick('manager', row, { limitStop: true })).action, 'no-account');
   e.clock.t = AFTER; e.usage(0, AFTER, RESET + 7 * 86400e3);

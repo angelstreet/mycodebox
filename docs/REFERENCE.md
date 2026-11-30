@@ -412,7 +412,7 @@ Paths that type with tmux itself check too:
 - `scripts/orchestrator-failover` asks `scripts/pane-draft.js` first; with a draft it types nothing, keeps its state and tries again at the next poll.
 The usage-limit restart of `manager-fresh.sh` (`MANAGER_FRESH_LIMIT=1`) no longer clears the box (no Ctrl-U): it presses Escape, and with a
 person's text there its `/exit` is held, cancelled and nothing is restarted. Rotation retries every minute and alerts the owner once
-(`claude-account:manager-held:<session>`).
+(`claude-account:manager-held:<session>`), quoting the last line the script printed as the reason.
 
 **Unsent feedback drafts no longer block the manager restart (2026-11-30).** With queued Claude Code feedback drafts, `/exit` opens
 "Enter to review & send · Esc to discard and exit"; the 03:30 restart failed on it with `claude did not exit`. `manager-fresh.sh` copies the

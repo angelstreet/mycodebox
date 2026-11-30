@@ -1,5 +1,6 @@
 // Manager cost section of the daily report (manager-cost.js) and the context-cap restart (scripts/manager-context-cap.js,
 // through scripts/manager-fresh.sh). Throwaway state dirs and fake tmux/curl only: never the live manager.
+import { restartResult } from '../manager-rotation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
@@ -296,6 +297,9 @@ test('manager-fresh.sh: a held /exit (a person typed something) is cancelled and
   assert.ok(held.calls.some(([c, ...a]) => c === 'curl' && a.includes('DELETE') && a.some((x) => x.endsWith('/api/send-queue/abc-123?by=manager-fresh'))), 'the parked /exit is cancelled');
   const refused = freshRun({ env: { MANAGER_FRESH_WAIT_TRIES: '1', FAKE_EXIT_REPLY: '{"ok":false,"error":"x"}' } });
   assert.equal(refused.status, 3, refused.stderr);
+  // the line the rotation alert quotes (manager-rotation.js), from the real script's output
+  assert.match(restartResult({ code: held.status }, held.stdout).reason, /^a person's unsent text is in the manager box.*not restarted$/);
+  assert.match(restartResult({ code: refused.status }, refused.stdout).reason, /^\/exit refused, nothing typed, not restarted: \{"ok":false/);
   for (const r of [held, refused]) assert.ok(!r.calls.some(([c, ...a]) => c === 'tmux' && a[0] === 'send-keys'), 'nothing typed');
 });
 
