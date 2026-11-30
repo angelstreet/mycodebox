@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A merge request is no longer sent back by a passing git hiccup** — a fetch that met a worktree still being created (the review after a push) failed the request; it is now run again · area: integration
 - **Restart recovery only submits its own pasted block** — it remembers which `[Pasted text #n]` is ours (never seen: line count alone, 1 min, not 10); `scripts/send-drill.mjs` reruns the restart cases on a real Claude Code · area: sessions
 - **The sender is told when a queued message is dropped** — if someone adds to a half-delivered queued message it is never sent; the manager or the sending session now gets a notice naming the target and the message, and the dashboard feed records it · area: sessions
 
