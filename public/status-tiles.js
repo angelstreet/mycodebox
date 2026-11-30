@@ -25,28 +25,52 @@ export function tileHeadHtml({ count, title, line, meta = '', idle = false, open
 }
 const more = (n) => (n > 0 ? `+${n} more` : '');
 
+// ---- One project at a time (owner 2026-11-30: "i need to filter per project") ----
+// Each list remembers its own choice, so looking only at one project's merges never hides a question under Needs you.
+export const KNOWN_PROJECTS = ['virtualpytest', 'mycodebox'];
+// projects: the project names of one item. An item with none stays in every view: a filter never loses a question for the owner
+export const inProject = (projects = [], selected = '') => { const p = projects.filter(Boolean); return !selected || !p.length || p.includes(selected); };
+// list: the project names per item -> the All / project buttons, each with what it would show
+export function projectBarHtml(list = [], selected = '') {
+  const keys = ['', ...new Set([...KNOWN_PROJECTS, ...list.flat().filter(Boolean), selected].filter(Boolean))];
+  return `<div class="pfbar" role="group" aria-label="Project">${keys.map((k) => `<button type="button" data-pf="${esc(k)}" aria-pressed="${k === selected}">${esc(k || 'All')} <i>${list.filter((p) => inProject(p, k)).length}</i></button>`).join('')}</div>`;
+}
+const titled = (title, project) => (project ? `${title} · ${project}` : title);
+const noneFor = (project, hidden) => ({ line: `Nothing for ${esc(project)}`, meta: `${hidden} elsewhere` });
+
 // ---- Needs you ----
 // waiting: [{ name, label, sub }] sessions that need the owner (sub: the AI line or ''), already in priority order
 // mgrAsks: the manager's open questions no waiting session carries. The parked suggestions have their own tile (owner 2026-11-29)
-export function needsModel({ waiting = [], mgrAsks = [] }) {
+// project: the chosen one ('' = all); projectFor(session) -> its project, '' when unknown
+export function needsModel({ waiting = [], mgrAsks = [], project = '', projectFor = () => '' }) {
+  const mine = (session) => inProject([projectFor(session)], project);
+  const projects = [...mgrAsks.map((q) => [projectFor(q.session)]), ...waiting.map((w) => [projectFor(w.name)])];
+  const shownWaiting = waiting.filter((w) => mine(w.name)), shownMgr = mgrAsks.filter((q) => mine(q.session));
   const items = [
-    ...(mgrAsks.length ? [{ kind: 'mgr', name: 'manager', what: plural(mgrAsks.length, 'question') }] : []),
-    ...waiting.map((w) => ({ kind: 'session', name: w.label, session: w.name, what: w.sub || 'needs your answer', hasq: !!w.hasq })),
+    ...(shownMgr.length ? [{ kind: 'mgr', name: 'manager', what: plural(shownMgr.length, 'question') }] : []),
+    ...shownWaiting.map((w) => ({ kind: 'session', name: w.label, session: w.name, what: w.sub || 'needs your answer', hasq: !!w.hasq })),
   ];
-  const count = waiting.length + mgrAsks.length;
+  const count = shownWaiting.length + shownMgr.length;
   const first = items[0];
+  const base = { count, items, projects, shownWaiting, shownMgr, title: titled('Needs you', project), idle: !projects.length };
+  if (!first && projects.length) return { ...base, ...noneFor(project, projects.length) };   // not idle: the choice must stay reachable
   const line = first ? `<b>${esc(first.name)}</b> · ${esc(first.what)}` : 'Nothing to answer';
-  return { count, items, line, meta: more(items.length - 1), idle: !items.length };
+  return { ...base, line, meta: more(items.length - 1) };
 }
 // ---- Suggestions ----
 // parked: GET /api/suggestions/owner .items, the improvement suggestions the Opus triage left to the owner (no session waits on them).
 // Its dropdown is the yes / no list (app.js showParked); name(session) -> the display name
-export function suggestionsModel(parked = [], { name = (s) => s } = {}) {
-  if (!parked.length) return { count: 0, line: 'None left to you', idle: true, key: 'idle' };
-  const first = parked[0];
-  const sessions = new Set(parked.flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)])).size;   // a merged row names its twin sessions too
-  return { count: parked.length, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: sessions > 1 ? `${sessions} sessions` : '', idle: false,
-    key: parked.map((i) => `${i.session}:${i.n}`).join('|') };
+const sessionsIn = (i) => [i.session, ...(i.also || []).map((t) => t.session)];   // a merged row names its twin sessions too
+export function suggestionsModel(parked = [], { name = (s) => s, project = '', projectFor = () => '' } = {}) {
+  if (!parked.length) return { count: 0, title: titled('Suggestions', project), line: 'None left to you', idle: true, key: `idle|${project}`, shown: [], projects: [] };
+  const projects = parked.map((i) => sessionsIn(i).map(projectFor));
+  const shown = parked.filter((i, x) => inProject(projects[x], project));
+  const base = { count: shown.length, title: titled('Suggestions', project), idle: false, shown, projects,
+    key: `${project}|${projects.map((p) => p.join(',')).join(';')}|${parked.map((i) => `${i.session}:${i.n}`).join('|')}` };
+  const first = shown[0];
+  if (!first) return { ...base, ...noneFor(project, parked.length) };
+  const sessions = new Set(shown.flatMap(sessionsIn)).size;
+  return { ...base, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: sessions > 1 ? `${sessions} sessions` : '' };
 }
 
 // ---- Deploying ----
@@ -74,25 +98,32 @@ export function deployRowsHtml(rows) {
 
 // ---- Integration ----
 // requests: the lane's running + queued requests (GET /api/integration/requests?state=...); error: the lane did not answer
-export function integrationModel(requests = [], { error = null, now = Date.now() } = {}) {
-  const running = requests.filter((r) => r.state === 'running');
-  const queued = requests.filter((r) => r.state === 'queued').sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9));
-  if (error) return { count: 0, line: 'Lane unavailable', idle: true, rows: [], key: 'err' };
-  const all = [...running, ...queued];
-  if (!all.length) return { count: 0, line: 'Lane empty', idle: true, rows: [], key: 'idle' };
+// name(session) -> the display name; projectFor(request) -> its project
+export function integrationModel(requests = [], { error = null, now = Date.now(), project = '', projectFor = (r) => r.repo, name = (s) => s } = {}) {
+  const title = titled('Integration', project);
+  if (error) return { count: 0, title, line: 'Lane unavailable', idle: true, rows: [], projects: [], key: `err|${project}` };
+  const lane = [...requests.filter((r) => r.state === 'running'), ...requests.filter((r) => r.state === 'queued').sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9))];
+  if (!lane.length) return { count: 0, title, line: 'Lane empty', idle: true, rows: [], projects: [], key: `idle|${project}` };
+  const projects = lane.map((r) => [projectFor(r)]);
+  const all = lane.filter((r, x) => inProject(projects[x], project));
+  const keyBase = `${project}|${projects.join(',')}|`;
+  if (!all.length) return { count: 0, title, ...noneFor(project, lane.length), idle: false, rows: [], projects, key: keyBase };
+  const queued = all.filter((r) => r.state === 'queued');
   const lead = all[0];
+  // the session leads, the branch only when no session or label asked for it (owner 2026-11-30: "the session name first bold")
+  const who = (r) => { const s = r.session || r.forSession; return s ? name(s) : r.external || ''; };
   const step = (r) => (r.state === 'running' ? (r.live?.step || r.step?.name || r.step || 'running') : `queued${r.position ? ` #${r.position}` : ''}`);
-  const line = `<b>${esc(lead.branch)}</b> · ${esc(step(lead))}`;
+  const line = `<b>${esc(who(lead) || lead.branch)}</b> · ${esc(step(lead))}`;
   const meta = queued.length && lead.state === 'running' ? `${queued.length} queued` : more(all.length - 1);
   // A row says its place as "#2" and its integration id, not the word "queued" (owner 2026-11-29: map "integration int-…" in a
   // session's text to a row); the orange dot already says it waits.
   const wait = (r) => (r.state === 'running' ? waitText(r.startedAt || r.createdAt, 'processing', now) : waitText(r.createdAt, 'queued', now).replace(/ queued$/, ''));
   const place = (r) => (r.state === 'running' ? step(r) : r.position ? `#${r.position}` : '');
-  const rows = all.map((r) => ({ id: r.id, state: r.state, branch: r.branch, wait: wait(r), sub: [r.repo, place(r), r.session || r.external].filter(Boolean).join(' · ') }));
-  return { count: all.length, line, meta, idle: false, rows, key: rows.map((r) => `${r.id}${r.state}${r.sub}${r.wait}`).join('|') };
+  const rows = all.map((r) => ({ id: r.id, state: r.state, branch: r.branch, who: who(r), wait: wait(r), sub: [r.repo, place(r)].filter(Boolean).join(' · ') }));
+  return { count: all.length, title, line, meta, idle: false, rows, projects, key: keyBase + rows.map((r) => `${r.id}${r.state}${r.who}${r.sub}${r.wait}`).join('|') };
 }
 export function integrationRowsHtml(rows) {
-  return rows.map((r) => `<button class="trow" type="button" data-iv="${esc(r.id)}"><span class="tdot ${r.state === 'running' ? 'int' : 'wait'}"></span><span class="tw"><b>${esc(r.branch)}${waitHtml(r.wait)}</b><span>${esc(r.sub)}</span><span class="tiid">${esc(r.id)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`).join('')
+  return rows.map((r) => `<button class="trow" type="button" data-iv="${esc(r.id)}"><span class="tdot ${r.state === 'running' ? 'int' : 'wait'}"></span><span class="tw"><b>${esc(r.who || r.branch)}${waitHtml(r.wait)}</b>${r.who ? `<span class="tbr">${esc(r.branch)}</span>` : ''}<span>${esc(r.sub)}</span><span class="tiid">${esc(r.id)}</span></span>${icon('chevron-right', 13, 'tgo')}</button>`).join('')
     + '<button class="tfoot" type="button" data-iv-all>Open the integration lane</button>';
 }
 

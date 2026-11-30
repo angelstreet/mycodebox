@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, waitText, leaseRows, leaseRowsHtml } from '../public/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, waitText, leaseRows, leaseRowsHtml, inProject, projectBarHtml, suggestionsModel as sgModel } from '../public/status-tiles.js';
 
 const pub = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -58,9 +58,12 @@ test('Integration: the running request and its step lead, queued ones are counte
     { id: 'i1', state: 'running', branch: 'fix/a', repo: 'mycodebox', live: { step: 'tests' }, session: 's' },
   ]);
   assert.equal(m.count, 2);
-  assert.equal(m.line, '<b>fix/a</b> · tests'); assert.equal(m.meta, '1 queued');
+  assert.equal(m.line, '<b>s</b> · tests'); assert.equal(m.meta, '1 queued');
+  // the session leads a row in bold, the branch sits under it; without a session the branch leads (owner 2026-11-30)
+  assert.match(integrationRowsHtml(m.rows), /<b>s<\/b><span class="tbr">fix\/a<\/span>/);
+  assert.match(integrationRowsHtml(m.rows), /<b>feat\/b<\/b><span>/);
   const rows = integrationRowsHtml(m.rows);
-  assert.match(rows, /data-iv="i1"[\s\S]*mycodebox · tests · s<\/span><span class="tiid">i1</); assert.match(rows, /data-iv-all/);
+  assert.match(rows, /data-iv="i1"[\s\S]*mycodebox · tests<\/span><span class="tiid">i1</); assert.match(rows, /data-iv-all/);
   assert.match(rows, /mycodebox · #1<\/span><span class="tiid">i2</); assert.doesNotMatch(rows, /queued/, 'a row says #1, not "queued"');
   assert.equal(integrationModel([]).line, 'Lane empty');
   assert.equal(integrationModel([], { error: 'HTTP 500' }).line, 'Lane unavailable');
@@ -104,4 +107,31 @@ test('each integration and lease row says how long it has been queued or process
   assert.match(h, /<b>a <i>7m processing<\/i><\/b><span>vpt-pi1\/stb4 · &lt;run&gt;<\/span>/);
   assert.match(h, /lease ends in 40m/);
   assert.doesNotMatch(h, /<i>40m<\/i>/);
+});
+
+test('project filter: each list shows one project, counts what each choice would show, and never loses an item with no project', () => {
+  assert.equal(inProject(['mycodebox'], ''), true); assert.equal(inProject(['mycodebox'], 'virtualpytest'), false);
+  assert.equal(inProject([''], 'virtualpytest'), true, 'no known project: shown in every view');
+  const bar = projectBarHtml([['virtualpytest'], ['mycodebox'], ['']], 'virtualpytest');
+  assert.match(bar, /data-pf="" aria-pressed="false">All <i>3</);
+  assert.match(bar, /data-pf="virtualpytest" aria-pressed="true">virtualpytest <i>2</);
+  assert.match(bar, /data-pf="mycodebox" aria-pressed="false">mycodebox <i>2</);
+
+  const lane = [{ id: 'a', state: 'running', branch: 'fix/a', repo: 'mycodebox', session: 'one' }, { id: 'b', state: 'queued', branch: 'fix/b', repo: 'virtualpytest', session: 'two', position: 1 }];
+  const m = integrationModel(lane, { project: 'virtualpytest', name: (s) => s.toUpperCase() });
+  assert.equal(m.count, 1); assert.equal(m.title, 'Integration · virtualpytest'); assert.match(m.line, /^<b>TWO<\/b>/); assert.deepEqual(m.rows.map((r) => r.id), ['b']);
+  const none = integrationModel(lane.slice(0, 1), { project: 'virtualpytest' });
+  assert.equal(none.count, 0); assert.equal(none.idle, false, 'the choice stays reachable'); assert.equal(none.line, 'Nothing for virtualpytest'); assert.equal(none.meta, '1 elsewhere');
+  assert.notEqual(none.key, integrationModel(lane.slice(0, 1)).key);
+
+  const projectFor = (s) => ({ vpt: 'virtualpytest', box: 'mycodebox' })[s] || '';
+  const ny = needsModel({ waiting: [{ name: 'vpt', label: 'vpt' }, { name: 'box', label: 'box' }], mgrAsks: [{ session: 'box' }, { session: 'owner-direct' }], project: 'virtualpytest', projectFor });
+  assert.deepEqual(ny.shownWaiting.map((w) => w.name), ['vpt']); assert.deepEqual(ny.shownMgr.map((q) => q.session), ['owner-direct']); assert.equal(ny.count, 2);
+  const nyNone = needsModel({ waiting: [{ name: 'box', label: 'box' }], project: 'virtualpytest', projectFor });
+  assert.equal(nyNone.idle, false); assert.equal(nyNone.line, 'Nothing for virtualpytest');
+
+  const parked = [{ session: 'box', n: 1, text: 'a' }, { session: 'box', n: 2, text: 'b', also: [{ session: 'vpt', n: 1 }] }];
+  const sg = sgModel(parked, { project: 'virtualpytest', projectFor });
+  assert.deepEqual(sg.shown.map((i) => i.n), [2], 'a merged row counts for each of its sessions'); assert.equal(sg.count, 1);
+  assert.equal(sgModel(parked.slice(0, 1), { project: 'virtualpytest', projectFor }).line, 'Nothing for virtualpytest');
 });

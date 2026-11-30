@@ -6,6 +6,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A running session stays green** — about 10 minutes after a turn ended on `STATUS: running` or `waiting`, its dot turned grey although its test run or shell was still going; it now stays green while that work is alive, and still turns grey when nothing is · area: dashboard
+
+- **A prompt jump waits for the older conversation** — clicking a prompt in the session panel while the older conversation was still loading said it was too old and did not move, and a short refresh answering first could throw the long answer away; both now wait for it, and a failed load says so · area: dashboard
+
+- **One project at a time in Needs you, Suggestions and Integration** — each list has an All / virtualpytest / mycodebox choice it remembers (the full integration view follows the Integration one), and an Integration row now leads with the session name in bold, the branch under it · area: dashboard
+
 - **A right panel on the single card** — on a computer with one card on screen, a panel that closes to a thin strip shows the session's summary, every manager decision (this session or all), your prompts (a click moves the conversation there), its files and its links · area: dashboard
 
 - **An internal publish is no longer read as the publishing floor** — a suggestion that mentions a userinterface dev -> prod publish or a dashboard page publish (both ours, owner 2026-11-28) was parked with the owner on the word alone; public publishing (YouTube, blog, stores, npm) still is the owner's · area: suggestions
