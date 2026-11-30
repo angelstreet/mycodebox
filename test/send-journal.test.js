@@ -501,6 +501,7 @@ function queuedRig(opts = {}) {
   return Object.assign(r, { events, feed, told });
 }
 const SENT = 'Queued message sent: target';
+const UNCONFIRMED = 'Queued message not confirmed: target';
 
 test('queued report: a confirmed submit is called sent at once, and only once', async () => {
   const r = queuedRig();
@@ -529,7 +530,7 @@ test('queued report: still in the box gets one Enter, then one report with the r
   }
 });
 
-test('queued report: a restart keeps the held report; a record given up on is never called sent', async () => {
+test('queued report: a restart keeps the held report; a record given up on is called not confirmed, never sent', async () => {
   const file = join(tmp('send-journal-'), 'send-journal.json');
   const r = queuedRig({ file });
   r.deliver(false); r.restart();
@@ -538,5 +539,17 @@ test('queued report: a restart keeps the held report; a record given up on is ne
   const old = queuedRig({ screen: pane(wrap(MSG)) });
   old.deliver(false); old.t += 3 * 60_000;
   await old.sweeps();
-  assert.deepEqual([old.feed, old.events, old.enters], [[], ['send-queued-unconfirmed'], 0]);
+  assert.deepEqual([old.feed, old.events, old.enters], [[UNCONFIRMED], ['send-queued-unconfirmed'], 0]);
+});
+
+test('queued report: a gone session or an unreadable box gives one not-confirmed notice', async () => {
+  const gone = queuedRig({ screen: pane(wrap(MSG)), exists: false });
+  gone.deliver(false);
+  await gone.sweeps();
+  const blind = queuedRig({ screen: '$ a shell' });
+  const id = blind.journal.begin({ session: 'target', text: MSG, by: 'builder', queueId: 'q-1' });
+  blind.journal.pasted(id); blind.journal.release(id); blind.journal.awaitResult('q-1');
+  blind.t += 11 * 60_000;
+  await blind.sweeps();
+  for (const r of [gone, blind]) assert.deepEqual([r.feed, r.events, r.enters], [[UNCONFIRMED], ['send-queued-unconfirmed'], 0]);
 });
