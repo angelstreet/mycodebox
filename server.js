@@ -149,7 +149,7 @@ import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.j
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
-import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
+import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -1565,7 +1565,7 @@ async function tellBacklog() {
   if (!fresh.length) return;
   for (const b of fresh.slice(0, 10)) {
     await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
-      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
+      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
       url: '/', priority: 'low' }).catch(() => {});
   }
   suggestions.backlogTold(fresh.slice(0, 10));
@@ -1576,6 +1576,7 @@ function closeSuggestion(req, body = {}) {
   const session = String(body.session || ''), n = Number(body.n), outcome = body.outcome, why = String(body.why || '');
   if (!session || !Number.isInteger(n) || !['built', 'dropped'].includes(outcome)) throw httpError(400, 'body: { session, n, outcome: "built" | "dropped", why (required for dropped), by }');
   if (outcome === 'dropped' && !why.trim()) throw httpError(400, 'a dropped suggestion needs its why');
+  if (why.length > CLOSE_WHY_MAX) throw httpError(400, `why is ${why.length} characters, the limit is ${CLOSE_WHY_MAX}: nothing was closed, send a shorter one`);
   const it = suggestions.closeItem(session, n, { outcome, why, by });
   if (!it) throw httpError(404, `no approved, unbuilt suggestion ${n} for ${session}`);
   logEvent({ type: 'suggestion-closed', session, n, outcome, by, why: why.slice(0, 200) });
