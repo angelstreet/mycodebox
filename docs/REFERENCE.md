@@ -505,11 +505,16 @@ owner to decide, so the manager decides it and journals it with `owner-ask.js de
 
 **A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
 GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
-refuses a `credentials` ask whose question, `--what` or options have the owner add, enter, paste, provide or give a value
-(`asksOwnerForValue`) unless it carries both:
+refuses an ask whose question, `--what` or options have the owner add, enter, paste, copy, upload, save, update, store, provide
+or give a value, or tell us a password (`asksOwnerForValue`). Under the `credentials` floor any value counts (keys, certificates,
+`*_URL` settings); under every other floor what names a secret does: secrets, passwords, tokens, certificates, logins, every kind of
+"key" except plainly harmless ones (remote, keyboard, primary key, "key findings"), and database, webhook or connection URLs (in
+words or as a setting name), so naming another floor is no way around it. "May I
+copy ..." and "I copy ..." stay free. Such an ask is refused unless it carries both:
 `--searched` (the setting names, UPPER_CASE or in backticks, and the places looked in: `.env`, a file path, service settings, a
 secret store) and `--why-not-reuse` (at least four words: why no existing copy can be used). Names and places only: a
-`NAME=value`, a URL with a password or a long random string in either line is refused and not echoed. A usable copy means no
+`NAME=value`, a short value written after a setting name (`NAME is <letters and digits>`), a URL with a password or a long random
+string in either line is refused under every floor and not echoed (a value that is a plain word cannot be told from prose). A usable copy means no
 question: use it. Both lines are kept in the ledger record (`searched`, `whyNotReuse`). The gate checks that the search is
 stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
 asking permission to do something itself ("may I ...", "the session would ...") do not need them.
@@ -2073,7 +2078,8 @@ Optional `"fixWindow": {"from": 1, "to": 6, "tz": "Europe/Zurich"}` (owner, 2026
 ## Tester after the deploy (owner 2026-11-29)
 
 Stage 5 of the five stages (`docs/v2/INTEGRATION-LANE.md`). On a final lane notice `deployed`, or `merged` when the request has no
-deploy scope, of a request that carries a task id and is not docs-only, `tester-worker.js` briefs a tester that is never the
+deploy scope, of a request that carries a task id and is not docs-only (a dashboard self-deploy with a restart: once that code is
+loaded, "Not before the code runs" below), `tester-worker.js` briefs a tester that is never the
 developer session: the task's Goal and its "Done when" lines (goal store, the developer's first prompt), uncut with their wrapped
 lines (`lines`, up to 2000 characters each; not the goal check's short labels. A goal stored before `lines` takes them from the start
 record's prompt or handover file that gives the same labels, an older suggestions round from the suggestion ledger's item
@@ -2111,6 +2117,22 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
+**No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
+with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
+
+- Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
+  deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass.
+- No live tester started, or failed to start, after the passing one and left no verdict, and none waits for a restart. A skip
+  is decided before the wait for a self deploy's restart.
+- git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
+  nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
+
+Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
+tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
+reads lines, not meaning. A change elsewhere that alters the tested behaviour (called code the task did not write, a line added
+just before or after the tested ones) starts no tester. No switch: `relate: null` in `createTesterWorker` turns it off. Tests:
+`test/tester-related.test.js`.
+
 **A note on a posted verdict** (2026-11-30): a check made after the verdict goes in with
 `scripts/tester-verdict --request <int-id> --note "..."` (same POST, `note` alone). It adds a `kind: note` row with its date to
 `runs.jsonl`, listed by `GET /api/tester/runs`. It changes nothing else: not the verdict, the task events, a reopen or the
@@ -2132,6 +2154,15 @@ its parts, but they are what it tests. For a tester this worker started live, th
 also on `reopen` with a failed line or "failed" wording. With no verdict, or another one named, the tester is told once. The
 closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
 lines, and every other session as before. Tests: `test/tester-worker.test.js`.
+
+**Not before the code runs (2026-11-30).** A self-deploy of the dashboard is `deployed` before its restart runs (restarts coalesce
+and the lane holds them while self-deploys are queued), so a tester started on that notice read the old code. When the running
+dashboard has not loaded the merged code (`dashboard-load.js`, also when it cannot tell) and a restart is due (`selfDeploy.restart`
+other than `skipped`), the worker writes a `wait-load` row instead, with the goal and lines as they are then. It asks again every
+30 s, also in the process the restart brought up, and starts one tester once the code is loaded. While a task has such a wait, no
+`-parts` or `-due` tester of it starts. A wait is never dropped: after 1 h the manager gets one event `tester:<request>:not-loaded`
+(a `load-late` row) and the tester still starts when the code loads. `GET /api/tester/runs` shows the rows. Requests that restart
+no dashboard start their tester at once. Test: `test/tester-after-load.test.js`.
 
 **A task that lands in several requests (2026-11-30).** While another request of the same task has not landed, the tester judges only
 what has landed. Unlanded: the newest request of a branch (cancelled ones aside) is `queued`, `running`, `returned`,
@@ -2830,7 +2861,8 @@ repository, run by the server in its own clone, one request at a time per repo (
   run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
   target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A pytest
   run (VirtualPyTest) is read from the `FAILED` / `ERROR` lines under its `short test summary info` header (`pytestFailures`; default
-  `python3 -m pytest -q -p no:cacheprovider` for a test command that runs `python3 -m pytest`); a line that names no test file of the tree turns
+  `python3 -m pytest -q -p no:cacheprovider` for a test command that runs `python3 -m pytest`); with a hand-set `baseTest` the pytest names are never appended to it, the whole
+  command runs (the live VirtualPyTest entry is its compound test command); a line that names no test file of the tree turns
   the check off for that run. `lane_guards.py` prints no such header and already compares with the target itself; a shell check with no
   test names (bug ids) is not checked.
   A repo

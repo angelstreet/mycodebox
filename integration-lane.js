@@ -539,7 +539,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const files = failing.length ? failingFiles(text, wtPath(r)) : [];
     // named node test files: those files alone (the npm test selection on the target alone would pick nothing); else the whole
     // command, except an npm test lane without its own baseTest (the selection on the target would run nothing, or everything)
-    const fileCmd = baseTestCmd(c), whole = !(files.length && fileCmd);
+    // pytest names go only on our own pytest command: a hand-set baseTest of a non-node run may be the whole compound test
+    // (the live virtualpytest entry, 2026-11-30), whose last script takes no file arguments
+    const fileCmd = c.baseTest && !text.includes('✖ failing tests:') ? null : baseTestCmd(c), whole = !(files.length && fileCmd);
     const cmd = !whole ? `${fileCmd} ${files.map(sq).join(' ')}` : baseWholeCmd(c);
     if (!cmd) return null;
     const k = `${targetSha} ${whole ? '*' : files.join(' ')}`;

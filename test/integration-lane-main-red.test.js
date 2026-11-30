@@ -173,6 +173,25 @@ test('main red, pytest (VirtualPyTest): an import broken on main is main_red and
   await lane.idle(); lane.stop();
 });
 
+// The live virtualpytest entry (2026-11-30): baseTest is the whole compound test, ending in a script that takes no arguments.
+test('main red, pytest with a whole-command baseTest: no file names are appended to it', { skip: !hasPytest }, async () => {
+  const OKPY = 'def test_routes_import():\n    pass\n';
+  const CMD = 'python3 -m pytest t -q -p no:cacheprovider && sh guards.sh';
+  const w = makeWorld({ base: { 't/test_routes.py': OKPY, 'guards.sh': '[ $# -eq 0 ] || exit 2\n', 'VERSION.txt': '1\n' } });
+  w.moveMain({ 't/test_routes.py': `import no_such_module_on_main\n${OKPY}` }, 'main goes red');
+  w.branch('feat', { 'new.py': 'X = 1\n' });
+  const lane = mk(w, { test: CMD, baseTest: CMD });
+  const r = await go(lane, { branch: 'feat' });
+  assert.equal(r.outcome, 'main_red', `${r.reason}\n${r.tail}`);
+  assert.equal(r.mainRed.whole, true);
+  w.branch('fix', { 't/test_routes.py': OKPY });
+  assert.equal((await go(lane, { branch: 'fix' })).state, 'merged');
+  const again = await until(() => lane.get(r.id).retriedAs);
+  assert.ok(again);
+  assert.equal((await lane.wait(again, 60000)).state, 'merged');
+  await lane.idle(); lane.stop();
+});
+
 // The tester's case (2026-11-30): a test command with no node failing block, and main fixed by a direct push, not a lane merge.
 const SH = 'if [ -f broken ]; then echo "main is broken"; exit 1; fi; if [ -f own-bug ]; then echo "branch bug"; exit 1; fi';
 const SHELL = { test: SH, baseTest: SH };

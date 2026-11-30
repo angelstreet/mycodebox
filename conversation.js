@@ -115,15 +115,24 @@ export function lastReplyOf(jsonl) {
   }
   return out.join('\n\n');
 }
+// The answer for an unchanged file (same inode, size and mtime) is kept: the done-check asks for every stopped session's reply on
+// each tick, and a stopped session's file does not change (2026-11-30: 1 MiB per call, a third of the dashboard's transcript reads).
+const replyCache = new Map();   // `${file}\0${bytes}` -> { key, text }
 export async function lastReplyText(file, bytes = 1024 * 1024) {
   let fh;
   try {
     fh = await fsp.open(file, 'r');
-    const { size } = await fh.stat(), len = Math.min(size, bytes), buf = Buffer.alloc(len);
+    const { size, ino, mtimeMs } = await fh.stat(), key = `${ino}:${size}:${mtimeMs}`, ck = `${file}\0${bytes}`;
+    const hit = replyCache.get(ck);
+    if (hit?.key === key && Date.now() - mtimeMs > 1000) return hit.text;   // a write in the same mtime tick: read again
+    const len = Math.min(size, bytes), buf = Buffer.alloc(len);
     await fh.read(buf, 0, len, size - len);
     let s = buf.toString('utf8');
     if (len < size) s = s.slice(s.indexOf('\n') + 1);   // the first line is cut
-    return lastReplyOf(s);
+    const text = lastReplyOf(s);
+    replyCache.delete(ck); replyCache.set(ck, { key, text });
+    if (replyCache.size > 300) replyCache.delete(replyCache.keys().next().value);
+    return text;
   } catch { return ''; } finally { await fh?.close().catch(() => {}); }
 }
 
