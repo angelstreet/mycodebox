@@ -1,7 +1,7 @@
 // A Codex conversation read from Codex's own log (a rollout .jsonl): the text as the agent wrote it. Rebuilt from the terminal, a table
 // came apart (each wrapped cell line its own code box) and the alternate screen held one screen only (owner 2026-11-30: "codex reader
 // display is still broken").
-import { stat } from 'node:fs/promises';
+import { stat, readFile, writeFile, rename } from 'node:fs/promises';
 import { readConversation } from './conversation.js';
 
 // the user role also carries AGENTS.md, the environment and daemon notices: only what was typed or sent is a prompt
@@ -57,19 +57,38 @@ export function screenScore(logText, screen) {
   return hits.length > 1 || hits.some((p) => p.length >= SURE) ? hits.length : 0;
 }
 
+// A process's start time (clock ticks since boot): with it, a pid used again is not taken for the same Codex.
+export async function processStart(pid) {
+  const s = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => '');
+  return s.slice(s.lastIndexOf(')') + 2).split(' ')[19] || '';
+}
+
 // Which log is this pane's? A shared Codex daemon holds the files, so no process says it, and two sessions can share a folder: a log is
-// used only once its text was seen on the pane, the best match first. Kept per agent process; a log that matches better (/new) replaces it.
-export function createCodexLogFinder({ list, read = readLog } = {}) {
-  const known = new Map();   // key -> file
+// used only once its text was seen on the pane, and only when no other log matches as well. Kept per agent process, in `store` so that a
+// dashboard restart keeps it; a log that matches better (/new) replaces it. The reader, the usage line and resume all ask here.
+export function createCodexLogFinder({ list, read = readLog, store = null, max = 200 } = {}) {
+  let loading = null, saving = Promise.resolve();   // key -> file
+  const load = () => (loading ||= (async () => {
+    try { return new Map(Object.entries(JSON.parse(await readFile(store, 'utf8')))); } catch { return new Map(); }
+  })());
+  const keep = (known, key, file) => {
+    known.delete(key); known.set(key, file);   // newest last: the oldest is dropped first
+    while (known.size > max) known.delete(known.keys().next().value);
+    if (!store) return saving;
+    saving = saving.then(async () => { await writeFile(`${store}.tmp`, JSON.stringify(Object.fromEntries(known))); await rename(`${store}.tmp`, store); })
+      .catch((e) => console.error(`[codex-log] the log matches were not saved: ${e.message}`));
+    return saving;
+  };
   return async function find({ key, cwd, screen }) {
-    const had = known.get(key);
-    let best = null, top = 0;
+    const known = await load(), had = known.get(key);
+    let top = 0, tied = [];
     for (const file of await list(cwd)) {
       const score = screenScore(await read(file, 80_000).catch(() => ''), screen);
-      if (score > top || (score && score === top && file === had)) { best = file; top = score; }
+      if (score > top) { top = score; tied = [file]; } else if (score && score === top) tied.push(file);
       if (file === had) break;   // older logs cannot replace the one already proven
     }
-    if (best) { known.set(key, best); return best; }
+    const best = tied.includes(had) ? had : tied.length === 1 ? tied[0] : null;
+    if (best) { if (best !== had) await keep(known, key, best); return best; }
     if (had && await stat(had).catch(() => null)) return had;   // the screen shows only tool output for now
     return null;
   };
