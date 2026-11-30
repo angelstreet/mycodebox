@@ -108,3 +108,11 @@ export function managerReasonOf(status) {
   const a = String(status.stall?.managerAsk || '').replace(/\s+/g, ' ').trim();
   return a ? `needs the manager: ${a}` : '';
 }
+
+// A session's full age for the single card's header: "40s", "12m", "3h 05m", "2d 4h 12m".
+export function fmtAge(sec) {
+  const t = Math.max(0, Math.floor(sec)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60);
+  if (t < 60) return `${t}s`;
+  if (d) return `${d}d ${h}h ${String(m).padStart(2, '0')}m`;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}

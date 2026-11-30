@@ -129,6 +129,17 @@ export const MAIN_RED_MAX_MS = 24 * 3600e3;
 // With no failing test files to name (a test command that is not node's), the whole test command runs on the target instead, only
 // when the repo sets its own `baseTest` (a command that always fails cannot be told from a red main). -> command | null (off)
 export const baseWholeCmd = (c) => (typeof c.baseTest === 'string' && c.baseTest ? c.baseTest : null);
+// Which step of a whole command failed (2026-11-30: a branch's own fault was "main is red" because another step was broken there).
+// A plain `a && b && c` chain prints a marker before each step; the last one printed is the step that failed. A command with quotes,
+// `;`, `||`, a pipe or any other shell grouping runs as written: splitting it could change what it does.
+export function steppedCmd(cmd) {
+  const parts = String(cmd ?? '').split('&&').map((p) => p.trim());
+  if (parts.length < 2 || parts.some((p) => !p || /['"`\\;|&(){}<>#\n]|\$\(/.test(p))) return cmd;
+  return parts.map((p, i) => `echo '[lane step ${i + 1}]' && ${p}`).join(' && ');
+}
+export const failedStep = (text) => Number([...String(text ?? '').matchAll(/^\[lane step (\d+)\]$/gm)].at(-1)?.[1]) || null;
+// The test command the lane runs: marked when the repo's whole-command baseTest is that same command, so both runs name their step.
+export const testCmd = (c) => (c.baseTest && c.baseTest === c.test ? steppedCmd(c.test) : c.test);
 
 export function testFailure(text, chars = 6000) {
   const t = redact(String(text ?? ''));
@@ -528,7 +539,7 @@ export async function retryHalfWorktree(run, { tries = 5, waitMs = 300, sleep = 
 }
 
 export function createIntegrationLane({ stateDir, config = null, git = createDefaultGit(), groupsDir = stateDir ? path.join(stateDir, 'integration', 'runs') : null, run: runGiven = null, ci = null,
-  taskGrant = null, taskOf = () => null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
+  taskGrant = null, taskOf = () => null, staleTask = () => null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
   // Approval identity (2026-10-20): only a manager session may pass --approved-by / --migration-applied. `managerSessions` is a
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
@@ -566,7 +577,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     // pytest names go only on our own pytest command: a hand-set baseTest of a non-node run may be the whole compound test
     // (the live virtualpytest entry, 2026-11-30), whose last script takes no file arguments
     const fileCmd = c.baseTest && !text.includes('✖ failing tests:') ? null : baseTestCmd(c), whole = !(files.length && fileCmd);
-    const cmd = !whole ? `${fileCmd} ${files.map(sq).join(' ')}` : baseWholeCmd(c);
+    const wholeCmd = baseWholeCmd(c);
+    const cmd = !whole ? `${fileCmd} ${files.map(sq).join(' ')}` : wholeCmd && (wholeCmd === c.test ? testCmd(c) : wholeCmd);
     if (!cmd) return null;
     const k = `${targetSha} ${whole ? '*' : files.join(' ')}`;
     if (!baseRuns.has(k)) baseRuns.set(k, (async () => {
@@ -584,9 +596,9 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
             env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });
           const red = res.code !== 0 && !res.timedOut;
           const base = red ? testFailure(res.out).failing : [];
-          return { ok: true, tail: testFailure(res.out).tail, info: { code: res.code, red, failing: base } };
+          return { ok: true, tail: testFailure(res.out).tail, info: { code: res.code, red, failing: base, failedStep: failedStep(res.out) } };
         });
-        return s.ok ? { red: !!s.info?.red, failing: s.info?.failing || [] } : null;
+        return s.ok ? { red: !!s.info?.red, failing: s.info?.failing || [], failedStep: s.info?.failedStep || null } : null;
       } catch (e) { if (e instanceof Ret) throw e; log('base test failed', r.id, e?.message); return null; }
       finally {
         await G(r, c, ['worktree', 'remove', '--force', bw]).catch(() => {});
@@ -596,12 +608,15 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const base = await baseRuns.get(k);
     if (baseRuns.size > 20) baseRuns.delete(baseRuns.keys().next().value);
     if (!base?.red) return null;
+    // the whole command stopped at another step there: the branch's failure is not the target's
+    const own = whole ? failedStep(text) : null;
+    if (own && base.failedStep && own !== base.failedStep) return null;
     // names on both sides: every failing one fails on the target too. Names on one side only: the target is red as well, and the
     // retry runs the whole test again once the target moves, so a failure of the branch's own still comes back then.
     // (a named test file the target lacks gives no names there: not main red)
     if (failing.length && (base.failing.length || !whole) && !failing.every((n) => base.failing.includes(n))) return null;
     const shown = failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ') + (failing.length > 3 ? '; …' : '');
-    const what = failing.length ? `the ${failing.length} failing test${failing.length > 1 ? 's' : ''} (${shown}) fail` : 'the test command fails';
+    const what = !failing.length ? 'the test command fails' : failing.length === 1 ? `the failing test (${shown}) fails` : `the ${failing.length} failing tests (${shown}) fail`;
     return new Ret(`main is red: ${what} on ${c.target} ${targetSha.slice(0, 12)} without this branch; nothing to fix on the branch, the lane queues it again when ${c.target} moves`,
       tail, { failing, outcome: 'main_red', mainRed: { targetSha, files, whole, at: iso(), since: r.mainRedSince || iso() } });
   }
@@ -1387,7 +1402,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
             if (absorbed) return { ok: true, tail: `the target moved by docs no test opens (${absorbed.slice(0, 5).join(', ')}${absorbed.length > 5 ? ', …' : ''}): the test that passed on ${tested.sha.slice(0, 12)} holds, not run again`, info: { code: 0, absorbed } };
             if (pre) { tested = pre.reads ? { sha, reads: pre.reads } : null; return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } }; }
             const rec = readsFile(r.id);
-            const res = await loggedRun(r, `${r.id}.log`, withReads(c.test, wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
+            const res = await loggedRun(r, `${r.id}.log`, withReads(testCmd(c), wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
               env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
             fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
@@ -1538,7 +1553,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const tmpd = path.join(dir, 'tmp', `${lead.id}-b${tag}`);
         const t = await stepMany(S, 'test', async (setLive) => {
           const full = createTestLog(path.join(dir, 'test-logs', `${lead.id}.batch${tag}.log`));
-          const res = await run(c.test, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: (x) => { full.write(x); setLive(x); },
+          const res = await run(testCmd(c), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: (x) => { full.write(x); setLive(x); },
             env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });
           const file = full.end(res);
           fs.rmSync(tmpd, { recursive: true, force: true });
@@ -3085,6 +3100,13 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const external = typeof input.external === 'string' && input.external.trim() ? input.external.trim().replace(/[^\w.:@ -]/g, '?').slice(0, 60) : null;   // Mac/cloud origin: nobody to wake (external-result.js)
       // Harness v2 step 1: the task id joins this request to the session's goal, deploy and done line (tasks.js); --task for a Mac / cloud request
       let task = isTaskId(input.task) ? input.task : null;
+      // an earlier round's id typed again (2026-11-30: three requests filed under a finished round, its testers rechecked old lines).
+      // A branch already filed under it, --follow-up and a Mac / cloud request keep it
+      if (task && !external && input.followUp !== true && ![...reqs.values()].some((x) => x.task === task && x.repo === key && x.branch === branch)) {
+        let current = null;
+        try { current = staleTask(task, forSession || session); } catch (e) { log('task check failed', e?.message); }
+        if (current) throw coded('E_INVALID', `${task} is an earlier task of this session, which is on ${current} now, and nothing of it is waiting. Drop --task to file this request under ${current}. Only if this branch fixes the work of ${task}: add --follow-up`);
+      }
       if (!task) { try { task = taskOf(forSession || session) || null; } catch { task = null; } }
       const r = { id: `int-${now().toString(16)}${randomBytes(3).toString('hex')}`, seq, repo: key, branch, target: c.target, session, forSession, ...(task ? { task } : {}),
         ...(external ? { origin: 'external', externalLabel: external } : {}),
