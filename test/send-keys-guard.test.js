@@ -88,6 +88,37 @@ test('own pane, helpers, private servers, zz- sessions, other boxes and mere men
   ]) assert.equal(guard(cmd), null, cmd);
 });
 
+test('wrapper options, a substitution in quotes and a script fed to a shell are refused', () => {
+  for (const cmd of [
+    // timeout and sudo with their own options
+    'timeout -k 2 5 tmux send-keys -t other hi', 'timeout -s KILL 5s tmux send-keys -t other hi', 'timeout --kill-after 2 --foreground 5 tmux send-keys -t other hi',
+    'timeout --signal=TERM -k2 "$LIMIT" tmux send-keys -t other hi', '/usr/bin/timeout 5 tmux send-keys -t other hi',
+    'sudo -u demo tmux send-keys -t other hi', 'sudo -udemo tmux send-keys -t other hi', 'sudo -uroot tmux send-keys -t other hi', 'sudo -nu demo -- tmux send-keys -t other hi',
+    'sudo --user demo -H tmux send-keys -t other hi', 'sudo --user=demo tmux send-keys -t other hi', 'sudo -u demo timeout -k 1 3 tmux send-keys -t other hi',
+    // command substitution
+    'echo "$(tmux send-keys -t other hi)"', 'echo $(tmux send-keys -t other hi)', 'echo "sent: $(tmux send-keys -t other hi 2>&1) ok"', 'echo "`tmux send-keys -t other hi`"',
+    'echo "$(echo "$(tmux send-keys -t other hi)")"', 'S=other; echo "$(tmux send-keys -t $S hi)"', "echo \"$(bash -c 'tmux send-keys -t other hi')\"",
+    // a script fed to a shell
+    "bash <<'E'\ntmux send-keys -t other hi\nE", 'bash <<E\necho a\ntmux send-keys -t other hi\nE\necho b', "sh -s demo <<-END\n\ttmux send-keys -t other hi\n\tEND",
+    "bash -euo pipefail << 'E' 2>&1 | tail -5\ntmux send-keys -t other hi\nE", "cd /tmp && sudo -u demo bash <<E\ntmux send-keys -t other hi\nE",
+    "ssh codebox bash -s <<'E'\ntmux send-keys -t other hi\nE", "ssh codebox <<'E'\ntmux send-keys -t other hi\nE", "cat <<'E' | bash\ntmux send-keys -t other hi\nE",
+    "cat > a.txt <<A; bash <<B\ndata\nA\ntmux send-keys -t other hi\nB", "out=$(bash <<E\ntmux send-keys -t other hi\nE\n)",
+    "bash <<< 'tmux send-keys -t other hi'", "bash<<<'tmux send-keys -t other hi'", "echo 'tmux send-keys -t other hi' | bash", "printf '%s\\n' 'tmux send-keys -t other hi' | sh -s",
+  ]) assert.equal(guard(cmd)?.rule, 'send-keys', cmd);
+});
+
+test('the same shapes pass when nothing types into another agent session', () => {
+  for (const cmd of [
+    'timeout -k 2 5 tmux send-keys -t helper ls', 'sudo -u demo tmux -L probe send-keys -t other hi', 'timeout -k 2 5 npm test', 'sudo -u demo grep -r "send-keys" docs',
+    "echo '$(tmux send-keys -t other hi)'", 'echo "\\$(tmux send-keys -t other hi)"', '# $(tmux send-keys -t other hi)\nls',
+    'S=zz-probe; echo "$(tmux send-keys -t $S hi)"', 'echo "$(tmux capture-pane -p -t other)" send',
+    "git commit -m \"$(cat <<'EOF'\nblock `tmux send-keys -t other` and \"quotes\" (really)\nEOF\n)\"",
+    "cat > note.sh <<'EOF'\ntmux send-keys -t other hi\nEOF\nbash -n note.sh", "python3 - <<'E'\nprint('tmux send-keys -t other hi')\nE",
+    "bash run.sh <<'E'\ntmux send-keys -t other hi\nE", "bash -c 'cat' <<'E'\ntmux send-keys -t other hi\nE", "ssh vpt-pi9 bash <<'E'\ntmux send-keys -t other hi\nE",
+    "cat <<'E' | tee note.txt\ntmux send-keys -t other hi\nE", "bash <<'E'\ntmux send-keys -t helper ls\nE", "echo 'tmux send-keys -t other hi' | grep send",
+  ]) assert.equal(guard(cmd), null, cmd);
+});
+
 test('the owner override is read from the session environment only', () => {
   const cmd = 'tmux send-keys -t other hi';
   assert.equal(guard(cmd, { override: 'send-keys' }), null);
