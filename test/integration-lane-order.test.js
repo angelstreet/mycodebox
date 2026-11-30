@@ -87,8 +87,8 @@ test('fast never starves the others: a request passed over 3 times goes next; th
   const w = makeWorld();
   w.branch('code', { 'src.js': 'x\n' });
   for (let i = 1; i <= 4; i++) w.branch(`d${i}`, { [`docs/d${i}.md`]: `${i}\n` });
-  // no docs side lane: it would run d4 beside code, and which of the two says "running" first is a race (failed 1 run in 4 on a loaded host)
-  const { lane, events, clock } = mk(w, {}, { docsSide: false });
+  // no docs side lane: it would run d4 beside code, and which of the two says "running" first is a race (failed 1 run in 4 on a loaded host) Serial order is the point here: batching is off.
+  const { lane, events, clock } = mk(w, {}, { docsSide: false, batchMax: 1 });
   const code = add(lane, 'code');
   const d = [1, 2, 3, 4].map((i) => add(lane, `d${i}`)); await lane.idle();
   clock.t += 2 * 3600e3;   // all five settled; a new request (still settling itself) kicks the worker

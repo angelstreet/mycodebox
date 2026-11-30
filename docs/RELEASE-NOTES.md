@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Only the merge holds a repo's turn: UI reviews step aside and ready requests merge in one batch** — with `uiReviewOffTurn` a visual request whose review is not ready is skipped (keeps its place, reviewed after `uiReviewMaxSkips` skips as before) and the next ready one merges; `batchMax` (default 5, 1 = off) puts up to that many ready requests in one tree, one test and one push, and a red test is bisected so only the faulty request is returned. In plain words: a slow page review no longer makes everyone wait, and five small merges cost one test run · area: integration
+
 - **A task line that waits on a date can be deferred** — the manager or owner sets the date: until then no tester tests or reopens it, from then it is tested again; the daily checks now refuse unknown options and `--help` runs nothing · area: harness
 
 - **A session waiting on the manager no longer reads "offline"** — its row in the session list shows how long it has been quiet · area: ui
