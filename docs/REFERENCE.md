@@ -2307,7 +2307,8 @@ after the archive + 60 s). Idle, done, disconnected, usage limit or a session mi
 A session that ends `STATUS: done` but lists work it can do itself ("Left to do", "Remaining", `open: ...` on the STATUS line)
 used to sit idle until the owner typed "continue". `done-leftovers.js` parses the closing text (`leftoversOf`, pure); items
 that name the owner, an account, a purchase, money, credentials or a physical action (replug, press) are owner-only and
-do not count. When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
+do not count. A combined "Leftovers and unverified items: none" line, followed only by more "no ..." sentences, lists
+nothing; real work on such a line still counts (bug-f2f6f40b). When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
 event `<session>:leftovers` (kind `leftovers`, `items`: up to 8) per session turn. Gates: no draft, not working, not paused or
 held, not a manager session, at most 4 events per session per hour. Nothing is typed: the manager decides and sends the push.
 `scripts/manager-status-scan.sh` prints `<session>: done-with-leftovers: <first item>` for the same sessions.

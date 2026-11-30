@@ -15,6 +15,11 @@ const BULLET = /^\s*(?:[-*•]|\d+[.)])\s+(.+)$/;
 const STATUS = /^\W*STATUS:\s*([a-z-]+)\s*(.*)$/i;
 const NONE = /^(?:none|nothing|n\/a|-|no\b.*)$/i;
 
+// "Leftovers and unverified items: none. I found no new bugs." (bug-f2f6f40b): the rest of a combined label is not an item, and
+// "none" followed only by more "no ..." sentences lists nothing. Anything else after "none." stays an item.
+const COMBINED = /^and\s+unverified(?:\s+(?:items?|checks?))?\s*\**\s*:\s*\**\s*/i;
+const NO_SENTENCE = /^(?:none|nothing|(?:(?:i|we)\s+)?(?:found|filed)\s+no|no)\b(?!.*\b(?:but|except|besides|still|yet|however|apart)\b)/i;
+const saysNone = (s) => { const [first, ...rest] = clean(s).split(/[.!]\s+/); return /^(?:none|nothing)$/i.test(first) && rest.every((x) => NO_SENTENCE.test(x)); };
 const clean = (s) => String(s).replace(/[*_`]+/g, '').replace(/\s+/g, ' ').replace(/[.;,\s]+$/, '').trim();
 
 // Pane-wrapped lines: an indented non-bullet line directly under a bullet or the STATUS line continues it.
@@ -45,7 +50,8 @@ export function leftoversOf(text) {
     const h = HEADER.exec(lines[i]);
     // a header is the label alone or the label followed by ':' (prose like "remaining time is short" is not a list)
     if (!h || (h[1] && !/^[\s\-*#>•]*\**\s*[a-z ,-]+\**\s*:/i.test(lines[i]))) continue;
-    if (h[1]) h[1].split(/[;,]/).forEach(add);
+    const inline = h[1].replace(COMBINED, '');
+    if (inline && !saysNone(inline)) inline.split(/[;,]/).forEach(add);
     for (let j = i + 1; j < lines.length && j < i + 15; j++) {
       const b = BULLET.exec(lines[j]);
       if (b) add(b[1]);

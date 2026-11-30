@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A line saying nothing is left no longer counts as work left** — the done check sent back a finished session whose summary said "Leftovers and unverified items: none. I found no new bugs."; real items on such a line are still caught · area: done-check
+
 - **Phone top bar** (2026-11-30): after Focus was removed, all the session counts still fit on a narrow phone; the compact spacing stays. · area: dashboard
 
 - **Focus is removed** (owner 2026-11-30). The dashboard has no Focus button or list any more, and nothing is hidden because of its project:

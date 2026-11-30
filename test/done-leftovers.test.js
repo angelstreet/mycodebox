@@ -97,3 +97,13 @@ test('leftoversOf: wrapped numbered list, comma-separated open list, (owner) tag
 test('leftoversOf: a physical item alone, cut by the wrap, is not pushable', () => {
   assert.equal(pushableItems('STATUS: done — open: stb3 IR re\n  plug'), null);
 });
+
+test('a combined "Leftovers and unverified items: none" line is not work left (bug-f2f6f40b)', () => {
+  const done = 'STATUS: done — x · closing review: docs none needed · leftovers none · unverified none · bugs: none';
+  const of = (prose) => pushableItems(`${prose}\n\n${done}`);
+  assert.equal(of('- **Leftovers and unverified items:** none. I found no new bugs.'), null);
+  assert.equal(of('Leftovers: none. No new bugs.'), null);
+  assert.deepEqual(of('- **Leftovers and unverified items:** write the test'), ['write the test']);
+  assert.ok(of('Leftovers: none. The release note still needs writing.'));
+  assert.ok(of('Leftovers: none. I found no bugs but the test is missing.'));
+});
