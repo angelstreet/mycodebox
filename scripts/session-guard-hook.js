@@ -17,7 +17,7 @@
 //                 `pgrep .. | xargs kill`); checked first; override name kill-search (scripts/kill-search-guard.js)
 // Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|send-keys|kill-search|all in the SESSION's environment (the owner starts it so). An override typed
 // into the command itself is refused: the agent cannot grant it to itself. Fails open when the lease registry cannot be read.
-// Installed by scripts/install-guard-hooks.js into ~/.claude/settings.json. Pure logic in guardCommand().
+// Installed by scripts/install-guard-hooks.js into ~/.claude/settings.json (next to kill-guard.py, the backup). Pure logic in guardCommand().
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';

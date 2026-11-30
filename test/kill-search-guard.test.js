@@ -5,7 +5,6 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { killFromSearch } from '../scripts/kill-search-guard.js';
 import { guardCommand } from '../scripts/session-guard-hook.js';
-import { withGuard, hookCommand, holdsKillRules } from '../scripts/install-guard-hooks.js';
 
 const cwd = '/home/u/wt-mine';
 // the command that did the damage: the folder filter matched every test run's temp folder
@@ -80,8 +79,8 @@ test('kills of the session\'s own processes, listings and quoted text pass', () 
   for (const c of PASSES) assert.equal(killFromSearch(c, { cwd }), null, c);
 });
 
-// what ~/.claude/hooks/kill-guard.py refused and let pass, kept when its two rules moved here (2026-11-30)
-test('the rules moved from kill-guard.py: killall and an unscoped pkill, behind wrappers too', () => {
+// what ~/.claude/hooks/kill-guard.py refused and let pass, held here too since 2026-11-30
+test('the rules taken over from kill-guard.py: killall and an unscoped pkill, behind wrappers too', () => {
   for (const c of ['killall node', 'sudo killall -9 node', 'cd /x && killall node', 'pkill node', 'pkill -f "node --test"', 'pkill -9 -f vite', 'pkill -u bob', 'pkill',
     'pkill -f /home/u/wt-mine/a node', 'ls | pkill node', 'A=1 pkill node', 'sudo -n pkill node', 'timeout 5 pkill node', 'nice -n 5 pkill node',
     'command pkill node', 'exec pkill node', 'env A=1 pkill node', 'setsid pkill node', '/usr/bin/pkill node', 'x || pkill node', 'echo a\npkill node']) assert.ok(killFromSearch(c, { cwd }), c);
@@ -102,16 +101,4 @@ test('as the installed hook runs it: the incident command gets a deny, a literal
   const run = (command) => execFileSync(process.execPath, [hook], { input: JSON.stringify({ cwd, tool_input: { command } }), encoding: 'utf8' });
   assert.equal(JSON.parse(run(INCIDENT)).hookSpecificOutput.permissionDecision, 'deny');
   assert.equal(run('kill 1234'), '');
-});
-
-test('the old kill-guard.py entry is removed only once the checkout holds its rules', () => {
-  const old = 'python3 ~/.claude/hooks/kill-guard.py';
-  const settings = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: old }, { type: 'command', command: hookCommand('/c') }] }] } };
-  assert.equal(withGuard(settings, '/c').changed, false);
-  const done = withGuard(settings, '/c', { retireKillGuard: true });
-  assert.equal(done.changed, true);
-  assert.deepEqual(done.settings.hooks.PreToolUse[0].hooks.map((h) => h.command), [hookCommand('/c')]);
-  assert.equal(withGuard(done.settings, '/c', { retireKillGuard: true }).changed, false);
-  assert.equal(holdsKillRules('/nonexistent-checkout'), false);
-  assert.equal(holdsKillRules(fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '')), true);
 });

@@ -4004,7 +4004,7 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
 
 ## Session guard hook (owner, 2026-11-11)
 
-`scripts/session-guard-hook.js`, a Claude PreToolUse(Bash) hook on codebox, refuses these commands (three
+`scripts/session-guard-hook.js`, a Claude PreToolUse(Bash) hook on codebox next to `~/.claude/hooks/kill-guard.py`, refuses these commands (three
 of 2026-11-11, one of 2026-11-28, two of 2026-11-30) with the fix printed (pure logic `guardCommand()`, tests `test/session-guard-hook.test.js`,
 `test/live-checkout-guard.test.js`, `test/send-keys-guard.test.js` and `test/kill-search-guard.test.js`):
 
@@ -4020,8 +4020,10 @@ of 2026-11-11, one of 2026-11-28, two of 2026-11-30) with the fix printed (pure 
 Owner override: `GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|send-keys|kill-search|all` in the session's environment; the same variable typed into a command is
 refused. The lease registry is read (`vpt-lease list --json`) only for a vpt-* restart / stop and the hook fails open when it cannot be read or
 throws. Install (idempotent, backup first): `node scripts/install-guard-hooks.js` (the entry runs the live checkout's copy and is a no-op while
-that copy does not exist). It also removes the entry of the old untracked `kill-guard.py`, only once that copy refuses what the script did;
-the file stays on disk for sessions that still call it. From then on the kill rules depend on the live copy: missing or throwing, it refuses nothing. Replay of the 6,789 Bash commands in Claude transcripts of 2026-11-11 (leases not replayed): 12 refused, all real
+that copy does not exist). The installer removes nothing.
+The untracked `kill-guard.py` stays wired as a backup (manager decision 2026-11-30): its `killall` / `pkill` check still works if the live
+copy is missing or throws. It splits on `;`, `|`, `&` and newlines without reading quotes, so it can still refuse such words in quoted text
+or a heredoc that `kill-search` lets pass, and no `GHOSTY_GUARD_OVERRIDE` switches it off. Replay of the 6,789 Bash commands in Claude transcripts of 2026-11-11 (leases not replayed): 12 refused, all real
 (kpi-web 5 and content-mobile 4 raw SQL writes, web-kpi-unblock's 2 `devices:{}` saves, fp194's unchecked claim + restart), no false refusal
 after the heredoc and route-target rules. Mac sessions: not installed (docs/MAC-HOOK.md "Guard hook").
 

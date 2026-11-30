@@ -6,7 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- **All the stop-command safety rules now live in one tested place** — safe commands aimed at your own folder are no longer refused when the folder is stored in a variable, and a few broad stop commands that slipped through are now refused · area: harness
+- **The stop-command safety rules are now all in the tested guard** — a search of your own folder is no longer refused when the folder is stored in a variable, and broad stop commands that slipped past the first version are refused; the old safety script stays on as a backup · area: harness
 
 - **An unpushed branch is no longer sent for merging** — a session waiting on someone else's merge could have its own unpushed branch queued, returned and queued again, waking it each time · area: integration lane
 
