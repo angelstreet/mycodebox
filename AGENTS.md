@@ -108,6 +108,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   failing test: run that file, fix, request again. The full suite (`npm run test:full`) runs once a day on main as a daily
   check; do not run it yourself. In a fresh worktree run `npm ci` first: without `node_modules` the
   server tests fail on "Cannot find package 'ws'", which reads like a real failure.
+  A change under `claude-plugin/<name>/` with its own `*.test.ts`: also run `claude plugin test claude-plugin/<name>`.
+  Naming test files skips the plugin tests; the lane runs them ([REFERENCE](docs/REFERENCE.md), "Plugin tests").
   Never symlink `node_modules` from another checkout: `npm ci` empties the link's target (2026-11-28, it crash-looped the live
   dashboard); `cbsession` copies it.
   At most two big test runs share the host: a third waits for a ticket (owner, 2026-10-20; `scripts/test-run.js`). One of the
