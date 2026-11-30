@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The backup kill guard no longer blocks plain text** — a script being written or a message that only mentions `pkill` or `killall` passes, while commands a shell really runs are still checked; the backup is now version-controlled and tested (suggestion 1) · area: session guard
+
 - **The kill guard also stops a broad `pkill` or `killall` run through `find -exec`** — `find . -exec pkill node \;` used to slip past and could end other sessions' processes (suggestion 1) · area: session guard
 
 - **More ways of saying "waiting for another session's merge" are understood** — saying whose merge it is after the word merge could still queue your own unfinished work; it is now a plain wait · area: integration lane
