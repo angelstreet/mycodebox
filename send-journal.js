@@ -45,6 +45,33 @@ export function boxContent(rawLines) {
 // The log line for a queue entry that recovery removed: 'edited' and 'stuck' text is still in the box, so it was not delivered.
 export const queueEventOf = (outcome) => (outcome === 'edited' || outcome === 'stuck' ? 'send-queued-unsent' : 'send-queued-delivered');
 
+// A queued message dropped because someone added text to it ('edited') will never be sent, and its sender is not watching: tell them. The feed
+// always gets it (the owner, and senders with no route of their own); the manager gets an event, a session a kept wake. A sender's wake is typed
+// directly, never queued, so a notice cannot raise another one. One failing route does not stop the others. -> the routes that took it
+export async function tellUnsent(r, { managers = [], exists, feed, event, wake, log = () => {} }) {
+  const by = String(r.by || 'owner');
+  const text = r.keys.replace(/\s+/g, ' ').trim();
+  const excerpt = text.length > 160 ? `${text.slice(0, 160)}…` : text;
+  const why = 'someone added text to it in the input box before it was submitted. It was left there with their text and will not be sent again.';
+  const url = `/?s=${encodeURIComponent(r.session)}`;
+  const told = [];
+  const route = async (name, fn) => {
+    try { await fn(); told.push(name); } catch (e) { log({ type: 'send-unsent-notice-failed', session: r.session, by, route: name, error: String(e?.message || e).slice(0, 160) }); }
+  };
+  await route('feed', () => feed({ title: `Queued message not sent: ${r.session}`, body: `From ${by}: "${excerpt}". Not sent: ${why}`, url, tag: `send-unsent-${r.queueId}` }));
+  if (managers.includes(by)) {
+    // the queue id comes first: two drops of the same words are two events
+    await route('manager', () => event({ key: `${r.session}:send-unsent`, title: `${r.session}: your queued message was not sent`, body: `${r.queueId} to ${r.session} not sent, someone added text to it: "${excerpt}"`, url, priority: 'default' }));
+  } else if (by !== r.session && by !== 'owner') {
+    await route('session', async () => {
+      if (!(await exists(by))) throw new Error('no session of that name');
+      wake({ session: by, key: `send-unsent:${r.queueId}`, by: 'harness', text: `[mycodebox] Your queued message to ${r.session} was NOT sent: ${why} Message: "${excerpt}". Check that session and send it again if it is still needed.` });
+    });
+  }
+  log({ type: 'send-unsent-notice', session: r.session, by, id: r.queueId, told });
+  return told;
+}
+
 // What the Enter check reads: the whole box ('' = empty, so the text left it), else stall.js's one-row reading; null = cannot tell.
 export function promptDraft(pane) {
   const rows = String(pane).split('\n');
