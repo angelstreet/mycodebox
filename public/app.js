@@ -2452,6 +2452,7 @@ function buildCell(s) {
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
+    <div class="mwhy hidden"></div>
     <div class="apill hidden"></div>
     <div class="reader"></div>
     <div class="b"></div>
@@ -2656,6 +2657,12 @@ function syncAsk(cell, n) {
   </button>`;
   ask.querySelector('.askchip').onclick = (e) => { e.stopPropagation(); if (popupApi) popupApi.showFor(n); };
 }
+// Why the card reads "needs manager". The header already says who, so the line is the reason only; the whole text is in the tooltip.
+function syncManagerWhy(el, n) {
+  const why = listStateOf(n) === 'manager' ? managerReasonOf(state.status[n]) : '';
+  el.classList.toggle('hidden', !why);
+  if (el.title !== why) { el.title = why; el.textContent = why.replace(/^needs the manager: /, ''); }
+}
 function prefillDock(n, text) {
   focusSession(n);
   els.sendInput.value = text || '';
@@ -2722,6 +2729,7 @@ function syncCell(cell) {
   if (stw.dataset.s !== sk) { stw.dataset.s = sk; stw.innerHTML = stateBadgeHtml(n); }
   else stw.querySelector('.st').textContent = badgeText(n);
   syncAsk(cell, n);
+  syncManagerWhy(cell.querySelector('.mwhy'), n);
   syncAutoPill(cell.querySelector('.apill'), n);
   const pj = cell.querySelector('.proj'), ph = projHtml(n);
   if (pj.dataset.h !== ph) { pj.dataset.h = ph; pj.innerHTML = ph; }
