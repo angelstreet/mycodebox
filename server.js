@@ -3036,8 +3036,6 @@ function afterSend(session, record) {
   try { record(); } catch (e) { console.error(`[send] ${session}: sent, but its record failed: ${e.message}`); }
 }
 
-// A delivery a restart or a swallowed Enter left behind was settled (send-journal.js). Unless it never reached the box, the copies that would
-// type it a second time go: its queue entry and its kept wake.
 // A queued message is called sent only once it was submitted: at the delivery when the send saw that, else when the send journal ends its record.
 function reportQueuedSent(e, extra = {}) {
   logEvent({ type: 'send-queued-delivered', session: e.session, by: e.by, id: e.id, ...extra, ...(e.key !== undefined ? { key: e.key } : { text: String(e.keys || '').slice(0, 200) }) });
@@ -3047,6 +3045,8 @@ function queuedRecordEnded(r, how) {
   if (how === 'taken') return reportQueuedSent({ session: r.session, by: r.by, id: r.queueId, keys: r.keys });
   logEvent({ type: 'send-queued-unconfirmed', session: r.session, by: r.by, id: r.queueId, text: r.keys.slice(0, 200) });
 }
+// A delivery a restart or a swallowed Enter left behind was settled (send-journal.js). Unless it never reached the box, the copies that would
+// type it a second time go: its queue entry and its kept wake.
 function settleDelivery(r, outcome) {
   logEvent({ type: 'send-recovery', session: r.session, by: r.by, outcome, queueId: r.queueId, text: r.keys.slice(0, 200) });
   if (outcome === 'not_typed') return;
