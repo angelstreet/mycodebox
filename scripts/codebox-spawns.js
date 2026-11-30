@@ -16,6 +16,9 @@ const HOME = homedir();
 export function commandKey(cmd, home = HOME) {
   let c = String(cmd || '').trim();
   if (!c) return '';
+  // `node --test` starts each file with every runner default in front, `--test-coverage-*=0` thresholds first even with coverage off
+  // (only --experimental-test-coverage turns it on): the first words read as "coverage is on" (2026-11-30).
+  if (c.includes(' --test-coverage-lines=0')) c = `${c.split(/\s+/)[0]} [node --test file]${c.includes(' --experimental-test-coverage') ? ' (coverage on)' : ''}`;
   if (home) c = c.split(`${home}/`).join('~/');
   c = c.replace(/\b[0-9a-f]{12,}\b/g, '<id>').replace(/\d{3,}/g, 'N');
   return c.split(/\s+/).slice(0, 6).join(' ').slice(0, 100);

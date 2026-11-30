@@ -12,6 +12,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A dashboard settings save keeps hand edits** — saving manager settings wrote back the copy read at server start, which could turn Focus projects back on or off · area: needs-you
 
+- **`codebox-spawns` no longer makes test runs look like coverage runs** — every `node --test` child starts with Node's zero coverage thresholds, so the largest test group read as "coverage is on". It is off (only `--experimental-test-coverage` turns it on); the child now shows as `node [node --test file]`. · area: host
+
+- **Older suggestions rounds reach the tester in full too** — rounds saved before full lines were kept are rebuilt from the recorded suggestion texts · area: needs-you
+- **Testers get the whole "Done when" lines, and a failed Git read no longer unhides another project** — a tester judged lines cut at a colon or 120 characters, and one slow or failed Git read could forget a session's project and send its held notices · area: needs-you
 - **Manager wakes held by Focus projects now come back when it is switched off** — a held wake only returned if its check sent it again, and some checks send only once; it is now delivered within about 30 seconds · area: needs-you
 
 - **Code review trial: a restart no longer loses a read** — a dashboard restart during the model read left no row (3 of 5 mycodebox merges, since each self deploy restarts). A pending row is written first, and the server reads such a request again a minute after boot · area: integration lane

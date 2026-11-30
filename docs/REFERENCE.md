@@ -1920,7 +1920,10 @@ Optional `"fixWindow": {"from": 1, "to": 6, "tz": "Europe/Zurich"}` (owner, 2026
 
 Stage 5 of the five stages (`docs/v2/INTEGRATION-LANE.md`). On a final lane notice `deployed`, or `merged` when the request has no
 deploy scope, of a request that carries a task id and is not docs-only, `tester-worker.js` briefs a tester that is never the
-developer session: the task's Goal and its "Done when" lines (goal store, the developer's first prompt), the integration id, branch
+developer session: the task's Goal and its "Done when" lines (goal store, the developer's first prompt), uncut with their wrapped
+lines (`lines`, up to 2000 characters each; not the goal check's short labels. A goal stored before `lines` takes them from the start
+record's prompt or handover file that gives the same labels, an older suggestions round from the suggestion ledger's item
+texts, else the labels), the integration id, branch
 and merge commit. The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
 with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows):
 
@@ -2007,6 +2010,11 @@ real merge was made on and the merged tree have exactly the stored tree hashes; 
 never waits for its own run still going: it is stopped. A request that ends without a push (returned, cancelled) drops every
 `preTest` built on it and stops those runs. A revert or a `v2/task/*` branch ahead: nothing predicted. Replay of 2026-11-29
 07-12 UTC: 62% of the test runs reusable, median created->done 6.8 -> 2.6 min, p90 14.7 -> 9.5 min (`docs/v2/tasks/test-while-queued.md`).
+
+**Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
+coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
+in its command line: Node forwards its zero default thresholds. Coverage is on only with `--experimental-test-coverage` (the child
+then has `NODE_V8_COVERAGE` set). `codebox-spawns` shows such a child as `node [node --test file]`.
 
 **The whole test output is kept** (2026-11-29, a red run's saved tail named no failing test and had no totals). Each lane test
 run writes everything it printed, URL credentials masked, to `<state>/integration/test-logs/<id>.log` (a run while queued:
@@ -3416,6 +3424,7 @@ A manager-settings save (`POST /api/manager`) keeps what the file says now for e
 - `projects`: git origin repo names, case ignored; a trailing `*` is a prefix (satellite repos). On with an empty list counts as off.
 - A session's project, first hit wins: `assign`; the project declared at its start (below); what ghosty saw while it ran (origin repo of the pane's folder; a Mac session's reported project; a home, Desktop or Downloads folder is none), kept in `<state>/session-projects.json`
   because asks and suggestions outlive sessions; for an older one, the folder of its start record, or a Mac session's last stop record. The session name is never read.
+- A Git lookup that fails (timeout, spawn error, any answer other than "not a git repository", an unborn HEAD or no `origin` remote) says nothing about the project: the last known one is kept, held items and wakes stay held, and a card keeps what it last read. When Git answers and finds no project, it is cleared.
 - **Declared at start** (2026-11-30): `cbsession -P <project>`, or `project` on `POST /api/sessions` and `POST /api/history/started` (a repo name; anything else is refused). For a start in a folder that names no repo. Kept in `<state>/session-declared-projects.json` with the tmux start time, so it outlives the session.
   A later session under the same name never inherits it: every reported start replaces or clears it, and a newer tmux session nobody reported drops it at the next poll. A restore that makes a new tmux session also drops it (the session is then visible).
 - **No known project = visible.** A session started in a home folder or on a Mac outside a repo, with nothing declared, needs an `assign` entry to be hidden; `assign` also overrides a repo that does not say what the work is.
@@ -3426,4 +3435,4 @@ A manager-settings save (`POST /api/manager`) keeps what the file says now for e
   whoever filed it. Events without a session (disk, health) are always delivered.
 - Switching off: cards, suggestions, asks, voice queue and feed show everything again at once. Pushes that were held are in the feed but are not sent late. Held manager events are delivered within about 30 s (also those of a session assigned back into focus): appended to the end of the feed once, with `at` = delivery time and `heldAt` = when they happened, then removed from the parked file.
 
-Tests: `test/focus-projects.test.js`.
+Tests: `test/focus-projects.test.js`, `test/tester-lines-git-lookup.test.js` (failed lookup).
