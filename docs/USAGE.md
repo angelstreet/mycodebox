@@ -67,6 +67,19 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 - **Notifications**: turns the phone / browser alert on; the bell shows the feed.
 - **Legacy & rarely used**: V2 tasks, Install app, and the older pages a new page replaced.
 
+## The session panel (one card, on a computer)
+
+With one card on screen (the card view, or a grid that holds one card) on a computer at least 960 px wide, a panel on the right
+shows that session. The `»` button closes it to a thin strip with counts; `«`, a strip icon or the panel button in the card header
+opens it again. Each section folds, and the dashboard remembers what you left open. It is hidden on phones and in full-screen reading.
+
+- **Summary** (folded at first): the `Summary:` lines of the last reply, or of the latest reply that had one while the next is being written.
+- **Manager decisions**: what was asked, the result, who decided (Opus, Fable, the manager, the lane rules), when and, on a click, why.
+  Tabs show this session or all sessions. Automatic merges, deploys and "continue" replies are hidden until you tick "show automatic".
+- **My prompts**: newest first; a click moves the conversation to that prompt.
+- **Files**: sent, edited or mentioned; a click opens the file panel (a picture, page or video opens in a new tab).
+- **Links**: a click opens a new tab.
+
 ## Optional panels
 
 The More menu also has **Preview new pages**, which opens a separate tab with sample-data designs for AI manager,

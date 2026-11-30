@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A right panel on the single card** — on a computer with one card on screen, a panel that closes to a thin strip shows the session's summary, every manager decision (this session or all), your prompts (a click moves the conversation there), its files and its links · area: dashboard
+
 - **An internal publish is no longer read as the publishing floor** — a suggestion that mentions a userinterface dev -> prod publish or a dashboard page publish (both ours, owner 2026-11-28) was parked with the owner on the word alone; public publishing (YouTube, blog, stores, npm) still is the owner's · area: suggestions
 
 - **The bug list is read from disk only when it changes** — the dashboard read the 1.3 MB bug file in full several times a minute (every list, claim and stop check); it is now parsed again only after a change, and a report written by another process is still seen at once · area: dashboard

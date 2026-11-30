@@ -3626,3 +3626,15 @@ runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended 
 - **Done-check (P)**: a closing text that claims deployed / live / in prod (`claimsLive`, not a negation, not a `waiting: deploy|integration` line) for a session's pending integration gets one push per set of pending integrations
   (`claimMessage`: "not live on <hosts> yet; end on STATUS: waiting: deploy <id>"). Dep `pendingLiveOf(session)`.
 - Limits: a catch-up that the runner never queued (cap of 3 reached, "not requested") leaves the host looking live here; the cap already raises its own manager item. Tests: `test/deploy-live.test.js`.
+
+## The single card's right panel (owner, 2026-11-30)
+
+`GET /api/session-panel/<session>` reads the Claude session file: `prompts` (the owner's, newest first, without the ones the AI side
+typed), `files` (`sent` / `edited` / `mentioned`), `links` and `summary` (the last `Summary:` block). The first read takes the newest
+32 MB, later reads only what was appended; subagent lines and compaction summaries are skipped. Other agents get empty lists.
+
+`GET /api/manager/session-decisions?session=&limit=100&auto=0` merges `manager-actions.jsonl`, the suggestion-triage and Opus rows of
+`manager-asks.jsonl`, the manager's answers in `suggestions.jsonl` and `accepted-final.jsonl`, `decidedItems()` and the escalations and
+manager approvals of the merge journals. No `session` = every session. Routine steps (what the lane rules merged or deployed, and
+"continue" replies) are counted in `hidden` and returned only with `auto=1`. The merged list is cached for 20 s.
+
