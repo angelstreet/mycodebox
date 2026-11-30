@@ -6,6 +6,24 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **More technical words are caught, and a suggestion that stayed technical says so** — technology names and short forms now count as technical words in every text meant for you; when a suggestion still has no everyday text after three tries, its row says it was not simplified · area: needs-you
+
+- **Approved suggestions not yet passed on are in everyday words too** — each such row in your list is rewritten and says what happens if you don't answer, and the line at the top now says which rows it covers · area: harness
+
+- **Waiting for another session's merge no longer merges your own work** — a session saying it waits on another session's merge could have its own uploaded, unfinished work queued for merging; it is now treated as a plain wait · area: integration lane
+
+- **No agent can answer another session's permission prompt or person-only confirm** — the send route now refuses it unless it comes from the owner's dashboard; before, this rule was only written in the agents' instructions · area: sessions
+
+- **A question is no longer sent to a plain terminal** — a session counts as another one's starter only while an AI agent runs in it; before, an exited agent's open terminal still counted and the question was typed into its shell (suggestion 1) · area: harness
+
+- **The stop-command safety rules are now all in the tested guard** — a search of your own folder is no longer refused when the folder is stored in a variable, and broad stop commands that slipped past the first version are refused; the old safety script stays on as a backup · area: harness
+
+- **An unpushed branch is no longer sent for merging** — a session waiting on someone else's merge could have its own unpushed branch queued, returned and queued again, waking it each time · area: integration lane
+
+- **Test cleanup cannot reach the live terminal server** — two tests now close their own server by its exact address, and a check fails a test that sets up the safety cleanup too late · area: tests
+
+- **The plain-words count shows rewritten questions that went to the manager** — they get their own total instead of being listed as "no later question"; applies from this change on (suggestion 1) · area: harness
+
 - **Merged worktrees are cleaned up again** — a lane change had turned two of the cleanup's settings into comment text, so every merged worktree was left in place · area: integration lane
 
 - **One more test tmux server is cleaned up, and the cleanup cannot reach the live one** — the send-keys guard test's server no longer outlives a cut-off run, the guard test now catches that setup, and the cleanup ends a server by its exact socket · area: tests
@@ -102,7 +120,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Closing a session now removes its worktree when that loses nothing** (merged, nothing unsaved, nothing else using it), and the daily cleanup removes old temporary files, trash older than 14 days and MiniMax task logs older than 30 days, so the coding machine stops filling with leftovers · area: harness
 
-- **Automatic done-check reminders no longer arrive on top of another message** — every reminder and question now waits 2 minutes after the session last received anything, not only the summary reminder, then goes out by itself; a reminder held back on purpose is logged as a hold, no longer as a failed send · area: sessions
+- **Automatic done-check reminders no longer arrive on top of another message** — every reminder and question now waits 2 minutes after the session last received anything, not only the summary reminder, then goes out by itself; a reminder held back on purpose is logged as a hold, no longer as a failed send, including the time-limit reminder held by typed text · area: sessions
 
 - **No tester stays open silently** — a tester that goes quiet with no verdict is nudged after 1 h and closed after 6 h, and a daily check lists every open tester with why it is open · area: testers
 - **When an agent needs you, it says it in plain words** — your screen and phone show what happened, what to decide, each choice, the recommended one and what happens if you do nothing; technical text is sent back to the agent first, an answered suggestion question stops asking for you, and lines meant for the manager say they are not for you · area: needs-you

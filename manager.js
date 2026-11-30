@@ -1250,6 +1250,8 @@ const argsOf = (out) => ({
 // A session that waits on (or asks the owner for) a merge / PR decision: merges are not theirs or the owner's. Queue the branch with the integration lane
 // and tell the session; with no lane repo, run the merge evaluation. -> { handled } (false: the hard floor or a failure goes on to escalate()).
 const gitBranchOf = (cwd) => new Promise((res) => { if (!cwd) return res(''); execFile('git', ['-C', cwd, 'branch', '--show-current'], { timeout: 5000 }, (e, out) => res(e ? '' : String(out).trim())); });
+// Only git's own "no such branch" (exit 2): a check that cannot run (no origin, offline, timeout) hands off as before.
+const notOnOrigin = (cwd, branch) => new Promise((res) => { if (!cwd) return res(false); execFile('git', ['-C', cwd, 'ls-remote', '--exit-code', 'origin', `refs/heads/${branch}`], { timeout: 10_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }, (e) => res(e?.code === 2)); });
 async function mergeHandoff({ s, w, id, h, final, stall }) {
   const name = s.name;
   if (final.case !== 'merge_wait' || isManagerSession(name) || s.remote || final.topics?.hard) return { handled: false };
@@ -1277,6 +1279,13 @@ async function mergeHandoff({ s, w, id, h, final, stall }) {
     // Already queued: name that request and queue nothing. A repeat merged into it removed the manager's approval twice
     // (2026-11-30, int-1a22c293324637a25 and int-1a22c2a2f63330f7a). The lane reads the branch's tip when it starts, so no push is lost.
     const open = integration?.list ? integration.list({ repo, state: 'queued', limit: 500 }).find((x) => x.state === 'queued' && x.branch === branch && !x.revertOf) : null;
+    // The branch may be only a guess (the worktree's current one: a wait on another session's merge names none). Unpushed, the lane can
+    // only return it, and each return wakes the session, whose next waiting line queued it again (4 in 85 s, 2026-11-30).
+    if (!open && await notOnOrigin(s.cwd, branch)) {
+      logLater({ type: 'merge_handoff_skipped', id, session: name, repo, branch, reason: `${branch} is not on origin` });
+      return { handled: false, why: `merge not handed off: ${branch} is not on origin` };
+    }
+    if (w.hash !== h) return { handled: true };
     let q = open ? { id: open.id } : null;
     try { q ||= integration.enqueue({ repo, branch, session: name, by: 'manager', handoff: true }); } catch (e) { q = { error: e.message }; }
     if (q?.id) {
@@ -1541,6 +1550,7 @@ export function observe(s) {
   const key = `${s.state}|${useReport ? turn.at : ''}|${bgWait}`;
   if (s.changed || !w.cls || w.clsKey !== key) {
     w.cls = classifyStall({ plain: useReport ? turn.text.split('\n') : s.plain, raw: s.raw, state: s.state, fromReport: useReport, scriptBusy: s.scriptBusy, elsewhere: handedOff(s.name),
+      peers: [...watch.keys()].filter((n) => n !== s.name && !isManagerSession(n)),
       readDraft: (rows) => typedDraft(rows.join('\n')) });   // the reader that holds sends, so the saved draft flag and the hold agree
     w.cls.textSource = useReport ? 'reporter' : 'pane';
     if (useReport) w.cls.fullText = turn.text;   // the whole reported turn: the menu decision reads every line of it

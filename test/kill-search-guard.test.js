@@ -29,6 +29,16 @@ const REFUSED = [
   'for i in 1; do pkill -f "node --test"; done',   // past kill-guard.py
   'bash -c "pkill node"',
   'for p in $(pgrep -f -- "-L 9266"); do kill $p; done',
+  // a signal name is not the -P / -s / -g option
+  'pkill -HUP nginx', 'pkill -STOP node', 'pkill -SIGHUP node', 'kill $(pgrep -HUP node)',
+  // a variable counts only when it provably holds the session's own folder
+  'W=/tmp/lane-state-x; kill $(pgrep -f "$W/x")',
+  'W=/home/u/wt-mine; W=/tmp/x; kill $(pgrep -f "$W")',
+  'W=/home/u/wt-mine; for W in node vite; do kill $(pgrep -f "$W"); done',
+  'W=/home/u/wt-mine; read -r W; kill $(pgrep -f "$W")',
+  'kill $(pgrep -f "$W/x"); W=/home/u/wt-mine',
+  "W=/home/u/wt-mine; kill $(pgrep -f '$W')",
+  'W=node; pkill -f "$W"',
 ];
 
 const PASSES = [
@@ -53,6 +63,12 @@ const PASSES = [
   'echo "never pgrep x | xargs kill"',
   '# kill $(pgrep node)\nls',
   `ssh lab-box 'kill $(pgrep ffmpeg)'`,   // another box: not this host's processes
+  `W=/home/u/wt-mine; ps -ef | grep -F "$W/node_modules" | awk '{print $2}' | xargs kill`,
+  'W=/home/u/wt-mine; kill $(pgrep -f "${W}/server.js")',
+  'W="$PWD"; kill $(pgrep -f "$W/x")',
+  'W=$(pwd); kill $(pgrep -f "$W/x")',
+  'W=/home/u/wt-mine; S="$W/server.js"; pkill -f "$S"',
+  'pkill -HUP -P $$', 'pkill -TERM -f /home/u/wt-mine/x',
 ];
 
 test('a kill of searched pids is refused', () => {
@@ -61,6 +77,16 @@ test('a kill of searched pids is refused', () => {
 
 test('kills of the session\'s own processes, listings and quoted text pass', () => {
   for (const c of PASSES) assert.equal(killFromSearch(c, { cwd }), null, c);
+});
+
+// what ~/.claude/hooks/kill-guard.py refused and let pass, held here too since 2026-11-30
+test('the rules taken over from kill-guard.py: killall and an unscoped pkill, behind wrappers too', () => {
+  for (const c of ['killall node', 'sudo killall -9 node', 'cd /x && killall node', 'pkill node', 'pkill -f "node --test"', 'pkill -9 -f vite', 'pkill -u bob', 'pkill',
+    'pkill -f /home/u/wt-mine/a node', 'ls | pkill node', 'A=1 pkill node', 'sudo -n pkill node', 'timeout 5 pkill node', 'nice -n 5 pkill node',
+    'command pkill node', 'exec pkill node', 'env A=1 pkill node', 'setsid pkill node', '/usr/bin/pkill node', 'x || pkill node', 'echo a\npkill node']) assert.ok(killFromSearch(c, { cwd }), c);
+  for (const c of ['pkill -P 123', 'pkill -P123 node', 'pkill -s 5 x', 'pkill --parent 5 x', 'pkill -f /home/u/wt-mine/', 'echo killall', 'man pkill', 'setsid -f',
+    'git commit -m "no killall; no pkill node"', `cat > doc.md <<'E'\nkillall node\nE`]) assert.equal(killFromSearch(c, { cwd }), null, c);
+  assert.match(guardCommand('killall node', { cwd }).why, /^session-guard \(kill-search\): `killall node` matches processes of every session/);
 });
 
 test('the guard names the rule and the way out; the owner override switches it off', () => {

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { plainGaps, writePlain } from '../suggestion-plain.js';
 import { createSuggestions } from '../suggestions.js';
 import { createSuggestionTriage } from '../suggestion-triage.js';
-import { parkedRowsHtml, parkedNoteHtml } from '../public/parked-view.js';
+import { parkedRowsHtml, parkedNoteHtml, undeliveredRowsHtml } from '../public/parked-view.js';
 
 const TECH = 'add a --json switch to server.js so the harness reads ownerStop from the lane';
 const PLAIN = 'Add a button that shows what the system decided for you today.';
@@ -67,4 +67,38 @@ test('after the last failed try the row says it was not simplified; before that 
   ledger.setPlain('zz-hard', [1], {});
   assert.equal(ledger.ownerItems()[0].unsimplified, true);
   assert.match(parkedRowsHtml(ledger.ownerItems()), /Not simplified: it could not be put in everyday words/);
+});
+
+test('an undelivered approval gets everyday text too, also once its session is gone, and its row says what no answer does', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ledger = createSuggestions({ stateDir: dir });
+  for (const name of ['mac:zz-a', 'mac:zz-gone']) {
+    ledger.observe(name, `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
+    ledger.triaged(name, [{ n: 1, decision: 'yes', why: 'technical' }]);
+  }
+  ledger.newRound('mac:zz-gone');   // the name taken again: the approval moves to the backlog
+  assert.deepEqual(ledger.toPlain().map((x) => x.session).sort(), ['mac:zz-a', 'mac:zz-gone']);
+  const triage = createSuggestionTriage({ stateDir: dir, ledger, askPlain: async () => ({ ok: true, text: `1: ${PLAIN}` }), ask: async () => ({ ok: false }), send: async () => {}, apply: async () => {} });
+  await triage.plain();
+  assert.equal(ledger.toPlain().length, 0);
+  const rows = ledger.undelivered();
+  assert.deepEqual(rows.map((r) => r.plain), [PLAIN, PLAIN]);
+  const html = undeliveredRowsHtml(rows);
+  assert.ok(html.includes(`</b> ${PLAIN}`));
+  assert.match(html, /title="[^"]*--json switch/);
+  assert.match(html, /If you do nothing: it stays approved/);
+  assert.match(undeliveredRowsHtml([{ ...rows[0], by: 'owner' }]), /Nothing to answer: it stays approved/);
+  assert.match(parkedNoteHtml([{}], { approvedBelow: true }), /Rows without an "Approved by" label: Yes/);
+});
+
+test('an approval not delivered whose text stayed technical says it was not simplified', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ledger = createSuggestions({ stateDir: dir });
+  ledger.observe('mac:zz-hard', `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
+  ledger.triaged('mac:zz-hard', [{ n: 1, decision: 'yes', why: 'technical' }]);
+  for (let i = 0; i < 3; i++) ledger.setPlain('mac:zz-hard', [1], {});
+  assert.equal(ledger.undelivered()[0].unsimplified, true);
+  assert.match(undeliveredRowsHtml(ledger.undelivered()), /Not simplified/);
 });

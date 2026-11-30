@@ -148,7 +148,8 @@ test('the real hook: refuses a pane that runs claude, allows a shell pane, a zz-
   fs.writeFileSync(fake, '#!/bin/sh\nsleep 600\n', { mode: 0o755 });
   const penv = { PATH: process.env.PATH, HOME: dir, TMUX_TMPDIR: dir, GHOSTY_STATE_DIR: dir };
   const tmux = (...a) => execFileSync(REAL_TMUX, a, { encoding: 'utf8', env: penv }).trim();
-  t.after(() => { try { tmux('kill-server'); } catch { /* none */ } });
+  // by socket path: with the temp dir gone, a name-based kill-server falls back to /tmp, the live server
+  t.after(() => { try { tmux('-S', path.join(dir, `tmux-${process.getuid()}`, 'default'), 'kill-server'); } catch { /* none */ } });
   reapTmuxWhenGone('default', dir);
   tmux('new-session', '-d', '-s', 'demo-agent', fake);
   tmux('new-session', '-d', '-s', 'demo-shell', 'sleep 600');

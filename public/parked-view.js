@@ -28,8 +28,9 @@ export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
 
 // One line above the rows that wait for the owner: what each answer does, and what happens with none. A list still being sorted has none,
 // as such an item may be approved without the owner.
-export const parkedNoteHtml = (items = []) => (items.some((i) => !i.open)
-  ? '<div class="prknote">Yes: it gets built. No: it is dropped. If you do nothing: it is not built and nothing waits for you.</div>' : '');
+// approvedBelow: approved rows follow in the same list, where this does not hold, so the line says which rows it is about.
+export const parkedNoteHtml = (items = [], { approvedBelow = false } = {}) => (items.some((i) => !i.open)
+  ? `<div class="prknote">${approvedBelow ? 'Rows without an "Approved by" label: ' : ''}Yes: it gets built. No: it is dropped. If you do nothing: it is not built and nothing waits for you.</div>` : '');
 
 // Approved for a Mac session, with no confirmation that it arrived (suggestions.js undelivered). The row says who approved it; an approval that
 // is not the owner's takes the owner's Yes (keep) or No (drop), as nothing has reached the session yet (owner 2026-11-30).
@@ -37,8 +38,12 @@ const BY = { owner: 'you', manager: 'the manager', 'manager-agent': 'the manager
 export function undeliveredRowsHtml(items = [], { name = (s) => s } = {}) {
   return items.map((i) => {
     const mine = i.by === 'owner';
-    return `<div class="qrow1 und" data-s="${esc(i.session)}" data-n="${esc(i.n)}"><span class="undtag">Approved by ${esc(BY[i.by] || i.by || 'unknown')}</span> <b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.text)}`
-      + `<div class="undnote">Not delivered to the Mac session yet</div>`
+    // what each answer does here, and none: the approval stands and the manager, who is reminded, passes it on
+    const note = mine ? 'Not delivered to the Mac session yet. Nothing to answer: it stays approved.'
+      : 'Not delivered to the Mac session yet. Yes: keep it. No: drop it. If you do nothing: it stays approved, and it may be passed on and built.';
+    return `<div class="qrow1 und" data-s="${esc(i.session)}" data-n="${esc(i.n)}"${i.plain ? ` title="${esc(i.text)}"` : ''}><span class="undtag">Approved by ${esc(BY[i.by] || i.by || 'unknown')}</span> <b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.plain || i.text)}`
+      + unsimplifiedNote(i)
+      + `<div class="undnote">${note}</div>`
       + `${mine ? '' : '<div class="prkbtns"><button class="prk-yes rec" data-a="yes">Yes</button><button class="prk-no" data-a="no">No</button></div>'}</div>`;
   }).join('');
 }

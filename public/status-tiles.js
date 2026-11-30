@@ -69,7 +69,7 @@ export function suggestionsModel(parked = [], { name = (s) => s, undelivered = [
   const shown = parked.filter((i, x) => inProject(projects[x], project));
   const lost = undelivered.filter((i, x) => inProject(projects[parked.length + x], project));
   const base = { count: shown.length || lost.length, title: titled('Suggestions', project), idle: false, shown, lost, projects,
-    key: `${project}|${projects.map((p) => p.join(',')).join(';')}|${parked.map((i) => `${i.session}:${i.n}`).join('|')}${undelivered.map((i) => `|u:${i.session}:${i.n}:${i.by}`).join('')}` };
+    key: `${project}|${projects.map((p) => p.join(',')).join(';')}|${parked.map((i) => `${i.session}:${i.n}`).join('|')}${undelivered.map((i) => `|u:${i.session}:${i.n}:${i.by}:${i.plain || ''}`).join('')}` };
   const first = shown[0] || lost[0];
   if (!first) return { ...base, ...noneFor(project, rows.length) };
   const sessions = new Set(shown.flatMap(sessionsIn)).size;

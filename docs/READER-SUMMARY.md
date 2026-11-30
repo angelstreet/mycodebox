@@ -274,17 +274,22 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **First line of "what"** (2026-11-30): the card shows only that line, so the gate wants one whole sentence there: at least 4 words, ending on
   the line, not opening with "It", "Also", "See" or the like, nor with a "this" / "that" that names nothing ("This is overdue", "This replaces ..."). "This week
   the invoice is overdue" and "This is about the lab router." pass.
-- **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`, and
-  `refused` for a manager question). `node scripts/plain-words-count.js [--since <ISO time>]` prints the totals; a send-back is `fixed` also when the
-  rewrite arrives as a new stop. A one-week count is a dated task (due 2026-12-07).
+- **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`,
+  `to-manager` and `refused` for a manager question). `to-manager` is a stop that went to the manager: counted only after a send-back, as its
+  own total instead of "no later question" (rows from before this change have no such outcome). `node scripts/plain-words-count.js
+  [--since <ISO time>]` prints the totals; a send-back is `fixed` also when the rewrite arrives as a new stop. A one-week count is a dated
+  task (due 2026-12-07).
 - **Word list**: besides ids, commands, files and setting names it refuses harness and developer words (harness, lane, done check, CI, PR, HTTP, API
   but not "API key", tmux, pane ...), machine and service names, decision codes and one-word setting names; Apple's system names pass.
 - **Suggestion lines**: once every listed item has its answer, a leftover `needs-owner: improvement suggestions ...` line is not a needs-you stop
   (`ownerStop: answered`).
 - **Suggestions left to the owner** (`suggestion-plain.js`): each is rewritten in everyday words by one Opus call, because the session that
-  listed it has finished. The same word list checks the text; a refused one is sent back to that writer once. After 3 failed tries the session's
-  own words show; a writer that cannot be reached costs no try (asked again by the 5-min sweep). The list shows the everyday text (the original is
-  the row's hover text) and one line: yes builds it, no drops it, no answer means it is not built and nothing waits.
+  listed it has finished. The same word list checks the text (code words, internal ids, and technology names or short forms such as processor,
+  picture-format and command-line terms); a refused one is sent back to that writer once. After 3 failed tries the session's
+  own words show, with a note on the row that it was not simplified (also on an approved row not yet passed on); a writer that cannot be reached costs no try (asked again by the 5-min sweep). The list shows the everyday text (the original is
+  the row's hover text) and one line: yes builds it, no drops it, no answer means it is not built and nothing waits. Approvals not yet passed to
+  their Mac session are rewritten the same way (also once the session is gone); that line then names the rows it covers, and each approved row
+  says its own: yes keeps it, no drops it, no answer leaves it approved (the owner's own approval has nothing to answer).
 - **Manager lines**: a card's reason and its tooltip start with "Not for you (manager)" / "for the manager, not for you".
 
 ## 9. How the numbers in section 2 were made

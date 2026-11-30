@@ -147,3 +147,14 @@ test('tester-0bcef1fce7 item 1, never answered, is open again; other records sta
   assert.deepEqual(s.openOf('tester-0bcef1fce7').map((i) => [i.n, i.answer, i.built]), [[1, undefined, undefined]]);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).s['zz-other'], { items: [wrong()], clear: { at: 1, how: 'built' } });
 });
+
+test('tester-c1efc8aa2b item 1, misread as built, is recorded as the duplicate of tester-0bcef1fce7 item 1 (bug-06847111)', () => {
+  const stateDir = tmp('built-dup-'), file = join(stateDir, 'suggestions.json');
+  const wrong = () => ({ n: 1, text: 'When a withdrawn approval comes back to you, show on its row that the session has reported done since the approval.', answer: 'built', by: 'session', via: 'listed', built: true, answeredAt: 5 });
+  writeFileSync(file, JSON.stringify({ since: 1, cutMarked: 2, cutWhys: 3, s: { 'tester-c1efc8aa2b': { items: [wrong()], clear: { at: 1, how: 'built' } }, 'zz-other': { items: [wrong()] } } }));
+  createSuggestions({ stateDir, log: {} });
+  const d = JSON.parse(readFileSync(file, 'utf8'));
+  const i = d.s['tester-c1efc8aa2b'].items[0];
+  assert.deepEqual([i.answer, i.built], ['duplicate', undefined]); assert.match(i.why, /tester-0bcef1fce7 item 1/);
+  assert.deepEqual(d.s['zz-other'], { items: [wrong()] });
+});

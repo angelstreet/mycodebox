@@ -708,9 +708,12 @@ export function createDoneCheck({
           if (tbMode === 'dry') { tb.woke = now(); tb.dry = true; await note({ dry: true, session: s.name, timeBox: 'reached', ...spent }); continue; }
           // never into a finished session (the box only applies while work runs) nor over a draft the owner typed (bug-d84aa71b); the cached stall.draft
           // can lag, so the pane is read again right before the send (a failed read counts as a draft).
-          if (/^done$/i.test(lastStatusOf(s.text || '')?.kind || '') || s.draft || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
-          let live = true; try { live = !!(await draftNow(s.name)); } catch { live = true; }
-          if (live) { await note({ session: s.name, timeBox: 'skipped-draft' }); continue; }
+          if (/^done$/i.test(lastStatusOf(s.text || '')?.kind || '') || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+          if (s.draft || await heldByDraft(draftNow, s.name)) {
+            await note({ session: s.name, timeBox: 'skipped-draft' });
+            sendFailed('time box', s.name, hold('something is typed in the input box, or the pane cannot be read'));
+            continue;
+          }
           try { await send(s.name, timeBoxWakeMessage(box)); tb.woke = now(); nudged++; await note({ session: s.name, timeBox: 'wake', ...spent }); }
           catch (err) { sendFailed('time box', s.name, err); }
         } else if (!tb.mgr && !ended && now() - tb.woke >= TIMEBOX_GRACE_MS) {

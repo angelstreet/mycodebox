@@ -303,6 +303,18 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
       save();
     }
   }
+  // once: tester-c1efc8aa2b's item 1 was recorded built by the same misread ("has reported done since the approval", bug-06847111). It is the same
+  // idea as tester-0bcef1fce7 item 1, reopened above: recorded as its duplicate, so one build, never two.
+  {
+    const r = st.s['tester-c1efc8aa2b'];
+    const i = r?.items?.find((x) => x.n === 1 && x.answer === 'built' && x.via === 'listed' && x.text?.includes('has reported done since the approval'));
+    if (i) {
+      for (const k of ['built']) delete i[k];
+      Object.assign(i, { answer: 'duplicate', by: 'session', via: 'reconcile', answeredAt: now(), why: 'the same item as tester-0bcef1fce7 item 1 (reopened, bug-06847111); not built' });
+      if (r.clear?.how === 'built') delete r.clear;
+      save();
+    }
+  }
   // once: close reasons the old code cut at 300 (bug-761c92fc) are put back from the journal, which kept them whole. Only a stored 300 with a
   // longer journal text that starts with it changes: a whole reason of exactly 300 stays.
   if (!st.cutWhys) {
@@ -504,11 +516,24 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   }
   const toRejudge = () => Object.entries(st.s).map(([session, r]) => ({ session, items: [...ownerOf(r), ...managerOf(r)].filter((i) => i.rule !== RULE && !hiddenNo(i)).map((i) => ({ n: i.n, text: i.text, tier: i.tier })) })).filter((x) => x.items.length);
   // The owner's items with no everyday-words text yet (suggestion-plain.js), each tried at most PLAIN_TRIES times: [{ session, items: [{ n, text }] }]
-  const toPlain = () => Object.entries(st.s).map(([session, r]) => ({ session, items: ownerOf(r).filter((i) => !i.plain && !hiddenNo(i) && (i.plainTries || 0) < PLAIN_TRIES).map((i) => ({ n: i.n, text: i.text })) })).filter((x) => x.items.length);
+  // Both groups of the owner's list: parked with the owner, and approved for a Mac session with no delivery confirmed (also one whose session is gone).
+  const wantsPlain = (i) => !i.plain && (i.plainTries || 0) < PLAIN_TRIES;
+  function toPlain() {
+    const rows = Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i)).map((i) => ({ session, i })))
+      .concat(waiting()).filter(({ i }) => wantsPlain(i));
+    const out = new Map();
+    for (const { session, i } of rows) {
+      const list = out.get(session) || out.set(session, []).get(session);
+      if (!list.some((x) => x.n === i.n)) list.push({ n: i.n, text: i.text });   // a number can repeat in the backlog of a reused name: the next pass takes it
+    }
+    return [...out].map(([session, items]) => ({ session, items }));
+  }
   // texts: { n: text that passed the word check }; an item asked about and given none counts one try (until then its own words show)
   function setPlain(session, asked, texts = {}) {
-    for (const i of ownerOf(rec(session))) {
-      if (!asked.includes(i.n)) continue;
+    const shown = [...ownerOf(rec(session)), ...waiting().filter((w) => w.session === session).map((w) => w.i)];
+    for (const n of asked) {
+      const i = shown.find((x) => x.n === n && wantsPlain(x));
+      if (!i) continue;
       if (texts[i.n]) i.plain = texts[i.n]; else i.plainTries = (i.plainTries || 0) + 1;
     }
     note({ session, plain: Object.keys(texts).map(Number), asked });
@@ -597,7 +622,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // Read from the answers themselves, so no approval path can leave one out. Only markDelivered() or closing the item removes it.
   const waiting = () => Object.entries(st.s).filter(([session]) => isMacSession(session)).flatMap(([session, r]) => (r.items || []).filter((i) => unbuiltYes(i) && !i.delivered).map((i) => ({ session, i })))
     .concat((st.backlog || []).filter((b) => isMacSession(b.session) && !b.closed && !b.delivered).map((b) => ({ session: b.session, i: b, gone: true })));
-  const rowOf = ({ session, i }) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt });
+  const rowOf = ({ session, i }) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt, ...(i.plain ? { plain: i.plain } : {}), ...unsimplifiedOf(i) });
   const undelivered = () => waiting().map(rowOf);
   // Undelivered approvals a model made before today's rule: judged once under it (approved suggestion, 2026-11-30). -> [{ session, items }]
   function toRecheck() {
