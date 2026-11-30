@@ -140,7 +140,7 @@ import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBac
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
 import { createGoalGate, createGoalStore, approvedRound, roundListText, checklistFields, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
-import { createTasks, newTaskId } from './tasks.js';
+import { createTasks, newTaskId, followUpHint } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
 import { liveFromLog, readCommit } from './live-version.js';
@@ -4769,7 +4769,7 @@ server.listen(PORT, HOST, async () => {
       // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
       const who = r.forSession || r.session;
       const ro = v.ok ? null : reopenTask(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });
-      if (ro && who) harnessSend(who, `Integration ${r.id} merged but is not live: ${v.reason}. Task ${r.task} is reopened: fix it and integrate request again (node scripts/task.js ${r.task}).`).catch((e) => console.error('[restart-check] reopen wake', e.message));
+      if (ro && who) harnessSend(who, `Integration ${r.id} merged but is not live: ${v.reason}. Task ${r.task} is reopened: fix it and integrate request again (node scripts/task.js ${r.task}). ${followUpHint(r.task)}`).catch((e) => console.error('[restart-check] reopen wake', e.message));
     },
     managerItem: (e) => managerEvents.record(e) });
   setTimeout(() => restartCheck.tick(), 60000).unref?.();

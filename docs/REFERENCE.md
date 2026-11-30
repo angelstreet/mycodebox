@@ -3590,6 +3590,9 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
   a line. The goal store follows it only while that task has an open reopen, so its requests, tester and verdict land on the old record and a
   tester `pass` closes the reopen (until then its done line is refused, as for the first session). An id only mentioned in a brief, or on a
   line naming a task that is not reopened, gives a new id. A later suggestions round gets a new id, as before.
+- **The reopen notices carry the command (2026-11-30).** The tester's wake, the "merged but not live" wake, the `deploy_failed` and
+  `returned_after_deploy` lane lines (also in the manager's feed) and the refused done line name `cbsession -R <task>` for a session that
+  takes the fix over (`tasks.js` `followUpHint`). A request with no task id adds nothing.
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
   On codebox, leave `--task` out. An earlier task of the same session is refused (E_INVALID, nothing queued) when nothing of it

@@ -127,6 +127,7 @@ test('reopen: the task is reopened with its developer (cause tester), the develo
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], 'dev-1');
   assert.match(sent[0][1], /reopened by its tester .* line 1 is not met/);
+  assert.ok(sent[0][1].includes(`\`cbsession -R ${TASK}\``), sent[0][1]);
 });
 
 test('mode per repo: the worker asks the mode with the request repo (liveRepos keeps the others dry)', async () => {
