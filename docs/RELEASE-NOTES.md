@@ -7,6 +7,28 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A reopen notice now says how to keep the task ID** — whoever started a follow-up had to remember the option or the task got a new ID; every notice of a reopened task now gives the ready `cbsession -R <task>` command · area: tasks
+- **Fixes from the independent check of the test rules** — a testing session that built something could stay open for good or close before fixing a failed check; a follow-up fix could be tested against the wrong task's list; a retried or owner-approved request could lose its task · area: testing
+
+- **The question check also refuses a secret asked for in another word order** — "text your password to me", "your password: text it to me" and "dictate to me your password" are now treated as secret requests, like the wordings fixed earlier the same day; typing your own password on your own device stays allowed · area: owner questions
+
+- **The dashboard checks which session sent a note** — a session on this machine can no longer have its note recorded as yours, the manager's or another session's: it is recorded under its own name. Senders the dashboard cannot place in a session, such as background services, are recorded as before. · area: send
+
+- **You can see whether replies lost in a restart come back** — the server now records each late end-of-turn report, whether it was used or ignored and why, without the reply text · area: reporter
+
+- **The daily full check now tests the message reporter too** — its own tests run every day even when nothing in it changed, so a break caused from outside (such as a Claude Code upgrade) is reported by name; a run that skips them no longer counts as green · area: tests
+
+- **A broken reporter test can no longer slip in** — when the message reporter's files change, its own tests now run with the usual test run and before the change is merged, and a failure stops it · area: tests
+
+- **A reply that ends around a restart still reaches the dashboard** — a lost end-of-turn report, with its note on background work still running, is retried for just over a minute and ignored if anything newer has arrived · area: reporter
+
+- **Returned work reaches the manager too** — a merge returned for a fix, or a tester waiting on a returned or failed one, also lifts "accepted as final", so the session's next request for help is not lost. The "main stayed red, request it again" message is no longer dropped as a repeat · area: manager
+
+- **Fixes wait less on tests** — sessions now run only the test files they touched and leave the wider run to the integration lane; running tests while a merge of main is still uncommitted no longer counts everything new on main as the branch's change · area: tests
+
+- **A session that needs you is red everywhere, also in a tab left open** — an open dashboard tab kept the code it loaded until the app shell itself changed, so a fixed needs-you colour still showed teal hours later; a tab now reloads by itself after a deploy. Every surface now takes its colour from one rule, and a stop that asks you to pay for something counts as yours · area: needs-you
+
+- **A message that arrives around a restart still delays the summary reminder** — when a session's report of an incoming message was lost, including in the 30 seconds of quiet after a failed report, it is now retried for just over a minute · area: reporter
+
 - **A finished session no longer reads idle while Claude's command list is open** — with a tall list under the box the dashboard lost the finished turn, its status line and the saved draft flag; the list is now left out when the screen is read · area: dashboard
 - **A branch's own fault is no longer called "main is red" when main is broken at another step** — for a check made of several steps, the lane now compares which step failed on the branch and on main. The notice for a single failing test also reads correctly · area: integration lane
 

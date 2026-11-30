@@ -202,7 +202,8 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
       if (!request || !isFinal(request.state)) return { told: false };
       if (request.state === 'deployed') { try { const t = await liveTruth(request); if (t) request = { ...request, liveTruth: t }; } catch { /* no statement: the plain text */ } }
       try { const d = await dashboardLoad(request); if (d) request = { ...request, dashboard: d }; } catch { /* no statement */ }
-      const key = `${request.id}:${request.state}`;
+      // the outcome counts: a main-red return restated as main_red_stopped is a new instruction, not a repeat
+      const key = `${request.id}:${request.state}:${request.outcome || ''}`;
       if (done.has(key)) return { told: false, dup: true };
       done.add(key);
       if (done.size > 2000) done.delete(done.values().next().value);

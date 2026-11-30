@@ -164,7 +164,7 @@ export function brief(b, { provider }) {
 Done when:
 1. \`found-bug list\` shows ${b.id} resolved: state fixed with a commit or integration id, or wontfix / duplicate with the reason in the note.
 2. For a fix: the integration request of your branch is merged (the lane's result names the merge commit).
-3. The tests your change touches pass (\`npm test\` output, last lines in your closing message).
+3. The tests your change touches pass (those files only, e.g. \`npm test -- test/<name>.test.js\`: output, last lines in your closing message).
 Time box: 2 h.
 
 You are a bug-drain worker (scripts/bug-drain-tick.js, docs/BUG-DRAIN.md), 1 bug, started by the scheduled drain. Your worktree is already made.
@@ -179,7 +179,7 @@ Bug ${b.id}, filed by ${b.session} at ${b.at}${b.blocking ? ' (BLOCKING)' : ''}:
 Rules:
 1. First command: \`found-bug --claim ${b.id}\`. Exit 3 means someone else is fixing it: stop with STATUS: done only if nothing else is asked, else \`STATUS: blocked: claimed\`.
 2. Reproduce it first (the repro above; fresh evidence beats the report). If it is already fixed on main, resolve it with the commit: \`found-bug --resolve ${b.id} --commit <sha> --state fixed\`.
-3. Fix it in your own worktree, run the tests your change touches (\`npm test\`), commit by explicit path, \`git push -u origin <branch>\`, \`integrate request <branch>\`; the lane merges and deploys. Never merge, push main or deploy yourself.
+3. Fix it in your own worktree, run the test files your change touches (not the wider run, that is the lane's), commit by explicit path, \`git push -u origin <branch>\`, \`integrate request <branch>\`; the lane merges and deploys. Never merge, push main or deploy yourself.
 4. After the lane merges: \`found-bug --resolve ${b.id} --commit <sha|integration id>\`. Not fixable (owner-floor, credentials, another host or device you cannot lease): resolve with --state wontfix and the reason, or file the blocker with found-bug --why-not-fixed.
 5. Public repo: no credentials, real IPs, host names or captured output in commits or notes. Do not touch the live checkout. Kill only your own processes.
 6. Fix other small bugs you meet only when they block this one.${provider === 'minimax' ? `\n7. You are on MiniMax: keep the change small; if it grows past ~100 lines or needs design, release the claim (found-bug --claim ${b.id} --release) and end with STATUS: failed — goal not achieved: too large for the small-bug lane.` : ''}

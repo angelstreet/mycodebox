@@ -45,7 +45,7 @@ test('main red: returned as main_red, not the branch\'s fault; queued again by i
   const redMain = w.main();
   w.branch('feat', { 'new.js': 'x\n' });
   const lane = mk(w);
-  const r = await go(lane, { branch: 'feat', session: 's1', note: 'n' });
+  const r = await go(lane, { branch: 'feat', session: 's1', note: 'n', task: 'T-261130-abc123' });
   assert.equal(r.state, 'returned', JSON.stringify(r.reason));
   assert.equal(r.outcome, 'main_red');
   assert.match(r.reason, /^main is red: the failing test \(main broke\) fails on main [0-9a-f]{12} without this branch/);
@@ -61,7 +61,7 @@ test('main red: returned as main_red, not the branch\'s fault; queued again by i
   assert.ok(again, 'feat queued again after main moved');
   const r2 = await lane.wait(again, 60000);
   assert.equal(r2.state, 'merged', JSON.stringify(r2.reason));
-  assert.equal(r2.branch, 'feat'); assert.equal(r2.session, 's1'); assert.equal(r2.mainRedOf, r.id); assert.equal(r2.by, 'lane');
+  assert.equal(r2.branch, 'feat'); assert.equal(r2.session, 's1'); assert.equal(r2.task, r.task, 'the retry keeps the task'); assert.equal(r.task, 'T-261130-abc123'); assert.equal(r2.mainRedOf, r.id); assert.equal(r2.by, 'lane');
   assert.equal(w.show('main', 'new.js'), 'x\n');
   await lane.idle(); lane.stop();
 });

@@ -83,3 +83,14 @@ test('unknown is said as unknown; another repo and an unmerged request get no st
   assert.ok(integrationText({ id: 'int-1', state: 'merged_ci_red', sha: d.next, dashboard: x }).split('\n')[0].endsWith(x.text));
   assert.match(dashboardText({ id: 'int-1', loaded: false, running: d.prev, sha: d.next, restart: 'skipped' }), /docs only, no restart\)\.$/);
 });
+
+test('a main-red return restated as stopped is told again; the same notice twice is not', async () => {
+  const sent = [];
+  const notify = createIntegrationNotify({ status: () => ({ state: 'done' }), canSend: () => true, send: async (n, text) => sent.push(text) });
+  const r = { id: 'int-red', repo: 'r', branch: 'feat/x', target: 'main', session: 'w1', state: 'returned', outcome: 'main_red', reason: 'main is red' };
+  await notify(r, {});
+  assert.equal((await notify(r, {})).dup, true);
+  await notify({ ...r, outcome: 'main_red_stopped', reason: 'main stayed red for 24 h' }, {});
+  assert.equal(sent.length, 2);
+  assert.match(sent[1], /stayed red/);
+});

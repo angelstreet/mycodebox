@@ -105,6 +105,7 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
+import { localSender, recordedSender } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
 import http from 'node:http';
@@ -155,7 +156,7 @@ import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen } from './final-accept.js';
+import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
@@ -194,6 +195,7 @@ import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
+import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
@@ -224,7 +226,7 @@ import { initManager, logEvent, observe, forget as managerForget, prune as prune
 import { cachedScorecard } from './scorecard.js';
 import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './deploy-runner.js';
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
-import { createReporter, isLoopback, TOKEN_HEADER } from './reporter.js';
+import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -281,6 +283,7 @@ const TICK_MS = Number(process.env.TICK_MS || 1000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
+const frontendBuild = createFrontendBuild({ dir: PUBLIC_DIR });
 
 // HTTPS support. If both TLS_KEY and TLS_CERT exist, we listen on TLS too.
 // Self-signed is fine on a Tailscale tailnet — the phone accepts the cert once.
@@ -1373,7 +1376,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => {   // the whole "Done when" lines, not the goal check's labels
     const g = goals.get(dev), inst = history.instances().filter((i) => i.name === dev).sort((a, b) => (b.start || 0) - (a.start || 0))[0];
-    return { goal: quotedGoalOf(g), parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
+    return { task: g?.task || null, goal: quotedGoalOf(g), parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
@@ -1386,6 +1389,9 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   openSuggestionsOf: (name) => suggestions.openOf(name).length,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
+  openReopenOf: (task) => tasks.openReopen(task),
+  onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} was never judged (${x.developer} is closing)`, priority: 'default', url: '/?integration=1',
+    body: `Task ${x.task}: ${x.why} (${x.tester}). The merge stands untested: start another session to check it if it matters.` }),
   requestOf: (id) => integrationLane.get(id),
   loadedOf: (r) => dashboardLoad(r),   // a self deploy's tester waits for the restart that loads its code
   onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
@@ -1397,6 +1403,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
   reopen: reopenTask,
+  newWork: (session, why) => reopenFinal(session, 'tester', why),
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
@@ -1719,6 +1726,13 @@ function ownerAnswered(name, text, via, by = 'owner') {
 // A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.
 const fromOwnerUi = (req, by) => by === DEFAULT_ACTOR && fromDashboard(req.headers);
+// The `by` to record for a request that types or relays a note: a caller found in a local pane cannot take another's name.
+// `sender` goes into the journal: `from` = that pane's session, `claimed` = the name it asked for when that was not kept.
+async function whoSends(req, body) {
+  const claimed = senderOf(req.headers, body), found = await localSender(req.socket, { tmux: TMUX });   // while the caller still waits for its answer
+  const by = recordedSender(claimed, found, { managers: loadManagerSessions() });
+  return { by, sender: { ...(found ? { from: found.session } : {}), ...(by !== claimed ? { claimed } : {}) } };
+}
 function guardOwnerChoice(req, session, by, payload) {
   const open = suggestions.openOf(session);
   if (!open.length || fromOwnerUi(req, by)) return payload;
@@ -3019,13 +3033,13 @@ async function harnessSend(name, text) {
   return r;
 }
 // ownerScreen: this send came from the dashboard in the owner's browser (fromOwnerUi). Only such a send closes an owner ask; a `by` alone never does.
-function logSend(session, by, payload, { ownerScreen = false } = {}) {
+function logSend(session, by, payload, { ownerScreen = false, sender = {} } = {}) {
   if (payload.key === undefined && draftHold.wasHeld(session, payload.keys || '')) return;   // parked, not sent: the queue delivery records it
   // a later owner / manager task message reopens an accepted final result; the send that records the acceptance does not
   if (payload.key === undefined && payload.accept_final !== true && isTaskMessage(by, payload.keys)) reopenFinal(session, by, String(payload.keys));
   if (payload.key === undefined) promptSenders.note(session, by, String(payload.keys || ''));
   noteAnswerer(session, by);   // round 9: who answered, for owner-roundtrips.jsonl
-  logEvent({ type: 'send', session, by, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) }) });
+  logEvent({ type: 'send', session, by, ...sender, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) }) });
   // an owner tap on a NEEDS YOU option closes its ledger line (Q245/Q262 stayed open after the owner answered)
   // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
   if (payload.key === undefined) {
@@ -3132,7 +3146,7 @@ async function guardedSend(session, payload) {
 }
 
 async function sendMany(sessions, payload, req) {
-  const by = senderOf(req.headers, payload);
+  const { by, sender } = await whoSends(req, payload);
   if (payload.accept_final !== undefined) throw httpError(400, 'accept_final is per session: use POST /api/send/:session or /api/manager/accept-final/:session');
   if (!Array.isArray(sessions) || !sessions.length || sessions.length > 50) throw httpError(400, 'sessions must be a non-empty array (max 50)');
   if (payload.key === undefined && typeof payload.keys !== 'string') throw httpError(400, 'keys (string) or key required');
@@ -3147,7 +3161,7 @@ async function sendMany(sessions, payload, req) {
       const out = mine.key !== undefined
         ? await sendKey(session, String(mine.key), { by })
         : await sendKeys(session, mine.keys, mine.enter !== false, { by });
-      afterSend(session, () => { logSend(session, by, mine, { ownerScreen: fromOwnerUi(req, by) }); recordChoice(req, session, by, payload); });
+      afterSend(session, () => { logSend(session, by, mine, { ownerScreen: fromOwnerUi(req, by), sender }); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
     } catch (err) {
       const fail = (await failureOf(err, homedir())).body;
@@ -3266,6 +3280,8 @@ async function handleHttp(req, res) {
         goalFromOwner(body.session, body.text).catch((e) => console.error('[goals] owner prompt', e.message));
       }
       if (r && r.peer) logEvent(r.peer);
+      const late = lateRecord(body, r);
+      if (late) logEvent(late);
       // the session's turn ended (not a subagent's): deliver the wakes kept for it, once the pane has settled
       // a headless child's end is not this session's: its kept wakes stay
       const child = r?.ignored === 'headless child';
@@ -3414,7 +3430,7 @@ async function handleHttp(req, res) {
   if (mo) {   // the owner's "object" tap on a mockup in the feed: the session is told to wait for the owner's notes
     try {
       const b = await readJsonBody(req);
-      const r = await mockups.object(mo[1], { by: senderOf(req.headers, b) });
+      const r = await mockups.object(mo[1], { by: (await whoSends(req, b)).by });
       return json(res, r.status, r.body);
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
@@ -3647,7 +3663,7 @@ async function handleHttp(req, res) {
       return json(res, err.status || 400, { ok: false, error: err.status ? err.message : 'bad json' });
     }
     try {
-      const by = senderOf(req.headers, payload);
+      const { by, sender } = await whoSends(req, payload);
       const when = payload.when === undefined || payload.when === null ? null : String(payload.when);
       if (remote.owns(session)) return json(res, 200, answerRemote(req, session, by, payload));
       if (!(await sessionExists(session))) throw httpError(404, 'no such session');
@@ -3670,8 +3686,8 @@ async function handleHttp(req, res) {
         if (payload.key === undefined && typeof payload.keys !== 'string') throw httpError(400, 'keys (string) or key required');
         const entry = sendQueue.enqueue({ session, key: payload.key, keys: payload.keys, enter: payload.enter !== false, by, ownerScreen: fromOwnerUi(req, by) });
         answering();
-        logEvent({ type: 'send-queued', session, by, id: entry.id, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
-        return json(res, 200, { ok: true, queued: true, id: entry.id, session, pending: entry.pending, expiresAt: entry.expiresAt });
+        logEvent({ type: 'send-queued', session, by, ...sender, id: entry.id, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
+        return json(res, 200, { ok: true, queued: true, id: entry.id, session, ...(sender.claimed ? { by, claimed: sender.claimed } : {}), pending: entry.pending, expiresAt: entry.expiresAt });
       }
       // queued, the acceptance would be reopened by its own delivery: refuse instead, nothing recorded
       if (accepting && by !== 'owner' && await boxHasText(session)) throw httpError(409, "a person's unsent text is in the input box: record it with POST /api/manager/accept-final/:session");
@@ -3684,9 +3700,9 @@ async function handleHttp(req, res) {
           : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
-      afterSend(session, () => { logSend(session, by, payload, { ownerScreen: fromOwnerUi(req, by) }); answering(); });
+      afterSend(session, () => { logSend(session, by, payload, { ownerScreen: fromOwnerUi(req, by), sender }); answering(); });
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(out));
+      res.end(JSON.stringify(sender.claimed ? { ...out, by, claimed: sender.claimed } : out));
     } catch (err) {
       const fail = await failureOf(err, homedir());
       res.writeHead(fail.status, { 'content-type': 'application/json' });
@@ -4303,6 +4319,8 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
     if (e?.kind !== 'step') {
       tasks.lane(r, e);
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
+      // a merge returned before any deploy reopens nothing, yet its message asks for a fix: the record goes before the wake all the same
+      if (e?.final && r.state === 'returned' && laneAsksWork(r)) reopenFinal(r.forSession || r.session, 'harness', `integration ${r.id} returned`);
       if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) reopenTask(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
       if (e?.final) testerWorker.onLane(r, e).then(() => testerWorker.onHeld(tasks.read())).catch((err) => console.error('[tester]', err.message));
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
@@ -4426,7 +4444,7 @@ server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       statusSubs.add(ws);
       if (leaseSource.peek()?.ok) ws.send(JSON.stringify(leasesPayload(leaseSource.peek())));
-      if (latest) ws.send(JSON.stringify({ type: 'status', status: latest.status }));
+      if (latest) ws.send(JSON.stringify({ type: 'status', status: latest.status, build: frontendBuild.get() }));
       if (health) ws.send(JSON.stringify({ type: 'health', health }));
       ws.send(JSON.stringify({ type: 'deploys', deploys: deployRunner.snapshot() }));
       if (credits.peek()) ws.send(JSON.stringify({ type: 'credits', credits: credits.peek() }));
@@ -4488,7 +4506,7 @@ async function tick() {
     }
     transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.
-    broadcastStatus({ type: 'status', status });
+    broadcastStatus({ type: 'status', status, build: frontendBuild.get() });   // build: an open tab reloads onto a deploy (frontend-build.js)
   } catch (err) {
     console.error('[poll]', err.message);
   }
