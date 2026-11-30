@@ -55,7 +55,10 @@ export function killOfSearchedPids(cmd, opts = {}) {
   const what = broad ? `\`${broad.slice(0, 120)}\` matches processes of every session` : `\`${k.kill}\` kills pids found by a host-wide search (\`${k.search}\`)`;
   return deny('kill-search', `${what}: on this shared host that ends other sessions' processes (it did on 2026-10-20, and on 2026-11-30 past a folder check inside the loop). `
     + 'Kill what you started: `cmd & pid=$!; ... kill $pid`, `pkill -P <your pid>`, or a pattern with your own worktree path. For anything else: list it '
-    + '(`pgrep -af <pattern>`), check each pid is yours (parent, command line, folder), then in a SEPARATE command `kill <pid> <pid>` by number.');
+    + '(`pgrep -af <pattern>`), check each pid is yours (parent, command line, folder), then in a SEPARATE command `kill <pid> <pid>` by number. '
+    + 'A folder in a variable counts only written `${W:?}` and set by a plain statement in the same command: `W=/home/<user>/<worktree>; pkill -f "${W:?}/server.js"` '
+    + '(not plain `$W`; nothing may unset or change it, or set a variable by a computed name). `$PWD` counts while the command does not change it or `cd` outside your folders. '
+    + 'After a `cd`, set the variable only where a failed `cd` cannot leave it empty: `cd <folder> || exit 1; W=$PWD; pkill -f "${W:?}/server.js"`.');
 }
 
 // ---- (b) restart / stop of a vpt-* unit ----

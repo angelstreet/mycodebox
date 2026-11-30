@@ -5,8 +5,10 @@
 // filter): one command holding BOTH a host-wide search (pgrep, pidof, `ps | grep/awk`, a /proc glob) and a kill of pids it does not spell
 // out (`$p`, `$(..)`, `xargs kill`). A filter inside the loop does not count: the guard cannot tell a right ownership check from a wrong
 // one. So: list first, check, then `kill <pid>` by number. A search inside `<(..)` and a kill in the shell `xargs sh -c` starts count too.
-// A `$W` counts as the own folder only if every place that sets W is a plain statement that surely ran in this shell (plainAssigns) and
-// nothing else in the command can change or drop it; anything the guard cannot prove is refused.
+// A variable counts as the own folder only written `${W:?}` (the shell then refuses an empty or unset one at the moment of use, whatever
+// this reader missed), and only if every place that sets W is a plain statement that surely ran in this shell (plainAssigns) and nothing
+// else in the command can change or drop it. `$PWD` and `$(pwd)` may stay plain: only while nothing in the command can change them.
+// Anything the guard cannot prove is refused.
 // Not a sandbox: it reads the Bash command, not what a script file runs, nor pids carried over from an earlier command.
 import { basename } from 'node:path';
 import { shellSegments } from './live-checkout-guard.js';
@@ -46,7 +48,7 @@ function commands(cmd, depth = 0, out = [], from = {}) {
       if (at >= 0 && args[at + 1]) inner(args[at + 1], { child: true, ...(bin === 'xargs' && { fed: true }) });
     }
     else if (bin === 'eval') inner(args.join(' '));
-    else if (bin === 'ssh') { const there = sshHere(args); if (there) inner(there.join(' '), { child: true }); }
+    else if (bin === 'ssh') { const there = sshHere(args); if (there) inner(there.join(' '), { child: true, remote: true }); }
     else if (bin === 'find') for (const run of findRuns(args)) one(run, op);
   };
   for (const { words, op } of shellSegments(outer)) one(words, op);
@@ -81,18 +83,33 @@ function selection(args) {
   return { scoped, patterns };
 }
 
-// a path that is this session's: its folder, `$PWD`, or a checkout under a home folder. A shared prefix like /tmp/lane-state- is not
-const ownPath = (text, cwd) => /\$\{?PWD\b|\$\(pwd\b/.test(text) || (cwd.length > 1 && text.includes(cwd)) || /\/home\/[\w.-]+\/[\w.-]+/.test(text.replace(/\0/g, '$'));
+// a path that is this session's: its folder, or a checkout under a home folder. A shared prefix like /tmp/lane-state- is not
+const ownPath = (text, cwd) => (cwd.length > 1 && text.includes(cwd)) || /\/home\/[\w.-]+\/[\w.-]+/.test(text.replace(/\0/g, '$'));
 
-// `$W`, `${W}` -> the value, for the variables in `vars`. A single-quoted `$` (\0 here) stays text, as in the shell
-const expand = (text, vars) => text.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, a, b) => vars.get(a || b) ?? all);
+const PWD = /\$(?:PWD\b|\{PWD(?::\?[^{}$`]*)?\}|\(pwd\))/g;   // not `${PWD%/*}`, which is another folder
+const GUARDED = /\$\{(\w+):\?[^{}$`]*\}/g;
+const UNKNOWN = /\$(?=[\w{(*@#?!$-])|`/;   // a single-quoted `$` (\0 here) is text, as in the shell
+
+// the part of a word that is surely there: `${W:?}` of a variable in `vars` and a trusted `$PWD` are filled in, and the word is cut at the
+// first other expansion, which may be empty or anything (`$W/node` may be `/node`)
+function sure(text, vars) {
+  let t = text.replace(GUARDED, (all, name) => vars.get(name) ?? all);
+  if (vars.pwd !== undefined) t = t.replace(PWD, () => vars.pwd);
+  const at = t.search(UNKNOWN);
+  return at < 0 ? t : t.slice(0, at);
+}
+// is there a `/` typed in the text, or in a `${S:?}` of it that holds an own path with a typed one (`S=/home/u/wt/s.js`)?
+const typedSlash = (text, typed) => text.includes('/') || [...text.matchAll(GUARDED)].some(([, name]) => typed?.has(name));
+
+const ownWord = (words, vars, cwd) => words.some((w) => ownPath(sure(w, vars), cwd));
 
 // how many `if` / loop / `case` / `{` blocks a simple command opens (+) or closes (-): keywords count only where the shell reads them
 function blocks(words) {
   let n = 0;
+  if (/^(?:function|coproc)$/.test(words[0]) && words.includes('{')) return 1;
   for (const w of words) {
-    if (/^(?:if|while|until|\{)$/.test(w)) n++;
-    else if (/^(?:for|case|select)$/.test(w)) return n + 1;   // the words after these are names and values
+    if (/^(?:(?:if|while|until)(?:\(.*)?|\{)$/.test(w)) n++;   // `if((`, `while(false)`: no space needed
+    else if (/^(?:for|case|select)(?:\(.*)?$/.test(w)) return n + 1;   // the words after these are names and values
     else if (/^(?:fi|done|esac|\})$/.test(w)) n--;
     else if (!/^(?:then|do|else|elif|!|time)$/.test(w) && !w.endsWith('(') && w !== 'function') break;
   }
@@ -131,35 +148,83 @@ function plainAssigns(cmd) {
 }
 
 // builtins that set or drop a variable they name in a word of its own: `unset W`, `read -r W`, `printf -v W`, `declare W`
-const SETTER = /^(?:unset|read|mapfile|readarray|printf|getopts|for|select|declare|typeset|local|readonly|let|wait)$/;
+const SETTER = /^(?:unset|read|mapfile|readarray|printf|getopts|for|select|declare|typeset|local|readonly|let|wait|coproc)$/;
 
 // can anything but a plain statement change `name` somewhere in the command?
 function changedElsewhere(list, name) {
   const assigns = new RegExp(`^${name}(?:\\+|\\[[^\\]]*\\])?=`), steps = new RegExp(`^(?:\\+\\+|--)${name}\\b|^${name}(?:\\+\\+|--|[-+*/%&|^]=)`);
+  const attached = new RegExp(`^-[a-zA-Z]*[av]${name}$`);   // `read -aW`, `printf -vW`
   let seen = 0;
   for (const { words = [] } of list) {
     const setter = words.some((w) => SETTER.test(w));
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       if (assigns.test(w)) seen++;
+      if (w.startsWith(`{${name}}`) && /^[<>]/.test(w.slice(name.length + 2))) return true;   // `exec {W}>f` puts a number in W
       if (steps.test(w) || (w === name && /^(?:[-+*/%&|^]?=|\+\+|--)$/.test(words[i + 1] || ''))) return true;   // `(( W++ ))`
-      if (setter && (w === name || w === `-v${name}` || w.startsWith(`${name}[`))) return true;
+      if (setter && (w === name || attached.test(w) || w.startsWith(`${name}[`))) return true;
     }
   }
-  return seen !== list.plain.get(name);
+  return seen !== (list.plain.get(name) || 0);
 }
 
-// the variables that, at command `end`, surely hold only this session's folder: `W=/home/u/wt; pgrep -f "$W/x"`
-function ownVars(list, end, cwd) {
+// words in front of the command a simple command runs
+const BEFORE_COMMAND = /^(?:\{|\(|\)|if|then|do|else|elif|while|until|!|time|builtin|command|function|coproc|\w+\+?=.*|[\w-]+\(\)\{?)$/s;
+const COMPUTED = /[$`\0]|\{[^}]*(?:,|\.\.)[^}]*\}/;   // `$N`, `{W,Z}`
+
+// can the command change a variable whose name this reader cannot see? Then no variable is trusted: `unset $N`, `printf -v "$N"`,
+// `declare -n R=W`, `$X W`, a trap that sets or drops something, a sourced file or an `eval` of text built at run time
+function hiddenChange(list) {
+  if (/\(\(\s*\$\{?\w+\}?\s*(?:[-+*/%&|^]?=(?!=)|\+\+|--)/.test(list.text)) return true;   // `(( $N = 0 ))`
+  return list.some(({ words, bin, args: told }) => {
+    const run = bin === 'builtin' ? told[0] : bin;
+    if (run === 'source' || run === '.' || (run === 'eval' && /[$`\0]/.test(told.join(' ')))) return true;
+    if (!words) return false;
+    const own = noRedirects(words), at = own.findIndex((w) => !BEFORE_COMMAND.test(w));
+    const name = own[at] ?? '', args = own.slice(at + 1).filter((w) => w !== ')');
+    if (/^(?:\$(?:\w+|\{[^}]*\}|[@*0-9])$|\$\(|`|\{[^}]*,)/.test(name)) return true;   // the command itself is a variable
+    if (name === 'trap') return args.some((w) => /^(?:DEBUG|RETURN)$|\b(?:unset|read|mapfile|readarray|printf|getopts|declare|typeset|local|readonly|let|eval|source|cd|pushd|popd)\b|\w\+?=|^\.\s|^\$\w+$/.test(w));
+    if (/^(?:declare|typeset|local|readonly|export)$/.test(name)) return args.some((w) => /^-[a-zA-Z]*n/.test(w) && name !== 'export') || args.some((w) => COMPUTED.test(w.split('=')[0]));
+    if (name === 'printf') return /^-v/.test(args[0] || '') && COMPUTED.test(args[0] === '-v' ? args[1] || '' : args[0]);
+    if (name === 'wait') return args.some((w) => /^-[a-zA-Z]*p/.test(w)) && args.some((w) => COMPUTED.test(w));
+    return /^(?:unset|read|mapfile|readarray|getopts|let)$/.test(name) && args.some((w) => COMPUTED.test(w));
+  });
+}
+
+// can `$PWD` / `$(pwd)` at a command be something other than the session's folder or one below it, or another own folder? Not if the
+// command sets or drops PWD, or moves elsewhere: `cd` passes only to a folder below, or to a path that is the session's own
+function pwdMoved(list, vars, cwd) {
+  // any setting of it counts, also a plain `PWD=`
+  if (changedElsewhere(list, 'PWD') || list.some(({ assign, words = [] }) => assign === 'PWD' || words.some((w) => /^PWD(?:\+|\[[^\]]*\])?=/.test(w)))) return true;
+  if (/\bCDPATH=/.test(list.text)) return true;   // a relative `cd` may then land anywhere
+  return list.some((c) => {
+    const { child } = c, [bin, ...args] = c.bin === 'builtin' ? c.args : [c.bin, ...(c.args || [])];
+    if (bin === 'popd') return true;
+    if (bin !== 'cd' && bin !== 'pushd') return false;
+    const to = args.filter((w) => w !== ')' && !/^-[LPe@]+$|^--$/.test(w));
+    if (to.length !== 1) return true;   // bare `cd` goes home
+    if (/(?:^|\/)\.\.(?:\/|$)/.test(to[0])) return true;
+    if (/^(?!-)[^/~$`\0][^$`\0]*$/.test(to[0])) return !!child;
+    return !(/^~\/[\w.-]/.test(to[0]) || ownPath(sure(to[0], vars), cwd));
+  });
+}
+
+// the variables that, at command `end`, surely hold only this session's folder: `W=/home/u/wt; pgrep -f "${W:?}/x"`. `.pwd`: what a
+// trusted `$PWD` stands for there
+function ownVars(list, end, cwd, counts = (v) => ownPath(v, cwd)) {
   const vars = new Map(), other = new Set();
+  vars.typed = new Set();
+  if (hiddenChange(list)) return vars;
+  const here = cwd.length > 1 ? cwd : '/home/session/folder';
+  if (!list[end]?.remote && !pwdMoved(list, Object.assign(new Map(), { pwd: here }), cwd)) vars.pwd = here;
   if (list[end]?.child) return vars;
-  // a sourced file or an `eval` of text built at run time can set any variable
-  if (list.some(({ bin, args }) => { const run = bin === 'builtin' ? args[0] : bin; return run === 'source' || run === '.' || (run === 'eval' && /[$`\0]/.test(args.join(' '))); })) return vars;
   for (const { assign, value } of list.slice(0, end)) {
     if (!assign || other.has(assign)) continue;
-    const v = expand(value, vars);
-    if (!changedElsewhere(list, assign) && ownPath(v, cwd)) vars.set(assign, v);
+    const v = sure(value, vars);
+    const typed = ownPath(v, cwd) && typedSlash(value, vars.typed);
+    if (!changedElsewhere(list, assign) && counts(v)) vars.set(assign, v);
     else { other.add(assign); vars.delete(assign); }
+    if (typed && vars.has(assign)) vars.typed.add(assign); else vars.typed.delete(assign);
   }
   // `$(..)` commands come last in `list`, so the text decides too: used before it is first set, it was something else (or empty) there
   for (const name of vars.keys()) { const used = list.text.search(new RegExp(`\\$\\{?${name}\\b`)); if (used >= 0 && used < list.text.search(new RegExp(`\\b${name}=`))) vars.delete(name); }
@@ -177,17 +242,17 @@ function hostSearch(list, cwd) {
     if (!bin) continue;
     if (bin === 'pgrep') {
       const { scoped, patterns } = selection(args);
-      // `$(pgrep -f "$(pwd)/x")`: the splitter cuts at the inner `)`, so the whole word list is read for the path
-      if (!scoped && !ownPath(expand(args.join(' '), ownVars(list, i, cwd)), cwd)) return `pgrep ${patterns.join(' ')}`.trim();
+      if (!scoped && !ownWord(args, ownVars(list, i, cwd), cwd)) return `pgrep ${patterns.join(' ')}`.trim();
     } else if (bin === 'pidof') return `pidof ${args.join(' ')}`;
     else if (bin === 'ps' && !psSelects(args) && piped && op !== '|' && list.some((c) => MATCHER.test(c.bin))) return 'grep <(ps)';
     else if (bin === 'ps' && op === '|' && !psSelects(args)) {
-      let text = '', matches = false;
+      const text = [];
+      let matches = false;
       for (let j = i; list[j]?.op === '|' && list[j + 1]; j++) {
         const next = list[j + 1];
-        if (MATCHER.test(next.bin)) { matches = true; text += ` ${next.args.join(' ')}`; }
+        if (MATCHER.test(next.bin)) { matches = true; text.push(...next.args); }
       }
-      if (matches && !ownPath(expand(text, ownVars(list, i, cwd)), cwd)) return 'ps | grep';
+      if (matches && !ownWord(text, ownVars(list, i, cwd), cwd)) return 'ps | grep';
     }
     if (words?.some((w) => /^\/proc\/(?:\*|\[0-9\])/.test(w))) return 'a /proc/[0-9]* scan';
   }
@@ -246,8 +311,10 @@ export function killFromSearch(cmd, { cwd = '' } = {}) {
       continue;
     }
     if (bin !== 'pkill') continue;
-    const { scoped, patterns } = selection(args), vars = ownVars(list, i, cwd);
-    if (!scoped && !(patterns.length && patterns.every((p) => expand(p, vars).includes('/')))) return { pkill: `pkill ${args.join(' ')}`.trim() };
+    // this rule takes any path written out, so also one in a `${S:?}` the command surely set (a scratch folder under /tmp)
+    const { scoped, patterns } = selection(args), vars = ownVars(list, i, cwd, (v) => v.includes('/'));
+    // the `/` must be typed (typedSlash) AND stand in the trusted part: a bare `"$PWD"` or `"${S:?}"` (S=/) brings none of its own
+    if (!scoped && !(patterns.length && patterns.every((p) => typedSlash(p, vars.typed) && sure(p, vars).includes('/')))) return { pkill: `pkill ${args.join(' ')}`.trim() };
   }
   const kill = unnamedKill(list), search = kill && hostSearch(list, cwd);
   return search ? { kill, search } : null;

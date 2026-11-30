@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The stop-command guard no longer takes a folder variable on trust** — a folder kept in a variable now counts only when written so the shell itself refuses it if empty, and not at all when the command could change it in a way the guard cannot read; 21 command forms that could have stopped other sessions' programs are now refused · area: session guard
+
 - **No tester for mycodebox** — mycodebox merges no longer get a tester session; the session that wrote the code reviews its own change before shipping. VirtualPyTest is unchanged · area: tester
 
 - **A restart no longer shortens the wait after a failed suggestion check, and an unwritten message is not counted as sent** — frequent deploys could call the model again every few minutes, and a reminder that failed to save never went out · area: suggestions
