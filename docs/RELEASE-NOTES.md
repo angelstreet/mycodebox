@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The tester waits for the rest of a task** — while another merge request of the same task is queued, running or returned, the tester judges only what has landed and holds the lines that need the rest; a reopen then needs a reason that the landed change itself is wrong, the developer is told what is held, and held lines are tested once everything is in (the manager can release a request that will never come) · area: tester
+
 - **Unsent text in Codex and MiniMax is now protected** — in Codex, a message you had typed but not sent was not seen at all, so a manager or automatic send could submit it with its own text; in MiniMax, one starting like its example text ("Message ...") or below an empty first line was missed. Both are held now · area: dashboard
 
 - **A repeated integration request no longer throws away an approval** — if a session asked again for the same change while it waited in the queue, or the dashboard asked on its behalf, the manager's approval was dropped and the change came back to be approved again. The approval now stays when nothing about the change or what it deploys is different, and the dashboard no longer asks again for a change already in the queue · area: integration

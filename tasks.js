@@ -48,11 +48,23 @@ export function deferralsOf(events) {
   return [...latest.values()].filter((e) => e.until);
 }
 
+// whether a tester has looked at a task line since `row`: passed or covered it, or reopened it
+const judgedSince = (events, row, line, text) => events.slice(events.indexOf(row) + 1).some((e) => e.task === row.task
+  && ((e.kind === 'tested' && (has(e.passed, line, text) || has(e.covered, line, text)))
+    || (e.kind === 'reopened' && e.cause === 'tester' && e.line === line && sameLine(e.lineText, text))));
+
 // Pure: deferrals whose day has come and that no tester has looked at since (passed it, or reopened it again)
 export function dueDeferrals(events, today) {
-  return deferralsOf(events).filter((d) => today >= d.until && !events.slice(events.indexOf(d) + 1).some((e) => e.task === d.task
-    && ((e.kind === 'tested' && (has(e.passed, d.line, d.lineText) || has(e.covered, d.line, d.lineText)))
-      || (e.kind === 'reopened' && e.cause === 'tester' && e.line === d.line && sameLine(e.lineText, d.lineText)))));
+  return deferralsOf(events).filter((d) => today >= d.until && !judgedSince(events, d, d.line, d.lineText));
+}
+
+// A line a tester held because other requests of the task had not landed (2026-11-30): a `held` row { request, lines: [{line, text}],
+// parts }. Pure: the held rows that still have a line no tester has judged since, each with only those lines
+export function pendingHolds(events) {
+  return events.filter((e) => e.kind === 'held').flatMap((e) => {
+    const lines = (e.lines || []).filter((l) => !judgedSince(events, e, l.line, l.text));
+    return lines.length ? [{ ...e, lines }] : [];
+  });
 }
 
 export function createTasks({ stateDir, now = Date.now, log = console } = {}) {

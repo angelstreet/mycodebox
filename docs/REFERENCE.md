@@ -2115,6 +2115,24 @@ also on `reopen` with a failed line or "failed" wording. With no verdict, or ano
 closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
 lines, and every other session as before. Tests: `test/tester-worker.test.js`.
 
+**A task that lands in several requests (2026-11-30).** While another request of the same task has not landed, the tester judges only
+what has landed. Unlanded: the newest request of a branch (cancelled ones aside) is `queued`, `running`, `returned`,
+`returned_after_deploy`, `deploy_failed`, or `merged_ci_red` with a deploy asked.
+
+- The brief lists those requests with their state and reason.
+- The tester holds a line that needs one of them: `--waiting <n,n>`, next to any verdict. The pass covers the other lines only, an
+  earlier reopen of a held line stays, a `held` task event is written and the developer is told which lines wait on which request
+  (the lane's own notice of a returned request is unchanged).
+- `reopen` is refused (409) while a request is unlanded, also one in the brief that landed during the test, unless
+  `--landed-fault "<why>"` says what is wrong in the landed change itself. The server cannot tell which lines need which request:
+  that is the tester's call; the reason is kept on the verdict row and sent to the developer.
+- Held lines are judged once nothing of the task is unlanded. A deploy of the last part starts its tester as always. When none
+  started (docs only, a cancel, a release) the server starts one `<request>-parts` tester, on the next final lane notice or the
+  hourly tick; a tester of the task still without a verdict is waited for up to 6 h.
+- A returned request cannot be cancelled. One that will never come is released by the manager or the owner:
+  `scripts/tester-defer --request <tester run id> --release <its id> --why "..." --by manager-agent`. A newer request of that branch
+  counts again. The daily dated-tasks check reports lines still held after 24 h.
+
 **A line that waits on a date (2026-11-30).** A "Done when" line that cannot pass before a date (a week of live data) is deferred, so it
 stops starting reopens that no one can fix. Only the manager agent or the owner (dashboard origin; there is no button for it) may do it: `POST /api/tester/defer`,
 from a terminal `scripts/tester-defer --request <int id of a tester run> --line <n> --until <YYYY-MM-DD> --why "<what it
