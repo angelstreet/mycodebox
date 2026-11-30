@@ -73,3 +73,21 @@ test('goal gate: a done line is handed to onDone (the task record), a working tu
   assert.deepEqual(seen.map((x) => x.slice(0, 2)), [['s1', 'done']]);
   assert.match(seen[0][2], /STATUS: done/);
 });
+
+test('closeReopen: a deploy never clears a tester reopen; the owner or manager closes it with evidence, one line or all (2026-11-30)', () => {
+  let t0 = NOW; const tasks = createTasks({ stateDir: tmp(), now: () => (t0 += 1000) });
+  const T = 'T-261130-aaaaaa';
+  tasks.reopen(T, { session: 'dev', request: 'int-1', cause: 'tester', line: '1', lineText: 'one' });
+  tasks.reopen(T, { session: 'dev', request: 'int-2', cause: 'tester', line: '2', lineText: 'two' });
+  tasks.lane({ task: T, id: 'int-3', repo: 'mycodebox', session: 'dev' }, { state: 'deployed' });
+  assert.equal(tasks.openReopens(T).length, 2, 'a deploy alone leaves both open');
+  assert.equal(tasks.closeReopen(T, { by: 'manager-agent', evidence: 'short' }), null, 'no evidence, no close');
+  const e = tasks.closeReopen(T, { by: 'manager-agent', evidence: 'npm test green after int-3; line 1 checked on live', line: '1' });
+  assert.deepEqual(e.closes, ['int-1']);
+  assert.deepEqual(tasks.openReopens(T).map((o) => o.line), ['2'], 'line 2 stays open');
+  assert.equal(tasks.closeReopen(T, { by: 'owner', evidence: 'checked line 2 on the live dashboard, screenshot x.png' }).closes.length, 1);
+  assert.equal(tasks.openReopens(T).length, 0);
+  assert.equal(tasks.closeReopen(T, { by: 'owner', evidence: 'nothing is open any more on this task' }), null, 'nothing open: null');
+  tasks.reopen(T, { session: 'dev', request: 'int-4', cause: 'tester', line: '1', lineText: 'one' });
+  assert.equal(tasks.openReopens(T).length, 1, 'a later reopen is not covered by an earlier close');
+});

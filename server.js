@@ -4378,6 +4378,17 @@ async function handleHttp(req, res) {
     try { return linkTasks(res, req, await readJsonBody(req)); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
+  if (req.method === 'POST' && p.startsWith('/api/tasks/') && p.endsWith('/close-reopen')) {   // a tester reopen nothing else can clear (tasks.closeReopen)
+    if (!isLoopback(req.socket.remoteAddress) && !fromDashboard(req.headers)) return json(res, 403, { ok: false, error: 'loopback only' });
+    try {
+      const task = decodeURIComponent(p.slice('/api/tasks/'.length, -'/close-reopen'.length)), body = await readJsonBody(req), by = actorOf(body);
+      if (!isTaskActor(by)) throw httpError(403, 'only the owner or the manager closes a tester reopen');
+      if (String(body.evidence || '').trim().length < 20) throw httpError(400, 'evidence is required: what shows the line holds now (a run, a check, a URL), 20 characters at least; a deploy alone is not evidence');
+      const e = tasks.closeReopen(task, { by, evidence: body.evidence, line: body.line || null });
+      if (!e) throw httpError(404, `no open tester reopen on ${task}${body.line ? ` line ${body.line}` : ''}`);
+      return json(res, 200, { ok: true, task, closed: e.closes, open: tasks.openReopens(task).length });
+    } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
   if (p === '/api/tester/verdict' || p === '/api/tester/runs') {   // stage 5 tester (tester-worker.js): loopback only (scripts/tester-verdict)
     if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: 'loopback only' });
     if (req.method === 'GET' && p === '/api/tester/runs') return json(res, 200, { ok: true, rows: testerWorker.read().slice(-200) });
