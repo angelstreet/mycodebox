@@ -1751,18 +1751,28 @@ function showParked(anchor) {
   for (const b of pop.querySelectorAll('.prkbtns button')) {
     b.onclick = async (e) => {
       e.stopPropagation();
-      const row = b.closest('.prk');
+      const row = b.closest('.prk, .und'), review = row.classList.contains('und');
       row.querySelectorAll('button').forEach((x) => { x.disabled = true; });
       try {
         const res = await fetch('/api/suggestions/owner', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: row.dataset.s, n: Number(row.dataset.n), answer: b.dataset.a }) });
         const j = await res.json().catch(() => ({}));
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
+        const same = (i) => i.session === row.dataset.s && String(i.n) === row.dataset.n;
+        if (review) {   // a yes keeps the row, now approved by the owner; a no removes it
+          state.undelivered = b.dataset.a === 'yes' ? state.undelivered.map((i) => (same(i) ? { ...i, by: 'owner' } : i)) : state.undelivered.filter((i) => !same(i));
+          state.undeliveredKey = JSON.stringify(state.undelivered.map((i) => [i.session, i.n, i.by]));
+          toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved by you' : 'dropped'}`, 2500);
+          pop.remove(); renderSuggBar(); renderSummary();
+          const head = anchor.isConnected ? anchor : $('#suggBar .th');
+          if (state.parked.length || state.undelivered.length) showParked(head);
+          return;
+        }
         row.remove();
         toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved, the session is told' : 'declined'}`, 2500);
         // drop it here (the next poll then sees no change, so the strip is not redrawn under the open popup); the last one closes it
-        state.parked = (state.parked || []).filter((i) => !(i.session === row.dataset.s && String(i.n) === row.dataset.n));
+        state.parked = (state.parked || []).filter((i) => !same(i));
         state.parkedKey = JSON.stringify(state.parked.map((i) => [i.session, i.n]));
-        if (!pop.querySelector('.prk')) { pop.remove(); els.attention.dataset.key = ''; renderAttention(); renderSummary(); }
+        if (!pop.querySelector('.prk, .und')) { pop.remove(); els.attention.dataset.key = ''; renderAttention(); renderSummary(); }
         else renderSuggBar();
       } catch (err) { row.querySelectorAll('button').forEach((x) => { x.disabled = false; }); toast(`Not recorded: ${err.message}`, 4000); }
     };
@@ -5871,7 +5881,7 @@ async function pollParked() {
     if (!r.ok) return;
     const j = await r.json();
     const items = j.items || [], undelivered = j.undelivered || [];
-    const lostKey = JSON.stringify(undelivered.map((i) => [i.session, i.n]));
+    const lostKey = JSON.stringify(undelivered.map((i) => [i.session, i.n, i.by]));
     const key = JSON.stringify(items.map((i) => [i.session, i.n]));
     if (key === state.parkedKey && lostKey === state.undeliveredKey) return;
     state.parkedKey = key; state.parked = items;

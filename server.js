@@ -1700,10 +1700,21 @@ async function answerParked(req, body = {}) {
   if (!fromOwnerUi(req, by)) throw httpError(403, 'only the owner answers a suggestion parked with the owner (dashboard)');
   if (!session || !Number.isInteger(n) || (a !== 'yes' && a !== 'no')) throw httpError(400, 'body: { session, n, answer: "yes" | "no" }');
   const row = suggestions.chipItems().find((i) => i.session === session && i.n === n);
+  if (!row && suggestions.undelivered().some((i) => i.session === session && i.n === n)) return reviewUndelivered(session, n, a);
   if (!row) throw httpError(404, `no parked suggestion ${n} for ${session}`);
   // a merged row (the same action asked by two sessions): one answer answers each twin, and each session hears of it
   for (const t of row.also || []) await answerParkedItem(t.session, t.n, a, 'owner', 'dashboard');
   return { ...(await answerParkedItem(session, n, a, 'owner', 'dashboard')), ...(row.also?.length ? { also: row.also.map((t) => ({ session: t.session, n: t.n })) } : {}) };
+}
+// The owner's yes / no on an approval that has not reached its Mac session; the manager carries those, so it hears either answer.
+async function reviewUndelivered(session, n, a) {
+  const it = suggestions.ownerReview(session, n, a);
+  if (!it) throw httpError(404, `no approval ${n} for ${session} left to review`);
+  logEvent({ type: 'suggestions-answered', session, via: 'owner-review', by: 'owner', answered: [`${n}:${a}`] });
+  const say = a === 'yes' ? `the owner confirmed approved suggestion ${n}` : `the owner said NO to suggestion ${n}: dropped, do not pass it on`;
+  const text = `${session}: ${say}. ${it.text.slice(0, 200)}`;
+  await managerEvents.record({ key: `suggestions-owner-review:${session}:${n}`, title: `${session}: ${say}`, body: a === 'yes' ? relayBody(session, text) : text.slice(0, 300), url: '/', priority: 'default' }).catch(() => {});
+  return { ok: true, session, n, answer: a, parked: suggestions.ownerItems().length };
 }
 // The manager's yes / no to a technical suggestion parked with it (technicalDoubt, owner / manager 2026-11-29). The owner's dashboard may answer it too.
 async function answerManagerParked(req, body = {}) {
