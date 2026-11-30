@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **One way to measure the dashboard's disk reading, and a restart wait no longer ends on one slow answer** — `node scripts/disk-reads.js` counts all real files over several windows, drops windows with a restart and says pass or fail against a limit. A waiting restart retries an unanswered check up to 3 times, and its log shows each wait's time and the total. · area: harn
+
 - **A running session with a shell and a monitor stays green** — the footer "1 shell, 1 monitor" was not read as running work, so such a session turned grey while its tests ran · area: status
 
 - **An automatic message is no longer shown as yours** — the go-ahead on a minor choice ("The owner's rule …"), the lane hand-off line and the new-session brief showed in the owner's blue when no send was on record, and the go-ahead was kept as something the owner said, which can count as a reply to an open question; their fixed openings now mark them in the reader, terminal and side panel, whatever typed them · area: reader
