@@ -1403,6 +1403,10 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   openReopenOf: (task) => tasks.openReopen(task),
+  // nothing records an acceptance while the done check, goal check or reflection is off: the done line alone then counts, as before
+  doneAcceptedOf: async (name, since) => finalAccepted(name) || doneCheckMode() !== 'live' || goalCheckMode() === 'off' || reflectionMode() === 'off' || goalGate.acceptedAfter(name, since),
+  onUnaccepted: (x) => managerEvents.record({ key: `tester-unaccepted:${x.tester}:${x.request}`, title: `${x.tester} not closed: its approved work has no accepted done`, priority: 'default', url: `/?s=${encodeURIComponent(x.tester)}`,
+    body: `Task ${x.task}: ${x.tester} builds approved suggestions and no done of this round is accepted since ${x.since} (see goal-check.jsonl). Have it finish and end done, or record its result as final (accept_final); the harness then closes it.` }),
   onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} is not judged (${x.developer} stays open)`, priority: 'default', url: '/?integration=1',
     body: `Task ${x.task}: ${x.why} (${x.tester}). ${x.developer} stays open until this code has a verdict: have a session check it and post the verdict for ${x.request}${x.promptFile ? ` (brief: ${x.promptFile})` : ''}. If it needs no test, close ${x.developer} yourself.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
@@ -1484,6 +1488,7 @@ async function goalForSession(name) {
 }
 // Suggestions the owner has not answered (suggestions.js, owner 2026-11-26): while one is open, or the reflection question is not answered, the session is
 // not shown or pushed as done, and only the owner's own words count as yes / no. manager.json `reflection` live | dry | off.
+const doneCheckMode = () => { try { const m = readManagerConfig().doneCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const reflectionMode = () => { try { const m = readManagerConfig().reflection; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const goalCheckMode = () => { try { const m = readManagerConfig().goalCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => reflectionMode() === 'live' && goalCheckMode() === 'live',
@@ -1982,7 +1987,7 @@ const doneCheck = createDoneCheck({
   send: (name, text) => harnessSend(name, text),
   pressure: hostPressure,
   record: (e) => managerEvents.record(e),
-  mode: () => { try { const m = readManagerConfig().doneCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
+  mode: doneCheckMode,
 });
 
 // Done with leftovers (done-leftovers.js): an idle `STATUS: done` session whose closing text lists work it can do itself

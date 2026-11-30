@@ -2254,6 +2254,12 @@ and integrate an edit that matters, undo a mistaken one, release the lease); eac
 (`HANDBACK_MS`, a lane wait fits inside it), the manager gets one event `tester-close:<tester>:<request>` and a `close-escalated` row.
 A tester idle on a `STATUS: done` line given after its verdict and its latest goal is finished too (`idleDoneAt`, the
 session's `doneAt`): it closes `CLOSE_AFTER_MS` later without waiting for the reflection answer (2026-11-30: most testers never answer it).
+**A builder needs an accepted done** (its goal is its approved suggestions, `buildingOf`; 2026-11-30): a `STATUS: done` line is not
+enough, no path above closes it until a done given after that goal was accepted: the goal check recorded it (`acceptedAfter`: the
+reply it accepted, or the reflection that follows only an accepted done), a `round-done` after the goal, or its result was recorded
+as final (`accept_final`). Held 2 hours (`HANDBACK_MS`) when it would otherwise have closed, the manager gets one event
+`tester-unaccepted:<tester>:<request>` (rows `close-unaccepted`, `close-unaccepted-told`). With the done check not `live`, or the
+goal check or reflection `off`, no acceptance is recorded and the done line counts as before.
 The brief tells the tester it is closed.
 A tester that goes quiet with no verdict (`closeSilent`, 2026-11-30): idle `SETTLE_MAX_MS` (1 h) on its latest run, it gets one nudge and the manager one
 event `tester-silent:<tester>:<request>` (a `silent` row); still idle with no verdict 6 h after the run (`TESTER_RUNS_MS`), it is closed
