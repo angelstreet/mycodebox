@@ -380,3 +380,37 @@ test('TEST_ALSO: the named test files run besides the changed-only pick, and the
   assert.match(asked.stdout, /1 of 1 test files/);
   assert.match(asked.stdout, /failed earlier[\s\S]*test-run: asked to run too: test\/earlier\.test\.js\n/, 'only the file that exists, printed after the tests');
 });
+
+// A dashboard restart takes a lane run's output pipe with it: the next write used to end test-run.js at once (EPIPE), with the tests
+// still running and no leftover sweep (2026-11-30).
+test('a run whose output reader goes away ends its tests and sweeps what they left', { timeout: 90_000, skip: !existsSync('/proc') && 'no /proc' }, async () => {
+  const dir = tmp('tr-cut-'), note = path.join(dir, 'daemon.pid'), file = path.join(dir, 'leak.test.mjs');
+  // a daemon in its own process group, like a tmux server, and a test that prints until it is ended
+  writeFileSync(file, `import { test } from 'node:test';
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+test('leaves a daemon', async () => {
+  const d = spawn('sleep', ['120'], { detached: true, stdio: 'ignore' }); d.unref();
+  writeFileSync(${JSON.stringify(note)}, JSON.stringify({ pid: d.pid, tmp: process.env.TMPDIR }));
+  for (let i = 0; i < 240; i++) { console.log('still running', i); await new Promise((r) => setTimeout(r, 250)); }
+});
+`);
+  const { NODE_TEST_CONTEXT, TEST_ALSO, ...env } = process.env;
+  const run = spawn(process.execPath, [new URL('../scripts/test-run.js', import.meta.url).pathname, file], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ended = new Promise((r) => run.on('exit', r));
+  let left = null;
+  const alive = (pid) => { try { return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return false; } };
+  try {
+    run.stdout.resume(); run.stderr.resume();
+    for (let i = 0; i < 200 && !left; i++) { try { left = JSON.parse(readFileSync(note, 'utf8')); } catch { await new Promise((r) => setTimeout(r, 100)); } }
+    assert.ok(left, 'the inner test started');
+    run.stdout.destroy(); run.stderr.destroy();   // the reader is gone, and no signal is sent
+    assert.equal(await ended, 1, 'the cut run does not pass');
+    assert.equal(alive(left.pid), false, 'the daemon the test left is ended');
+    assert.equal(existsSync(left.tmp), false, 'the run folder is removed');
+  } finally {
+    run.kill('SIGKILL');
+    // red: the inner tests and the daemon are still there, and nothing else would end them
+    if (left) { if (alive(left.pid)) process.kill(left.pid, 'SIGKILL'); await endLeftovers(left.tmp, { graceMs: 300 }); rmSync(left.tmp, { recursive: true, force: true }); }
+  }
+});

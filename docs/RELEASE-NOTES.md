@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A test run cut off by a restart now cleans up** — when the program reading a run's output went away, the runner crashed and left its tests and their background processes running; it now ends them and tidies up · area: tests
+
 - **A restart no longer re-sends stops already handled** — after a dashboard restart a stop is read the same way as before it, so one already routed is not routed a second time · area: manager
 
 - **A search-and-kill loop can no longer end other sessions' processes** — the guard on codebox now refuses a command that searches the whole machine for processes and kills what it finds; list them, check each is yours, then kill by number · area: harness

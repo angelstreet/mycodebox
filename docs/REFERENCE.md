@@ -2541,6 +2541,11 @@ For that case every test file that starts a private tmux server (`tmux -L <name>
 (`test/helpers/reap-tmux.js`) before its first `new-session`: a watcher outside the process group ends that server once the test process is gone,
 however it ended; `test/tmux-reap-guard.test.js` fails on a file that starts one without it (bug-bf40f5b6, 2026-11-30).
 
+**A run whose output reader goes away** also ends its tests and sweeps (2026-11-30): a dashboard restart takes the pipes of a lane run with it, and
+the next forwarded line ended `test-run.js` with `EPIPE` before the sweep, with the tests still running and the lane's recorded process
+gone, so the next server found nothing to stop. A closed output pipe (also `npm test | head`) now ends the tests, runs the sweep, frees
+the ticket and exits non-zero. It is noticed at the next line written; a silent run is still stopped by the next server's SIGTERM.
+
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
 in its command line: Node forwards its zero default thresholds. Coverage is on only with `--experimental-test-coverage` (the child

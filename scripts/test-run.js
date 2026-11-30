@@ -107,10 +107,11 @@ export function findClaude(env) {
 }
 export const PLUGIN_TIMEOUT_MS = 180000;
 // -> exit code. Without Claude Code (a cloud VM, another machine) the tests are skipped and said so; in the lane that is a failure.
-export async function runPlugins(root, dirs, { env, lane = false, out = process.stdout, timeoutMs = PLUGIN_TIMEOUT_MS } = {}) {
+export async function runPlugins(root, dirs, { env, lane = false, out = process.stdout, timeoutMs = PLUGIN_TIMEOUT_MS, signal: cut } = {}) {
   const bin = findClaude(env);
   let code = 0;
   for (const dir of dirs) {
+    if (cut?.aborted) return 1;
     if (!bin) {
       out.write(`test-run: plugin tests of ${dir} ${lane ? 'cannot run' : 'SKIPPED, not checked'}: no claude command (CLAUDE_BIN, PATH, ~/.local/bin)\n`);
       if (lane) code = 1;
@@ -121,9 +122,12 @@ export async function runPlugins(root, dirs, { env, lane = false, out = process.
     // handled while it runs: the node phase's handlers are still on, so a signal would otherwise be swallowed
     const stops = ['SIGINT', 'SIGTERM', 'SIGHUP'].map((sig) => [sig, () => child.kill(sig)]);
     for (const [sig, stop] of stops) process.on(sig, stop);
+    const stopCut = () => child.kill('SIGTERM');
+    cut?.addEventListener('abort', stopCut, { once: true });
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => out.write(d));
     const [c, signal] = await new Promise((r) => { child.on('error', (e) => { out.write(`${e.message}\n`); r([1, null]); }); child.on('close', (...a) => r(a)); });
     for (const [sig, stop] of stops) process.off(sig, stop);
+    cut?.removeEventListener('abort', stopCut);
     if (c !== 0) { out.write(`test-run: plugin tests of ${dir} FAILED (${signal ? `ended by ${signal}` : `exit ${c}`})\n`); code = 1; }
   }
   return code;
@@ -243,7 +247,16 @@ export async function endLeftovers(dir, { graceMs = 1000 } = {}) {
   return found.length;
 }
 
-async function runNode(root, files, env, tmp) {
+// Whoever read our output can go first: a dashboard restart takes the pipes of a lane run with it. Unhandled, the next write (EPIPE)
+// ended this process at once: no leftover sweep, and the tests ran on with nothing left to stop them, as the next server no longer
+// found the run's leader (2026-11-30). So it counts as an order to stop: end the tests, then clean up as after any run.
+export function readerGone(streams) {
+  const gone = new AbortController();
+  for (const s of streams) s.on('error', (e) => { if (e.code !== 'EPIPE') throw e; gone.abort(); });
+  return gone.signal;
+}
+
+async function runNode(root, files, env, tmp, cut) {
   // node writes to a file, which we forward: with --test-force-exit its writes still queued on a pipe are lost at exit, and with them
   // the failure list and the totals (2026-11-29: a red lane run named no failing test). Each file's own results: test-blocking-stdio.js
   const outFile = path.join(tmp, 'test-run.out');
@@ -253,6 +266,7 @@ async function runNode(root, files, env, tmp) {
    
     { cwd: root, stdio: ['inherit', outFd, outFd], env });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
+  cut.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
   let killedBy = null;
   const code = await new Promise((r) => child.on('exit', (c, s) => { killedBy = s; r(c ?? (s ? 1 : 0)); }));
   closeSync(outFd);
@@ -262,6 +276,7 @@ async function runNode(root, files, env, tmp) {
 }
 
 async function main() {
+  const cut = readerGone([process.stdout, process.stderr]);
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const all = tests(root);
   const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -285,8 +300,8 @@ async function main() {
   const { TEST_LANE, TEST_ALSO, ...env } = process.env;
   const release = files.length >= BIG_RUN ? await ticket({ lane: laneRun(process.env) }) : () => {};
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'gtr-'));   // short: unix socket paths under it must stay < 104 chars; distinct so health-watch can sweep it
-  let code = files.length ? await runNode(root, files, { ...env, TMPDIR: tmp }, tmp) : 0;
-  if (plugins.length && await runPlugins(root, plugins, { env: { ...env, TMPDIR: tmp }, lane: laneRun(process.env) })) code ||= 1;
+  let code = files.length && !cut.aborted ? await runNode(root, files, { ...env, TMPDIR: tmp }, tmp, cut) : 0;
+  if (plugins.length && await runPlugins(root, plugins, { env: { ...env, TMPDIR: tmp }, lane: laneRun(process.env), signal: cut })) code ||= 1;
   const left = await endLeftovers(tmp);
   if (left) console.log(`test-run: ended ${left} process(es) the tests left running`);
   release();
@@ -295,7 +310,7 @@ async function main() {
   // changed-only totals of 1346, 1218 and 50 read as a shrinking full suite)
   if (also.length) console.log(`${ALSO_LINE} ${also.join(' ')}`);
   console.log(scopeLine(scope));
-  return code;
+  return cut.aborted ? code || 1 : code;   // a cut run never passed
 }
 // exitCode, not exit(): our own writes to a pipe must drain too
 if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = await main();
