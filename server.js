@@ -135,7 +135,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
-import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf } from './goal-check.js';
+import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
@@ -1376,7 +1376,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => {   // the whole "Done when" lines, not the goal check's labels
     const g = goals.get(dev), inst = history.instances().filter((i) => i.name === dev).sort((a, b) => (b.start || 0) - (a.start || 0))[0];
-    return { goal: g?.goal || '', parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
+    return { goal: quotedGoalOf(g), parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
@@ -1549,6 +1549,11 @@ const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: owner
 // The owner's yes / no to an item the Opus triage parked with the owner (dashboard NEEDS YOU "suggestions" chip). Only the owner's browser answers it.
 // A yes becomes a new round for the session (told at once; a Mac row or a closed session: the manager is told instead).
 // ----- Approved suggestions nobody builds (owner 2026-11-29): the session is gone, so the manager starts a builder or records why not -----
+// which sessions the suggestion lists show: a tmux session or a Mac row. An unreadable tmux list hides nothing.
+async function runningSession() {
+  const names = new Set((await listSessions()).map((x) => x.name));
+  return listOk ? (name) => names.has(name) || remote.owns(name) : () => true;
+}
 async function suggestionBacklog() {
   let live;
   try { live = new Set((await listSessions()).map((x) => x.name)); } catch { return []; }
@@ -1558,8 +1563,8 @@ async function tellBacklog() {
   const fresh = (await suggestionBacklog()).filter((b) => !b.told);
   if (!fresh.length) return;
   for (const b of fresh.slice(0, 10)) {
-    await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
-      body: `Approved (${b.by || '?'}), never built: ${b.text.slice(0, 300)}\nStart a builder for it, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
+    await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
+      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
       url: '/', priority: 'low' }).catch(() => {});
   }
   suggestions.backlogTold(fresh.slice(0, 10));
@@ -2626,6 +2631,7 @@ async function killSession(name, confirm, { by = 'unknown', guard = true, meta =
 }
 // A stopped or archived session leaves NEEDS YOU (owner 2026-11-30). The manager is told, so a question that still matters is asked again from its own session.
 async function dropAsksOfStopped(name, how) {
+  try { suggestions.closeStopped(name, how); } catch (e) { console.error('[suggestions] drop on stop', name, e.message); }
   try {
     for (const a of await closeAsksOfStopped(join(STATE_DIR, 'manager-owner-asks.jsonl'), name, { how })) {
       await managerEvents.record({ key: `${name}:owner-ask-dropped:${a.id}`, title: `${name} ${how}: owner ask ${a.id} removed unanswered`,
@@ -2739,6 +2745,7 @@ async function archiveSyncTick() {
   cloudArchived = archivedIds(list);
   for (const d of macRowsToDrop(remote.archiveRows(), list)) {
     if (!remote.drop(d.name)) continue;
+    await dropAsksOfStopped(d.name, 'archived');
     appendFile(join(STATE_DIR, 'archive-sync.jsonl'), `${JSON.stringify({ at: new Date().toISOString(), session: d.name, id: d.id, by: d.by, action: 'removed' })}\n`, () => {});
     push.record({ session: d.name, title: `Archived in Claude, removed: ${d.name}`, body: 'The Claude app archived this Mac session; it comes back at its next stop.', url: '/', tag: 'auto-park' });
   }
@@ -3970,9 +3977,9 @@ async function handleHttp(req, res) {
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
   if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
-    return json(res, 200, { items: suggestions.chipItems() });
+    return json(res, 200, { items: suggestions.chipItems(await runningSession()) });
   }
-  if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems() });   // technical Fable doubts, the manager's
+  if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems(await runningSession()) });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {
     try { return json(res, 200, await answerParked(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }

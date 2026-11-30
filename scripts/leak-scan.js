@@ -45,4 +45,5 @@ for (const raw of diff.split('\n')) {
   lineNo++;
 }
 console.log(hits ? `leak-scan: ${hits} finding(s) in ${range}` : `leak-scan: clean (${range})`);
-process.exit(hits ? 1 : 0);
+// exitCode, not exit(): exit() drops what a pipe has not taken yet (bug-923421c6)
+process.exitCode = hits ? 1 : 0;

@@ -7,6 +7,18 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **The owner is no longer asked to type a secret we may already hold** — a credentials question that has the owner add, enter or provide a value is refused unless it says which setting names were searched for, in which places (`--searched`), and why no existing copy can be used (`--why-not-reuse`), never a value; the refusal says to look first and to use a found copy without asking (Q340: the session waited about 8 h for two secrets we already held) · area: owner questions
+- **Piped script output is no longer cut off** — `codebox-spawns --json` lost everything past the first 64–128 KB when another program read it, so the JSON did not parse; the same early exit cut long output from the leak scan, the docs check, the task record, the page list and four replay / score scripts · area: host
+
+- Suggestions of a closed or archived session are removed from the Suggestions list, including ones already stuck there; nothing is approved. · area: manager
+
+- **Old cut goals now say so in the tester brief** — goals saved before 2026-11-30 were cut at 300 characters without a mark, and testers were still handed them as whole; the brief now ends such a goal with `… [cut]` (the lost words are gone, the stored goal is unchanged) · area: tester
+
+- **`page rm <slug>` removes one page, and nothing else** — `rm` joins `page remove`; a second argument now removes nothing (it was silently ignored) and a slug whose folder is a link or a file is refused · area: pages
+
+- **An approved suggestion only counts as built when there is proof** — an accepted "done" used to mark every approved suggestion as built, including one that never reached its session. Now it must be a checked line of the finished work; otherwise it stays open and the manager is told once. · area: suggestions
+
+- **A "needs manager" card says why** — the card header only said "needs manager" and the pane had to be read for the reason (the board row already showed it); the reason now sits under the header of the grid and full card · area: dashboard
+
 - **Test sessions no longer reach the manager** — a throwaway test session now adds nothing to the manager's event feed, so the manager is not woken or reminded about it, and its stops make no model call; a bug it files is still sent · area: manager
 
 - **An open bug can get a note** — `found-bug --note <id> "text"` adds what was learned (manual steps, a new clue) without resolving the bug; `found-bug list` and the bug-drain worker show it (installed copies: `found-bug --self-update`) · area: bugs

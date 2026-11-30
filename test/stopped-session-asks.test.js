@@ -1,4 +1,4 @@
-// A stopped or archived session leaves NEEDS YOU (owner 2026-11-30): through the real server, with its own tmux socket.
+// A stopped or archived session leaves NEEDS YOU and the Suggestions list (owner 2026-11-30): through the real server, with its own tmux socket.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { closeAsksOfStopped, readOpenAsks } from '../owner-asks.js';
+import { createSuggestions } from '../suggestions.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -27,12 +28,40 @@ test('only the stopped session loses its asks: its own, and the manager’s abou
   assert.deepEqual(await closeAsksOfStopped(file, '', {}), []);
 });
 
+const TEXTS = ['', 'Rename the camera overlay legend', 'Cache the weather forecast tiles', 'Shorten the invoice export filename', 'Add a spinner while uploading video', 'Sort the playlist by duration'];   // unlike each other: the ledger merges near twins
+const item = (n, extra = {}) => ({ n, tier: 'worth', text: TEXTS[n], at: 1, ...extra });
+const parked = (n) => item(n, { answer: 'owner', proposed: 'yes', why: 'w', fable: 'doubt', who: 'owner' });
+const seed = (dir, s) => writeFileSync(join(dir, 'suggestions.json'), JSON.stringify({ since: '2026-11-01T00:00:00.000Z', s }));
+
+test('stopped session: every unanswered suggestion is closed, nothing approved; approved work and other sessions stay', () => {
+  const dir = tmp('stopsugg-');
+  seed(dir, { gone: { items: [item(1), parked(2), item(3, { answer: 'manager' }), item(4, { answer: 'yes' }), item(5, { answer: 'no' })] }, other: { items: [parked(1)] } });
+  const l = createSuggestions({ stateDir: dir });
+  assert.deepEqual(l.closeStopped('gone', 'archived').map((i) => i.n).sort(), [1, 2, 3]);
+  assert.deepEqual(l.chipItems().map((i) => i.session), ['other']);
+  assert.deepEqual(l.managerItems(), []);
+  assert.deepEqual(l.backlog(() => false).map((b) => b.n), [4]);
+  assert.match(readFileSync(join(dir, 'suggestions.jsonl'), 'utf8'), /"closed":\[[\d,]+\],"how":"archived"/);
+  assert.deepEqual(l.closeStopped('nobody'), []);
+});
+
+test('lists show running sessions only, and a twin stays when only the first asker is gone', () => {
+  const dir = tmp('stopsugg-live-');
+  seed(dir, { ghost: { items: [parked(1), item(2), item(3, { answer: 'manager' })] }, alive: { items: [parked(1)] } });
+  const l = createSuggestions({ stateDir: dir });
+  const live = (s) => s === 'alive';
+  assert.deepEqual(l.chipItems(live).map((i) => i.session), ['alive']);
+  assert.deepEqual(l.managerItems(live), []);
+  assert.equal(l.chipItems((s) => s === 'ghost').length, 2);   // hidden, not deleted: it is back when the session runs
+});
+
 test('server: killing a session closes its open ask, leaves the others, and tells the manager', { timeout: 120_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('stopasks-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', routerShadow: false, wakeShadow: false }));
   const ledger = join(state, 'manager-owner-asks.jsonl');
   writeFileSync(ledger, [ask('Q1', 'manager:stop-me'), ask('Q2', 'manager:keep-me')].join('\n') + '\n');
+  seed(state, Object.fromEntries(['stop-me', 'keep-me', 'ghost'].map((s, k) => [s, { items: [parked(k + 1)] }])));
   const socket = `stopasks${process.pid}`, tmuxBin = join(bin, 'tmux');
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   for (const s of ['stop-me', 'keep-me']) execFileSync(tmuxBin, ['new-session', '-d', '-s', s, 'sleep 600']);
@@ -47,16 +76,20 @@ test('server: killing a session closes its open ask, leaves the others, and tell
   await waitServer(url, () => log);
   const open = async () => (await (await fetch(`${url}/api/owner-asks`)).json()).asks.map((a) => a.id).sort();
   assert.deepEqual(await open(), ['Q1', 'Q2']);
+  const listed = async () => (await (await fetch(`${url}/api/suggestions/owner`)).json()).items.map((i) => i.session).sort();
+  assert.deepEqual(await listed(), ['keep-me', 'stop-me']);   // 'ghost' does not run
   const r = await fetch(`${url}/api/sessions/stop-me?confirm=stop-me&by=owner`, { method: 'DELETE', headers: { origin: url } });
   assert.equal(r.status, 200, await r.text());
   assert.deepEqual(await open(), ['Q2']);
+  assert.deepEqual(await listed(), ['keep-me']);
+  assert.equal(JSON.parse(readFileSync(join(state, 'suggestions.json'), 'utf8')).s['stop-me'].items[0].answer, 'closed');
   const events = existsSync(join(state, 'manager-events.jsonl')) ? readFileSync(join(state, 'manager-events.jsonl'), 'utf8') : '';
   assert.match(events, /stop-me:owner-ask-dropped:Q1/);
 });
 
 test('server: every way the owner or the app archives a session drops its asks; an account swap does not', () => {
   const src = readFileSync(join(ROOT, 'server.js'), 'utf8');
-  assert.equal((src.match(/dropAsksOfStopped\([^)]*'archived'\)/g) || []).length, 3);   // park button, Mac row, archived in the Claude app
+  assert.equal((src.match(/dropAsksOfStopped\([^)]*'archived'\)/g) || []).length, 4);   // park button, Mac row, auto-park, Mac row archived in the Claude app
   const swap = src.slice(src.indexOf('async function swapClaudeAccount'), src.indexOf('async function swapClaudeAccount') + 1500);
   assert.doesNotMatch(swap, /dropAsksOfStopped/);
 });

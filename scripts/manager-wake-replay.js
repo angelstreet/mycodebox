@@ -88,4 +88,4 @@ function main(argv) {
   rmSync(tmp, { recursive: true, force: true });
   return lostReal.length ? 1 : 0;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv.slice(2));   // not exit(): it cuts piped output (bug-923421c6)

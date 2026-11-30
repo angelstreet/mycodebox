@@ -142,6 +142,25 @@ test('page remove takes a page down; an unknown or bad slug is refused', () => {
   assert.ok(fs.existsSync(path.join(state, 'pages', 'kept', 'meta.json')));
 });
 
+test('page rm: one exact slug; extra arguments, paths, prefixes and links remove nothing', () => {
+  const state = tmp('pages-state-'), src = tmp('pages-src-'), outside = tmp('pages-outside-');
+  for (const n of ['one', 'two']) fs.writeFileSync(path.join(src, `${n}.md`), `# ${n}\n`);
+  const env = { ...process.env, GHOSTY_STATE_DIR: state, PUBLIC_URL: 'https://box.example.ts.net', TMUX: '' };
+  const page = (...a) => execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'page'), ...a], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  page('publish', path.join(src, 'one.md')); page('publish', path.join(src, 'two.md'));
+  assert.throws(() => page('rm', 'one', 'two'), /exactly one slug/);
+  assert.throws(() => page('rm'), /exactly one slug/);
+  for (const bad of ['.', '..', 'one/', 'one/site', '/p/one/', 'o*', 'ONE', outside]) assert.throws(() => page('rm', bad), /bad slug/, bad);
+  assert.throws(() => page('rm', 'on'), /no page "on"/);
+  fs.writeFileSync(path.join(outside, 'meta.json'), '{"slug":"linked","title":"Linked"}');
+  fs.symlinkSync(outside, path.join(state, 'pages', 'linked'));
+  assert.throws(() => page('rm', 'linked'), /not a page folder/);
+  assert.ok(fs.existsSync(path.join(outside, 'meta.json')));
+  assert.deepEqual(fs.readdirSync(path.join(state, 'pages')).sort(), ['linked', 'one', 'two']);
+  assert.equal(page('rm', 'one').trim(), 'removed /p/one/ ("one")');
+  assert.deepEqual(fs.readdirSync(path.join(state, 'pages')).sort(), ['linked', 'two']);
+});
+
 // --- the real server ---------------------------------------------------------------------------------------------------------
 const TMP = fs.realpathSync(tmp('pages-srv-'));
 const SOCK = `pages-${randomBytes(4).toString('hex')}`;

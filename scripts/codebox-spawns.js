@@ -93,5 +93,6 @@ async function main(argv) {
   return 0;
 }
 
+// exitCode, not exit(): exit() drops what a pipe has not taken yet (bug-923421c6)
 // realpath: it runs through the ~/.local/bin/codebox-spawns symlink
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main(process.argv.slice(2)).then((c) => process.exit(c));
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) main(process.argv.slice(2)).then((c) => { process.exitCode = c; });
