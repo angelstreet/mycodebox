@@ -15,6 +15,7 @@
 // It fails toward the owner: switch off, an Opus error, a timeout or a reply it cannot parse = the owner sees the stop, held at most until
 // the verdict. Every verdict, with the question text, is one line of <stateDir>/owner-stop-triage.jsonl (read by the harness health check).
 // Switch: manager.json `ownerStopTriage` live (default) | off. Rule text: AGENTS.md "Ask the owner only when".
+import { checkPlainAsk, plainAskText, rewriteMessage } from './public/plain-ask.js';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -117,7 +118,9 @@ export async function routeAsk({ session = '', text = '', ask, askSecond = null 
 
 // ask(prompt) -> { ok, text, account? } (Opus) ; askSecond(prompt) -> the same (Fable, asked only on an Opus DOUBT; null = none) ; mode() 'live'|'off' ; toManager(rec) raises the manager's item ; decided(rec) files the "Decided for you" line.
 // proceedMode() 'live'|'off' ; proceed({ session, question, go }) tells the session to go on with `go` (a CONTINUE verdict).
-export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', proceedMode = () => 'live', toManager = () => {}, proceed = () => {}, decided = () => {}, timeoutMs = 240000, now = Date.now, log = console } = {}) {
+const REWRITES = 2;
+export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', proceedMode = () => 'live', toManager = () => {}, proceed = () => {}, decided = () => {}, rewrite = null, canRewrite = () => true, rewriteMs = 15 * 60000, timeoutMs = 240000, now = Date.now, log = console } = {}) {
+  const sentBack = new Map();   // session -> { day, n }: send-backs for plain words
   const stops = new Map();   // session -> { key, question, verdict: 'pending'|'manager'|'owner', why, waiters: [fn], answered }
   const record = (e) => {
     try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, FILE_NAME), JSON.stringify({ at: new Date(now()).toISOString(), ...e }) + '\n'); }
@@ -136,14 +139,47 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
       // the session goes on with its own option now; the owner reads it afterwards and edits it if needed
       try { proceed({ session: name, question: st.question, go: st.why }); } catch (e) { log.error?.('[owner-stop-triage] proceed', e.message); }
       try { decided({ session: name, question: st.question, why: st.why, answer: st.why, kind: 'proceeded' }); } catch (e) { log.error?.('[owner-stop-triage] decided', e.message); }
-    } else for (const w of waiters) { try { w(); } catch (e) { log.error?.('[owner-stop-triage] resume', e.message); } }
+    } else if (!(verdict === 'owner' && sendBack(name, st, waiters))) run(waiters);
   };
+  const run = (waiters) => { for (const w of waiters) { try { w(); } catch (e) { log.error?.('[owner-stop-triage] resume', e.message); } } };
+  // The owner's stop must be readable by the owner (plain-ask.js, owner 2026-11-30): one that is not goes back to its session, at most
+  // REWRITES times a day. It fails toward the owner: no send, no new answer in time, or the limit reached = shown as written.
+  const release = (name, st, why) => {
+    if (stops.get(name) !== st || st.verdict !== 'rewrite') return;
+    clearTimeout(st.rewriteTimer);
+    st.verdict = 'owner';
+    record({ session: name, key: st.key, verdict: 'owner', source: 'plain-words', why });
+    run(st.waiters.splice(0));
+  };
+  function sendBack(name, st, waiters) {
+    const plain = checkPlainAsk(st.context);
+    if (plain.ok) { st.plain = plainAskText(plain.ask); sentBack.delete(name); return false; }
+    const day = new Date(now()).toISOString().slice(0, 10), t = sentBack.get(name);
+    const n = t?.day === day ? t.n : 0;
+    if (!rewrite || !canRewrite(name) || name.includes(':') || n >= REWRITES) return false;   // a Mac / cloud row has no pane to send to
+    sentBack.set(name, { day, n: n + 1 });
+    st.verdict = 'rewrite'; st.waiters = waiters;
+    record({ session: name, key: st.key, question: st.question.slice(0, 600), verdict: 'rewrite', gaps: plain.gaps });
+    st.rewriteTimer = setTimeout(() => release(name, st, 'no rewritten answer in time'), rewriteMs);
+    st.rewriteTimer.unref?.();
+    Promise.resolve().then(() => rewrite(name, rewriteMessage(plain.gaps)))
+      .catch((e) => release(name, st, `could not send it back: ${String(e?.message || e).slice(0, 160)}`));
+    return true;
+  }
   // A session's current needs-owner stop. Returns its state; the same question is checked once.
-  function check(name, { question, context = '' }) {
+  // direct: already known to be the owner's (a person-only step of a manager-started session): only the plain-words check applies.
+  function check(name, { question, context = '', direct = false }) {
     const key = keyOf(question), cur = stops.get(name);
-    if (cur && cur.key === key) return cur;
-    const st = { key, question: String(question || ''), verdict: 'pending', waiters: [], answered: false };
+    if (cur && cur.key === key) {
+      // the same STATUS line again, now with the plain block: the owner's, shown
+      const plain = cur.verdict === 'rewrite' ? checkPlainAsk(context) : null;
+      if (plain?.ok) { cur.plain = plainAskText(plain.ask); sentBack.delete(name); release(name, cur, 'rewritten in plain words'); }
+      return cur;
+    }
+    clearTimeout(cur?.rewriteTimer);
+    const st = { key, question: String(question || ''), context, verdict: 'pending', waiters: [], answered: false };
     stops.set(name, st);
+    if (direct) { settle(name, st, 'owner', { source: 'owner-step' }); return st; }
     if (mode() !== 'live') { st.verdict = 'owner'; st.source = 'off'; return st; }   // off: the old flow, nothing recorded
     const lab = labPublish(st.question);
     if (lab) { settle(name, st, 'manager', { source: 'lab-publish', why: 'a dev -> prod userinterface publish is the lab\'s step (owner 2026-11-28)' }); return st; }
@@ -173,7 +209,7 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
   function takeAlert(name, resume) {
     const st = stops.get(name);
     if (!st || st.verdict === 'owner') return false;
-    if (st.verdict === 'pending') { st.waiters.push(resume); return true; }
+    if (st.verdict === 'pending' || st.verdict === 'rewrite') { st.waiters.push(resume); return true; }
     return true;
   }
   const stateOf = (name) => { const st = stops.get(name); return st && st.verdict !== 'owner' ? st.verdict : null; };
@@ -186,6 +222,8 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
     try { decided({ session: name, question: st.question, why: st.why, answer: String(answer || ''), kind: 'answered' }); } catch (e) { log.error?.('[owner-stop-triage] decided', e.message); }
     return true;
   }
-  const clear = (name) => { stops.delete(name); };   // the stop is gone (a new turn): a held alert for it is dropped with it
-  return { check, takeAlert, stateOf, managerAnswered, clear };
+  // the plain text of the owner's current stop, '' when it has none
+  const plainOf = (name) => { const st = stops.get(name); return st?.verdict === 'owner' ? st.plain || '' : ''; };
+  const clear = (name) => { clearTimeout(stops.get(name)?.rewriteTimer); stops.delete(name); };   // the stop is gone (a new turn): a held alert for it is dropped with it
+  return { check, takeAlert, stateOf, plainOf, managerAnswered, clear };
 }

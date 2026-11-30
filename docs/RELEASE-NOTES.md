@@ -6,6 +6,14 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **When an agent needs you, it says it in plain words** — your screen and phone show what happened, what to decide, each choice, the recommended one and what happens if you do nothing; technical text is sent back to the agent first, an answered suggestion question stops asking for you, and lines meant for the manager say they are not for you · area: needs-you
+
+- **A busy dashboard no longer sends a starter's question to you** — while you or a session changed something (a priority, a new session), the dashboard briefly thought a live starter was gone and could send its child's question to you instead · area: sessions
+
+- **A late "reply finished" report sends the waiting message at once** — when that report reached the dashboard late, a message held for the session waited for the next retry or the time limit; it now goes out as soon as the report is accepted, and not for a report that was ignored · area: sessions
+
+- **A failed deploy no longer costs repeat testers** — one deploy that failed on a git race voided every earlier tester pass of its task; the next deploy is now skipped when both its merge and the failed one change nothing tested, and any doubt still starts a tester · area: testers
+
 - **Cloud branches get an agent review** — a second model reads each cloud branch and passes or returns it, failing closed to the manager; a branch the cloud log names is gated whoever queues it; shadow mode by default · area: integration
 
 - **Testers wait for a free slot instead of being killed** — on a full host a tester start waited for a session slot past its 3 min limit and was killed with no retry; the start now outlives the slot wait · area: testers

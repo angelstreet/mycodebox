@@ -43,7 +43,7 @@ test('not routine when the text leaves out a piece', () => {
 });
 
 test('owner-ask gate refuses a routine host_units ask and still accepts a real one', () => {
-  const base = { options: ['1 yes', '2 no'], recommend: 1, floor: 'host_units' };
+  const base = { ifNothing: 'Nothing changes until you answer.', options: ['1 yes, go ahead', '2 no, leave it'], recommend: 1, floor: 'host_units' };
   const routine = checkAsk({ ...base, question: 'May I do this?', what: ROUTINE, why: 'It installs a systemd unit on a host.' });
   assert.equal(routine.ok, false);
   assert.match(routine.why, /routine/);
@@ -104,7 +104,7 @@ test('the remaining floors still block: money, customers, deleting data, destruc
 });
 
 test('the ask gate refuses routine classes under any floor they might be filed as, and keeps real floor asks', () => {
-  const base = { options: ['1 yes', '2 no'], recommend: 1, question: 'May I do this?' };
+  const base = { ifNothing: 'Nothing changes until you answer.', options: ['1 yes, go ahead', '2 no, leave it'], recommend: 1, question: 'May I do this?' };
   for (const [floor, what, why] of [
     ['host_units', UNIT_CODEBOX, 'It installs units on the host.'],
     ['production_migration', SAFER_TXT, 'A migration could break the database.'],
@@ -115,7 +115,7 @@ test('the ask gate refuses routine classes under any floor they might be filed a
     assert.match(r.why, /routine .* change/, floor);
   }
   // real floor items go through
-  assert.equal(checkAsk({ ...base, floor: 'credentials', what: 'Rotate the deploy token for the service.', why: 'A rotated token could lock the service out.' }).ok, true);
+  assert.equal(checkAsk({ ...base, floor: 'credentials', what: 'Rotate the access token for the service.', why: 'A rotated token could lock the service out.' }).ok, true);
   assert.equal(checkAsk({ ...base, floor: 'production_migration', what: 'Drop the old column in the production database.', why: 'A dropped column is lost, the migration is unrecoverable.' }).ok, true);
   assert.equal(checkAsk({ ...base, floor: 'host_units', what: 'Add a sudoers line on codebox.', why: 'sudoers gives root to a service.' }).ok, true);
   assert.equal(checkAsk({ ...base, floor: 'money', what: 'Pay the hosting invoice.', why: 'It spends the owner money.' }).ok, true);

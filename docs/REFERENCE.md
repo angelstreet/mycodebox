@@ -536,7 +536,8 @@ migration, customer data"), a `--why` of more than one line, a bare internal id 
 changes nothing** ("keep it as it is", "change nothing", "leave as is", "no change", "do nothing"): there is nothing for the
 owner to decide, so the manager decides it and journals it with `owner-ask.js decide`. Every route into the ledger runs it:
 `scripts/owner-ask.js ask`, `scripts/manager-ask.js ask` (the same flags: `--what`, `--options`, `--recommend` or
-`--recommendation`, `--floor`, `--why`), and the guard's auto-registration. A refused ask writes nothing and exits 2.
+`--recommendation`, `--floor`, `--why`, `--if-nothing`), and the guard's auto-registration. Since 2026-11-30 the gate also needs a
+`--if-nothing` line, options that say what they do and no code words ([READER-SUMMARY](READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)). A refused ask writes nothing and exits 2.
 
 **A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
 GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
@@ -1079,6 +1080,8 @@ A hold is stored in `sessions.json` as `held:{by:'manager',reason,at}`, separate
 
 ### Needs-owner stops are checked first (owner / manager 2026-11-28)
 
+A stop that is the owner's must also be in plain words, or it is sent back first ([READER-SUMMARY](READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)).
+
 Owner: "sometimes when technical i should not be asked to make decision"; "if sonnet hesitate he should ask opus, if opus hesitate should ask
 fable, only then it comes to me if technical". A session the owner started that ends `STATUS: needs-owner: <ask>` is checked by the server
 (`owner-stop-triage.js`, called from the status tick) before any owner push, NEEDS YOU row or popup:
@@ -1444,7 +1447,7 @@ event) plus the Claude session id and cwd; a session outside tmux is ignored.
 | `heard` (retry of a `prompt` or `peer.recv` that was skipped or failed) | `ago`: ms since the message arrived | only when the session last [received a message](READER-SUMMARY.md); nothing else of the session changes. Sent 2, 7, 17, 37 and 77 s after the loss, until one answers, also during the 30 s quiet period; never for a headless run |
 | `turn.end` (`turn.complete`) | the final answer (exact), reason, usage; subagent turns carry `agentId` and are ignored as the session's turn | closing text of the stall classifier |
 | `stop` (`classic.Stop`) | `last_assistant_message`, `backgroundWork` = background tasks in flight | `background_wait` when > 0 and the turn does not end on a hand-over STATUS line (below); artifact live-update monitors are not counted |
-| `late` (retry of the session's own `turn.end` or `stop` that was skipped or failed; `of` names which) | that event's payload plus `ago`: ms since the turn ended | applied as of when the turn ended, and the two join into one turn. **Ignored** once anything newer is known: a later prompt, message, turn or permission prompt, the session's end, another conversation, or that report already there. Same retry times as `heard`; the plugin gives up as soon as a message reaches the session or it ends; never for a subagent or a headless run. Each one that reaches ghosty adds a `{type:"late-report", session, of, ago, applied, why}` row to `stalls.jsonl` (`why`: the reason it was ignored, else null; no reply text): `grep late-report` there shows whether replies lost in a restart are recovered. A report the plugin never got through, or gave up, leaves no row |
+| `late` (retry of the session's own `turn.end` or `stop` that was skipped or failed; `of` names which) | that event's payload plus `ago`: ms since the turn ended | applied as of when the turn ended, and the two join into one turn. **Ignored** once anything newer is known: a later prompt, message, turn or permission prompt, the session's end, another conversation, or that report already there. Same retry times as `heard`; the plugin gives up as soon as a message reaches the session or it ends; never for a subagent or a headless run. A `late` `turn.end` that is taken (not ignored) also delivers the wakes kept for the session 3 s later, as an on-time `turn.end` does (`GHOSTY_PENDING_WAKE_SWEEP_MS`, test only, moves the 20 s sweep that would otherwise cover it). Each one that reaches ghosty adds a `{type:"late-report", session, of, ago, applied, why}` row to `stalls.jsonl` (`why`: the reason it was ignored, else null; no reply text): `grep late-report` there shows whether replies lost in a restart are recovered. A report the plugin never got through, or gave up, leaves no row |
 | `notes.take` / `notes.ack` (`prompt.submit`, `classic.PostToolUse(Failure)`) | the ids delivered | answers the parked [session notes](#session-notes-owner-2026-11-26); this is the one place the plugin is not a pure observer (it adds `context` to the prompt or tool result) |
 | `waiting` (`classic.PermissionRequest`, `classic.Notification` except idle / auth) | message | marks the session `waiting` even when the pane regex missed it, while the pane stays still |
 | `agents` (`agent.spawn`, `classic.SubagentStart/Stop`, `classic.TeammateIdle`, after `turn.complete`) | `$.agent.list()`: id, type, status, description, sent only when it changed | subagent count + statuses in the ⚡ tooltip |
@@ -2261,7 +2264,8 @@ request queued by the owner's approval keep the task of the request they replace
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
 
 - Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
-  deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass.
+  deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass
+  (a failed deploy excepted, below).
 - No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
 - git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
   nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
@@ -2270,6 +2274,12 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 
 The rule is asked before the wait for a self deploy's restart (a skipped merge waits for nothing) and, for a merge that had to
 wait, again when its tester is due, leaving out its own wait row: a pass posted during the wait counts then.
+
+**A failed deploy does not void a pass by itself** (suggestion 1 of tester-6704601e8c, 2026-11-30: a git ref-lock race in one deploy
+cost two repeat testers). Its `deploy_failed` reopen says nothing about a line. But its merge got no tester and ships with the next
+deploy, so the skip needs all of: the later request is `deployed`, in the same repo, with the same deploy scope or `full`, and the
+failed merge passes the same two git checks as the later one. Otherwise a tester starts. A pass given after the failure voids the
+passes before it, as before; `returned_after_deploy`, `not_live` and every other reopen still void all of them.
 
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check

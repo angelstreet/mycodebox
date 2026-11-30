@@ -15,6 +15,7 @@ const ASK = {
   question: 'Can you add the two test database secrets to the protected area on GitHub?',
   what: 'Open the repository settings and add FAKE_DATABASE_URL and FAKE_INGEST_TOKEN with the same values as today.',
   options: ['1 - I added them', '2 - Leave the old copies for now'],
+  ifNothing: 'Nothing changes until you answer.',
   why: 'Until then unmerged code can read the test database login and upload token.',
 };
 const FOUND = {
@@ -98,7 +99,7 @@ test('the tester\'s Q340 rewordings are refused too (copy, upload, save, update,
   for (const verb of ['copy', 'upload', 'save']) {
     const r = checkAsk({ ...ASK, question: `Can you ${verb} the two test database secrets into the protected area on GitHub?`,
       what: `Open the repository settings and ${verb} FAKE_DATABASE_URL and FAKE_INGEST_TOKEN with the same values as today.`,
-      options: ['1 - Done', '2 - Leave the old copies for now'] });
+      options: ['1 - I have done it', '2 - Leave the old copies for now'] });
     assert.equal(r.ok, false, verb);
     assert.match(r.why, /--searched/);
   }
@@ -133,7 +134,7 @@ test('asking leave to do it ourselves stays free', () => {
 
 test('a short value after a setting name is refused, ordinary wording is not', () => {
   for (const searched of ['FAKE_PASSWORD is fakepass99 in .env', 'FAKE_TOKEN: Hunt3rFake! in .env', '`fake_pin` set to ab#cd in settings']) {
-    for (const base of [ASK, { ...ASK, question: 'May the old test token be replaced?', what: 'A session replaces it on the lab.', options: ['1 yes, replace it', '2 no, keep it'] }]) {
+    for (const base of [ASK, { ...ASK, question: 'May the old test token be replaced?', what: 'A session replaces it on the lab.', options: ['1 yes, replace the old one', '2 no, keep the old one'] }]) {
       const r = checkAsk({ ...base, ...FOUND, searched });
       assert.equal(r.ok, false, searched);
       assert.match(r.why, /looks like a value/);
@@ -171,13 +172,13 @@ test('no kind of key or secret URL gets through under another floor', () => {
 });
 
 test('other credentials asks and other floors need no search', () => {
-  assert.equal(checkAsk({ ...ASK, question: 'May the old test token be replaced?', what: 'A session replaces the token on the lab.', options: ['1 yes, replace it', '2 no, accept the risk'] }).ok, true);
-  assert.equal(checkAsk({ ...ASK, floor: 'owner_fact', question: 'Which room should the test box live in?', what: 'The box moves to the room you name.', options: ['1 the office', '2 the lab'], why: 'Only you know this: it is your personal preference.' }).ok, true);
+  assert.equal(checkAsk({ ...ASK, question: 'May the old test token be replaced?', what: 'A session replaces the token on the lab.', options: ['1 yes, replace the old one', '2 no, accept the risk'] }).ok, true);
+  assert.equal(checkAsk({ ...ASK, floor: 'owner_fact', question: 'Which room should the test box live in?', what: 'The box moves to the room you name.', options: ['1 put it in the office', '2 put it in the lab'], why: 'Only you know this: it is your personal preference.' }).ok, true);
 });
 
 test('both commands take the two flags', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'owner-ask-'));
-  const flags = ['ask', '--session', 's1', '--question', ASK.question, '--what', ASK.what, '--options', ASK.options.join('|'), '--recommend', '1', '--floor', 'credentials', '--why', ASK.why];
+  const flags = ['ask', '--session', 's1', '--question', ASK.question, '--what', ASK.what, '--options', ASK.options.join('|'), '--recommend', '1', '--floor', 'credentials', '--why', ASK.why, '--if-nothing', ASK.ifNothing];
   const run = (extra) => new Promise((done) => execFile(process.execPath, [join(ROOT, 'scripts', 'owner-ask.js'), ...flags, ...extra],
     { env: { ...process.env, GHOSTY_STATE_DIR: dir, CBSESSION_PARENT: '' } }, (err, stdout, stderr) => done({ code: err ? err.code : 0, stdout, stderr })));
   try {

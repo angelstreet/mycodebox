@@ -69,6 +69,7 @@ test('a pending test after the deploy runs again when the lane starts (a self-de
   lane.stop();
   assert.equal(lane.get(r.id).testAfter, 'pending');
   fs.writeFileSync(gate, '');
+  await lane.idle();   // the cut run ends before the next lane uses the same state dir and worktree path (it raced it under load)
   const again = mk(w, { testAfter: 'true' }, stateDir);
   await until(() => again.get(r.id)?.testAfterResult);
   assert.equal(again.get(r.id).testAfterResult.ok, true);

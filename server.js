@@ -1484,7 +1484,8 @@ const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => refle
 // Sessions the manager started (manager-owned.js, owner 2026-11-26): their questions and suggestions are the manager's, never the owner's.
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
 // A spawner counts while it is a local agent session that runs now (a Mac row has no pane to type into).
-const liveAgentSession = (n) => { const st = latest?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
+// `latest` is cleared by any action (session-meta, create, kill, hook) until the next poll: read the last poll then, or a live starter counts as gone (tester, T-261130-560255).
+const liveAgentSession = (n) => { const st = (latest || lastPolled)?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
 const managerOwnedFn = () => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: liveAgentSession }));
 // today's route, as if no spawner were live: the manager for a chain it started, else the owner (a stop that fell back from its starter)
 let managerOwnedGoneImpl = null;
@@ -1609,6 +1610,8 @@ const ownerStopTriageMode = () => { try { return readManagerConfig().ownerStopTr
 // from "Decided for you" (owner 2026-11-28). manager.json `ownerStopProceed` live (default) | off.
 const ownerStopProceedMode = () => { try { return readManagerConfig().ownerStopProceed === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
 const ownerStopTriage = createOwnerStopTriage({ stateDir: STATE_DIR, mode: ownerStopTriageMode, proceedMode: ownerStopProceedMode, timeoutMs: 420000,   // Opus (180 s) then Fable on a doubt (180 s), then the owner anyway
+  rewrite: (session, text) => harnessSend(session, text),   // an owner's stop not in plain words goes back first (plain-ask.js)
+  canRewrite: (session) => !finalAccepted(session),   // an accepted final result is over: no message may start it again
   ask: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage' }).catch(() => {}); } }),
   askSecond: (prompt) => askOpusOnAccounts(prompt, { system: OWNER_STOP_SYSTEM, model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'owner-stop-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in owner-stop triage (Fable)' }).catch(() => {}); } }),
   toManager: ({ session, question, why, source }) => {
@@ -2226,7 +2229,10 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   // The agent's STATUS verdict + what the turn took (elapsed, tokens) + its own info, first in the body so every cut keeps it.
   const lt = turnMeter.get(session);
   const turn = suggestions.openOf(session).length ? null : lt && meta?.status ? { ...lt, status: meta.status, info: meta.info ?? lt.info } : lt;   // no "STATUS: done" line over open suggestions
-  const line = turn ? statusMeterLine(turn) : null;
+  // the owner's stop in plain words replaces the technical STATUS line in the push (plain-ask.js)
+  const plain = waiting || kind === 'done' ? ownerStopTriage.plainOf(session) : '';
+  if (plain) body = plain;
+  const line = turn && !plain ? statusMeterLine(turn) : null;
   if (line) body = [line, body && !/^\s*[*_`]*STATUS:/i.test(String(body)) ? body : null].filter(Boolean).join('\n');   // a body that is the STATUS line itself is replaced by the metered one
   const vi = waiting ? voiceItemOf(session, kind, stateHint) : null;   // a stop the owner can answer by voice / from the notification buttons
   alert(`${session}:${kind}`, {
@@ -2419,7 +2425,11 @@ async function pollOnce() {
     if (heldNow) pendingDone.add(s.name); else pendingDone.delete(s.name);
     // a needs-owner stop of an owner-started session: checked before the owner hears of it (owner-stop-triage.js); a new turn drops the old check
     const stopLine = doneText ? lastStatus(doneText) : null;
-    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !starterOf(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    const suggLine = stopLine?.kind === 'needs-owner' && /^improvement suggestions\b/i.test(stopLine.text || '');
+    const step = doneText && managerOwned(s.name) ? ownerStep(s.name, stallOf(s.name)) : false;
+    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !starterOf(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !suggLine) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    // a person-only step of a manager-started session reaches the owner too: the same plain-words rule
+    else if (step === 'line' && stopLine) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText, direct: true });
     else if (state === 'working' || (state === 'done' && doneText)) ownerStopTriage.clear(s.name);
 
     // Notifications: transitions only, never on first sight.
@@ -2474,7 +2484,9 @@ async function pollOnce() {
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
       ...(() => { const st = starterOf(s.name); return st ? { starter: st } : {}; })(),   // its live spawner answers it (owner 2026-11-30): never the owner's turn
-      ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
+      // 'pending' (Opus checks it) | 'manager' (technical) | 'rewrite' (back for plain words) | 'answered' (its suggestion line is answered): not the owner's turn
+      ...(() => { const v = suggLine && suggestions.allAnswered(s.name) ? 'answered' : ownerStopTriage.stateOf(s.name); return v ? { ownerStop: v } : {}; })(),
+      ...(ownerStopTriage.plainOf(s.name) ? { ownerAsk: ownerStopTriage.plainOf(s.name) } : {}),   // what the owner reads instead of the STATUS line
       ...(() => { const f = standbyFlagsOf(s.name); return { managerSession: loadManagerSessions().includes(s.name) || f.standby, standby: f.standby, hidden: f.hidden }; })(),   // operational manager stops are not NEEDS YOU; a standby in shadow is hidden entirely
       stall: stallOf(s.name),
       triage: triageOf(s.name),
@@ -3388,7 +3400,9 @@ async function handleHttp(req, res) {
       // the session's turn ended (not a subagent's): deliver the wakes kept for it, once the pane has settled
       // a headless child's end is not this session's: its kept wakes stay
       const child = r?.ignored === 'headless child';
-      if (!child && body?.event === 'turn.end' && !body.agentId && typeof body.session === 'string' && pendingWakes.has(body.session)) {
+      // a lost end told late counts once ghosty has taken it; a refused one says nothing about the session now
+      const turnEnded = body?.event === 'turn.end' || (body?.event === 'late' && body.of === 'turn.end' && r?.ok === true && !r.ignored);
+      if (!child && turnEnded && !body.agentId && typeof body.session === 'string' && pendingWakes.has(body.session)) {
         setTimeout(() => { latest = null; poll().then(() => pendingWakes.onStop(body.session)).catch((e) => console.error('[pending-wake] stop', e.message)); }, 3000).unref?.();
       }
       if (!child && body?.event === 'session.end' && typeof body.session === 'string') pendingWakes.forget(body.session);
@@ -4514,7 +4528,7 @@ const integrationNotify = createIntegrationNotify({
 });
 pendingWakes.restore();   // wakes kept before a restart are armed again
 // a wake kept for a session that is already stopped is delivered within seconds: the turn-end event is the fast path, this sweep covers one that was lost (restart, hook failure)
-setInterval(() => { if (!pendingWakes.size()) return; poll().then(() => pendingWakes.sweep()).catch((e) => console.error('[pending-wake] sweep', e.message)); }, 20000).unref?.();
+setInterval(() => { if (!pendingWakes.size()) return; poll().then(() => pendingWakes.sweep()).catch((e) => console.error('[pending-wake] sweep', e.message)); }, Number(process.env.GHOSTY_PENDING_WAKE_SWEEP_MS) || 20000).unref?.();
 // Progress watch (progress-watch.js): a looping or no-progress working session -> one `no-progress` manager event per 2 h; never types.
 // manager.json `progressWatch`: "live" (default) | "dry" | "off". `GET /api/progress-watch` shows the last tick.
 const progressWatch = createProgressWatch({

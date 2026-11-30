@@ -11,7 +11,7 @@ test('managerReasonOf: a needs-manager stall shows its ask', () => {
   const st = classifyStall({ plain: pane('STATUS: done — x · closing review: docs none needed · leftovers none · unverified live path not run · bugs: none'), raw: null, state: 'done' });
   assert.equal(st.case, 'needs_manager');
   const r = managerReasonOf({ state: 'done', stall: { case: st.case, status: st.status, managerAsk: st.managerAsk } });
-  assert.match(r, /^needs the manager: said done, not fully confirmed: unverified: live path not run/);
+  assert.match(r, /^for the manager, not for you: said done, not fully confirmed: unverified: live path not run/);
 });
 
 test('managerReasonOf: no manager state or no ask -> empty', () => {

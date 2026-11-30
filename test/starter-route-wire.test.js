@@ -18,6 +18,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
+// A new connection for every request: this file sleeps 3-4 s between calls, close to the server's 5 s idle limit, and a busy server then closes
+// a kept connection just as the next request arrives on it ("fetch failed", read ECONNRESET: red after the deploy of 2026-11-30).
+const CLOSE = { connection: 'close' };
+const get = (u) => fetch(u, { headers: CLOSE });
 const cleanups = [];
 after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 
@@ -78,10 +82,10 @@ done
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   await waitServer(`${url}`, () => log);
   await sleep(4000);
-  const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-  const record = async () => (await (await fetch(`${url}/api/suggestions`)).json()).sessions.kid;
-  const feed = async () => (await (await fetch(`${url}/api/push/feed?since=0`)).json()).items;
-  const row = async () => (await (await fetch(`${url}/api/sessions`)).json()).status.kid;
+  const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...CLOSE, ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  const record = async () => (await (await get(`${url}/api/suggestions`)).json()).sessions.kid;
+  const feed = async () => (await (await get(`${url}/api/push/feed?since=0`)).json()).items;
+  const row = async () => (await (await get(`${url}/api/sessions`)).json()).status.kid;
   const jsonl = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');
   const until = async (ok, what, tries = 80) => { for (let i = 0; i < tries; i++) { if (await ok()) return; await sleep(500); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
@@ -184,9 +188,9 @@ done
     await waitServer(`${url}`, () => log); await sleep(3000);
   };
   await start();
-  const post = async (path, body) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify(body) }); return r.status; };
-  const feed = async () => (await (await fetch(`${url}/api/push/feed?since=0`)).json()).items;
-  const row = async () => (await (await fetch(`${url}/api/sessions`)).json()).status.kid;
+  const post = async (path, body) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, ...CLOSE }, body: JSON.stringify(body) }); return r.status; };
+  const feed = async () => (await (await get(`${url}/api/push/feed?since=0`)).json()).items;
+  const row = async () => (await (await get(`${url}/api/sessions`)).json()).status.kid;
   const events = () => (existsSync(join(state, 'stalls.jsonl')) ? readFileSync(join(state, 'stalls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const fallbacks = () => events().filter((e) => e.type === 'starter-fallback');
   const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');

@@ -124,7 +124,7 @@ export function createAskGuard({ ledgerFile, alertsFile, alert, log = () => {}, 
       // unless it passed the gate (owner, 2026-10-25). A chat block carries no options and no floor, so it cannot
       // pass: the question is recorded as a defect and the manager is told to file it properly. The owner sees
       // nothing until the ask is filed through the gate (owner-ask.js / manager-ask.js).
-      const check = checkAsk({ question: it.question, what: it.what, options: it.options, recommend: it.rec, floor: it.floor, why: it.why });
+      const check = checkAsk({ question: it.question, what: it.what, options: it.options, recommend: it.rec, floor: it.floor, why: it.why, ifNothing: it.ifNothing });
       const why = `printed in chat but never filed through the ask gate (${check.why}): file it with scripts/owner-ask.js (--question --what --options --recommend --floor --why) or decide it yourself with scripts/owner-ask.js decide`;
       await appendRecord(ledgerFile, { at: new Date(now()).toISOString(), id: it.id, session: it.session || session, question: it.question || it.what || '', options: [], recommendation: it.rec || '', state: 'open', defect: why, source: 'ask-defect' });
       log({ type: 'ask-defect', session, id: it.id, why });
