@@ -2186,10 +2186,12 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 
 - Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
   deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass.
-- No live tester started, or failed to start, after the passing one and left no verdict, and none waits for a restart. A skip
-  is decided before the wait for a self deploy's restart.
+- No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
 - git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
   nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
+
+The rule is asked before the wait for a self deploy's restart (a skipped merge waits for nothing) and, for a merge that had to
+wait, again when its tester is due, leaving out its own wait row: a pass posted during the wait counts then.
 
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
@@ -3521,6 +3523,11 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
   line naming a task that is not reopened, gives a new id. A later suggestions round gets a new id, as before.
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
+  On codebox, leave `--task` out. An earlier task of the same session is refused (E_INVALID, nothing queued) when nothing of it
+  is waiting (no open reopen, held or deferred line): its testers would recheck old lines. It is kept for a branch already filed
+  under it, with `--follow-up` (this branch fixes that task's work) and for a Mac / cloud request; another session's task is
+  taken as named. **Limit:** work with no new goal stays under the current task; whether it needs a tester is then the skip
+  rule's call ("No tester for an unrelated later merge").
 - **Recorded.** Each step is one line of `<state>/tasks.jsonl`: `goal`, `lane` (every lane state of its requests, with the merge
   sha and the deploy id and version), `done` (the session's done line, once per distinct line, from the goal gate), `live` (step 2)
   and `reopened` (step 3).
