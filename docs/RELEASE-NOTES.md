@@ -8,6 +8,20 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A failure fixed under a follow-up task no longer leaves the first task reopened** — the follow-up is linked to it, its tester is shown the failure, and only a pass that confirms it is gone closes the old reopen. Before, the old task stayed reopened although fixed · area: harness
 
+- **Fixes from the independent check of the test rules** — a testing session that built something could stay open for good or close before fixing a failed check; a follow-up fix could be tested against the wrong task's list; a retried or owner-approved request could lose its task · area: testing
+
+- **The question check also refuses a secret asked for in another word order** — "text your password to me", "your password: text it to me" and "dictate to me your password" are now treated as secret requests, like the wordings fixed earlier the same day; typing your own password on your own device stays allowed · area: owner questions
+
+- **The dashboard checks which session sent a note** — a session on this machine can no longer have its note recorded as yours, the manager's or another session's: it is recorded under its own name. Senders the dashboard cannot place in a session, such as background services, are recorded as before. · area: send
+
+- **You can see whether replies lost in a restart come back** — the server now records each late end-of-turn report, whether it was used or ignored and why, without the reply text · area: reporter
+
+- **The daily full check now tests the message reporter too** — its own tests run every day even when nothing in it changed, so a break caused from outside (such as a Claude Code upgrade) is reported by name; a run that skips them no longer counts as green · area: tests
+
+- **A broken reporter test can no longer slip in** — when the message reporter's files change, its own tests now run with the usual test run and before the change is merged, and a failure stops it · area: tests
+
+- **A reply that ends around a restart still reaches the dashboard** — a lost end-of-turn report, with its note on background work still running, is retried for just over a minute and ignored if anything newer has arrived · area: reporter
+
 - **Returned work reaches the manager too** — a merge returned for a fix, or a tester waiting on a returned or failed one, also lifts "accepted as final", so the session's next request for help is not lost. The "main stayed red, request it again" message is no longer dropped as a repeat · area: manager
 
 - **Fixes wait less on tests** — sessions now run only the test files they touched and leave the wider run to the integration lane; running tests while a merge of main is still uncommitted no longer counts everything new on main as the branch's change · area: tests
@@ -69,6 +83,8 @@ what changed and why it matters, ending with `· area: <area>`.
 - **A password cannot slip into an owner question beside a sign-in step** — the own sign-in exception accepts only listed on-device steps and done / later answers; any other wording, and a request for a phone passcode, is checked as a secret request · area: sessions
 
 - **A tester closes itself after its verdict** — testers stayed open after posting their verdict until someone closed them by hand; the harness now closes each one 5 minutes after the verdict, hands a refused close (unsaved work, a lease) back to the tester once, and tells the manager once if it is still refused 15 minutes later · area: tester
+
+- **A session started by another session asks that session, not you** — its questions and suggestion lists are typed into the pane of the session that started it, which answers or raises them itself; nothing reaches you or the manager. A new STATUS word, `needs-starter`, and an amber **needs starter** card. Once that session is gone, the stop goes to the next one up, else the manager or you as before · area: sessions
 
 - **The answer popup offers the real choices** — a question ending in a list like "[1 paid account / 2 free / 3 later]" now gets one button per option that replies with its number, instead of "Yes, continue" · area: sessions
 
