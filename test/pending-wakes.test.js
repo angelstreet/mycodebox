@@ -117,3 +117,20 @@ test('sweep: a kept wake for an already stopped session is delivered without a t
   assert.equal(await w.pw.sweep(), 0, 'exactly once');
   assert.deepEqual(w.sent.map((x) => x.s).sort(), ['s1', 's2']);
 });
+
+test('the sweep types a wake kept soonMs into a session idle at its prompt, even when canSend says no; held ones are logged once with why', async () => {
+  const w = world();
+  let idle = false;
+  const pw = w.mk({ soonMs: 500, canSoon: () => idle, whyNot: () => 'state idle' });
+  pw.add({ session: 's1', key: 'integration:int-9:deployed:s1', text: 'Integration int-9: deployed' });
+  assert.equal(await pw.sweep(), 0, 'too young: nothing');
+  w.t += 600;
+  assert.equal(await pw.sweep(), 0, 'working: held');
+  assert.equal(await pw.sweep(), 0);
+  assert.equal(w.logs.filter((r) => r.type === 'pending_wake_held').length, 1, 'held logged once');
+  assert.equal(w.logs.find((r) => r.type === 'pending_wake_held').why, 'state idle');
+  idle = true;
+  assert.equal(await pw.sweep(), 1);
+  assert.deepEqual(w.sent.map((x) => x.text), ['Integration int-9: deployed']);
+  assert.equal(pw.has('s1'), false);
+});
