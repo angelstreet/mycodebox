@@ -27,6 +27,9 @@ export const CLOSE_WHY_MAX = 300;   // the "why" of a closed approved item: long
 const BULLET = /^\s*(?:[-*•○]|\(?\d{1,2}[.)])\s+(.+)$/;
 const NUMBER = /^\s*\(?(\d{1,2})[.)]\s/;
 const NOTHING = /^(?:none|nothing|n\/a|-|no suggestions?)\b[.\s]*$/i;
+// "Suggestion 1: built and live." reports on one approved item: no list opens there (2026-11-30: a done report's lines became five new items).
+// Only an outcome word right after the number counts, so "Suggestion 1: fix the flaky test" is still read.
+const REPORTED = /^suggestion\s+\d{1,2}\s*:\s*(?:no (?:second )?(?:fix|build|copy)\b|(?:already |not )?(?:built|fixed|done|merged|deployed|shipped|covered|dropped)\b)/i;
 const END_HEAD = /^\s*(?:recommendation|should i\b|leftovers?\b|verification\b|status:|closing review)/i;
 
 // Pure. `no suggestions` on a line of its own (the only answer that leaves a session done).
@@ -55,6 +58,7 @@ export function suggestionsIn(text) {
     const raw = lines[i], l = raw.trim().replace(/^[#>⏺●]+\s*/, '');
     const bullet = BULLET.exec(raw.replace(/^\s*[⏺●]\s+/, ''));
     if (!bullet) {
+      if (REPORTED.test(l)) { open = null; continue; }
       const own = HEAD_OWN.exec(l), any = !own && HEAD_ANY.test(l);
       // a bare word ("Smaller") is a heading only when a list follows it
       if ((own && (l.includes(':') || /^(?:worth doing|smaller)\b/i.test(l))) || any) {

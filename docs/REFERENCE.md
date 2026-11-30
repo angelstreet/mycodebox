@@ -3576,7 +3576,7 @@ reflection reply.
 
 - **What becomes an item:** every bullet or numbered line under a suggestions heading (`Suggestions`, `Worth doing`, `Smaller`,
   `Possible improvements`, `Ideas`, or any line naming improvements / suggestions that ends in `:`) in a turn that ends `done`, `needs-owner`
-  or `needs-manager` (`suggestionsIn`; 15 of 2,875 past hand-over turns matched on 2026-11-26). A heading about improvements already made (shipped, built, merged, release note) is not one. Running
+  or `needs-manager` (`suggestionsIn`; 15 of 2,875 past hand-over turns matched on 2026-11-26). A heading about improvements already made (shipped, built, merged, release note) is not one. Nor is a report on one approved item: `Suggestion <n>:` followed at once by an outcome (built, fixed, merged, covered, no second fix, ...) opens no list (2026-11-30: a done report came back as five new items). Running
   and waiting turns and turns from before the rule are not read. An item listed again is the same item.
 - **Items leave only by the owner's answer** (for a session the manager started, the manager's too: [below](#sessions-the-manager-started-owner-2026-11-26)). Dropping the list, or writing `no suggestions` later, removes nothing. `no suggestions` counts
   only as the reply to the question, with no open item.
