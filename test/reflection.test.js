@@ -9,7 +9,7 @@ import { createGoalGate, reflectionEligible } from '../goal-check.js';
 import { createDoneCheck } from '../done-check.js';
 import { createFinalAccept } from '../final-accept.js';
 import { isReflectionAsk, reflectionQuestion, ASK_WORDS } from '../reflection.js';
-import { ambiguousAnswer, bareNumbersOk, createSuggestions, suggestionsIn, saysNoSuggestions, answersOf, isOwnerTyped, createTypedLog } from '../suggestions.js';
+import { roundLineOf, provenItems, ambiguousAnswer, bareNumbersOk, createSuggestions, suggestionsIn, saysNoSuggestions, answersOf, isOwnerTyped, createTypedLog } from '../suggestions.js';
 import { createGoalStore, approvedRound, worthAGoal } from '../goal-check.js';
 import { MAX_ASKS_PER_TICK, ASK_MAX_LOAD_PER_CORE } from '../done-check.js';
 import { displayState } from '../public/state.js';
@@ -321,8 +321,61 @@ test('each yes starts its work at once, keeps the unfinished approvals in the ne
   const first = r.ledger.ownerMessage('a', 'yes 2');
   assert.deepEqual([first.open, first.approved.map((i) => i.n)], [2, [2]], 'two items still open, and the approved one starts');
   assert.deepEqual(r.ledger.ownerMessage('a', 'yes 1').approved.map((i) => i.n).sort(), [1, 2]);
-  r.ledger.asked('a', DONE);   // the approved work's done was accepted
+  // the approved work's done was accepted, each item a passing line of its round
+  r.ledger.asked('a', VERIFIED, { parts: r.ledger.get('a').items.slice(0, 2).map(roundLineOf), doneAt: r.now() + 1 });
   assert.deepEqual(r.ledger.ownerMessage('a', 'yes 3').approved.map((i) => i.n), [3]);
+});
+
+test('provenItems: only an approved item that is a line of the accepted goal with a passing row counts', () => {
+  const items = [{ n: 1, text: 'first: with a colon' }, { n: 2, text: `second ${'long '.repeat(40)}` }, { n: 8, text: 'never in a round' }];
+  const parts = [roundLineOf(items[0]), roundLineOf(items[1]).slice(0, 120)];
+  assert.deepEqual([...provenItems(VERIFIED, parts, items)], [[1, 1], [2, 2]]);
+  assert.deepEqual([...provenItems(VERIFIED.replace('2. pass', '2. dropped by owner'), parts, items)], [[1, 1]]);
+  assert.deepEqual([...provenItems(DONE, parts, items)], [], 'no Verification block');
+  assert.deepEqual([...provenItems(VERIFIED, PARTS, items)], [], 'another goal');
+  assert.deepEqual([...provenItems(VERIFIED, parts, [{ n: 1, text: 'a different item under the same number' }])], []);
+});
+
+test('the real gate: an approval that never became a round line stays open after the accepted done, and the manager is told once', async () => {
+  const dir = tmp('reflect-proof-'), goals = createGoalStore({ stateDir: dir });
+  goals.capture('a', `Goal: ${GOAL}\nDone when:\n1. ${PARTS[0]}\n2. ${PARTS[1]}`, 'cbsession');
+  const r = rig({ goalOf: async () => goals.get('a')?.goal || '', partsOf: async () => goals.get('a')?.parts || [] });
+  const dc = r.check({ goalEntryOf: (n) => goals.get(n) });
+  r.turn(VERIFIED); await dc.tick();
+  r.turn(ANSWER); r.read(ANSWER);
+  await approvedRound({ goals, gate: r.gate, ledger: r.ledger, name: 'a', approved: r.ledger.ownerMessage('a', 'yes 2').approved });
+  r.ledger.ownerMessage('a', 'no 3');
+  r.advance(60e3);
+  // item 1 is approved, but its round never reaches the session (the app-269-mac case)
+  r.ledger.ownerMessage('a', 'yes 1');
+  r.turn('Verification:\n1. pass — int-1a1cbfa071\n' + DONE.replace('catch-up fixed', 'suggestion 2 built')); await dc.tick();
+  assert.match(r.sent.at(-1)[1], /^Reflection \(/);
+  const item = (n) => r.ledger.get('a').items.find((i) => i.n === n);
+  assert.deepEqual([item(2).built, item(2).proof.line], [true, 1]);
+  assert.deepEqual([item(1).built, !!item(1).missed], [undefined, true]);
+  const open = r.ledger.backlog(() => true);
+  assert.deepEqual(open.map((b) => [b.session, b.n, b.missed, b.told]), [['a', 1, true, null]]);
+  r.ledger.backlogTold(open);
+  assert.ok(r.ledger.backlog(() => true)[0].told, 'still listed, not told again');
+  assert.deepEqual(createSuggestions({ stateDir: r.dir }).backlog(() => true).map((b) => !!b.told), [true], 'across a restart');
+  r.ledger.drop('a');
+  assert.deepEqual(r.ledger.backlog(() => true).map((b) => [b.n, !!b.told, b.gone]), [[1, true, true]], 'the session closing does not prompt again');
+});
+
+test('asked: no evidence builds nothing; an approval newer than the done waits; a new round that takes an item clears its mark', () => {
+  const r = rig();
+  r.turn(ANSWER); r.read(ANSWER);
+  r.ledger.ownerMessage('a', 'yes 1');
+  const before = r.now() + 1;
+  r.advance(60e3);
+  r.ledger.ownerMessage('a', 'yes 2');
+  r.ledger.asked('a', DONE, { doneAt: before });
+  assert.deepEqual(r.ledger.get('a').items.slice(0, 2).map((i) => [!!i.built, !!i.missed]), [[false, true], [false, false]]);
+  r.ledger.newRound('a', [1, 2]);
+  assert.deepEqual(r.ledger.backlog(() => true), []);
+  r.ledger.asked('a', VERIFIED, { parts: r.ledger.get('a').items.slice(0, 2).map(roundLineOf), doneAt: r.now() + 1 });
+  assert.ok(r.ledger.get('a').items.slice(0, 2).every((i) => i.built && !i.missed));
+  assert.deepEqual(r.ledger.backlog(() => false), []);
 });
 
 test('a command that printed a list is not the session speaking: only what follows the last tool call is read', () => {

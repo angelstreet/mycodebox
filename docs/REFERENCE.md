@@ -3061,6 +3061,12 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
   `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
   manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
+- **Built needs evidence (owner, 2026-11-30):** an accepted done alone marks nothing built. When the reflection question follows it,
+  an approved item becomes `built` (with `proof: {at, line, done}`) only if it is a Done-when line of the accepted goal and that line's
+  `Verification:` row is `pass` (`suggestions.js` `provenItems`). Any other item approved before that done (never sent, beyond a round's
+  8 lines, a replaced goal, a `dropped` row) is marked `missed`: it stays unbuilt and joins `backlog` (`missed: true`) while its session
+  still runs, with the same single manager event. A later round that takes the item as a line clears the mark. A session's own
+  "built and merged" listing still records an unanswered or parked item as built, as before. Items marked built earlier are not rechecked.
 
 #### No done while a suggestion has no yes / no (owner, 2026-11-26, `suggestions.js`)
 

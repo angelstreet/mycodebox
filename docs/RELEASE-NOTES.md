@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An approved suggestion only counts as built when there is proof** — an accepted "done" used to mark every approved suggestion as built, including one that never reached its session. Now it must be a checked line of the finished work; otherwise it stays open and the manager is told once. · area: suggestions
+
 - **A "needs manager" card says why** — the card header only said "needs manager" and the pane had to be read for the reason (the board row already showed it); the reason now sits under the header of the grid and full card · area: dashboard
 
 - **Test sessions no longer reach the manager** — a throwaway test session now adds nothing to the manager's event feed, so the manager is not woken or reminded about it, and its stops make no model call; a bug it files is still sent · area: manager
