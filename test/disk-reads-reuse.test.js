@@ -2,13 +2,14 @@
 // ledger, the decision records) are read from disk again only when they change, and every change is still seen at once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, appendFileSync, renameSync, utimesSync, chmodSync, rmSync } from 'node:fs';
+import { writeFileSync, appendFileSync, renameSync, utimesSync, chmodSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { createTextCache } from '../json-file-cache.js';
 import { createTasks } from '../tasks.js';
 import { readLedger } from '../owner-asks.js';
 import { createDecisionStore } from '../session-decision-store.js';
+import { readJsonl } from '../scorecard.js';
 
 const old = (f) => { const t = new Date(Date.now() - 5000); utimesSync(f, t, t); };   // past the racy window, as a settled file is
 const notRoot = process.getuid?.() !== 0;
@@ -69,4 +70,28 @@ test('decision store: records appended after the first load are listed by the ne
   writeFileSync(f, row('2026-01-03T00:00:00Z', 'rotated'));
   t = 200;
   assert.deepEqual((await store.get()).items.map((x) => x.a), ['rotated']);
+});
+
+test('scorecard reads: a later since-read skips the old start of the file and still matches a read from the start', async () => {
+  const d = tmp('since'), f = join(d, 'usage-ledger.jsonl'), copy = join(d, 'copy.jsonl');
+  const row = (ts, id) => JSON.stringify({ ts: 1_000_000_000_000 + ts, id, pad: 'é'.repeat(100) }) + '\n';
+  const since = (n) => ({ since: 1_000_000_000_000 + n, silent: true });
+  writeFileSync(f, Array.from({ length: 50 }, (_, i) => row(i, `r${i}`)).join(''));
+  const ids = async (file, n) => (await readJsonl(file, since(n))).map((r) => r.id);
+  const same = async (n, why) => { writeFileSync(join(d, 'tmp'), readFileSync(f)); renameSync(join(d, 'tmp'), copy);   // a new inode: no floor
+    assert.deepEqual(await ids(f, n), await ids(copy, n), why); };
+  await same(30, 'first read'); await same(40, 'later window');
+  appendFileSync(f, row(5, 'late-old') + row(60, 'new')); await same(40, 'an old row appended late stays out, a new one is in');
+  await same(10, 'an earlier window reads from further back');
+  assert.equal((await ids(f, 0)).length, 52);
+  // proof that the start is skipped: a row changed in place before the saved offset is not looked at again
+  await ids(f, 30);
+  const text = readFileSync(f, 'utf8').split('\n');
+  text[10] = text[10].replace('1000000000010', '1000000000099');
+  writeFileSync(f, text.join('\n'));
+  assert.ok(!(await ids(f, 35)).includes('r10'), 'not read again');
+  writeFileSync(f, row(99, 'rewritten') + row(1, 'old'));
+  assert.deepEqual(await ids(f, 40), ['rewritten'], 'a shorter, rewritten file is read from the start');
+  writeFileSync(join(d, 'n'), row(70, 'replaced') + readFileSync(f, 'utf8')); renameSync(join(d, 'n'), f);
+  assert.deepEqual(await ids(f, 45), ['replaced', 'rewritten']);
 });
