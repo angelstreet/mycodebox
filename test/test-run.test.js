@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -72,7 +72,7 @@ test('select: every browser file of this repo is reached by some test, without t
 });
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-const held = (dir) => readdirSync(dir).sort();
+const held = (dir) => readdirSync(dir).filter((f) => f.startsWith('slot-')).sort();
 
 test('ticket: the last slot is the lane\'s, every other run shares the rest', () => {
   assert.deepEqual(slotsFor(2, false), [0]);
@@ -152,6 +152,36 @@ test('ticket: between two lane runs the kept slot is marked so that an older che
   const one = tmp('slots-');
   (await ticket({ dir: one, slots: 1, lane: true, log: quiet }))();
   assert.deepEqual(held(one), [], 'a single slot is shared: never kept');
+});
+
+// 2026-11-30: with no order, whoever polled first after a slot was freed took it, and one run waited 2 h while later ones got in.
+test('ticket: waiting runs get the freed slot in the order they came, a newcomer does not pass them', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'test-run-queue-'));
+  const quiet = () => {};
+  const holder = await ticket({ dir, slots: 2, log: quiet });
+  const order = [];
+  const take = (name, pollMs) => ticket({ dir, slots: 2, log: quiet, pollMs }).then((release) => { order.push(name); release(); });
+  const first = take('first', 150);
+  await new Promise((r) => setTimeout(r, 20));
+  const second = take('second', 5);
+  await new Promise((r) => setTimeout(r, 20));
+  holder();
+  const newcomer = take('newcomer', 5);
+  await Promise.all([first, second, newcomer]);
+  assert.deepEqual(order, ['first', 'second', 'newcomer']);
+  assert.deepEqual(readdirSync(dir), [], 'nobody leaves a place in the queue behind');
+});
+
+test('ticket: the place of a run that died waiting is dropped, and the lane takes no place', async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'test-run-queue-'));
+  const quiet = () => {};
+  const dead = path.join(dir, 'wait-000000000000001-999999999');
+  writeFileSync(dead, '');
+  const session = await ticket({ dir, slots: 2, log: quiet, pollMs: 5 });
+  assert.equal(existsSync(dead), false);
+  writeFileSync(path.join(dir, `wait-000000000000002-${process.pid}`), '');   // a session still waiting
+  (await ticket({ dir, slots: 2, lane: true, log: quiet, pollMs: 5 }))();
+  session();
 });
 
 test('ticket: a dead holder is taken over', async () => {

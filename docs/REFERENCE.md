@@ -2307,7 +2307,10 @@ sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on
 it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
 state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
 queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
-`TEST_SLOTS=1` nothing is reserved. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
+`TEST_SLOTS=1` nothing is reserved. Waiting runs other than the lane's take turns in the order they came (2026-11-30: with no
+order one run waited 2 h while later ones got in): each keeps a file `wait-<arrival ms>-<pid>` there and rewrites it on every poll,
+only the oldest one may take a freed slot, and a new run does not pass a waiter. The place of a dead run, or one not rewritten for
+60 s, is dropped. A checkout made before the queue takes no place and can still get in first until it has merged main. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
 `slot-1` is free) instead of an empty place: a checkout made before the reservation reads no pid there, so it neither opens the slot nor takes it over, and only a lane run does. Without the mark (before
 the first lane run, after a reboot, after a lane run that was killed) such a checkout can still take either slot until it has
 merged main; the lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
