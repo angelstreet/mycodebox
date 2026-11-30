@@ -284,7 +284,9 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **Suggestions left to the owner** (`suggestion-plain.js`): each is rewritten in everyday words by one Opus call, because the session that
   listed it has finished. The same word list checks the text; a refused one is sent back to that writer once. After 3 failed tries the session's
   own words show; a writer that cannot be reached costs no try (asked again by the 5-min sweep). The list shows the everyday text (the original is
-  the row's hover text) and one line: yes builds it, no drops it, no answer means it is not built and nothing waits.
+  the row's hover text) and one line: yes builds it, no drops it, no answer means it is not built and nothing waits. Approvals not yet passed to
+  their Mac session are rewritten the same way (also once the session is gone); that line then names the rows it covers, and each approved row
+  says its own: yes keeps it, no drops it, no answer leaves it approved (the owner's own approval has nothing to answer).
 - **Manager lines**: a card's reason and its tooltip start with "Not for you (manager)" / "for the manager, not for you".
 
 ## 9. How the numbers in section 2 were made

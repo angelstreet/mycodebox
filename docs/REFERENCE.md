@@ -3670,7 +3670,7 @@ reflection reply.
   session reported it sent, or the session answered); the owner's yes typed in the Mac session itself (recorded by its Stop hook); or the
   item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them in `.undelivered` of `GET /api/suggestions`
   and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), each row of its list says **Approved by**
-  you / the manager / Opus / Fable and "Not delivered to the Mac session yet", and the phone chip counts them. A row that is not the owner's
+  you / the manager / Opus / Fable and "Not delivered to the Mac session yet" with what each answer and no answer do (in everyday words, READER-SUMMARY), and the phone chip counts them. A row that is not the owner's
   approval has **Yes / No** (owner 2026-11-30), `POST /api/suggestions/owner` from the dashboard: yes makes the approval the owner's (it stays
   undelivered), no closes it as dropped; either way the manager gets an event, and a no says not to pass it on. The manager event for such an approval ends with how to record the delivery. Items approved
   before this rule have no confirmation and show as undelivered too.
