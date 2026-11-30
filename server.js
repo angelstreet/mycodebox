@@ -1420,6 +1420,7 @@ const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => 
     onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'code-review-trial'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the code review trial' }).catch(() => {}); } }),
   send: (name, text) => harnessSend(name, text), log: { error: (...a) => console.error(...a) } });
 const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
+  isReopened: (t) => !!tasks.openReopen(t),
   onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), source: e.source }) });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
 function promptTextOf(ref) {

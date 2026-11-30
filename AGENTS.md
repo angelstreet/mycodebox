@@ -182,6 +182,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
     its own session with `scripts/manager-ask.js --source <s> ...`; such a session's own owner ask is refused.
   - the manager closes it once it is really done (done accepted, no suggestion open): the event `<s>:ready-to-close` arrives once (owner 2026-11-26: "it is your
     session if done you have to close it"). Nothing closes it automatically.
+  - a new session that takes over a **reopened task** is started with `cbsession -R <task-id>`, so it keeps the id and the tester's verdict
+    closes that reopen ([REFERENCE](docs/REFERENCE.md#task-id-harness-v2-step-1-2026-11-29)).
   - **the requester closes** (owner 2026-11-29: "if I ask manager create a session I am the one asking and I should be closing it ... if manager
     or any other agent create a session on their own will they should close it and handle it"): a session the owner explicitly asked for
     ("start a session for X", not "focus on X") is started with `cbsession -O`; it records `requestedBy: owner`, gets no `ready-to-close` and
