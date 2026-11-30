@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A warning for crowded task checks** — when a new task puts several numbered parts in one check, whoever starts it and the session doing it are told, since any failed part would read as that one check · area: harness
+
 - **Closing a session now removes its worktree when that loses nothing** (merged, nothing unsaved, nothing else using it), and the daily cleanup removes old temporary files, trash older than 14 days and MiniMax task logs older than 30 days, so the coding machine stops filling with leftovers · area: harness
 
 - **Automatic done-check reminders no longer arrive on top of another message** — every reminder and question now waits 2 minutes after the session last received anything, not only the summary reminder, then goes out by itself · area: sessions

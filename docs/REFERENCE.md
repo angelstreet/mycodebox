@@ -2204,6 +2204,12 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
+**A "Done when" line with several numbered parts** is checked as one line, so a failure of any part reads as that line's
+number. When a task is opened with one (`(1) .. (2)`, `1) .. 2)` or `1. .. 2.` in turn, after punctuation), `bundleWarning`
+(`goal-check.js`) is said: by `cbsession` on stderr and at the end of the brief, at the top of an approved round's recorded
+list, and in the server log and the task's `goal` record (`warning`). Nothing is refused. A whole list written on one line is
+still split into its own lines and warns nothing.
+
 **A reopen fixed under another task** (owner rule 2026-11-27: approved tester suggestion, 2026-11-30). A tester reopen is also
 closed by a tester pass of another task, when that task is linked to it and the tester confirms it. Linking, from the fixing
 task's session and before its integrate request (the reopen message to the developer names the command):

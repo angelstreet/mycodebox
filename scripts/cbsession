@@ -343,6 +343,11 @@ GOAL_RULE
   # Shared pages (owner 2026-11-28): Artifacts and Claude Docs are private to one of three Claude accounts; the dashboard serves pages to the owner
   printf '\n%s\n' '**Pages for the owner** (owner 2026-11-28): publish any page, mockup or report with `page publish <file.html|file.md|folder>` and give the URL it prints (stable: publish again to update it; list at /p/). Never a claude.ai Artifact or a Claude Doc: they are private to one of our three Claude accounts.'
 } >> "$P"
+# A brief whose "Done when" line bundles numbered parts: said to whoever starts it, and to the session itself (goal-check.js bundleWarning)
+if command -v node >/dev/null; then
+  BW=$(node "$(dirname "$(readlink -f "$0")")/done-when-warning.js" "$P" 2>/dev/null) || BW=
+  if [ -n "$BW" ]; then echo "cbsession: $BW" >&2; printf '\n%s\n' "$BW" >> "$P"; fi
+fi
 # Record who started this session (owner, 2026-10-18): env CBSESSION_BY if the caller set it; else the tmux session
 # name of the calling pane ($TMUX_PANE -> `tmux display -p -t $TMUX_PANE '#S'`) so a session started by another
 # session is recorded as that session; else 'cbsession' (a manual terminal run, owner by default).
