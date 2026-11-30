@@ -492,6 +492,8 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     if (mode() === 'dry') { Object.assign(e, { sig, at: now() }); await note({ dry: true, session: s.name, kind: d.kind }); await save(); return { ...d, dry: true }; }
     return d;
   }
+  // the caller could not type d.message. Only the missing-reply reminder is claimed before the send, so only it is given back
+  async function unsent(name, d) { if (d.kind === 'reflect-missing') ledger.releaseMissing(name); }
   // the caller delivered d.message to the session
   async function sent(name, d) {
     await load();
@@ -543,5 +545,5 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   }
   // a new session took the name: nothing of the old one's counts
   async function drop(name) { await load(); if (st.s[name]) { delete st.s[name]; await save(); } }
-  return { evaluate, openSuggestions, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop, closedAt, acceptedAfter, refused };
+  return { evaluate, openSuggestions, unsent, openCount: (name) => ledger.openOf(name).length, sent, snapshot, forget, drop, closedAt, acceptedAfter, refused };
 }

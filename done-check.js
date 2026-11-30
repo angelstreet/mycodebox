@@ -859,7 +859,7 @@ export function createDoneCheck({
           if (d.kind === 'capped') { goalCheck.capped.push(s.name); continue; }
           if (!d.message || d.dry || (d.bounce && !room)) continue;
           try { await send(s.name, d.message); await goalGate.sent(s.name, d); if (d.bounce || !askRoom) nudged++; else asks++; (d.reflect ? goalCheck.reflected : d.bounce ? goalCheck.bounced : d.kind === 'ask' ? goalCheck.asked : goalCheck.suggestions).push(s.name); }
-          catch (e) { log.error?.('[done-check] send goal check', s.name, e.message); }
+          catch (e) { log.error?.('[done-check] send goal check', s.name, e.message); await goalGate.unsent?.(s.name, d); }
         }
       }
       await save(st);
