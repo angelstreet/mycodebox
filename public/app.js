@@ -46,6 +46,8 @@ import { createLiveSync, nextWarm } from '/reader-sync.js';
 import { promptBoxOf } from '/reader-prompt.js';
 import { liveTailOf } from '/reader-live.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
+import { mountSidePanel } from '/side-panel.js';
+import { findPrompt } from '/side-panel-model.js';
 
 const $  = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
@@ -163,6 +165,7 @@ const normLayout = (x) => ({
   collapsed: Array.isArray(x?.collapsed) ? x.collapsed : [],
   hidden: Array.isArray(x?.hidden) ? [...new Set(x.hidden.filter((n) => typeof n === 'string'))] : [],
   groupBy: x?.groupBy === 'project' ? 'project' : '',
+  favDirs: Array.isArray(x?.favDirs) ? x.favDirs.filter((p) => typeof p === 'string') : [],
 });
 state.layout = normLayout(null);
 let layoutTimer = 0, layoutDirty = false;
@@ -173,9 +176,18 @@ function saveLayout() {
   layoutDirty = true;
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
-    fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(state.layout) })
+    fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...state.layout, favDirs: undefined }) })   // favorites have their own PUT: an old tab must not undo them
       .then((r) => { if (r.ok) layoutDirty = false; }).catch(() => {});
   }, 400);
+}
+// A star in the New session picker: saved at once and alone. Back to the old list when the server did not take it.
+async function toggleFavDir(path, redraw) {
+  const put = (favDirs) => { state.layout.favDirs = favDirs; lsSet('ghosty.layout', JSON.stringify(state.layout)); redraw(); };
+  const before = state.layout.favDirs;
+  const next = before.includes(path) ? before.filter((p) => p !== path) : [...before, path];
+  put(next);
+  const r = await fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ favDirs: next }) }).catch(() => null);
+  if (!r?.ok) { put(before); toast('favorite not saved'); }
 }
 async function loadLayout() {
   if (layoutDirty) return;
@@ -1065,6 +1077,7 @@ function connectSession(session) {
         } else writeToTerm(msg.session, msg.pane, { cols: msg.cols, rows: msg.rows });
       } else if (msg.type === 'transcript') {   // the session file was just written: the reader follows it now (transcript-watch.js)
         if (visibleReader(msg.session)) liveReader.poke(msg.session);
+        sidePanel?.poke(msg.session);
       }
     } catch {}
   };
@@ -2321,6 +2334,7 @@ function parkable(n) {
   return ag === 'claude' || ag === 'codex' || ag === 'minimax' || ag === 'bash';
 }
 function syncSide() {
+  sidePanel?.sync();
   // which sessions are on screen right now: the focused one always; in the grid, every visible card
   const shownNames = new Set(state.mode === 'grid' ? [...els.gridPane.children].map((c) => c.dataset.session) : state.mode === 'card' && state.active ? [state.active] : []);
   const editing = !!els.sessionList.querySelector('li.editing');
@@ -2449,6 +2463,7 @@ function buildCell(s) {
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
       <button class="fsz" aria-label="Text size: medium" title="Text size: S / M / L">M</button>
+      <button class="spb" aria-label="Session panel" title="Open or close the session panel">${icon('panel-right', 14)}</button>
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
@@ -2463,6 +2478,7 @@ function buildCell(s) {
       <button data-j="bottom" aria-label="Jump to newest output" title="Bottom (newest)">${icon('arrow-down-to-line', 15)}</button>
     </div>`;
   cell.querySelector('.rd').onclick = (e) => { e.stopPropagation(); cell.classList.remove('doc-on'); toggleReader(); };
+  cell.querySelector('.spb').onclick = (e) => { e.stopPropagation(); sidePanel?.toggle(); };
   cell.querySelector('.td').onclick = (e) => { e.stopPropagation(); toggleTaskDoc(cell, s.name); };
   // QF-12: lock the card so nav taps keep it focused. Click toggles n in state.lockedSessions;
   // the actual focus guard lives in focusSession() so every entry point (list row, tab,
@@ -3446,6 +3462,36 @@ function syncList() {
   }
 }
 
+// ---------- the single card's right panel (side-panel.js) ----------
+var sidePanel = null;   // var: syncSide() may run before the mount below
+// a prompt picked in the panel: the card shows its conversation there, loading the older part when needed
+async function jumpToPromptIn(n, text, newerSame) {
+  if (state.mode !== 'card') openCard(n);
+  if (!readerOn(n)) toggleReader();
+  const cell = cardCell(n), el = cell?.querySelector('.reader'), c = state.replies.get(n);
+  if (!el || !c) { toast('the conversation is still loading'); return; }
+  const find = () => { const q = [...el.querySelectorAll('.rq.me')], i = findPrompt(q.map((x) => x.textContent), text, newerSame); return i < 0 ? null : q[i]; };
+  let target = find();
+  if (!target && c.full == null) { await switchReaderMode(n, 'more'); target = find(); }
+  if (!target && c.fullPartial) { await loadOlderConversation(n); target = find(); }
+  if (!target) { toast('that prompt is older than the loaded conversation', 2600); return; }
+  for (let d = target.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+  el._busyUntil = Date.now() + 2500;   // no repaint under the jump
+  el.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 8) });
+  target.classList.remove('rq-flash'); void target.offsetWidth; target.classList.add('rq-flash');
+}
+function mountPanel() {
+  sidePanel = mountSidePanel({
+    main: els.main,
+    target: () => ({ phone: phoneView.matches, width: innerWidth, mode: state.mode, active: state.active && state.sessions.some((s) => s.name === state.active) ? state.active : null,
+      gridNames: [...els.gridPane.querySelectorAll(':scope > .cell')].map((c) => c.dataset.session), reading: state.reading }),
+    onJump: jumpToPromptIn,
+    openFile: (session, path) => openFilePanel({ session, path }),
+    label: displayName,
+  });
+  sidePanel.sync();
+}
+
 // ---------- sync (status tick) ----------
 function syncAll() {
   if (state.mode === 'card' && phoneView.matches && !state.active) renderCard();
@@ -3514,6 +3560,7 @@ function setReading(on) {
   on = !!on && state.mode === 'card';
   if (state.reading === on) return;
   state.reading = on;
+  queueMicrotask(() => sidePanel?.sync());
   document.body.classList.toggle('reading', on);
   try {
     if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
@@ -3557,6 +3604,7 @@ function setMode(mode) {
   els.main.classList.add(`view-${mode}`);
   document.body.dataset.mode = mode;
   syncTitle();
+  queueMicrotask(() => sidePanel?.sync());
   for (const b of $$('.mode-btn')) b.classList.toggle('on', b.dataset.mode === mode);
   // size buttons are always visible; highlighted only while the grid is shown
   for (const b of $$('.size-btn')) b.classList.toggle('on', Number(b.dataset.size) === 1 ? mode === 'card' : mode === 'grid' && Number(b.dataset.size) === state.gridSize);
@@ -5539,10 +5587,12 @@ function openNewSession() {
       const q = search.value.trim().toLowerCase();
       const rec = recentDirs();
       const rank = (d) => { const i = rec.indexOf(d.path); return i < 0 ? 99 : i; };
+      const favs = state.layout.favDirs, isFav = (d) => favs.includes(d.path);
       const items = projects().filter((d) => !q || d.path.toLowerCase().includes(q) || (d.name || '').toLowerCase().includes(q))
-        .sort((x, y) => rank(x) - rank(y) || (x.name || '').localeCompare(y.name || ''));
+        .sort((x, y) => isFav(y) - isFav(x) || rank(x) - rank(y) || (x.name || '').localeCompare(y.name || ''));
       const typed = /^\//.test(q) && !items.some((d) => d.path.toLowerCase() === q) ? `<button type="button" class="uci" data-p="${escapeHtml(search.value.trim())}"><b>use path</b> <span class="dim">${escapeHtml(search.value.trim())}</span></button>` : '';
-      list.innerHTML = typed + (items.map((d) => `<button type="button" class="uci${d.path === cwdIn.value ? ' on' : ''}" data-p="${escapeHtml(d.path)}">${rank(d) < 99 ? '<i class="rec">●</i> ' : ''}<b>${escapeHtml(d.name || baseName(d.path))}</b>${d.branch ? ` <em>${escapeHtml(d.branch)}</em>` : ''}<small>${escapeHtml(d.path)}</small></button>`).join('')
+      const star = (d) => `<button type="button" class="nsfav${isFav(d) ? ' on' : ''}" data-fav="${escapeHtml(d.path)}" aria-pressed="${isFav(d)}" aria-label="Favorite ${escapeHtml(d.name || baseName(d.path))}" title="${isFav(d) ? 'remove from favorites' : 'add to favorites'}">${icon('star', 16)}</button>`;
+      list.innerHTML = typed + (items.map((d) => `<div class="nsitem"><button type="button" class="uci${d.path === cwdIn.value ? ' on' : ''}" data-p="${escapeHtml(d.path)}">${rank(d) < 99 ? '<i class="rec">●</i> ' : ''}<b>${escapeHtml(d.name || baseName(d.path))}</b>${d.branch ? ` <em>${escapeHtml(d.branch)}</em>` : ''}<small>${escapeHtml(d.path)}</small></button>${star(d)}</div>`).join('')
         || (typed ? '' : '<div class="sheet-empty">no project matches</div>'));
     };
     const pick = (p) => {
@@ -5555,7 +5605,7 @@ function openNewSession() {
       suggest();
     };
     projBtn.onclick = (e) => { e.stopPropagation(); const open = panel.classList.contains('hidden'); panel.classList.toggle('hidden', !open); if (open) { search.value = ''; drawDirs(); search.focus(); } };
-    panel.onclick = (e) => { e.stopPropagation(); const b = e.target.closest('.uci'); if (b) pick(b.dataset.p); };
+    panel.onclick = (e) => { e.stopPropagation(); const s = e.target.closest('.nsfav'); if (s) { toggleFavDir(s.dataset.fav, () => { const top = list.scrollTop; drawDirs(); list.scrollTop = top; }); return; } const b = e.target.closest('.uci'); if (b) pick(b.dataset.p); };
     search.oninput = drawDirs;
     body.addEventListener('click', (e) => { if (!e.target.closest('.nsproj')) panel.classList.add('hidden'); });
     nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); };   // emptied again: back to automatic
@@ -5658,6 +5708,7 @@ function openNewSession() {
     suggest();
     fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); } }).catch(() => {});
     dirs = cachedDirs();                        // instant when this browser has seen the list before
+    loadLayout().then(drawDirs);                // stars set on another device
     // last project (when it is still a main checkout), else virtualpytest
     const preselect = () => {
       if (cwdIn.value && projects().some((d) => d.path === cwdIn.value)) return;
@@ -6467,6 +6518,7 @@ if ('serviceWorker' in navigator) {
   setMode(state.mode);
   hideInstallIfInstalled();
   mountPopup();    // bottom-right popup for sessions that need the owner
+  mountPanel();    // the single card's right panel
   await fetchInitial();
   if (openPlat) openPlatforms();
   connectStatus();

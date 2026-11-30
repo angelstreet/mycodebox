@@ -10,7 +10,7 @@ import { proofGapOf, ofThisRound, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
-import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
+import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
 import { summaryOf } from './public/reader-summary.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
@@ -284,7 +284,7 @@ export function createDoneCheck({
   integrationsOf = async () => [],   // (O) the session's merged lane requests: [{ id, repo, branch, files, subjects }]
   goalGate = null,   // goal-check.js createGoalGate: (H) below
   testerDoneOf = () => null,   // a tester's done is judged by its recorded verdict, not the tested task's lines (tester-worker.js)
-  goalEntryOf = () => null, listSessions: listSessionsAll = async () => [], liveNames = async () => (await listSessionsAll()).map((s) => s.name), timeBoxMode = () => 'dry', draftNow = async () => false,   // (K) Verification block per stored Done-when line; (L) time box wake (dry first)
+  goalEntryOf = () => null, listSessions: listSessionsAll = async () => [], liveNames = async () => (await listSessionsAll()).map((s) => s.name), timeBoxMode = () => 'dry', laneQueueOf = () => [], draftNow = async () => false,   // (K) Verification block per stored Done-when line; (L) time box wake (dry first)
   skipSession = () => false,   // (check-guard.js) sessions no check reads or types into
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
   finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
@@ -654,17 +654,20 @@ export function createDoneCheck({
         let e = null; try { e = await goalEntryOf(s.name); } catch { e = null; }
         const startAt = Date.parse(e?.at || ''), box = e?.timeBoxMs;
         if (!box || !Number.isFinite(startAt) || now() - startAt < box) continue;
+        const queued = laneWaitOf(laneQueueOf(s.name), startAt, now(), box);
+        if (now() - startAt - queued < box) continue;
+        const spent = { boxMin: Math.round(box / 6e4), elapsedMin: Math.round((now() - startAt) / 6e4), ...(queued >= 6e4 ? { laneWaitMin: Math.round(queued / 6e4) } : {}) };
         const tb = (st.toldBox[s.name] ||= {});
         if (tb.accepted === e.at) continue;
         const ended = /^(?:done|failed|needs-manager|needs-owner)$/i.test(lastStatusOf(s.text || '')?.kind || '');
         if (!tb.woke) {
-          if (tbMode === 'dry') { tb.woke = now(); tb.dry = true; await note({ dry: true, session: s.name, timeBox: 'reached', boxMin: Math.round(box / 6e4), elapsedMin: Math.round((now() - startAt) / 6e4) }); continue; }
+          if (tbMode === 'dry') { tb.woke = now(); tb.dry = true; await note({ dry: true, session: s.name, timeBox: 'reached', ...spent }); continue; }
           // never into a finished session (the box only applies while work runs) nor over a draft the owner typed (bug-d84aa71b); the cached stall.draft
           // can lag, so the pane is read again right before the send (a failed read counts as a draft).
           if (/^done$/i.test(lastStatusOf(s.text || '')?.kind || '') || s.draft || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
           let live = true; try { live = !!(await draftNow(s.name)); } catch { live = true; }
           if (live) { await note({ session: s.name, timeBox: 'skipped-draft' }); continue; }
-          try { await send(s.name, timeBoxWakeMessage(box)); tb.woke = now(); nudged++; await note({ session: s.name, timeBox: 'wake', boxMin: Math.round(box / 6e4), elapsedMin: Math.round((now() - startAt) / 6e4) }); }
+          try { await send(s.name, timeBoxWakeMessage(box)); tb.woke = now(); nudged++; await note({ session: s.name, timeBox: 'wake', ...spent }); }
           catch (err) { log.error?.('[done-check] send time box', s.name, err.message); }
         } else if (!tb.mgr && !ended && now() - tb.woke >= TIMEBOX_GRACE_MS) {
           tb.mgr = now();

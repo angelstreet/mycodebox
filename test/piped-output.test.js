@@ -2,7 +2,9 @@
 // (bug-923421c6: `codebox-spawns --json` was cut off). Each command runs into a real shell pipe whose reader starts late.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -85,4 +87,39 @@ test('page list prints every page through a pipe', () => {
   assert.ok(out.length > BIG, `only ${out.length} bytes`);
   assert.equal(out.trim().split('\n').length, 800);
   assert.equal(code, 0);
+});
+
+test('lease-import delivers the whole plan through a pipe when it fails after printing it', async (t) => {
+  const leases = join(tmp, 'leases.json'), token = join(tmp, 'token');
+  writeFileSync(leases, JSON.stringify({ leases: Array.from({ length: 2000 }, (_, i) => ({ id: `L${i}`, env: 'dev', resource: `host-${i}`, agent: 'a'.repeat(80), expires: 4e9 })) }));
+  writeFileSync(token, 'fake\n');
+  // /refuse answers 409; anything else imports but reports one conflict
+  const server = createServer((req, res) => {
+    const refuse = req.url.startsWith('/refuse');
+    req.resume();
+    res.writeHead(refuse ? 409 : 200, { 'content-type': 'application/json', connection: 'close' });
+    res.end(JSON.stringify(refuse ? { code: 'refused' } : { leases: 1999, deploys: 0, skipped: [{ id: 'L0', conflict: true, reason: 'held' }] }));
+  }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${server.address().port}`;
+  // async: the fake service runs in this process
+  const run = (args) => new Promise((resolve, reject) => {
+    const codeFile = join(tmp, 'li-code');
+    execFile('sh', ['-c', '{ "$@"; echo $? > "$CODE_FILE"; } | { sleep 1; cat; }', 'sh', process.execPath, 'scripts/lease-import.js', '--leases', leases, '--apply', ...args],
+      { cwd: ROOT, maxBuffer: 64 * 1024 * 1024, timeout: 30000, env: { ...process.env, CODE_FILE: codeFile } },
+      (e, out) => (e ? reject(e) : resolve({ out, code: Number(execFileSync('cat', [codeFile], { encoding: 'utf8' })) })));
+  });
+  const cases = [
+    ['no --url', [], /lease L1999: .*\n$/],
+    ['unreadable token file', ['--url', url, '--token-file', join(tmp, 'absent')], /lease L1999: .*\n$/],
+    ['import refused', ['--url', `${url}/refuse`, '--token-file', token], /import failed: refused ?\n$/],
+    ['conflict', ['--url', url, '--token-file', token], /NOT imported \(conflict\) L0: held\n$/],
+  ];
+  for (const [name, args, end] of cases) {
+    const { out, code } = await run(args);
+    assert.ok(out.length > BIG, `${name}: only ${out.length} bytes`);
+    assert.match(out, end, name);
+    assert.equal(code, 1, name);
+  }
 });

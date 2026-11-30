@@ -30,6 +30,12 @@ export function tailLines(tail, { lines = 5, chars = 500 } = {}) {
   const t = (Array.isArray(tail) ? tail.join('\n') : String(tail ?? '')).split('\n').map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim()).slice(0, lines).join('\n');
   return t.length > chars ? `${t.slice(0, chars - 1)}…` : t;
 }
+// A printed approval command repeats the deploy that was asked: the approval is a new request and inherits no scope, so a command
+// without it merges and deploys nothing (2026-11-30). A self-deploy repo stores no scope: it deploys after every merge.
+export function deployFlag(r) {
+  const scope = one(r?.deployScope || r?.deploy);
+  return /^(frontend|server|host|full)$/.test(scope) ? ` --deploy ${scope}` : '';
+}
 const scopeOf = (n) => one(n.deployed?.scope || n.deploy || n.deployScope);
 const where = (r) => `${one(r.branch) || '?'} into ${one(r.target) || 'the target'}${r.sha ? ` at ${sha12(r.sha)}` : ''}`;
 
@@ -107,7 +113,7 @@ export function reviewCannotEvent(r) {
 // passed --approved-by itself was ignored (approvalRefused) and, told "run integrate request again", went round the queue a second
 // time for the same return (2026-11-28): say who approves and what to do instead.
 function approvalNext(n) {
-  const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager${n.branchSha ? ` --sha ${sha12(n.branchSha)}` : ''}`;
+  const cmd = `integrate request ${one(n.branch) || '<branch>'}${n.repo ? ` --repo ${one(n.repo)}` : ''}${n.origin === 'external' && n.externalLabel ? ` --mac ${one(n.externalLabel)}` : ''} --approved-by manager${n.branchSha ? ` --sha ${sha12(n.branchSha)}` : ''}${deployFlag(n)}`;
   const ignored = n.approvalRefused ? `Your --approved-by was ignored: ${one(n.approvalRefused.session) || 'this session'} is not a manager session. ` : '';
   return `${ignored}Only a manager session can approve it, from its own session: ${cmd}. Any other session: ask the manager, do not request it again yourself. The owner can also approve it on the dashboard (Integration).`;
 }
@@ -151,7 +157,7 @@ function stateText(r) {
       return `Integration ${id}: merged ${where(n)}${n.state === 'returned_after_deploy' && (n.deployed || n.selfDeploy) ? ' and deployed' : ''}, then returned to you: ${reason.replace(/[.\s]+$/, '')}. The merge stays live: fix it on a new commit and run integrate request again.\n${tailLines(n.tail, UI_LINES)}`;
     case 'returned': {
       const t = tailLines(n.tail, n.outcome === 'ui_review' ? UI_LINES : undefined);
-      const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : n.outcome === 'needs_approval' ? approvalNext(n) : 'Fix it on your branch and run integrate request again.';
+      const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : n.outcome === 'needs_approval' ? approvalNext(n) : n.outcome === 'main_red' ? 'Nothing to fix on your branch and nothing to do: the lane queues it again by itself when main moves (you are woken with that result); do not rebase, force-push or request it again.' : 'Fix it on your branch and run integrate request again.';
       return `Integration ${id} (${one(n.branch) || '?'}) returned: ${reason.replace(/[.\s]+$/, '')}. ${next}${t ? `\n${t}` : ''}`;
     }
     case 'merged_ci_red': return `Integration ${id}: merged ${where(n)} but CI is red (${reason.replace(/[.\s]+$/, '')}). The merge stays on ${one(n.target) || 'the target'}; the manager decides, do not revert it yourself.`;

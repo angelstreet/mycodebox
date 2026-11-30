@@ -4,13 +4,14 @@
 // A due task is a finding every day (the runner debounces it) until its row is removed, so a missed wake is not a lost task.
 // "command" is run only once the task is due and its output goes in the daily report. --today YYYY-MM-DD previews another day.
 // A task line deferred to a date (tasks.js, scripts/tester-defer) is due the same way, until a tester has looked at it or it is cleared.
+// A task line a tester held for unlanded requests that is still not judged a day later is a finding too (a part may never come).
 // Prints ONE JSON object on the last line: { summary, report, findings }.
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { dueDeferrals, FILE_NAME as TASKS_FILE } from '../tasks.js';
+import { dueDeferrals, pendingHolds, FILE_NAME as TASKS_FILE } from '../tasks.js';
 
 export const zurichDay = (now = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(now);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -22,8 +23,14 @@ const runCommand = (command) => {
 };
 
 // -> { summary, report, findings }. A row that cannot be read is a finding too: a task must not vanish on a typo.
-export function checkDated({ tasks = [], events = [], today = zurichDay(), run = runCommand } = {}) {
+export function checkDated({ tasks = [], events = [], today = zurichDay(), run = runCommand, now = Date.now() } = {}) {
   const findings = [], lines = [];
+  for (const h of pendingHolds(events).filter((x) => now - Date.parse(x.at) >= 86400000)) {
+    const which = h.lines.map((l) => l.line).join(', ');
+    lines.push(`- ${h.task} line(s) ${which}: held since ${String(h.at).slice(0, 10)} for unlanded requests`);
+    findings.push({ key: `dated:held:${h.task}:${h.request}`, title: `${h.task} line(s) ${which} still wait on unlanded requests`,
+      body: `Held since ${h.at} on ${(h.parts || []).map((p) => `${p.id} (${p.state} then)`).join(', ')}. See integrate status. A request that will not come: scripts/tester-defer --request ${h.request} --release <its id> --why "..." --by manager-agent.` });
+  }
   const lineDue = dueDeferrals(events, today);
   for (const d of lineDue) {
     lines.push(`- ${d.task} line ${d.line}: deferred until ${d.until} (DUE) ${d.lineText}`);

@@ -353,11 +353,58 @@ export function recommendOf(recommend) {
   return { n: Number(m[1]), text: s.slice(m[0].length).replace(/^[\s\-–—:.)]+/, '').trim() };
 }
 
+// ---- a value we may already hold is never asked for blind (2026-11-30, Q340) ----
+// Q340 asked the owner to type two CI secrets into GitHub because "GitHub never shows them"; our own server settings held
+// them, and the session waited about 8 h. A credentials ask that has the owner hand over a value must say where an existing
+// copy was searched for and why it cannot be used. Names and places only: a value in either line is refused, never echoed.
+// A one-time code is not a stored value: there is no copy to find.
+const ONE_TIME_CODE_RE = /\b(?:sms|one[- ]time|verification|2fa|otp|\d[- ]digit)\s+(?:code|password|passcode)s?(?:\s+(?:for|to)\s+(?:the\s+)?(?:log ?in|sign[- ]?in))?/gi;
+const HANDOVER_RE = /\b(?:add(?:s|ed|ing)?|enter(?:s|ed|ing)?|types?(?!\s+of\b)|pastes?|provid(?:e|es|ed|ing)|suppl(?:y|ies|ied)|giv(?:e|es|en|ing)|fill(?:s|ed)?|input|puts?|send(?:s|ing)?|sets?(?!\s+of\b)|creat(?:e|es)|generat(?:e|es)|shares?)\b/gi;
+const VALUE_WORD_RE = /\b(?:secrets?|passwords?|passphrases?|tokens?|keys?|credentials?|certificates?|certs?|logins?(?!\s+page)|values?)\b/i;
+const VALUE_NAME_RE = /\b[A-Z0-9_]*_(?:SECRET|TOKEN|KEY|PASSWORD|PASS|LOGIN|CREDENTIALS?|URL|DSN)S?\b/;
+const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,20}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\b(?:do not|don't|never|no need to)\s+)$/i;
+const FROM_OWNER_RE = /\b(?:secrets?|passwords?|passphrase|tokens?|keys?|credentials?|certificate|values?)\b[^.;|]{0,40}\bfrom you\b|\bneeds?\s+your\s+(?:[\w-]+\s+){0,3}(?:secrets?|passwords?|passphrase|tokens?|keys?|credentials?|certificate|login)\b/i;
+export function asksOwnerForValue(text) {
+  const s = String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code');
+  if (FROM_OWNER_RE.test(s)) return true;
+  for (const m of s.matchAll(HANDOVER_RE)) {
+    if (NOT_THE_OWNER_RE.test(s.slice(Math.max(0, m.index - 50), m.index))) continue;
+    // the rest of the same sentence or option, so a verb never borrows a noun from the next one (".env" ends nothing)
+    const rest = s.slice(m.index + m[0].length).split(/[.?!](?=\s|$)|[;|\n]/)[0].slice(0, 80);
+    if (VALUE_WORD_RE.test(rest) || VALUE_NAME_RE.test(rest)) return true;
+  }
+  return false;
+}
+
+// What a value looks like: an assignment, a URL with a password, a known key prefix, or a long random string.
+export function looksLikeValue(text) {
+  const s = String(text || '');
+  if (/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+=["']?[^\s"',;)<]{4,}/.test(s)) return true;
+  if (/:\/\/[^\s/:@]+:[^\s/@]+@/.test(s) || /\b(?:sk-|ghp_|gho_|github_pat_|xox[abp]-|eyJ)[A-Za-z0-9._-]{12,}/.test(s)) return true;
+  return (s.match(/[A-Za-z0-9+_=-]{24,}/g) || []).some((t) => /^[0-9a-f]{32,}$/i.test(t) || (/\d/.test(t) && /[a-z]/.test(t) && /[A-Z]/.test(t)));
+}
+
+const SETTING_NAME_RE = /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b|`[^`]+`/;
+const SEARCH_PLACE_RE = /\.env\b|(?:^|[\s(])~?\/[\w.-]+|\b[\w-]+\.(?:json|ya?ml|toml|conf|ini|txt|pem|p12)\b|\b(?:settings|environment|env file|vault|secret store|secrets list|gh secret list|keychain|password manager|state dir|config)\b/i;
+const REUSE_HELP = 'First look for a copy we already hold (our .env files, service settings, the state dir, other stores; compare names, never print a value). '
+  + 'A usable copy: use it yourself, no question. None usable: file again with --searched "<setting names> looked for in <places>" '
+  + 'and --why-not-reuse "<why no existing copy can be used>" (names and places only, never a value)';
+export function checkExistingCopy({ searched, whyNotReuse } = {}) {
+  const s = String(searched || '').trim(), r = String(whyNotReuse || '').trim();
+  const no = (what) => ({ ok: false, why: `this question asks the owner to add, enter or provide a value, and ${what}. ${REUSE_HELP}` });
+  if (looksLikeValue(s) || looksLikeValue(r)) return no('--searched or --why-not-reuse holds what looks like a value (not repeated here)');
+  if (!s) return no('--searched is empty: it does not say where an existing copy was searched for');
+  if (!SETTING_NAME_RE.test(s)) return no('--searched names no setting (an UPPER_CASE name, or the name in `backticks`)');
+  if (!SEARCH_PLACE_RE.test(s)) return no('--searched names no place that was looked in (.env, a file path, settings, a secret store)');
+  if (r.split(/\s+/).filter(Boolean).length < 4) return no('--why-not-reuse does not say why the existing copy cannot be used');
+  return { ok: true };
+}
+
 // checkAsk: the gate. -> { ok: true } | { ok: false, why }. Pure, so the CLI, a test and any future caller share it.
 // Requires: a question, a plain "what it is / where / what each option does", the options and a recommendation, a floor
 // from FLOORS, and a one-line "why you" in plain words that names the floor's risk. Refuses bare internal ids in the
 // owner's wording and a recommendation that changes nothing (owner, 2026-10-25).
-export function checkAsk({ question, what, options, recommend, floor, why } = {}) {
+export function checkAsk({ question, what, options, recommend, floor, why, searched, whyNotReuse } = {}) {
   const q = String(question || '').trim(), w = String(what || '').trim(), y = String(why || '').trim();
   const opts = Array.isArray(options) ? options.map((o) => String(o).trim()).filter(Boolean) : [];
   if (!q) return { ok: false, why: '--question is empty: write the question in plain words' };
@@ -390,6 +437,7 @@ export function checkAsk({ question, what, options, recommend, floor, why } = {}
   if (isBareTermList(y)) return { ok: false, why: '--why is a list of technical terms: say in one plain line what could be lost, exposed or restarted (why it is yours)' };
   if (!FLOOR_RISK[floor].test(y)) return { ok: false, why: `--why does not name the "${floor}" risk: say in one plain line what could be lost, exposed or restarted` };
   if (!FLOOR_HINT[floor].test(`${q} ${w} ${y}`)) return { ok: false, why: `--why does not show why the "${floor}" floor applies: say in one line what makes this a hard-floor item` };
+  if (floor === 'credentials' && asksOwnerForValue([q, w, ...opts].join(' | '))) return checkExistingCopy({ searched, whyNotReuse });
   return { ok: true };
 }
 
@@ -420,6 +468,8 @@ export async function fileAsk(file, ask, { now = new Date() } = {}) {
       floor: ask.floor, what: String(ask.what).trim(), why: String(ask.why).trim(), state: 'open',
     };
     if (ask.source) record.source = String(ask.source).trim();   // the manager asks for a session it started (manager-owned.js)
+    if (ask.searched) record.searched = String(ask.searched).trim().slice(0, 600);
+    if (ask.whyNotReuse) record.whyNotReuse = String(ask.whyNotReuse).trim().slice(0, 600);
     if (ask.jev) record.jev = String(ask.jev).slice(0, 400);
     await appendFile(file, JSON.stringify(record) + '\n');
     return { id, record };

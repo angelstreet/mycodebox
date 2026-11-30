@@ -126,6 +126,9 @@ const n = (x) => (Number.isFinite(x) ? x : 0);
 // When `workCwd` is passed it is recorded as a separate field: the subagent's actual working dir (entry cwd or
 // first Edit/Write file_path's directory), distinct from `cwd` which stays the parent session's folder.
 export function parseClaudeLine(o, { subagent = false, workCwd = null } = {}) {
+  // usage lives on assistant lines only: `api-request-blob` / `api-request` lines are request snapshots that repeat earlier
+  // messages; today they are dropped only because they carry no timestamp (2026-11-30: 0 of 1,802 kept), so pin it on the type
+  if (o && o.type && o.type !== 'assistant') return null;
   const m = o && o.message;
   if (!m || typeof m !== 'object' || !m.usage || !m.id || !m.model || m.model === '<synthetic>') return null;
   const u = m.usage;

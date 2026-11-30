@@ -43,6 +43,9 @@ function browserNames(file, browser, all, read) {
   return tops.length && tops.every(named) ? [...chain].map((f) => path.basename(f)) : null;
 }
 
+// The same for command-line scripts: a new one is named by no test, and the forced-exit check reads them all.
+const WITH_ANY_SCRIPT = { re: /^(scripts|agent|usage)\//, tests: ['test/forced-exit.test.js'] };
+
 // changed: repo-relative paths; read(file) -> source; browser: the test/browser/*.py files that exist. -> { full: reason } | { files: [...] }
 export function select(changed, all, read, browser = []) {
   if (!changed) return { full: 'changed paths unknown' };
@@ -56,6 +59,7 @@ export function select(changed, all, read, browser = []) {
   }
   const picked = new Set(changed.filter((f) => all.includes(f)));
   if (picked.size) for (const t of WITH_ANY_TEST) picked.add(t);
+  if (changed.some((f) => WITH_ANY_SCRIPT.re.test(f))) for (const t of WITH_ANY_SCRIPT.tests) picked.add(t);
   // A test covers a file when it names it: ESM imports carry the extension, so `name.js` is precise enough.
   const needles = [...changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)), ...through].filter((b) => b.length > 3);
   if (needles.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (needles.some((n) => s.includes(n))) picked.add(t); }

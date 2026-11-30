@@ -116,10 +116,6 @@ test('gates: moved on, draft / paused, live background work, 2 per hour, off and
   await h.park('s', 'integration int-bbbbbb2', 'waiting');
   h.st.waiting.clear(); h.st.integrations['int-bbbbbb2'] = { state: 'merged' };
   assert.deepEqual(await h.run(10 * MIN), []); assert.equal(h.jobs.parkedOf('s'), null);
-  // already over at park time: not a change (the session knew it when it stopped)
-  h = harness(); h.st.integrations['int-aaaaaa1'] = { state: 'merged' };
-  await h.park('s', 'integration int-aaaaaa1', 'waiting');
-  assert.deepEqual(await h.run(30 * MIN), []);
   // canSend false (draft, paused, hourly cap of manager replies) and live background work defer, never drop
   h = harness(); h.st.integrations['int-bbbbbb2'] = { state: 'testing' };
   await h.park('s', 'integration int-bbbbbb2', 'waiting');
@@ -194,4 +190,62 @@ test('pure helpers: done tail stripped, host lease covers its devices, own lease
   assert.equal(resourceHeld('lab-host3/device1', v, 'me'), false);
   // a resource the lease view knows is matched by name even without the host/device shape
   assert.deepEqual(parkedDeps('waiting for lab-host1 to come back', v).map((d) => d.id), ['lab-host1']);
+});
+
+// 2026-11-30, session 'decentralized': parked at 10:16 on "waiting: integration X" (deployed, not live: vpt-mf1 skipped); the catch-up made it live
+// at 10:27, but two subagents' shells (stuck since 07:20) kept the pane "busy" and the wake was skipped silently on every check, the 3 h backstop too.
+// At 11:06 it stopped again on the same id, already over: "the session knew it" was wrong, it had never been told.
+test('a busy pane holds a change wake at most busyHoldMin, and the hold is written once', async () => {
+  const h = harness();
+  h.st.integrations['int-1a22bee2b15'] = { id: 'int-1a22bee2b15', state: 'testing' };
+  await h.park('decentral', 'integration int-1a22bee2b15', 'waiting');
+  h.st.busy = true;
+  h.st.integrations['int-1a22bee2b15'] = { id: 'int-1a22bee2b15', state: 'merged' };
+  assert.deepEqual(await h.run(12 * MIN), []);   // grace 3 min, then held while busy
+  const holds = h.logs.filter((l) => l.type === 'parked_wake_held');
+  assert.equal(holds.length, 1); assert.equal(holds[0].why, 'busy'); assert.equal(holds[0].dep, 'integration:int-1a22bee2b15');
+  const woke = await h.run(2 * MIN);   // busy for 10 min: woken anyway
+  assert.equal(woke.length, 1);
+  assert.match(h.sent[0].text, /^harness: integration int-1a22bee2b15 ended \(merged\)/);
+  assert.ok(h.logs.find((l) => l.type === 'parked_wake').heldMin >= 10);
+});
+
+test('a dependency already over when the session stopped gets one wake, not one per re-stop', async () => {
+  const h = harness();
+  h.st.integrations['int-aaaaaa1'] = { state: 'merged' };
+  await h.park('s', 'integration int-aaaaaa1', 'waiting', 'stop1');
+  assert.deepEqual(await h.run(2 * MIN), []);   // inside the grace
+  const woke = await h.run(2 * MIN);
+  assert.equal(woke.length, 1);
+  assert.match(h.sent[0].text, /^harness: integration int-aaaaaa1 ended \(merged\), already before you stopped \(your STATUS still waits on it\) while you were parked on STATUS waiting\./);
+  await h.park('s', 'integration int-aaaaaa1', 'waiting', 'stop2');   // it says waiting again on the same id
+  assert.deepEqual(await h.run(30 * MIN), []);
+  // a ticket that left the queue before the stop is the session's own --wait claim: not told
+  const h2 = harness(); h2.st.view = { leases: [], tickets: [] };
+  await h2.park('k', 'my ticket t-d6429025 is 1st, waiting for the grant', 'waiting');
+  assert.deepEqual(await h2.run(30 * MIN), []);
+});
+
+test('a due wake dropped because the session moved on is written', async () => {
+  const h = harness();
+  h.st.integrations['int-bbbbbb2'] = { state: 'testing' };
+  await h.park('s', 'integration int-bbbbbb2', 'waiting');
+  h.st.integrations['int-bbbbbb2'] = { state: 'merged' }; h.st.canSend = false;
+  await h.run(5 * MIN);
+  h.st.waiting.clear(); await h.run(2 * MIN);
+  assert.deepEqual(h.logs.filter((l) => l.type === 'parked_wake_held').map((l) => l.why), ['cannot-type', 'moved-on']);
+});
+
+test('a wake held 15 min (the pane cannot be typed into) is told to the manager once', async () => {
+  const events = [];
+  const h = harness({ record: async (e) => { events.push(e); } });
+  h.st.integrations['int-ccccc9'] = { state: 'testing' };
+  await h.park('s', 'integration int-ccccc9', 'waiting');
+  h.st.integrations['int-ccccc9'] = { state: 'merged' }; h.st.canSend = false;
+  await h.run(10 * MIN); assert.equal(events.length, 0);
+  await h.run(30 * MIN);
+  assert.equal(events.length, 1);
+  assert.match(events[0].title, /^s: wake held 1\d min$/);
+  assert.match(events[0].body, /integration:int-ccccc9 changed but s was not told \(cannot-type\)/);
+  assert.equal(h.logs.filter((l) => l.type === 'parked_wake_stuck').length, 1);
 });
