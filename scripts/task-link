@@ -11,12 +11,13 @@ const a = process.argv.slice(2), o = {};
 for (let i = 0; i < a.length; i++) { const m = /^--([a-z-]+)$/.exec(a[i]); if (!m) continue; o[m[1]] = a[++i]; }
 if (!o.fixes || !o.why || a.includes('--help')) {
   console.error('usage: task-link --fixes <T-id> [--line <n>] --why "<how it fixes it>" [--task <fixing T-id>] [--by manager-agent]');
-  process.exit(2);
+  process.exitCode = 2;
+} else {
+  let session = '';
+  if (process.env.TMUX) { try { session = execFileSync('tmux', ['display-message', '-p', '#S'], { encoding: 'utf8' }).trim(); } catch { /* none */ } }
+  const url = `${(process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '')}/api/tasks/link`;
+  const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ task: o.task, fixes: o.fixes, line: o.line, why: o.why, by: o.by, session }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+  console.log(await res.text());
+  process.exitCode = res.ok ? 0 : 1;
 }
-let session = '';
-if (process.env.TMUX) { try { session = execFileSync('tmux', ['display-message', '-p', '#S'], { encoding: 'utf8' }).trim(); } catch { /* none */ } }
-const url = `${(process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '')}/api/tasks/link`;
-const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ task: o.task, fixes: o.fixes, line: o.line, why: o.why, by: o.by, session }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
-console.log(await res.text());
-process.exit(res.ok ? 0 : 1);
