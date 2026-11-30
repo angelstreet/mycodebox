@@ -330,6 +330,23 @@ export function ownerStopStats(lines, { now, hours = HOURS }) {
   return out;
 }
 
+// ---- parked-session wakes (pure, own-jobs.js -> stalls.jsonl) ------------------------------------------------------
+// 2026-11-30: a session sat all morning on "waiting: integration X" after X was live; every wake was skipped silently (busy pane).
+// woken: wakes sent; held: wakes that waited (busy / cannot type); stuck: held 15 min and told to the manager; lost: a due wake dropped
+// because the session moved on before it was told (it may still believe the old STATUS).
+export function parkedWakeStats(lines, { now, hours = HOURS }) {
+  const out = { woken: 0, held: 0, stuck: 0, lost: 0, stuckSessions: [] };
+  for (const line of lines) {
+    if (!line.includes('"parked_wake')) continue;
+    let r; try { r = JSON.parse(line); } catch { continue; }
+    if (!r || !inWindow(r.at, now, hours)) continue;
+    if (r.type === 'parked_wake') out.woken++;
+    else if (r.type === 'parked_wake_held') { if (r.why === 'moved-on') out.lost++; else out.held++; }
+    else if (r.type === 'parked_wake_stuck') { out.stuck++; if (out.stuckSessions.length < 5) out.stuckSessions.push(`${r.session} (${r.dep || '?'}, ${r.heldMin ?? '?'} min)`); }
+  }
+  return out;
+}
+
 export function collect({ stateDir: dir = stateDir(), now = Date.now(), hours = HOURS, box = boxStats(), transcriptDir, failover } = {}) {
   const win = { now, hours };
   const notFound = [];
@@ -340,9 +357,10 @@ export function collect({ stateDir: dir = stateDir(), now = Date.now(), hours = 
   const ci = ciStats(src('ci-watch.jsonl'), win);
   const h = hiddenAgentStats({ dir: transcriptDir, now, hours });
   const ownerStops = ownerStopStats(readLines(join(dir, 'owner-stop-triage.jsonl')).lines, win);   // no file = no stop checked yet, not a missing source
+  const parkedWakes = parkedWakeStats(readLines(join(dir, 'stalls.jsonl')).lines, win);   // no file = no stop parked yet
   const unit = failoverUnit();
   const fo = failover !== undefined ? failover : (unit ? { unit, state: unitState(unit) } : null);
-  return { date: new Date(now).toISOString().slice(0, 10), ...asks, decisions, ...lane, ci, box, hiddenAgentWork: h.count, hiddenAgentNames: h.names, failover: fo, ownerStops, reminders: dueReminders(loadReminders(), now), notFound };
+  return { date: new Date(now).toISOString().slice(0, 10), ...asks, decisions, ...lane, ci, box, hiddenAgentWork: h.count, hiddenAgentNames: h.names, failover: fo, ownerStops, parkedWakes, reminders: dueReminders(loadReminders(), now), notFound };
 }
 
 // ---- summarize (pure) -----------------------------------------------------------------------------------------------
@@ -375,6 +393,9 @@ export function summarize(today, prev) {
   if ((today.hiddenAgentWork || 0) > 0) add('hidden-agent-work', `hidden-agent-work: ${today.hiddenAgentWork}`, `${today.hiddenAgentWork} manager Agent-tool subagent(s) returned fix/recommend results with no cbsession start in the same turn: ${(today.hiddenAgentNames || []).join(', ')}. Work that changes something must be a named session on the dashboard (manual §5).`);
   const os = today.ownerStops;
   if ((os?.unchecked || 0) > OWNER_STOP_UNCHECKED_MAX) add('owner-stops-unchecked', `${os.unchecked} needs-owner stops reached the owner unchecked`, `The Opus check failed (error, timeout or unreadable reply) on ${os.unchecked} of ${os.checked} stops, so technical asks may have reached the owner: ${os.uncheckedQuestions.join(' | ')}`);
+  const pw = today.parkedWakes;
+  if ((pw?.stuck || 0) + (pw?.lost || 0) > 0) add('parked-wake-held', `${(pw.stuck || 0) + (pw.lost || 0)} parked wake(s) stuck or lost`,
+    `${pw.stuck || 0} wake(s) held over 15 min${pw.stuckSessions?.length ? ` (${pw.stuckSessions.join(', ')})` : ''}, ${pw.lost || 0} dropped because the session moved on first: those sessions sat on a STATUS that was no longer true. Records: parked_wake_held / parked_wake_stuck in stalls.jsonl.`);
   if ((today.hiddenStops?.length || 0) > 0) add('hidden-stop', `${today.hiddenStops.length} stop(s) hidden from NEEDS YOU`, `The pane ends on a hand-over STATUS line but the dashboard shows the session idle (grey LED, no NEEDS YOU chip): ${today.hiddenStops.join(', ')}. The pane parser (stall.js closingLines / noticeEnd) misread the end of the pane.`);
   const fo = today.failover;
   if (fo?.unit && fo.state && !FAILOVER_OK.includes(fo.state)) add('manager-failover', `${fo.unit} is ${fo.state}`, `With every Claude account used up, the MiniMax standby (mm-manager) cannot take over: the manager waits for the reset. Fix: sudo systemctl enable --now ${fo.unit} (REFERENCE "Manager failover").`);
@@ -399,6 +420,7 @@ export function summarize(today, prev) {
     ['manager failover unit', today.failover ? `${today.failover.unit} ${n(today.failover.state)}` : 'not checked', p ? (p.failover ? n(p.failover.state) : 'not checked') : 'n/a'],
     ['needs-owner stops checked', os ? `${os.checked} (${os.toManager} to the manager, ${os.toOwner} to the owner${os.toOwner ? `: ${Object.entries(os.ownerBy).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''})` : 'n/a', p?.ownerStops ? `${n(p.ownerStops.checked)} (${n(p.ownerStops.toManager)} to the manager)` : 'n/a'],
     ['sessions (needs you)', `${n(today.sessions)} (${n(today.needsYou)})`, p ? `${n(p.sessions)} (${n(p.needsYou)})` : 'n/a'],
+    ['parked wakes sent / held / stuck / lost', today.parkedWakes ? `${today.parkedWakes.woken} / ${today.parkedWakes.held} / ${today.parkedWakes.stuck} / ${today.parkedWakes.lost}` : 'n/a', p?.parkedWakes ? `${n(p.parkedWakes.woken)} / ${n(p.parkedWakes.held)} / ${n(p.parkedWakes.stuck)} / ${n(p.parkedWakes.lost)}` : 'n/a'],
     ['hidden stops (idle on a hand-over line)', today.hiddenStops == null ? 'n/a' : String(today.hiddenStops.length), p ? (p.hiddenStops == null ? 'n/a' : String(p.hiddenStops.length)) : 'n/a'],
   ];
   const report = ['| metric | today (24 h) | previous day |', '| --- | --- | --- |',
