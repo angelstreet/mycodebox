@@ -77,3 +77,15 @@ test('a branch the lane just answered "already in the target" is not queued agai
     assert.equal(e.type, 'merge_handoff_skipped'); assert.equal(enq.length, n);
   } finally { listed = []; }
 });
+
+test('a branch already queued is pointed at, not requested again: the repeat would remove its approval (2026-11-30)', async () => {
+  repo = 'mycodebox';
+  listed = [{ id: 'int-held01', repo: 'mycodebox', branch: 'v2/held', state: 'queued', approvedBy: 'manager', position: 2 }];
+  const n = enq.length;
+  try {
+    const e = await stop('mw-held', 'Waiting.\nSTATUS: waiting — your merge decision on PR #32 (branch v2/held)', (r) => r.type === 'merge_handoff');
+    assert.equal(e.integration, 'int-held01'); assert.equal(enq.length, n, 'nothing enqueued');
+    await wait(50);
+    assert.match(sent.find((x) => x.name === 'mw-held').text, /queued integration int-held01/);
+  } finally { listed = []; }
+});

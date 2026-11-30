@@ -1247,8 +1247,11 @@ async function mergeHandoff({ s, w, id, h, final, stall }) {
       logLater({ type: 'merge_handoff_skipped', id, session: name, repo, branch, reason: `already in the target (${recent.id})` });
       return { handled: false, why: `merge not handed off: ${branch} is already in the target (${recent.id})` };
     }
-    let q = null;
-    try { q = integration.enqueue({ repo, branch, session: name, by: 'manager' }); } catch (e) { q = { error: e.message }; }
+    // A branch already queued is only pointed at: the handoff carries no approval, and a second request for a queued branch replaces
+    // its claim, so it removed the manager's approval twice in two minutes (2026-11-30). The queued one reads the tip when it runs.
+    const queued = integration?.list ? integration.list({ repo, state: 'queued', limit: 50 }).find((x) => x.branch === branch && x.state === 'queued' && !x.revertOf) : null;
+    let q = queued ? { id: queued.id, position: queued.position } : null;
+    if (!q) try { q = integration.enqueue({ repo, branch, session: name, by: 'manager' }); } catch (e) { q = { error: e.message }; }
     if (q?.id) {
       await appendJournal({ kind: 'merge_handoff', id, session: name, at: at.toISOString(), repo, branch, pr: ask.pr || null, integration: q.id, position: q.position ?? null });
       logLater({ type: 'merge_handoff', id, session: name, repo, branch, integration: q.id });

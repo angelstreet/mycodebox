@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A waiting session no longer removes a merge approval** — when a session said it was waiting on a merge, the automatic handoff requested an already queued branch again and removed the manager's approval; it now only names the queued request · area: manager
+
 - **A right panel on the single card** — on a computer with one card on screen, a panel that closes to a thin strip shows the session's summary, every manager decision (this session or all), your prompts (a click moves the conversation there), its files and its links · area: dashboard
 
 - **A waiting session is woken when what it waits on is done, even with background shells open** — a session sat all morning on "waiting" for an integration that was already live: shells of two stuck subagents made it look busy and every wake was skipped silently. A busy pane now delays a wake 10 min at most, a wait that was already over when the session stopped is told once, and a wake held 15 min goes to the manager and to the daily health check · area: manager
