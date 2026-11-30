@@ -69,8 +69,16 @@ export function markdownToHtml(md) {
       continue;
     }
     if ((m = /^(\s*)([-*+]|\d+[.)])\s/.exec(l))) {
-      const ordered = /\d/.test(m[2]), items = [];
+      const ordered = /\d/.test(m[2]), items = [], base = m[1].length;
+      const indent = (s) => s.length - s.trimStart().length;
       while (i < lines.length && /^\s*(?:[-*+]|\d+[.)])\s/.test(lines[i])) {
+        if (items.length && indent(lines[i]) >= base + 2) { // deeper marker: a list inside the item above
+          const deeper = [];
+          while (i < lines.length && lines[i].trim() && indent(lines[i]) >= base + 2) deeper.push(lines[i++]);
+          const cut = Math.min(...deeper.map(indent));
+          items.push(items.pop().replace(/<\/li>$/, () => `${markdownToHtml(deeper.map((d) => d.slice(cut)).join('\n'))}</li>`));
+          continue;
+        }
         let t = lines[i++].replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
         while (i < lines.length && lines[i].trim() && /^\s{2,}\S/.test(lines[i]) && !/^\s*(?:[-*+]|\d+[.)])\s/.test(lines[i])) t += ' ' + lines[i++].trim();
         const box = /^\[( |x|X)\]\s+/.exec(t);
