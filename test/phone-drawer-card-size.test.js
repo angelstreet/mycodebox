@@ -75,5 +75,6 @@ test('a row waiting on the manager shows its quiet time, never "offline"', () =>
     state: { status: { a: { lastActivitySec: 420 } }, statusAt: Date.now(), sentAt: {} }, vstateOf: () => s, fmtDur: (x) => `${Math.round(x / 60)}m`, fmtShort: () => '',
   });
   assert.equal(badge('manager'), '7m');
+  assert.equal(badge('starter'), '7m', 'needs starter shows its age, not a cut "starte" (bug-97cec455)');
   assert.equal(badge('offline'), 'offline');
 });
