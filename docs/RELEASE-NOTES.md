@@ -96,6 +96,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A tester closes itself after its verdict** — testers stayed open after posting their verdict until someone closed them by hand; the harness now closes each one 5 minutes after the verdict, hands a refused close (unsaved work, a lease) back to the tester once, and tells the manager once if it is still refused 15 minutes later · area: tester
 
+- **A question sent to a session's starter is never lost** — if the starter does not answer within 30 minutes, cannot be reached or is gone, the question comes to you (or the manager, for its own sessions) once, also after a dashboard restart; a starter never answers money, secrets, deletions or a physical step for its child · area: sessions
+
 - **A session started by another session asks that session, not you** — its questions and suggestion lists are typed into the pane of the session that started it, which answers or raises them itself; nothing reaches you or the manager. A new STATUS word, `needs-starter`, and an amber **needs starter** card. Once that session is gone, the stop goes to the next one up, else the manager or you as before · area: sessions
 
 - **The answer popup offers the real choices** — a question ending in a list like "[1 paid account / 2 free / 3 later]" now gets one button per option that replies with its number, instead of "Yes, continue" · area: sessions
