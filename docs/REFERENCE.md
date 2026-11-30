@@ -2255,6 +2255,8 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 - No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
 - git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
   nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
+- The merge adds no code file (owner-approved 2026-11-30): a new file, empty or renamed included, outside those three starts a
+  tester, because it can change behaviour while editing no tested line.
 
 The rule is asked before the wait for a self deploy's restart (a skipped merge waits for nothing) and, for a merge that had to
 wait, again when its tester is due, leaving out its own wait row: a pass posted during the wait counts then.

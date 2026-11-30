@@ -24,9 +24,20 @@ function repo() {
 const BASE = 'a\nb\nFIX1\nFIX2\nc\nd\ne\nf\n';
 const check = async (files) => { const r = repo(); const mergeSha = r.merge(files); return touchesTested({ cwd: r.cwd, mergeSha, passSha: r.fix, testedShas: [r.fix] }); };
 
-test('git: other lines, new files, docs and an insertion beside tested code are unrelated', async () => {
+test('git: a new code file is related, also empty, renamed or beside an unrelated change', async () => {
+  for (const files of [{ 'other.js': 'z\n' }, { 'lib/empty.js': '' }, { 'app.js': BASE.replace('e\n', 'E\n'), 'lib/more.js': 'z\n' }]) {
+    const a = await check(files);
+    assert.equal(a.related, true, JSON.stringify(files));
+    assert.match(a.why, /adds a new code file/);
+  }
+  const r = repo();
+  r.git('checkout', '-qb', 'mv'); r.git('mv', 'new.js', 'moved.js'); r.git('commit', '-qm', 'mv'); r.git('checkout', '-q', 'main'); r.git('merge', '-q', '--no-ff', '-m', 'mv', 'mv');
+  assert.equal((await touchesTested({ cwd: r.cwd, mergeSha: r.git('rev-parse', 'HEAD'), passSha: r.fix, testedShas: [r.fix] })).related, true);
+});
+
+test('git: other lines, new docs and tests, and an insertion beside tested code are unrelated', async () => {
   for (const files of [
-    { 'app.js': BASE.replace('e\n', 'E\n') }, { 'other.js': 'z\n' }, { 'docs/n.md': 'three\n' }, { 'test/t.test.js': 't\n' },
+    { 'app.js': BASE.replace('e\n', 'E\n') }, { 'docs/new.md': 'n\n' }, { 'docs/n.md': 'three\n' }, { 'test/t.test.js': 't\n' }, { 'README.md': 'r\n' },
     { 'app.js': BASE.replace('FIX2\n', 'FIX2\nbeside\n') }, { 'app.js': `${BASE}end\n` },
   ]) assert.equal((await check(files)).related, false, JSON.stringify(files));
 });
