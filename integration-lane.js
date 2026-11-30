@@ -15,6 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { readRequests, createRequestWriter, compactRequests } from './integration-log.js';
+import { startDetached, waitDetached } from './lane-detached-run.js';
 import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons, APPROVABLE, sensitivePath } from './merge-policy.js';
@@ -1949,7 +1950,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // merges and deploys untested; once deployed, its new target is tested here in the background. Deploys come in bursts and a
   // self-deploy restarts this process, so one run covers every pending request of the repo: the newest merge is tested against
   // the target before the oldest one. Red: each covered request is returned after its deploy (its task reopens, its session is
-  // woken to fix forward); nothing is reverted. Cut by a restart: run again by start(), within 2 h.
+  // woken to fix forward); nothing is reverted. A restart does not cut the run (lane-detached-run.js): the next server finds it in
+  // after-run/<repo>.json and takes its result. A run that is gone without one is run again, within 2 h.
   const afterTimers = new Map();
   function testAfterSoon(repo, ms = testAfterDelayMs) {
     if (stopped || afterTimers.has(repo)) return;
@@ -1963,41 +1965,80 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         body: `Integration ${r.id} (${r.branch}, ${String(r.sha || '').slice(0, 12)}) is deployed untested (ship first, test after): ${redact(String(why || '')).slice(0, 600)}` })).catch((e) => log('manager item failed', e?.message));
     } catch (e) { log('manager item failed', e?.message); }
   }
+  const AFTER_DIR = path.join(dir, 'after-run');
+  const keptFile = (repo) => path.join(AFTER_DIR, `${repo}.json`);
+  const readKept = (repo) => { try { const k = JSON.parse(fs.readFileSync(keptFile(repo), 'utf8')); return k?.job?.pid && Array.isArray(k.covers) ? k : null; } catch { return null; } };
+  function writeKept(repo, k) {
+    fs.writeFileSync(`${keptFile(repo)}.tmp`, JSON.stringify(k), { mode: 0o600 });
+    fs.renameSync(`${keptFile(repo)}.tmp`, keptFile(repo));
+  }
+  function dropKept(repo, k) { for (const f of [keptFile(repo), k.job.out, k.job.exit]) fs.rmSync(f, { force: true }); }
+  // One run for every request of `fresh`: the newest merge against the target before the oldest. null = it could not start
+  async function startAfter(repo, c, fresh) {
+    const head = fresh.at(-1);
+    const run = { headId: head.id, sha: head.sha, base: null, covers: fresh.map((x) => x.id), wt: path.join(dir, 'wt', `${head.id}-a`), tmpd: path.join(dir, 'tmp', `${head.id}-a`) };
+    fs.rmSync(run.wt, { recursive: true, force: true }); await git(['worktree', 'prune'], { cwd: c.clone });
+    run.base = await rev(head, c, `${fresh[0].sha}^1`);
+    const add = await G(head, c, ['worktree', 'add', '--detach', run.wt, head.sha]);
+    if (add.code !== 0 || !run.base) { for (const x of fresh) { delete x.testAfter; persist(x); afterUnchecked(x, `its test after the deploy could not start: ${add.code !== 0 ? add.err : 'no base commit'}`); } cleanAfter(c, run); return null; }
+    fs.mkdirSync(run.tmpd, { recursive: true });
+    const cmd = `${fs.existsSync(path.join(run.wt, 'package-lock.json')) ? `${INSTALL_CMD} && ` : ''}${c.testAfter}`;
+    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1' } };
+    if (!runGiven) {   // an injected runner keeps the in-process run
+      fs.mkdirSync(AFTER_DIR, { recursive: true, mode: 0o700 });
+      const job = startDetached(cmd, { ...opts, env: { ...scrubEnv(), ...opts.env }, out: path.join(AFTER_DIR, `${head.id}.out`), exit: path.join(AFTER_DIR, `${head.id}.exit`) });
+      if (job) { run.job = job; writeKept(repo, run); return run; }
+    }
+    run.wait = () => loggedRun(head, `${head.id}-after.log`, cmd, opts);
+    return run;
+  }
+  function cleanAfter(c, run) {
+    fs.rmSync(run.tmpd, { recursive: true, force: true });
+    fs.rmSync(run.wt, { recursive: true, force: true }); git(['worktree', 'prune'], { cwd: c.clone }).catch(() => {});
+  }
+  // The result goes to every covered request that still waits for one
+  function finishAfter(run, res) {
+    const { sha, base, covers } = run;
+    let logFile = path.join(dir, 'test-logs', `${run.headId}-after.log`);
+    if (run.job) { const full = createTestLog(logFile); full.write(res.out); logFile = full.end(res); }
+    const ok = res.code === 0 && !res.timedOut;
+    const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
+    for (const x of covers.map((id) => reqs.get(id)).filter((x) => x?.testAfter === 'pending')) {
+      delete x.testAfter;
+      x.testAfterResult = { ok, at: iso(), sha, base, covers, failing: f.failing.slice(0, 20), log: logFile };
+      if (!ok && x.state === 'deployed') {
+        const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
+        transition(x, 'returned_after_deploy', { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
+      } else persist(x);
+    }
+  }
   async function testAfterDeploy(repo) {
     const c = repoCfg(repo);
-    const due = [...reqs.values()].filter((x) => x.repo === repo && x.testAfter === 'pending').sort((a, b) => a.seq - b.seq);
-    if (!due.length || afterRunning.has(repo)) return;
+    if (afterRunning.has(repo)) return;
+    const pending = () => [...reqs.values()].filter((x) => x.repo === repo && x.testAfter === 'pending').sort((a, b) => a.seq - b.seq);
+    let run = readKept(repo);   // a run an earlier server started: its result counts, however old its merges are by now
+    if (run && !run.covers.some((id) => reqs.get(id)?.testAfter === 'pending')) { dropKept(repo, run); if (c) cleanAfter(c, run); run = null; }
+    const due = pending();
+    if (!due.length) return;
     if (!c?.testAfter) { for (const x of due) { delete x.testAfter; persist(x); } return; }
     const fresh = due.filter((x) => now() - (Date.parse(x.endedAt) || 0) <= 2 * 3600e3);
-    for (const x of due) if (!fresh.includes(x)) { delete x.testAfter; persist(x); afterUnchecked(x, 'its test after the deploy was cut by restarts for more than 2 h and was not run again'); }
-    if (!fresh.length) return;
+    if (!run) {
+      for (const x of due) if (!fresh.includes(x)) { delete x.testAfter; persist(x); afterUnchecked(x, 'its test after the deploy gave no result for more than 2 h and was not run again'); }
+      if (!fresh.length) return;
+    }
     afterRunning.add(repo);
-    const head = fresh.at(-1), wt = path.join(dir, 'wt', `${head.id}-a`), tmpd = path.join(dir, 'tmp', `${head.id}-a`);
+    let cut = false;
     try {
-      fs.rmSync(wt, { recursive: true, force: true }); await git(['worktree', 'prune'], { cwd: c.clone });
-      const base = await rev(head, c, `${fresh[0].sha}^1`);
-      const add = await G(head, c, ['worktree', 'add', '--detach', wt, head.sha]);
-      if (add.code !== 0 || !base) { for (const x of fresh) { delete x.testAfter; persist(x); afterUnchecked(x, `its test after the deploy could not start: ${add.code !== 0 ? add.err : 'no base commit'}`); } return; }
-      fs.mkdirSync(tmpd, { recursive: true });
-      const res = await loggedRun(head, `${head.id}-after.log`, `${fs.existsSync(path.join(wt, 'package-lock.json')) ? `${INSTALL_CMD} && ` : ''}${c.testAfter}`,
-        { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: base, TEST_LANE: '1' } });
-      if (stopped) return;   // cut by a restart: still pending, start() runs it again
-      const ok = res.code === 0 && !res.timedOut;
-      const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
-      const covers = fresh.map((x) => x.id);
-      for (const x of fresh) {
-        delete x.testAfter;
-        x.testAfterResult = { ok, at: iso(), sha: head.sha, base, covers, failing: f.failing.slice(0, 20), log: head.testLog || null };
-        if (!ok && x.state === 'deployed') {
-          const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
-          transition(x, 'returned_after_deploy', { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${head.sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${head.testLog ? ` · full output: ${head.testLog}` : ''}`, tail: f.tail, outcome: 'test_after' });
-        } else persist(x);
-      }
+      if (!run) run = await startAfter(repo, c, fresh);
+      if (!run) return;
+      const res = run.job ? await waitDetached(run.job, { stopped: () => stopped, pollMs: Math.min(Math.max(pollMs, 20), 1000) }) : await run.wait();
+      if (stopped || res.cut) { cut = true; return; }   // still pending: the next server takes this run's result, or runs it again
+      if (res.lost) log('test after deploy', repo, `the run of ${run.headId} is gone with no result: it runs again`);
+      else finishAfter(run, res);
     } finally {
       afterRunning.delete(repo);
-      fs.rmSync(tmpd, { recursive: true, force: true });
-      if (!stopped) { fs.rmSync(wt, { recursive: true, force: true }); git(['worktree', 'prune'], { cwd: c.clone }).catch(() => {}); }
-      if (!stopped && [...reqs.values()].some((x) => x.repo === repo && x.testAfter === 'pending')) testAfterSoon(repo);
+      if (run && !cut) { if (run.job) dropKept(repo, run); cleanAfter(c, run); }
+      if (!stopped && pending().length) testAfterSoon(repo);
     }
   }
   // A deployed change left with no live verdict is told to the manager (manager 2026-11-29: never unchecked in silence). Notice
@@ -3194,7 +3235,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const job = reviewLive(r, c).catch((e) => log('live ui review', r.id, e?.message)).finally(() => tailJobs.delete(job));
         tailJobs.add(job);
       }
-      // a test after the deploy cut by a restart (every self-deploy restarts this process): run it again, one run per repo
+      // a test after the deploy still open at a restart (every self-deploy restarts this process): take that run's result, else run it again
       for (const repo of new Set([...reqs.values()].filter((x) => x.testAfter === 'pending').map((x) => x.repo))) testAfterSoon(repo);
       // a review after the merge cut by a restart: run it again (within two hours of the push)
       for (const r of reqs.values()) {

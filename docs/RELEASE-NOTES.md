@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The test after a deploy now finishes even when the dashboard restarts** — each restart used to start it over, so with frequent deploys many changes waited a long time with no result; now the next start picks up the same run and saves what it found (suggestion 2) · area: testing
+
 - **The reader shows a Codex session correctly** — the empty input box, its footer and a menu on screen no longer appear as something you typed, and the last reply is the reply, not the footer. · area: reader
 
 - **A session building approved suggestions closes only after its done is accepted** — a done line that the checks had refused or not yet accepted could close it after 5 idle minutes; it now stays open, and the manager is told once if that lasts 2 hours (suggestion 1) · area: harness
