@@ -24,6 +24,10 @@ const browserFiles = (root) => { try { return readdirSync(path.join(root, 'test/
 // The Python files of the browser tests are the exception (2026-11-28: one edit there cost a full run of about 8 minutes).
 const BROWSER_PY = /^test\/browser\/\w+\.py$/;
 
+// Checks that read every test file but name none of them: any added or changed test runs them too (2026-11-30: new tests with a temp
+// folder prefix missing from health-watch.js passed their own lane run and turned main red for the next branch).
+const WITH_ANY_TEST = ['test/health-watch.test.js'];
+
 // A test reaches a browser file directly or through another browser file that imports it. -> the file names a test may name (the changed
 // file and every browser file that mentions it, followed upwards; a mention covers any import form), or null = run everything: the file is
 // gone, or a script at the top of that chain is named by no test.
@@ -49,6 +53,7 @@ export function select(changed, all, read, browser = []) {
     } else if (FULL_IF.some((re) => re.test(f))) return { full: `${f} changed` };
   }
   const picked = new Set(changed.filter((f) => all.includes(f)));
+  if (picked.size) for (const t of WITH_ANY_TEST) picked.add(t);
   // A test covers a file when it names it: ESM imports carry the extension, so `name.js` is precise enough.
   const needles = [...changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)), ...through].filter((b) => b.length > 3);
   if (needles.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (needles.some((n) => s.includes(n))) picked.add(t); }

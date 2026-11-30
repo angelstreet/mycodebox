@@ -17,6 +17,15 @@ test('select: changed tests plus the tests that name a changed file', () => {
   assert.deepEqual(select(['README.md'], all, read), { files: [] });
 });
 
+test('select: an added or changed test file also runs the temp folder prefix check', () => {
+  const check = 'test/health-watch.test.js', list = [...all, check];
+  assert.deepEqual(select(['test/c.test.js'], list, (t) => src[t] || ''), { files: ['test/c.test.js', check] });
+  assert.deepEqual(select([check], list, (t) => src[t] || ''), { files: [check] });
+  // no test file in the change (a deleted one is not in the list): nothing extra
+  assert.deepEqual(select(['lane.js', 'test/gone.test.js'], list, (t) => src[t] || ''), { files: ['test/a.test.js'] });
+  assert.ok(readdirSync(new URL('.', import.meta.url)).includes(path.basename(check)), 'the check file exists under this name');
+});
+
 test('select: lockfile, package.json, helpers and fixtures, or an unknown diff mean the full suite', () => {
   for (const f of ['package.json', 'package-lock.json', 'test/helpers-git.js', 'test/fixtures/x.json']) assert.ok(select([f], all, read).full, f);
   assert.ok(select(null, all, read).full);
