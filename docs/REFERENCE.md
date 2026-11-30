@@ -4361,14 +4361,15 @@ runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended 
 
 - **Record**: `deploy-runner.js` writes `<state>/deploys/<id>.skipped.json` (`{ env, ref, hosts, at }`) for the deploy and each request it closed, BEFORE `deploy finish`.
 - **Truth** (`liveTruth`, pure): a skipped host is waiting while an active (queued / running) catch-up deploy of the same env lists it (the registry's `old_code`), or for 90 s after the record
-  (the catch-up is queued just after the finish). No skipped host waiting = `live`; else `pending` with `{ host, holder, until, catchUp, running }` per host (holder = the catch-up's `blocking` lease, else a lease on the host or one of its
-  devices). No registry answer = `unknown`: a statement nobody acts on (an outage never blocks a session).
+  (the catch-up is queued just after the finish). No skipped host waiting = `live`; else `pending` with `{ host, holder, lease, until, since, renewing, catchUp, running }` per host (holder = the catch-up's `blocking` lease, else a lease on the host or one of its
+  devices). `renewing` (2026-11-30): the lease heartbeats (`lastHeartbeatAt`) or is held past its ttl; its expiry then moves forward, so the text never quotes it as an end time. No registry answer = `unknown`: a statement nobody acts on (an outage never blocks a session).
 - **Told**: `integration-notify.js` attaches the truth to a `deployed` request (not a ghosty self-deploy): the session line reads `... NOT live yet on vpt-pi1: restart deferred (lease X, until ~HH:MM UTC). Do not say "deployed" or "live"
-  yet: end on STATUS: waiting: integration <id>`; the feed title says "deployed, NOT live yet"; a pending request keeps its own-job watch (afterSend does not forget it).
+  yet: end on STATUS: waiting: integration <id> · catch-up <deploy> · lease <lease id>` (`waitLine`; `catch-up`, not `deploy`, so job-refs.js keeps following the integration). A renewing lease reads
+  `lease X, held since HH:MM UTC, renewed while its run goes on: no end time` instead of `until`; the feed title says "deployed, NOT live yet"; a pending request keeps its own-job watch (afterSend does not forget it).
 - **Read**: `GET /api/integration/requests/:id` adds `liveTruth`, `live`, `notLiveText`, `pendingHosts`; `GET /api/integration/live` lists the pending integrations; `scripts/manager-status-scan.sh` prints `deployed-not-live: ...`.
 - **Wake**: own-jobs: `STATUS: waiting: integration <id>` / `deploy <id>` stays `running` while pending and ends (wake text "now live on every host: the deferred restart of <hosts> ran") when the catch-up is gone.
 - **Done-check (P)**: a closing text that claims deployed / live / in prod (`claimsLive`, not a negation, not a `waiting: deploy|integration` line) for a session's pending integration gets one push per set of pending integrations
-  (`claimMessage`: "not live on <hosts> yet; end on STATUS: waiting: deploy <id>"). Dep `pendingLiveOf(session)`.
+  (`claimMessage`: "not live on <hosts> yet; end on STATUS: waiting: deploy <id> · catch-up <id> · lease <id>"). Dep `pendingLiveOf(session)`.
 - Limits: a catch-up that the runner never queued (cap of 3 reached, "not requested") leaves the host looking live here; the cap already raises its own manager item. Tests: `test/deploy-live.test.js`.
 
 ## The single card's session age (owner, 2026-11-30)
