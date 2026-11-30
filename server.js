@@ -4285,7 +4285,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
     return integrationHooks.notify(r, e);
-  }, taskOf: (s) => (s ? goals.taskOf(s) : null), log: (...a) => console.error('[integration]', ...a),
+  }, taskOf: (s) => (s ? goals.taskOf(s) : null), staleTask: (t, s) => (s ? tasks.staleFor(t, s, goals.taskOf(s)) : null), log: (...a) => console.error('[integration]', ...a),
   // deploy.kind 'self': safe-restart.sh is launched via the tmux server (outside this unit) as the last step, after the request is done
   restart: createTmuxRestart({ tmux: TMUX }),
   // a merge item (infra paths, no owner push) is mapped to a manager event; other items (self-deploy refusals, restart errors) arrive as ready events

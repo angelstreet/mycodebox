@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createIntegrationLane } from '../integration-lane.js';
+import { createTasks } from '../tasks.js';
 import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -28,4 +29,41 @@ test('--for: the task is the one of the session that gets the wake', () => {
   const lane = mk(w, (s) => ({ worker: 'T-261129-cccccc', boss: 'T-261129-dddddd' })[s] || null);
   const a = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 'boss', forSession: 'worker' });
   assert.equal(lane.get(a.id).task, 'T-261129-cccccc');
+});
+
+// 2026-11-30: a developer kept typing the id of its finished round, so the new round's work was filed under the old task
+test('an earlier task of the session is refused unless it is waiting on something, has the branch already, or is a follow-up', () => {
+  const w = makeWorld(); for (const b of ['one', 'two', 'three', 'four']) w.branch(b, { [`${b}.js`]: '1\n' });
+  const tasks = createTasks({ stateDir: tmp('lane-task-ev-') }), OLD = 'T-261129-aaaaaa', NOW = 'T-261130-bbbbbb', OTHER = 'T-261130-cccccc';
+  tasks.record(OLD, 'goal', { session: 'dev' }); tasks.record(NOW, 'goal', { session: 'dev' }); tasks.record(OTHER, 'goal', { session: 'peer' });
+  const lane = createIntegrationLane({ stateDir: tmp('lane-task-'), config: { repos: { 'env-a': w.cfg({ settleMs: 5000 }) } }, taskOf: () => NOW,
+    staleTask: (t, s) => tasks.staleFor(t, s, NOW), settleQuietMs: 0, pollMs: 5, sleep: () => new Promise((r) => setTimeout(r, 1)) });
+  const ask = (branch, task, x = {}) => lane.enqueue({ repo: 'env-a', branch, session: 'dev', task, ...x });
+  assert.throws(() => ask('one', OLD), (e) => e.code === 'E_INVALID' && e.message.includes(NOW) && e.message.includes('--follow-up'));
+  assert.equal(lane.list({}).length, 0);   // nothing was queued
+  assert.equal(ask('one', undefined).task, NOW);
+  assert.equal(ask('two', OTHER).task, OTHER);   // another session's task: named on purpose
+  assert.equal(ask('three', OLD, { followUp: true }).task, OLD);
+  tasks.reopen(OLD, { cause: 'tester', line: '1', lineText: 'x' });
+  assert.equal(ask('four', OLD).task, OLD);
+});
+
+test('staleFor: a held or deferred line keeps the old id; the same branch filed before keeps it too', () => {
+  const tasks = createTasks({ stateDir: tmp('lane-task-owes-') }), NOW = 'T-261130-bbbbbb';
+  const old = (id, kind, x) => { tasks.record(id, 'goal', { session: 'dev' }); if (kind) tasks.record(id, kind, x); return tasks.staleFor(id, 'dev', NOW); };
+  assert.equal(old('T-261129-000001'), NOW);
+  assert.equal(old('T-261129-000002', 'held', { lines: [{ line: '1', text: 'x' }] }), null);
+  assert.equal(old('T-261129-000003', 'deferred', { line: '1', lineText: 'x', until: '2999-01-01' }), null);
+  assert.equal(old('T-261129-000004', 'deferred', { line: '1', lineText: 'x', until: '2000-01-01' }), null);   // due, not judged
+  assert.equal(tasks.staleFor(NOW, 'dev', NOW), null);
+  assert.equal(tasks.staleFor('T-261129-000001', 'dev', null), null);
+
+  const w = makeWorld(); w.branch('feat', { 'a.js': '1\n' });
+  let stale = false;
+  const lane = createIntegrationLane({ stateDir: tmp('lane-task-same-'), config: { repos: { 'env-a': w.cfg({ settleMs: 5000 }) } }, staleTask: () => (stale ? NOW : null),
+    settleQuietMs: 0, pollMs: 5, sleep: () => new Promise((r) => setTimeout(r, 1)) });
+  const first = lane.enqueue({ repo: 'env-a', branch: 'feat', session: 'dev', task: 'T-261129-000001' });
+  lane.cancel(first.id, { session: 'dev' });
+  stale = true;
+  assert.equal(lane.enqueue({ repo: 'env-a', branch: 'feat', session: 'dev', task: 'T-261129-000001' }).task, 'T-261129-000001');
 });

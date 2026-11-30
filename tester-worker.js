@@ -191,14 +191,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   const linesOf = (g) => ((g.parts || []).length ? g.parts : [g.goal].filter(Boolean));   // the numbering the verdict speaks of
 
   // why this merge needs no tester, or null: any open question starts one
-  async function unrelatedWhy(r, cwd, lineTexts, deferred) {
+  async function unrelatedWhy(r, cwd, lineTexts, deferred, own = null) {
     if (!skipUnrelated() || !r.mergeSha) return null;
     try {
       const rows = read().filter((x) => x.task === r.task);
       const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
       const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
       if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
-      if (pendingLoads(read()).some((w) => w.task === r.task)) return null;   // a tester waits for a restart
+      if (pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)) return null;   // another tester waits for a restart
       // a tester started (or that failed to start) since the passing one and gave no verdict: what it was to look at is still open
       const since = rows.slice(rows.indexOf(passRun) + 1);
       if (since.some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request))) return null;
@@ -218,21 +218,22 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const why = notDue(r, e);
     if (why) return null;
     if (runOf(r.id)) return null;
-    given ||= pendingLoads(read()).find((w) => w.request === r.id)?.goal || null;
+    const wait = pendingLoads(read()).find((w) => w.request === r.id);
+    given ||= wait?.goal || null;
     const dev = r.forSession || r.session, name = testerName(r);
     let base = { kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: dev, tester: name, state: r.state, mergeSha: r.mergeSha || null };
     const cwd = dirOf(r.repo);
     if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
     let g = given || { goal: '', parts: [] };
     if (!given) try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
-    // before any wait for a restart: a skipped merge has nothing to wait for. Not for a run that was given its goal (a due or held
-    // line, a wait already open)
-    if (!given) {
+    // before any wait for a restart: a skipped merge has nothing to wait for. Not for a due or held line (given its goal, no wait)
+    const skip = async () => {
       const lineTexts = linesOf(g), deferred = heldLines(lineTexts, deferredOf(r.task));
-      const why2 = await unrelatedWhy(r, cwd, lineTexts, deferred);
+      const why2 = await unrelatedWhy(r, cwd, lineTexts, deferred, wait ? r.id : null);
       if (runOf(r.id)) return null;
-      if (why2) return write({ ...base, mode: m, started: false, unrelated: true, skipped: why2, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) });
-    }
+      return why2 && write({ ...base, mode: m, started: false, unrelated: true, skipped: why2, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) });
+    };
+    if (!given) { const row = await skip(); if (row || runOf(r.id)) return row; }
     if (restarts(r)) {
       const d = await loadState(r);
       if (d && d.loaded !== true) {
@@ -244,6 +245,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       }
     }
     if (runOf(r.id)) return null;   // asked again: a second notice or the tick may have started it during the waits above
+    // a tester that waited for a restart is due now: the pass it overlapped with may be in by now, so the skip rule is asked again
+    if (wait) { const row = await skip(); if (row || runOf(r.id)) return row; }
     const lineTexts = linesOf(g);
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const unlanded = unlandedOf(r.task, r.id);
