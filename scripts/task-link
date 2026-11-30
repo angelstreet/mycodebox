@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Link a follow-up task to the task whose tester reopen it fixes (tester-worker.js link). The link alone closes nothing: the follow-up's
-// tester is shown the failure, and its pass with --confirms <task> closes that reopen.
+// tester is shown the failure, and its pass with --confirms <task> closes that reopen. The reply's `count` and `closes` list every
+// failure of that line, all closed together.
 //   scripts/task-link --fixes T-yymmdd-xxxxxx [--line <n>] --why "<how it fixes it>"      from the fixing task's session, before integrate request
 //   scripts/task-link --task T-followup --fixes T-original [--line <n>] --why "..." --by manager-agent
 // --task defaults to the task of the tmux session it runs in. The manager or the owner linking after the follow-up passed closes the
