@@ -473,6 +473,7 @@ export const TMP_PREFIXES = [
   'senders-seed-',
   'ownerwords-',
   'plain-ask-',
+  'plain-sugg-',
   'answer-screen-',
   'mac-hook-src-',
   'pipeout-',
