@@ -56,6 +56,11 @@ Install like the daily timer (`ghosty-disk-sweep.{service,timer}`); rollback: `s
 | c logs | the head of listed logs over their cap (keeps the tail, cut at a line) | file is named in the policy and sits directly in the state dir |
 | d lane trees (the lane itself now also drops `wt/<id>` at every final transition, 2026-11-11; this step is the safety net) | `<state>/integration/wt/<id>` with `git worktree remove` (no `--force`) | request `merged`/`deployed`/`failed`/... and idle > 24 h |
 | e review exports | `<state>/integration/ui-review/reviewer/<id>` (a `git archive` copy of the reviewer, about 170 MB; the lane removes its own, a restart that kills a review leaves it) | idle > 24 h and no process cwd in it |
+| f temporary files (2026-11-30) | our own top-level `/tmp` entries | nothing inside changed for 48 h (content or metadata), no process uses it (cwd, open or mapped file, argument, environment, socket, mount), no conversation log of the last 72 h or of a parked session names it, any git repository inside is clean with nothing unpushed and no stash (one whose config can run commands is kept unread); `claude-*`, `tmux-*`, `systemd-*`, `codex-*`, `cc-*`, `snap-*`, `ssh-*`, dot entries and other users' files are never touched. Use and age are checked again right before the delete |
+| g trash (2026-11-30) | `~/.local/share/Trash` entries | deleted more than 14 days ago and not in use |
+| h task logs (2026-11-30) | `~/.minimax/background-tasks/bg_*` (one folder per MiniMax background command, about 100,000 a month) | no file changed for 30 days and no process holds it |
+
+Steps f to h are in the daily run only (not the hourly sweep) and follow the same live switch.
 
 Ignored files that count as cache, so they do not keep a merged worktree (2026-11-28): anything under `node_modules`, `.cache`, `.vite`, `.playwright`,
 `coverage`, `dist`, `build`, `__pycache__`, `.turbo`, `.next` and the Python tool caches, any `*.tsbuildinfo` (tsc incremental cache) and
@@ -92,7 +97,7 @@ as before; no second event.
 
 ## Not in the timer (owner or later)
 
-`~/.minimax/v2/sqlite/backups` (3.0 GB, a pre-migration copy), docker images/volumes, the dispatcher work dirs under
+The MiniMax runtime database (compacting it needs every MiniMax process stopped), `~/.minimax/v2/sqlite/backups`, docker images/volumes, the dispatcher work dirs under
 `~/.local/share`, playwright browsers and gradle caches, and `integration/requests.jsonl` (needs a lane-side rotation; since 2026-11-28 it grows by changes only, `integration-log.js`; never cut its head).
 
 ## First dry run (2026-11-11 ~13:00 UTC)

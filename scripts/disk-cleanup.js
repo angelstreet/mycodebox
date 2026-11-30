@@ -9,6 +9,8 @@
 //   c) own logs over a size cap: keep the tail
 //   d) lane merge worktrees (<state>/integration/wt/<id>) of finished requests, idle > 24 h
 //   e) UI reviewer exports (<state>/integration/ui-review/reviewer/<id>) a killed review left behind, idle > 24 h
+//   f) our own /tmp entries unchanged > tmp.minAgeH that no process or recent / parked conversation uses and that hold no unsaved git work
+//   g) trash entries older than trash.maxAgeDays; h) agent task log folders idle > maxAgeDays (taskLogs)
 // Never touched: the policy's `never` paths (live checkouts, vpt-private, vpt-backups ...), anything named in the parked-worktree
 // files, a worktree holding non-cache ignored files (.env, keystores) or unpushed commits, state files other than the listed logs.
 import { execFileSync } from 'node:child_process';
@@ -18,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRequests } from '../integration-log.js';
 import { SAFE_IGNORED_FILE } from '../worktree-cleanup.js';
+import { usedNames, planTmp, stillUnused, planTrash, planTaskLogs } from './tmp-cleanup.js';
 import { plan, apply, writePlan, listWorktrees, inUse, usedCwds, liveRefs, lastChangeMs, fetchOrigin } from './worktree-prune.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -99,7 +102,7 @@ function linkTargets(repos, names, maxDepth) {
   return links.flatMap((link) => { try { return [{ link, target: fs.realpathSync(link) }]; } catch { return []; } });   // dangling: nothing to protect
 }
 
-export async function planCleanup({ policy = loadPolicy(), state = stateDir(), now = Date.now(), noFetch = false, cwds, refs, url, minAgeH, worktreesOnly = false } = {}) {
+export async function planCleanup({ policy = loadPolicy(), state = stateDir(), now = Date.now(), noFetch = false, cwds, refs, url, minAgeH, worktreesOnly = false, home } = {}) {
   const repos = (policy.repos || []).map(expand).filter((r) => fs.existsSync(path.join(r, '.git')));
   const fetchFailed = noFetch ? [] : fetchOrigin(repos);
   cwds ||= usedCwds(); refs ||= await liveRefs({ state, url });
@@ -166,6 +169,11 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
     if (age < (policy.reviewExports?.minAgeH ?? 24)) { skipped.push({ step: 'review', path: d, why: `changed ${age.toFixed(1)} h ago` }); continue; }
     items.push({ step: 'review', path: d, bytes: du(d), why: `left-over reviewer export, idle ${age.toFixed(0)} h` });
   }
+  // f-h) temporary files, trash, task logs (only what the policy names)
+  const add = (r) => { items.push(...r.items); skipped.push(...r.skipped); };
+  if (policy.tmp) add(planTmp({ ...policy.tmp, dir: expand(policy.tmp.dir), state, home, now }));
+  if (policy.trash) { const dir = expand(policy.trash.dir); add(planTrash({ ...policy.trash, dir, now, used: usedNames(path.join(dir, 'files')) })); }
+  for (const t of policy.taskLogs || []) { const dir = expand(t.dir); add(planTaskLogs({ ...t, dir, now, used: usedNames(dir) })); }
   return { items, skipped, repos, fetchFailed, planned, sessionsOk: p.sessionsOk, cwds, refs };
 }
 
@@ -200,10 +208,18 @@ export async function runCleanup({ live = false, ...opts } = {}) {
         res.freed += r.bytes; res.refused.push(...r.refused.map((x) => ({ step: 'worktree', ...x })));
       } catch (e) { res.refused.push({ step: 'worktree', error: e.message }); }
     }
+    let tmpUsed;
     for (const i of P.items.filter((x) => x.step !== 'worktree')) {
       try {
         if (!fs.existsSync(i.path)) continue;   // already gone (removed by an earlier step)
         if (i.step === 'cache' || i.step === 'review') fs.rmSync(i.path, { recursive: true, force: true });
+        else if (i.step === 'tmp') {
+          tmpUsed ||= usedNames(path.dirname(i.path));   // one fresh scan right before the deletes
+          const why = stillUnused(i, tmpUsed);
+          if (why) throw new Error(why);
+          fs.rmSync(i.path, { recursive: true, force: true });
+        } else if (i.step === 'trash') { fs.rmSync(i.path, { recursive: true, force: true }); fs.rmSync(i.info, { force: true }); }
+        else if (i.step === 'tasklogs') { for (const x of i.paths) fs.rmSync(x, { recursive: true, force: true }); }
         else if (i.step === 'log') i.bytes = truncateLog(i.path, i.keepBytes);
         else if (i.step === 'lane') {
           const c = git(i.path, 'rev-parse', '--git-common-dir');
@@ -211,7 +227,7 @@ export async function runCleanup({ live = false, ...opts } = {}) {
           const common = path.resolve(i.path, c);
           execFileSync('git', ['--git-dir', common, 'worktree', 'remove', i.path], { stdio: 'pipe' });   // no --force
         }
-        res.done.push({ step: i.step, path: i.path }); res.freed += i.bytes; log({ ...i, removed: true });
+        res.done.push({ step: i.step, path: i.path }); res.freed += i.bytes; log({ ...i, ...(i.paths ? { paths: i.paths.length } : {}), removed: true });
       } catch (e) { res.refused.push({ step: i.step, path: i.path, error: String(e.stderr || e.message).trim().split('\n')[0] }); }
     }
   }
@@ -222,7 +238,7 @@ export function report(P, res) {
   const short = (p) => p.replace(os.homedir(), '~');
   const L = [`# disk cleanup ${res.live ? 'LIVE' : 'DRY RUN (nothing is deleted)'}`];
   let total = 0;
-  for (const step of ['worktree', 'cache', 'lane', 'review', 'log']) {
+  for (const step of ['worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs']) {
     const it = P.items.filter((i) => i.step === step).sort((a, b) => b.bytes - a.bytes);
     const sum = it.reduce((n, i) => n + i.bytes, 0); total += sum;
     L.push(`${step}: ${it.length} item(s), ${GB(sum)}`);
