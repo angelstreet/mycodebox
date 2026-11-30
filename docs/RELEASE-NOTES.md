@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester is no longer asked to fix a bug it filed** — the bug goes to the bug drain at once, which starts another session or tells the manager to give it to one; testers are told not to claim or fix it · area: tester
+
 - **A tester's checklist is no longer cut without saying so** — a suggestion was cut at 300 characters when saved, so a tester read half a sentence as the whole point; it is now kept up to 1500, and any wording that still hits a limit ends on a whole word with `… [cut]` (older saved items are marked once; their lost words are gone) · area: tester
 
 - **A line saying nothing is left no longer counts as work left** — the done check sent back a finished session whose summary said "Leftovers and unverified items: none. I found no new bugs."; real items on such a line are still caught · area: done-check

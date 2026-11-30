@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 import { DECIDED_RULE, lastStatus, goalOf, timeBoxOf, MACHINE_TEXT_RE, doneButFailedOf, markCut, CUT_MARK, proofWithoutEvidenceOf, doneWithOpenOf, verificationOf } from './status-honesty.js';
+import { TESTER_PREFIX } from './tester-worker.js';
 import { leftoverItemsOf } from './done-check.js';
 import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage } from './reflection.js';
 import { createSuggestions, answersOf } from './suggestions.js';
@@ -363,7 +364,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
     // 1. fix-first
     const ids = leftoverIdsOf(s.text);
     let left = [];
-    if (ids.length >= 2) {
+    if (ids.length >= 2 && !String(s.name).startsWith(TESTER_PREFIX)) {   // a tester is never told to fix what it filed
       let bugs = [], touched = [];
       try { bugs = (await bugsOf()) || []; } catch {}
       try { touched = (await touchedOf(s)) || []; } catch {}

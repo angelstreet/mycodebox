@@ -4,6 +4,7 @@ import { appendFile, readFile, mkdir } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { TESTER_PREFIX } from './tester-worker.js';
 
 export const FILE_NAME = 'found-bugs.jsonl';
 export const STATES = ['fixed', 'wontfix', 'doc-only', 'duplicate'];   // duplicate: the note names the original id (bug-6829b74a)
@@ -155,11 +156,11 @@ export function createFoundBugs({ stateDir, onNew = async () => {}, now = Date.n
       // tombstone lines ({ id, removed, at }) have no title: only real reports that were not removed dedupe
       const rows = await all(), gone = new Set(rows.filter((b) => b.removed).map((b) => b.id));
       const prev = rows.find((b) => b.title && !b.removed && !gone.has(b.id) && key(b) === key(r) && now() - Date.parse(b.at) < DEDUPE_MS);
-      if (prev) return { ok: true, duplicate: true, bug: prev };
+      if (prev) return { ok: true, duplicate: true, bug: prev, ...(testerFiled(prev) ? { tester: true } : {}) };
       await mkdir(stateDir, { recursive: true });
       await appendFile(file, JSON.stringify(r) + '\n');
       try { await onNew(r); } catch (e) { console.error('[found-bugs] onNew', e.message); }
-      return { ok: true, duplicate: false, bug: r };
+      return { ok: true, duplicate: false, bug: r, ...(testerFiled(r) ? { tester: true } : {}) };
     });
     chain = p.catch(() => {});
     return p;
@@ -294,10 +295,12 @@ export function unreportedBugOf(text) {
 // Send-back (owner, 2026-11-11): a bug filed with no reason or as large/other-area, with a repro and not blocking, by a live session, goes back to
 // its finder once: it knows the repro. Hard-floor topics never. Pure.
 const FLOOR = /\b(?:credentials?|secrets?|tokens?|passwords?|api[- ]?keys?|sudoers?|delet(?:e|ion)s? of data|data loss|force-?push|money|payment|invoice|billing|customers?|production|prod host|migration)\b/i;
+// A tester never gets its own bug back (owner-approved 2026-11-30: its brief forbids code): server.js sends it through the bug drain, to another session.
+export const testerFiled = (b) => String(b?.session || '').startsWith(TESTER_PREFIX);
 // opts.equivalent: a claimable equivalent device id (equivalentFreeOf) for a host-or-device report. Effort / time wording and a claimable equivalent
 // send a live filer's bug back even when it is blocking or has no repro (owner, 2026-11-16): the reason given is not a blocker.
 export function sendBackOf(b, { equivalent = '', now = Date.now() } = {}) {
-  if (!b || b.test || fixingNow(b, now) || FLOOR.test([b.title, b.repro, b.error, b.reason].join(' '))) return false;
+  if (!b || b.test || testerFiled(b) || fixingNow(b, now) || FLOOR.test([b.title, b.repro, b.error, b.reason].join(' '))) return false;
   if (effortOf(b) || (b.why === 'host-or-device' && equivalent)) return true;
   if (b.blocking || !String(b.repro || '').trim()) return false;
   return ['missing', 'large', 'other-area', 'fixing-now'].includes(b.why || 'missing');   // a report stored before the field existed has no why: missing
