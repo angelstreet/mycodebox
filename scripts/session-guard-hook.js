@@ -11,7 +11,9 @@
 //                 again when it ends (61 such wakes on 2026-11-11, 53 did nothing; TASK-239 G6). Only manager-wait.sh, `integrate wait`,
 //                 a `vpt-lease ... --wait` / `vpt-lease run` and cbsession may run in the background there.
 //   (e) live-checkout  a branch switch in the live dashboard checkout, also through a failed `cd` (2026-11-28); override name live-checkout
-// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|all in the SESSION's environment (the owner starts it so). An override typed
+//   (f) send-keys raw `tmux send-keys` / `paste-buffer` into another agent session (2026-11-30: such notes read as the owner's own typing);
+//                 override name send-keys (scripts/send-keys-guard.js)
+// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|send-keys|all in the SESSION's environment (the owner starts it so). An override typed
 // into the command itself is refused: the agent cannot grant it to itself. Fails open when the lease registry cannot be read.
 // Installed by scripts/install-guard-hooks.js into ~/.claude/settings.json (next to kill-guard.py). Pure logic in guardCommand().
 import { execFileSync } from 'node:child_process';
@@ -20,6 +22,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { restartBlocker } from '../routine-restart.js';
 import { liveCheckoutSwitch } from './live-checkout-guard.js';
+import { agentPaneTyping } from './send-keys-guard.js';
 
 const deny = (rule, why) => ({ rule, why: `session-guard (${rule}): ${why}` });
 
@@ -121,8 +124,22 @@ export function liveCheckout(cmd, opts) {
     + 'A rollback the integration lane printed runs as `git -C <live checkout> checkout --detach <sha>`.');
 }
 
+// ---- (f) raw typing into another agent session (scripts/send-keys-guard.js) ----
+export function sendKeysToAgent(cmd, { session = '', env = {}, panesOf } = {}) {
+  let hit = null;
+  // a failure here (`ps` timing out on a loaded box) must skip only this rule: thrown, it would reach the hook's catch and drop every rule
+  try { hit = agentPaneTyping(withoutHeredocs(cmd), { self: session, env, ...(panesOf ? { panesOf } : {}) }); } catch { return null; }
+  if (!hit) return null;
+  const me = session || '<your session name>', to = hit.target || '<session>';
+  const what = hit.why === 'unreadable'
+    ? `\`${hit.text.slice(0, 120)}\` has a target that cannot be read before the command runs, so it may be another agent session. For a pane of your own, write its name out, use a private tmux server (\`tmux -L <name>\`) or name it \`zz-...\`. To reach another session,`
+    : `\`${hit.text.slice(0, 120)}\` types into the agent session "${to}". Typed this way your note reads there as the OWNER's own typing and names no sender. Instead,`;
+  return deny('send-keys', `${what} send it through the dashboard, which records who sent it: \`curl -sS -X POST http://127.0.0.1:7777/api/send/${to} -H 'Content-Type: application/json' -d '{"by":"${me}","keys":"[note from ${me}] <text>"}'\` `
+    + `(a menu key: \`{"by":"${me}","key":"Escape"}\`; Enter, Up, Down, C-c, 1-9, y and n work the same), or use the SendMessage tool. Put your own name in \`by\`, never "owner".`);
+}
+
 // -> { rule, why } | null. override: the session environment's GHOSTY_GUARD_OVERRIDE (never the command's).
-export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [], cwd = '', live = '' } = {}) {
+export function guardCommand(cmd, { leases = undefined, session = '', override = '', readFile, background = false, managers = [], cwd = '', live = '', env = {}, panesOf = undefined } = {}) {
   const c = String(cmd || '');
   if (!c.trim()) return null;
   if (/\bGHOSTY_GUARD_OVERRIDE\s*=/.test(c)) return deny('override', 'GHOSTY_GUARD_OVERRIDE is the owner\'s switch, read from the session environment; it cannot be set inside a command. Use the route / lease the refusal named, or ask with STATUS: needs-manager.');
@@ -131,6 +148,7 @@ export function guardCommand(cmd, { leases = undefined, session = '', override =
   const opts = readFile ? { readFile } : {};
   if (on('manager-bg')) { const r = managerBackground(c, { background, session, managers }); if (r) return r; }
   if (on('live-checkout')) { const r = liveCheckout(c, { cwd, live }); if (r) return r; }
+  if (on('send-keys')) { const r = sendKeysToAgent(c, { session, env, panesOf }); if (r) return r; }
   if (on('sql')) { const r = sqlWrite(c, opts); if (r) return r; }
   if (on('host-config')) { const r = hostConfigWithoutDevices(c, opts); if (r) return r; }
   if (on('restart') && RESTART.test(c)) {
@@ -157,7 +175,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     let managers = ['manager'];
     try { const j = JSON.parse(readFileSync(`${process.env.GHOSTY_STATE_DIR || `${process.env.HOME}/.local/state/ghosty`}/manager.json`, 'utf8')); if (Array.isArray(j?.managerSessions) && j.managerSessions.length) managers = j.managerSessions; } catch { /* default */ }
     let r = null;
-    try { r = guardCommand(cmd, { leases: liveLeases, session: sessionName(), override: process.env.GHOSTY_GUARD_OVERRIDE || '', background, managers, cwd, live: process.env.GHOSTY_LIVE_CHECKOUT || join(homedir(), 'ghosty-sessions') }); } catch { r = null; }   // a guard bug never blocks a session
+    try { r = guardCommand(cmd, { leases: liveLeases, session: sessionName(), override: process.env.GHOSTY_GUARD_OVERRIDE || '', background, managers, cwd, live: process.env.GHOSTY_LIVE_CHECKOUT || join(homedir(), 'ghosty-sessions'), env: process.env }); } catch { r = null; }   // a guard bug never blocks a session
     if (r) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.why } }));
   });
 }
