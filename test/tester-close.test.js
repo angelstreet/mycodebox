@@ -5,6 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTesterWorker, testerName, testerBrief, CLOSE_AFTER_MS, HANDBACK_MS, SETTLE_MAX_MS } from '../tester-worker.js';
+
+const RUNS_MS = 6 * 3600e3;   // tester-worker.js TESTER_RUNS_MS
 import { createTasks } from '../tasks.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -17,13 +19,13 @@ async function world({ close, start, verdict = 'pass' } = {}) {
   const stateDir = tmp('tester-close-');
   const tasks = createTasks({ stateDir });
   let t = Date.parse('2026-11-30T12:00:00Z');
-  const untested = [], closes = [], sent = [], events = [], open = new Set(), goalAt = {}, openSugg = {}, doneAt = {};
+  const untested = [], closes = [], sent = [], events = [], silent = [], open = new Set(), goalAt = {}, openSugg = {}, doneAt = {}, idle = {};
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', now: () => t,
     goalOf: async () => ({ goal: 'G', parts: ['the page shows X'] }),
     startSession: async (o) => { start?.(o); open.add(o.name); goalAt[o.name] = new Date(t).toISOString(); },
     closeSession: async (name) => { closes.push(name); if (close) await close(name); open.delete(name); return { ok: true, name }; },
     sessionGone: async (name) => !open.has(name),
-    goalAtOf: (name) => goalAt[name] || null, idleDoneAt: (name) => doneAt[name] || null, openSuggestionsOf: (name) => openSugg[name] || 0,
+    goalAtOf: (name) => goalAt[name] || null, idleDoneAt: (name) => doneAt[name] || null, idleAt: (name) => idle[name] || null, onSilent: async (x) => { silent.push(x); }, openSuggestionsOf: (name) => openSugg[name] || 0,
     onCloseRefused: async (x) => { events.push(x); },
     onUntested: async (x) => { untested.push(x); }, openReopenOf: (task) => tasks.openReopen(task),
     sendToSession: async (n, text) => { sent.push([n, text]); },
@@ -32,11 +34,13 @@ async function world({ close, start, verdict = 'pass' } = {}) {
   await w.onLane(req(), { final: true, state: 'deployed' });
   const tick = (ms) => { t += ms; };
   tick(60e3);
-  const body = { request: req().id, verdict, by: name, proof: PROOF, ...(verdict === 'reopen' ? { line: '1' } : {}) };
-  const r = await w.verdict(body);
-  assert.equal(r.status, 200, r.body.error);
+  if (verdict) {   // verdict: null = a tester that never gives one
+    const body = { request: req().id, verdict, by: name, proof: PROOF, ...(verdict === 'reopen' ? { line: '1' } : {}) };
+    const r = await w.verdict(body);
+    assert.equal(r.status, 200, r.body.error);
+  }
   tick(1000);                                                       // the done line comes after the verdict
-  return { w, tasks, untested, closes, sent, events, open, goalAt, openSugg, doneAt, now: () => t, tick, name, iso: () => new Date(t).toISOString() };
+  return { w, tasks, untested, closes, sent, events, silent, idle, open, goalAt, openSugg, doneAt, now: () => t, tick, name, iso: () => new Date(t).toISOString() };
 }
 
 test('a settled verdict closes its tester through closeSession, once', async () => {
@@ -313,4 +317,43 @@ test('a done line older than the later round does not close the tester', async (
   x.tick(CLOSE_AFTER_MS * 2);
   await x.w.onClose();
   assert.deepEqual(x.closes, []);
+});
+
+// suggestion 1 (2026-11-30): a tester that goes quiet with no verdict is nudged once at SETTLE_MAX_MS idle, then closed TESTER_RUNS_MS after its run.
+test('a silent tester: one nudge and one event after 1 h idle, closed 6 h after its run', async () => {
+  const x = await world({ verdict: null });
+  x.idle[x.name] = x.now();
+  x.tick(SETTLE_MAX_MS - 1000);
+  await x.w.onClose();
+  assert.equal(x.silent.length, 0); assert.ok(!x.sent.some(([n]) => n === x.name));
+  x.tick(1000);
+  await x.w.onClose();
+  assert.equal(x.silent.length, 1); assert.equal(x.silent[0].closed, false); assert.equal(x.silent[0].tester, x.name);
+  assert.equal(x.sent.filter(([n, t]) => n === x.name && /without a verdict/.test(t)).length, 1);
+  x.tick(60e3);
+  await x.w.onClose();
+  assert.equal(x.silent.length, 1, 'nudged and flagged once'); assert.deepEqual(x.closes, []);
+  x.tick(RUNS_MS);
+  await x.w.onClose();
+  assert.deepEqual(x.closes, [x.name]);
+  assert.equal(x.silent.length, 2); assert.equal(x.silent[1].closed, true);
+  x.tick(RUNS_MS);
+  await x.w.onClose();
+  assert.deepEqual(x.closes, [x.name], 'closed once');
+});
+
+test('a silent tester that is working is left alone', async () => {
+  const x = await world({ verdict: null });
+  x.tick(RUNS_MS * 2);   // idleAt null: it works
+  await x.w.onClose();
+  assert.equal(x.silent.length, 0); assert.deepEqual(x.closes, []);
+});
+
+test('a tester with a verdict is not treated as silent', async () => {
+  const x = await world({ verdict: 'pass' });
+  x.idle[x.name] = x.now();
+  x.openSugg[x.name] = 1;   // its normal close is held: only the silent path could act
+  x.tick(RUNS_MS * 2);
+  await x.w.onClose();
+  assert.equal(x.silent.length, 0); assert.deepEqual(x.closes, []);
 });

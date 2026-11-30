@@ -147,6 +147,8 @@ export async function run({ home = homedir(), now = Date.now(), argv = process.a
     { id: 'ui-overflow', title: 'Phone overflow (390 px)', command: [process.execPath, join(here, 'ui-overflow-check.js')], timeoutSec: 180 },
     // Tasks due on a date (<state>/dated-tasks.json): the finding wakes the manager from that day on.
     { id: 'dated-tasks', title: 'Dated tasks', command: [process.execPath, join(here, 'dated-tasks-check.js')], timeoutSec: 180 },
+    // Every open tester-* session and why it is still open; overdue or unclosable ones are findings (2026-11-30).
+    { id: 'open-testers', title: 'Open testers', command: [process.execPath, join(here, 'open-testers-check.js')], timeoutSec: 30 },
   ];
   const checks = [...cfg.checks, ...builtInChecks.filter((b) => !cfg.checks.some((c) => c.id === b.id))];
   const runStart = Date.now();
