@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An unsent shell command is now protected too** — a message you had typed in Claude's shell mode (the `!` prompt) was not seen as your text: a send with no name could run it, and other messages were added to it and run as commands. That box is now held, also when it is empty, and so are typed words that look like Claude's grey example text · area: dashboard
+
 - **Usage counts only assistant lines** — request snapshots in Claude transcripts (`api-request-blob`) were left out only because they carry no timestamp; the ingest now drops them by type, with a test, so a format change cannot double the counted cost · area: usage
 
 - **A failing lease import keeps its whole printed plan** — when another program read the output, a long plan could be cut off if the import failed after printing it · area: host
