@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An unpushed branch is no longer sent for merging** — a session waiting on someone else's merge could have its own unpushed branch queued, returned and queued again, waking it each time · area: integration lane
+- **Test cleanup cannot reach the live terminal server** — two tests now close their own server by its exact address, and a check fails a test that sets up the safety cleanup too late · area: tests
 - **Merged worktrees are cleaned up again** — a lane change had turned two of the cleanup's settings into comment text, so every merged worktree was left in place · area: integration lane
 
 - **One more test tmux server is cleaned up, and the cleanup cannot reach the live one** — the send-keys guard test's server no longer outlives a cut-off run, the guard test now catches that setup, and the cleanup ends a server by its exact socket · area: tests
