@@ -5,7 +5,7 @@
 // left behind, with ONE Enter, and only when the WHOLE box is exactly what we typed: a box holding anything a person typed is never submitted.
 import { readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { stripAnsi } from './stall.js';
+import { stripAnsi, inputBox } from './stall.js';
 
 export const TTL_MS = 24 * 3600 * 1000;
 // "[Pasted text #1]" does not show its content, so it counts as ours only shortly after we pasted.
@@ -37,6 +37,12 @@ export function boxContent(rawLines) {
       .map((l) => l.trim()).filter(Boolean).join('\n');
   }
   return null;
+}
+
+// What the Enter check reads: the whole box ('' = empty, so the text left it), else stall.js's one-row reading; null = cannot tell.
+export function promptDraft(pane) {
+  const rows = String(pane).split('\n');
+  return boxContent(rows) ?? inputBox(rows).draft;
 }
 
 const squash = (s) => String(s || '').replace(/\s+/g, '');
