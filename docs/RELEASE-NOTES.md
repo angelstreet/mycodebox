@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A restored session keeps its project** — Focus projects still knows the project declared at its start after Resume or an account swap; another session reusing the name gets nothing · area: needs-you
+
+- **Focus can be turned back on from the dashboard** — a "Focus off" chip names the listed projects and turns it on (two taps), changing only that setting · area: needs-you
+
 - **The Focus chip stays on screen on narrow phones** — at 360 to 390 px it and its hidden count were pushed out of the top bar by the other chips · area: needs-you
 
 - **Focus projects shows on the dashboard** — a "Focus on · N hidden" chip lists what is kept out of Needs you and can turn focus off (two taps) · area: needs-you
