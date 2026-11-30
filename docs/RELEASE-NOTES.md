@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An OpenCode session still counts as a starter** — the rule that only a running AI agent counts had left it out (suggestion 1) · area: harness
+
 - **Waiting for another session's merge no longer merges your own work** — a session saying it waits on another session's merge could have its own uploaded, unfinished work queued for merging; it is now treated as a plain wait · area: integration lane
 
 - **No agent can answer another session's permission prompt or person-only confirm** — the send route now refuses it unless it comes from the owner's dashboard; before, this rule was only written in the agents' instructions · area: sessions
