@@ -9,6 +9,9 @@
 // A line that only waits on a date is deferred by the manager or the owner (`defer`, scripts/tester-defer): until that day the brief
 // marks it, a reopen for it is refused, a pass does not close it, and a run whose every line is deferred starts no tester. From the day,
 // `onDue` (a server tick) starts one tester for it when no deploy has started one since.
+// A reopen may be fixed under another task. `link` (scripts/task-link) records that on the fixing task: its tester is shown the failure
+// and, having seen it gone, adds `--confirms <task>` to a pass, which closes that reopen (`linked-pass`). A link alone closes nothing.
+// The manager or the owner may link after the fixing task passed: their link then closes it.
 // A task often lands in several requests. While another one of the task has not landed (queued, running, returned, deploy failed), the
 // brief lists it: the tester judges what has landed and holds the lines that need the rest (`--waiting <n,n>`, a `held` task event; the
 // developer is told which lines wait on what). A reopen is then refused unless it says why the landed change is wrong by itself
@@ -150,7 +153,7 @@ ${rows.join('\n')}
 }
 
 // Pure: the tester's brief
-export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [], earlier = [] } = {}) {
+export function testerBrief(r, { goal = '', parts = [], url = '', deferred = [], unlanded = [], waited = [], earlier = [], linked = [] } = {}) {
   const dev = r.forSession || r.session;
   const mark = (i) => { const d = deferred.find((x) => x.line === String(i + 1)); return d ? `[DEFERRED until ${d.until}: do not test it, never reopen for it] ` : ''; };
   const lines = parts.length ? parts.map((p, i) => `${i + 1}. ${mark(i)}${p}`).join('\n') : '(none recorded: test the goal itself, as one line)';
@@ -162,6 +165,13 @@ verdict (pass = every line you did not hold holds). It is tested again later; th
 unlanded a reopen is refused, unless the landed change is wrong by itself: then add --landed-fault "<what is wrong in what landed>".
 ` : '';
   const later = waited.length ? `\nLine(s) ${waited.join(', ')} were held by an earlier tester until the task's other requests landed: check them now.\n` : '';
+  // quoted with `>` like the earlier verdicts: another task's text must start no "Done when" item
+  const fixes = linked.length ? `
+LINKED FIX: this task is linked as the fix of ${linked.length === 1 ? 'a failure' : 'failures'} another task's tester saw. That task stays reopened until you confirm it.
+${linked.map((l) => `> ${l.fixes}, "Done when" line ${l.line}: ${markCut(oneLine(l.lineText), 2000)}\n>   the failure: ${markCut(oneLine(l.failure), PROOF_MAX)}`).join('\n')}
+Check each failure above on live dev as well. For one you saw gone, add --confirms <its task id> (several: comma separated) to a pass
+that holds no line, and name the evidence in --proof. A failure still there, or not checked: leave its id out, say so in --proof.
+` : '';
   return `You are the TESTER of task ${r.task}, not its developer (${dev}). Do not edit, commit or push code; do not message ${dev}.
 
 Goal of the task: ${goal || '(not recorded)'}
@@ -169,7 +179,7 @@ Done when:
 ${lines}
 ${deferred.length ? 'A DEFERRED line waits on its date (set by the manager or the owner): leave it out; `pass` means every other line holds.\n' : ''}${open}${later}
 What landed: integration ${r.id}, ${r.repo} ${r.branch || ''} merged as ${String(r.mergeSha || '').slice(0, 12)}${r.state === 'deployed' ? `, deployed (${r.deployScope || 'deploy'})` : ', merged (no deploy)'}.
-${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}
+${earlierText(earlier, parts.length ? parts : [goal].filter(Boolean))}${fixes}
 Do this:
 1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
    per the vpt-headless-verify skill for a web page). Keep the proof: a screenshot path, a command and its output, a run id.
@@ -189,7 +199,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -201,7 +211,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
 
   // why this merge needs no tester, or null: any open question starts one
   async function unrelatedWhy(r, cwd, lineTexts, deferred, own = null) {
-    if (!skipUnrelated() || !r.mergeSha) return null;
+    // never for a task with a linked fix to confirm: only a tester can close it
+    if (!skipUnrelated() || !r.mergeSha || linkedOf(r.task).length) return null;
     try {
       const rows = read().filter((x) => x.task === r.task);
       const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
@@ -216,6 +227,11 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       return a?.related === false ? `unrelated merge: every line that is not deferred passed (${passRequest}) and ${a.why}` : null;
     } catch (e) { log.error?.('[tester] related', e.message); return null; }
   }
+
+  // the open reopens this task is linked to fix, with the reopening tester's whole proof (the task event keeps only its start)
+  const linkedOf = (task) => openLinksOf(task).map(({ link: l, reopen: o }) => ({ fixes: l.fixes, line: l.line, lineText: l.lineText, by: l.by, reopen: o,
+    failure: read().find((v) => v.kind === 'verdict' && v.task === l.fixes && v.request === o.request)?.proof || o.detail || '' }));
+  const closeLinked = (l, from, session, request) => record(l.fixes, 'linked-pass', { from, session, request, line: l.line, lineText: l.lineText });
 
   const releasedOf = (task) => eventsOf(task).filter((e) => e.kind === 'part-released').map((e) => e.part);
   const unlandedOf = (task, request) => openParts(requestsOf(task), { except: baseId(request), released: releasedOf(task) });
@@ -269,7 +285,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const lineTexts = linesOf(g);
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const unlanded = unlandedOf(r.task, r.id);
-    const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }) });   // g.waited: a later run for held lines
+    const brief = testerBrief(r, { ...g, deferred, unlanded, earlier: earlierVerdicts(read(), r.task, { except: r.id }), linked: linkedOf(r.task) });   // g.waited: a later run for held lines
     base = { ...base, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}), ...(unlanded.length ? { unlanded } : {}) };
     if (deferred.length && deferred.length === lineTexts.length) return write({ ...base, mode: m, started: false, skipped: `every line is deferred (first due ${deferred.map((d) => d.until).sort()[0]})` });
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
@@ -427,9 +443,15 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
         passed.push({ line: n, text });
       }
     }
+    const confirms = numbers(b.confirms), links = confirms.length ? linkedOf(run.task) : [];
+    if (confirms.length) {
+      if (v !== 'pass' || waiting.length || held.length) return { status: 400, body: { ok: false, error: '--confirms goes with a pass that holds and defers no line' } };
+      const unknown = confirms.find((id) => !links.some((l) => l.fixes === id));
+      if (unknown) return { status: 409, body: { ok: false, error: `${unknown} has no open reopen linked to ${run.task}: post without it (linked now: ${links.map((l) => l.fixes).join(', ') || 'none'})` } };
+    }
     if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
     const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}),
-      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), proof, mode: run.mode });
+      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), ...(confirms.length ? { confirms } : {}), proof, mode: run.mode });
     // on a task with deferred or held lines a pass names what it covered and what it left out (tasks.js openReopen / dueDeferrals / pendingHolds)
     const out = [...held, ...waiting].filter((d, i, a) => a.findIndex((x) => x.line === d.line) === i);
     const scope = v === 'pass' && (waiting.length || everDeferred(run.task) || eventsOf(run.task).some((e) => e.kind === 'held'))
@@ -445,16 +467,20 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
         await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that have not landed (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\nA returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
       } catch (e) { log.error?.('[tester] held', e.message); }
     }
+    const closed = links.filter((l) => confirms.includes(l.fixes));
+    for (const l of closed) closeLinked(l, run.task, by, request);
+    // a pass that did not confirm a linked failure leaves that task reopened: the tester is told in the reply
+    const stillOpen = v === 'pass' ? [...new Set(linkedOf(run.task).map((l) => l.fixes))] : [];
     let reopened = null;
     if (v === 'reopen') {
       const fault = unlanded.length ? `Wrong in what landed (other requests are still open): ${landedFault.slice(0, 600)}\n` : '';
       reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', line, lineText: run.lineTexts?.[Number(line) - 1] || null, detail: `Done when line ${line}: ${proof}` });
       if (reopened) {
-        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.\n${followUpHint(run.task)}`); }
+        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.\nIf another task carries the fix, link it before its integrate request (from its session): scripts/task-link --fixes ${run.task} --line ${line} --why "..."\n${followUpHint(run.task)}`); }
         catch (e) { log.error?.('[tester] wake', e.message); }
       }
     }
-    return { status: 200, body: { ok: true, verdict: row, reopened: !!reopened } };
+    return { status: 200, body: { ok: true, verdict: row, reopened: !!reopened, ...(closed.length ? { closedLinked: closed.map((l) => ({ task: l.fixes, line: l.line })) } : {}), ...(stillOpen.length ? { linkedStillOpen: stillOpen } : {}) } };
   }
 
   // POST /api/tester/defer (the server lets only the manager agent or the owner in) -> { status, body }. The line is named by a tester
@@ -487,6 +513,38 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const row = record(run.task, 'deferred', { line, lineText, until, request: run.request, by: String(b.by || ''), ...(why ? { why: why.slice(0, 300) } : {}) });
     if (!row) return bad('the deferral could not be recorded', 500);
     return { status: 200, body: { ok: true, task: run.task, line, until } };
+  }
+
+  // POST /api/tasks/link -> { status, body }. `task` carries the fix of `fixes`' open tester reopen. From the fixing task's developer,
+  // or the manager / owner (`manager`, checked by the server); a tester only for its own approved improvement round. `session` is where the command ran.
+  function link(b = {}, { manager = false } = {}) {
+    const bad = (error, status = 400) => ({ status, body: { ok: false, error } });
+    const task = String(b.task || ''), fixes = String(b.fixes || ''), from = String(b.session || ''), why = oneLine(b.why);
+    if (!isTask(task) || !isTask(fixes) || task === fixes) return bad('task and fixes are two different task ids (T-yymmdd-xxxxxx)');
+    if (why.length < 10) return bad('why is required: how this task fixes that failure');
+    const events = eventsOf(task);
+    if (from.startsWith(TESTER_PREFIX) && !improvementRound(events, from)) return bad('a tester cannot link tasks, outside its own approved improvement round', 403);
+    if (!events.length) return bad(`no record of task ${task}`, 404);
+    const developers = new Set(events.filter((e) => e.kind === 'goal' || e.kind === 'lane').map((e) => e.session).filter(Boolean));
+    if (!manager && !developers.has(from)) return bad(`only the developer of ${task} (${[...developers].join(', ') || 'unknown'}), the manager or the owner links it`, 403);
+    if (manager && developers.has(from)) return bad('the developer of the fixing task cannot link it as the manager', 403);
+    // a reopen with no saved wording is closed by a pass of its own task only
+    const open = openReopensOf(fixes).filter((o) => o.cause === 'tester' && o.line && o.lineText);
+    const wanted = b.line == null ? [...new Set(open.map((o) => o.line))] : [String(b.line).trim()];
+    const reopen = wanted.length === 1 ? open.filter((o) => o.line === wanted[0]).at(-1) : null;
+    if (!reopen) return bad(open.length ? `name one reopened line with --line: ${[...new Set(open.map((o) => o.line))].join(', ')}` : `${fixes} has no open tester reopen`, 409);
+    const row = record(task, 'linked', { fixes, line: reopen.line, lineText: reopen.lineText, by: String(b.by || from), why: why.slice(0, 300) });
+    if (!row) return bad('the link could not be recorded', 500);
+    // a clean pass given after the reopen: its tester was not shown the failure, so only the manager's or owner's word closes it with that pass
+    const passed = events.filter((e) => e.kind === 'tested' && e.verdict === 'pass' && !e.deferred?.length && Date.parse(e.at) > Date.parse(reopen.at)).at(-1);
+    const stands = passed && !openReopensOf(task).length;
+    if (manager && stands) {
+      closeLinked(row, task, String(b.by), passed.request);
+      return { status: 200, body: { ok: true, task, fixes, line: reopen.line, closed: true, pass: passed.request } };
+    }
+    return { status: 200, body: { ok: true, task, fixes, line: reopen.line, closed: false, next: stands
+      ? `${task} already passed without this check: the manager or the owner closes it by running the same command, or its next tester confirms it`
+      : `a tester of ${task} that sees the failure gone closes it (pass with --confirms ${fixes}); one briefed before this link was not told, so link before integrate request` } };
   }
 
   // a done line of a tester this worker started -> testerDone(); null for any other session. `entry` is the session's stored goal: one with
@@ -586,5 +644,5 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return write({ kind: 'round-done', tester: name });
   }
 
-  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, roundDone, verdict, defer, runOf, doneOf };
+  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, roundDone, verdict, defer, link, runOf, doneOf };
 }

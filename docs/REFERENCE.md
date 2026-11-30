@@ -2188,6 +2188,30 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
+**A reopen fixed under another task** (owner rule 2026-11-27: approved tester suggestion, 2026-11-30). A tester reopen is also
+closed by a tester pass of another task, when that task is linked to it and the tester confirms it. Linking, from the fixing
+task's session and before its integrate request (the reopen message to the developer names the command):
+`scripts/task-link --fixes <reopened task> [--line <n>] --why "<how it fixes it>"` (`POST /api/tasks/link`, loopback;
+`--task <fixing task>` defaults to the sender's own; `--line` is needed when two lines are reopened). It writes a `linked`
+event on the fixing task with the reopened line and its wording. **The link alone closes nothing.**
+- The fixing task's tester gets a `LINKED FIX` block: the other task, its line and the reopening tester's whole proof (quoted
+  with `>`). Having seen that failure gone, it adds `--confirms <task id[,task id]>` to a `pass`. That writes `linked-pass`
+  on the reopened task (the fixing task, request and tester), which closes the reopens of that line and wording only; a later
+  reopen opens it again. A pass without `--confirms` leaves it open and the reply lists it (`linkedStillOpen`). While a link
+  is open, no merge of the fixing task is skipped as unrelated.
+- `--confirms` is refused with `reopen` or `found-bug`, with a held or deferred line (400), and for a task with no open linked
+  reopen (409); nothing is recorded then.
+- Linked after the fixing task already passed: that tester was never shown the failure, so the developer's link records only.
+  The manager's or the owner's link (`--by manager-agent`) closes the reopen with that pass, if it is later than the reopen,
+  held and deferred nothing, and the fixing task has no open reopen of its own.
+- Refused: a tester (unless the task is its own approved improvement round), or any session that is not the fixing task's
+  developer and not the manager or owner (403; that developer cannot send as the manager); no `--why` (400); no record of the fixing task (404); no open tester reopen, or a reopen saved
+  without its wording (409: only a pass of its own task closes that one). As on the other manager routes, `by` and the
+  session name are what the caller says.
+- Not linked, nothing changes: a pass never reaches another task. A follow-up started with `cbsession -R` shares the reopened
+  task's id ("A follow-up keeps the id") and needs no link; linking is for a follow-up with its own id, including one already
+  passed. Tests: `test/tester-linked-fix.test.js`.
+
 **The harness closes a tester once it is finished** (owner 2026-11-30, `onClose`, a 60 s server tick). A `tester-*` session that posted
 a verdict is finished when its done has settled: the server's "done accepted, no suggestion open" (the signal behind `ready-to-close`)
 writes a `round-done` row, and 5 minutes later (`CLOSE_AFTER_MS`) it is closed. Without one (reflection off, a stuck goal check) it is

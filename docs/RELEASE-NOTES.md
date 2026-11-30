@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A failure fixed under a follow-up task no longer leaves the first task reopened** — the follow-up is linked to it, its tester is shown the failure, and only a pass that confirms it is gone closes the old reopen. Before, the old task stayed reopened although fixed · area: harness
+
 - **A tester that ends on done is closed** — testers that said done and went idle stayed open because the close waited for an answer to the follow-up question most never give; a tester idle on a done line after its verdict and latest round now closes 5 minutes later · area: tester
 
 - **Cloud branches run their tests in a sandbox** — code written on a cloud VM now installs and tests on codebox without access to the home dir, secrets or the network, a first step before cloud work can merge without a manager read; no sandbox on the host means the branch is not run · area: integration
