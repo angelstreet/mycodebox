@@ -1,5 +1,5 @@
 // Rule (g) of scripts/session-guard-hook.js: every kill rule of the shared host, tested here.
-// Refused: `killall`, and a `pkill` not tied to a parent or session whose patterns are not all paths (2026-10-20: `pkill -f "node --test"`
+// Refused: `killall`, and a `pkill` not tied to a parent, a session or its own process group (`-g 0`, `-g $$`) whose patterns are not all paths (2026-10-20: `pkill -f "node --test"`
 // ended the integration lane's run). ~/.claude/hooks/kill-guard.py (a copy of scripts/kill-guard-backup.py) holds these two as well and stays wired as a backup.
 // Also refused (2026-11-30: a tester's `for p in $(pgrep -f ..); do kill $p; done` ended other sessions' test processes, past its own cwd
 // filter): one command holding BOTH a host-wide search (pgrep, pidof, `ps | grep/awk`, a /proc glob) and a kill of pids it does not spell
@@ -60,7 +60,11 @@ function commands(cmd, depth = 0, out = [], from = {}) {
 // `-HUP`, `-SIGSTOP`: a signal, not the -P / -s / -g option its last letter looks like
 const SIGNAL = /^-(?:SIG)?(?:HUP|INT|QUIT|ILL|TRAP|ABRT|BUS|FPE|KILL|USR1|SEGV|USR2|PIPE|ALRM|TERM|CHLD|CONT|STOP|TSTP|TTIN|TTOU|URG|XCPU|XFSZ|VTALRM|PROF|WINCH|IO|PWR|SYS)$/;
 
-// pgrep / pkill words -> { scoped: tied to a parent, session or group, patterns }
+// `-g 0` (pgrep's / pkill's own process group) or `-g $$` (the group this shell leads). Any other group may be another session's
+const GROUP = /^(?:--pgroup(?:=(.*))?|-[a-zA-Z]*?g((?:\d|\$).*)?)$/;
+const OWN_GROUP = /^(?:0|\$\$|\$\{\$\})\)?$/;   // `)`: left on the last word of a `$(..)`
+
+// pgrep / pkill words -> { scoped: tied to a parent, a session or its own process group, patterns }
 function selection(args) {
   const patterns = [];
   let scoped = false;
@@ -68,7 +72,9 @@ function selection(args) {
     const w = args[i];
     if (w === '--') { patterns.push(...args.slice(i + 1).filter((x) => x !== ')')); break; }
     if (SIGNAL.test(w)) continue;
-    if (/^--(?:parent|session|pgroup)(?:=|$)/.test(w) || /^-[a-zA-Z]*[Psg](?:\d|\$|$)/.test(w)) { scoped = true; if (/[Psg]$|^--\w+$/.test(w)) i++; }
+    const group = GROUP.exec(w);
+    if (group) { if (OWN_GROUP.test(group[1] ?? group[2] ?? args[++i] ?? '')) scoped = true; }   // another group: its value is still no pattern
+    else if (/^--(?:parent|session)(?:=|$)/.test(w) || /^-[a-zA-Z]*[Ps](?:\d|\$|$)/.test(w)) { scoped = true; if (/[Ps]$|^--\w+$/.test(w)) i++; }
     else if (/^-[a-zA-Z]*[duUGtrF]$/.test(w)) i++;   // an option with its value in the next word
     else if (!w.startsWith('-') && w !== ')') patterns.push(w);
   }
