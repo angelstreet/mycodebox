@@ -180,7 +180,7 @@ import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
-import { createFocus, createFocusBackfill, focusConfig, reportedProject, hiddenItems, switchFocusOff, validProject, FOCUS_OFF } from './focus-projects.js';
+import { createFocus, createFocusBackfill, focusConfig, reportedProject, hiddenItems, switchFocus, validProject, FOCUS_OFF } from './focus-projects.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
@@ -2707,6 +2707,8 @@ async function killOwnChildren(name, claudePid, { killGraceMs = 4000 } = {}) {
 async function parkSession(name, { limitStop = false, force = false, killGraceMs } = {}) {
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid session name');
   const facts = await parkFacts(name);
+  focus.seen(name, await tmuxCreated(name));   // a reused name nobody reported must not hand its predecessor's project to the parked record
+  facts.declaredProject = focus.declaredOf(name);
   if (limitStop) { facts.state = 'idle'; facts.reporterWaiting = false; }
   const leasesHeld = (facts.leases || []).map((l) => l.id);
   const forceClaude = force && !!facts.claude;
@@ -2777,6 +2779,8 @@ async function resumeSession(name, { claudeAccount, model } = {}) {
     base, model,
     validate: async (r) => { r.cwd = await sessionDirectory(r.cwd, HOME); },
     start: async (n, r, cmd) => {
+      // the same conversation in a new tmux session: its declared project comes back with it (no other new session gets one)
+      focus.declare(n, validProject(r.declaredProject) ? r.declaredProject : null, await tmuxCreated(n));
       try { await trustFolder(trustAgent, r.cwd); } catch { /* best effort */ }
       const acctJson = acct ? claudeAccounts.claudeJsonFor(acct) : null;
       if (acctJson) { try { await trustClaude(r.cwd, acctJson); } catch { /* best effort */ } }
@@ -3933,15 +3937,16 @@ async function handleHttp(req, res) {
     const limit = Math.min(2000, Math.max(1, Number(q.get('limit')) || 50));
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
-  if (p === '/api/focus' && (req.method === 'GET' || req.method === 'POST')) {   // the dashboard's "Focus on · N hidden" chip and its off switch
+  if (p === '/api/focus' && (req.method === 'GET' || req.method === 'POST')) {   // the dashboard's "Focus on · N hidden" chip and its switch
     try {
       if (req.method === 'POST') {
         const body = await readJsonBody(req);
-        if (!fromOwnerUi(req, actorOf(body))) throw httpError(403, 'only the owner switches focus off (dashboard)');
-        if (body?.on !== false) throw httpError(400, 'body: { on: false } (the dashboard only switches focus off)');
-        if (switchFocusOff(managerConfigFile)) { focusCache.key = ''; latest = null; logEvent({ type: 'focus-off', by: 'owner', via: 'dashboard' }); }
+        if (!fromOwnerUi(req, actorOf(body))) throw httpError(403, 'only the owner switches focus (dashboard)');
+        if (typeof body?.on !== 'boolean') throw httpError(400, 'body: { on: true | false }');
+        if (switchFocus(managerConfigFile, body.on)) { focusCache.key = ''; latest = null; logEvent({ type: body.on ? 'focus-on' : 'focus-off', by: 'owner', via: 'dashboard' }); }
       }
-      if (!focus.on()) return json(res, 200, { ok: true, on: false, items: [] });
+      // off: `projects` is what turning it on would keep (empty = focus was never set up, the dashboard shows nothing)
+      if (!focus.on()) return json(res, 200, { ok: true, on: false, items: [], projects: loadFocusConfig().projects });
       const asks = await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'));
       await focusBackfill([...asks.map((a) => a.session), ...suggestions.chipItems().flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)])].filter(Boolean));
       const { status } = latest || await poll();
