@@ -2706,9 +2706,7 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   "You replied ...", and the manager is woken at once (`<s>:owner-replied:<id>`). `NO` changes nothing (`owner-reply-unrelated`).
   Messages from up to 60 min before the filing are checked too (15 s sweep, `<state>/owner-said.jsonl`). Owner messages are: a
   dashboard send of the owner (`fromDashboard`: never a script or `HeadlessChrome`; never a menu key), the owner's own voice send, and a prompt the session received that this
-  server did not type (`isOwnerTyped`: terminal typing; Mac sessions the same way). A prompt that opens with a live session's or the manager's name in brackets (`[some-session, correction] ...`) never
-  counts either: such a note can be typed past the server with tmux, which Claude Code reports as the keyboard (bug-0c65e93d,
-  2026-11-30). Unlabelled text typed that way still looks like the owner's: only the session guard refuses the typing. A send by any other actor never counts.
+  server did not type (`isOwnerTyped`: terminal typing; Mac sessions the same way). A send by any other actor never counts.
   Only a person's own prompt counts, for this check, suggestion answers and the first-prompt goal alike (`suggestions.js` `fromPerson`):
   never a headless run (`claude -p`: ask-opus, a script), and Claude Code's `origin` must be `composer` (keyboard) or `bridge`
   (Remote Control), so a scheduled trigger, a peer or a task notice never counts. A plugin older than 2026-11-30 sends neither field.

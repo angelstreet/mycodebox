@@ -6,8 +6,6 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- **A note signed by another session is no longer taken as your words** — a note that starts with a session's or the manager's name in brackets can no longer answer a question that waits for you, even when it was typed straight into the terminal · area: needs-you
-
 - **Linking a fix shows every earlier failure it will clear** — the follow-up's tester and the link reply now list them all, and a tester's pass no longer clears a failure that arrived after it was briefed · area: harness
 
 - **A builder stays open while its code is unchecked** — it was still closed after six hours when its tester said nothing or never started; it now stays until the code gets a verdict, and the manager is told at once about a failed start · area: testing
