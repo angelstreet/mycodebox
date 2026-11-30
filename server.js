@@ -1432,6 +1432,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   // gone only when the tmux list was read and the name is neither a tmux session nor a Mac one
   sessionGone: async (name) => { if (String(name).startsWith('mac:') || remote.owns(name)) return false; const live = await runningSession(); return !live(name); },
   landedOf: (q) => integrationLane.landedFor(q),
+  itemsOf: (dev) => suggestions.get(dev)?.items || [],
   onAbandoned: (a) => managerEvents.record({ key: `tester-abandoned:${a.part.id}`, title: `${a.task}: unlanded request ${a.part.id} looks abandoned (a tester started)`, priority: 'default', url: '/?integration=1',
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
@@ -1585,7 +1586,7 @@ function suggestionHold(name, text, doneAt = null) {
 const suggestionTriageMode = () => { try { return readManagerConfig().suggestionTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
 // Another session with the same fix approved or in progress (dup-approved.js): one Sonnet read per approved round, beside the approval, and
 // the session is told. manager.json `suggestionDupCheck` live (default) | off.
-const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, logEvent: (e) => logEvent(e),
+const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, logEvent: (e) => logEvent(e), link: (name, matches) => suggestions.linkSame(name, matches),
   mode: () => { try { return readManagerConfig().suggestionDupCheck === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
   ask: (prompt) => askOpusOnAccounts(prompt, { system: DUP_SYSTEM, model: 'sonnet', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-dup-check'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the duplicate-work check' }).catch(() => {}); } }),
   send: async (name, text) => {

@@ -360,6 +360,17 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   const seen = new Map();   // session -> sig of the last text read (the poll reads the same turn over and over)
   try { const n = reconcile(); if (n) log.log?.(`[suggestions] reconciled ${n} item(s): references and reported-built items`); } catch (e) { log.error?.('[suggestions] reconcile', e.message); }
 
+  // The duplicate-work check's matches (dup-approved.js): item n of `name` looks like item m of another session, approved at `since`.
+  function linkSame(name, matches) {
+    let added = false;
+    for (const { n, session, m, since } of matches || []) {
+      const i = rec(name)?.items.find((x) => x.n === n);
+      if (!i || i.sameAs?.some((s) => s.session === session && s.n === m)) continue;
+      (i.sameAs ||= []).push({ session, n: m, since });
+      added = true;
+    }
+    if (added) save();
+  }
   // A turn the session ended. text: its closing text; at: when it ended. -> { added: [items] }
   function observe(name, text, { at = null } = {}) {
     const ls = lastStatus(text);
@@ -721,7 +732,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

@@ -6,6 +6,9 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A left process no longer stalls a test run after its plugin tests** — the runner waits 5 s for plugin-test output after an exit, then goes on to its cleanup, and ends plugin tests that ignore a cut. · area: tests
+- **A tester is shown the right merge when another session built the item** — the brief also searches under the other session's suggestion number when the duplicate-work check matched the two items. · area: harness
+
 - **Changes to the kill and send-keys guards now wait for the manager's approval** — like the other session guard files; a test fails if a new guard module is left off that list · area: integration lane
 
 - **The kill guard also stops `killall` and `pkill` run through `xargs`** — `pgrep ... | xargs killall` used to slip past the check that blocks killing every session's processes · area: session guard
