@@ -101,8 +101,8 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     const st = state.status[item.name];
     if (!st) return null;
     const owed = st.suggestions?.state === 'open';   // open suggestions: no AI pick, the answer is the owner's own
-    const d = deriveButtons({ state: st.state, stall: st.stall, triage: owed ? null : st.triage, suggestions: st.suggestions });
-    const ai = owed ? null : st.triage?.ai || null;
+    const d = deriveButtons({ state: st.state, stall: st.stall, triage: owed || st.ownerAsk ? null : st.triage, suggestions: st.suggestions, ownerAsk: st.ownerAsk });
+    const ai = owed || st.ownerAsk ? null : st.triage?.ai || null;   // an AI pick answers the technical line, not these choices
     let aiId = ai?.proposed_reply ? mapAiToButton(d.buttons, d.kind, ai.proposed_reply) : null;
     const btns = d.buttons.map((b) => (b.id === aiId && ai?.forbidden ? { ...b, confirm: true } : b));   // a forbidden AI pick needs the second tap
     if (!btns.some((b) => b.reply)) btns.push({ id: 'reply', label: '\u270e reply\u2026', reply: true });   // a live menu has no Reply button of its own
@@ -114,7 +114,8 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     // question's number so Claude knows which one the owner answered.
     const closingText = st.stall?.closing || st.stall?.excerpt || st.stall?.question || '';
     const form = multiFormModel(st.stall, st.triage);   // >= 2 numbered questions with parsed options: one chip row per question
-    const decisions = form ? [] : listQuestions(closingText);
+    const plain = st.ownerAsk || '';   // the stop in plain words (plain-ask.js): it is the question; the technical text stays under Details
+    const decisions = form || plain ? [] : listQuestions(closingText);
     let btnsView = marked;
     let questionsView = null;
     let lastDecisionN = null;
@@ -131,13 +132,13 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     // Empty when the closing text doesn't carry the enumeration; the popup then falls back to the
     // raw `<pre>` block. The "Recommends: N — ..." line is lifted out as the TL;DR card.
     const closing = String(st.stall?.closing || st.stall?.excerpt || st.stall?.question || '');
-    const items = form || questionsView ? [] : parseManagerItems(closing);
-    const recommendation = form || questionsView ? null : extractRecommendation(closing);
-    const question = (form || questionsView || items.length) ? '' : baseQ;
+    const items = form || questionsView || plain ? [] : parseManagerItems(closing);
+    const recommendation = form || questionsView || plain ? null : extractRecommendation(closing);
+    const question = plain ? plain.split('\n').join('\n\n') : (form || questionsView || items.length) ? '' : baseQ;
     // The Details pane is the tail of the stop's closing text. Reflow it (pane-wrapped at 25-60 cols
     // and indented) before display so it fills the popup width instead of a narrow column.
     const details = [st.lastTurn?.line, reflowPane(detailsText(st.stall, expanded ? 6000 : 1800))].filter(Boolean).join('\n');   // the metered STATUS line leads the details
-    return { item, kind: form ? 'multi' : d.kind, form, suggestion: form ? null : d.suggestion, buttons: form ? btnsView.filter((b) => b.reply) : btnsView, aiId, sugConf: sugId ? Number(ai?.confidence) : null, aiConf: aiId ? Number(ai.confidence) : null, jev: st.stall?.jev || null, details, items, question, questions: questionsView, decisionCount: decisions.length, prio: st.priority || item.priority || 'P2', why: whyModel(st), forbidden: (typeof st.stall?.forbidden === 'string' && st.stall.forbidden) || (typeof ai?.forbidden === 'string' && ai.forbidden) || '', recommendation };
+    return { item, kind: form ? 'multi' : d.kind, form, suggestion: form ? null : d.suggestion, buttons: form ? btnsView.filter((b) => b.reply) : btnsView, aiId, sugConf: sugId ? Number(ai?.confidence) : null, aiConf: aiId ? Number(ai.confidence) : null, jev: st.stall?.jev || null, details, items, question, plain: !!plain, questions: questionsView, decisionCount: decisions.length, prio: st.priority || item.priority || 'P2', why: whyModel(st), forbidden: (typeof st.stall?.forbidden === 'string' && st.stall.forbidden) || (typeof ai?.forbidden === 'string' && ai.forbidden) || '', recommendation };
   }
 
   function metaText(v) {
@@ -208,6 +209,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
   }
 
   function btnHtml(b, label, n) {
+    if (n) label = String(label).replace(new RegExp(`^${n} \u00b7 `), '');   // the button already shows its number
     const rec = b.rec ? '<span class="ap-rec">agent recommends</span>' : (b.sug && !b.hl ? `<span class="ap-rec">AI ${Math.round((ctx?.sugConf || 0) * 100)}%</span>` : '');
     const hasDesc = !!b.desc;
     const cls = ['ap-b', b.hl ? 'hl' : '', b.rec || (b.sug && !b.hl) ? 'isrec' : '', b.confirm ? 'cf' : '', b.muted ? 'muted' : '', b.id === 'yes' || b.id === 'no' ? 'yn' : b.reply ? 'rep' : 'op', hasDesc ? 'has-ex' : ''].filter(Boolean).join(' ');
@@ -326,7 +328,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
       const qSource = v.questions ? v.questions.join('\n\n') : v.question;
       const qBlock = v.form ? formHtml(v) : v.questions
         ? `<div class="ap-qs mdbody">${copyPromptButtonHtml({ text: qSource, label: 'Copy questions' })}${v.questions.map((qq, i) => `<div class="ap-q-row"><span class="ap-q-n">${i + 1}.</span><span class="ap-q-t">${renderMd(qq)}</span></div>`).join('')}<div class="ap-qs-note">${v.questions.length} decisions — Reply… to answer all</div></div>`
-        : `<div class="ap-q mdbody">${copyPromptButtonHtml({ text: qSource, label: 'Copy question' })}${renderMd(v.question)}</div>`;
+        : `<div class="ap-q mdbody${v.plain ? ' plain' : ''}">${copyPromptButtonHtml({ text: qSource, label: 'Copy question' })}${renderMd(v.question)}</div>`;
       const topicBadge = v.buttons.some((b) => b.confirm) ? `<span class="ap-topic" title="Sensitive topic: nothing is suggested and every answer asks you to confirm">${esc(topicLabel(v.forbidden))}</span>` : '';
       const detBtn = v.details ? `<button type="button" class="ap-det" data-act="details" aria-expanded="${detOpen}">Details <span class="ap-toggle">${detOpen ? '▾' : '▸'}</span></button>` : '';
       const detBlock = (detBtn || topicBadge ? `<div class="ap-subrow">${detBtn}${topicBadge}</div>` : '') + (v.details && detOpen ? `<pre class="ap-det-t">${esc(v.details)}</pre>` : '');

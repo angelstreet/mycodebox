@@ -1,0 +1,88 @@
+// What reaches the owner is in plain words (owner 2026-11-30: "it is too technical ... i dont understand so i cannot answer"). A stop that is the
+// owner's carries, in its Summary block (reader-summary.js): what happened, what to decide, each choice and what it does, the recommended one and
+// what happens if the owner does nothing. The STATUS line stays the harness's. Pure, no DOM: owner-stop-triage.js sends a failing text back,
+// owner-asks.js checks the manager's own questions with the same word list.
+import { summaryOf, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from './reader-summary.js';
+
+// Internal ids. A name the owner cannot look up is not a word.
+const IDS = [
+  /\b(?:int|bug|dep|run|wf|ask)-(?=[a-z-]*\d)[0-9a-z]{6,}\b/gi,
+  /\bT-\d{6}-[0-9a-f]+\b/gi, /\bTASK-?\d+\b/gi, /\bQ\d+\b/g,
+  /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/gi,
+];
+// Code and harness words: commands, switches, setting and field names, files, paths, and the words only the agents use.
+const CODE = [
+  /`[^`]*`/g,
+  /(?<![\w-])--[a-z][\w-]*/gi,
+  /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g,
+  /(?<![\w/])[\w.-]*\/(?:[\w.-]+\/)+[\w.-]*/g, /(?<![\w])~\/[\w./-]+/g,
+  /\b[\w-]+\.(?:js|mjs|ts|tsx|py|md|jsonl?|sh|ya?ml|service)\b/gi,
+  /\b(?:needs-(?:manager|owner)|accept[- ]final|claim released|closing review|leftovers?|done when|work ?tree|integrate request|integration lane|lease[ds]?|found-bug|time box|rebased?|commit(?:s|ted)?|merg(?:e[ds]?|ing)|branch(?:es)?|deploy(?:s|ed|ing|ment)?)\b/gi,
+];
+// a web address, with or without https, is how the owner looks at something
+const URL_RE = /\bhttps?:\/\/\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|ch|fr|dev|app|ai)\b(?:\/\S*)?/gi;
+const found = (text, list) => {
+  const t = String(text || '').replace(URL_RE, ' ');
+  const all = [...new Set(list.flatMap((re) => t.match(re) || []))];
+  return all.filter((w) => !all.some((o) => o !== w && o.includes(w) && /-/.test(o) && /\d/.test(w)));   // the hex tail of an id is that id
+};
+export const codeWordsIn = (text) => found(text, CODE);
+export const jargonIn = (text) => found(text, [...IDS, ...CODE]);
+
+const LABELS = [
+  ['happened', /^what happened\s*:\s*/i],
+  ['decide', /^(?:what )?you (?:must |have to |need to )?decide\s*:\s*/i],
+  ['choice', /^choice\s+(\d)\s*[:.)-]\s*/i],
+  ['recommend', /^(?:i recommend|recommended)\s*:\s*/i],
+  ['nothing', /^if you do nothing\s*:\s*/i],
+];
+const WANTED = {
+  happened: '`What happened:`', decide: '`You decide:`', choices: 'at least two `Choice 1:` / `Choice 2:` lines',
+  recommend: '`I recommend:`', nothing: '`If you do nothing:`',
+};
+
+// The labelled lines of the last Summary block. A line with no label is the wrapped rest of the one above (a narrow pane).
+export function plainAskOf(text) {
+  const out = { happened: '', decide: '', choices: [], recommend: '', nothing: '' };
+  const sum = summaryOf(text);
+  let last = null;
+  for (const raw of sum?.lines || []) {
+    const line = raw.replace(/\*\*/g, '').trim();
+    const hit = LABELS.find(([, re]) => re.test(line));
+    if (!hit) { if (last) last.add(line); continue; }
+    const [key, re] = hit, m = re.exec(line), rest = line.slice(m[0].length);
+    if (key === 'choice') {
+      const c = { n: m[1], text: rest };
+      out.choices.push(c); last = { add: (x) => { c.text += ` ${x}`; } };
+    } else { out[key] = rest; last = { add: (x) => { out[key] += ` ${x}`; } }; }
+  }
+  return { ...out, sum };
+}
+
+// -> { ok, gaps: [plain sentences naming what is wrong], ask }
+export function checkPlainAsk(text) {
+  const ask = plainAskOf(text);
+  if (!ask.sum) return { ok: false, gaps: ['there is no `Summary:` block'], ask };
+  const gaps = [];
+  const missing = ['happened', 'decide', 'choices', 'recommend', 'nothing'].filter((k) => (k === 'choices' ? ask.choices.length < 2 : !ask[k].trim()));
+  if (missing.length) gaps.push(`missing: ${missing.map((k) => WANTED[k]).join(', ')}`);
+  const bare = ask.choices.filter((c) => c.text.split(/\s+/).filter((w) => /[a-z0-9]/i.test(w)).length < 3);
+  if (bare.length) gaps.push(`choice ${bare.map((c) => c.n).join(', ')} does not say what it does`);
+  if (ask.recommend && ask.choices.length >= 2 && !ask.choices.some((c) => new RegExp(`\\b${c.n}\\b`).test(ask.recommend))) gaps.push('`I recommend:` does not name one of the choice numbers');
+  if (ask.sum.tooLong) gaps.push(`the block is over ${SUMMARY_MAX_LINES} lines of ${SUMMARY_MAX_CHARS} characters`);
+  // the send-back's own template, still on the pane, is not an answer
+  if (/<[a-z][^<>]*>/i.test(ask.sum.lines.join(' '))) gaps.push('the block still holds the <placeholders> of the template');
+  const jargon = jargonIn(ask.sum.lines.join('\n'));
+  if (jargon.length) gaps.push(`technical words the owner cannot read: ${jargon.slice(0, 8).join(', ')} (say what each thing is, in everyday words)`);
+  return { ok: !gaps.length, gaps, ask };
+}
+
+// What the owner is shown, from a text that passed.
+export const plainAskText = (a) => [`What happened: ${a.happened}`, `You decide: ${a.decide}`,
+  ...a.choices.map((c) => `Choice ${c.n}: ${c.text}`), `I recommend: ${a.recommend}`, `If you do nothing: ${a.nothing}`].join('\n');
+
+export const rewriteMessage = (gaps) => `Plain-words check: your question is the owner's, but the owner cannot answer it as written (not shown to them yet). Wrong: ${gaps.join('; ')}. `
+  + 'Send your final message again with this block before the STATUS line, in everyday words, with no ids, codes, commands, file names or harness words:\n'
+  + 'Summary:\nWhat happened: <one or two short sentences>\nYou decide: <the one question>\nChoice 1: <the answer> - <what then happens>\nChoice 2: <the answer> - <what then happens>\n'
+  + 'I recommend: choice <n>, because <reason>\nIf you do nothing: <what happens>\n'
+  + 'Then end with the same STATUS word. Change nothing else.';

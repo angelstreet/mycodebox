@@ -1,0 +1,131 @@
+"""A stop that is the owner's shows in plain words in the Needs you list and the answer popup; a line meant for the manager says on its
+card that it is not for the owner (owner 2026-11-30). Statuses are the /ws/status rows the server sends; all names are fakes.
+With no argument it runs on the fixture server; `plain_ask.py <dashboard url> <shot dir>` runs the same rows against the code a running
+dashboard serves, through the live_check gate (no write reaches it, no live status or session list gets in, no live card is opened)."""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / 'scripts'), str(Path(__file__).parent)]
+from fixture_server import start  # noqa: E402
+from live_check import live_check  # noqa: E402
+
+PLAIN = '\n'.join([
+    'What happened: The new freeze check passes, but no long freeze has been seen yet.',
+    'You decide: Keep the open problem until a long freeze is recorded?',
+    'Choice 1: Keep it open - we close it once a long freeze is recorded',
+    'Choice 2: Close it now - we stop watching for a long freeze',
+    'I recommend: choice 1, because the cause is not proven',
+    'If you do nothing: it stays open and nothing else changes'])
+TECH = 'the four checks pass; decide whether to keep bug-0000000a open until a long freeze is recorded (recommended)'
+def stop(q, status, **kw):
+    return {'case': 'owner_decision', 'status': status, 'no_status': False, 'source': 'rule', 'question': q, 'closing': f'STATUS: {status}: {q}', 'at': '2026-11-30T14:47:32.275Z', **kw}
+def row(**kw):
+    return {'agent': 'claude', 'cmd': 'claude', 'state': 'done', 'priority': 'P2', 'lastActivitySec': 60, **kw}
+STATUS = {
+    'zz-owner': row(stall=stop(TECH, 'needs-owner'), ownerAsk=PLAIN),
+    'zz-mgr': row(managerStarted=True, stall={**stop(TECH, 'needs-manager', managerAsk=TECH), 'case': 'needs_manager'}),
+}
+SESSIONS = {'sessions': [{'name': n, 'cmd': 'claude'} for n in STATUS], 'status': STATUS}
+
+base = sys.argv[1] if len(sys.argv) > 1 else None
+shots = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+server = None
+if not base:
+    server, base = start()
+if shots:
+    shots.mkdir(parents=True, exist_ok=True)
+
+def shot(c, name):
+    if shots:
+        c.page.screenshot(path=str(shots / f'{name}.png'))
+
+def wait_for(c, check):
+    for _ in range(150):
+        if check():
+            return True
+        c.page.wait_for_timeout(100)
+    return False
+
+failed = []
+for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
+    # status= keeps the dashboard's own /ws/status out: only these rows arrive. Cards mode only with fake sessions: there is no live pane to open.
+    with live_check(base, viewport=size, status=STATUS, mode='list') as c:
+        c.fake('/api/sessions', SESSIONS)
+        c.fake('/api/owner-asks', {'ok': True, 'asks': []})
+        try:
+            c.goto()
+            assert wait_for(c, lambda: c.page.locator('#sessionList li[data-session]').count() == len(STATUS)), 'the fake sessions did not show'
+            popup = c.page.locator('#askPopup')
+            pill = c.page.locator('#askPopupPill')
+            if not popup.is_visible() and pill.is_visible():
+                pill.click()
+            assert wait_for(c, lambda: popup.is_visible()), 'no answer popup'
+            text = popup.inner_text()
+            assert 'What happened: The new freeze check passes' in text and 'If you do nothing:' in text, f'popup: {text[:300]}'
+            assert 'bug-0000000a' not in text, 'the popup shows the technical line outside Details'
+            buttons = popup.locator('button.ap-b').all_inner_texts()
+            assert any('Keep it open' in b for b in buttons) and any('Close it now' in b for b in buttons) and not any('continue' in b for b in buttons), f'buttons: {buttons}'
+            cut = popup.locator('.ap-q').evaluate('(e) => e.scrollHeight - e.clientHeight')
+            shot(c, f'{label}-popup')
+            if label == 'desktop':
+                assert cut <= 2, f'the question is cut off by {cut}px'
+            if label == 'desktop':
+                popup.evaluate('(e) => e.classList.add("hidden")')   # out of the way of the list for the next shot
+                c.page.locator('#attention .th').click()
+                needs = c.page.locator('#askListPop')
+                assert wait_for(c, lambda: needs.count() == 1), 'no Needs you list'
+                got = needs.inner_text()
+                assert 'You decide: Keep the open problem' in got and 'bug-0000000a' not in got, f'list: {got[:300]}'
+                assert 'zz-mgr' not in got, "the manager's line is in the owner's list"
+                shot(c, 'desktop-needs-list')
+            assert not c.errors, c.errors
+            print('pass', label)
+        except Exception as e:
+            shot(c, f'{label}-fail')
+            failed.append(label)
+            print('FAIL', label, re.sub(r'\s+', ' ', str(e))[:400])
+
+# a stop shown as written (no plain block yet): each choice shows its number once and is not cut short
+ROUTES = 'which route? [1 paid developer account, I install it remotely / 2 simulator only for now]'
+RAW = {'zz-raw': row(stall=stop(ROUTES, 'needs-owner'))}
+with live_check(base, viewport=(390, 844), status=RAW) as c:
+    c.fake('/api/sessions', {'sessions': [{'name': 'zz-raw', 'cmd': 'claude'}], 'status': RAW})
+    c.fake('/api/owner-asks', {'ok': True, 'asks': []})
+    try:
+        c.goto()
+        popup, pill = c.page.locator('#askPopup'), c.page.locator('#askPopupPill')
+        wait_for(c, lambda: popup.is_visible() or pill.is_visible())
+        if not popup.is_visible():
+            pill.click()
+        assert wait_for(c, lambda: popup.is_visible()), 'no answer popup'
+        buttons = [re.sub(r'\s+', ' ', b) for b in popup.locator('button.ap-b').all_inner_texts()]
+        assert any('paid developer account, I install it remotely' in b for b in buttons) and not any('\u00b7' in b for b in buttons), f'buttons: {buttons}'
+        shot(c, 'phone-as-written')
+        print('pass as written')
+    except Exception as e:
+        shot(c, 'as-written-fail')
+        failed.append('as written')
+        print('FAIL as written', re.sub(r'\s+', ' ', str(e))[:400])
+
+# the card of a manager-only line, fake sessions only
+with live_check(base, status=STATUS, mode='grid') as c:
+    c.fake('/api/sessions', SESSIONS)
+    c.fake('/api/owner-asks', {'ok': True, 'asks': []})
+    try:
+        c.goto()
+        why = c.page.locator('.mwhy:visible')
+        assert wait_for(c, lambda: why.count() == 1), f'{why.count()} manager lines visible'
+        assert why.first.inner_text().startswith('Not for you (manager): the four checks pass'), why.first.inner_text()
+        c.page.locator('#askPopup').evaluate('(e) => e.classList.add("hidden")')
+        shot(c, 'desktop-manager-card')
+        assert not c.errors, c.errors
+        print('pass manager card')
+    except Exception as e:
+        shot(c, 'manager-fail')
+        failed.append('manager card')
+        print('FAIL manager card', re.sub(r'\s+', ' ', str(e))[:400])
+if server:
+    server.shutdown()
+sys.exit(1 if failed else 0)
