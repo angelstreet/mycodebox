@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The `cbsession -x` dry run works in sessions that may not start workers** — a tester can now check the launch command; real starts are still refused, and such a dry run writes to a temp folder, not over a session's own prompt files · area: harness
+
 - **Linking a fix shows every earlier failure it will clear** — the follow-up's tester and the link reply now list them all, and a tester's pass no longer clears a failure that arrived after it was briefed · area: harness
 
 - **A builder stays open while its code is unchecked** — it was still closed after six hours when its tester said nothing or never started; it now stays until the code gets a verdict, and the manager is told at once about a failed start · area: testing
