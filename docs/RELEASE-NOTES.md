@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An internal publish is no longer read as the publishing floor** — a suggestion that mentions a userinterface dev -> prod publish or a dashboard page publish (both ours, owner 2026-11-28) was parked with the owner on the word alone; public publishing (YouTube, blog, stores, npm) still is the owner's · area: suggestions
 - **`page rm <slug>` removes one page, and nothing else** — `rm` joins `page remove`; a second argument now removes nothing (it was silently ignored) and a slug whose folder is a link or a file is refused · area: pages
 
 - **An approved suggestion only counts as built when there is proof** — an accepted "done" used to mark every approved suggestion as built, including one that never reached its session. Now it must be a checked line of the finished work; otherwise it stays open and the manager is told once. · area: suggestions
