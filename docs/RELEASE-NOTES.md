@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No agent can answer another session's permission prompt or person-only confirm** — the send route now refuses it unless it comes from the owner's dashboard; before, this rule was only written in the agents' instructions · area: sessions
+
 - **A question is no longer sent to a plain terminal** — a session counts as another one's starter only while an AI agent runs in it; before, an exited agent's open terminal still counted and the question was typed into its shell (suggestion 1) · area: harness
 
 - **The stop-command safety rules are now all in the tested guard** — a search of your own folder is no longer refused when the folder is stored in a variable, and broad stop commands that slipped past the first version are refused; the old safety script stays on as a backup · area: harness

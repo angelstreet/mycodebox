@@ -157,6 +157,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
+import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -1874,6 +1875,16 @@ async function whoSends(req, body) {
   const by = recordedSender(claimed, found, { managers: loadManagerSessions() });
   return { by, sender: { ...(found ? { from: found.session } : {}), ...(by !== claimed ? { claimed } : {}) } };
 }
+// A permission prompt or a person-only confirm is the owner's: no agent (starter, manager, peer) answers it through the API (person-only.js).
+async function guardPersonOnly(req, session, by, payload) {
+  if (fromOwnerUi(req, by)) return;
+  const st = (latest || lastPolled)?.status?.[session];
+  const what = permissionPrompt(await capturePane(session, 60).catch(() => ''))
+    || (st?.state === 'waiting' && answersConfirm(st.stall?.question, payload) ? 'a person-only confirm' : null);
+  if (!what) return;
+  logEvent({ type: 'send-refused', session, by, reason: what });
+  throw httpError(409, personOnlyRefusal(session, what));
+}
 function guardOwnerChoice(req, session, by, payload) {
   const open = suggestions.openOf(session);
   if (!open.length || fromOwnerUi(req, by)) return payload;
@@ -3334,6 +3345,7 @@ async function sendMany(sessions, payload, req) {
     try {
       if (!(await sessionExists(session))) { results[idx] = { session, ok: false, error: 'no such session' }; return; }
       await assertAgentPane(session, by);
+      await guardPersonOnly(req, session, by, payload);
       const mine = guardOwnerChoice(req, session, by, payload);
       requireFinalWord(session, by, mine);
       const out = mine.key !== undefined
@@ -3849,6 +3861,7 @@ async function handleHttp(req, res) {
       if (remote.owns(session)) return json(res, 200, answerRemote(req, session, by, payload));
       if (!(await sessionExists(session))) throw httpError(404, 'no such session');
       await assertAgentPane(session, by);
+      await guardPersonOnly(req, session, by, payload);
       const asked = payload;
       payload = guardOwnerChoice(req, session, by, payload);
       requireFinalWord(session, by, payload);
