@@ -139,6 +139,20 @@ export function listPages(stateDir) {
 // The Claude login a page came from: team1 / team2 from CLAUDE_CONFIG_DIR; a Claude Code session without one is on the personal login.
 export const accountOf = (env) => (env.CLAUDE_CONFIG_DIR ? basename(env.CLAUDE_CONFIG_DIR.replace(/\/+$/, '')).replace(/^\.claude$/, 'personal') : env.CLAUDECODE ? 'personal' : '');
 
+// The page a publish replaced is kept in <pages>/.versions/<slug>/v<N> (not served, not listed), the last KEEP_VERSIONS of each slug,
+// so a page replaced by mistake can be put back by hand (bug-c8de3643). Best effort: keeping it never fails the publish.
+export const KEEP_VERSIONS = 5;
+function keepVersion(root, s, old, prev) {
+  if (!prev || !existsSync(old)) return;
+  try {
+    const vdir = join(root, '.versions', s);
+    mkdirSync(vdir, { recursive: true });
+    renameSync(old, join(vdir, `v${prev.version || 0}-${prev.updatedAt || 0}`));
+    const all = readdirSync(vdir).sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+    for (const n of all.slice(KEEP_VERSIONS)) rmSync(join(vdir, n), { recursive: true, force: true });
+  } catch { /* the old copy is then removed as before */ }
+}
+
 export function publishPage(stateDir, src, { slug, title, session = '', account = '', assets = [], now = Date.now() } = {}) {
   const abs = resolve(src);
   let st; try { st = statSync(abs); } catch { throw new Error(`no such file: ${src}`); }
@@ -154,6 +168,12 @@ export function publishPage(stateDir, src, { slug, title, session = '', account 
   const stem = basename(entry, extname(entry));
   const s = slug ? String(slug) : slugify(isDir ? basename(abs) : /^index$/i.test(stem) ? basename(dirname(abs)) : stem);
   if (!SLUG_RE.test(s)) throw new Error(`bad slug "${s}": lower-case letters, digits and dashes, 60 at most`);
+  // A slug taken from the file name can clash with another session's page (bug-c8de3643: a folder named "page" replaced another
+  // session's report): another session's page is replaced only when --slug names it on purpose.
+  const owner = readMeta(stateDir, s)?.session || '';
+  if (!slug && owner && session && owner !== session) {
+    throw new Error(`/p/${s}/ is ${owner}'s page: nothing replaced. Publish under your own name (--slug ${s}-${slugify(session).slice(0, 40)}), or --slug ${s} to replace it on purpose`);
+  }
   const raw = readFileSync(entry, 'utf8');
   const isMd = ext === '.md' || ext === '.markdown';
   const pageTitle = String(title || (isMd ? /^#\s+(.+)$/m.exec(raw)?.[1] : /<title[^>]*>([^<]*)<\/title>/i.exec(raw)?.[1]) || s).trim().slice(0, 120);
@@ -197,6 +217,7 @@ export function publishPage(stateDir, src, { slug, title, session = '', account 
     const old = join(root, `.old-${s}-${process.pid}-${now}`);
     if (existsSync(dir)) renameSync(dir, old);
     renameSync(tmp, dir);
+    keepVersion(root, s, old, prev);
     rmSync(old, { recursive: true, force: true });
     return { slug: s, created: !prev, files: files + 1, meta };
   } catch (e) { rmSync(tmp, { recursive: true, force: true }); throw e; }

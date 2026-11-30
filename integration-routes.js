@@ -47,6 +47,18 @@ export const summary = (r) => ({ id: r.id, repo: r.repo, branch: r.branch, targe
 const one = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ');
 // A Mac / cloud request: the CLI must not tell its reader "the lane wakes you" (external-result.js).
 const externalKv = (r) => (r?.origin === 'external' ? { external: r.externalLabel || 'external' } : {});
+export const describeAfter = (a) => {
+  const n = (list) => `${list.length} merge${list.length === 1 ? '' : 's'}`;
+  if (!a.running) return `Test after the deploy (${a.repo}): not started yet, ${n(a.waiting)} waiting for it.`;
+  const { headId, startedAt, limitMin, covers } = a.running;
+  return `Test after the deploy (${a.repo}): running since ${startedAt || 'an unknown time'}${limitMin ? ` (limit ${limitMin} min)` : ''}, started at ${headId}, covers ${n(covers)}; ${a.waiting.length} more waiting for the next run.`;
+};
+// A finished run left no line on a green request (2026-11-30): passed or failed is read from testAfterResult
+export const afterState = (r) => (r?.testAfterResult ? (r.testAfterResult.ok ? 'passed' : 'failed') : r?.testAfter === 'pending' ? 'pending' : null);
+export const describeAfterResult = (r) => {
+  const x = r.testAfterResult;
+  return `Test after the deploy: ${afterState(r)} at ${x.at}, tested ${String(x.sha).slice(0, 12)}, in a run covering ${x.covers.length} merge${x.covers.length === 1 ? '' : 's'}${!x.ok && x.log ? `; output: ${x.log}` : ''}.${r.clearedBy ? ` A later run passed its failed file(s) (started at ${r.clearedBy.headId}): marked landed.` : ''}`;
+};
 export const kv = (o, tail = '') => `${Object.entries(o).map(([k, v]) => `${k}=${one(v)}`).join('\n')}\n${tail ? `---\n${tail}\n` : ''}`;
 
 export function createIntegrationRoutes({ deployLive = null, dashboardLoad = async () => null, lane, stateDir, isLoopback, reporterOk, sessionCwd = async () => null, sessionKnown = async () => true, remoteResolve = () => null, externalResult = null, scriptsDir = undefined, cidrs = process.env.LEASE_ALLOW_CIDRS, peerSession = null, ownAddresses = hostAddresses } = {}) {
@@ -218,7 +230,8 @@ export function createIntegrationRoutes({ deployLive = null, dashboardLoad = asy
       } else if (req.method === 'GET' && sub === '/requests') {
         const q = url.searchParams;
         const requests = lane.list({ repo: q.get('repo') || undefined, state: q.get('state') || undefined, limit: q.get('limit') || 50 });
-        send(res, 200, { ok: true, requests, flat: { count: requests.length }, tail: requests.map((r) => `${r.id} ${r.state} ${r.repo} ${r.branch}${r.session ? ` (${r.session})` : ''}${r.state === 'queued' ? ` position ${r.position}` : ''}`).join('\n') }, fmt);
+        const testAfter = lane.afterRuns?.(q.get('repo') || undefined) || [];
+        send(res, 200, { ok: true, requests, testAfter, flat: { count: requests.length }, tail: [...requests.map((r) => `${r.id} ${r.state} ${r.repo} ${r.branch}${r.session ? ` (${r.session})` : ''}${r.state === 'queued' ? ` position ${r.position}` : ''}${afterState(r) ? ` · test after the deploy: ${afterState(r)}` : ''}`), ...testAfter.map(describeAfter)].join('\n') }, fmt);
       } else if (req.method === 'GET' && (m = /^\/requests\/([\w-]{1,64})(\/wait)?$/.exec(sub))) {
         let r;
         if (m[2]) {
@@ -230,6 +243,9 @@ export function createIntegrationRoutes({ deployLive = null, dashboardLoad = asy
         const live = lt ? { live: lt.state, ...(lt.state === 'pending' ? { notLiveText: pendingText(lt), pendingHosts: lt.hosts.map((h) => h.host).join(',') } : {}) } : {};
         const dash = await dashboardLoad(r).catch(() => null);
         const sum = summary(dash ? { ...r, dashboard: dash } : r);
+        const after = r.testAfter === 'pending' ? lane.afterRuns?.(r.repo)?.[0] : null;
+        if (after) sum.text = `${sum.text} ${describeAfter(after)}`;
+        else if (r.testAfterResult) sum.text = `${sum.text} ${describeAfterResult(r)}`;
         const loaded = dash ? { dashboardLoaded: dash.loaded === null ? 'unknown' : dash.loaded ? 'yes' : 'no' } : {};
         send(res, 200, { ok: true, request: r, ...(lt ? { liveTruth: lt } : {}), ...sum, ...live, ...loaded, flat: { ...(({ times: _t, ...f }) => f)(sum), ...externalKv(r), ...live, ...loaded }, tail: r.tail || '' }, fmt);
       } else if (req.method === 'POST' && (m = /^\/requests\/([\w-]{1,64})\/cancel$/.exec(sub))) {

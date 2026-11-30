@@ -38,13 +38,19 @@ const fakeReviewer = ({ slowMs = 0, gate = null } = {}) => {
   };
 };
 const world = () => makeWorld({ base: { 'src.js': 'a\n', 'VERSION.txt': '1\n', 'frontend/src/App.tsx': 'ok\n' } });
-// `slow` in the tree = a 3 s test; `bad` = a red test
-const TEST = 'if [ -f slow ]; then sleep 3; fi; test ! -f bad';
-const mk = (w, { mode = 'stacked', reviewer = fakeReviewer(), stateDir = tmp('lane-state-'), test: t = TEST } = {}) => {
+// `slow` in the tree = a test that runs until the case calls its gate's open(), so the request ahead holds the lane exactly as
+// long as needed (a timed 3 s was too short on a busy host, 2026-11-30); the 60 s bound ends it when a case fails early.
+// `bad` = a red test
+const heldTest = () => {
+  const f = join(tmp('lane-gate-'), 'go');
+  return { cmd: `if [ -f slow ]; then n=0; while [ ! -e ${f} ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done; fi; test ! -f bad`, open: () => writeFileSync(f, '') };
+};
+const mk = (w, { mode = 'stacked', reviewer = fakeReviewer(), stateDir = tmp('lane-state-'), test: t, held = heldTest() } = {}) => {
+  t ??= held.cmd;
   const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg({ uiReview: { paths: ['^frontend/src/'], from: w.lane }, test: t, uiReviewWhileQueued: mode }) } },
     uiReviewer: reviewer, pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
   lane.start();
-  return { lane, reviewer, stateDir };
+  return { lane, reviewer, stateDir, open: held.open };
 };
 const add = (lane, branch, s = branch) => lane.enqueue({ repo: 'env-a', branch, session: `s-${s}` }).id;
 const uiStep = (r) => r.steps?.find((x) => x.name === 'ui-review');
@@ -56,11 +62,12 @@ test('config: uiReviewWhileQueued keeps stacked/target/off and drops anything el
 
 test('stacked: reviewed on the target plus the request ahead; its turn reuses that verdict although the one ahead changed visual files', async () => {
   const w = world(); w.branch('first', { slow: '1\n', 'frontend/src/First.tsx': 'one\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
-  const { lane, reviewer } = mk(w);
+  const { lane, reviewer, open } = mk(w);
   const a = add(lane, 'first'); await until(() => lane.get(a).state === 'running');
   const b = add(lane, 'feat');
   await until(() => lane.get(b).uiPre);
   assert.deepEqual(lane.get(b).uiPre.ahead.map(([id]) => id), [a]);
+  open();
   await lane.idle();
   assert.equal(lane.get(a).state, 'merged'); assert.equal(lane.get(b).state, 'merged', JSON.stringify(lane.get(b)));
   assert.equal(uiStep(lane.get(b)).info.reused, true, JSON.stringify(uiStep(lane.get(b))));
@@ -72,24 +79,25 @@ test('stacked: reviewed on the target plus the request ahead; its turn reuses th
 
 test('stacked: a fail returns the request while queued when nothing ahead brings a visual file', async () => {
   const w = world(); w.branch('slow', { slow: '1\n', 'src.js': 'b\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'BROKEN\n' });
-  const { lane } = mk(w);
+  const { lane, open } = mk(w);
   const a = add(lane, 'slow'); await until(() => lane.get(a).state === 'running');
   const b = add(lane, 'feat');
   await until(() => lane.get(b).state === 'returned');
   const r = lane.get(b);
   assert.equal(r.outcome, 'ui_review'); assert.ok(r.early); assert.match(r.reason, /UI review before the merge/); assert.match(r.tail, /found while queued/);
   assert.ok(!uiStep(r), 'no turn');
-  lane.stop(); await lane.idle();
+  open(); lane.stop(); await lane.idle();
 });
 
 test('stacked: a fail on a tree with visual files from a request ahead is never returned early; the turn reviews it', async () => {
   const w = world(); w.branch('first', { slow: '1\n', 'frontend/src/First.tsx': 'one\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'BROKEN\n' });
-  const { lane, reviewer } = mk(w);
+  const { lane, reviewer, open } = mk(w);
   const a = add(lane, 'first'); await until(() => lane.get(a).state === 'running');
   const b = add(lane, 'feat');
   await until(() => lane.get(b).uiPre);
   assert.equal(lane.get(b).uiPre.verdict, 'fail'); assert.equal(lane.get(b).uiPre.aheadVisual, true);
   assert.equal(lane.get(b).state, 'queued', 'not returned while queued');
+  open();
   await lane.idle();
   const r = lane.get(b);
   assert.equal(r.state, 'returned'); assert.equal(r.outcome, 'ui_review'); assert.ok(!r.early, 'returned by its turn');
@@ -100,10 +108,11 @@ test('stacked: a fail on a tree with visual files from a request ahead is never 
 
 test('stacked: a request ahead that is returned voids the verdict built on it; the merge is never judged on a tree it does not push', async () => {
   const w = world(); w.branch('first', { slow: '1\n', bad: '1\n', 'frontend/src/First.tsx': 'one\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
-  const { lane, reviewer } = mk(w);
+  const { lane, reviewer, open } = mk(w);
   const a = add(lane, 'first'); await until(() => lane.get(a).state === 'running');
   const b = add(lane, 'feat');
   await until(() => lane.get(b).uiPre?.ahead?.length);
+  open();
   await lane.idle();
   assert.equal(lane.get(a).state, 'returned'); assert.equal(lane.get(b).state, 'merged', JSON.stringify(lane.get(b)));
   const r = lane.get(b);
@@ -118,15 +127,12 @@ test('stacked: a request ahead that is returned voids the verdict built on it; t
 test('a stale verdict never passes: the branch moved after a pass while queued, the broken commit is reviewed and returned', async () => {
   for (const mode of ['stacked', 'target']) {
     const w = world(); w.branch('slow', { slow: '1\n', 'src.js': 'b\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
-    // the one ahead holds the lane until the new commit is pushed: with the timed 3 s a busy host started feat's turn first,
-    // which rightly merged the old commit and failed this test (2026-11-30)
-    const gate = join(tmp('lane-gate-'), 'go');
-    const { lane } = mk(w, { mode, test: `if [ -f slow ]; then while [ ! -e ${gate} ]; do sleep 0.05; done; fi; test ! -f bad` });
+    const { lane, open } = mk(w, { mode });
     const a = add(lane, 'slow', `${mode}a`); await until(() => lane.get(a).state === 'running');
     const b = add(lane, 'feat', `${mode}b`);
     await until(() => lane.get(b).uiPre?.verdict === 'pass');
     w.branch('feat', { 'frontend/src/Page.tsx': 'BROKEN\n' }, 'breaks it');   // same branch, a new commit
-    writeFileSync(gate, '');
+    open();   // only now may feat's turn start: before the push it would rightly merge the old commit
     await lane.idle();
     const r = lane.get(b);
     assert.notEqual(r.state, 'merged', `${mode}: ${JSON.stringify(r)}`);
@@ -153,8 +159,9 @@ test('stacked: a queued verdict outlives a restart; the resumed lane reuses it w
   const a = add(one.lane, 'slow'); await until(() => one.lane.get(a).state === 'running');
   const b = add(one.lane, 'feat');
   await until(() => one.lane.get(b).uiPre?.verdict === 'pass');
-  one.lane.stop(); await one.lane.idle();
+  one.lane.stop(); one.open(); await one.lane.idle();
   const two = mk(w, { stateDir: one.stateDir });
+  two.open();
   await until(() => ['merged', 'returned'].includes(two.lane.get(b)?.state), 60000);
   await two.lane.idle();
   assert.equal(two.lane.get(b).state, 'merged', JSON.stringify(two.lane.get(b)));
@@ -165,9 +172,11 @@ test('stacked: a queued verdict outlives a restart; the resumed lane reuses it w
 
 test('off: no review while queued; the turn reviews', async () => {
   const w = world(); w.branch('slow', { slow: '1\n', 'src.js': 'b\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
-  const { lane, reviewer } = mk(w, { mode: 'off' });
+  const { lane, reviewer, open } = mk(w, { mode: 'off' });
   const a = add(lane, 'slow'); await until(() => lane.get(a).state === 'running');
   const b = add(lane, 'feat');
+  await new Promise((r) => setTimeout(r, 300));   // time in which a wrongly started queued review would show
+  open();
   await lane.idle();
   assert.equal(lane.get(b).state, 'merged');
   assert.ok(!reviewer.calls.some((x) => x.id === `${b}-q`));
@@ -183,13 +192,15 @@ test('lock order: in-turn and queued reviews are named, and a queued review stop
     const seen = [];
     const inner = fakeReviewer();
     const reviewer = { ...inner, review: async (cfg, o) => { seen.push({ id: o.id, kind: o.kind, wanted: o.wanted, then: o.wanted?.() }); return inner.review(cfg, o); } };
-    const stateDir = tmp('lane-state-');
-    const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg({ uiReview: { paths: ['^frontend/src/'], from: w.lane }, test: TEST, uiReviewWhileQueued: 'stacked', ...(order ? { uiReviewLockOrder: order } : {}) }) } },
+    const stateDir = tmp('lane-state-'), held = heldTest();
+    const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg({ uiReview: { paths: ['^frontend/src/'], from: w.lane }, test: held.cmd, uiReviewWhileQueued: 'stacked', ...(order ? { uiReviewLockOrder: order } : {}) }) } },
       uiReviewer: reviewer, pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) });
     lane.start();
     const s = add(lane, 'solo'); await lane.idle();
     const a = add(lane, 'slow'); await until(() => lane.get(a).state === 'running');
     const b = add(lane, 'feat');
+    await until(() => seen.some((x) => x.id === `${b}-q`));
+    held.open();
     await lane.idle();
     assert.equal(lane.get(s).state, 'merged'); assert.equal(lane.get(b).state, 'merged');
     const turn = seen.find((x) => x.id === s), queued = seen.find((x) => x.id === `${b}-q`);
@@ -216,12 +227,15 @@ test('restart hold: a turn waiting for its own queued review is named in restart
   // held until the turn has been watched waiting: a fixed 8 s review could end before a busy host got the turn there
   let open; const gate = new Promise((r) => { open = r; });
   const reviewer = fakeReviewer({ gate });
-  const { lane, stateDir } = mk(w, { reviewer });
+  const started = [], inner = reviewer.review;
+  reviewer.review = (cfg, o) => { started.push(o.id); return inner(cfg, o); };
+  const { lane, stateDir, open: finishFirst } = mk(w, { reviewer });
   const hold = () => { try { return JSON.parse(readFileSync(join(stateDir, 'integration', 'restart-hold.json'), 'utf8')); } catch { return null; } };
   const samples = [];
   const a = add(lane, 'first'); await until(() => lane.get(a).state === 'running');
   const b = add(lane, 'feat');
   const tick = setInterval(() => samples.push([Date.now(), (hold()?.turnReviews || []).map((x) => x.id)]), 5);
+  await until(() => started.includes(`${b}-q`), 60000); finishFirst();
   await until(() => uiStep(lane.get(b))?.startedAt, 60000);
   const seen = samples.length; await until(() => samples.length >= seen + 120, 60000); open();
   const r = await lane.wait(b, 60000); clearInterval(tick);

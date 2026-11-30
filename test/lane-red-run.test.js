@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createIntegrationLane } from '../integration-lane.js';
 import { integrationText } from '../integration-notify.js';
+import { describeAfterResult } from '../integration-routes.js';
 import { createTasks } from '../tasks.js';
 import { ALSO_LINE, provableFailures, ranAsAsked, filesToProve, mayClear, pickFixer, openFixFor, waitsOnOther, CLEAR_WITHIN_MS, STUCK_AFTER_MS } from '../lane-red-run.js';
 import { makeWorld } from './helpers-lane.js';
@@ -111,6 +112,7 @@ test('one red run over two sessions: one is named to fix, the other is told to w
   assert.equal(waitsOnOther(done), false);
   assert.match(integrationText(done), /marked landed.*test\/wire\.test\.js.*Nothing to request again/);
   assert.ok(notices.some((r) => r.id === b.id && r.outcome === 'test_after_cleared'), 'the waiting session is told');
+  assert.match(describeAfterResult(done), new RegExp(`failed at .*marked landed|later run passed.*${f.id}.*marked landed`));
   lane.stop();
 });
 

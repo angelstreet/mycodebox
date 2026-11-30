@@ -1407,10 +1407,12 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
     body: x.closed ? `The tester of ${x.task || x.request} (developer ${x.developer || '?'}) never gave a verdict and was closed after 6 h. Start a new tester or judge it yourself.` : `Nudged once; it is closed 6 h after its start if it stays silent.` }),
   idleDoneAt: (name) => { const st = latest?.status?.[name]; if (st?.state !== 'done' || !st.doneAt) return null; return lastStatus(closingTextOf(st.stall) || '')?.kind === 'done' ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
   openSuggestionsOf: (name) => suggestions.openOf(name).length,
+  closeAfterMs: Number(process.env.TESTER_CLOSE_AFTER_MS) || undefined,   // 5 min live
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   openReopenOf: (task) => tasks.openReopen(task),
-  doneRefusedOf: async (name) => !finalAccepted(name) && doneCheckMode() === 'live' && goalCheckMode() !== 'off' && reflectionMode() !== 'off' && goalGate.refused(name, closingTextOf(latest?.status?.[name]?.stall) || ''),
+  // lastPolled: each close clears `latest`, and with no text the next builder of the same pass read as not refused
+  doneRefusedOf: async (name) => !finalAccepted(name) && doneCheckMode() === 'live' && goalCheckMode() !== 'off' && reflectionMode() !== 'off' && goalGate.refused(name, closingTextOf((latest || lastPolled)?.status?.[name]?.stall) || ''),
   // nothing records an acceptance while the done check, goal check or reflection is off: the done line alone then counts, as before
   doneAcceptedOf: async (name, since) => finalAccepted(name) || doneCheckMode() !== 'live' || goalCheckMode() === 'off' || reflectionMode() === 'off' || goalGate.acceptedAfter(name, since),
   onUnaccepted: (x) => managerEvents.record({ key: `tester-unaccepted:${x.tester}:${x.request}`, title: `${x.tester} not closed: its approved work has no accepted done`, priority: 'default', url: `/?s=${encodeURIComponent(x.tester)}`,
@@ -1441,7 +1443,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
 // a tester waiting for the restart that loads its code (also what starts it in the process that restart brought up)
 setInterval(() => testerWorker.onLoaded().catch((e) => console.error('[tester]', e.message)), 30000).unref();
 // a tester whose verdict is recorded is closed (tester-worker.js onClose): no finished tester stays open
-setInterval(() => testerWorker.onClose().catch((e) => console.error('[tester] close', e.message)), 60000).unref();
+setInterval(() => testerWorker.onClose().catch((e) => console.error('[tester] close', e.message)), Number(process.env.TESTER_CLOSE_TICK_MS) || 60000).unref();
 // a deferred line whose day came, or a held line whose parts are all in, gets its tester even when the task is not deployed again
 setInterval(() => testerWorker.onDue(tasks.read()).then(() => testerWorker.onHeld(tasks.read())).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
 // Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.

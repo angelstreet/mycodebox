@@ -9,6 +9,17 @@ what changed and why it matters, ending with `· area: <area>`.
 - **One session fixes a shared failed test run** — when one run returns several merges, one live session is named to fix it and the others are told to wait · area: integration
 
 - **A returned merge is marked landed by itself** — a later green run that ran the failed tests and contains the merge withdraws the return, so nothing has to be sent again · area: integration
+- **A session whose latest report is refused is no longer closed right after another session closes** — closing one cleared what the check reads, so the next one in the same pass looked fine; a real-server test now covers this decision (suggestion 2) · area: harness
+
+- **Published pages are no longer replaced by accident** — publishing a file whose name matches another session's page is refused unless the name is chosen on purpose, and the last 5 versions of each page are kept · area: pages
+
+- **The merge status now says whether the test after a deploy passed or failed** — before, a pass left no trace there and a session had to read the lane's raw records; the list also marks pending, passed or failed (suggestion 2) · area: testing
+
+- **A manager question shows in full** — "You decide", "Why you" and "If you do nothing" are no longer hidden in a small scroll box above the answer buttons; on a short screen the whole popup scrolls. · area: needs-you
+
+- **A slow test run after a deploy no longer sends merges back** — running out of time before any test failed now counts as no result: it runs again, and after three such runs the manager is told. A test that had already failed still counts (suggestion 5) · area: testing
+
+- **The merge status now shows the test running after a deploy** — when it started, how many merges it covers and how many wait for the next one (suggestion 7) · area: testing
 
 - **Linking a fix says when the task id is missing** — a session with no task of its own was told that two task ids must differ; it is now told to name the task with `--task` · area: harness
 

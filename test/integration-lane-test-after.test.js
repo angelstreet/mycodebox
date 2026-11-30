@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createIntegrationLane, validateConfig } from '../integration-lane.js';
+import { describeAfter } from '../integration-routes.js';
 import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -130,4 +131,68 @@ test('a run that is gone with no result (a reboot) runs again', async () => {
   assert.equal(again.get(x.r.id).testAfterResult.ok, true);
   assert.ok(fs.existsSync(marker));
   again.stop();
+});
+
+// 2026-11-30: a full run took 17 of its 30 min; on a busier host the limit would have returned every covered merge unfailed
+const SHORT = 0.02;   // testTimeoutMin: 1.2 s
+async function timing(cmd, more = {}) {
+  const w = makeWorld(), items = [], stateDir = tmp('lane-after-t-');
+  w.branch('slow-run', { 'x.js': 'x\n' });
+  const lane = mk(w, { testAfter: cmd, testTimeoutMin: SHORT }, stateDir, { managerItem: async (i) => { items.push(i); }, ...more });
+  const r = lane.enqueue({ repo: 'env-a', branch: 'slow-run', session: 's9', deploy: 'server' });
+  await until(() => lane.get(r.id).state === 'deployed');
+  return { w, lane, items, stateDir, id: r.id };
+}
+
+test('a run that times out with no failed test returns nothing and is run again', async () => {
+  const flag = path.join(tmp('lane-after-tf-'), 'once');
+  const t = await timing(`if [ -e ${flag} ]; then exit 0; fi; touch ${flag}; echo "✔ a (1ms)"; sleep 30`);
+  await until(() => t.lane.get(t.id).testAfterResult, 20000);
+  const x = t.lane.get(t.id);
+  assert.equal(x.testAfterResult.ok, true); assert.equal(x.state, 'deployed'); assert.equal(x.testAfterTimeouts, 1);
+  assert.ok(!t.items.some((i) => /test-after/.test(i.key)), JSON.stringify(t.items));
+  t.lane.stop(); await t.lane.idle();
+});
+
+test('a run that keeps timing out: three runs, then the manager is told once; no merge is returned', async () => {
+  const runs = path.join(tmp('lane-after-tk-'), 'runs');
+  const t = await timing(`echo run >> ${runs}; sleep 30`);
+  await until(() => t.items.some((i) => /test-after-timeout$/.test(i.key)), 30000);
+  await tick(200);
+  const x = t.lane.get(t.id);
+  assert.equal(x.state, 'deployed'); assert.equal(x.testAfter, undefined); assert.equal(x.testAfterResult, undefined);
+  assert.equal(fs.readFileSync(runs, 'utf8').trim().split('\n').length, 3);
+  const told = t.items.filter((i) => /test-after/.test(i.key));
+  assert.equal(told.length, 1); assert.ok(told[0].body.includes(t.id) && /3 times/.test(told[0].body), told[0].body);
+  assert.deepEqual(t.lane.afterRuns(), []);
+  t.lane.stop(); await t.lane.idle();
+});
+
+test('a timed-out run in which a test had already failed is red, as before', async () => {
+  const t = await timing('echo "  ✖ the widget renders (3.2ms)"; sleep 30');
+  await until(() => t.lane.get(t.id).state === 'returned_after_deploy', 20000);
+  const x = t.lane.get(t.id);
+  assert.deepEqual(x.testAfterResult.failing, ['the widget renders']);
+  assert.match(x.reason, /timed out/);
+  t.lane.stop(); await t.lane.idle();
+});
+
+test('afterRuns names the running test: when it started, what it covers and what waits', async () => {
+  const w = makeWorld(), gate = path.join(tmp('lane-after-st-'), 'go');
+  w.branch('one', { 'one.js': '1\n' }); w.branch('two', { 'two.js': '2\n' });
+  const lane = mk(w, { testAfter: `n=0; while [ ! -e ${gate} ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n+1)); done` });
+  const a = lane.enqueue({ repo: 'env-a', branch: 'one', session: 's1', deploy: 'server' }).id;
+  await until(() => lane.afterRuns()[0]?.running);
+  const b = lane.enqueue({ repo: 'env-a', branch: 'two', session: 's2', deploy: 'server' }).id;
+  await until(() => lane.get(b).state === 'deployed');
+  const [s] = lane.afterRuns('env-a');
+  assert.equal(s.running.headId, a); assert.deepEqual(s.running.covers, [a]); assert.deepEqual(s.waiting, [b]);
+  assert.ok(Date.parse(s.running.startedAt) > 0); assert.ok(s.running.limitMin > 0);
+  assert.deepEqual(lane.afterRuns('other'), []);
+  assert.match(describeAfter(s), /running since \d{4}-.*covers 1 merge; 1 more waiting/);
+  assert.match(describeAfter({ repo: 'env-a', running: null, waiting: [a, b] }), /not started yet, 2 merges waiting/);
+  fs.writeFileSync(gate, '');
+  await until(() => lane.get(b).testAfterResult, 20000);
+  assert.deepEqual(lane.afterRuns(), []);
+  lane.stop(); await lane.idle();
 });
