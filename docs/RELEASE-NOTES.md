@@ -6,7 +6,15 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- **Testers only test, then close** — a tester session that gave its verdict still lists its improvement ideas, but no longer builds them: the approved ones go to the manager, who hands them to a builder session, so testers stop turning into builders and piling up · area: tester
+- **A tester's ideas go to the manager** — a tester still lists its improvement ideas after its verdict, but builds none: the approved ones go to the manager, who hands them to a builder session · area: tester
+
+- **The top bar shows the tests under way** — a Testing tile beside Integration counts the testers with no verdict yet and the ones waiting for a restart, leads with the session being tested, and lists them per project; a tap opens the tester. · area: dashboard
+
+- **A merge result held behind a draft or a permission prompt is checked again too** — when it is finally typed it says whether the dashboard runs the new code now, not what was true when it was held · area: integration
+
+- **Suggestion follow-ups no longer stall during busy deploy hours** — retries, plain wording, reminders and unbuilt-work messages waited for five minutes without a restart; they now also run shortly after a start when due, without repeating messages or model calls · area: suggestions
+
+- **Testers only test, then close** — a tester session that gave its verdict is no longer asked for improvement ideas or handed approved ones to build, so testers stop turning into builders and piling up · area: tester
 
 - **The kill guard sees through more command forms** — `xargs -rn 1 killall`, `xargs ionice -c3 killall` and `stdbuf -o0 pkill node` used to slip past the check that blocks killing every session's processes · area: session guard
 
