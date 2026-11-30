@@ -23,7 +23,8 @@ test('when:idle queues while the live pane shows a draft, and delivers once it i
 
 test('server.js gates every automatic send on the live pane', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(src, /hasDraft: liveDraft,/);
+  // the send queue waits on a draft and, since suggestion 4, on a permission prompt too
+  assert.match(src, /hasDraft: async \(s\) => \(await liveDraft\(s\)\) \|\| !!permissionPrompt\(/);
   assert.match(src, /draft: !!when && await liveDraft\(session\)/);
   assert.match(src, /canForce: async [^\n]*await liveDraft\(session\)/);
   assert.equal(src.match(/canSend: [^\n]*canNote\(/g).length, 3);
