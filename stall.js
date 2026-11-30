@@ -91,7 +91,7 @@ function inputLineIndex(lines) {
   return -1;
 }
 
-const PLACEHOLDERS = /^(?:Ask Mcode\b.*|Try ".*"|Implement \{feature\}|Message\b.*|Type a message.*)$/i;
+export const PLACEHOLDERS = /^(?:Ask Mcode\b.*|Try ".*"|Implement \{feature\}|Message\b.*|Type a message.*)$/i;
 
 // rawLines = pane lines WITH ansi. Dim text (SGR 2) after the glyph is Claude's prompt suggestion,
 // not something the owner typed. Returns { draft, suggestion } (strings or null).

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createSendJournal, boxContent, matchDraft, promptDraft, queueEventOf } from '../send-journal.js';
+import { createSendJournal, boxContent, matchDraft, promptDraft, typedDraft, queueEventOf } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
 import { confirmDelivered, verifyDelivered } from '../send-verify.js';
 
@@ -208,4 +208,15 @@ test('promptDraft: an emptied box reads as submitted, not as unreadable', async 
 
 test('a queue entry whose text stayed in the box is not logged as delivered', () => {
   assert.deepEqual(['resubmitted', 'gone', 'edited', 'stuck'].map(queueEventOf), ['send-queued-delivered', 'send-queued-delivered', 'send-queued-unsent', 'send-queued-unsent']);
+});
+
+test('a draft is seen on the live pane, whatever the session status knows (bug-959ac0b2)', () => {
+  const rule = '─'.repeat(40);
+  const pane = (...box) => ['Welcome', rule, ...box, rule, '  ? for shortcuts'].join('\n');
+  assert.equal(typedDraft(pane('❯\u00a0words a person typed')), 'words a person typed');
+  assert.equal(typedDraft(pane('❯\u00a0', '  second row only')), 'second row only');
+  assert.ok(typedDraft(pane('❯\u00a0first row', ...Array(20).fill('  more'))));   // taller than stall.js looks
+  assert.equal(typedDraft(pane('❯\u00a0')), null);
+  assert.equal(typedDraft(pane('❯\u00a0\x1b[2mTry "fix the tests"\x1b[0m')), null);
+  assert.equal(typedDraft(pane('❯\u00a0Try "fix the tests"')), null);
 });

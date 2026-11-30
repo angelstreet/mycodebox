@@ -160,7 +160,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
-import { createSendJournal, promptDraft, queueEventOf } from './send-journal.js';
+import { createSendJournal, promptDraft, typedDraft, queueEventOf } from './send-journal.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -1239,7 +1239,7 @@ const holderReaper = createHolderReaper({
     return !ap || jobPids(ap, await processTable()).length > 0;   // no agent pid = cannot tell
   },
   // one pending-wake key per released lease: the queue sends each key once, ever
-  notify: async (session, text, id) => { if (!noteAllowed(latest?.status?.[session])) return pendingWakes.add({ session, key: `lease-idle:${id || session}`, text, by: 'lease-watchdog' }); await assertAgentPane(session, 'lease-nudge'); await sendKeys(session, text, true, { by: 'lease-nudge' }); logSend(session, 'lease-nudge', { keys: text }); },
+  notify: async (session, text, id) => { if (!(await canNote(session))) return pendingWakes.add({ session, key: `lease-idle:${id || session}`, text, by: 'lease-watchdog' }); await assertAgentPane(session, 'lease-nudge'); await sendKeys(session, text, true, { by: 'lease-nudge' }); logSend(session, 'lease-nudge', { keys: text }); },
 });
 // The orchestrator asks a holder to release or narrow (lease-nudge.js): every 2 min, for a queued deploy or ticket that waits > 10 min.
 // manager.json key `leaseNudge`: "live" (default) | "dry" | "off". Never releases or narrows by itself.
@@ -1262,7 +1262,7 @@ const leaseNudge = createLeaseNudge({
   sessionOf: (agent) => holderSession(agent, Object.keys(latest?.status || {}), MACHINES),
   // the same signal as lease-watch: minutes since the session's last finished turn; a working session is never idle
   idleMinOf: (l, session) => (session ? sessionIdleMin(session) : l.idleMin ?? null),
-  canSend: (session) => noteAllowed(latest?.status?.[session]),   // stopped on a finished turn, no draft, no menu
+  canSend: (session) => canNote(session),   // stopped on a finished turn, no draft, no menu
   send: async (session, text) => { await assertAgentPane(session, 'lease-nudge'); await sendKeys(session, text, true, { by: 'lease-nudge' }); logSend(session, 'lease-nudge', { keys: text }); },
   record: (e) => managerEvents.record(e),
   mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).leaseNudge; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
@@ -1275,8 +1275,8 @@ const leaseNudge = createLeaseNudge({
 const pendingWakes = createPendingWakes({
   file: join(STATE_DIR, 'pending-wakes.json'),
   timeoutMs: (Number(process.env.GHOSTY_PENDING_WAKE_SEC) || 300) * 1000,
-  canSend: (session) => noteAllowed(latest?.status?.[session]),
-  canForce: (session) => { const s = latest?.status?.[session]?.stall; return !s?.draft && !(s?.options?.length); },   // the timeout path types even into a working session, never over a draft or a menu
+  canSend: (session) => canNote(session),
+  canForce: async (session) => { const s = latest?.status?.[session]?.stall; return !s?.draft && !(s?.options?.length) && !(await liveDraft(session)); },   // the timeout path types even into a working session, never over a draft or a menu
   exists: (session) => sessionExists(session),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
@@ -1307,7 +1307,7 @@ async function onLeaseEvent(ev) {
   if (informsOnly(ev)) return sessionNotes.put(session, `lease:${ev.kind || ev.event}:${ev.id || ev.lease || ''}`, `[lease-service: no reply needed] ${note}`);
   const nk = String(ev.kind || ev.event) === 'granted' ? leaseNoteKey(ev) : null;   // a ticket grant is told once and kept for the next stop
   if (nk && pendingWakes.seen(nk)) return;
-  if (!noteAllowed(latest?.status?.[session])) { if (nk) pendingWakes.add({ session, key: nk, text: note, by: 'lease-service' }); return; }
+  if (!(await canNote(session))) { if (nk) pendingWakes.add({ session, key: nk, text: note, by: 'lease-service' }); return; }
   try {
     await assertAgentPane(session, 'lease-service');
     await sendKeys(session, note, true);
@@ -2976,6 +2976,14 @@ function settleDelivery(r, outcome) {
 }
 
 // What a queued send sees of a session: the last poll status, plus the hold and pause flags, which live off it.
+// Is something typed in the session's box right now (send-journal.js typedDraft)? An unreadable pane counts as yes: nothing automatic types blind.
+async function liveDraft(session) {
+  try { return !!typedDraft(await capturePane(session, 60)); } catch { return true; }
+}
+// noteAllowed plus the live read: may an automatic line be typed into this stopped session now?
+async function canNote(session, st = latest?.status?.[session]) {
+  return noteAllowed(st) && !(await liveDraft(session));
+}
 function sendCtxOf(session) {
   return { status: latest?.status?.[session], held: !!heldOf(session), paused: !!sessionMeta.isPaused(session) };
 }
@@ -3558,7 +3566,7 @@ async function handleHttp(req, res) {
       if (accepting && (when !== null || payload.key !== undefined || typeof payload.keys !== 'string' || !payload.keys.trim())) throw httpError(400, 'accept_final goes with a text message sent now (no when, no key); record without a message with POST /api/manager/accept-final/:session');
       // when:'idle' and the pane cannot take free text right now (working, a draft typed, held, paused): park the
       // message instead. The poll loop's tick delivers it at the next idle moment. No `when`: unchanged, typed now.
-      if (planSend({ when, ctx: sendCtxOf(session) }).mode === 'queue') {
+      if (planSend({ when, ctx: { ...sendCtxOf(session), draft: !!when && await liveDraft(session) } }).mode === 'queue') {
         if (payload.key === undefined && typeof payload.keys !== 'string') throw httpError(400, 'keys (string) or key required');
         const entry = sendQueue.enqueue({ session, key: payload.key, keys: payload.keys, enter: payload.enter !== false, by });
         answering();
@@ -4244,7 +4252,7 @@ const integrationNotify = createIntegrationNotify({
   liveTruth: (r) => deployLive.forRequest(r),   // a deployed request whose host restart is deferred is told as NOT live
   status: (session) => latest?.status?.[session],
   isRemote: (session) => remote.owns(session),
-  canSend: noteAllowed,   // stopped on a finished turn, no draft, no menu
+  canSend: (st, session) => canNote(session, st),   // stopped on a finished turn, no draft, no menu
   send: async (session, text) => { await assertAgentPane(session, 'integration'); await sendKeys(session, text, true, { by: 'integration' }); logSend(session, 'integration', { keys: text }); },
   feed: (item) => push.record(item),
   // a quiet state (merged, deployed) waits for the digest: it must not take a slot in the owner's feed.
@@ -4399,6 +4407,7 @@ async function sendQueueTick(status) {
       status: (s) => status?.[s] ?? latest?.status?.[s],
       isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
+      hasDraft: liveDraft,
       deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id }),
       onDelivered: (e) => {
         logEvent({ type: 'send-queued-delivered', session: e.session, by: e.by, id: e.id, ...(e.key !== undefined ? { key: e.key } : { text: String(e.keys || '').slice(0, 200) }) });
