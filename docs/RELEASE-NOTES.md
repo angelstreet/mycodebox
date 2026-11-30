@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A finished session keeps its five-minute wait when another one closes just before it** — closing one cleared the idle time the check reads, so a session more than an hour past its verdict was closed at once (suggestion 4) · area: harness
+
 - **A test run cut off by a restart now cleans up** — when the program reading a run's output went away, the runner crashed and left its tests and their background processes running; it now ends them and tidies up · area: tests
 
 - **A restart no longer re-sends stops already handled** — after a dashboard restart a stop is read the same way as before it, so one already routed is not routed a second time · area: manager

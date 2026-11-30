@@ -2273,8 +2273,8 @@ done. A result recorded as final overrides that. Held 2 hours (`HANDBACK_MS`) wh
 `tester-unaccepted:<tester>:<request>` (rows `close-unaccepted`, `close-unaccepted-told`). With the done check not `live`, or the
 goal check or reflection `off`, no acceptance is recorded and the done line counts as before.
 How the server wires this builder decision is tested on a real server by `test/tester-close-wire.test.js`; `TESTER_CLOSE_TICK_MS` (60 s) and
-`TESTER_CLOSE_AFTER_MS` (5 min) shorten the close pass and the idle wait for it. The refused check reads the last poll when a close has cleared
-the current one.
+`TESTER_CLOSE_AFTER_MS` (5 min) shorten the close pass and the idle wait for it. The idle check (`idleDoneAt`) and the refused check read the last poll when a
+close has cleared the current one.
 The brief tells the tester it is closed.
 A tester that goes quiet with no verdict (`closeSilent`, 2026-11-30): idle `SETTLE_MAX_MS` (1 h) on its latest run, it gets one nudge and the manager one
 event `tester-silent:<tester>:<request>` (a `silent` row); still idle with no verdict 6 h after the run (`TESTER_RUNS_MS`), it is closed
