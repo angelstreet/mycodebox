@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Xcode install question is accepted in its real wording** — the first fix passed only a trimmed copy; and asking to be texted, messaged or read a password or PIN is now checked as a request for a secret · area: sessions
 - **A reopened task can reach the manager again** — a session accepted as final stayed muted when a tester reopened its task, so its urgent request to the manager was lost until an hourly sweep (2026-11-30). A tester reopen, a failed deploy or a not-live merge now drops the acceptance before the session is woken · area: manager
 
 - **A lighter status line** — every open Claude session redraws it, and each redraw started `jq` up to five times; it now starts it once, with the same text and saved files (a redraw measured about 140 ms before and 40 ms after) · area: harness

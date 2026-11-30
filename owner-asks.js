@@ -389,6 +389,11 @@ function valueWords(secretOnly) {
       + `|\\b(?:what(?:'s| is| are)|tell (?:me|us))\\s+(?:the|your)\\s+(?:[\\w-]+\\s+){0,2}${SECRET_WORDS}\\b(?!\\s+(?:policy|rule|file|rotation|screen|page)|\\s+for\\s*(?:[?.|]|$))`, 'i'),
   };
 }
+// "Text me your Mac password", "read your PIN out to me": telling us a secret needs none of the handover verbs (bug-f4395afe)
+const TOLD_RE = new RegExp(`\\b(?:(?:text|message|dm|e-?mail|whats ?app|show|ping|tell|whisper)\\s+(?:me|us)(?:\\s+with)?|dictate|whisper|read(?:\\s+(?:me|us))?(?:\\s+out)?(?:\\s+to\\s+(?:me|us))?)`
+  + `\\s+(?:your|the)\\s+(?:(?!(?:for|of|about|if|on|in|to|that|whether|and|or)\\b)[\\w-]+\\s+){0,3}?(?:${SECRET_WORDS}|pins?)\\b(?!\\s+(?:policy|rule|file|rotation|screen|page))`, 'i');
+// the other word order: "read your PIN out to me"
+const READ_OUT_RE = new RegExp(`\\bread\\s+your\\s+(?:[\\w-]+\\s+){0,3}?(?:${SECRET_WORDS}|pins?)\\s+(?:out|aloud)\\b`, 'i');
 const DROP_PLACE_RE = /^\s+(?:in|into|here|to (?:me|us))\b/i;
 const ANY_VALUE = valueWords(false), SECRET_VALUE = valueWords(true);
 const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,40}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\byes,\s+(?:and\s+)?|\b(?:controller|dongle|blaster|emitter)\s+(?:(?:now|still)\s+)?|\b(?:do not|don't|never|no need to)\s+)$/i;
@@ -403,13 +408,13 @@ const OWN_SIGN_IN = `(?:type|enter)\\s+your\\s+(?:own\\s+)?${OWN_THING}(?:\\s+(?
 const APP = '(?:it|xcode(?:\\s+\\d+(?:\\.\\d+)*)?|the (?:installer|app|update))';
 const BUTTON = '(?:tvos|ios|watchos|visionos|trust|allow|ok|yes|continue|agree|accept|install|finish|next|done)';
 const OWN_CREDENTIAL = `your\\s+(?:own\\s+)?${OWN_THING}\\s+(?:sign-in|login|password|passcode)`;
-// whole sentences: how long it takes, and why it is the owner's
-const OWN_STEP_SENTENCE_RE = new RegExp(`^(?:about \\d+ (?:minutes?|hours?)|it needs ${OWN_CREDENTIAL}(?: and ${OWN_CREDENTIAL})?(?:; agents (?:must not|may not|never|cannot) use (?:either|them|it))?)$`, 'i');
+// whole sentences: how long it takes, why this version, and why it is the owner's
+const OWN_STEP_SENTENCE_RE = new RegExp(`^(?:about \\d+ (?:minutes?|hours?)|your mac cannot run the newest xcode without a macos update; xcode \\d+(?:\\.\\d+)* runs as is|it needs ${OWN_CREDENTIAL}(?: and ${OWN_CREDENTIAL})?(?:; agents (?:must not|may not|never|cannot) use (?:either|them|it))?)$`, 'i');
 // single clauses: local install steps and plain done / later answers
 const OWN_STEP_CLAUSE_RE = new RegExp('^(?:(?:please|then|and|or)\\s+)*(?:' + [
   OWN_SIGN_IN,
   `on your ${OWN_THING}`,
-  `(?:open|launch|install|download|update|unlock) (?:${APP}|your ${OWN_THING})(?: from (?:developer\\.apple\\.com(?:/[\\w./-]*)?|the (?:mac )?app store))?(?: with your (?:free )?apple id)?(?: once)?(?: on your ${OWN_THING})?(?: so we can (?:build|test|run) the (?:tv )?app(?: in the (?:free )?simulator)?)?`,
+  `(?:open|launch|install|download|update|unlock) (?:${APP}|your ${OWN_THING})(?: from (?:developer\\.apple\\.com(?:/[\\w./-]*)?|the (?:mac )?app store))?(?: with your (?:free )?apple id)?(?: once)?(?: on your ${OWN_THING})?(?: so we can (?:build|test|run) the (?:(?:apple )?tv )?app(?: in the (?:free )?simulator)?)?`,
   '(?:put|move|drag) it (?:in|into|to) (?:the )?applications(?: folder)?',
   'accept the (?:terms|licen[cs]e|agreement)',
   `(?:select|tick|click|tap|choose|press) (?:the )?${BUTTON}(?: to (?:finish|install))?`,
@@ -427,7 +432,7 @@ export function asksOwnerForValue(text, { secretOnly = false } = {}) {
   const s = String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code');
   if (isOwnSignInOnly(s)) return false;
   const re = secretOnly ? SECRET_VALUE : ANY_VALUE;
-  if (re.fromOwner.test(s)) return true;
+  if (re.fromOwner.test(s) || TOLD_RE.test(s) || READ_OUT_RE.test(s)) return true;
   for (const m of s.matchAll(re.direct)) {
     const before = s.slice(Math.max(0, m.index - 70), m.index);
     if (NOT_THE_OWNER_RE.test(before) || /\bI(?:\s+will)?\s+$/.test(before)) continue;
