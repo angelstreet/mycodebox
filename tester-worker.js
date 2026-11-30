@@ -25,8 +25,10 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint, sameFailure } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
-import { standingPass, touchesTested } from './tester-related.js';
+import { standingPass, touchesTested, lineFilesUnchanged, filesText, namingRow } from './tester-related.js';
 import { laneAsksWork } from './final-accept.js';
+
+export { namingRow };
 
 // A repo the dashboard deploys itself is `deployed` BEFORE its restart runs: the tester waits (a `wait-load` row, which outlives that
 // restart) until the running dashboard has loaded the merged code, and `onLoaded` (a server tick) starts it then. A wait is never
@@ -152,11 +154,6 @@ ${rows.join('\n')}
 `;
 }
 
-// Pure: does a commit message name this suggestion number ("suggestion 7", "suggestions 1, 3 and 4")? -> the row that does, or null
-const SUGGESTIONS_RE = /\bsuggestions?\s+#?\d+(?:(?:\s*(?:,|&|and\b|\+)\s*)+#?\d+)*/gi;
-export const namingRow = (message, n) => String(message || '').split('\n')
-  .find((row) => (row.match(SUGGESTIONS_RE) || []).some((m) => m.match(/\d+/g).includes(String(n)))) || null;
-
 // Which merge holds each line's work: the run's own request is only what started it (2026-11-30: suggestion 7 had landed three merges
 // earlier). A pointer, never proof. Quoted with `>` like earlierText, so no commit text is read as a "Done when" item.
 export const LANDED_MAX = 12;   // newest merges listed; every one is searched for the lines
@@ -234,7 +231,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, idleAt = () => null, onSilent = async () => {}, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, idleAt = () => null, onSilent = async () => {}, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, sameFiles = lineFilesUnchanged, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -243,6 +240,22 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   const runOf = (request) => read().filter((x) => x.request === request && x.kind === 'run').at(-1) || null;
 
   const linesOf = (g) => ((g.parts || []).length ? g.parts : [g.goal].filter(Boolean));   // the numbering the verdict speaks of
+
+  // since the task's goal was set: the task's merged requests and the developer's
+  const landedFor = (task, session) => { const since = Date.parse(eventsOf(task).find((x) => x.kind === 'goal')?.at || '');
+    return landedOf({ task, session, sinceMs: Number.isFinite(since) ? since : null }); };
+
+  // the passed lines' own files are untouched (tester-related.js); null = cannot say, the rule below decides. Only on one full pass
+  // that judged all of them: lines passed piecemeal were each seen on other code
+  async function lineFilesWhy(r, cwd, wanted, rows, passRun) {
+    try {
+      const v = rows.filter((x) => x.kind === 'verdict' && x.request === passRun.request).at(-1);
+      if (v?.verdict !== 'pass' || v.waiting?.length || !wanted.every((t) => (passRun.lineTexts || []).some((p) => oneLine(p) === oneLine(t)))) return null;
+      const landed = (await landedFor(r.task, r.forSession || r.session) || []).filter((m) => m.repo === r.repo);
+      const a = await sameFiles({ cwd, mergeSha: r.mergeSha, passSha: passRun.mergeSha, lines: wanted, landed, proof: v.proof });
+      return a && `unrelated merge: every line that is not deferred passed (${passRun.request}) and the lines' own code and test files are unchanged since (${filesText(a.files)})`;
+    } catch (e) { log.error?.('[tester] line files', e.message); return null; }
+  }
 
   // why this merge needs no tester, or null: any open question starts one
   async function unrelatedWhy(r, cwd, lineTexts, deferred, own = null) {
@@ -254,6 +267,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows, failed });
       const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
       if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
+      const why = await lineFilesWhy(r, cwd, lineTexts.filter((_, i) => !deferred.some((d) => d.line === String(i + 1))), rows, passRun);
+      if (why) return why;
       if (pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)) return null;   // another tester waits for a restart
       // a tester started (or that failed to start) since the passing one and gave no verdict: what it was to look at is still open
       const since = rows.slice(rows.indexOf(passRun) + 1);
@@ -328,9 +343,9 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
             mergeSha: r.mergeSha || null, sha: r.sha || null, deploySha: r.deploySha || null, selfDeploy: { restart: r.selfDeploy.restart } } });
       }
     }
-    // since the task's goal was set; the id of a later run (-due-, -parts) is not a lane request
+    // the id of a later run (-due-, -parts) is not a lane request
     let landed = [];
-    try { const since = Date.parse(eventsOf(r.task).find((x) => x.kind === 'goal')?.at || ''); landed = await landedOf({ task: r.task, session: dev, sinceMs: Number.isFinite(since) ? since : null }) || []; }
+    try { landed = await landedFor(r.task, dev) || []; }
     catch (e2) { log.error?.('[tester] landed', e2.message); }
     if (runOf(r.id)) return null;   // asked again: a second notice or the tick may have started it during the waits above
     // a tester that waited for a restart is due now: the pass it overlapped with may be in by now, so the skip rule is asked again

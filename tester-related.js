@@ -4,6 +4,11 @@ import { execFile } from 'node:child_process';
 
 const key = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
+// Pure: does a commit message name this suggestion number ("suggestion 7", "suggestions 1, 3 and 4")? -> the row that does, or null
+const SUGGESTIONS_RE = /\bsuggestions?\s+#?\d+(?:(?:\s*(?:,|&|and\b|\+)\s*)+#?\d+)*/gi;
+export const namingRow = (message, n) => String(message || '').split('\n')
+  .find((row) => (row.match(SUGGESTIONS_RE) || []).some((m) => m.match(/\d+/g).includes(String(n)))) || null;
+
 // Pure: the task's events in order -> the request of the latest pass when every wanted line stands passed, else null. A pass is voided
 // for a line by a later hold, deferral or tester reopen of it; any other reopen after the latest pass voids all of them.
 // A failed deploy is the exception when the caller passes `failed`: it says nothing about a line, so the passes stand and its request is
@@ -82,3 +87,36 @@ export async function touchesTested({ cwd, mergeSha, passSha, testedShas = [], g
   }
   return { related: false, why: `it changes no line the tested merges wrote (${hunks.length} changed places in ${blames.size} existing files)` };
 }
+
+const NOT_CODE = /^docs\/|\.md$/i;
+const IS_TEST = /(^|\/)(tests?|__tests__)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|_test\.[^/]+$/;
+const SHOWN = 6;
+
+// The second way to reuse a pass: the passed lines' own code and test files are as they were tested, whatever else the merge changed
+// and whoever else is still out (the files are compared whole, passing merge against this one, so every merge between them counts).
+// A line's files are known only for a "suggestion <n> - " line: those of the commits that name it. `landed` as landedFor gives it,
+// `proof` the passing verdict's. -> { files } when reusable, else null; throws when git cannot tell.
+export async function lineFilesUnchanged({ cwd, mergeSha, passSha, lines = [], landed = [], proof = '', git = run }) {
+  const has = (a, b) => git(cwd, ['merge-base', '--is-ancestor', a, b]).then(() => true, (e) => { if (e.code === 1) return false; throw e; });
+  const cited = new Set(String(proof).toLowerCase().match(/\b[0-9a-f]{8,40}\b/g) || []);
+  const files = new Set();
+  for (const text of lines) {
+    const n = /^suggestion (\d+) - /.exec(key(text))?.[1];
+    if (!n) return null;
+    const work = landed.flatMap((m) => m.commits.filter((c) => namingRow(c.message, n)).map((c) => ({ ...c, request: m.id })));
+    // the tester must have seen this work: its proof names one of the commits or the request that landed it
+    if (!work.some((c) => String(proof).includes(c.request) || [...cited].some((h) => c.sha.startsWith(h)))) return null;
+    const mine = [];
+    for (const c of work) {
+      if (!await has(c.sha, passSha)) return null;   // newer work on this line: never tested
+      const out = await git(cwd, ['-c', 'core.quotepath=off', 'diff-tree', '--no-commit-id', '--name-only', '--no-renames', '--root', '-r', c.sha]);
+      mine.push(...out.split('\n').filter((f) => f && !NOT_CODE.test(f)));
+    }
+    if (!mine.some((f) => !IS_TEST.test(f))) return null;   // only tests or docs name it: the code behind the line is unknown
+    for (const f of mine) files.add(f);
+  }
+  if (!files.size) return null;
+  const changed = await git(cwd, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', passSha, mergeSha, '--', ...files]);
+  return changed.trim() ? null : { files: [...files].sort() };
+}
+export const filesText = (files) => `${files.slice(0, SHOWN).join(', ')}${files.length > SHOWN ? ` and ${files.length - SHOWN} more` : ''}`;

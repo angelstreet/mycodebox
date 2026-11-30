@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { standingPass, touchesTested } from '../tester-related.js';
+import { standingPass, touchesTested, lineFilesUnchanged } from '../tester-related.js';
 import { createTesterWorker } from '../tester-worker.js';
 import { createTasks } from '../tasks.js';
 import { tmp } from './helpers-tmp.js';
@@ -259,4 +259,68 @@ test('worker: after a failed deploy a tester starts on any doubt about its code 
     const x = await afterFailedDeploy(o);
     assert.deepEqual([x.row.unrelated, x.started.length], [undefined, 2], name);
   }
+});
+
+// 2026-11-30: one suggestion line, five passes. Its own files never changed: other work of the task, and other testers, kept starting more
+const SLINE = 'suggestion 7 - pin the parser';
+function lineRepo() {
+  const r = repo();
+  const named = (files, message) => { const merge = r.merge(files); return { merge, commit: { sha: r.git('rev-parse', `${merge}^2`), message }, id: `int-aaaa${merge.slice(0, 6)}` }; };
+  const work = named({ 'parser.js': 'p\n', 'test/parser.test.js': 't\n', 'docs/n.md': 'work\n' }, 'fix\n\nApproved suggestion 7 of dev-1.');
+  const landed = [{ id: work.id, repo: 'mycodebox', commits: [work.commit] }];
+  const ask = (mergeSha, o = {}) => lineFilesUnchanged({ cwd: r.cwd, mergeSha, passSha: work.merge, lines: [SLINE], landed, proof: `1. pass, commit ${work.commit.sha.slice(0, 12)}`, ...o });
+  return { ...r, named, work, landed, ask };
+}
+
+test('git: a suggestion line\'s own files unchanged since the pass, whatever else the merge does', async () => {
+  const x = lineRepo();
+  const other = x.merge({ 'brand-new.js': 'n\n', 'app.js': BASE.replace('FIX1', 'changed'), 'docs/n.md': 'x\n' });
+  assert.deepEqual(await x.ask(other), { files: ['parser.js', 'test/parser.test.js'] });
+  assert.ok(await x.ask(other, { proof: `1. pass, merged by ${x.work.id}` }));   // citing the request is enough
+});
+
+test('git: the line\'s code or test file changed or gone -> not reusable, also by an earlier merge in between', async () => {
+  for (const files of [{ 'parser.js': 'q\n' }, { 'test/parser.test.js': 'u\n' }]) {
+    const x = lineRepo();
+    assert.equal(await x.ask(x.merge(files)), null);
+    assert.equal(await x.ask(x.merge({ 'app.js': 'z\n' })), null);   // the change is still in the next merge
+  }
+  const x = lineRepo();
+  x.git('rm', '-q', 'parser.js'); x.git('commit', '-qm', 'rm');
+  assert.equal(await x.ask(x.git('rev-parse', 'HEAD')), null);
+});
+
+test('git: unsure -> not reusable: not a suggestion line, work not cited, newer work on the line, only tests or docs named', async () => {
+  const x = lineRepo(), other = x.merge({ 'app.js': 'z\n' });
+  assert.equal(await x.ask(other, { lines: ['the page shows X'] }), null);
+  assert.equal(await x.ask(other, { lines: [SLINE, 'the page shows X'] }), null);   // every open line must be known
+  assert.equal(await x.ask(other, { lines: [SLINE, 'suggestion 8 - no commit names it'] }), null);
+  assert.equal(await x.ask(other, { proof: '1. seen on live dev' }), null);
+  const more = x.named({ 'second.js': 's\n' }, 'follow-up (suggestion 7)');
+  assert.equal(await x.ask(more.merge, { landed: [...x.landed, { id: more.id, commits: [more.commit] }] }), null);
+  const only = x.named({ 'test/only.test.js': 'o\n', 'docs/o.md': 'o\n' }, 'tests (suggestion 9)');
+  assert.equal(await x.ask(only.merge, { passSha: only.merge, lines: ['suggestion 9 - y'], landed: [{ id: only.id, commits: [only.commit] }], proof: only.id }), null);
+  await assert.rejects(x.ask('f'.repeat(40)));
+});
+
+test('worker: unchanged line files reuse the pass, even with other testers waiting or without a verdict and a related merge', async () => {
+  const x = lineRepo(), stateDir = tmp('related-lf-'), tasks = createTasks({ stateDir }), started = [];
+  let loaded = true, broken = false;
+  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => x.cwd, goalOf: async () => ({ goal: 'G', parts: [SLINE] }),
+    startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), loadedOf: async () => ({ loaded }),
+    landedOf: async () => { if (broken) throw new Error('lane'); return x.landed; }, relate: async () => ({ related: true, why: 'other task code' }), log: { error() {} } });
+  const land = (n, mergeSha) => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha, selfDeploy: { restart: 'scheduled' } }, { final: true, state: 'deployed' });
+  const first = await land(1, x.work.merge);
+  await w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: `1. pass, commit ${x.work.commit.sha.slice(0, 12)}` });
+  loaded = false;
+  const changed = x.merge({ 'parser.js': 'q\n' });
+  x.git('revert', '-m', '1', '--no-edit', 'HEAD');
+  const undone = x.git('rev-parse', 'HEAD');
+  assert.equal((await land(2, changed)).kind, 'wait-load');   // it changes the line's code: tested
+  const row = await land(3, undone);   // while 2 waits
+  assert.equal(row.unrelated, true);
+  assert.match(row.skipped, /int-000000000001\) and the lines' own code and test files are unchanged since \(parser\.js, test\/parser\.test\.js\)/);
+  broken = true;
+  assert.equal((await land(4, x.merge({ 'app.js': 'z\n' }))).kind, 'wait-load');   // cannot tell: the old rule, which says related
+  assert.equal(started.length, 1);
 });

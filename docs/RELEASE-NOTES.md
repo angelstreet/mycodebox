@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No repeat tester when a passed check's own files have not changed** — for a check on an approved suggestion, the earlier pass is reused while the code and test files behind it are unchanged, even if the task shipped other code or another tester is still out; any doubt still starts a tester, and the existing off switch covers it · area: harness
+
 - Removal on close now also covers the dashboard's own worktrees, which the first version always kept; the live checkout itself is never removed · area: harness
 
 - **Sidebar age for a session waiting on its starter** — it showed a cut-off "starte" instead of how long it has waited · area: sidebar
