@@ -52,11 +52,13 @@ test('config: uiReviewInTurn keeps wait/never and drops anything else', () => {
 
 test('never: no verdict ready at the turn: merged without a review in the turn, the pushed merge is reviewed after and kept on the branch commit', async () => {
   const w = world(); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
-  const { lane, reviewer, events } = mk(w);
+  let open; const gate = new Promise((r) => { open = r; });   // held: on a busy host the late review ended before the pending state was read
+  const { lane, reviewer, events } = mk(w, { reviewer: fakeReviewer({ gate }) });
   const id = add(lane, 'feat');
   await until(() => lane.get(id).state === 'merged');
   assert.equal(uiStep(lane.get(id)).info.verdict, 'pending');
   assert.match(integrationText(lane.get(id)), /not ready at the merge, it runs now on the pushed merge/);
+  open();
   await lane.idle();
   const r = lane.get(id);
   assert.equal(r.state, 'merged');
