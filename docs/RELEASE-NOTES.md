@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A reply that ends around a restart still reaches the dashboard** — a lost end-of-turn report, with its note on background work still running, is retried for just over a minute and ignored if anything newer has arrived · area: reporter
+
 - **A message that arrives around a restart still delays the summary reminder** — when a session's report of an incoming message was lost, including in the 30 seconds of quiet after a failed report, it is now retried for just over a minute · area: reporter
 
 - **A finished session no longer reads idle while Claude's command list is open** — with a tall list under the box the dashboard lost the finished turn, its status line and the saved draft flag; the list is now left out when the screen is read · area: dashboard
