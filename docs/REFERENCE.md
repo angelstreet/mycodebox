@@ -2383,6 +2383,17 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   the ask was filed during; `stallOf` carries the stop's start `at`). A `needs-manager` stop counts only when it names the id: it shows
   the session's own options, which may differ from those of an ask the manager filed during it. Otherwise nothing closes and the manager gets
   `<s>:owner-typed-unmatched` with the reason: a floor answer is never guessed.
+- **The owner's words in the session** (`ask-reply.js`, owner 2026-11-30: a question stayed on screen an hour after the thing was done).
+  A message of the owner that is not the popup wording or a bare number is judged by one Opus call against every open ask of that
+  session (`session`, `manager:<session>` or `source`) and any ask it names by id. `ANSWERED` closes only an `owner_fact` ask
+  (`via: owner-reply`, event `<s>:owner-ask-closed:<id>`). `UNSURE`, a model error, an unreadable reply, and `ANSWERED` on any other
+  floor or no floor (a permission is never closed by inference) keep it open: ledger line `owner-replied`, the card shows
+  "You replied ...", and the manager is woken at once (`<s>:owner-replied:<id>`). `NO` changes nothing (`owner-reply-unrelated`).
+  Messages from up to 60 min before the filing are checked too (15 s sweep, `<state>/owner-said.jsonl`). Owner messages are: a
+  browser send with no `by` (never `HeadlessChrome`, never a menu key), a voice send, and a prompt the session received that this
+  server did not type (`isOwnerTyped`: terminal typing; Mac sessions the same way). A send by any other actor never counts.
+  A direct `tmux send-keys` that bypasses the server looks typed; that is why only `owner_fact` can close and the manager is told.
+  Switch: `askReply: off` in `manager.json`.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
   than `GHOSTY_ASK_STALE_H` (default 48 h) prints `!! ask-stale <id> <session> <age>h "<question>"`. The sweep re-verifies it today:
   gone -> `manager-ask --resolve <id> --answer "<evidence>"`, still true -> keep it, or narrow it with `--supersedes` (Q245 and Q246

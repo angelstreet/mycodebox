@@ -104,7 +104,17 @@ export function askSummary(ask) {
     why: oneLine(ask?.why),
     rec: recommendationText(ask),
     note: looseRecommendation(ask),
+    replied: repliedText(ask),
   };
+}
+
+// The owner wrote about this question in its session and it was not closed on those words (ask-reply.js): the card says it was heard.
+export function repliedText(ask) {
+  const r = ask?.reply;
+  if (!r?.text) return '';
+  const t = new Date(r.at), when = Number.isNaN(t.getTime()) ? '' : ` ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  const words = String(r.text).length > 90 ? `${String(r.text).slice(0, 89)}\u2026` : String(r.text);
+  return `You replied${when}: \u201c${words}\u201d \u00b7 the manager is checking`;
 }
 
 // One line for a push, a title or a tooltip: id · what · why you · my view.

@@ -242,7 +242,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     // What the owner reads, in the order he asked for (2026-10-25): the id, the one-line what, why it is his,
     // the recommendation. The options below them are how he answers.
     const s = askSummary(a);
-    const text = [a.question, s.what, s.why ? `Why you: ${s.why}` : '', mopts.length ? mopts.map((o) => `${o.n}. ${o.label}${o.rec ? ' (recommended)' : ''}`).join('\n') : '', loose ? `Recommends: ${loose}` : ''].filter(Boolean).join('\n');
+    const text = [a.question, s.what, s.why ? `Why you: ${s.why}` : '', s.replied, mopts.length ? mopts.map((o) => `${o.n}. ${o.label}${o.rec ? ' (recommended)' : ''}`).join('\n') : '', loose ? `Recommends: ${loose}` : ''].filter(Boolean).join('\n');
     const sig = JSON.stringify(['ask', item.key, idx, q.items.length, expanded, text]);
     if (renderedKey === sig && body.firstChild) return;   // the 1 s tick must not wipe what the owner is typing
     body.innerHTML = `<div class="ap-head">
@@ -254,7 +254,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
         ${expanded ? '' : `<button class="ap-x" data-act="min" aria-label="Hide">${icon('chevron-down', 16)}</button>`}
         <button class="ap-x" data-act="dismiss" aria-label="Dismiss">${icon('x', 16)}</button>
       </div>
-      <div class="ap-q mdbody">${copyPromptButtonHtml({ text, label: 'Copy question' })}${renderMd(s.what || String(a.question || ''))}${s.why ? `<div class="ap-tldr"><div class="ap-tldr-what">Why you: ${esc(s.why)}</div></div>` : ''}</div>
+      <div class="ap-q mdbody">${copyPromptButtonHtml({ text, label: 'Copy question' })}${renderMd(s.what || String(a.question || ''))}${s.why ? `<div class="ap-tldr"><div class="ap-tldr-what">Why you: ${esc(s.why)}</div></div>` : ''}${s.replied ? `<div class="ap-tldr"><div class="ap-tldr-what">${esc(s.replied)}</div></div>` : ''}</div>
       ${mopts.length ? `<div class="ap-btns op">${mopts.map((o, i) => `<button type="button" class="ap-b op${o.rec ? ' hl isrec' : ''}" data-mopt="${i}"${o.why ? ` title="${esc(o.why)}"` : ''}><span class="n">${esc(o.n)}</span><span class="t">${esc(o.label)}</span>${o.rec ? '<i class="star">\u2605</i>' : ''}</button>`).join('')}</div>` : ''}
       ${loose ? `<div class="ap-tldr"><div class="ap-tldr-what">Recommends: ${esc(loose)}</div></div>` : ''}
       <div class="ap-free"><input type="text" class="ap-free-in" data-free placeholder="${mopts.length ? 'Something else\u2026' : 'Your answer\u2026'}" aria-label="Your own answer" autocomplete="off" value="${esc(freeDraft.get(item.key) || '')}"><button type="button" class="ap-b ap-free-go" data-act="free-send">Send</button></div>

@@ -25,6 +25,8 @@ export function openAsksFromRecords(records) {
       for (const k of ['at', 'session', 'source', 'question', 'recommendation', 'floor', 'what', 'why', 'jev']) if (r[k]) prev[k] = r[k];
       if (Array.isArray(r.options) && r.options.length) prev.options = r.options;
     }
+    // the owner wrote something about it that did not close it (ask-reply.js): the card says so
+    if (r.state === 'owner-replied') prev.reply = { at: r.replied_at, text: r.reply };
     byId.set(r.id, prev);
   }
   return [...byId.values()].filter((a) => a.open && a.question).map(({ open, ...a }) => a)

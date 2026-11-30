@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A needs-you question now hears what you write in its session** — before, only an option tap or a bare number closed it, so a thing already done stayed on screen. Now any message you write there (dashboard, voice or terminal), also up to an hour before the question was filed, is judged by Opus: clearly answered closes it; unsure keeps it, shows "You replied" on its card and wakes the manager at once. A permission question (money, credentials, publishing, deletion, host units and the other floors) is never closed this way, and other agents' sends never count. Switch: `askReply: off` in manager.json · area: owner questions
 - **A helper Claude started inside a session no longer gives away that session's devices** — a background `claude -p` (a script, a triage call or a test server run from a session's window) took the session's name from its window and, when it finished, released that session's device leases; only the session's own interactive Claude releases them now (bug-9f650428) · area: leases
 
 - **A tester is no longer asked to fix a bug it filed** — the bug goes to the bug drain at once, which starts another session or tells the manager to give it to one; testers are told not to claim or fix it · area: tester
