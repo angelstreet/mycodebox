@@ -39,6 +39,7 @@ export function planSend({ when, ctx } = {}) {
 export function createSendQueue({ file, now = Date.now, maxPerSession = MAX_PER_SESSION, ttlMs = TTL_MS } = {}) {
   let entries = [];
   let seq = 0;   // insertion counter: entries queued in the same millisecond still keep their order
+  let ticking = null;
   const sane = (e) => !!e && typeof e.id === 'string' && e.id && typeof e.session === 'string' && e.session
     && Number.isFinite(e.queuedAt) && Number.isFinite(e.expiresAt)
     && (e.key !== undefined || typeof e.keys === 'string');
@@ -83,8 +84,13 @@ export function createSendQueue({ file, now = Date.now, maxPerSession = MAX_PER_
     peek: (session) => live().find((e) => e.session === session) ? view(live().find((e) => e.session === session)) : null,
     pending: (session) => live().filter((e) => e.session === session).length,
     // The poll loop: deliver the oldest entry of every session whose pane is free right now. One entry per session
-    // per tick — after a delivery the pane is working again, so the rest wait for the next idle moment.
-    async tick({ status, isHeld = () => false, isPaused = () => false, hasDraft = () => false, deliver, onDelivered, onError } = {}) {
+    // per tick — after a delivery the pane is working again, so the rest wait for the next idle moment. One run at a time: an entry is
+    // dropped only after its delivery, and poll ticks that waited on one slow poll resume together (typed x10, bug-d5153e57).
+    tick(opts) {
+      if (!ticking) ticking = this.runTick(opts).finally(() => { ticking = null; });
+      return ticking;
+    },
+    async runTick({ status, isHeld = () => false, isPaused = () => false, hasDraft = () => false, deliver, onDelivered, onError } = {}) {
       const oldest = new Map();
       for (const e of live()) if (!oldest.has(e.session)) oldest.set(e.session, e);
       const sent = [];
