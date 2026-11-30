@@ -113,7 +113,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
 
   // POST /api/tester/verdict -> { status, body }
   async function verdict(b = {}) {
-    const { request, verdict: v, line = null, bug = null, by = '' } = b;
+    const { request, verdict: v, bug = null, by = '' } = b;
+    const line = b.line == null ? null : String(b.line).trim();
     const proof = String(b.proof || '').trim();
     if (!VERDICTS.includes(v)) return { status: 400, body: { ok: false, error: `verdict must be one of ${VERDICTS.join(', ')}` } };
     let run = runOf(request);
@@ -128,6 +129,9 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!by || by === run.developer) return { status: 403, body: { ok: false, error: 'the verdict comes from the tester, never from the developer session' } };
     if (proof.length < 10) return { status: 400, body: { ok: false, error: 'proof is required (per line: what you ran or looked at, and what it showed)' } };
     if (v === 'reopen' && !line) return { status: 400, body: { ok: false, error: 'reopen names the "Done when" line that is not met (--line <n>)' } };
+    // a mistyped number saves no wording, so no --passed could ever close that reopen. A run with no recorded lines checks the form only:
+    // refusing there would lose a real failure
+    if (v === 'reopen' && !(/^[1-9]\d*$/.test(line) && (!run.lineTexts?.length || Number(line) <= run.lineTexts.length))) return { status: 400, body: { ok: false, error: run.lineTexts?.length ? `--line takes one line number of the brief, 1 to ${run.lineTexts.length}` : '--line takes one line number of the brief (1, 2, ...)' } };
     if (v === 'found-bug' && !bug) return { status: 400, body: { ok: false, error: 'found-bug names the bug id (--bug <id>)' } };
     const passed = [];
     if (b.passed != null && String(b.passed).trim()) {
