@@ -321,10 +321,12 @@ function stateText(name) {
   return 'offline';
 }
 
+// the states a card header says in words, with the same wording for both (owner 2026-11-30)
+const CARD_WORDS = { waiting: 'needs you', manager: 'needs manager' };
 function stateBadgeHtml(name) {
   const s = listStateOf(name);
   const tip = s === 'deploy' ? ` data-wd="${escapeHtml(state.status[name].deployWait.id || '')}" title="${escapeHtml(deployWaitTip(name))}"` : '';
-  return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span>${s === 'waiting' ? '<span class="ny">need you</span>' : ''}</span>`;
+  return `<span class="state ${s}"${tip || ` title="${s === 'waiting' ? 'needs you' : s}"`}>${s === 'deploy' ? icon('timer', 14, 'sticon') : `<i class="dot ${s}"></i>`}<span class="st">${escapeHtml(badgeText(name))}</span>${CARD_WORDS[s] ? `<span class="ny">${CARD_WORDS[s]}</span>` : ''}</span>`;
 }
 function agentBadgeHtml(name, { model = true } = {}) {
   const a = agentOf(name);
