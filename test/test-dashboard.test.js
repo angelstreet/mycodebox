@@ -23,6 +23,8 @@ test('arguments', () => {
   assert.throws(() => parseArgs(['--port', '1']), /unknown argument/);
   assert.equal(parseArgs(['--seed', '/tmp/x']).seed, '/tmp/x');
   assert.throws(() => parseArgs(['--seed']), /unknown argument/);
+  assert.equal(parseArgs(['--idle-host']).idleHost, true);
+  assert.equal(parseArgs([]).idleHost, undefined);
 });
 
 test('reap removes only the dirs of dead runs', () => {
@@ -84,4 +86,12 @@ test('a seed that is missing, a file, linked or overlapping a live state dir is 
   symlinkSync(join(ok, 'a.json'), join(ok, 'link.json'));
   assert.throws(() => checkSeed(ok, [live]), /link\.json is not a plain file/);
   rmSync(root, { recursive: true, force: true });
+});
+
+test('--idle-host is passed to the test server, and only when asked', async () => {
+  for (const idleHost of [false, true]) {
+    const d = await start({ model: false, idleHost });
+    try { assert.equal(readFileSync(`/proc/${d.server.pid}/environ`, 'utf8').split('\0').includes('GHOSTY_TEST_IDLE_HOST=1'), idleHost); }
+    finally { d.stop(); }
+  }
 });

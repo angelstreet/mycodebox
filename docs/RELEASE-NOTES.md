@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The alert for a builder kept open says when a busy machine caused the delay** — if the done check had to wait because the host was loaded, the alert gives how often and when, and the check's log records it · area: harness
+
+- **The test dashboard can ignore a busy host** — with `--idle-host`, a tester's throwaway dashboard still messages its sessions when the machine is loaded, so acceptance can be tested · area: tests
+
 - **Approved suggestions not yet passed on are in everyday words too** — each such row in your list is rewritten and says what happens if you don't answer, and the line at the top now says which rows it covers · area: harness
 
 - **Waiting for another session's merge no longer merges your own work** — a session saying it waits on another session's merge could have its own uploaded, unfinished work queued for merging; it is now treated as a plain wait · area: integration lane

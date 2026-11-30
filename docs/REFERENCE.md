@@ -2270,7 +2270,10 @@ reply it accepted, or the reflection that follows only an accepted done), a `rou
 as final (`accept_final`). An earlier acceptance is not enough while the `STATUS: done` on screen is one the checks refuse (leftovers, a
 failing or missing Verification, a proof claim without evidence: `refused`): after the reflection question the goal check judges no later
 done. A result recorded as final overrides that. Held 2 hours (`HANDBACK_MS`) when it would otherwise have closed, the manager gets one event
-`tester-unaccepted:<tester>:<request>` (rows `close-unaccepted`, `close-unaccepted-told`). With the done check not `live`, or the
+`tester-unaccepted:<tester>:<request>` (rows `close-unaccepted`, `close-unaccepted-told`). If the done check held anything back from the
+builder because of the host's load since its goal was set, the event says so instead, with how many times and between which times (UTC):
+the done may be unchecked, not refused. The done check keeps those times for 24 h (`loadHeld` in `done-check.json`) and writes one row
+`{ session, held: 'host busy', loadPerCore, ramAvailPct }` to `done-check.jsonl` when a hold starts (`loadHeldOf`, `unacceptedBody`). With the done check not `live`, or the
 goal check or reflection `off`, no acceptance is recorded and the done line counts as before.
 How the server wires this builder decision is tested on a real server by `test/tester-close-wire.test.js`; `TESTER_CLOSE_TICK_MS` (60 s) and
 `TESTER_CLOSE_AFTER_MS` (5 min) shorten the close pass and the idle wait for it. The idle check (`idleDoneAt`) and the refused check read the last poll when a
@@ -4048,11 +4051,14 @@ sets `GHOSTY_HEADLESS_LAYOUT=1` to allow it. Like the resize guard it reads the 
 (`api-extras.js` `headlessLayoutRefused`, `test/headless-layout-wire.test.js`).
 
 **Throwaway dashboard for testers** (`scripts/test-dashboard.js`, 2026-11-30): `node scripts/test-dashboard.js [--session name]...
-[--account id | --no-model] [--seed dir] [-- command...]` starts this checkout's server with a temp state dir and HOME, a private tmux server with a
+[--account id | --no-model] [--seed dir] [--idle-host] [-- command...]` starts this checkout's server with a temp state dir and HOME, a private tmux server with a
 stand-in Claude per session, a free loopback port and one Claude login (the active account if logged in), with the manager and
 triage jobs off. It sets `TEST_DASHBOARD_URL`, `_STATE`, `_TMUX` for the command (without one it prints them and stays) and removes
 everything on exit, Ctrl-C, SIGTERM or when its parent goes; a run killed outright is removed by the next start. Model calls cost money
 on that account. Tests import `start()` from it (`test/test-dashboard.test.js`).
+The done check sends nothing while the host is loaded (load per core above 1.5; short asks above 3, or under 20% RAM available). `--idle-host`
+(`start({ idleHost: true })`, off by default) sets `GHOSTY_TEST_IDLE_HOST=1`, and that test server then reads the host as idle, so acceptance can be
+tested on a busy host. It changes only what the server reads: never set it on the live service.
 `--seed <dir>` (`start({ seed })`) copies prepared state files (`suggestions.json`, `tasks.jsonl`, ...) into the temp state before the
 server starts, for ledgers it reads only once. A seeded `manager.json` is merged over the all-off one, so it turns on only what it names;
 with a model login the script's `claude-accounts.json` replaces a seeded one. A seed overlapping the live state dir, or holding a link,

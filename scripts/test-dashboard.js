@@ -2,7 +2,8 @@
 // A throwaway dashboard of THIS checkout for testers: temp state and HOME, its own tmux server, a free loopback port, a stand-in
 // Claude session and a model login, all removed afterwards. Never touches the live dashboard (2026-11-30: testers rebuilt this by
 // hand; model calls failed without a login, and a leftover server on a fixed port blocked the restart).
-//   node scripts/test-dashboard.js [--session name]... [--account id | --no-model] [--seed dir] [-- command args...]
+//   node scripts/test-dashboard.js [--session name]... [--account id | --no-model] [--seed dir] [--idle-host] [-- command args...]
+// --idle-host: the test server reads the host as idle, so its done check messages sessions however loaded the real host is.
 // --seed: the files in dir are copied into the temp state before the server starts (a ledger it reads once cannot be added later).
 // With a command: runs it with TEST_DASHBOARD_URL / _STATE / _TMUX set, then removes everything and exits with its code. Without:
 // prints those and stays until Ctrl-C / SIGTERM, or until the shell that started it is gone.
@@ -76,7 +77,7 @@ box
 while IFS= read -r line; do box; done
 `;
 
-export async function start({ sessions = ['box'], account = null, model = true, seed = null, env: extra = {} } = {}) {
+export async function start({ sessions = ['box'], account = null, model = true, seed = null, idleHost = false, env: extra = {} } = {}) {
   reap();
   const defaultState = join(homedir(), '.local', 'state', 'ghosty');
   const liveState = process.env.GHOSTY_STATE_DIR || defaultState;
@@ -111,7 +112,7 @@ export async function start({ sessions = ['box'], account = null, model = true, 
     const env = {
       PATH: process.env.PATH, LANG: 'C.UTF-8', HOME: home, HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: tmux,
       GHOSTY_NO_UI_REVIEW_NIGHTLY: '1', TLS_KEY: join(dir, 'none.pem'), TLS_CERT: join(dir, 'none.pem'),
-      CLAUDE_BIN: model ? realClaude : '/bin/false', ...(login ? { CLAUDE_CONFIG_DIR: login.configDir } : {}), ...extra,
+      CLAUDE_BIN: model ? realClaude : '/bin/false', ...(login ? { CLAUDE_CONFIG_DIR: login.configDir } : {}), ...(idleHost ? { GHOSTY_TEST_IDLE_HOST: '1' } : {}), ...extra,
     };
     const logFile = join(dir, 'server.log'), fd = openSync(logFile, 'a');
     child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', fd, fd] });
@@ -133,8 +134,9 @@ export function parseArgs(argv) {
     const a = argv[i];
     if (a === '--') { o.command = argv.slice(i + 1); break; }
     if (a === '--no-model') o.model = false;
+    else if (a === '--idle-host') o.idleHost = true;
     else if (['--session', '--account', '--seed'].includes(a) && argv[i + 1] && !argv[i + 1].startsWith('--')) { if (a === '--session') o.sessions.push(argv[++i]); else o[a.slice(2)] = argv[++i]; }
-    else throw new Error(`unknown argument ${a}: test-dashboard [--session name]... [--account id | --no-model] [--seed dir] [-- command...]`);
+    else throw new Error(`unknown argument ${a}: test-dashboard [--session name]... [--account id | --no-model] [--seed dir] [--idle-host] [-- command...]`);
   }
   if (!o.sessions.length) o.sessions = ['box'];
   return o;

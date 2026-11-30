@@ -1,10 +1,10 @@
 // suggestion 1 (2026-11-30): every done-check message waits MESSAGE_HOLD_MS after another message reached the session, not only the summary reminder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDoneCheck, MESSAGE_HOLD_MS } from '../done-check.js';
+import { createDoneCheck, unacceptedBody, MESSAGE_HOLD_MS } from '../done-check.js';
 import { createGoalGate } from '../goal-check.js';
 import { createSuggestions } from '../suggestions.js';
 
@@ -199,4 +199,34 @@ test('hold: a pending hold retry never pushes a sooner early check back', async 
   t.mock.timers.tick(1000);
   assert.equal(reads, 2);
   h.w.stop();
+});
+
+test('a hold for a busy host is kept per session, journalled when it starts, and said in the unaccepted alert', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dc-busy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let at = 1_800_000_000_000, load = 4;
+  const sent = [], evaluated = [];
+  const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, mode: () => 'live', log: { log() {}, error() {} }, now: () => at,
+    listDone: async () => [{ name: 'tester-0000000001', text: 'STATUS: done — built it' }], listSessions: async () => [], pressure: () => ({ loadPerCore: load, ramAvailPct: 60 }),
+    goalGate: { evaluate: async (s) => { evaluated.push(s.name); return null; }, forget: async () => {}, sent: async () => {} }, send: async (n, text) => { sent.push([n, text]); } });
+  const since = at;
+  assert.equal(await w.loadHeldOf('tester-0000000001', since), null);
+  await w.tick(); at += 5 * 60e3; await w.tick();
+  assert.deepEqual(sent, []);
+  assert.deepEqual(evaluated, []);
+  const held = await w.loadHeldOf('tester-0000000001', since);
+  assert.deepEqual(held, { n: 2, first: since, last: since + 5 * 60e3 });
+  const rows = readFileSync(join(dir, 'done-check.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.held);
+  assert.deepEqual(rows.map((r) => [r.session, r.held, r.loadPerCore]), [['tester-0000000001', 'host busy', 4]]);
+  // only what happened since the asked time counts, and a quiet host adds nothing
+  assert.equal((await w.loadHeldOf('tester-0000000001', since + 1)).n, 1);
+  load = 0.2; at += 5 * 60e3; await w.tick();
+  assert.equal((await w.loadHeldOf('tester-0000000001', since)).n, 2);
+
+  const x = { task: 'T-261130-ad7f0d', tester: 'tester-0000000001', since: new Date(since).toISOString() };
+  const busy = unacceptedBody(x, { n: 500, first: since, last: at }), plain = unacceptedBody(x, null);
+  assert.match(busy, /busy host delayed the done check: held 500 time\(s\), \d\d:\d\d-\d\d:\d\d UTC \(done-check\.jsonl\)/);
+  assert.match(busy, /accept_final\.$/);
+  assert.doesNotMatch(plain, /busy/);
+  for (const body of [busy, plain]) assert.ok(body.length <= 300, `${body.length}: the event cuts a body at 300`);
 });
