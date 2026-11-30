@@ -194,7 +194,8 @@ const unbuiltYes = (i) => i.answer === 'yes' && !i.built && !i.dropped;
 // confirmed (approved suggestion, 2026-11-30: one was passed to a peer session and held, and nothing showed it never arrived).
 const isMacSession = (session) => String(session).startsWith('mac:');
 // the Done-when line an approved item gets in its round (goal-check.js approvedRound)
-export const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/:/g, ' -')}`;
+// one line: a line break in an item's text cut a three-item list to one (2026-11-30)
+export const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/\s+/g, ' ').replace(/:/g, ' -')}`;
 const bare = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 // Pure. The evidence that approved work is done: the item was a line of the accepted done's goal (parts) and that line's Verification row passes.
 // -> Map item n -> line number. An accepted done alone says nothing: app-269-mac item 8, approved mid-round and never a line, was marked built (2026-11-29).

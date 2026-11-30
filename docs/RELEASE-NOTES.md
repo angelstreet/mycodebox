@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Fewer false or incomplete prompts about a session's work** — the unfinished-work check leaves out branches and folders known to be another session's; a tester that starts while an unlanded merge request looks abandoned tells the manager how to release it; and an approval now carries the new round's "Done when" list, which a line break in an item no longer cuts short · area: harness
+
 - **No repeat tester for an unrelated later merge** — once every "Done when" line that is not deferred has passed, a later merge of the task that changes none of the tested lines starts no tester, and the tester run log says why. It compares lines, not meaning, and starts a tester whenever it cannot tell · area: harness
 
 - **Naming another question category no longer lets a secret request through** — under every category the check now catches any kind of key (payment, AI service, signing, encryption) and database, webhook or connection addresses; only clearly harmless keys, such as remote-control or keyboard keys, are left alone. · area: owner questions

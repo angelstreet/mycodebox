@@ -9,6 +9,7 @@
 // answers it, a Fable doubt or error leaves it with the owner; a Fable doubt tagged "for manager" with no floor and no in-person sign goes to the
 // manager instead (owner / manager 2026-11-29, technicalDoubt). reconsider() gives the items parked before that rule the same one Fable pass. Switch: manager.json `suggestionTriage` live (default) | off; off, or an Opus error, leaves the old
 // flow (owner / manager answers). Rule text: AGENTS.md "Reflection after an accepted done".
+import { roundListText } from './goal-check.js';
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -152,7 +153,7 @@ export function decide(items, verdicts) {
 }
 
 // Pure. The message the session gets at once: what is approved, what is not, what went to the owner (not waited on), and how to finish.
-export function sessionMessage(decisions) {
+export function sessionMessage(decisions, { round = '' } = {}) {
   const by = (d) => decisions.filter((x) => x.decision === d);
   const yes = by('yes'), no = by('no'), owner = by('owner'), manager = by('manager');
   const row = (x) => `${x.n}. ${x.text.slice(0, 70)}${x.why ? ` (${x.why.slice(0, 80)})` : ''}`;
@@ -163,13 +164,14 @@ export function sessionMessage(decisions) {
     manager.length && `With the manager (a technical call), NOT for you: ${manager.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}. Do not wait for them and do not ask again.`,
     yes.length ? 'Build the YES items as a new round (your goal check follows), then end with your done line, Verification block and closing review.'
       : 'Nothing to build: write your done line again now, with its Verification block, closing review and bugs field.',
+    yes.length && round,
   ].filter(Boolean).join(' ');
 }
 
 // Pure. A parked item the second opinion later approves: only the yes items, as a new round.
-export function reconsideredMessage(yes) {
+export function reconsideredMessage(yes, { round = '' } = {}) {
   return `A second review approved your parked improvement suggestion(s). YES, build now: ${yes.map((x) => `${x.n}. ${String(x.text).slice(0, 200)}`).join(' | ')}. `
-    + 'Build them as a new round (your goal check follows), then end with your done line, Verification block and closing review.';
+    + `Build them as a new round (your goal check follows), then end with your done line, Verification block and closing review.${round ? ` ${round}` : ''}`;
 }
 
 const KIND = { feature: 'new feature', frontend: 'adds or removes on screen' };
@@ -250,12 +252,12 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     if (!decisions.length) return { skipped: true };
     for (const d of decisions) record({ session: name, n: d.n, text: d.text.slice(0, 200), verdict: d.decision, opus: d.opus, proposed: d.proposed, why: d.why, ...(d.fable ? { fable: d.fable, ...(d.who ? { who: d.who } : {}), ...(d.opusWhy ? { opusWhy: d.opusWhy } : {}), ...(d.fableWhy ? { fableWhy: d.fableWhy } : {}) } : {}), ...(d.floor ? { floor: d.floor, floorRule: d.floorRule, floorWords: d.floorWords } : {}), source: 'opus', ...(r.account ? { account: r.account } : {}) });
     logEvent({ type: 'suggestion-triage', session: name, decisions: decisions.map((d) => `${d.n}:${d.decision}`) });
-    await apply(name, decisions);
+    const round = roundListText(await apply(name, decisions));
     const owner = decisions.filter((d) => d.decision === 'owner');
     if (owner.length) { try { ownerItems(name, owner.map((d) => ownerRow(name, d)), owner); } catch (e) { log.error?.('[triage] owner items', e.message); } }
     const mgr = decisions.filter((d) => d.decision === 'manager');
     if (mgr.length) { try { managerItems(name, mgr); } catch (e) { log.error?.('[triage] manager items', e.message); } }
-    try { await send(name, sessionMessage(decisions)); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
+    try { await send(name, sessionMessage(decisions, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
     return { decisions };
   }
   // Start a triage for the session's open items (deduplicated while one runs). -> the promise
@@ -314,8 +316,9 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
       try { await onReconsidered(session, r.answered, decisions); } catch (e) { log.error?.('[triage] rejudged', e.message); }
       const yes = r.answered.filter((i) => i.answer === 'yes');
       if (yes.length) {
-        try { await onApproved(session, yes); } catch (e) { log.error?.('[triage] new round', e.message); }
-        try { await send(session, reconsideredMessage(yes)); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session, error: e.message }); }
+        let round = '';
+        try { round = roundListText(await onApproved(session, yes)); } catch (e) { log.error?.('[triage] new round', e.message); }
+        try { await send(session, reconsideredMessage(yes, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session, error: e.message }); }
       }
       out.push({ session, decisions });
     }

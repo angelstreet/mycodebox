@@ -50,6 +50,15 @@ export function openParts(requests = [], { except = null, released = [] } = {}) 
 }
 const partText = (p) => `${p.id} (${p.repo} ${p.branch || ''}): ${p.state}${p.reason ? `, ${p.reason}` : ''}`;
 
+export const ABANDONED_AFTER_MS = 6 * 3600e3;
+// Pure: an unlanded part's lane request -> why it looks abandoned, '' when it does not. A queued or running one is on its way.
+export function abandonedWhy(x, { now, gone = false }) {
+  if (!x || x.state === 'queued' || x.state === 'running') return '';
+  if (gone) return `its session ${x.forSession || x.session} is gone`;
+  const age = now - Date.parse(x.endedAt || '');
+  return age >= ABANDONED_AFTER_MS ? `${x.state} ${Math.floor(age / 3600e3)} h ago and not requested again` : '';
+}
+
 // Pure: the final lane notice -> why no tester is due ('' = due)
 export function notDue(r, e) {
   if (!e?.final) return 'not final';
@@ -136,7 +145,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], relate = touchesTested, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -215,7 +224,27 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       writeFileSync(promptFile, brief);
       await startSession({ name, cwd, promptFile });
     } catch (err) { return write({ ...base, mode: 'live', started: false, error: String(err?.message || err).slice(0, 300) }); }
-    return write({ ...base, mode: 'live', started: true, parts: (g.parts || []).length, promptFile });
+    const row = write({ ...base, mode: 'live', started: true, parts: (g.parts || []).length, promptFile });
+    await flagAbandoned(r.id, r.task, unlanded);
+    return row;
+  }
+
+  // The tester just started may hold lines on a request nobody will send again: the manager hears now, once per request, with the release
+  // command. Nothing is released by itself.
+  async function flagAbandoned(request, task, unlanded) {
+    if (!unlanded.length) return;
+    const all = requestsOf(task);
+    for (const p of unlanded) {
+      try {
+        const x = all.find((q) => q.id === p.id), dev = x?.forSession || x?.session;
+        if (!x || read().some((e) => e.kind === 'abandoned-flag' && e.part === p.id)) continue;
+        const why = abandonedWhy(x, { now: now(), gone: !!dev && await sessionGone(dev) });
+        if (!why) continue;
+        await onAbandoned({ task, request, part: p, developer: dev || null, why,
+          command: `scripts/tester-defer --request ${request} --release ${p.id} --why "<why it will not come>" --by manager-agent` });
+        write({ kind: 'abandoned-flag', request, task, part: p.id, why });
+      } catch (e) { log.error?.('[tester] abandoned', e.message); }
+    }
   }
 
   // null = not the dashboard's repo; a check that fails counts as not loaded (asked again on the next tick)
