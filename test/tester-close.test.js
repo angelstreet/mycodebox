@@ -17,7 +17,7 @@ async function world({ close, verdict = 'pass' } = {}) {
   const stateDir = tmp('tester-close-');
   const tasks = createTasks({ stateDir });
   let t = Date.parse('2026-11-30T12:00:00Z');
-  const closes = [], sent = [], events = [], open = new Set(), goalAt = {}, openSugg = {};
+  const untested = [], closes = [], sent = [], events = [], open = new Set(), goalAt = {}, openSugg = {};
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', now: () => t,
     goalOf: async () => ({ goal: 'G', parts: ['the page shows X'] }),
     startSession: async (o) => { open.add(o.name); goalAt[o.name] = new Date(t).toISOString(); },
@@ -25,6 +25,7 @@ async function world({ close, verdict = 'pass' } = {}) {
     sessionGone: async (name) => !open.has(name),
     goalAtOf: (name) => goalAt[name] || null, openSuggestionsOf: (name) => openSugg[name] || 0,
     onCloseRefused: async (x) => { events.push(x); },
+    onUntested: async (x) => { untested.push(x); }, openReopenOf: (task) => tasks.openReopen(task),
     sendToSession: async (n, text) => { sent.push([n, text]); },
     reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data), eventsOf: (task) => tasks.history(task), log: { error: () => {} } });
   const name = testerName(req());
@@ -35,7 +36,7 @@ async function world({ close, verdict = 'pass' } = {}) {
   const r = await w.verdict(body);
   assert.equal(r.status, 200, r.body.error);
   tick(1000);                                                       // the done line comes after the verdict
-  return { w, tasks, closes, sent, events, open, goalAt, openSugg, tick, name, iso: () => new Date(t).toISOString() };
+  return { w, tasks, untested, closes, sent, events, open, goalAt, openSugg, tick, name, iso: () => new Date(t).toISOString() };
 }
 
 test('a settled verdict closes its tester through closeSession, once', async () => {
@@ -205,8 +206,51 @@ test('a tester whose own code is under test stays open, and after a reopen until
   x.tick(SETTLE_MAX_MS * 2);                                       // the older round-done does not count any more
   assert.ok(!(await x.w.onClose()).some((r) => r.tester === x.name));
   assert.ok(!x.closes.includes(x.name));
-  x.w.roundDone(x.name);                                           // fixed and accepted
+  x.w.roundDone(x.name);                                           // answering an old suggestion writes one too: the reopen is still open
   x.tick(CLOSE_AFTER_MS);
+  assert.ok(!(await x.w.onClose()).some((r) => r.tester === x.name));
+  // fixed: the next tester passes, and no new round-done comes (the reflection is not asked again)
+  const fix = { ...built, id: 'int-2b3300000000eeeee', mergeSha: 'c'.repeat(40) };
+  const next = await x.w.onLane(fix, { final: true });
+  x.tick(1000);
+  await x.w.verdict({ request: fix.id, verdict: 'pass', by: next.tester, proof: PROOF });
+  x.open.delete(next.tester);
+  x.tick(SETTLE_MAX_MS - 1000);
+  assert.ok(!(await x.w.onClose()).some((r) => r.tester === x.name));
+  x.tick(2000);
   await x.w.onClose();
   assert.ok(x.closes.includes(x.name));
+  assert.deepEqual(x.untested, []);
+});
+
+test('a builder whose code no tester judged closes after the wait, and the manager is told once first', async () => {
+  const x = await world();
+  const built = req({ id: 'int-2b3300000000bbbbb', task: 'T-261130-cccccc', session: x.name, mergeSha: 'b'.repeat(40) });
+  x.tasks.record(built.task, 'goal', { session: x.name, source: 'suggestions' });
+  x.tick(60e3);
+  await x.w.onLane(built, { final: true });
+  x.w.roundDone(x.name);
+  x.tick(3600e3);
+  assert.ok(!(await x.w.onClose()).some((r) => r.tester === x.name));
+  assert.deepEqual(x.untested, []);
+  x.tick(6 * 3600e3);
+  await x.w.onClose();
+  await x.w.onClose();
+  assert.ok(x.closes.includes(x.name));
+  assert.deepEqual(x.untested.map((u) => [u.request, u.why]), [[built.id, 'the tester gave no verdict']]);
+});
+
+test('a follow-up on an earlier task is tested against that task\'s lines, not the developer\'s current ones', async () => {
+  const stateDir = tmp('tester-close-');
+  const tasks = createTasks({ stateDir });
+  let goal = { task: TASK, goal: 'old', parts: ['old line'] };
+  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => goal, startSession: async () => {},
+    eventsOf: (t) => tasks.history(t), record: () => null, log: { error: () => {} } });
+  await w.onLane(req(), { final: true });
+  goal = { task: 'T-261130-fedcba', goal: 'new', parts: ['new line'] };
+  const row = await w.onLane(req({ id: 'int-1a2290000000follow' }), { final: true });
+  assert.deepEqual(row.lineTexts, ['old line']);
+  tasks.record('T-261130-eeeeee', 'goal', { session: 'dev-1', goal: 'never tested' });
+  const other = await w.onLane(req({ id: 'int-1a2290000000nevert', task: 'T-261130-eeeeee' }), { final: true });
+  assert.deepEqual(other.lineTexts, ['never tested']);
 });

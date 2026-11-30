@@ -1373,7 +1373,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => {   // the whole "Done when" lines, not the goal check's labels
     const g = goals.get(dev), inst = history.instances().filter((i) => i.name === dev).sort((a, b) => (b.start || 0) - (a.start || 0))[0];
-    return { goal: quotedGoalOf(g), parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
+    return { task: g?.task || null, goal: quotedGoalOf(g), parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
@@ -1386,6 +1386,9 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   openSuggestionsOf: (name) => suggestions.openOf(name).length,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
+  openReopenOf: (task) => tasks.openReopen(task),
+  onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} was never judged (${x.developer} is closing)`, priority: 'default', url: '/?integration=1',
+    body: `Task ${x.task}: ${x.why} (${x.tester}). The merge stands untested: start another session to check it if it matters.` }),
   requestOf: (id) => integrationLane.get(id),
   loadedOf: (r) => dashboardLoad(r),   // a self deploy's tester waits for the restart that loads its code
   onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
