@@ -480,6 +480,7 @@ export const TMP_PREFIXES = [
   'desktop-links-',
   'ghosty-sessusage-',
   'diskfull-',
+  'dirs-scan-',
   'altscroll-',
   'viewersnap-',
   'side-panel-',

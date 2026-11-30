@@ -1,23 +1,26 @@
 // Where the owner put things: the order of the sessions, which are pinned, and the named groups. One small JSON file
 // (<state dir>/layout.json) so a refresh or another device shows the same list.
-//   { order: [session…], pins: [session…], groups: { session: groupName }, groupNames: [groupName…], collapsed: [sectionKey…], hidden: [session…], groupBy: ''|'project' }
+//   { order: [session…], pins: [session…], groups: { session: groupName }, groupNames: [groupName…], collapsed: [sectionKey…], hidden: [session…], groupBy: ''|'project', favDirs: [path…] }
+// favDirs: the starred projects of the New session picker.
 // groupBy 'project' = the list also sections itself by repo (manual groups still win).
 // Section keys: "pin" or "g:<groupName>". Unknown sessions are kept (a session may be down for a while).
 import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
 
-const MAX_NAMES = 500, MAX_LEN = 80;
+const MAX_NAMES = 500, MAX_LEN = 80, MAX_PATH = 500;
 const str = (x) => (typeof x === 'string' ? x.trim().slice(0, MAX_LEN) : '');
 const uniq = (arr) => [...new Set(arr)];
 
 export function normalizeLayout(x) {
   const list = (v) => (Array.isArray(v) ? uniq(v.map(str).filter(Boolean)).slice(0, MAX_NAMES) : []);
+  // whole paths: cutting one at MAX_LEN would match no project
+  const paths = (v) => (Array.isArray(v) ? uniq(v.filter((p) => typeof p === 'string' && p.startsWith('/') && p.length <= MAX_PATH)).slice(0, MAX_NAMES) : []);
   const groups = {};
   if (x && typeof x.groups === 'object' && x.groups && !Array.isArray(x.groups)) {
     for (const [k, v] of Object.entries(x.groups).slice(0, MAX_NAMES)) { const g = str(v), n = str(k); if (n && g) groups[n] = g; }
   }
   const groupNames = uniq([...list(x?.groupNames), ...Object.values(groups)]);
-  return { order: list(x?.order), pins: list(x?.pins), groups, groupNames, collapsed: list(x?.collapsed), hidden: list(x?.hidden), groupBy: x?.groupBy === 'project' ? 'project' : '' };
+  return { order: list(x?.order), pins: list(x?.pins), groups, groupNames, collapsed: list(x?.collapsed), hidden: list(x?.hidden), groupBy: x?.groupBy === 'project' ? 'project' : '', favDirs: paths(x?.favDirs) };
 }
 
 export function createLayoutStore({ file }) {

@@ -105,6 +105,7 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
+import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
 import http from 'node:http';
 import https from 'node:https';
@@ -1521,7 +1522,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   send: async (name, text) => {
     try { await harnessSend(name, text); }
     catch (e) {   // a Mac / remote session has no pane: the manager passes it on with SendMessage
-      await managerEvents.record({ key: `suggestions-triaged:${name}`, title: `${name}: its suggestions were answered (pass it on with SendMessage)`, body: text.slice(0, 1800), url: '/', priority: 'default' });
+      await managerEvents.record({ key: `suggestions-triaged:${name}`, title: `${name}: its suggestions were answered (pass it on with SendMessage)`, body: relayBody(name, text), url: '/', priority: 'default' });
     }
   } });
 // Needs-owner stops of owner-started sessions are checked first (owner-stop-triage.js, owner / manager 2026-11-28): a technical ask goes to the
@@ -1590,6 +1591,17 @@ function closeSuggestion(req, body = {}) {
   logEvent({ type: 'suggestion-closed', session, n, outcome, by, why: why.slice(0, 200) });
   return { ok: true, session, n, outcome };
 }
+// The confirmation that an approval reached its Mac session (suggestions.js undelivered). A manager event or a triage message is not one.
+function confirmDelivery(req, body = {}) {
+  const by = actorOf(body);
+  if (by !== 'manager-agent' && !fromOwnerUi(req, by)) throw httpError(403, 'only the manager agent or the owner confirms a delivery');
+  const session = String(body.session || ''), n = Number(body.n), how = String(body.how || '').trim();
+  if (!session || !Number.isInteger(n) || !how) throw httpError(400, 'body: { session, n, how (what shows this session itself got it), by }');
+  if (how.length > CLOSE_WHY_MAX) throw httpError(400, `how is ${how.length} characters, the limit is ${CLOSE_WHY_MAX}: nothing was recorded, send a shorter one`);
+  if (!suggestions.markDelivered(session, n, { how, by })) throw httpError(404, `no undelivered approval ${n} for ${session}`);
+  logEvent({ type: 'suggestion-delivered', session, n, by, how: how.slice(0, 200) });
+  return { ok: true, session, n };
+}
 function deferLine(res, req, body = {}) {
   const by = actorOf(body);
   if (by !== 'manager-agent' && !fromOwnerUi(req, by)) throw httpError(403, 'only the manager agent or the owner defers a task line');
@@ -1632,9 +1644,15 @@ async function answerParkedItem(session, n, a, by, via) {
     await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => console.error('[suggestions] new round', e.message));
     const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.`;
     try { await harnessSend(session, text); }
-    catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: text, url: '/', priority: 'default' }).catch(() => {}); }
+    catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: relayBody(session, text), url: '/', priority: 'default' }).catch(() => {}); }
   }
   return { ok: true, session, n, answer: a, parked: suggestions.ownerItems().length };
+}
+// An event body is cut at 300 characters, so the words to pass on give way to how the delivery is recorded.
+function relayBody(session, text) {
+  if (!suggestions.undelivered().some((u) => u.session === session)) return String(text).slice(0, 300);
+  const tail = ' [UNDELIVERED until this session itself has it: SendMessage it (full text: GET /api/suggestions .undelivered), then POST /api/suggestions/delivered {session,n,how,by}]';
+  return `${String(text).slice(0, 300 - tail.length)}${tail}`;
 }
 const heldLine = (h) => (h.state === 'open' ? `${h.open} improvement suggestion(s) to answer: yes or no each` : 'checking for improvement suggestions');
 // A hand-over turn was read: new suggestions become items; a list under a line that is not needs-owner is pushed to the owner at once.
@@ -1714,7 +1732,7 @@ function answerRemote(req, session, by, payload) {
   if (!fromOwnerUi(req, by)) throw httpError(409, `${session} has ${open.length} improvement suggestion(s) only the owner may answer: "${by}" cannot say yes or no for them`);
   if (payload.key !== undefined || !answersOf(payload.keys, open)) throw httpError(400, `a Mac session takes only your yes / no here (open: ${open.join(', ')}), for example "yes ${open[0]}, no to the rest" or "no all"`);
   ownerAnswered(session, String(payload.keys), 'dashboard');
-  managerEvents.record({ key: `suggestions-answered:${session}`, title: `${session}: the owner answered its suggestions (pass it on with SendMessage)`, body: `Owner's words, on the dashboard: "${String(payload.keys).slice(0, 200)}". Still open: ${suggestions.openOf(session).length}.`, url: '/', priority: 'default' }).catch(() => {});
+  managerEvents.record({ key: `suggestions-answered:${session}`, title: `${session}: the owner answered its suggestions (pass it on with SendMessage)`, body: relayBody(session, `Owner's words, on the dashboard: "${String(payload.keys).slice(0, 200)}". Still open: ${suggestions.openOf(session).length}.`), url: '/', priority: 'default' }).catch(() => {});
   return { ok: true, recorded: true, session, open: suggestions.openOf(session).length };
 }
 // Bugs another live session is fixing (handoff.js): no check asks `name` to take them back.
@@ -3102,56 +3120,13 @@ async function sendMany(sessions, payload, req) {
 let dirsCache = { at: 0, value: null };
 let dirsInflight = null;
 const DIRS_FILE = join(STATE_DIR, 'dirs.json');
-const SKIP_DIRS = new Set(['node_modules', 'snap', 'venv', '.venv', '__pycache__', 'dist', 'build', 'target']);
-async function walkRepos(dir, depth, out) {
-  let ents;
-  try { ents = await readdir(dir, { withFileTypes: true }); } catch { return; }
-  if (ents.some((e) => e.name === '.git')) { out.push(dir); return; }
-  if (depth >= 3) return;
-  for (const e of ents) {
-    if (!e.isDirectory() || e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
-    await walkRepos(join(dir, e.name), depth + 1, out);
-  }
-}
-
-async function scanDirs() {
-  const repos = [];
-  // depth counted from $HOME: ~/a (1), ~/a/b (2), ~/a/b/c (3)
-  let top = [];
-  try { top = await readdir(HOME, { withFileTypes: true }); } catch {}
-  await pool(top.filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)), 6, (e) => walkRepos(join(HOME, e.name), 1, repos));
-  const paths = new Set(repos);
-  await pool(repos, 6, async (repo) => {
-    try {
-      const { stdout } = await exec('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { timeout: 4000 });
-      for (const l of stdout.split('\n')) {
-        // Skip Claude's ephemeral agent worktrees; they only show up if a pane is actually in one.
-        if (l.startsWith('worktree ') && !l.includes('/.claude/worktrees/')) paths.add(l.slice(9));
-      }
-    } catch {}
-  });
-  for (const p of (await listPanes()).values()) if (p.cwd) paths.add(p.cwd);
-  for (const p of [...paths]) if (!pickableProject(p, HOME)) paths.delete(p);   // no tmp, scratchpad, lane or hidden-folder repos
-  const list = [];
-  await pool([...paths], 8, async (path) => {
-    let mtime = 0;
-    for (const f of ['.git/index', '.git/HEAD', '.git', '']) {
-      try { mtime = Math.max(mtime, (await stat(join(path, f))).mtimeMs); } catch {}
-      if (mtime) break;
-    }
-    if (!mtime) return;   // vanished
-    const g = await gitInfo(path);
-    let wt = false;   // a linked worktree has a .git file, a main checkout a .git folder
-    try { wt = (await stat(join(path, '.git'))).isFile(); } catch { /* no .git */ }
-    list.push({ path, name: basename(path), branch: g.branch, mtime, git: existsSync(join(path, '.git')), worktree: wt });
-  });
-  list.sort((a, b) => b.mtime - a.mtime);
-  const value = list.map(({ path, name, branch, git, worktree }) => ({ path, name, branch, git, worktree }));
-  return value;
-}
 function refreshDirs() {
   if (!dirsInflight) {
-    dirsInflight = scanDirs().then(async (value) => {
+    dirsInflight = scanDirs({
+      home: HOME, pool,
+      paneCwds: async () => [...(await listPanes()).values()].map((p) => p.cwd),
+      git: async (args) => (await exec('git', args, { timeout: 4000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } })).stdout,
+    }).then(async (value) => {
       dirsCache = { at: Date.now(), value };
       try { await writeFile(DIRS_FILE, JSON.stringify(value)); } catch { /* cache only */ }
       return value;
@@ -4040,7 +4015,7 @@ async function handleHttp(req, res) {
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
   if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
-    return json(res, 200, { items: suggestions.chipItems(await runningSession()) });
+    return json(res, 200, { items: suggestions.chipItems(await runningSession()), undelivered: suggestions.undelivered() });
   }
   if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems(await runningSession()) });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {
@@ -4051,7 +4026,11 @@ async function handleHttp(req, res) {
     try { return json(res, 200, await answerManagerParked(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
-  if (req.method === 'GET' && p === '/api/suggestions') return json(res, 200, { ...suggestions.list(), backlog: await suggestionBacklog() });
+  if (req.method === 'GET' && p === '/api/suggestions') return json(res, 200, { ...suggestions.list(), backlog: await suggestionBacklog(), undelivered: suggestions.undelivered() });
+  if (req.method === 'POST' && p === '/api/suggestions/delivered') {
+    try { return json(res, 200, confirmDelivery(req, await readJsonBody(req))); }
+    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
   if (req.method === 'POST' && p === '/api/suggestions/close') {
     try { return json(res, 200, closeSuggestion(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }

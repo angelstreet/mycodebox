@@ -35,7 +35,7 @@ import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
-import { parkedRowsHtml } from '/parked-view.js';
+import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
@@ -165,6 +165,7 @@ const normLayout = (x) => ({
   collapsed: Array.isArray(x?.collapsed) ? x.collapsed : [],
   hidden: Array.isArray(x?.hidden) ? [...new Set(x.hidden.filter((n) => typeof n === 'string'))] : [],
   groupBy: x?.groupBy === 'project' ? 'project' : '',
+  favDirs: Array.isArray(x?.favDirs) ? x.favDirs.filter((p) => typeof p === 'string') : [],
 });
 state.layout = normLayout(null);
 let layoutTimer = 0, layoutDirty = false;
@@ -175,9 +176,18 @@ function saveLayout() {
   layoutDirty = true;
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
-    fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(state.layout) })
+    fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...state.layout, favDirs: undefined }) })   // favorites have their own PUT: an old tab must not undo them
       .then((r) => { if (r.ok) layoutDirty = false; }).catch(() => {});
   }, 400);
+}
+// A star in the New session picker: saved at once and alone. Back to the old list when the server did not take it.
+async function toggleFavDir(path, redraw) {
+  const put = (favDirs) => { state.layout.favDirs = favDirs; lsSet('ghosty.layout', JSON.stringify(state.layout)); redraw(); };
+  const before = state.layout.favDirs;
+  const next = before.includes(path) ? before.filter((p) => p !== path) : [...before, path];
+  put(next);
+  const r = await fetch('/api/layout', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ favDirs: next }) }).catch(() => null);
+  if (!r?.ok) { put(before); toast('favorite not saved'); }
 }
 async function loadLayout() {
   if (layoutDirty) return;
@@ -1618,7 +1628,7 @@ function renderSummary() {
     .map(([k, n, t]) => `<button class="chip ${k}${state.filter.includes(k) ? ' on' : ''}" data-filter="${k}" title="${t}" aria-label="${n} ${t}">${k === 'deploy' ? icon('timer', 13, 'sticon') : `<i class="dot ${k}"></i>`}${n}</button>`)
     .join('')
     // suggestions the Opus triage parked with the owner: the phone hides the NEEDS YOU strip, so they get a chip here too (parked-view.js)
-    + ((state.parked || []).length ? `<button class="chip parked" data-parked-chip="1" title="${state.parked.length} suggestion(s) for you" aria-label="${state.parked.length} suggestions for you">${icon('note', 13, 'sticon')}${state.parked.length}</button>` : '');
+    + parkedChip(state.parked || [], state.undelivered || []);
   if (els.summary.innerHTML !== html) {
     els.summary.innerHTML = html;
     for (const b of els.summary.querySelectorAll('.chip')) {
@@ -1628,6 +1638,14 @@ function renderSummary() {
   }
   // tab title badge so the PWA / browser tab shows how many need you
   document.title = counts.waiting ? `(${counts.waiting}) mycodebox` : 'mycodebox';
+}
+
+// the phone chip: suggestions left to you, and approvals not delivered to their Mac session
+function parkedChip(parked, undelivered) {
+  const n = parked.length + undelivered.length;
+  if (!n) return '';
+  const what = [parked.length ? `${parked.length} suggestion(s) for you` : '', undelivered.length ? `${undelivered.length} approval(s) not delivered` : ''].filter(Boolean).join(', ');
+  return `<button class="chip parked" data-parked-chip="1" title="${what}" aria-label="${what}">${icon('note', 13, 'sticon')}${n}</button>`;
 }
 
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#attnPop, .anmore')) document.getElementById('attnPop')?.remove(); if (!e.target.closest('#askListPop, [data-mgr], [data-hasq], #attention .th')) { document.getElementById('askListPop')?.remove(); document.querySelector('#attention .th')?.setAttribute('aria-expanded', 'false'); } if (!e.target.closest('#parkPop, [data-parked], [data-parked-chip]')) document.getElementById('parkPop')?.remove(); if (!e.target.closest('#focusPop, [data-focus-chip]')) document.getElementById('focusPop')?.remove(); });
@@ -1684,7 +1702,7 @@ function renderAttention() {
 function renderSuggBar() {
   const el = $('#suggBar');
   if (!el) return;
-  const m = suggestionsModel(state.parked || [], { name: displayName });
+  const m = suggestionsModel(state.parked || [], { name: displayName, undelivered: state.undelivered || [] });
   if (el.dataset.key === m.key) return;
   el.dataset.key = m.key;
   el.className = `tile sg${m.idle ? ' idle' : ''}`;
@@ -1699,7 +1717,7 @@ function showParked(anchor) {
   document.getElementById('attnPop')?.remove(); document.getElementById('parkPop')?.remove(); document.getElementById('askListPop')?.remove();
   const pop = document.createElement('div');
   pop.id = 'parkPop'; pop.className = 'attnpop qpop';   // its own id: a strip redraw (markAttentionOverflow) must not close it between two answers
-  pop.innerHTML = parkedRowsHtml(state.parked || [], { name: displayName });
+  pop.innerHTML = parkedRowsHtml(state.parked || [], { name: displayName }) + undeliveredRowsHtml(state.undelivered || [], { name: displayName });
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
   document.body.appendChild(pop);
@@ -5577,10 +5595,12 @@ function openNewSession() {
       const q = search.value.trim().toLowerCase();
       const rec = recentDirs();
       const rank = (d) => { const i = rec.indexOf(d.path); return i < 0 ? 99 : i; };
+      const favs = state.layout.favDirs, isFav = (d) => favs.includes(d.path);
       const items = projects().filter((d) => !q || d.path.toLowerCase().includes(q) || (d.name || '').toLowerCase().includes(q))
-        .sort((x, y) => rank(x) - rank(y) || (x.name || '').localeCompare(y.name || ''));
+        .sort((x, y) => isFav(y) - isFav(x) || rank(x) - rank(y) || (x.name || '').localeCompare(y.name || ''));
       const typed = /^\//.test(q) && !items.some((d) => d.path.toLowerCase() === q) ? `<button type="button" class="uci" data-p="${escapeHtml(search.value.trim())}"><b>use path</b> <span class="dim">${escapeHtml(search.value.trim())}</span></button>` : '';
-      list.innerHTML = typed + (items.map((d) => `<button type="button" class="uci${d.path === cwdIn.value ? ' on' : ''}" data-p="${escapeHtml(d.path)}">${rank(d) < 99 ? '<i class="rec">●</i> ' : ''}<b>${escapeHtml(d.name || baseName(d.path))}</b>${d.branch ? ` <em>${escapeHtml(d.branch)}</em>` : ''}<small>${escapeHtml(d.path)}</small></button>`).join('')
+      const star = (d) => `<button type="button" class="nsfav${isFav(d) ? ' on' : ''}" data-fav="${escapeHtml(d.path)}" aria-pressed="${isFav(d)}" aria-label="Favorite ${escapeHtml(d.name || baseName(d.path))}" title="${isFav(d) ? 'remove from favorites' : 'add to favorites'}">${icon('star', 16)}</button>`;
+      list.innerHTML = typed + (items.map((d) => `<div class="nsitem"><button type="button" class="uci${d.path === cwdIn.value ? ' on' : ''}" data-p="${escapeHtml(d.path)}">${rank(d) < 99 ? '<i class="rec">●</i> ' : ''}<b>${escapeHtml(d.name || baseName(d.path))}</b>${d.branch ? ` <em>${escapeHtml(d.branch)}</em>` : ''}<small>${escapeHtml(d.path)}</small></button>${star(d)}</div>`).join('')
         || (typed ? '' : '<div class="sheet-empty">no project matches</div>'));
     };
     const pick = (p) => {
@@ -5593,7 +5613,7 @@ function openNewSession() {
       suggest();
     };
     projBtn.onclick = (e) => { e.stopPropagation(); const open = panel.classList.contains('hidden'); panel.classList.toggle('hidden', !open); if (open) { search.value = ''; drawDirs(); search.focus(); } };
-    panel.onclick = (e) => { e.stopPropagation(); const b = e.target.closest('.uci'); if (b) pick(b.dataset.p); };
+    panel.onclick = (e) => { e.stopPropagation(); const s = e.target.closest('.nsfav'); if (s) { toggleFavDir(s.dataset.fav, () => { const top = list.scrollTop; drawDirs(); list.scrollTop = top; }); return; } const b = e.target.closest('.uci'); if (b) pick(b.dataset.p); };
     search.oninput = drawDirs;
     body.addEventListener('click', (e) => { if (!e.target.closest('.nsproj')) panel.classList.add('hidden'); });
     nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); };   // emptied again: back to automatic
@@ -5696,6 +5716,7 @@ function openNewSession() {
     suggest();
     fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); } }).catch(() => {});
     dirs = cachedDirs();                        // instant when this browser has seen the list before
+    loadLayout().then(drawDirs);                // stars set on another device
     // last project (when it is still a main checkout), else virtualpytest
     const preselect = () => {
       if (cwdIn.value && projects().some((d) => d.path === cwdIn.value)) return;
@@ -5786,10 +5807,13 @@ async function pollParked() {
   try {
     const r = await fetch('/api/suggestions/owner');
     if (!r.ok) return;
-    const items = (await r.json()).items || [];
+    const j = await r.json();
+    const items = j.items || [], undelivered = j.undelivered || [];
+    const lostKey = JSON.stringify(undelivered.map((i) => [i.session, i.n]));
     const key = JSON.stringify(items.map((i) => [i.session, i.n]));
-    if (key === state.parkedKey) return;
+    if (key === state.parkedKey && lostKey === state.undeliveredKey) return;
     state.parkedKey = key; state.parked = items;
+    state.undeliveredKey = lostKey; state.undelivered = undelivered;
     els.attention.dataset.key = '';
     renderAttention(); renderSummary();
   } catch { /* offline: keep what we had */ }

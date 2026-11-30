@@ -41,12 +41,16 @@ export function needsModel({ waiting = [], mgrAsks = [] }) {
 // ---- Suggestions ----
 // parked: GET /api/suggestions/owner .items, the improvement suggestions the Opus triage left to the owner (no session waits on them).
 // Its dropdown is the yes / no list (app.js showParked); name(session) -> the display name
-export function suggestionsModel(parked = [], { name = (s) => s } = {}) {
+// undelivered: .undelivered of the same reply, approvals no one has confirmed reached their Mac session.
+export function suggestionsModel(parked = [], { name = (s) => s, undelivered = [] } = {}) {
+  const lost = undelivered.length ? `${undelivered.length} not delivered` : '';
+  const lostKey = undelivered.map((i) => `|u:${i.session}:${i.n}`).join('');
+  if (!parked.length && lost) return { count: undelivered.length, line: `<b>${esc(name(undelivered[0].session))}</b> · ${esc(undelivered[0].text)}`, meta: lost, idle: false, key: lostKey };
   if (!parked.length) return { count: 0, line: 'None left to you', idle: true, key: 'idle' };
   const first = parked[0];
   const sessions = new Set(parked.flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)])).size;   // a merged row names its twin sessions too
-  return { count: parked.length, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: sessions > 1 ? `${sessions} sessions` : '', idle: false,
-    key: parked.map((i) => `${i.session}:${i.n}`).join('|') };
+  return { count: parked.length, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: lost || (sessions > 1 ? `${sessions} sessions` : ''), idle: false,
+    key: parked.map((i) => `${i.session}:${i.n}`).join('|') + lostKey };
 }
 
 // ---- Deploying ----
