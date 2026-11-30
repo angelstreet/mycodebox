@@ -2164,13 +2164,26 @@ of it holds `restart-hold.json` (no review runs in the turn).
 made each request wait for every test ahead of it. A queued request is merged in `<state>/integration/wt/<id>-t` on the
 target plus every request ahead of it (the running one not pushed yet, then the queue order), each with the real merge's rules
 (`mergeOnto`: conventions, union, regenerate), and the repo's `test` runs there under `nice -n 15` with `TEST_SLOTS=1` (a big
-`test-run.js` run starts only when no other big run holds a ticket, so the served request keeps one) and `V2_BASE_SHA` = the
+`test-run.js` run may take only the shared ticket, never the lane's, so the served request keeps one) and `V2_BASE_SHA` = the
 predicted target. One at a time per repo, beside the worker. A green result is stored as `preTest` { base, head, ahead,
 baseTree, tree }; a red one is never stored. At the turn (step `test`, `info.reused`) it is reused only when the target the
 real merge was made on and the merged tree have exactly the stored tree hashes; otherwise the turn tests as before. The turn
 never waits for its own run still going: it is stopped. A request that ends without a push (returned, cancelled) drops every
 `preTest` built on it and stops those runs. A revert or a `v2/task/*` branch ahead: nothing predicted. Replay of 2026-11-29
 07-12 UTC: 62% of the test runs reusable, median created->done 6.8 -> 2.6 min, p90 14.7 -> 9.5 min (`docs/v2/tasks/test-while-queued.md`).
+
+<a id="test-tickets-the-lanes-own"></a>
+**Test tickets: the lane's own** (2026-11-30). A `test-run.js` run of 40 files or more (`BIG_RUN`) holds a ticket, a file `slot-N` in `<tmp>/mycodebox-test-slots`; there are
+2 (`TEST_SLOTS`), the owner's cap on big runs (2026-10-20, unchanged). Since 2026-11-30 the last one is the lane's. The lane
+sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on a run while queued; `test-run.js` does not hand
+it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
+state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
+queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
+`TEST_SLOTS=1` nothing is reserved. A checkout made before this change still takes either slot until it has merged main; the
+lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
+`waiting for a ticket: ...` and then `got a ticket after N s`. Measured on 2026-11-30 before the change (68 green mycodebox lane
+test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
+of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
 
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`

@@ -7,7 +7,9 @@
 //   TEST_SCOPE=full npm test         the whole suite (npm run test:full)
 //   npm test -- test/a.test.js ...   exactly these files
 // A run of BIG_RUN files or more waits for a ticket: a slot file in TEST_SLOT_DIR holding the owner's pid, freed on
-// exit, taken over when that pid is dead.
+// exit, taken over when that pid is dead. The last ticket is the integration lane's (TEST_LANE=1, set by the lane for the
+// run of a request's turn): every other run shares the first TEST_SLOTS-1, so the lane never waits behind one (2026-11-30:
+// it waited up to 481 s a run). The cap on big runs is unchanged.
 // Each run gets its own TMPDIR, removed on exit: the tests' mkdtemp dirs were never cleaned and ~99k piled up in /tmp.
 import { execFileSync, spawn } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -70,20 +72,41 @@ function changedPaths(root) {
 }
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-// -> release(). Polls every 2 s; prints once who holds the tickets.
+// The slot numbers a run may take, in the order it tries them. The lane tries its own first (the shared one stays free for
+// sessions) and may take any. With one slot there is nothing to reserve.
+// The turn test's state dir is the second sign: the lane's server sets TEST_LANE only once it has restarted onto this change,
+// and restarts are held for a long time; without this its runs would count as a session's until then. A queued run ends in -t.
+export const laneRun = (env) => env.TEST_LANE === '1' || /\/integration\/tmp\/int-[0-9a-f]+(-b\d+)?$/.test(env.GHOSTY_STATE_DIR || '');
+export const slotsFor = (slots, lane) => lane
+  ? Array.from({ length: slots }, (_, i) => slots - 1 - i)
+  : Array.from({ length: Math.max(1, slots - 1) }, (_, i) => i);
+
+// -> release(). Polls every 2 s, the lane every 250 ms: a checkout older than the reservation can still hold its ticket, and
+// the lane then gets the next free one ahead of the runs already waiting. Prints once why it waits, then how long it did.
 export async function ticket({ dir = process.env.TEST_SLOT_DIR || path.join(os.tmpdir(), 'mycodebox-test-slots'),
-  slots = Number(process.env.TEST_SLOTS) || 2, pid = process.pid, log = console.log, pollMs = 2000 } = {}) {
+  slots = Number(process.env.TEST_SLOTS) || 2, lane = false, pid = process.pid, log = console.log, pollMs = lane ? 250 : 2000 } = {}) {
   mkdirSync(dir, { recursive: true });
-  let told = false;
+  const mine = slotsFor(slots, lane);
+  let told = 0;
+  const got = (f) => {
+    if (told) log(`test-run: got a ticket after ${Math.round((Date.now() - told) / 1000)} s`);
+    return () => { try { if (readFileSync(f, 'utf8') === String(pid)) unlinkSync(f); } catch {} };
+  };
   for (;;) {
-    for (let i = 0; i < slots; i++) {
+    for (let k = 0; k < mine.length; k++) {
+      const i = mine[k];
       const f = path.join(dir, `slot-${i}`);
-      try { closeSync(openSync(f, 'wx')); writeFileSync(f, String(pid)); return () => { try { if (readFileSync(f, 'utf8') === String(pid)) unlinkSync(f); } catch {} }; }
+      try { closeSync(openSync(f, 'wx')); writeFileSync(f, String(pid)); return got(f); }
       catch {}
-      const owner = Number(readFileSync(f, 'utf8')) || 0;
-      if (owner && !alive(owner)) { try { unlinkSync(f); } catch {} i--; }   // dead holder: take the slot over
+      let owner = 0;
+      try { owner = Number(readFileSync(f, 'utf8')) || 0; } catch {}   // freed since the open failed
+      if (owner && !alive(owner)) { try { unlinkSync(f); } catch {} k--; }   // dead holder: take the slot over
     }
-    if (!told) { log(`test-run: ${slots} big test runs already on this host, waiting for a ticket`); told = true; }
+    if (!told) {
+      log(`test-run: waiting for a ticket: the ${mine.length} of ${slots} this ${lane ? 'lane ' : ''}run may take ${mine.length > 1 ? 'are' : 'is'} in use`
+        + (!lane && slots > 1 ? " (one is kept for the integration lane)" : ''));
+      told = Date.now();
+    }
     await new Promise((r) => setTimeout(r, pollMs));
   }
 }
@@ -115,7 +138,9 @@ async function main() {
   const scope = `${files.length} of ${all.length} test files (${why})`;
   console.log(`test-run: ${scope}`);
   if (!files.length) return 0;
-  const release = files.length >= BIG_RUN ? await ticket() : () => {};
+  // not handed on: a run started from inside a test is not the lane's turn
+  const { TEST_LANE, ...env } = process.env;
+  const release = files.length >= BIG_RUN ? await ticket({ lane: laneRun(process.env) }) : () => {};
   const tmp = mkdtempSync(path.join(os.tmpdir(), 'gtr-'));   // short: unix socket paths under it must stay < 104 chars; distinct so health-watch can sweep it
   // node writes to a file, which we forward: with --test-force-exit its writes still queued on a pipe are lost at exit, and with them
   // the failure list and the totals (2026-11-29: a red lane run named no failing test). Each file's own results: test-blocking-stdio.js
@@ -124,7 +149,7 @@ async function main() {
   const forward = follow(outFile, process.stdout);
   const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', '--test-concurrency=3', '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
    
-    { cwd: root, stdio: ['inherit', outFd, outFd], env: { ...process.env, TMPDIR: tmp } });
+    { cwd: root, stdio: ['inherit', outFd, outFd], env: { ...env, TMPDIR: tmp } });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
   let killedBy = null;
   const code = await new Promise((r) => child.on('exit', (c, s) => { killedBy = s; r(c ?? (s ? 1 : 0)); }));

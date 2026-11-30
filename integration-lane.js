@@ -1185,7 +1185,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
             if (pre) { tested = pre.reads ? { sha, reads: pre.reads } : null; return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } }; }
             const rec = readsFile(r.id);
             const res = await loggedRun(r, `${r.id}.log`, withReads(c.test, wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
-              env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
+              env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
             fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
             const reads = takeReads(rec);
@@ -1335,7 +1335,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const t = await stepMany(S, 'test', async (setLive) => {
           const full = createTestLog(path.join(dir, 'test-logs', `${lead.id}.batch${tag}.log`));
           const res = await run(c.test, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: (x) => { full.write(x); setLive(x); },
-            env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha } });
+            env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });
           const file = full.end(res);
           fs.rmSync(tmpd, { recursive: true, force: true });
           const ok = res.code === 0 && !res.timedOut;

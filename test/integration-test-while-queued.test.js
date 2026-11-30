@@ -11,7 +11,7 @@ import { tmp } from './helpers-tmp.js';
 const until = async (f, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if (f()) return true; await new Promise((r) => setTimeout(r, 20)); } return false; };
 // The test command logs "<where> <TEST_SLOTS>" per merged tree. `slow` in the tree makes the real (turn) run of it take `secs`;
 // `prefail` makes the run while queued red; `preslow` makes the run while queued take 30 s, then log "queued-done" (absent when it was stopped).
-const testCmd = (log, secs = 3) => `t=$(git rev-parse HEAD^{tree}); case "$PWD" in *-t) w=queued;; *) w=turn;; esac; echo "$w \${TEST_SLOTS:-none}" >> ${log}/$t;`
+const testCmd = (log, secs = 3) => `t=$(git rev-parse HEAD^{tree}); case "$PWD" in *-t) w=queued;; *) w=turn;; esac; echo "$w \${TEST_SLOTS:-none}\${TEST_LANE:+ lane}" >> ${log}/$t;`
   + ` [ $w = turn ] && [ -f slow ] && sleep ${secs}; [ $w = queued ] && [ -f preslow ] && sleep 30 && echo queued-done >> ${log}/$t; [ $w = queued ] && [ -f prefail ] && exit 1;`
   + ' [ $w = turn ] && [ -f bad ] && exit 1; true';
 const mk = (w, extra = {}) => {
@@ -38,7 +38,8 @@ test('a request tested while queued on the target plus the one ahead reuses that
   assert.deepEqual(lane.get(b).preTest.ahead.map(([id]) => id), [a]);
   const mine = Object.entries(runs()).find(([, l]) => l.some((x) => x.startsWith('queued')) && l.length === 1);
   assert.ok(mine, `the final tree ran once, while queued: ${JSON.stringify(runs())}`);
-  assert.equal(mine[1][0], 'queued 1', 'at most one big test run on the host: TEST_SLOTS=1');
+  assert.equal(mine[1][0], 'queued 1', 'at most one big test run on the host: TEST_SLOTS=1, and not the lane\'s ticket');
+  assert.deepEqual(treeRuns(runs(), 'turn'), ['turn none lane'], 'only the run of a turn takes the lane\'s ticket');
   lane.stop(); await lane.idle();
 });
 
