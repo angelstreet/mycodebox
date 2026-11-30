@@ -43,6 +43,9 @@ function browserNames(file, browser, all, read) {
   return tops.length && tops.every(named) ? [...chain].map((f) => path.basename(f)) : null;
 }
 
+// The same for command-line scripts: a new one is named by no test, and the forced-exit check reads them all.
+const WITH_ANY_SCRIPT = { re: /^(scripts|agent|usage)\//, tests: ['test/forced-exit.test.js'] };
+
 // changed: repo-relative paths; read(file) -> source; browser: the test/browser/*.py files that exist. -> { full: reason } | { files: [...] }
 export function select(changed, all, read, browser = []) {
   if (!changed) return { full: 'changed paths unknown' };
@@ -56,6 +59,7 @@ export function select(changed, all, read, browser = []) {
   }
   const picked = new Set(changed.filter((f) => all.includes(f)));
   if (picked.size) for (const t of WITH_ANY_TEST) picked.add(t);
+  if (changed.some((f) => WITH_ANY_SCRIPT.re.test(f))) for (const t of WITH_ANY_SCRIPT.tests) picked.add(t);
   // A test covers a file when it names it: ESM imports carry the extension, so `name.js` is precise enough.
   const needles = [...changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)), ...through].filter((b) => b.length > 3);
   if (needles.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (needles.some((n) => s.includes(n))) picked.add(t); }
@@ -77,6 +81,10 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 // The turn test's state dir is the second sign: the lane's server sets TEST_LANE only once it has restarted onto this change,
 // and restarts are held for a long time; without this its runs would count as a session's until then. A queued run ends in -t.
 export const laneRun = (env) => env.TEST_LANE === '1' || /\/integration\/tmp\/int-[0-9a-f]+(-b\d+)?$/.test(env.GHOSTY_STATE_DIR || '');
+// What a lane run leaves in the kept ticket when it ends. A checkout older than the reservation reads it as a holder with no pid,
+// so it never takes it over (2026-11-30: one did, and the lane waited behind a session again). Only a lane run takes it.
+export const KEPT = 'lane-reserved';
+
 export const slotsFor = (slots, lane) => lane
   ? Array.from({ length: slots }, (_, i) => slots - 1 - i)
   : Array.from({ length: Math.max(1, slots - 1) }, (_, i) => i);
@@ -88,18 +96,25 @@ export async function ticket({ dir = process.env.TEST_SLOT_DIR || path.join(os.t
   mkdirSync(dir, { recursive: true });
   const mine = slotsFor(slots, lane);
   let told = 0;
-  const got = (f) => {
+  const got = (f, i) => {
     if (told) log(`test-run: got a ticket after ${Math.round((Date.now() - told) / 1000)} s`);
-    return () => { try { if (readFileSync(f, 'utf8') === String(pid)) unlinkSync(f); } catch {} };
+    const kept = lane && slots > 1 ? path.join(dir, `slot-${slots - 1}`) : '';
+    return () => {
+      try { if (readFileSync(f, 'utf8') === String(pid)) { if (f === kept) writeFileSync(f, KEPT); else unlinkSync(f); } } catch {}
+      // a lane run that had the shared slot marks the kept one too, if nobody holds it
+      if (kept && f !== kept) try { writeFileSync(kept, KEPT, { flag: 'wx' }); } catch {}
+    };
   };
   for (;;) {
     for (let k = 0; k < mine.length; k++) {
       const i = mine[k];
       const f = path.join(dir, `slot-${i}`);
-      try { closeSync(openSync(f, 'wx')); writeFileSync(f, String(pid)); return got(f); }
+      try { closeSync(openSync(f, 'wx')); writeFileSync(f, String(pid)); return got(f, i); }
       catch {}
       let owner = 0;
-      try { owner = Number(readFileSync(f, 'utf8')) || 0; } catch {}   // freed since the open failed
+      let text = '';
+      try { text = readFileSync(f, 'utf8'); owner = Number(text) || 0; } catch {}   // freed since the open failed
+      if (lane && text === KEPT) { writeFileSync(f, String(pid)); return got(f, i); }
       if (owner && !alive(owner)) { try { unlinkSync(f); } catch {} k--; }   // dead holder: take the slot over
     }
     if (!told) {

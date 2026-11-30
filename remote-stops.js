@@ -13,7 +13,7 @@ import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
-import { verificationOf, verificationMessage, timeBoxWakeMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, doneButFailedOf, doneButFailedMessage, doneWithoutGoalOf, doneWithoutGoalMessage, lastStatus } from './status-honesty.js';
+import { verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, doneButFailedOf, doneButFailedMessage, doneWithoutGoalOf, doneWithoutGoalMessage, lastStatus } from './status-honesty.js';
 import { DEFAULT_CIDRS, parseCidrs, addrAllowed, readClients, clientOf, callerIdentity, readBody } from './lease-routes.js';
 
 export const PREFIX = '/api/remote/v1';
@@ -90,7 +90,7 @@ export function stopText(v) {
 // manager: { observe, sessionOn, setRemoteHooks, cancelAuto, forget, stallOf, triageOf, autoOf, REMOTE_PREFIX }
 // goalGate / goals: goal-check.js createGoalGate / createGoalStore (optional). A done stop the gate questions or bounces is answered with the
 // gate's text at once (no countdown); the manager journals the stop but schedules no answer of its own for it.
-export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goals = null, blockedMode = () => 'dry', stopFacts = null, stateMode = () => 'dry', timeBoxMode = () => 'dry', finalAccepted = () => false, handedOff = () => new Set(), suggestions = null, cidrs = process.env.LEASE_ALLOW_CIDRS, viaServe = () => false, now = Date.now, graceMs = GRACE_MS, pollWaitMs = POLL_WAIT_MS } = {}) {
+export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goals = null, blockedMode = () => 'dry', stopFacts = null, stateMode = () => 'dry', timeBoxMode = () => 'dry', laneQueueOf = () => [], finalAccepted = () => false, handedOff = () => new Set(), suggestions = null, cidrs = process.env.LEASE_ALLOW_CIDRS, viaServe = () => false, now = Date.now, graceMs = GRACE_MS, pollWaitMs = POLL_WAIT_MS } = {}) {
   const allow = parseCidrs([...DEFAULT_CIDRS, ...String(cidrs || '').split(',')].join(','));
   const clientsFile = join(dir, 'clients.json');
   const configFile = join(stateDir, 'remote.json');   // { waitS, checkouts: { "<project>": "/abs/path/of/the/local/checkout" } }
@@ -253,8 +253,9 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
         const accepted = !!vr?.ok && !refusal && !stateWaiting && !doneWithOpenOf(stx, { elsewhere: handedOff(name) }) && !doneButFailedOf(stx, entry.goal || '') && !doneWithoutGoalOf(stx);
         if (accepted) closeBox(name, entry.at);
         const startAt = Date.parse(entry?.at || ''), box = entry?.timeBoxMs;
-        if (box && Number.isFinite(startAt) && t - startAt >= box && ls?.kind !== 'done' && closedBoxes()[name] !== entry.at && !s.boxWoke && timeBoxMode() !== 'off') {
-          s.boxWoke = t; vj({ timeBox: 'reached', boxMin: Math.round(box / 6e4), elapsedMin: Math.round((t - startAt) / 6e4), dry: timeBoxMode() === 'dry' });
+        const queued = box && Number.isFinite(startAt) ? laneWaitOf(laneQueueOf(name), startAt, t, box) : 0;
+        if (box && Number.isFinite(startAt) && t - startAt - queued >= box && ls?.kind !== 'done' && closedBoxes()[name] !== entry.at && !s.boxWoke && timeBoxMode() !== 'off') {
+          s.boxWoke = t; vj({ timeBox: 'reached', boxMin: Math.round(box / 6e4), elapsedMin: Math.round((t - startAt) / 6e4), ...(queued >= 6e4 ? { laneWaitMin: Math.round(queued / 6e4) } : {}), dry: timeBoxMode() === 'dry' });
           if (timeBoxMode() === 'live' && !refusal) refusal = { kind: 'time-box', message: timeBoxWakeMessage(box) };
         }
       } catch (e) { console.error('[remote] verification', e.message); }

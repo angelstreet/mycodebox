@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=16  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=18  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -120,7 +120,7 @@ report() {
   case "$_state" in
     returned|returned_after_deploy|merged_ci_red|deploy_failed)
       _t=$(tail_of); [ -n "$_t" ] && printf '%s\n' "$_t"
-      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
+      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = main_red ]; then printf 'Main is red without your branch: nothing to fix. The lane queues it again by itself when main moves; do not rebase, force-push or request it again.\n'; elif [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
   esac
   [ -n "$_exit" ] || exit 1
   exit "$_exit"
@@ -183,7 +183,7 @@ case "$cmd" in
       case "$PIN" in *[!0-9a-f]*) die "--sha: a hex commit id, 7 to 40 characters" ;; esac
       [ ${#PIN} -ge 7 ] || die "--sha: a hex commit id, 7 to 40 characters"
       [ ${#_rem} -ge 40 ] || die "--sha: cannot read origin's tip of $BRANCH from here; run it from a checkout of the ${REPO:-requested} repo"
-      case "$_rem" in "$PIN"*) ;; *) die "approval refused: $BRANCH on origin is $(printf %.12s "$_rem"), not $PIN. A push came after your read: read the diff of $(printf %.12s "$_rem"), then integrate request $BRANCH${REPO:+ --repo $REPO} --approved-by $APPROVER --sha $(printf %.12s "$_rem")" ;; esac
+      case "$_rem" in "$PIN"*) ;; *) die "approval refused: $BRANCH on origin is $(printf %.12s "$_rem"), not $PIN. A push came after your read: read the diff of $(printf %.12s "$_rem"), then integrate request $BRANCH${REPO:+ --repo $REPO} --approved-by $APPROVER --sha $(printf %.12s "$_rem")${DEPLOY:+ --deploy $DEPLOY}" ;; esac
     fi
     SESSION=${MYCODEBOX_SESSION:-}
     [ -n "$SESSION" ] || { [ -n "$TMUX" ] && SESSION=$(tmux display-message -p '#S' 2>/dev/null); }

@@ -1247,12 +1247,18 @@ async function mergeHandoff({ s, w, id, h, final, stall }) {
       logLater({ type: 'merge_handoff_skipped', id, session: name, repo, branch, reason: `already in the target (${recent.id})` });
       return { handled: false, why: `merge not handed off: ${branch} is already in the target (${recent.id})` };
     }
-    let q = null;
-    try { q = integration.enqueue({ repo, branch, session: name, by: 'manager' }); } catch (e) { q = { error: e.message }; }
+    // Already queued: name that request and queue nothing. A repeat merged into it removed the manager's approval twice
+    // (2026-11-30, int-1a22c293324637a25 and int-1a22c2a2f63330f7a). The lane reads the branch's tip when it starts, so no push is lost.
+    const open = integration?.list ? integration.list({ repo, state: 'queued', limit: 500 }).find((x) => x.state === 'queued' && x.branch === branch && !x.revertOf) : null;
+    let q = open ? { id: open.id } : null;
+    try { q ||= integration.enqueue({ repo, branch, session: name, by: 'manager', handoff: true }); } catch (e) { q = { error: e.message }; }
     if (q?.id) {
-      await appendJournal({ kind: 'merge_handoff', id, session: name, at: at.toISOString(), repo, branch, pr: ask.pr || null, integration: q.id, position: q.position ?? null });
-      logLater({ type: 'merge_handoff', id, session: name, repo, branch, integration: q.id });
-      const text = `Merges are not yours or the owner's: queued integration ${q.id}. Keep working on anything that does not depend on it; end with STATUS: waiting: integration ${q.id} only when nothing else is left.`;
+      if (open) logLater({ type: 'merge_handoff_skipped', id, session: name, repo, branch, reason: `already queued (${q.id})` });
+      else {
+        await appendJournal({ kind: 'merge_handoff', id, session: name, at: at.toISOString(), repo, branch, pr: ask.pr || null, integration: q.id, position: q.position ?? null });
+        logLater({ type: 'merge_handoff', id, session: name, repo, branch, integration: q.id });
+      }
+      const text = `Merges are not yours or the owner's: ${open ? 'already queued as' : 'queued'} integration ${q.id}. Keep working on anything that does not depend on it; end with STATUS: waiting: integration ${q.id} only when nothing else is left.`;
       const sent = await tell(text);
       if (!sent) logLater({ type: 'merge_handoff_unsent', id, session: name, integration: q.id });
       // the answer joins "Decided for you" to the lane's own verdict record (lane-merge-<id>, integration-lane.js); no verdict, no item

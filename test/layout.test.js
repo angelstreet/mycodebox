@@ -13,7 +13,7 @@ test('normalizeLayout drops junk, dedupes and derives group names', () => {
   assert.deepEqual(n.groups, { a: 'G' });
   assert.deepEqual(n.groupNames, ['G']);
   assert.deepEqual(n.collapsed, ['pin']);
-  assert.deepEqual(normalizeLayout(null), { order: [], pins: [], groups: {}, groupNames: [], collapsed: [], hidden: [], groupBy: '' });
+  assert.deepEqual(normalizeLayout(null), { order: [], pins: [], groups: {}, groupNames: [], collapsed: [], hidden: [], groupBy: '', favDirs: [] });
   assert.equal(normalizeLayout({ groupBy: 'project' }).groupBy, 'project');
   assert.equal(normalizeLayout({ groupBy: 'x' }).groupBy, '');
 });
@@ -45,4 +45,13 @@ test('store keeps the previous version as layout.json.bak', async () => {
 
 test('hidden sessions are kept as a list of names', () => {
   assert.deepEqual(normalizeLayout({ hidden: ['a', 'a', ' b ', 3] }).hidden, ['a', 'b']);
+});
+
+test('favorite projects keep their whole path and survive a PUT that does not carry them', async () => {
+  const long = `/home/u/${'a'.repeat(120)}`;
+  assert.deepEqual(normalizeLayout({ favDirs: [long, long, 'relative', 3, `/${'x'.repeat(600)}`] }).favDirs, [long]);
+  const s = createLayoutStore({ file: join(tmp('layout-'), 'layout.json') });
+  await s.set({ favDirs: [long] });
+  await s.set({ order: ['a'] });
+  assert.deepEqual((await s.get()).favDirs, [long]);
 });

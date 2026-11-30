@@ -23,6 +23,7 @@ const MADE = /\b(?:shipped|built|made|applied|implemented|merged|delivered|deplo
 const NOT_YET = /\b(?:no (?:worker|one|body)|not (?:yet )?(?:built|done|taken|applied|implemented|made|fixed|started)|none (?:built|done|filed))\b/i;
 // an item's text becomes a "Done when" line once approved (goal-check.js roundLineOf), so it is kept far longer than any list row shows it
 export const ITEM_MAX = 1500;
+export const CLOSE_WHY_MAX = 300;   // the "why" of a closed approved item: longer is refused, never cut
 const BULLET = /^\s*(?:[-*•○]|\(?\d{1,2}[.)])\s+(.+)$/;
 const NUMBER = /^\s*\(?(\d{1,2})[.)]\s/;
 const NOTHING = /^(?:none|nothing|n\/a|-|no suggestions?)\b[.\s]*$/i;
@@ -193,6 +194,9 @@ const ownerOf = (r) => (r?.items || []).filter((i) => i.answer === 'owner');
 const managerOf = (r) => (r?.items || []).filter((i) => i.answer === 'manager');
 // approved, not built, not dropped
 const unbuiltYes = (i) => i.answer === 'yes' && !i.built && !i.dropped;
+// A Mac session has no pane to type into: an approval reaches it only by hand (the manager's SendMessage), so it is undelivered until that is
+// confirmed (approved suggestion, 2026-11-30: one was passed to a peer session and held, and nothing showed it never arrived).
+const isMacSession = (session) => String(session).startsWith('mac:');
 // the Done-when line an approved item gets in its round (goal-check.js approvedRound)
 export const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/:/g, ' -')}`;
 const bare = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -347,6 +351,8 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
       const a = answers?.[i.n];
       if (a !== 'yes' && a !== 'no') continue;
       Object.assign(i, { answer: a, by, via, answeredAt: now() });
+      // via 'mac': typed in the Mac session itself (its Stop hook's last prompt), so it has the answer
+      if (a === 'yes' && via === 'mac' && isMacSession(name)) i.delivered = { at: now(), by, how: 'typed in the session' };
       answered.push(i);
     }
     if (!answered.length) return { answered, open: openOf(r).length, approved: [] };
@@ -458,7 +464,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     const r = rec(name); seen.delete(name); if (!r) return;
     const unbuilt = (r.items || []).filter(unbuiltYes);
     note({ session: name, dropped: true, open: openOf(r).map((i) => i.text.slice(0, 120)), backlog: unbuilt.map((i) => i.n) });
-    (st.backlog ||= []).push(...unbuilt.map((i) => ({ session: name, n: i.n, text: i.text, tier: i.tier, by: i.by, answeredAt: i.answeredAt, ...(i.backlogTold ? { told: i.backlogTold } : {}) })));
+    (st.backlog ||= []).push(...unbuilt.map((i) => ({ session: name, n: i.n, text: i.text, tier: i.tier, by: i.by, answeredAt: i.answeredAt, ...(i.backlogTold ? { told: i.backlogTold } : {}), ...(i.delivered ? { delivered: i.delivered } : {}) })));
     delete st.s[name]; save();
   }
   // ----- Backlog (owner 2026-11-29: "we create tons of suggestions but we don't do the ones that make sense") -----
@@ -481,15 +487,36 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     save();
   }
   // close an approved item: outcome 'built' (a builder finished it) or 'dropped' (why required). -> the item or null
+  // A why over CLOSE_WHY_MAX closes nothing: a silent cut lost the test evidence at the end of one (2026-11-30).
   function closeItem(session, n, { outcome, why = '', by = 'manager' } = {}) {
-    if (!['built', 'dropped'].includes(outcome) || (outcome === 'dropped' && !String(why).trim())) return null;
-    const stamp = { closedAt: now(), closedBy: by, outcome, ...(why ? { closeWhy: String(why).slice(0, 300) } : {}) };
+    if (!['built', 'dropped'].includes(outcome) || (outcome === 'dropped' && !String(why).trim()) || String(why).length > CLOSE_WHY_MAX) return null;
+    const stamp = { closedAt: now(), closedBy: by, outcome, ...(why ? { closeWhy: String(why) } : {}) };
     const i = rec(session)?.items?.find((y) => y.n === Number(n) && unbuiltYes(y));
     if (i) { Object.assign(i, stamp, outcome === 'built' ? { built: true } : { dropped: true }); note({ session, n: i.n, closed: outcome, by, why }); save(); return i; }
     const b = (st.backlog || []).find((y) => y.session === session && y.n === Number(n) && !y.closed);
     if (b) { Object.assign(b, stamp, { closed: true }); note({ session, n: b.n, closed: outcome, by, why, gone: true }); save(); return b; }
     return null;
   }
+  // ----- Approvals for a Mac session -----
+  // Every approved item of a Mac session with no confirmation that it arrived, whoever approved it and whether or not the row still shows.
+  // Read from the answers themselves, so no approval path can leave one out. Only markDelivered() or closing the item removes it.
+  function undelivered() {
+    const wait = (i) => !i.delivered;
+    const row = (session, i) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt });
+    return Object.entries(st.s).filter(([session]) => isMacSession(session)).flatMap(([session, r]) => (r.items || []).filter((i) => unbuiltYes(i) && wait(i)).map((i) => row(session, i)))
+      .concat((st.backlog || []).filter((b) => isMacSession(b.session) && !b.closed && wait(b)).map((b) => row(b.session, b)));
+  }
+  // The recorded confirmation that the approval reached that session. how: what shows it (required). -> the item, or null (nothing undelivered there)
+  function markDelivered(session, n, { how = '', by = 'manager' } = {}) {
+    if (!isMacSession(session) || !String(how).trim() || String(how).length > CLOSE_WHY_MAX) return null;
+    const i = rec(session)?.items?.find((y) => y.n === Number(n) && unbuiltYes(y) && !y.delivered)
+      || (st.backlog || []).find((y) => y.session === session && y.n === Number(n) && !y.closed && !y.delivered);
+    if (!i) return null;
+    i.delivered = { at: now(), by, how: String(how) };
+    note({ session, n: i.n, delivered: true, by, how: String(how) }); save();
+    return i;
+  }
+
   // the one nudge for a reply that answers neither way
   function claimMissing(name, text) { const r = rec(name); if (!r?.asked || r.clear || openOf(r).length || r.missing || textSig(text) === r.asked.sig) return false; r.missing = now(); save(); return true; }
 
@@ -524,7 +551,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, undelivered, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

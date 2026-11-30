@@ -23,6 +23,7 @@ import { cleanupWorktree } from './worktree-cleanup.js';
 import { isTaskId } from './tasks.js';
 import { attribute, readLedgerTail, rowCwdMatchesWorktree } from './usage-window.js';
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
+import { deployFlag } from './integration-notify.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
 export const STATES = Object.freeze(['queued', 'running', ...FINAL]);
@@ -87,6 +88,18 @@ const redact = (t) => String(t ?? '').replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@
 export const tailOf = (text, lines = 60, chars = 6000) => redact(String(text ?? '')).split('\n').slice(-lines).join('\n').slice(-chars).trim();
 // Red tests: the node test runner's `✖ failing tests:` block (names, assertions, own stack frames) matters more than the
 // last lines, which a long block or trailing npm noise pushes out. -> { tail, failing: [names] }; plain tail without one.
+// The test files of node's "✖ failing tests:" block ("test at <file>:<line>:<col>"), relative to `root` when absolute.
+export function failingFiles(text, root = '') {
+  const t = String(text ?? ''); const i = t.lastIndexOf('✖ failing tests:');
+  if (i < 0) return [];
+  const pre = root ? `${root.replace(/\/+$/, '')}/` : null;
+  return [...new Set(t.slice(i).split('\n').map((l) => /^test at (.+?):\d+:\d+\s*$/.exec(l.trim())?.[1]).filter(Boolean)
+    .map((f) => (pre && f.startsWith(pre) ? f.slice(pre.length) : f)).filter((f) => !path.isAbsolute(f) && !f.split('/').includes('..')))];
+}
+// The command that re-runs some test files on the target alone: `baseTest` from the config, else `<test> --` for a test command that ends in npm test.
+export const baseTestCmd = (c) => (c.baseTest === false ? null : c.baseTest || (/(^|&&\s*)npm (run )?test$/.test(c.test || '') ? `${c.test} --` : null));
+export const MAIN_RED_RETRIES = 3;
+
 export function testFailure(text, chars = 6000) {
   const t = redact(String(text ?? ''));
   const i = t.lastIndexOf('✖ failing tests:');
@@ -194,7 +207,7 @@ export function validateConfig(raw) {
       settle = parseSettleMs(c.settleMs);
       if (settle == null) { bad(`settleMs must be an integer from 0 to ${MAX_SETTLE_MS} ms`); continue; }
     }
-    repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, testTimeoutMin: mins(c.testTimeoutMin, 30),
+    repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, ...(typeof c.baseTest === 'string' && c.baseTest.trim() ? { baseTest: c.baseTest.trim() } : c.baseTest === false ? { baseTest: false } : {}), testTimeoutMin: mins(c.testTimeoutMin, 30),
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
@@ -484,6 +497,68 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const ui = uiReviewer || createUiReview({ stateDir, git, run, log });
   const file = path.join(dir, 'requests.jsonl');
   const reqs = new Map();          // id -> request (insertion = enqueue order)
+  // Main red (owner 2026-11-30): a red run whose failing tests all fail on the target alone is not the branch's doing. The failing
+  // test files run again on a worktree of the target; when every failing test fails there too the request is returned as
+  // `main_red` and queued again by itself once the target moves (retryMainRed), instead of its author rebasing and force-pushing.
+  // -> a Ret, or null (not main red, no file names to re-run, or the check itself could not run: the plain red return stands).
+  const baseRuns = new Map();      // `${targetSha} ${files}` -> Promise<{ failing } | null>: one base run per red target per batch
+  async function mainRedRet(r, c, targetSha, failing, logFile, tail) {
+    const cmd = baseTestCmd(c);
+    if (!cmd || !failing?.length || !targetSha) return null;
+    let text = tail || '';
+    try { if (logFile) text = fs.readFileSync(logFile, 'utf8'); } catch { /* the tail stands in */ }
+    const files = failingFiles(text, wtPath(r));
+    if (!files.length) return null;
+    const k = `${targetSha} ${files.join(' ')}`;
+    if (!baseRuns.has(k)) baseRuns.set(k, (async () => {
+      const bw = path.join(dir, 'wt', `${r.id}-base`), tmpd = path.join(dir, 'tmp', `${r.id}-base`);
+      try {
+        const s = await step(r, 'base-test', async (setLive) => {
+          fs.rmSync(bw, { recursive: true, force: true }); fs.mkdirSync(path.dirname(bw), { recursive: true });
+          const x = await G(r, c, ['worktree', 'add', '--detach', bw, targetSha]);
+          if (x.code !== 0) return { ok: false, tail: x.err, info: { skipped: 'worktree' } };
+          if (fs.existsSync(path.join(bw, 'package-lock.json'))) {
+            const i = await run(INSTALL_CMD, { cwd: bw, timeoutMs: c.testTimeoutMin * 60_000, env: { CI: '1' } });
+            if (i.code !== 0 || i.timedOut) return { ok: false, tail: i.out, info: { skipped: 'install' } };
+          }
+          const res = await run(`${cmd} ${files.map(sq).join(' ')}`, { cwd: bw, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
+            env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });
+          const base = res.code === 0 || res.timedOut ? [] : testFailure(res.out).failing;
+          return { ok: true, tail: testFailure(res.out).tail, info: { code: res.code, failing: base } };
+        });
+        return s.ok ? { failing: s.info?.failing || [] } : null;
+      } catch (e) { if (e instanceof Ret) throw e; log('base test failed', r.id, e?.message); return null; }
+      finally {
+        await G(r, c, ['worktree', 'remove', '--force', bw]).catch(() => {});
+        fs.rmSync(bw, { recursive: true, force: true }); fs.rmSync(tmpd, { recursive: true, force: true });
+      }
+    })());
+    const base = await baseRuns.get(k);
+    if (baseRuns.size > 20) baseRuns.delete(baseRuns.keys().next().value);
+    if (!base || !failing.every((n) => base.failing.includes(n))) return null;
+    const shown = failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ') + (failing.length > 3 ? '; …' : '');
+    return new Ret(`main is red: the ${failing.length} failing test${failing.length > 1 ? 's' : ''} (${shown}) fail on ${c.target} ${targetSha.slice(0, 12)} without this branch; nothing to fix on the branch, the lane queues it again when ${c.target} moves`,
+      tail, { failing, outcome: 'main_red', mainRed: { targetSha, files, at: iso() } });
+  }
+  // A request returned `main_red` is queued again, as a new request, once the target has moved past the red commit; never when a
+  // later request for the same branch exists (its author re-requested), and at most MAIN_RED_RETRIES times in a chain.
+  function retryMainRed(repo, tip) {
+    for (const r of [...reqs.values()]) {
+      if (r.repo !== repo || r.state !== 'returned' || r.outcome !== 'main_red' || r.retriedAs || !r.mainRed || !tip || r.mainRed.targetSha === tip) continue;
+      if ([...reqs.values()].some((x) => x.repo === repo && x.branch === r.branch && x.seq > r.seq)) continue;
+      const n = (r.mainRedRetry || 0) + 1;
+      if (n > MAIN_RED_RETRIES) continue;
+      try {
+        const q = api.enqueue({ repo, branch: r.branch, session: r.session, forSession: r.forSession, worktree: r.worktree,
+          deploy: r.deployExplicit ? r.deployScope : undefined, external: r.externalLabel || undefined, by: 'lane',
+          note: `again after main moved: ${r.id} was returned because ${r.target} ${r.mainRed.targetSha.slice(0, 12)} was red (retry ${n} of ${MAIN_RED_RETRIES})`,
+          mainRedOf: r.id, mainRedRetry: n });
+        r.retriedAs = q.id; persist(r);
+        log('main red: queued again', r.id, '->', q.id);
+      } catch (e) { log('main red retry failed', r.id, e?.message); }
+    }
+  }
+
   async function loggedRun(r, name, cmd, opts) {
     const full = createTestLog(path.join(dir, 'test-logs', name));
     const res = await run(cmd, { ...opts, onData: (s) => { full.write(s); opts.onData?.(s); } });
@@ -515,7 +590,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const iso = () => new Date(now()).toISOString();
   // Per-request milestone times (r.times, ISO): set once, where the state changes. integrate status shows them (integration-notify.js timeline()).
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); };   // the target moved: queued ones may conflict now
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => retryMainRed(r.repo, r.sha || r.mergeSha)); };   // the target moved: queued ones may conflict now
   const writeRequest = createRequestWriter(file);
   const persist = (r) => { try { writeRequest(r); } catch (e) { log('persist failed', e.message); } writeHold(); };
   // ---- restart hold (manager 2026-11-29: five self-deploy restarts in 23 min cut one VirtualPyTest turn's UI review each time) ----
@@ -624,7 +699,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     r.realert = { n: n + 1, at: iso() };
     persist(r);
     const mins = Math.round((t - asked) / 60e3);
-    const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${r.branchSha.slice(0, 12)}`;
+    const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${r.branchSha.slice(0, 12)}${deployFlag(r)}`;
     sendItem({ key: `lane:approval-wait:${r.id}:${n + 1}`, title: `${r.repo}: ${r.branch} still waits for your approval (${mins} min)`,
       body: `Reminder ${n + 1} of ${REALERT_MAX}: ${String(r.reason || '').slice(0, 300)}. Asked ${mins} min ago for commit ${r.branchSha.slice(0, 12)}.`
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
@@ -1014,7 +1089,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const stat = await diffStat(r, c);
     const reason = `needs manager approval: cloud branch (${r.externalLabel}); read the diff before the lane runs its code on codebox`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', cloud: true },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}` } };
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
   // Fingerprint algorithm floor (owner 2026-11-22): the virtualpytest repo only; the list is read from the target ref now.
   async function fingerprintAsk(r, c) {
@@ -1028,14 +1103,14 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const fg = fingerprintGate({ files: changed, list, approvedBy: r.approvedBy, note: r.note, reportVerdicts });
     if (!fg.reasons.length) return null;
     return { reason: fg.reasons[0], tail: '', extra: { outcome: r.approvedBy ? 'needs_report' : 'needs_approval', fingerprintPaths: fg.touched, reasons: fg.reasons },
-      item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)} --note <report path>` } };
+      item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)} --note <report path>` } };
   }
   async function infraAsk(r, c, paths, reasons) {
     const stat = await diffStat(r, c);
     const what = paths.every((p) => sensitivePath(p) === 'deploy') ? 'CI/deploy/infra paths' : 'CI/deploy/infra, lane-control or guard/auth paths';   // every APPROVABLE kind
     const reason = `needs manager approval: touches ${what}: ${paths.join(', ')}`;
     return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}` } };
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
   const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
   const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
@@ -1198,6 +1273,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           const failing = t.info?.failing || [];
           const names = failing.length ? `: ${failing.length} failing: ${failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${failing.length > 3 ? '; …' : ''}` : '';
           if (!t.ok && t.info?.releaseNote) throw new Ret('release note conflict with main: merge origin/main and keep main\'s shipped sections', r.steps.at(-1).tail, { conflicts: ['docs/release_note/README.md'] });
+          if (!t.ok && !t.info?.timedOut && !r.revertOf) { const mr = await mainRedRet(r, c, targetSha, failing, r.testLog, r.steps.at(-1).tail); if (mr) throw mr; }
           if (!t.ok) throw new Ret(`${t.info?.timedOut ? `tests timed out after ${c.testTimeoutMin} min` : `tests red (exit ${t.info?.code})${names}`}${r.testLog ? ` · full output: ${r.testLog}` : ''}`, r.steps.at(-1).tail, failing.length ? { failing } : {});
         }
         if (c.uiReview && !r.revertOf) await uiGate(r, c, wt, targetSha, sha);
@@ -1375,7 +1451,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (todo.length === 1) { bad.push([todo[0], first]); ok = []; } else ok = await solve(todo);
       if (!bad.length) throw new BatchFallback('the combined tree is red but every half is green');
       good = todo.filter((x) => ok.includes(x));
-      for (const [m, r] of bad) { drop(m); failRequest(m, testRet(m, r)); }
+      for (const [m, r] of bad) { drop(m); failRequest(m, (await mainRedRet(m, c, targetSha, r.info?.failing || [], r.info?.log, [...m.steps].reverse().find((s) => s.name === 'test')?.tail)) || testRet(m, r)); }
       if (!good.length) return {};
       if (!(await check(good)).ok) throw new BatchFallback('the green parts are red together');
     }
@@ -2066,11 +2142,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   const claimantOf = (input, session) => (Object.hasOwn(input, 'claimant') ? input.claimant : session);
   // The commit an approval covers: the tip the lane evaluated when it last returned this branch for approval. null when the
   // branch's latest request was not such a return (an approval given ahead of any evaluation covers the tip the lane resolves).
-  const reviewedSha = (r) => {
+  const reviewedRequest = (r) => {
     const last = [...reqs.values()].filter((x) => x !== r && !(x.early && x.outcome !== 'needs_approval') && x.repo === r.repo && x.branch === r.branch && x.target === r.target && x.state !== 'queued' && x.state !== 'running')
       .sort((a, b) => (b.seq || 0) - (a.seq || 0))[0];
-    return last && last.state === 'returned' && last.outcome === 'needs_approval' && last.branchSha ? last.branchSha : null;
+    return last && last.state === 'returned' && last.outcome === 'needs_approval' && last.branchSha ? last : null;
   };
+  const reviewedSha = (r) => reviewedRequest(r)?.branchSha || null;
   // Tell the manager once that a session tried to approve for it. One event per request id: a re-request that repeats the same
   // claim (a coalesce while queued) must not fill the feed.
   function managerItemRefusal(r, refused) {
@@ -2095,18 +2172,18 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const pin = full(input.approveSha), tip = full(input.sha);
     const bound = pin || reviewedSha(probe) || open?.approvedSha || tip || null;   // nothing returned or bound yet: the tip read
     if (tip && bound && tip !== bound) {
-      const cmd = `integrate request ${probe.branch} --repo ${probe.repo} --approved-by manager --sha ${tip.slice(0, 12)}`;
+      const cmd = `integrate request ${probe.branch} --repo ${probe.repo} --approved-by manager --sha ${tip.slice(0, 12)}${deployFlag(input) || deployFlag(open || reviewedRequest(probe))}`;
       throw coded('E_STATE', `approval refused: ${probe.branch} on origin is ${tip.slice(0, 12)}, but this approval covers ${bound.slice(0, 12)}${pin ? ' (your --sha)' : ' (the commit returned for approval, or approved before)'}. A push came after it: read git diff ${probe.target}...${tip.slice(0, 12)}, then ${cmd}`);
     }
     return bound;
   }
   // Apply one approval claim (--approved-by / --migration-applied) to a request: honoured -> approvedBy / migrationApplied are
   // written, refused -> they are left unset (so a floor still returns the request) and the attempt is stored as approvalRefused.
-  // A request that no longer carries a claim loses the one it had, exactly as before. `claim` is the session making this claim
+  // A request that no longer carries a claim loses the one it had, except as said below (keepable). `claim` is the session making this claim
   // (null when the caller named none): the gate reads it, not the session stored on an earlier request, so a session-less
   // caller cannot ride on the manager's name.
   // -> { honoured: boolean, refused: boolean }
-  function applyApproval(r, input, claim, bound = reviewedSha(r)) {
+  function applyApproval(r, input, claim, bound = reviewedSha(r), keepable = false) {
     const who = claim == null ? null : String(claim);
     let by = input.approvedBy ? String(input.approvedBy).slice(0, 80) : null;
     // "owner" alone is the record of the owner's own tap (ownerApprove): a typed claim may cite the owner, never be them.
@@ -2115,6 +2192,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // The owner's approval is bound to its commit (a moved tip drops it), so a plain repeat of the request (no claim of its
     // own) leaves it in place. Any claim goes through the rules below.
     if (r.ownerApproval && !by && !wantsMigration) return { honoured: false, refused: false };
+    // A manager approval too (2026-11-30, int-1a22c293324637a25: a plain repeat 16 s after it dropped it and the request came
+    // back for approval), more strictly: only when this repeat read the approved commit as origin's tip (none read: dropped)
+    // and `keepable`: it changes neither the deploy scope nor which retest reports the note names (coalesce). The dashboard's
+    // own merge handoff (manager.js) reads no tip and asks for nothing: the approval stays bound to approvedSha, which the
+    // lane compares with the branch's tip before it uses it (approvalStale).
+    if (keepable && !by && !wantsMigration && r.approvedBy && r.approvedSha && (input.handoff === true || input.sha === r.approvedSha)) return { honoured: false, refused: false };
     delete r.ownerApproval;
     if (!by && !wantsMigration) {
       delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; delete r.migrationApplied; delete r.migrationAppliedBy; delete r.migrationAppliedAt; delete r.approvalRefused;
@@ -2140,6 +2223,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // the notes appended, the widest deploy scope and the newest manager flags. A coalesce restarts the settle window.
   function coalesce(r, input, v) {
     const note = input.note ? String(input.note).slice(0, 500) : null;
+    // the fingerprint floor takes an approval plus a passing report named in the note: a report named later was not approved
+    const reportsNamed = () => String(r.note || '').match(/[^\s"'(),]*retest-reports\/[^\s"'),]+/g) || [];
+    const approvedReports = new Set(reportsNamed());
     if (note) {
       const parts = [r.note, note].filter(Boolean).flatMap((n) => String(n).split('\n')).map((l) => l.trim()).filter(Boolean);
       const merged = [...new Set(parts)].join('\n');
@@ -2161,7 +2247,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // The owner approved the request as shown: a repeat that changes what it deploys needs a new approval.
     if (r.ownerApproval && r.deployScope !== approvedScope) { delete r.ownerApproval; delete r.approvedBy; delete r.approvedAt; delete r.approvedSha; }
     const wasApproved = r.approvedBy;
-    const ap = applyApproval(r, input, claimantOf(input, input.session), v.bound === undefined ? reviewedSha(r) : v.bound);
+    const keepable = r.deployScope === approvedScope && reportsNamed().every((p) => approvedReports.has(p));
+    const ap = applyApproval(r, input, claimantOf(input, input.session), v.bound === undefined ? reviewedSha(r) : v.bound, keepable);
     r.head = /^[0-9a-f]{7,64}$/.test(String(input.sha || '')) ? String(input.sha) : null;   // the caller's tip; the lane re-reads it from the remote
     if (!r.priority) prioritise(r, r.head);
     r.settleUntil = settleUntilOf(v.key);
@@ -2745,7 +2832,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // leader is the same process (start time) and still leads that group, started by another server. Never a parent, never a
   // group found by its cwd: an outside killer that signalled a parent ended the tmux server and 27 sessions (2026-11-29).
   function stopOrphanRuns() { return groupsDir ? stopOwnLeftRuns(groupsDir, { log }) : 0; }
-  return {
+  const api = {
     // Load the log and resume: running requests continue, queued ones start. Safe to call once.
     start() {
       load(); started = true; stopped = false; writeHold();
@@ -2842,6 +2929,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const r = { id: `int-${now().toString(16)}${randomBytes(3).toString('hex')}`, seq, repo: key, branch, target: c.target, session, forSession, ...(task ? { task } : {}),
         ...(external ? { origin: 'external', externalLabel: external } : {}),
         deployScope, deployExplicit: !!input.deploy, worktree, note: input.note ? String(input.note).slice(0, 500) : null, by: input.by ? String(input.by).slice(0, 80) : null,
+        ...(typeof input.mainRedOf === 'string' ? { mainRedOf: input.mainRedOf, mainRedRetry: Number(input.mainRedRetry) || 1 } : {}),
         state: 'queued', createdAt: iso(), updatedAt: iso(), startedAt: null, endedAt: null, step: null, steps: [], reason: null, tail: '',
         sha: null, branchSha: null, ci: null, deployed: null,
         settleUntil: quietBranch(key, branch, c.target) ? null : settleUntilOf(key), afterId: null };
@@ -2912,8 +3000,15 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return out;
     },
     get: (id) => (reqs.has(id) ? view(reqs.get(id)) : null),
+    // every request stamped with this task, newest first (tester-worker.js openParts)
+    ofTask: (task) => [...reqs.values()].filter((x) => task && x.task === task).sort((a, b) => b.seq - a.seq).map(view),
     // every request's repo, state and times (GET /api/integration/stats): no tails, no views
     records: () => [...reqs.values()].map((x) => ({ repo: x.repo, state: x.state, createdAt: x.createdAt, startedAt: x.startedAt, endedAt: x.endedAt })),
+    // when this session's requests sat queued -> [[fromMs, toMs | null]] for the time box (status-honesty.js laneWaitOf)
+    queueSpans: (name) => [...reqs.values()].filter((x) => (x.forSession || x.session) === name).map((x) => {
+      const to = Date.parse(x.startedAt || x.endedAt || '');
+      return [Date.parse(x.createdAt), Number.isFinite(to) ? to : x.state === 'queued' ? null : NaN];
+    }).filter(([a, b]) => Number.isFinite(a) && (b === null || Number.isFinite(b))),
     // the checkout this service runs from, for a repo it deploys itself (dashboard-load.js)
     liveCheckoutOf: (key) => { const d = repoCfg(key)?.deploy; return d?.kind === 'self' ? d.liveCheckout : null; },
     // The self-deploy's restart really happened (restart-check.js saw ghosty-sessions start after it): r.times.liveAt = that start,
@@ -2968,4 +3063,5 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return u.code === 0 ? this.repoForUrl(u.out) : null;
     },
   };
+  return api;
 }

@@ -392,6 +392,18 @@ could submit a draft typed in a fresh session, together with the message. `when:
 kept wakes (also on their timeout path) and integration, lease-nudge, lease-watchdog and lease-service notes now read the whole box
 (`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out; a menu's cursor row is not a draft) and wait while it holds
 text or the pane cannot be read.
+**Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
+box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
+(`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
+(Backspace). In a colour capture of Claude's own box (`❯` and a no-break space) only dim text is a placeholder, so typed words such as `Try "..."`
+or `Message the team` are a draft; the word list (`PLACEHOLDERS` in `stall.js`) still applies to other agents' boxes and plain captures. `#` and
+`&` keep the `❯` prompt and were already seen.
+**Codex and MiniMax boxes (2026-11-30).** A Codex (0.172.0) draft was never seen: its box has no rules. It is now the bold `›` or `!` that is the
+last thing in column 0, with its indented rows; a blank row and the footer follow, except on a tall draft, which scrolls and hides it. Its dim
+placeholder and a numbered menu's cursor are not drafts. In a MiniMax (0.6.3) box, words on the placeholder list are a placeholder only when drawn
+coloured, as MiniMax draws its own; typed words keep the default colour. A draft below an empty first row is read too. A new agent version that
+draws its box differently needs its shape captured again (type into your own scratch session, never a person's). Only the hold's reading changed:
+send recovery still reads rows of a Codex or MiniMax box as before.
 
 **No manager or automatic send lands on a person's text (2026-11-30, `draft-hold.js`).** This covers sends without `when` too: both typing
 functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `owner`, and a call that names no one, with text in the box:
@@ -485,6 +497,17 @@ changes nothing** ("keep it as it is", "change nothing", "leave as is", "no chan
 owner to decide, so the manager decides it and journals it with `owner-ask.js decide`. Every route into the ledger runs it:
 `scripts/owner-ask.js ask`, `scripts/manager-ask.js ask` (the same flags: `--what`, `--options`, `--recommend` or
 `--recommendation`, `--floor`, `--why`), and the guard's auto-registration. A refused ask writes nothing and exits 2.
+
+**A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
+GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
+refuses a `credentials` ask whose question, `--what` or options have the owner add, enter, paste, provide or give a value
+(`asksOwnerForValue`) unless it carries both:
+`--searched` (the setting names, UPPER_CASE or in backticks, and the places looked in: `.env`, a file path, service settings, a
+secret store) and `--why-not-reuse` (at least four words: why no existing copy can be used). Names and places only: a
+`NAME=value`, a URL with a password or a long random string in either line is refused and not echoed. A usable copy means no
+question: use it. Both lines are kept in the ledger record (`searched`, `whyNotReuse`). The gate checks that the search is
+stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
+asking permission to do something itself ("may I ...", "the session would ...") do not need them.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
@@ -1248,7 +1271,9 @@ dropped are uploaded and added as `@path`) and the name (left empty with a promp
 priority) is preselected (the project defaults to virtualpytest), so "+" then "create" repeats it. `POST /api/sessions {name, agent, cwd, priority, model?, prompt?}`
 starts the CLI with the model flag and the prompt as its first message (read from `<state>/prompts/<name>-<ms>.txt`, so the
 text never meets the shell). The project list (`GET /api/dirs`) offers main checkouts under `$HOME` only (no worktrees: entries
-carry `worktree: true` and the dialog hides them), without tmp*, scratchpad or hidden-folder ones (`new-session.js` `pickableProject`). The old headroom suggestion is gone.
+carry `worktree: true` and the dialog hides them), without tmp*, scratchpad or hidden-folder ones (`new-session.js` `pickableProject`). **Favorite projects** (owner 2026-11-30): the star at the end of a row adds or removes it
+without picking it. Starred projects are listed first, then recently used ones, then the rest by name. They are `favDirs` in
+`layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
 
 **Project of a session** (owner 2026-11-12). A session is grouped and filtered by the git project of its pane's folder; one in no
 repo belongs to virtualpytest (it used to show its agent name, which read as a fake "claude" project), and the GitHub name
@@ -1539,6 +1564,13 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   **A running lane merge or test is waited for the same way** (2026-11-29, same limit and variable): a process whose cwd is a
   request's own tree `integration/wt/int-<hex>` (the `-q` and `-live` review trees are the UI review's; a deleted tree is not
   counted). A self-deploy restart had killed a VirtualPyTest test, which started over (~3 min lost).
+  **Except one just started** (2026-11-30): a tree whose oldest process is younger than `GHOSTY_LANE_YOUNG_S` seconds (default
+  60, 0-600, 0 = wait for every one) is not waited for and starts over after the restart; the log names it (`not waiting for a
+  lane test just started`). A `git` process in the tree is waited for at any age, an older test in any tree still is, and the
+  deploy guard is unchanged. Before this the wait could starve: mycodebox tests ran back to back with seconds between them,
+  which a 15 s poll missed; the 10 min of `--wait` went on deploy-busy polls before the lane limit (40 min) ran out; and
+  each retry waiter started the limits again. After 3 retries nothing waits any more: the manager item is raised and the code
+  stays unloaded until a later mycodebox merge starts a new waiter (3 retries again) or someone runs the script.
   **An in-turn lane UI review and a queued self deploy are waited for too** (2026-11-29; five self-deploy restarts in 23 min had
   each cut one VirtualPyTest turn's review). The lane writes `integration/restart-hold.json` `{pid, at, turnReviews, selfAhead}`:
   the requests whose `ui-review` step runs now (for the whole step, its wait for its own queued verdict and for the machine
@@ -1973,7 +2005,7 @@ The full scoring report, tool score and proposals are a script: [`scripts/v2-sco
 ```
 
 - `server.js` keeps an in-memory cache of the last pane for every session.
-- WebSocket clients (`/ws/:session`) get the latest snapshot each tick.
+- WebSocket clients (`/ws/:session`) get a snapshot when the screen changed. The poll that finds the change sends it, once, whether the 1 s tick or a request asked for the poll (`sendChanged`).
 - `/ws/status` broadcasts status pills to everyone (drives the UI colours).
 - `POST /api/send/:session` runs `tmux send-keys -l "..."` then `Enter`.
 
@@ -2096,6 +2128,24 @@ also on `reopen` with a failed line or "failed" wording. With no verdict, or ano
 closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
 lines, and every other session as before. Tests: `test/tester-worker.test.js`.
 
+**A task that lands in several requests (2026-11-30).** While another request of the same task has not landed, the tester judges only
+what has landed. Unlanded: the newest request of a branch (cancelled ones aside) is `queued`, `running`, `returned`,
+`returned_after_deploy`, `deploy_failed`, or `merged_ci_red` with a deploy asked.
+
+- The brief lists those requests with their state and reason.
+- The tester holds a line that needs one of them: `--waiting <n,n>`, next to any verdict. The pass covers the other lines only, an
+  earlier reopen of a held line stays, a `held` task event is written and the developer is told which lines wait on which request
+  (the lane's own notice of a returned request is unchanged).
+- `reopen` is refused (409) while a request is unlanded, also one in the brief that landed during the test, unless
+  `--landed-fault "<why>"` says what is wrong in the landed change itself. The server cannot tell which lines need which request:
+  that is the tester's call; the reason is kept on the verdict row and sent to the developer.
+- Held lines are judged once nothing of the task is unlanded. A deploy of the last part starts its tester as always. When none
+  started (docs only, a cancel, a release) the server starts one `<request>-parts` tester, on the next final lane notice or the
+  hourly tick; a tester of the task still without a verdict is waited for up to 6 h.
+- A returned request cannot be cancelled. One that will never come is released by the manager or the owner:
+  `scripts/tester-defer --request <tester run id> --release <its id> --why "..." --by manager-agent`. A newer request of that branch
+  counts again. The daily dated-tasks check reports lines still held after 24 h.
+
 **A line that waits on a date (2026-11-30).** A "Done when" line that cannot pass before a date (a week of live data) is deferred, so it
 stops starting reopens that no one can fix. Only the manager agent or the owner (dashboard origin; there is no button for it) may do it: `POST /api/tester/defer`,
 from a terminal `scripts/tester-defer --request <int id of a tester run> --line <n> --until <YYYY-MM-DD> --why "<what it
@@ -2181,9 +2231,12 @@ sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on
 it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
 state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
 queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
-`TEST_SLOTS=1` nothing is reserved. A checkout made before this change still takes either slot until it has merged main; the
-lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
-`waiting for a ticket: ...` and then `got a ticket after N s`. Measured on 2026-11-30 before the change (68 green mycodebox lane
+`TEST_SLOTS=1` nothing is reserved. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
+`slot-1` is free) instead of an empty place: a checkout made before the reservation reads no pid there, so it neither opens the slot nor takes it over, and only a lane run does. Without the mark (before
+the first lane run, after a reboot, after a lane run that was killed) such a checkout can still take either slot until it has
+merged main; the lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
+`waiting for a ticket: ...` and then `got a ticket after N s`. Going back to a `test-run.js` without the mark: delete
+`<tmp>/mycodebox-test-slots/slot-1` if it reads `lane-reserved`, or the lane keeps only the shared slot. Measured on 2026-11-30 before the change (68 green mycodebox lane
 test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
 of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
 
@@ -2682,6 +2735,11 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   Restarts (2026-11-29): the watches are saved in `<state>/own-jobs-watched.json`; after a restart the manager re-attaches a saved watch on its
   first sight of the same stop (same stop key, logged `own_job_restored`), so the wake still comes. A saved watch whose stop changed is dropped.
 - **Parked-session wake** (`own-jobs.js` `park()`; harness review 2026-11-11 Q5 item 5; `manager.json` `parkedWake`: `"off"` (default) | `"dry"` | `"live"`).
+  An integration, deploy, script run or bug already over when the session stopped gets ONE wake after the grace ("..., already before you stopped
+  (your STATUS still waits on it)"), once per session and id: the session did not know (2026-11-30). A due wake that waits (`busy`, `cannot-type`)
+  or is dropped because the session moved on writes `parked_wake_held` once per stop and reason; still held after `heldAlertMin` (15) it writes
+  `parked_wake_stuck` and a manager event `<session>: wake held N min`. `scripts/harness-health-check.js` counts sent / held / stuck / lost per day
+  and raises `harness-health:parked-wake-held` when any is stuck or lost.
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
   that came free, one P3 session yielded to a P1 CI claim and never retried, and lane results were dropped after `pending-wakes` gave up.
@@ -2694,7 +2752,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   must still hold after `parkGraceMin` (3) so the primary path (lane notify, pending wake, the agent's own background task) goes first. With no
   change, the stop's **maximum age** (`parkMaxAgeMin`, 180) is the backstop. Then ONE wake per stop, `by: harness`, through the same gates as a
   manager reply: still stopped on the same stop id (`stillStopped`), `canType` (finished turn, not paused, no draft, under the hourly cap), no live
-  background work, at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
+  background work for at most `busyHoldMin` (10) minutes (2026-11-30: two stuck subagents' shells kept a pane "busy" from 07:20 and its integration
+  wake was skipped all morning, the age backstop too), at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
   "harness: <what changed> at HH:MM UTC while you were parked on STATUS <blocked|waiting>. Re-check and continue; if it still blocks you, end with
   a STATUS that names the id you wait on." (age: "... parked for N h and nothing you named changed ..." plus the `vpt-lease claim <env> --any`
   hint when a device is named). Journal in `stalls.jsonl`: `parked_watch` (deps), `parked_wake` (live) or `parked_wake_dry` (dry: the text it
@@ -2770,6 +2829,14 @@ repository, run by the server in its own clone, one request at a time per repo (
   text names the command (`integrate request <branch> [--repo r] [--mac l] --approved-by manager`), says only a manager session can run it and
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
+- **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` in `integration-lane.js`).** When a
+  run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
+  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off; a pytest
+  repo has no such block and is not checked). Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red:
+  ... nothing to fix on the branch") and, once a later lane merge moves the target past that commit, queued again by itself as a new request
+  (`by: lane`, `mainRedOf`, same session, deploy and worktree; at most 3 in a chain; never when the author requested the branch again). A run
+  with one failure of the branch's own is returned as before. The session is woken with the retry's result; it does not rebase, force-push or
+  request again. Tests: `test/integration-lane-main-red.test.js`.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view
   (`POST /api/integration/requests/:id/owner-approve { sha }`): that commit only, the owner's browser only, recorded `approved by owner`; the UI
   review is not waived. Who is refused and the limit of a login-free server: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md#infra-paths-and-manager-approval).
@@ -2984,7 +3051,7 @@ Goal first, verification last (owner 2026-11-11; `docs/GOAL-RULE.md`, kept equal
 **Goal first, verification last (owner 2026-11-11).** A task opens and closes with the same list.
 
 - **First**: before any work, the task has `Goal: <one sentence>` and `Done when:` with 1 to 5 numbered lines, each checkable by something other than you: a fact the harness holds (merged, deployed, bug resolved), a command or URL with a pass / fail result, or an observation with an artefact (run id, report link, frame). The brief did not give them: write them yourself as the first thing you say, then work. A line you cannot check is rewritten, not dropped.
-- **Time box** (owner 2026-11-11): the opening also carries `Time box: <max duration>` (the brief's, else your own estimate; default 30 min for docs-only work (docs, skills, release notes, AGENTS.md: no lease, no deploy), 2 h for a fix, 6 h for a feature). At 50% with no `Done when` line passed, say so and change approach. At 100% **stop**: write the `Verification:` block as it stands and end `failed` (or `needs-manager` with what would unblock it); never extend your own time box, the manager or the owner does. The same check failing 3 times with the same error is the same stop, whatever the clock says: a retry loop is not progress.
+- **Time box** (owner 2026-11-11): the opening also carries `Time box: <max duration>` (the brief's, else your own estimate; default 30 min for docs-only work (docs, skills, release notes, AGENTS.md: no lease, no deploy), 2 h for a fix, 6 h for a feature). At 50% with no `Done when` line passed, say so and change approach. At 100% **stop**: write the `Verification:` block as it stands and end `failed` (or `needs-manager` with what would unblock it); never extend your own time box, the manager or the owner does. Time a merge of yours sits queued in the integration lane is not on the clock (up to one box, 2 h at most). The same check failing 3 times with the same error is the same stop, whatever the clock says: a retry loop is not progress.
 - **Last**: the final message ends with `Verification:` and one row per `Done when` line, in the same order and numbering: `<n>. pass | fail | not checked — <evidence that resolves, or why>`, then the STATUS line. All `pass` = `done`. Any `fail` or `not checked` = not `done` (`running`, `waiting` or `failed`). Never change the `Done when` list at the end to fit what you did; a line the owner dropped is marked "dropped by owner", not deleted.
 - **Failing is not an ending** (owner 2026-11-12): before a `failed` line, investigate until you can name what broke (logs, frames, ledgers, code), or say what you checked and ruled out, and write the next approach. The line carries both: `STATUS: failed — goal not achieved: <why> · tried: <list> · cause: <what the investigation found> · plan: <next approach, who does it>`. A plan that is yours to do inside your time box is done, not written. A `failed` line without `cause:` and `plan:` is sent back once.
 - **Done is about the task's goal, not the last request** (owner 2026-11-12): the `Goal` and the `Done when` list are the ones the task opened with. A side request given on the way (pause these deployments, check this, answer that) is reported in one sentence, and the turn ends on the task's true state: `running`, `waiting` or `needs-...` while a `Done when` line is open, never `done — goal: achieved (<the side request>)`. Only the owner or the manager replaces the goal, in words.
@@ -3109,6 +3176,10 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
   `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
   manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
+  A `why` over 300 characters (`CLOSE_WHY_MAX`) is refused with 400 and closes nothing: it used to be cut without a word, which lost
+  the test evidence at its end (2026-11-30).
+  Related, integration lane: every approval command it prints (return, reminder, push-after-read refusal of the lane and of
+  `integrate`) repeats the request's `--deploy <scope>`: the approval is a new request and inherits none (`deployFlag`).
 - **Built needs evidence (owner, 2026-11-30):** an accepted done alone marks nothing built. When the reflection question follows it,
   an approved item becomes `built` (with `proof: {at, line, done}`) only if it is a Done-when line of the accepted goal and that line's
   `Verification:` row is `pass` (`suggestions.js` `provenItems`). Any other item approved before that done (never sent, beyond a round's
@@ -3172,7 +3243,18 @@ reflection reply.
   owner. A peer message sent with Claude's `SendMessage` cannot be refused; it is only never recorded. Codex and MiniMax sessions have no
   reporter prompt event: answer from the dashboard. A suggestion written as plain prose, with no heading and no list, is only caught by the
   question's reply being `no suggestions` or a list.
-- **State** `<state>/suggestions.json`, journal `suggestions.jsonl` (`listed`, `asked`, `reply: "none"`, `answered`); `GET /api/suggestions`.
+- **State** `<state>/suggestions.json`, journal `suggestions.jsonl` (`listed`, `asked`, `reply: "none"`, `answered`, `delivered`); `GET /api/suggestions`.
+- **Undelivered Mac approvals** (approved suggestion, 2026-11-30: an approval was passed to a peer session and held, and nothing showed that
+  the Mac session never got it). Nothing can be typed into a `mac:` session, so every approved, unbuilt item of one is **undelivered** until
+  confirmed, whichever path approved it (dashboard, parked row, manager, Opus triage, later passes) and also after its row is gone. A manager
+  event, the triage message, the new round starting, or passing it to another session confirms nothing. Only these remove it:
+  a recorded confirmation, `POST /api/suggestions/delivered {"session":"mac:...","n":1,"how":"<what shows this session itself got it>",
+  "by":"manager-agent"}` (manager or the owner's dashboard; `how` required, at most the close `why` length; use it after `SendMessage` to that
+  session reported it sent, or the session answered); the owner's yes typed in the Mac session itself (recorded by its Stop hook); or the
+  item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them in `.undelivered` of `GET /api/suggestions`
+  and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), its list marks each **Not delivered**
+  (no button), and the phone chip counts them. The manager event for such an approval ends with how to record the delivery. Items approved
+  before this rule have no confirmation and show as undelivered too.
 
 ### Sessions the manager started (owner, 2026-11-26)
 
@@ -3404,6 +3486,10 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   one manager item `time-box:<session>` when it keeps going; never kills or closes. `manager.json` `timeBox`: `dry` (default: journal `timeBox: reached`), `live`,
   `off`; a Mac session is told at its next stop. Replay: `node scripts/goal-box-replay.js [day] [--list]`. Not done: the same failing command repeated 3 times in
   the transcript as the same stop (needs transcript parsing; filed as an idea).
+  **Lane queue wait is not on the clock (2026-11-30)**: a merge queued 55 min ran out a 1 h box before its test started. Both checks subtract the time the session's
+  requests (`--for` session, else the requester) sat queued since the goal was stored (`lane.queueSpans`, `laneWaitOf` in status-honesty.js): `createdAt` to
+  `startedAt`, or to now while queued; overlaps once. Testing, CI and deploy still count. At most one box and never over 2 h is excluded, so a stuck queue cannot
+  hold a box open. Journal: `laneWaitMin` beside `elapsedMin`. A restarted request counts from its creation to its latest start.
   **An accepted done closes the box (2026-11-26)**: a done that passed the checks (every Done-when row `pass`, or the goal gate accepted it) ends that task's time box:
   no later wake and no manager item, whatever the next STATUS word is (`acknowledged` to a notice, the reflection answer). Before this only the latest word was read, so a
   notice reply reopened the box. The record is tied to the stored goal's `at` (a new session under the name has its own box): `toldBox.<s>.accepted` in done-check.json
@@ -3655,3 +3741,15 @@ runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended 
 - **Done-check (P)**: a closing text that claims deployed / live / in prod (`claimsLive`, not a negation, not a `waiting: deploy|integration` line) for a session's pending integration gets one push per set of pending integrations
   (`claimMessage`: "not live on <hosts> yet; end on STATUS: waiting: deploy <id>"). Dep `pendingLiveOf(session)`.
 - Limits: a catch-up that the runner never queued (cap of 3 reached, "not requested") leaves the host looking live here; the cap already raises its own manager item. Tests: `test/deploy-live.test.js`.
+
+## The single card's right panel (owner, 2026-11-30)
+
+`GET /api/session-panel/<session>` reads the Claude session file: `prompts` (the owner's, newest first, without the ones the AI side
+typed), `files` (`sent` / `edited` / `mentioned`), `links` and `summary` (the last `Summary:` block). The first read takes the newest
+32 MB, later reads only what was appended; subagent lines and compaction summaries are skipped. Other agents get empty lists.
+
+`GET /api/manager/session-decisions?session=&limit=100&auto=0` merges `manager-actions.jsonl`, the suggestion-triage and Opus rows of
+`manager-asks.jsonl`, the manager's answers in `suggestions.jsonl` and `accepted-final.jsonl`, `decidedItems()` and the escalations and
+manager approvals of the merge journals. No `session` = every session. Routine steps (what the lane rules merged or deployed, and
+"continue" replies) are counted in `hidden` and returned only with `auto=1`. The merged list is cached for 20 s.
+

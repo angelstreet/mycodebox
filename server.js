@@ -51,6 +51,8 @@
 //   GET  /api/manager/merge-decisions?limit=50 → newest journal lines first, kind merge only (alias; the journal is manager-decisions.jsonl + the round-7 merge-decisions.jsonl)
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
 //   GET  /api/manager/roundtrips?hours=24 → { summary, records } owner waits per class (owner-roundtrips.jsonl, roundtrips.js)
+//   GET  /api/session-panel/:name → { prompts, files, links, summary } of a Claude session, newest first (the single card's right panel)
+//   GET  /api/manager/session-decisions?session=&limit=100&auto=0 → { items, total, hidden } every decision about a session, or all
 //   GET  /api/manager/decided?hours=24|since=<iso>&limit=100 → { items, summary }: everything the manager answered for the owner (decided.js, OWNER_DECISIONS §15)
 //   POST /api/manager/decided/:id/revert {by?} → merge/push/deploy: sends the revert text to the session (409 unless it is stopped with no draft); other kinds: { draft }
 //   GET  /api/manager/wakes?day=YYYY-MM-DD → {summary, wakes} per wake of the manager agent, from its Claude transcript (manager-wakes.js, cached 60 s)
@@ -149,7 +151,7 @@ import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.j
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
-import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
+import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -186,7 +188,7 @@ import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
-import { timelineOf, effortOf, taskDocsWritten, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
+import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
@@ -209,6 +211,8 @@ import { createTurnMeter, statusMeterLine } from './turn-meter.js';
 import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
+import { createPanelReader } from './session-panel.js';
+import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
 import { createTts, parseRange } from './tts.js';
 import { publicLinks, loadAssetlinks } from './assetlinks.js';
@@ -468,6 +472,7 @@ async function capturePane(session, lines = PANE_LINES) {
 const paneShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) || 1500 });
 const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${session}|${lines}`, () => capturePane(session, lines));
 const transcriptShared = createFileCache({ stat });
+const panelReader = createPanelReader();   // the single card's right panel: prompts, files, links (session-panel.js)
 const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
 
 const lastSendAt = new Map();    // session -> ms epoch
@@ -746,12 +751,13 @@ async function taskDocFiles(session) {
   return out;
 }
 const writtenDocsCache = new Map();   // session id -> { at, files }
+const readTaskDocs = createTaskDocsReader();   // only the appended bytes of each session file (conversation.js)
 async function writtenTaskDocs(sid) {
   if (!sid) return [];
   const hit = writtenDocsCache.get(sid), now = Date.now();
   if (hit && now - hit.at < 30000) return hit.files;
   const file = await findSessionFile(sid).catch(() => null);
-  const files = file ? await taskDocsWritten(file) : [];
+  const files = file ? await readTaskDocs(file) : [];
   writtenDocsCache.set(sid, { at: now, files });
   return files;
 }
@@ -1385,13 +1391,15 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   },
   sendToSession: (name, text) => harnessSend(name, text),
   requestOf: (id) => integrationLane.get(id),
+  requestsOf: (task) => integrationLane.ofTask(task),
+  eventsOf: (task) => tasks.history(task),
   reopen: (task, o) => tasks.reopen(task, o),
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
   log: { error: (...a) => console.error(...a) } });
-// a deferred line whose day came gets its tester even when the task is not deployed again
-setInterval(() => testerWorker.onDue(tasks.read()).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
+// a deferred line whose day came, or a held line whose parts are all in, gets its tester even when the task is not deployed again
+setInterval(() => testerWorker.onDue(tasks.read()).then(() => testerWorker.onHeld(tasks.read())).catch((e) => console.error('[tester]', e.message)), 3600000).unref();
 // Stage 2 trial (owner 2026-11-29, code-review-trial.js): a different model reads each merged diff; rows only, never a block.
 // manager.json `codeReviewTrial`: { mode: off (default) | dry | report, repos, model (fable), maxPerDay (40), risky }.
 const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => liveManagerKey('codeReviewTrial'),
@@ -1513,7 +1521,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   send: async (name, text) => {
     try { await harnessSend(name, text); }
     catch (e) {   // a Mac / remote session has no pane: the manager passes it on with SendMessage
-      await managerEvents.record({ key: `suggestions-triaged:${name}`, title: `${name}: its suggestions were answered (pass it on with SendMessage)`, body: text.slice(0, 1800), url: '/', priority: 'default' });
+      await managerEvents.record({ key: `suggestions-triaged:${name}`, title: `${name}: its suggestions were answered (pass it on with SendMessage)`, body: relayBody(name, text), url: '/', priority: 'default' });
     }
   } });
 // Needs-owner stops of owner-started sessions are checked first (owner-stop-triage.js, owner / manager 2026-11-28): a technical ask goes to the
@@ -1565,7 +1573,7 @@ async function tellBacklog() {
   if (!fresh.length) return;
   for (const b of fresh.slice(0, 10)) {
     await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
-      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
+      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
       url: '/', priority: 'low' }).catch(() => {});
   }
   suggestions.backlogTold(fresh.slice(0, 10));
@@ -1576,16 +1584,31 @@ function closeSuggestion(req, body = {}) {
   const session = String(body.session || ''), n = Number(body.n), outcome = body.outcome, why = String(body.why || '');
   if (!session || !Number.isInteger(n) || !['built', 'dropped'].includes(outcome)) throw httpError(400, 'body: { session, n, outcome: "built" | "dropped", why (required for dropped), by }');
   if (outcome === 'dropped' && !why.trim()) throw httpError(400, 'a dropped suggestion needs its why');
+  if (why.length > CLOSE_WHY_MAX) throw httpError(400, `why is ${why.length} characters, the limit is ${CLOSE_WHY_MAX}: nothing was closed, send a shorter one`);
   const it = suggestions.closeItem(session, n, { outcome, why, by });
   if (!it) throw httpError(404, `no approved, unbuilt suggestion ${n} for ${session}`);
   logEvent({ type: 'suggestion-closed', session, n, outcome, by, why: why.slice(0, 200) });
   return { ok: true, session, n, outcome };
 }
+// The confirmation that an approval reached its Mac session (suggestions.js undelivered). A manager event or a triage message is not one.
+function confirmDelivery(req, body = {}) {
+  const by = actorOf(body);
+  if (by !== 'manager-agent' && !fromOwnerUi(req, by)) throw httpError(403, 'only the manager agent or the owner confirms a delivery');
+  const session = String(body.session || ''), n = Number(body.n), how = String(body.how || '').trim();
+  if (!session || !Number.isInteger(n) || !how) throw httpError(400, 'body: { session, n, how (what shows this session itself got it), by }');
+  if (how.length > CLOSE_WHY_MAX) throw httpError(400, `how is ${how.length} characters, the limit is ${CLOSE_WHY_MAX}: nothing was recorded, send a shorter one`);
+  if (!suggestions.markDelivered(session, n, { how, by })) throw httpError(404, `no undelivered approval ${n} for ${session}`);
+  logEvent({ type: 'suggestion-delivered', session, n, by, how: how.slice(0, 200) });
+  return { ok: true, session, n };
+}
 function deferLine(res, req, body = {}) {
   const by = actorOf(body);
   if (by !== 'manager-agent' && !fromOwnerUi(req, by)) throw httpError(403, 'only the manager agent or the owner defers a task line');
   const r = testerWorker.defer({ ...body, by });
-  if (r.body.ok) logEvent({ type: 'task-line-deferred', task: r.body.task, line: r.body.line, until: r.body.until, by });
+  if (r.body.ok && r.body.released) {
+    logEvent({ type: 'task-part-released', task: r.body.task, part: r.body.released, by });
+    testerWorker.onHeld(tasks.read()).catch((e) => console.error('[tester]', e.message));
+  } else if (r.body.ok) logEvent({ type: 'task-line-deferred', task: r.body.task, line: r.body.line, until: r.body.until, by });
   return json(res, r.status, r.body);
 }
 async function answerParked(req, body = {}) {
@@ -1620,9 +1643,15 @@ async function answerParkedItem(session, n, a, by, via) {
     await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => console.error('[suggestions] new round', e.message));
     const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.`;
     try { await harnessSend(session, text); }
-    catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: text, url: '/', priority: 'default' }).catch(() => {}); }
+    catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: relayBody(session, text), url: '/', priority: 'default' }).catch(() => {}); }
   }
   return { ok: true, session, n, answer: a, parked: suggestions.ownerItems().length };
+}
+// An event body is cut at 300 characters, so the words to pass on give way to how the delivery is recorded.
+function relayBody(session, text) {
+  if (!suggestions.undelivered().some((u) => u.session === session)) return String(text).slice(0, 300);
+  const tail = ' [UNDELIVERED until this session itself has it: SendMessage it (full text: GET /api/suggestions .undelivered), then POST /api/suggestions/delivered {session,n,how,by}]';
+  return `${String(text).slice(0, 300 - tail.length)}${tail}`;
 }
 const heldLine = (h) => (h.state === 'open' ? `${h.open} improvement suggestion(s) to answer: yes or no each` : 'checking for improvement suggestions');
 // A hand-over turn was read: new suggestions become items; a list under a line that is not needs-owner is pushed to the owner at once.
@@ -1702,7 +1731,7 @@ function answerRemote(req, session, by, payload) {
   if (!fromOwnerUi(req, by)) throw httpError(409, `${session} has ${open.length} improvement suggestion(s) only the owner may answer: "${by}" cannot say yes or no for them`);
   if (payload.key !== undefined || !answersOf(payload.keys, open)) throw httpError(400, `a Mac session takes only your yes / no here (open: ${open.join(', ')}), for example "yes ${open[0]}, no to the rest" or "no all"`);
   ownerAnswered(session, String(payload.keys), 'dashboard');
-  managerEvents.record({ key: `suggestions-answered:${session}`, title: `${session}: the owner answered its suggestions (pass it on with SendMessage)`, body: `Owner's words, on the dashboard: "${String(payload.keys).slice(0, 200)}". Still open: ${suggestions.openOf(session).length}.`, url: '/', priority: 'default' }).catch(() => {});
+  managerEvents.record({ key: `suggestions-answered:${session}`, title: `${session}: the owner answered its suggestions (pass it on with SendMessage)`, body: relayBody(session, `Owner's words, on the dashboard: "${String(payload.keys).slice(0, 200)}". Still open: ${suggestions.openOf(session).length}.`), url: '/', priority: 'default' }).catch(() => {});
   return { ok: true, recorded: true, session, open: suggestions.openOf(session).length };
 }
 // Bugs another live session is fixing (handoff.js): no check asks `name` to take them back.
@@ -1734,6 +1763,8 @@ const goalGate = createGoalGate({
 // uncommitted files); a mismatch is told once to the session and the feed. manager.json `doneCheck`: live | dry | off.
 let stopFactsImpl = async () => ({});   // set where the manager is initialised (it needs own-jobs and the lane): stop-state.js facts
 const stopStateMode = () => { try { const m = readManagerConfig().stopState; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } };
+// integrationLane is declared further down; the time box only asks once the server is up
+const laneQueueOf = (n) => { try { return integrationLane.queueSpans(n); } catch { return []; } };
 // Live truth of deploys (deploy-live.js): "deployed" is not "live" while a leased host's restart waits for its catch-up deploy.
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
@@ -1743,7 +1774,7 @@ const doneCheck = createDoneCheck({
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: checkDraft, skipSession: checksSkip,
   testerDoneOf: (n, text) => testerWorker.doneOf(n, text, goals.get(n)),
-  goalEntryOf: (n) => goals.get(n), timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
+  goalEntryOf: (n) => goals.get(n), laneQueueOf, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   listSessions: async () => { const out = []; for (const [name, st] of Object.entries(latest?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
   stateDir: STATE_DIR,
   ignoreBranches: () => { try { const l = readManagerConfig().doneCheckIgnoreBranches; return Array.isArray(l) ? l.map(String) : DEFAULT_IGNORE_BRANCHES; } catch { return DEFAULT_IGNORE_BRANCHES; } },
@@ -2378,9 +2409,18 @@ async function pollOnce() {
 let latest = null; // { at, sessions, status }
 let lastPolled = null; // the last poll's status, kept when `latest` is cleared: enough to find a session's file without waiting on a new poll
 let inflight = null;
+// The poll that finds a changed screen sends it to the viewers, whoever asked for the poll. It stores the new text, so no later poll
+// sees that change: when only tick() sent it, a change found by a request's poll never reached an open card (2026-11-30).
+function sendChanged(names) {
+  for (const name of names) {
+    const c = lastSnapshots.get(name);
+    if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
+  }
+}
 function poll() {
   if (inflight) return inflight;
-  inflight = pollOnce().then((r) => { for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
+  inflight = pollOnce().then((r) => { sendChanged(r.changedSessions);
+    for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
     latest = lastPolled = { at: Date.now(), ...r }; return latest; })
     .finally(() => { inflight = null; });
   return inflight;
@@ -2930,6 +2970,7 @@ async function setSessionMeta(session, body) {
 // Who typed: every send is logged with its actor (the owner's UI sends no `by`, the manager agent sends 'manager-agent').
 // Who typed each prompt (owner 2026-11-22): the AI side's sends, so the reader and the terminal show the owner's own messages apart.
 const promptSenders = createPromptSenders();
+const decisionStore = createDecisionStore({ stateDir: STATE_DIR, stallRecs, readJournal });
 promptSenders.seed(LOG_FILE).catch(() => {});
 // A check of the dashboard itself (done / goal check, rules watch, overlap and checkout guards, bug drain) types into a session: send it and
 // record it as the AI side's (by 'harness'), so the reader and the terminal do not show it as the owner's. Not through logSend: these are
@@ -3508,6 +3549,17 @@ async function handleHttp(req, res) {
     res.writeHead(302, { location: '/files' + file.split('/').map(encodeURIComponent).join('/'), 'cache-control': 'no-store' });
     return res.end();
   }
+  if (req.method === 'GET' && p.startsWith('/api/session-panel/')) {   // the single card's right panel (session-panel.js)
+    const session = decodeURIComponent(p.slice('/api/session-panel/'.length));
+    const sid = (latest || lastPolled || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
+    const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+    if (!file) return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // not a Claude session with a file here
+    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.of(session)) });
+  }
+  if (req.method === 'GET' && p === '/api/manager/session-decisions') {   // every decision about a session, or all of them (session-decisions.js)
+    const q = url.searchParams;
+    return json(res, 200, { ok: true, ...await decisionStore.get({ session: q.get('session') || '', limit: q.get('limit') || 100, auto: q.get('auto') === '1' }) });
+  }
   if (req.method === 'GET' && p === '/api/file') {   // a text file an agent named, for the file panel (file-view.js)
     const session = url.searchParams.get('s') || '', path = url.searchParams.get('p') || '';
     let cwd = '';
@@ -4006,7 +4058,7 @@ async function handleHttp(req, res) {
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
   if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
-    return json(res, 200, { items: suggestions.chipItems(await runningSession()) });
+    return json(res, 200, { items: suggestions.chipItems(await runningSession()), undelivered: suggestions.undelivered() });
   }
   if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems(await runningSession()) });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {
@@ -4017,7 +4069,11 @@ async function handleHttp(req, res) {
     try { return json(res, 200, await answerManagerParked(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
-  if (req.method === 'GET' && p === '/api/suggestions') return json(res, 200, { ...suggestions.list(), backlog: await suggestionBacklog() });
+  if (req.method === 'GET' && p === '/api/suggestions') return json(res, 200, { ...suggestions.list(), backlog: await suggestionBacklog(), undelivered: suggestions.undelivered() });
+  if (req.method === 'POST' && p === '/api/suggestions/delivered') {
+    try { return json(res, 200, confirmDelivery(req, await readJsonBody(req))); }
+    catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
+  }
   if (req.method === 'POST' && p === '/api/suggestions/close') {
     try { return json(res, 200, closeSuggestion(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
@@ -4243,7 +4299,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
       tasks.lane(r, e);
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
       if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) tasks.reopen(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
-      if (e?.final) testerWorker.onLane(r, e).catch((err) => console.error('[tester]', err.message));
+      if (e?.final) testerWorker.onLane(r, e).then(() => testerWorker.onHeld(tasks.read())).catch((err) => console.error('[tester]', err.message));
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
     return integrationHooks.notify(r, e);
@@ -4278,7 +4334,7 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, l
 
 const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
   suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed, { interactive = false } = {}) => { if (!interactive || !isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) return; if (suggestions.openOf(n).length) ownerAnswered(n, text, 'mac'); askReply.heard(n, text, 'mac'); } },
-  stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
+  stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, laneQueueOf, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // POST /api/remote/v1/stops from the Mac Stop hook (token of a `remote` client)
 
@@ -4415,7 +4471,7 @@ server.on('upgrade', (req, socket, head) => {
 const macPanes = new Map();
 async function tick() {
   try {
-    const { status, changedSessions } = await poll();
+    const { status } = await poll();   // changed screens are already sent (sendChanged)
     if (crashResumeEnabled()) await crashResumer.tick(Object.keys(status));
     if (quotaResumeEnabled()) await quotaResumer.tick(Object.keys(status)).catch((e) => console.error('[quota-resume]', e.message));
     await claudeLimitTick(status).catch((e) => console.error('[claude-accounts]', e.message));
@@ -4424,10 +4480,6 @@ async function tick() {
     for (const name of remote.names()) {   // a Mac session's card follows its stops
       const pane = remote.paneText(name);
       if (pane && macPanes.get(name) !== pane) { macPanes.set(name, pane); broadcast(name, { type: 'snapshot', session: name, pane }); }
-    }
-    for (const name of changedSessions) {
-      const c = lastSnapshots.get(name);
-      if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
     }
     transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.

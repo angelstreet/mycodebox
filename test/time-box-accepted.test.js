@@ -2,13 +2,15 @@
 // `STATUS: acknowledged`, because the box only looked at the latest STATUS word. An accepted done closes the box of that task.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { hashToken } from '../lease-routes.js';
 import { createDoneCheck } from '../done-check.js';
+import { laneWaitOf, LANE_WAIT_CAP_MS } from '../status-honesty.js';
 import { createRemoteStops, PREFIX } from '../remote-stops.js';
+import { createIntegrationLane } from '../integration-lane.js';
 
 const HOUR = 3600e3;
 const PARTS = ['a works', 'b is deployed'];
@@ -23,7 +25,7 @@ function harness({ gate = null, parts = PARTS, stateDir = tmp('ghosty-tb-') } = 
     stateDir, git: async () => { throw new Error('no repo'); }, log: { error() {} }, now: () => s.t, mode: () => 'live', timeBoxMode: () => 'live',
     pressure: () => ({ loadPerCore: 0.1, ramAvailPct: 80 }), draftNow: async () => false,
     listDone: async () => (/^STATUS: done/m.test(s.text) ? [row()] : []), listSessions: async () => [row()], liveNames: async () => ['k'],
-    goalEntryOf: () => s.entry, goalGate: gate || { forget: async () => {}, evaluate: async () => null, sent: async () => {} },
+    goalEntryOf: () => s.entry, laneQueueOf: () => s.queue || [], goalGate: gate || { forget: async () => {}, evaluate: async () => null, sent: async () => {} },
     send: async (n, x) => { s.sent.push(x); }, record: async (e) => { s.events.push(e.key); },
   });
   let w = make();
@@ -82,6 +84,68 @@ test('controls: a done that was not accepted, no done at all, and a new task und
   next.entry = { ...next.entry, at: new Date(next.t).toISOString() };
   await next.say('STATUS: running: pid 2', 2 * HOUR);
   assert.equal(next.wakes(), 1, 'the new task has its own box');
+});
+
+test('time queued in the lane is not on the clock: no wake until the box is spent without it', async () => {
+  const s = harness();                                         // the goal is half a box old
+  const from = s.t;
+  s.queue = [[from, null]];                                    // still queued
+  await s.say('STATUS: waiting: integration int-0a1b', HOUR * 0.9);
+  assert.equal(s.wakes(), 0);
+  s.queue = [[from, s.t]];                                     // started: 0.9 h excluded, 0.5 h on the clock
+  await s.say('STATUS: running: pid 1', HOUR * 0.4);
+  assert.equal(s.wakes(), 0);
+  await s.say('STATUS: running: pid 1', HOUR * 0.2);           // 1.1 h on the clock
+  assert.equal(s.wakes(), 1);
+});
+
+test('the excluded wait is capped: a request queued for ever still ends the box', async () => {
+  const s = harness();
+  s.queue = [[s.t, null]];
+  await s.say('STATUS: running: pid 1', HOUR * 1.4);           // 1.9 h old, at most 1 h (the box) excluded
+  assert.equal(s.wakes(), 0);
+  await s.say('STATUS: running: pid 1', HOUR * 0.2);
+  assert.equal(s.wakes(), 1);
+});
+
+test('laneWaitOf: only after the goal start, overlaps once, never over the box or 2 h', () => {
+  assert.equal(laneWaitOf([], 0, HOUR, HOUR), 0);
+  assert.equal(laneWaitOf([[-HOUR, 10]], 0, HOUR, HOUR), 10, 'the part before the goal does not count');
+  assert.equal(laneWaitOf([[-HOUR, -10]], 0, HOUR, HOUR), 0);
+  assert.equal(laneWaitOf([[50, 80], [10, 60], [20, 30], [90, null]], 0, 100, HOUR), 80);
+  assert.equal(laneWaitOf([[0, null]], 0, 9 * HOUR, HOUR / 2), HOUR / 2);
+  assert.equal(laneWaitOf([[0, null]], 0, 9 * HOUR, 6 * HOUR), LANE_WAIT_CAP_MS);
+});
+
+test('lane.queueSpans: queued -> start, still queued, cancelled in the queue; the --for session is the one waiting', (t) => {
+  const stateDir = tmp('ghosty-tb-lane-'), at = (m) => new Date(Date.UTC(2026, 0, 1, 10, m)).toISOString(), ms = (m) => Date.parse(at(m));
+  mkdirSync(join(stateDir, 'integration'), { recursive: true });
+  const rec = (n, o) => JSON.stringify({ id: `int-${n}`, seq: n, repo: 'r', branch: `b${n}`, target: 'main', session: 'k', forSession: null, state: 'merged', createdAt: at(n), updatedAt: at(n), startedAt: null, endedAt: null, steps: [], ...o });
+  writeFileSync(join(stateDir, 'integration', 'requests.jsonl'), [rec(1, { startedAt: at(40), endedAt: at(45) }), rec(2, { state: 'cancelled', endedAt: at(9) }),
+    rec(3, { state: 'queued', settleUntil: '2999-01-01T00:00:00.000Z' }), rec(4, { session: 'manager', forSession: 'k', startedAt: at(6), endedAt: at(7) }), rec(5, { session: 'other', startedAt: at(50) })].join('\n') + '\n');
+  const lane = createIntegrationLane({ stateDir, config: { repos: {} }, notify: () => {} });
+  lane.start(); t.after(() => lane.stop());
+  assert.deepEqual(lane.queueSpans('k').sort((a, b) => a[0] - b[0]), [[ms(1), ms(40)], [ms(2), ms(9)], [ms(3), null], [ms(4), ms(6)]]);
+});
+
+test('Mac stop hook: a session whose merge sat queued is not told yet', async (t) => {
+  const dir = tmp('ghosty-tb-macq-'), token = 'tok-tbox-0123456789abcdef';   // leak-scan: allow (fake test token)
+  writeFileSync(join(dir, 'clients.json'), JSON.stringify({ clients: [{ name: 'mac-a', sha256: hashToken(token), remote: true }] }));
+  const clock = Date.now(), entry = { goal: 'ship it', parts: PARTS, timeBoxMs: HOUR, at: new Date(clock - 1.5 * HOUR).toISOString() };
+  const manager = { sessionOn: () => true, observe() {}, pendingIdOf: () => null, forget() {}, setRemoteHooks() {}, cancelAuto() {}, stallOf: () => null, triageOf: () => null, autoOf: () => null };
+  let queue = [[clock - HOUR, null]];
+  const remote = createRemoteStops({ manager, dir, stateDir: dir, goals: { get: () => entry, capture() {} }, timeBoxMode: () => 'live', laneQueueOf: () => queue, now: () => clock, graceMs: 100, pollWaitMs: 100 });
+  const server = http.createServer((req, res) => { remote.handle(req, res); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const base = `http://127.0.0.1:${server.address().port}${PREFIX}`, headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const stop = async (n) => {
+    const posted = await (await fetch(`${base}/stops`, { method: 'POST', headers, body: JSON.stringify({ machine: 'mac-test', project: 'demo', session_id: `sid-q${n}-aaaaaaaa`, session_name: `q${n}`, text: ACK }) })).json();
+    return String((await (await fetch(`${base}/stops/${posted.id}/answer?wait=1`, { headers })).json()).answer || '');
+  };
+  assert.doesNotMatch(await stop(1), /Time box reached/, '90 min old, 60 of them queued');
+  queue = [];
+  assert.match(await stop(2), /Time box reached/, 'control: nothing queued');
 });
 
 test('Mac stop hook: no time-box answer after an accepted done; an open Mac session still gets one', async (t) => {

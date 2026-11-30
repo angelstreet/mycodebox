@@ -118,3 +118,35 @@ test('found bugs: rows come from the cache until the file changes; an outside ap
   writeFileSync(file, '');
   assert.deepEqual(await fb.list({ limit: 50 }), [], 'a truncation');
 });
+
+test('task docs: the incremental reader returns what taskDocsWritten returns, through appends, a sliding window, a cut match, a rewrite and a truncation', async () => {
+  const { taskDocsWritten, createTaskDocsReader } = await import('../conversation.js');
+  const { readFileSync } = await import('node:fs');
+  const dir = makeTmpDir('convo-'), f = join(dir, 's.jsonl');
+  const W = 4096;   // a small window, so docs slide out of it
+  const read = createTaskDocsReader(W, { overlap: 512 });
+  const doc = (n) => `{"type":"assistant","message":{"content":[{"type":"tool_use","input":{"file_path":"/w/r${n % 7}/docs/tasks/TASK-${n % 5}-é.md"}}]}}\n`;
+  const noise = (n) => `{"type":"user","message":{"content":"${'x'.repeat(n)}"}}\n`;
+  writeFileSync(f, '');
+  let rnd = 7; const next = () => (rnd = (rnd * 1103515245 + 12345) % 2147483648);
+  for (let i = 0; i < 300; i++) {
+    const k = next() % 10;
+    if (k < 4) appendFileSync(f, doc(next()));
+    else if (k < 9) appendFileSync(f, noise(next() % 900));
+    else {   // one line written in two parts: the reader runs between them (a match cut by the old end)
+      const line = doc(next()); const cut = 20 + (next() % (line.length - 30));
+      appendFileSync(f, line.slice(0, cut));
+      assert.deepEqual(await read(f), await taskDocsWritten(f, W), `step ${i} (half line)`);
+      appendFileSync(f, line.slice(cut));
+    }
+    assert.deepEqual(await read(f), await taskDocsWritten(f, W), `step ${i}`);
+  }
+  assert.ok((await read(f)).length > 1, 'the window held several docs');
+  assert.ok((await read(f)).some((p) => p.includes('é')), 'a UTF-8 path comes back as UTF-8');
+  const whole = readFileSync(f, 'utf8');
+  writeFileSync(f, whole.slice(0, whole.length >> 1));   // truncated
+  assert.deepEqual(await read(f), await taskDocsWritten(f, W), 'truncated');
+  writeFileSync(f, doc(3) + noise(10));                  // rewritten, shorter
+  assert.deepEqual(await read(f), await taskDocsWritten(f, W), 'rewritten');
+  assert.deepEqual(await read(join(dir, 'missing.jsonl')), []);
+});
