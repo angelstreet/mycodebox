@@ -7,8 +7,17 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A mycodebox deploy no longer fails when two git fetches collide** — the live checkout's fetch is tried again after a ref-lock race instead of refusing the deploy · area: integration
+- **The `cbsession -x` dry run works in sessions that may not start workers** — a tester can now check the launch command; real starts are still refused, and such a dry run writes to a temp folder, not over a session's own prompt files · area: harness
+
+- **Linking a fix shows every earlier failure it will clear** — the follow-up's tester and the link reply now list them all, and a tester's pass no longer clears a failure that arrived after it was briefed · area: harness
+
+- **A builder stays open while its code is unchecked** — it was still closed after six hours when its tester said nothing or never started; it now stays until the code gets a verdict, and the manager is told at once about a failed start · area: testing
+
+- **A later change that adds a code file is tested again** — after an earlier pass, a merge that only added new code got no tester, though a new file can change how things behave; new docs and tests are still skipped · area: testing
 
 - **A session waiting on its integration hears the result within a minute** — a result kept back because the session read as busy now goes in once the session has sat idle at its prompt for a minute, instead of after 5; a held one is logged with the reason · area: integration
+
+- **No "needs you" pop-up for a question its starter answers** — the dashboard's toast and browser notification now follow the NEEDS YOU list, so a session asking its starter (or the manager) no longer pops "needs you" on your screen · area: dashboard
 
 - **Copied browser details no longer make a script count as you** — a script on the dashboard's own machine that faked them closed a money question; an answer or approval now counts only from another device, directly or through Tailscale's proxy (a browser on that machine itself needs `GHOSTY_OWNER_LOCAL=allow`) · area: needs-you
 
