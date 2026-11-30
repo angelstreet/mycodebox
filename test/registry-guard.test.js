@@ -5,7 +5,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createServer } from 'node:net';
 import { LIVE_STATE_DIR, registryRefused, sshRun } from '../leases.js';
+import { loadLeaseStats } from '../lease-stats.js';
+import { execFileSync } from 'node:child_process';
 import { defaultRegistry } from '../deploy-runner.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -57,4 +60,67 @@ test('a real server.js on a temp state dir never runs ssh to the registry', asyn
     const toRegistry = ssh.calls().filter((c) => /vpt-lease|proxmox/.test(c));
     assert.deepEqual(toRegistry, [], `ssh to the registry from a test server:\n${toRegistry.join('\n')}`);
   } finally { srv.kill('SIGTERM'); }
+});
+
+// 2026-11-30: DEPLOY_REGISTRY lifted the refusal, but sshRun ignored it, so a test server with a fake registry ran ssh to the real one.
+const fakeRegistry = () => {
+  const dir = tmp('fake-reg-'), log = join(dir, 'calls'), cmd = join(dir, 'registry');
+  writeFileSync(cmd, `#!/bin/sh\necho "$@" >> ${JSON.stringify(log)}\necho '{"leases":[],"deploys":[]}'\n`); chmodSync(cmd, 0o755);
+  return { env: JSON.stringify([cmd, 'pre']), calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : []) };
+};
+const withEnv = async (set, fn) => {
+  const saved = { ...process.env };
+  try { Object.assign(process.env, set); await fn(); } finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); }
+};
+
+test('a fake DEPLOY_REGISTRY is the only registry sshRun reaches; a broken value refuses instead of falling back to ssh', async () => {
+  const ssh = fakeSsh(), reg = fakeRegistry();
+  await withEnv({ PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: tmp('state-'), DEPLOY_REGISTRY: reg.env, GHOSTY_REAL_REGISTRY: '1' }, async () => {
+    assert.equal((await sshRun(['release', 'l1', '--reason', 'two words'])).code, 0);
+    assert.deepEqual(reg.calls(), ['pre release l1 --reason two words']);
+    for (const bad of ['not json', '[]', '"ssh"', '[1]']) {
+      process.env.DEPLOY_REGISTRY = bad;
+      const r = await sshRun(['list', '--json']);
+      assert.equal(r.code, 1, bad); assert.match(r.stderr, /DEPLOY_REGISTRY is not a JSON command array/);
+    }
+    assert.deepEqual(ssh.calls(), [], 'no ssh at all');
+  });
+});
+
+test('the lease statistics read no registry audit over ssh next to a fake registry or on a temp state dir', async () => {
+  const ssh = fakeSsh(), stateDir = tmp('state-');
+  await withEnv({ PATH: `${ssh.bin}:${process.env.PATH}` }, async () => {
+    assert.throws(() => loadLeaseStats({ stateDir, env: { GHOSTY_STATE_DIR: stateDir } }), /registry audit not read: no deploy registry/);
+    assert.throws(() => loadLeaseStats({ stateDir, env: { GHOSTY_STATE_DIR: stateDir, DEPLOY_REGISTRY: '["fake"]' } }), /registry audit not read: DEPLOY_REGISTRY is set/);
+    assert.deepEqual(ssh.calls(), [], 'no ssh at all');
+  });
+});
+
+test('a real server.js with a fake registry reads only the fake, bug intake included; without one the intake reads nothing', async () => {
+  const root = join(import.meta.dirname, '..');
+  const rev = (r) => execFileSync('git', ['rev-parse', '--verify', '-q', r], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  let sha; try { sha = rev('origin/main'); } catch { sha = rev('HEAD'); }   // the proof gate takes a commit of origin/main
+  for (const withFake of [true, false]) {
+    const ssh = fakeSsh(), reg = fakeRegistry(), state = tmp('srv-state-'), client = join(ssh.bin, 'client-calls');
+    // the installed client, as bug intake would find it on PATH: it talks to the real registry
+    writeFileSync(join(ssh.bin, 'vpt-lease'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(client)}\n`); chmodSync(join(ssh.bin, 'vpt-lease'), 0o755);
+    const sock = tmp('tmux-');
+    const port = await new Promise((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+    const env = { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: state, TMUX_TMPDIR: sock, PORT: String(port), TLS_PORT: '0', DEPLOY_POLL_MS: '200', BUG_REPO_VIRTUALPYTEST_DIR: join(state, 'none'), GHOSTY_BUG_DRAIN_ON_BLOCKING: '0' };
+    delete env.TMUX; delete env.DEPLOY_REGISTRY; delete env.GHOSTY_REAL_REGISTRY; if (withFake) env.DEPLOY_REGISTRY = reg.env;
+    const srv = spawn(process.execPath, ['server.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; srv.stdout.on('data', (b) => { out += b; }); srv.stderr.on('data', (b) => { out += b; });
+    try {
+      const end = Date.now() + 30000;
+      while (!/listening on/.test(out)) { assert.ok(Date.now() < end && srv.exitCode == null, `server did not start:\n${out.slice(-800)}`); await new Promise((r) => setTimeout(r, 100)); }
+      const r = await fetch(`http://127.0.0.1:${port}/api/bugs`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 'zz-filer', title: 'fake device stuck', why: 'host-or-device', reason: 'the fake device is offline',
+        checkedMain: sha, error: 'fake error text', tried: 'ran the fake repro twice', repro: 'run the fake', endpoint: '/fake' }) });
+      assert.equal(r.status, 200, await r.text());
+      await new Promise((res) => setTimeout(res, 3000));
+      assert.deepEqual(ssh.calls().filter((c) => /vpt-lease|proxmox/.test(c)), [], 'ssh to the registry');
+      assert.ok(!existsSync(client), `the installed lease client ran: ${existsSync(client) ? readFileSync(client, 'utf8') : ''}`);
+      if (withFake) assert.ok(reg.calls().some((c) => c.startsWith('pre inventory ')), `the intake did not ask the fake:\n${reg.calls().join('\n')}`);
+      else assert.deepEqual(reg.calls(), []);
+    } finally { srv.kill('SIGTERM'); try { execFileSync('tmux', ['kill-server'], { env, stdio: 'ignore' }); } catch {} }
+  }
 });

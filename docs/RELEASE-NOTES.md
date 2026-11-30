@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A test copy of the dashboard no longer reaches the real lab reservation list** — with a fake list configured, the lease reads and releases, the bug intake and the lease statistics now use the fake or nothing · area: leases
+
 - **A tester can end done after a reopen verdict** — the status check read the tested task's lines as the tester's own, so a correct reopen could never close; it now goes by the recorded verdict · area: sessions
 
 - **An unsent queued message is no longer recorded as delivered** — when an interrupted send stays in the input box (a person added to it, or Enter did not take), the log now says unsent · area: sessions

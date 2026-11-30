@@ -111,7 +111,7 @@ import { readFile, writeFile, stat, readdir, mkdir, open as openFile } from 'nod
 import { appendFile, existsSync, readFileSync, statSync, createReadStream, writeFileSync, renameSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir, hostname, loadavg, cpus, tmpdir } from 'node:os';
-import { createLeaseStore, sshRun as leaseRun } from './leases.js';
+import { createLeaseStore, sshRun as leaseRun, registryRefused } from './leases.js';
 import { createLeaseWatch } from './lease-watch.js';
 import { createHolderReaper } from './lease-holder-reaper.js';
 import { createLeaseClientSync } from './lease-client-sync.js';
@@ -1060,7 +1060,14 @@ let invCache = { at: 0, inv: '', held: '' };
 async function leaseInventoryText() {
   if (Date.now() - invCache.at < 60000) return invCache;
   try {
-    const run = async (a) => (await exec('vpt-lease', a, { timeout: 20000 })).stdout;
+    // the installed client reaches the real registry: a copy with a fake one, or none, goes through leaseRun like every other read
+    const local = !process.env.DEPLOY_REGISTRY && !registryRefused();
+    const run = async (a) => {
+      if (local) return (await exec('vpt-lease', a, { timeout: 20000 })).stdout;
+      const r = await leaseRun(a);
+      if (r.code !== 0) throw new Error(r.stderr || `exit ${r.code}`);
+      return r.stdout;
+    };
     invCache = { at: Date.now(), inv: await run(['inventory', process.env.BUG_DRAIN_LEASE_ENV || 'node1-vpt']), held: await run(['list']) };
   } catch { invCache = { at: Date.now(), inv: '', held: '' }; }
   return invCache;

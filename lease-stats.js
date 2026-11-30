@@ -4,6 +4,7 @@
 //   unknown holders: leases whose agent ghosty cannot identify (neither a session nor a platform agent; lease-watch.json days[date]); target 0.
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { registryRefused } from './leases.js';
 import { join } from 'node:path';
 
 export const P95_TARGET_MIN = 10;
@@ -50,6 +51,9 @@ export function loadLeaseStats({ stateDir, now = Date.now(), env = process.env }
   let audit = '';
   if (env.LEASE_AUDIT_FILE) audit = readIf(env.LEASE_AUDIT_FILE);
   else {
+    // no ssh from a copy on another state dir, nor next to a fake registry (its audit is LEASE_AUDIT_FILE)
+    const off = env.DEPLOY_REGISTRY ? 'DEPLOY_REGISTRY is set, LEASE_AUDIT_FILE is not' : registryRefused(env);
+    if (off) throw new Error(`registry audit not read: ${off}`);
     const r = spawnSync('ssh', ['-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'proxmox', 'cat ~/agent-leases/deploys.jsonl'], { encoding: 'utf8', timeout: 20000, maxBuffer: 16 << 20 });
     if (r.error || r.status !== 0) throw new Error(`registry audit unreadable (${r.error?.code || r.stderr?.trim().slice(0, 80) || `exit ${r.status}`})`);
     audit = r.stdout;
