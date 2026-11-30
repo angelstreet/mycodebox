@@ -135,7 +135,8 @@ the one delivering code nor code review nor integrating". Measured on 2026-11-29
 85 min (`int-1a2292ba3566daaa1`: 8 restarts, 55 min in the turn, the review re-run each time main moved).
 (A request resumed after a restart counts from its last turn: the cut turn ran on the old process.) With
 `uiReviewInTurn: 'never'` live from 23:12Z, the first 15 virtualpytest merges (to 2026-11-30 00:54Z): median 0.6 min, p90 1.1, max 2.4; the 3 with a UI review 0.8 min.
-The day before (11-29, whole day): n=254, median 0.66, p90 6.1, UI subset n=56 median 5.6 min. The 20-request mark waits for the morning queue.
+The first 20 (to 2026-11-30 06:07Z): median 0.51 min, p90 1.5, max 2.4; the 4 with a UI review 0.9 min. Target "median under 2 min over 20" met.
+The day before (11-29, whole day, same script): n=254, median 0.66, p90 6.1, UI subset n=56 median 5.6 min.
 
 Main is the dev environment. Nothing slow waits in front of the merge. A break is detected, has a named owner, and is fixed
 forward or reverted.
