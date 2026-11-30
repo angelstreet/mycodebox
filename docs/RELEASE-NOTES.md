@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A long send that worked now says so** — the reply lacked its "submitted" confirmation because an empty input box was read as unreadable · area: sessions
 - **A message sent to a session is no longer left typed and unsent** — a dashboard restart between typing and Enter left it in the input box, and a queued one could then arrive twice. Restarts now wait for sends in progress, and an interrupted send is submitted once, never when a person added text · area: sessions
 
 - **The Focus chip stays on screen on narrow phones** — at 360 to 390 px it and its hidden count were pushed out of the top bar by the other chips · area: needs-you

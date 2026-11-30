@@ -160,7 +160,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
-import { createSendJournal, boxContent } from './send-journal.js';
+import { createSendJournal, promptDraft } from './send-journal.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -514,7 +514,7 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const long = lines.length > 1 || text.length > 200;
     // the whole box first: a tall draft is outside what inputBox() looks at, and read as "submitted"
-    const draftNow = async () => { try { const pane = (await capturePane(session, 30)).split('\n'); return boxContent(pane) || inputBox(pane).draft; } catch { return null; } };
+    const draftNow = async () => { try { return promptDraft(await capturePane(session, 30)); } catch { return null; } };
     const pressEnter = () => exec(TMUX, ['send-keys', '-t', tgt(session), 'Enter']);
     // A long paste arrives in chunks: wait until the pane stops changing (bounded by the chunk count) before the Enter. Short text: as before.
     if (long) { await sleep(400); await waitSettled({ capture: () => capturePane(session, 30), sleep, budgetMs: settleBudgetMs(text) }); }

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createSendJournal, boxContent, matchDraft } from '../send-journal.js';
+import { createSendJournal, boxContent, matchDraft, promptDraft } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
 import { confirmDelivered, verifyDelivered } from '../send-verify.js';
 
@@ -197,4 +197,11 @@ test('the immediate Enter retry also leaves a box a person added to', async () =
     assert.equal(enters, 0);
     if (run === confirmDelivered) assert.equal(out.submitted, false);
   }
+});
+
+test('promptDraft: an emptied box reads as submitted, not as unreadable', async () => {
+  assert.equal(promptDraft(EMPTY), '');
+  assert.equal(promptDraft('$ ls\n'), null);
+  const r = await confirmDelivered({ text: MSG, draftNow: async () => promptDraft(EMPTY), pressEnter: async () => {}, sleep: async () => {} });
+  assert.equal(r.submitted, true);
 });
