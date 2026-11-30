@@ -1183,14 +1183,18 @@ const leaseLiveness = createLiveness({ ready: () => listOk && !!latest?.status, 
 // The central lease service (round 10) is always constructed: lease clients in shadow mode report to it even while the
 // dashboard reads the legacy registry. `leaseAuthority` only decides which one the dashboard, the deploy runner and the
 // manager trust. Unknown liveness (undefined) never releases anything.
+// TASK-276 G1: manager.json `perTargetQueues` (default on; false = the old two lanes per env) drives both the registry rule and the runner keys.
+const serverBoxesCfg = () => { try { const b = JSON.parse(readFileSync(managerConfigFile, 'utf8')).serverBoxes; if (b && typeof b === 'object' && !Array.isArray(b)) return b; } catch { /* default */ } return { 'node1-vpt': ['vpt-pi1', 'vpt-pi4'] }; };   // per env: boxes that run a secondary server
+const perTargetQueuesOn = () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).perTargetQueues !== false; } catch { return true; } };
 const leaseService = createLeaseService({ dir: join(STATE_DIR, 'leases'), now: Date.now, sessions: { isAlive: leaseLiveness.isAlive, trackable: leaseLiveness.trackable, priority: (name) => sessionMeta.priorityIfKnown(name) },
   onEvent: (ev) => onLeaseEvent(ev).catch((e) => console.error('[lease] event', e.message)),
   config: { envs: (process.env.LEASE_ENVS || '').split(',').map((x) => x.trim()).filter(Boolean),
+    perTargetDeploys: perTargetQueuesOn, serverBoxes: serverBoxesCfg,
     ...(leaseServiceIsAuthority ? {} : { notAuthority: { authority: leaseAuthority === 'legacy' ? 'the legacy registry' : 'the registry host service (reached through the ssh vpt-lease wrapper)' } }) } });
 const leaseSource = createLeaseSource({ authority: leaseAuthority, legacy: { store: leaseStore, registry: defaultDeployRegistry() }, getService: () => leaseService });
 const leaseTracker = createSessionTracker({ source: leaseSource });
 const deployRunner = createDeployRunner({
-  stateDir: STATE_DIR, alert, isEnabled: deployRunnerOn,
+  stateDir: STATE_DIR, alert, isEnabled: deployRunnerOn, perTargetQueues: perTargetQueuesOn, serverBoxes: serverBoxesCfg,
   // runner off + a request without --approved: a manager item (feed event, no owner push), never an owner tap (§19); `opsToManager: false` reverts
   managerItem: (e) => { let on = true; try { on = JSON.parse(readFileSync(managerConfigFile, 'utf8')).opsToManager !== false; } catch { /* default on */ } if (!on) return alert(e.key.replace(/manager-item$/, 'approve'), { ...e, priority: 'high', ntfyTags: 'warning' }, 0); managerEvents.record({ ...e, at: new Date().toISOString() }).catch((err) => console.error('[deploy-approve]', err.message)); }, registry: leaseSource.deployRegistry(), catchUp: leaseSource.authority() !== 'central',
   pollMs: Number(process.env.DEPLOY_POLL_MS || 30000), timeoutMs: Number(process.env.DEPLOY_TIMEOUT_MS || 11 * 60 * 1000),

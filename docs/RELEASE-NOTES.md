@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A server deploy now also waits for a deploy of the Pis that run a secondary server (and the other way round)** — they share one code tree there; the box list is the `serverBoxes` key of manager.json per environment (default vpt-pi1 and vpt-pi4) · area: deploy
+
+- **A host deploy no longer blocks a server deploy of the same environment** — the deploy queue now has one lane per target (server, frontend, each host); a full deploy waits for all of them and holds them; `perTargetQueues: false` in manager.json restores the two lanes per environment · area: deploy
+
 - **A tester's checklist is no longer cut without saying so** — a suggestion was cut at 300 characters when saved, so a tester read half a sentence as the whole point; it is now kept up to 1500, and any wording that still hits a limit ends on a whole word with `… [cut]` (older saved items are marked once; their lost words are gone) · area: tester
 
 - **A line saying nothing is left no longer counts as work left** — the done check sent back a finished session whose summary said "Leftovers and unverified items: none. I found no new bugs."; real items on such a line are still caught · area: done-check
