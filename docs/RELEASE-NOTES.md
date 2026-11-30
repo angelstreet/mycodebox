@@ -7,6 +7,12 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **Merge results for focus projects always reach the manager** — with Focus projects on, a VirtualPyTest or codebox result asked for by a session started in another project's folder was held back · area: needs-you
+- **A restored session keeps its project** — Focus projects still knows the project declared at its start after Resume or an account swap; another session reusing the name gets nothing · area: needs-you
+
+- **Focus can be turned back on from the dashboard** — a "Focus off" chip names the listed projects and turns it on (two taps), changing only that setting · area: needs-you
+
+- **A long send that worked now says so** — the reply lacked its "submitted" confirmation because an empty input box was read as unreadable · area: sessions
+- **A message sent to a session is no longer left typed and unsent** — a dashboard restart between typing and Enter left it in the input box, and a queued one could then arrive twice. Restarts now wait for sends in progress, and an interrupted send is submitted once, never when a person added text · area: sessions
 
 - **The Focus chip stays on screen on narrow phones** — at 360 to 390 px it and its hidden count were pushed out of the top bar by the other chips · area: needs-you
 

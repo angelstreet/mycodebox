@@ -1,0 +1,155 @@
+// A delivery is "paste, wait, Enter". On 2026-11-30 two messages stayed typed and unsent because a restart (SIGTERM) landed between the paste and
+// the Enter: the process that knew about the text was gone (a queued send at 23:32:58 UTC the day before, later delivered a second time; and an
+// integration return notice at 00:28:45 UTC). So every delivery is written to <state>/send-journal.json BEFORE it is typed and
+// removed once it left the input box. Shutdown waits for the ones being typed (idle()); sweep() finishes the ones a restart or a swallowed Enter
+// left behind, with ONE Enter, and only when the WHOLE box is exactly what we typed: a box holding anything a person typed is never submitted.
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { stripAnsi, inputBox } from './stall.js';
+
+export const TTL_MS = 24 * 3600 * 1000;
+// "[Pasted text #1]" does not show its content, so it counts as ours only shortly after we pasted.
+export const PLACEHOLDER_MS = 10 * 60 * 1000;
+export const UNREADABLE_MS = 10 * 60 * 1000;   // no box to read for this long (a shell, a menu): forget the record, type nothing
+export const BLOCK_MS = 2 * 60 * 1000;         // how long an unexamined record keeps the send queue from typing on top of it
+// A person can type the same short words themselves ("continue", "1"), and after an Enter of ours the same text in the box later is likely a
+// history recall: both count as ours only for a moment.
+export const SHORT_CHARS = 20;
+export const SHORT_MS = 60 * 1000;
+export const ENTERED_MS = 2 * 60 * 1000;
+
+const BOX_RULE = /^[─━]{4,}/;                  // column 0: rule-like lines inside a pasted text are indented by the box
+const GLYPH = /^[❯›>]\s?/;
+
+// The WHOLE content of the input box (every wrapped row, dim suggestion text left out): '' when empty, null when no box can be read.
+// stall.js inputBox() reads the first row only, within the last 14 lines: too little to say a box is ours and nothing else.
+export function boxContent(rawLines) {
+  const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
+  while (plain.length && !plain[plain.length - 1]) plain.pop();
+  const rules = [];
+  for (let i = 0; i < plain.length; i++) if (BOX_RULE.test(plain[i])) rules.push(i);
+  for (let k = rules.length - 1; k > 0; k--) {
+    const top = rules[k - 1], bottom = rules[k];
+    if (plain.length - bottom > 14) break;     // too far above the bottom to be the live box
+    if (!GLYPH.test(plain[top + 1] || '') || top + 1 >= bottom) continue;
+    return rawLines.slice(top + 1, bottom)
+      .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return n ? t : t.replace(GLYPH, ''); })
+      .map((l) => l.trim()).filter(Boolean).join('\n');
+  }
+  return null;
+}
+
+// What the Enter check reads: the whole box ('' = empty, so the text left it), else stall.js's one-row reading; null = cannot tell.
+export function promptDraft(pane) {
+  const rows = String(pane).split('\n');
+  return boxContent(rows) ?? inputBox(rows).draft;
+}
+
+const squash = (s) => String(s || '').replace(/\s+/g, '');
+const IMAGE_PATH = /@?[^\s@]*\/[^\s]*\.(?:png|jpe?g|gif|webp)\b/gi;
+const PASTE_ONLY = /^\[Pasted text #\d+(?: \+(\d+) lines)?\]$/;
+
+// 'ours'  the box holds exactly what we typed          'mixed' our text plus something else (a person added to it)
+// 'other' the box holds something else, or nothing
+export function matchDraft(box, text, { ageMs = 0 } = {}) {
+  const have = squash(box), want = squash(text);
+  if (!have || !want) return 'other';
+  if (have === want) return 'ours';
+  const images = (s) => s.replace(/\[Image#\d+\]/g, '\u0001');
+  const wantImages = squash(String(text).replace(IMAGE_PATH, '\u0001'));
+  if (wantImages.includes('\u0001') && images(have) === wantImages) return 'ours';
+  const paste = String(box).trim().match(PASTE_ONLY);
+  if (paste) return ageMs <= PLACEHOLDER_MS && Number(paste[1] || 0) === String(text).replace(/\n+$/, '').split('\n').length - 1 ? 'ours' : 'other';
+  if (have.includes(want.slice(0, 40)) || /\[Pastedtext#\d+/.test(have)) return 'mixed';
+  return 'other';
+}
+
+// deps: capture(session) -> pane text with ANSI; pressEnter(session); exists(session) -> bool;
+// onResolved(record, outcome) for a delivery that was interrupted or left unsent:
+//   'resubmitted' we pressed Enter and the box let go     'gone'      it was pasted and has left the box since (someone else sent or cleared it)
+//   'edited'      a person added to it: left alone        'stuck'     still there after our one Enter
+//   'not_typed'   it never reached the box (deliver again is safe)
+export function createSendJournal({ file = null, now = Date.now, capture, pressEnter, exists = async () => true,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), onResolved = () => {}, log = () => {}, stableMs = 600, graceMs = 1500 } = {}) {
+  let records = [];   // { id, session, text, keys, by, queueId, at, touched, phase: typing|pasted|entered, resubmitted }
+  const live = new Set();   // ids a send of THIS process is still typing or checking: the sweep leaves them alone
+  let sweeping = null;
+  const save = () => {
+    if (!file) return;
+    try { writeFileSync(`${file}.tmp`, JSON.stringify({ records }), { mode: 0o600 }); renameSync(`${file}.tmp`, file); }
+    catch (e) { log({ type: 'send-journal-save-failed', error: String(e?.message || e).slice(0, 160) }); }
+  };
+  const orphans = new Set();   // ids read back from the file: the process that typed them is gone
+  if (file) {
+    try { const j = JSON.parse(readFileSync(file, 'utf8')); records = (j.records || []).filter((r) => r?.id && r.session && typeof r.text === 'string'); } catch { /* none yet */ }
+  }
+  records.forEach((r) => orphans.add(r.id));
+  const find = (id) => records.find((r) => r.id === id);
+  const drop = (id) => { live.delete(id); const n = records.length; records = records.filter((r) => r.id !== id); if (records.length !== n) save(); };
+  const mark = (id, patch) => { const r = find(id); if (r) { Object.assign(r, patch, { touched: now() }); save(); } };
+  const resolve = async (r, outcome) => {
+    drop(r.id);
+    try { await onResolved(r, outcome); } catch (e) { log({ type: 'send-journal-resolve-failed', session: r.session, error: String(e?.message || e).slice(0, 160) }); }
+  };
+
+  const readBox = async (session) => { try { return boxContent(String(await capture(session)).split('\n')); } catch { return null; } };
+
+  async function examine(r) {
+    const age = now() - r.at;
+    if (age > TTL_MS || !(await exists(r.session))) return drop(r.id);
+    if (!r.resubmitted && ((r.phase === 'entered' && age > ENTERED_MS) || (squash(r.text).length < SHORT_CHARS && age > SHORT_MS))) return drop(r.id);
+    const box = await readBox(r.session);
+    // no box to read (another agent's screen, a menu): after our own Enter there is nothing left to check
+    if (box === null) { if ((r.phase === 'entered' && !orphans.has(r.id)) || age > UNREADABLE_MS) drop(r.id); return; }
+    const m = matchDraft(box, r.text, { ageMs: age });
+    if (m !== 'ours') {
+      if (r.resubmitted) return resolve(r, 'resubmitted');
+      // the normal end: our Enter took it. After a restart, say so, or the send queue would deliver it a second time
+      if (r.phase === 'entered') return orphans.has(r.id) ? resolve(r, 'gone') : drop(r.id);
+      if (m === 'mixed') return resolve(r, 'edited');
+      return resolve(r, r.phase === 'pasted' ? 'gone' : 'not_typed');
+    }
+    if (r.resubmitted) return resolve(r, 'stuck');     // one Enter only
+    await sleep(stableMs);                             // still unchanged: nobody is typing into it right now
+    if (live.size && records.some((x) => x.session === r.session && live.has(x.id))) return;
+    if ((await readBox(r.session)) !== box) return;
+    mark(r.id, { resubmitted: true });                 // saved before the key: a crash here must not press twice
+    log({ type: 'send-resubmit', session: r.session, by: r.by, phase: r.phase, ageSec: Math.round(age / 1000) });
+    await pressEnter(r.session);
+  }
+
+  return {
+    begin({ session, text, keys = text, by = null, queueId = null }) {
+      const t = now(), id = randomUUID();
+      records.push({ id, session, text, keys: String(keys), by, queueId, at: t, touched: t, phase: 'typing', resubmitted: false });
+      live.add(id); save();
+      return id;
+    },
+    pasted(id) { mark(id, { phase: 'pasted' }); },
+    entered(id) { mark(id, { phase: 'entered' }); },
+    // this process saw the text leave the box
+    done(id) { drop(id); },
+    // this process stops watching (unconfirmed, or the send threw): the sweep decides
+    release(id) { if (find(id)) { mark(id, {}); live.delete(id); } },
+    async sweep() {
+      if (sweeping) return sweeping;
+      sweeping = (async () => {
+        for (const r of [...records]) {
+          if (records.some((x) => x.session === r.session && live.has(x.id))) continue;
+          if (now() - r.touched < graceMs) continue;
+          try { await examine(r); } catch (e) { log({ type: 'send-journal-sweep-failed', session: r.session, error: String(e?.message || e).slice(0, 160) }); }
+        }
+      })().finally(() => { sweeping = null; });
+      return sweeping;
+    },
+    // an earlier delivery to this session is not settled yet: the send queue must not type on top of it
+    blocks: (session) => records.some((r) => r.session === session && (live.has(r.id) || now() - r.at < BLOCK_MS)),
+    // shutdown: wait (bounded) until nothing is between its paste and its Enter
+    async idle({ timeoutMs = 12000, pollMs = 100 } = {}) {
+      for (let waited = 0; live.size && waited < timeoutMs; waited += pollMs) await sleep(pollMs);
+      return live.size === 0;
+    },
+    typing: () => live.size,
+    list: () => records.map((r) => ({ ...r })),
+  };
+}

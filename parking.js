@@ -388,7 +388,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       // same shape as a Claude park (so resume is unchanged: new tmux + `claude --resume <id>`) with dead:true, then
       // kill the bare-shell pane. sessionId may be null when no conversation was found; resume then refuses.
       if (facts.dead && !facts.claude && !facts.minimax && !facts.codex) {
-        const rec = { session: name, cwd: facts.cwd || null, sessionId: facts.sessionId || null, claudeName: name, args: '', priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: null, parkedAt: now(), dead: true };
+        const rec = { session: name, cwd: facts.cwd || null, sessionId: facts.sessionId || null, claudeName: name, args: '', priority: facts.priority || null, ...(facts.declaredProject ? { declaredProject: facts.declaredProject } : {}), rssMb: facts.rssMb ?? null, lastActivity: null, parkedAt: now(), dead: true };
         data.parked[name] = rec;
         await save();
         await tmux.kill(name);
@@ -398,7 +398,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       if (force && interrupt) { try { killed = (await interrupt()) || []; } catch { killed = []; } }
       if (facts.claude) {
         const { info, args } = facts.claude;
-        rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now() };
+        rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, ...(facts.declaredProject ? { declaredProject: facts.declaredProject } : {}), rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now() };
         data.parked[name] = rec;
         await save();                       // the id is on disk before anything is closed
         await tmux.sendText(name, '/exit');
@@ -437,7 +437,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
         // resumes with `codex resume <id>`); the exit keystroke, the wait, the Ctrl-C fallback and the kill are the same.
         const m = facts.codex || facts.minimax;
         const agent = facts.codex ? 'codex' : 'minimax';
-        rec = { session: name, agent, cwd: m.cwd || null, ...(facts.codex ? { sessionId: m.sessionId } : {}), args: (m.args || '').slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, parkedAt: now() };
+        rec = { session: name, agent, cwd: m.cwd || null, ...(facts.codex ? { sessionId: m.sessionId } : {}), args: (m.args || '').slice(0, 400), priority: facts.priority || null, ...(facts.declaredProject ? { declaredProject: facts.declaredProject } : {}), rssMb: facts.rssMb ?? null, parkedAt: now() };
         data.parked[name] = rec;
         await save();
         await tmux.sendText(name, agent === 'codex' ? '/quit' : '/exit');   // Codex quits on /quit, Claude on /exit

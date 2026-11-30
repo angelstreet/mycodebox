@@ -57,7 +57,7 @@ test('POST /api/mockups logic: loopback + token, a feed record with kind mockup,
 test('server wiring: the routes exist and the object tap uses the guarded send', () => {
   const s = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.ok(s.includes("p === '/api/mockups'")); assert.ok(s.includes('/^\\/api\\/mockups\\/([\\w-]{1,40})\\/object$/'));
-  assert.match(s, /await assertAgentPane\(session, by\); await sendKeys\(session, text, true\)/);
+  assert.match(s, /await assertAgentPane\(session, by\); await sendKeys\(session, text, true, \{ by \}\)/);
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
   assert.match(sw, /action: 'object'/); assert.match(sw, /\/api\/mockups\/\$\{encodeURIComponent\(data\.mockupId\)\}\/object/);
 });

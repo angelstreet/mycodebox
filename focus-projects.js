@@ -28,12 +28,13 @@ export const matchesProject = (project, patterns) => {
 // A project declared at start: a repo-like word.
 export const validProject = (p) => typeof p === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(p);
 
-// The off switch: sets focusProjects.on to false and nothing else. The file is read at the moment of the write; one that cannot be
-// parsed throws and stays as it is. false = it was not on.
-export function switchFocusOff(file) {
+// The dashboard switch: sets focusProjects.on and nothing else. The file is read at the moment of the write; one that cannot be
+// parsed throws and stays as it is. false = it already was that way. On needs a project list: without one it would stay off.
+export function switchFocus(file, on) {
   const j = JSON.parse(readFileSync(file, 'utf8'));
-  if (j?.focusProjects?.on !== true) return false;
-  j.focusProjects.on = false;
+  if ((j?.focusProjects?.on === true) === on) return false;
+  if (on && !focusConfig({ focusProjects: { ...j?.focusProjects, on: true } }).on) throw Object.assign(new Error('no projects listed in focusProjects'), { status: 409 });
+  j.focusProjects.on = on;
   const tmp = `${file}.focus.tmp`;
   writeFileSync(tmp, JSON.stringify(j, null, 2), { mode: statSync(file).mode & 0o777 });
   renameSync(tmp, file);
@@ -118,6 +119,8 @@ export function createFocus({ config = () => FOCUS_OFF, managers = () => [], fil
     if (project) declared[name] = { project, created }; else delete declared[name];
     saveDeclared();
   }
+  // What was declared for the session of this name (not `assign`, not what was seen): parking keeps it with the conversation.
+  const declaredOf = (name) => (Object.hasOwn(declared, name) ? declared[name].project : null);
   // A live tmux session: one that started after the declared one (a name reused without telling ghosty) takes nothing over. An older
   // start time is a listing taken before the declared session existed.
   function seen(name, created) {
@@ -151,7 +154,7 @@ export function createFocus({ config = () => FOCUS_OFF, managers = () => [], fil
     return s.length > 0 && s.every(outOfFocus);
   };
   const hidesItem = (item) => config().on && outOfFocus(itemSession(item, { askSession }));
-  return { observe, declare, seen, flush, projectOf, knows: (n) => [known, declared, config().assign].some((m) => Object.hasOwn(m, n)), outOfFocus, visible, hidesEvent, hidesItem, on: () => config().on };
+  return { observe, declare, declaredOf, seen, flush, projectOf, knows: (n) => [known, declared, config().assign].some((m) => Object.hasOwn(m, n)), outOfFocus, visible, hidesEvent, hidesItem, on: () => config().on };
 }
 
 // Sessions that are gone before ghosty ever saw them here (they closed before this ran, or a Mac row lost at a restart):

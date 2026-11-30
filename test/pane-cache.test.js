@@ -57,7 +57,7 @@ test('coalescer: sweeps old entries once it holds maxEntries', async () => {
 test('server wiring: the reads a click makes are shared, every capture is capped, a send forgets them, the tick stays uncached', () => {
   const s = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(s, /paneLimit\(\(\) => exec\(TMUX, \[\s*'capture-pane'/);
-  assert.equal((s.match(/paneShared\.invalidate\(session\)/g) || []).length, 2);
+  assert.equal((s.match(/paneShared\.invalidate\(session\)/g) || []).length, 3);   // typed text, a named key, the send journal's Enter
   const reply = s.slice(s.indexOf("p.startsWith('/api/reply/')"), s.indexOf("p === '/api/vpt-locks'"));
   assert.match(reply, /capturePaneShared\(session\)/);
   assert.match(s, /transcriptShared\.get\(`\$\{session\}\|\$\{max \|\| 0\}`/);

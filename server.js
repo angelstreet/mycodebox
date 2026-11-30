@@ -160,6 +160,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
+import { createSendJournal, promptDraft } from './send-journal.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -179,7 +180,7 @@ import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
-import { createFocus, createFocusBackfill, focusConfig, reportedProject, hiddenItems, switchFocusOff, validProject, FOCUS_OFF } from './focus-projects.js';
+import { createFocus, createFocusBackfill, focusConfig, reportedProject, hiddenItems, switchFocus, validProject, FOCUS_OFF } from './focus-projects.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
@@ -482,14 +483,14 @@ async function sendKey(session, key) {
 }
 
 const typedByServer = createTypedLog();   // everything this server types, whoever asked for it (suggestions.js: the rest is the owner's)
-async function sendKeys(session, keys, enter = true) {
+async function sendKeys(session, keys, enter = true, origin = {}) {   // origin: { by, queueId }
   // parked notes go along with a real message when the session's agent has no hook that takes them (session-notes.js)
   const st = latest?.status?.[session];
   const carry = enter && !st?.stall?.options?.length && !hookDelivers(reporter.takesNotes(session), st?.agent);
-  return carryNotes(sessionNotes, session, String(keys || ''), carry, (text) => typeKeys(session, text, enter, String(keys || '')));
+  return carryNotes(sessionNotes, session, String(keys || ''), carry, (text) => typeKeys(session, text, enter, String(keys || ''), origin));
 }
 // `keys` is what the caller asked to send; `text` is what is typed (the same, plus any carried notes).
-async function typeKeys(session, text, enter, keys) {
+async function typeKeys(session, text, enter, keys, { by = null, queueId = null } = {}) {
   // Always go through a tmux paste-buffer (QF-06). `send-keys -l` needs an
   // attached client on some tmux versions and the user hit "no current
   // client" with single-line text on codeboxv2. `paste-buffer` works without
@@ -499,21 +500,27 @@ async function typeKeys(session, text, enter, keys) {
   if (text.length > 1_000_000) throw httpError(400, 'text too large (max 1MB)');
   const lines = text.split('\n');
   if (lines.length > 5000) throw httpError(400, 'too many lines (max 5000)');
+  // written before the paste: a restart or a swallowed Enter between here and the submit is finished by sendJournal.sweep()
+  const entry = enter && text.length ? sendJournal.begin({ session, text: pasteTextOf(text), keys, by, queueId }) : null;
+  let submitted, watching = false;
+  try {
   if (text.length) {
     const buf = `ghosty-send-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     await exec(TMUX, ['set-buffer', '-b', buf, '--', pasteTextOf(text)]);   // a trailing @path gets a space: else the Enter only picks the file suggestion
     await exec(TMUX, ['paste-buffer', '-p', '-d', '-b', buf, '-t', tgt(session)]);
+    sendJournal.pasted(entry);
   }
-  let submitted;
   if (enter) {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const long = lines.length > 1 || text.length > 200;
-    const draftNow = async () => { try { return inputBox((await capturePane(session, 30)).split('\n')).draft; } catch { return null; } };
+    // the whole box first: a tall draft is outside what inputBox() looks at, and read as "submitted"
+    const draftNow = async () => { try { return promptDraft(await capturePane(session, 30)); } catch { return null; } };
     const pressEnter = () => exec(TMUX, ['send-keys', '-t', tgt(session), 'Enter']);
     // A long paste arrives in chunks: wait until the pane stops changing (bounded by the chunk count) before the Enter. Short text: as before.
     if (long) { await sleep(400); await waitSettled({ capture: () => capturePane(session, 30), sleep, budgetMs: settleBudgetMs(text) }); }
     else await sleep(80);
     await pressEnter();
+    sendJournal.entered(entry);
     if (long) {
       // Awaited and honest: the Enter may still have been swallowed; press it once more, and report submitted:false if the text stays.
       const r = await confirmDelivered({ text, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) });
@@ -521,8 +528,12 @@ async function typeKeys(session, text, enter, keys) {
     } else {
       // The agent may swallow that Enter while it is still processing the paste (an image path becomes an attachment): the text then sits in the
       // prompt as a draft. Check, and press Enter again if so; in the background, the reply does not wait for it.
-      void verifyDelivered({ text, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) }).catch(() => {});
+      watching = true;
+      void verifyDelivered({ text, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) }).catch(() => {}).finally(() => sendJournal.release(entry));
     }
+  }
+  } finally {
+    if (submitted === true) sendJournal.done(entry); else if (!watching) sendJournal.release(entry);
   }
   lastSendAt.set(session, Date.now()); paneShared.invalidate(session);
   lastSendText.set(session, keys);
@@ -875,6 +886,15 @@ const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const NTFY_DONE = process.env.NTFY_DONE === '1';   // also alert when a turn finishes (off: only 'needs you' + disk)
 const NTFY_DEBOUNCE_MS = /^\d+$/.test(process.env.GHOSTY_ALERT_DEBOUNCE_MS || '') ? Number(process.env.GHOSTY_ALERT_DEBOUNCE_MS) : 60000;   // one alert per key in this window; tests shorten it
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
+// every delivery, written before it is typed, so a restart or a swallowed Enter cannot leave it unsent (send-journal.js)
+const sendJournal = createSendJournal({
+  file: join(STATE_DIR, 'send-journal.json'),
+  capture: (session) => capturePane(session, 30),
+  pressEnter: async (session) => { await exec(TMUX, ['send-keys', '-t', tgt(session), 'Enter']); paneShared.invalidate(session); },
+  exists: (session) => sessionExists(session),
+  onResolved: (r, outcome) => settleDelivery(r, outcome),
+  log: (r) => logEvent(r),
+});
 const sessionUsage = createSessionUsage({ stateDir: STATE_DIR });
 let focus = null;   // focus projects (focus-projects.js), set up below with the manager config it reads
 const push = createPush({ stateDir: STATE_DIR, hidden: (item) => !!focus?.hidesItem(item) });
@@ -1009,7 +1029,7 @@ const mockups = createMockups({
     body: `${m.title.slice(0, 60)} ${m.url.slice(0, 90)} | builds on unless you object within ${win} min: POST /api/mockups/${m.id}/object {"by":"manager-agent"}` }),
   file: join(STATE_DIR, 'mockups.jsonl'), push, tokenOk: (t) => reporter.tokenOk(t), windowMin: () => managerConfig().mockupWindowMin,
   lintMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).mockupLint; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } }, log: (m) => console.log(m),
-  send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true); logSend(session, by, { keys: text }); noteAnswerer(session, by, 'mockup'); },   // the same guarded send as every other owner send
+  send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); noteAnswerer(session, by, 'mockup'); },   // the same guarded send as every other owner send
 });
 // Found bugs (found-bugs.js, owner 2026-10-28): a session files a bug outside its scope; owner feed (counter) + manager feed kind `bug`.
 const bugSendBacks = new Map();   // session -> send-back timestamps (cap per hour)
@@ -1211,7 +1231,7 @@ const holderReaper = createHolderReaper({
     return !ap || jobPids(ap, await processTable()).length > 0;   // no agent pid = cannot tell
   },
   // one pending-wake key per released lease: the queue sends each key once, ever
-  notify: async (session, text, id) => { if (!noteAllowed(latest?.status?.[session])) return pendingWakes.add({ session, key: `lease-idle:${id || session}`, text, by: 'lease-watchdog' }); await assertAgentPane(session, 'lease-nudge'); await sendKeys(session, text, true); logSend(session, 'lease-nudge', { keys: text }); },
+  notify: async (session, text, id) => { if (!noteAllowed(latest?.status?.[session])) return pendingWakes.add({ session, key: `lease-idle:${id || session}`, text, by: 'lease-watchdog' }); await assertAgentPane(session, 'lease-nudge'); await sendKeys(session, text, true, { by: 'lease-nudge' }); logSend(session, 'lease-nudge', { keys: text }); },
 });
 // The orchestrator asks a holder to release or narrow (lease-nudge.js): every 2 min, for a queued deploy or ticket that waits > 10 min.
 // manager.json key `leaseNudge`: "live" (default) | "dry" | "off". Never releases or narrows by itself.
@@ -1235,7 +1255,7 @@ const leaseNudge = createLeaseNudge({
   // the same signal as lease-watch: minutes since the session's last finished turn; a working session is never idle
   idleMinOf: (l, session) => (session ? sessionIdleMin(session) : l.idleMin ?? null),
   canSend: (session) => noteAllowed(latest?.status?.[session]),   // stopped on a finished turn, no draft, no menu
-  send: async (session, text) => { await assertAgentPane(session, 'lease-nudge'); await sendKeys(session, text, true); logSend(session, 'lease-nudge', { keys: text }); },
+  send: async (session, text) => { await assertAgentPane(session, 'lease-nudge'); await sendKeys(session, text, true, { by: 'lease-nudge' }); logSend(session, 'lease-nudge', { keys: text }); },
   record: (e) => managerEvents.record(e),
   mode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).leaseNudge; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },
 });
@@ -1250,7 +1270,7 @@ const pendingWakes = createPendingWakes({
   canSend: (session) => noteAllowed(latest?.status?.[session]),
   canForce: (session) => { const s = latest?.status?.[session]?.stall; return !s?.draft && !(s?.options?.length); },   // the timeout path types even into a working session, never over a draft or a menu
   exists: (session) => sessionExists(session),
-  send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true); logSend(session, by, { keys: text }); },
+  send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
     logEvent(r);
     // an integration outcome the lane marked handled (the wake was kept for the session) never reached it: now it is the manager's
@@ -2687,6 +2707,8 @@ async function killOwnChildren(name, claudePid, { killGraceMs = 4000 } = {}) {
 async function parkSession(name, { limitStop = false, force = false, killGraceMs } = {}) {
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid session name');
   const facts = await parkFacts(name);
+  focus.seen(name, await tmuxCreated(name));   // a reused name nobody reported must not hand its predecessor's project to the parked record
+  facts.declaredProject = focus.declaredOf(name);
   if (limitStop) { facts.state = 'idle'; facts.reporterWaiting = false; }
   const leasesHeld = (facts.leases || []).map((l) => l.id);
   const forceClaude = force && !!facts.claude;
@@ -2757,6 +2779,8 @@ async function resumeSession(name, { claudeAccount, model } = {}) {
     base, model,
     validate: async (r) => { r.cwd = await sessionDirectory(r.cwd, HOME); },
     start: async (n, r, cmd) => {
+      // the same conversation in a new tmux session: its declared project comes back with it (no other new session gets one)
+      focus.declare(n, validProject(r.declaredProject) ? r.declaredProject : null, await tmuxCreated(n));
       try { await trustFolder(trustAgent, r.cwd); } catch { /* best effort */ }
       const acctJson = acct ? claudeAccounts.claudeJsonFor(acct) : null;
       if (acctJson) { try { await trustClaude(r.cwd, acctJson); } catch { /* best effort */ } }
@@ -2822,7 +2846,7 @@ const managerRotation = createManagerRotation({
 const claudeRotation = createClaudeRotation({
   file: join(STATE_DIR, 'claude-limit-stops.json'), accounts: claudeAccounts, refresh: () => claudeAccountsRefresh(),
   swap: (name, account, opts) => swapClaudeAccount(name, account, 'claude-accounts', opts),
-  sendContinue: async (name) => { await sendKeys(name, 'continue', true); logSend(name, 'claude-accounts', { keys: 'continue' }); },
+  sendContinue: async (name) => { await sendKeys(name, 'continue', true, { by: 'claude-accounts' }); logSend(name, 'claude-accounts', { keys: 'continue' }); },
   isPaused: (name) => sessionMeta.isPaused(name),
   notice: (e) => push.record(e), record: (e) => managerEvents.record(e),
 });
@@ -2881,7 +2905,7 @@ promptSenders.seed(LOG_FILE).catch(() => {});
 // not answers to a stop, and the owner round-trip counters must not count them.
 async function harnessSend(name, text) {
   if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
-  const r = await sendKeys(name, text);
+  const r = await sendKeys(name, text, true, { by: 'harness' });
   logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200) });
   promptSenders.note(name, 'harness', String(text || ''));
   return r;
@@ -2929,6 +2953,18 @@ function afterSend(session, record) {
   try { record(); } catch (e) { console.error(`[send] ${session}: sent, but its record failed: ${e.message}`); }
 }
 
+// A delivery a restart or a swallowed Enter left behind was settled (send-journal.js). Unless it never reached the box, the copies that would
+// type it a second time go: its queue entry and its kept wake.
+function settleDelivery(r, outcome) {
+  logEvent({ type: 'send-recovery', session: r.session, by: r.by, outcome, queueId: r.queueId, text: r.keys.slice(0, 200) });
+  if (outcome === 'not_typed') return;
+  if (outcome !== 'stuck') {
+    if (r.by) promptSenders.note(r.session, r.by, r.keys);
+    pendingWakes.delivered(r.session, r.keys);
+  }
+  if (r.queueId && sendQueue.cancel(r.queueId)) logEvent({ type: 'send-queued-delivered', session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
+}
+
 // What a queued send sees of a session: the last poll status, plus the hold and pause flags, which live off it.
 function sendCtxOf(session) {
   return { status: latest?.status?.[session], held: !!heldOf(session), paused: !!sessionMeta.isPaused(session) };
@@ -2939,7 +2975,7 @@ async function guardedSend(session, payload) {
   await assertAgentPane(session, actorOf(payload));
   const out = payload.key !== undefined
     ? await sendKey(session, String(payload.key))
-    : await sendKeys(session, payload.keys || '', payload.enter !== false);
+    : await sendKeys(session, payload.keys || '', payload.enter !== false, { by: actorOf(payload), queueId: payload.queueId });
   logSend(session, actorOf(payload), payload);
   return out;
 }
@@ -2959,7 +2995,7 @@ async function sendMany(sessions, payload, req) {
       requireFinalWord(session, by, mine);
       const out = mine.key !== undefined
         ? await sendKey(session, String(mine.key))
-        : await sendKeys(session, mine.keys, mine.enter !== false);
+        : await sendKeys(session, mine.keys, mine.enter !== false, { by });
       afterSend(session, () => { logSend(session, by, mine); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
     } catch (err) {
@@ -3525,7 +3561,7 @@ async function handleHttp(req, res) {
       try {
         out = payload.key !== undefined
           ? await sendKey(session, String(payload.key))
-          : await sendKeys(session, payload.keys || '', payload.enter !== false);
+          : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
       afterSend(session, () => { logSend(session, by, payload); answering(); });
@@ -3901,15 +3937,16 @@ async function handleHttp(req, res) {
     const limit = Math.min(2000, Math.max(1, Number(q.get('limit')) || 50));
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
-  if (p === '/api/focus' && (req.method === 'GET' || req.method === 'POST')) {   // the dashboard's "Focus on · N hidden" chip and its off switch
+  if (p === '/api/focus' && (req.method === 'GET' || req.method === 'POST')) {   // the dashboard's "Focus on · N hidden" chip and its switch
     try {
       if (req.method === 'POST') {
         const body = await readJsonBody(req);
-        if (!fromOwnerUi(req, actorOf(body))) throw httpError(403, 'only the owner switches focus off (dashboard)');
-        if (body?.on !== false) throw httpError(400, 'body: { on: false } (the dashboard only switches focus off)');
-        if (switchFocusOff(managerConfigFile)) { focusCache.key = ''; latest = null; logEvent({ type: 'focus-off', by: 'owner', via: 'dashboard' }); }
+        if (!fromOwnerUi(req, actorOf(body))) throw httpError(403, 'only the owner switches focus (dashboard)');
+        if (typeof body?.on !== 'boolean') throw httpError(400, 'body: { on: true | false }');
+        if (switchFocus(managerConfigFile, body.on)) { focusCache.key = ''; latest = null; logEvent({ type: body.on ? 'focus-on' : 'focus-off', by: 'owner', via: 'dashboard' }); }
       }
-      if (!focus.on()) return json(res, 200, { ok: true, on: false, items: [] });
+      // off: `projects` is what turning it on would keep (empty = focus was never set up, the dashboard shows nothing)
+      if (!focus.on()) return json(res, 200, { ok: true, on: false, items: [], projects: loadFocusConfig().projects });
       const asks = await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'));
       await focusBackfill([...asks.map((a) => a.session), ...suggestions.chipItems().flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)])].filter(Boolean));
       const { status } = latest || await poll();
@@ -4198,7 +4235,7 @@ const integrationNotify = createIntegrationNotify({
   status: (session) => latest?.status?.[session],
   isRemote: (session) => remote.owns(session),
   canSend: noteAllowed,   // stopped on a finished turn, no draft, no menu
-  send: async (session, text) => { await assertAgentPane(session, 'integration'); await sendKeys(session, text, true); logSend(session, 'integration', { keys: text }); },
+  send: async (session, text) => { await assertAgentPane(session, 'integration'); await sendKeys(session, text, true, { by: 'integration' }); logSend(session, 'integration', { keys: text }); },
   feed: (item) => push.record(item),
   // a quiet state (merged, deployed) waits for the digest: it must not take a slot in the owner's feed.
   // The digest line is short ("w1 · merged · feat/x -> main · -"): the feed entry keeps 500 chars, and the
@@ -4325,6 +4362,7 @@ async function tick() {
     if (crashResumeEnabled()) await crashResumer.tick(Object.keys(status));
     if (quotaResumeEnabled()) await quotaResumer.tick(Object.keys(status)).catch((e) => console.error('[quota-resume]', e.message));
     await claudeLimitTick(status).catch((e) => console.error('[claude-accounts]', e.message));
+    await sendJournal.sweep();   // first: a message left in a box is submitted before the queue looks at that session
     await sendQueueTick(status);
     for (const name of remote.names()) {   // a Mac session's card follows its stops
       const pane = remote.paneText(name);
@@ -4349,9 +4387,9 @@ async function sendQueueTick(status) {
   try {
     await sendQueue.tick({
       status: (s) => status?.[s] ?? latest?.status?.[s],
-      isHeld: (s) => !!heldOf(s),
+      isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
-      deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by }),
+      deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id }),
       onDelivered: (e) => {
         logEvent({ type: 'send-queued-delivered', session: e.session, by: e.by, id: e.id, ...(e.key !== undefined ? { key: e.key } : { text: String(e.keys || '').slice(0, 200) }) });
         push.record({ title: `Queued message sent: ${e.session}`, body: oneLine(e.keys || e.key || '', 200) || 'sent', url: `/?s=${encodeURIComponent(e.session)}`, tag: `send-queue-${e.session}` });
@@ -4634,6 +4672,8 @@ for (const s of ['SIGINT', 'SIGTERM']) {
   process.on(s, async () => {
     console.log(`[ghosty] ${s}, shutting down`);
     wss.clients.forEach((c) => c.close());
+    // never exit between a paste and its Enter: the message would stay typed and unsent in that session's box
+    if (!(await sendJournal.idle())) console.error(`[ghosty] ${sendJournal.typing()} send(s) still typing; finished after the restart (send-journal)`);
     await reporter.flush();
     // V2 on: stop scheduling and release the V2 controller lease first (bounded), so a restart takes over at once.
     if (v2) await v2.stop({ timeoutMs: 5000 }).catch((e) => console.error(`[v2] stop: ${e?.code || e?.message}`));

@@ -354,6 +354,20 @@ so: `{ok, sent:<lines>, submitted:true}`, or `{ok, sent:true, submitted:false}` 
 `send-unsubmitted`). Short text keeps the old 80 ms path with a background check and no `submitted` field. A draft that is not ours is never
 touched; Esc/Ctrl-C (`key`) sends are unchanged.
 
+**A delivery is never left typed and unsent (2026-11-30, `send-journal.js`).** A send is paste, wait, Enter; two messages stayed in the input
+box because a self-deploy restart landed between the paste and the Enter (one was then delivered a second time by the send queue). Now:
+- every send that presses Enter is written to `<state>/send-journal.json` before the paste and removed once it left the box;
+- shutdown waits (max 12 s) until no send is between its paste and its Enter;
+- each poll tick, before the send queue, `sweep()` looks at what a restart, a crash or a swallowed Enter left behind. It presses Enter **once**
+  (event `send-resubmit`), and only when the **whole** box, every wrapped row, equals the typed text (spaces ignored; `[Pasted text #n +K lines]`
+  with the matching K, alone in the box, for 10 min), unchanged between two reads. Anything added or different is never submitted. A text under
+  20 characters counts for 1 min, a text that already got its Enter for 2 min, any record for 24 h;
+- the outcome is logged as `send-recovery` (`resubmitted`, `gone`, `edited`, `stuck`, `not_typed`). Unless it never reached the box, the matching
+  send-queue entry and kept wake are removed, so the message is not typed twice. While a record is unsettled (max 2 min after the send) the queue
+  does not type into that session.
+
+The immediate Enter retry reads the whole box too (a draft over about 12 rows used to read as submitted) and does not press when text was added.
+
 **Non-owner sends are gated on a live agent.** Any sender other than `owner` (`POST /api/send/:session`,
 `/api/send-many`, `/api/session-meta/:session`) gets a 409 when the pane has no claude / codex / minimax process —
 the guard looks at the live process tree, never at the pane text, so a `sleep` shell with old MiniMax JSON in its
@@ -3416,7 +3430,8 @@ Config is `<state>/manager.json`, read live (no restart):
 ```
 
 **Chip** (2026-11-30): while focus is on, the top bar shows "Focus on · N hidden" (a phone shows the icon and N; up to 480 px the count chips are narrower so all stay on screen, and if they still do not fit the focus chip stays at the right edge of the strip). N counts what is kept out of Needs you right now: open questions, parked suggestions and sessions stopped waiting for the owner (not held feed notices, not manager wakes).
-Tapping it lists them, read only, with **Turn focus off** (two taps). `GET /api/focus` -> `{ on, items }`. `POST /api/focus` `{ "on": false }` is the owner's dashboard only; it sets `focusProjects.on` and no other key, read at the moment of the write. The dashboard has no switch-on: set `"on": true` in the file.
+Tapping it lists them, read only, with **Turn focus off** (two taps). While focus is off and `projects` is not empty, the chip reads "Focus off" (a phone shows its eye icon); tapping it names the projects, with **Turn focus on** (two taps). With no project list there is no chip: the list is written in the file, never on the dashboard.
+`GET /api/focus` -> `{ on, items }`, plus `projects` while off. `POST /api/focus` `{ "on": true | false }` is the owner's dashboard only; it sets `focusProjects.on` and no other key, read at the moment of the write (on with no project list: 409). Manager events: `focus-on`, `focus-off`.
 A manager-settings save (`POST /api/manager`) keeps what the file says now for every key it did not change (`config-write.js`; before, it wrote back the copy read at server start).
 
 **Switch off by hand:** set `"on": false` (or remove the key). Example: `cd ~/.local/state/ghosty && jq '.focusProjects.on=false' manager.json > manager.json.new && mv manager.json.new manager.json`.
@@ -3426,7 +3441,7 @@ A manager-settings save (`POST /api/manager`) keeps what the file says now for e
   because asks and suggestions outlive sessions; for an older one, the folder of its start record, or a Mac session's last stop record. The session name is never read.
 - A Git lookup that fails (timeout, spawn error, any answer other than "not a git repository", an unborn HEAD or no `origin` remote) says nothing about the project: the last known one is kept, held items and wakes stay held, and a card keeps what it last read. When Git answers and finds no project, it is cleared.
 - **Declared at start** (2026-11-30): `cbsession -P <project>`, or `project` on `POST /api/sessions` and `POST /api/history/started` (a repo name; anything else is refused). For a start in a folder that names no repo. Kept in `<state>/session-declared-projects.json` with the tmux start time, so it outlives the session.
-  A later session under the same name never inherits it: every reported start replaces or clears it, and a newer tmux session nobody reported drops it at the next poll. A restore that makes a new tmux session also drops it (the session is then visible).
+  A later session under the same name never inherits it: every reported start replaces or clears it, and a newer tmux session nobody reported drops it at the next poll. A restore of a parked session (Resume, a Claude account swap) makes a new tmux session for the same conversation and keeps it: parking stores it in the parked record (`declaredProject`) and the restore declares it again. Only that restore does; a session parked before 2026-11-30 comes back visible.
 - **No known project = visible.** A session started in a home folder or on a Mac outside a repo, with nothing declared, needs an `assign` entry to be hidden; `assign` also overrides a repo that does not say what the work is.
 - The manager's own sessions are never hidden. An ask filed as `manager:<session>` counts as that session's.
 - Hidden for another project's session: card Needs you state, counts and chips (`outOfFocus` on the status row), `GET /api/suggestions/owner` (before twins are merged, so an in-focus twin stays), the voice queue, the push feed,
