@@ -21,6 +21,17 @@ REASON="${MANAGER_FRESH_REASON:-nightly restart}"
 BASE="${GHOSTY_URL:-http://127.0.0.1:7777}"; H=(-H 'content-type: application/json' -H "origin: $BASE")
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 . "$SCRIPT_DIR/pane-has-claude.sh"
+# Copies every queued Claude Code feedback draft (any account's config dir) to the state dir; fails when there is none to copy.
+keep_feedback_drafts() {
+  local to="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}/feedback-drafts" f n=0
+  mkdir -p "$to" || return 1
+  for f in "$HOME"/.claude/feedback/drafts/*.json "$HOME"/.claude-accounts/*/feedback/drafts/*.json; do
+    [ -f "$f" ] || continue
+    cp -p "$f" "$to/" || return 1
+    n=$((n+1))
+  done
+  [ "$n" -gt 0 ] && echo "feedback drafts panel: $n draft file(s) copied to $to, closing it with Esc"
+}
 # The timer's PATH may lack the user-local CLI dir the old hard-coded path used.
 export PATH="$HOME/.local/bin:$PATH"
 CMD=$(node "$SCRIPT_DIR/manager-command.js")
@@ -82,7 +93,13 @@ else
   for i in $(seq 1 30); do
     pane_has_claude "$pane" || break
     # /exit with background work (its waits, a scheduled sweep) asks first: option 1 "Exit and stop tasks" is preselected
-    tmux capture-pane -p -t "=$S:" | grep -q "Exit and stop tasks" && tmux send-keys -t "=$S:" Enter
+    screen=$(tmux capture-pane -p -t "=$S:")
+    case "$screen" in
+      *"Exit and stop tasks"*) tmux send-keys -t "=$S:" Enter ;;
+      # /exit with unsent feedback drafts asks too (2026-11-30: the nightly restart failed on it). Enter would send them outside, so never
+      # that: copy the draft files aside, then Esc ("discard and exit"). No copy, no Esc.
+      *"unsent feedback draft"*"Esc to discard and exit"*) keep_feedback_drafts && tmux send-keys -t "=$S:" Escape ;;
+    esac
     sleep 1
   done
   pane_has_claude "$pane" && { echo "claude did not exit"; exit 1; }

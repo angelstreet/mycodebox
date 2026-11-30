@@ -404,12 +404,18 @@ cancels a held `/exit` and exits 3 (nothing restarted: delivered later it would 
 kickoff stays queued. The open-suggestions note is never appended to a bare `/exit` or `/quit`.
 Paths that type with tmux itself check too:
 - Parking and account swap (`parking.js`) refuse with 409 `not parked: a person's unsent text is in the input box` before they interrupt or type
-  anything, automatic swaps and auto-park included. Only the owner's own forced park or swap goes on.
+  anything, automatic swaps and auto-park included. Only the owner's own forced park or swap goes on. A pane that cannot be read counts as a draft,
+  a forced move reads the box again after its interrupt, and a limit swap that keeps failing the same way is retried but announced once.
 - Crash resume refuses (`input-not-empty`) when the dead shell's last prompt has typed text.
 - `scripts/orchestrator-failover` asks `scripts/pane-draft.js` first; with a draft it types nothing, keeps its state and tries again at the next poll.
 The usage-limit restart of `manager-fresh.sh` (`MANAGER_FRESH_LIMIT=1`) no longer clears the box (no Ctrl-U): it presses Escape, and with a
 person's text there its `/exit` is held, cancelled and nothing is restarted. Rotation retries every minute and alerts the owner once
 (`claude-account:manager-held:<session>`).
+
+**Unsent feedback drafts no longer block the manager restart (2026-11-30).** With queued Claude Code feedback drafts, `/exit` opens
+"Enter to review & send · Esc to discard and exit"; the 03:30 restart failed on it with `claude did not exit`. `manager-fresh.sh` copies the
+draft files to `$GHOSTY_STATE_DIR/feedback-drafts/`, then presses Escape. It never presses Enter there (that sends them), and presses nothing
+when there is no file to copy.
 
 **The checks wait themselves, and leave `zz-` sessions alone (2026-11-30, `check-guard.js`).** The done check (with its goal question) and the
 own-job, parked and stale-job wakes read the whole box right before they type. With a draft, or a pane that cannot be read, they send nothing,

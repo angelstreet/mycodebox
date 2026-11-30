@@ -152,3 +152,12 @@ test('no stop never touches sessions; a subsequent genuine stop is handled', asy
   await e.tick({ limitStop: false });
   assert.equal((await e.tick({}, { claudeAccount: 'team1' })).to, 'team2');
 });
+
+test('a switch that keeps failing the same way is retried every time but announced once', async () => {
+  const r = await rig();
+  r.fail(true);
+  assert.equal((await r.tick()).action, 'failed');
+  r.clock.t += RETRY_MS + 1;
+  assert.equal((await r.tick()).action, 'failed');
+  assert.equal(r.notices.filter((n) => /switch failed/.test(n.title)).length, 1);
+});

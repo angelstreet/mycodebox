@@ -2741,7 +2741,7 @@ async function parkSession(name, { limitStop = false, force = false, killGraceMs
   const forceClaude = force && !!facts.claude;
   const rec = await parking.park(name, facts, {
     force: forceClaude,
-    keepDraft: ownerAsked && force ? null : () => boxHasText(name),   // the owner's own "park it anyway" stays as it was
+    keepDraft: ownerAsked && force ? null : () => liveDraft(name),   // a pane that cannot be read counts as a draft   // the owner's own "park it anyway" stays as it was
     interrupt: forceClaude ? () => killOwnChildren(name, facts.claude.pid, { killGraceMs }) : null,
     claudeAlive: pidAlive,
     readPane: async (n) => (await exec(TMUX, ['capture-pane', '-p', '-t', `=${n}:`], { timeout: 5000 })).stdout,

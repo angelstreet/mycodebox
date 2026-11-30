@@ -80,8 +80,11 @@ export function createClaudeRotation({ file = null, accounts, swap, sendContinue
         await swap(name, to, { limitStop: true });
       } catch (e) {
         stop.retryAt = now() + RETRY_MS;
+        const key = `failed:${e.message}`, told = stop.told === key;
+        stop.told = key;
         save();
-        await notice({ title: `${name} hit the ${label(from)} limit, switch failed`, body: `to ${label(to)}: ${String(e.message).slice(0, 250)}`, url: `/?s=${encodeURIComponent(name)}`, tag: 'claude-account' });
+        // the same refusal (a draft left in the box, a held lease) is retried every 5 min but announced once
+        if (!told) await notice({ title: `${name} hit the ${label(from)} limit, switch failed`, body: `to ${label(to)}: ${String(e.message).slice(0, 250)}`, url: `/?s=${encodeURIComponent(name)}`, tag: 'claude-account' });
         return { action: 'failed', to };
       }
       stop.done = true;
