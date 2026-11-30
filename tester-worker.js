@@ -67,15 +67,19 @@ export function abandonedWhy(x, { now, gone = false }) {
   return age >= ABANDONED_AFTER_MS ? `${x.state} ${Math.floor(age / 3600e3)} h ago and not requested again` : '';
 }
 
-// Pure: the final lane notice -> why no tester is due ('' = due)
-export function notDue(r, e) {
+// Pure: the task's events -> was it opened for this session's approved suggestions? That code is new work, not a testing round
+export const improvementRound = (events = [], session) => events.some((x) => x.kind === 'goal' && x.source === 'suggestions' && x.session === session);
+
+// Pure: the final lane notice (and the task's events) -> why no tester is due ('' = due)
+export function notDue(r, e, events = []) {
   if (!e?.final) return 'not final';
   if (!(r.state === 'deployed' || (r.state === 'merged' && !r.deployScope))) return `state ${r.state}`;
   if (r.docsOnly) return 'docs only';
   if (!isTask(r.task)) return 'no task';
   const dev = r.forSession || r.session;
   if (!dev) return 'no developer session';
-  if (String(dev).startsWith(TESTER_PREFIX)) return 'the developer is a tester';
+  // testers do not test testers: only what a tester ships from an approved improvement round gets one
+  if (String(dev).startsWith(TESTER_PREFIX) && !improvementRound(events, dev)) return 'the developer is a tester, outside an approved improvement round';
   return '';
 }
 
@@ -218,7 +222,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   async function onLane(r, e, given = null) {
     const m = mode(r?.repo);
     if (m === 'off' || !e?.final) return null;
-    const why = notDue(r, e);
+    const why = notDue(r, e, eventsOf(r.task));
     if (why) return null;
     if (runOf(r.id)) return null;
     const wait = pendingLoads(read()).find((w) => w.request === r.id);
@@ -369,7 +373,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     // no row (written before the fix by a process the restart cut): rebuild it from the lane's request when the sender is its tester
     if (!run && by) {
       const r = await Promise.resolve(requestOf(request)).catch(() => null);
-      if (r?.task && by === testerName(r) && mode(r.repo) === 'live' && !notDue(r, { final: true, state: r.state })) {
+      if (r?.task && by === testerName(r) && mode(r.repo) === 'live' && !notDue(r, { final: true, state: r.state }, eventsOf(r.task))) {
         run = write({ kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: r.forSession || r.session, tester: by, state: r.state, mergeSha: r.mergeSha || null, mode: 'live', started: true, recovered: true });
       }
     }
@@ -479,6 +483,11 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
   }
 
+  // a tester of this session's own code waits for a restart, or started (within TESTER_RUNS_MS) and gave no verdict yet
+  const underTest = (name, rows) => pendingLoads(rows).some((w) => (w.lane?.forSession || w.lane?.session) === name)
+    || rows.some((x) => x.kind === 'run' && x.developer === name && x.mode === 'live' && (x.started || x.starting) && now() - Date.parse(x.at) < TESTER_RUNS_MS
+      && !rows.some((v) => v.kind === 'verdict' && v.request === x.request));
+
   // Each verdict posted by a tester session -> close it once CLOSE_AFTER_MS old. closeSession(name) is the server's guarded killSession:
   // it throws { status: 409 } when the guard refuses and 404 when the session is gone. Rows: `closed` (how: closed | gone),
   // `close-refused` (once, with the hand-back), `close-escalated` (once, the manager event). A server tick runs it.
@@ -486,10 +495,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   // suggestion open") after the verdict and after its latest goal, CLOSE_AFTER_MS old. A goal taken after that (approved suggestions:
   // a later round) makes it a working session again. Without a round-done (reflection off, a stuck goal check): SETTLE_MAX_MS after the
   // verdict, no suggestion open and no later goal. (2026-11-30: closing on the verdict alone cut later rounds short.)
+  // A tester that developed code also stays while a tester of that code is due or at work, and after that one's reopen until a later
+  // round-done: the reopen wakes this session, so it must still be there.
   function settled(name, v, rows) {
-    if (openSuggestionsOf(name) > 0) return false;
+    if (openSuggestionsOf(name) > 0 || underTest(name, rows)) return false;
     const vAt = Date.parse(v.at), goalAt = Date.parse(goalAtOf(name) || '') || 0;
     const rd = rows.filter((x) => x.kind === 'round-done' && x.tester === name).at(-1), rdAt = rd ? Date.parse(rd.at) : 0;
+    const back = rows.filter((x) => x.kind === 'verdict' && x.verdict === 'reopen' && x.developer === name && x.mode === 'live').at(-1);
+    if (back && !(rdAt > Date.parse(back.at))) return false;
     if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= CLOSE_AFTER_MS;
     return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
   }
