@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The manager and automatic messages never send what you were typing** — with your half-written text in the box, their message now waits and arrives alone once the box is empty, even when it was sent to go at once; their Enter or number key is refused. Your own sends and answers to menus work as before · area: sessions
 - Fix: a queued message was typed several times (up to 10) when poll ticks piled up behind a slow poll: the send queue now runs one tick at a time, so each entry is delivered once (bug-d5153e57, there since the queue shipped on 2026-10-20) · area: server
 - **A queued or automatic message no longer sends what you were typing** — in a new or busy session, your half-written text is now seen and the message waits until the box is empty · area: sessions
 
