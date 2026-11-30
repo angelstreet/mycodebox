@@ -2214,6 +2214,9 @@ event on the fixing task with the reopened line and its wording. **The link alon
 - Linked after the fixing task already passed: that tester was never shown the failure, so the developer's link records only.
   The manager's or the owner's link (`--by manager-agent`) closes the reopen with that pass, if it is later than the reopen,
   held and deferred nothing, and the fixing task has no open reopen of its own.
+- `--preview` (`preview` in the request) runs the same checks and returns the same `count` and `closes` without recording
+  anything; `wouldClose` says whether this sender's real link would close them now. Run it first when linking after a pass.
+  `task-link` refuses any argument it does not know (exit 2, nothing sent), so a mistyped preview cannot link.
 - Refused: a tester (unless the task is its own approved improvement round), or any session that is not the fixing task's
   developer and not the manager or owner (403; that developer cannot send as the manager); no `--why` (400); no record of the fixing task (404); no open tester reopen, or a reopen saved
   without its wording (409: only a pass of its own task closes that one). As on the other manager routes, `by` and the

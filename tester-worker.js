@@ -541,14 +541,16 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const wanted = b.line == null ? [...new Set(open.map((o) => o.line))] : [String(b.line).trim()];
     const reopen = wanted.length === 1 ? open.filter((o) => o.line === wanted[0]).at(-1) : null;
     if (!reopen) return bad(open.length ? `name one reopened line with --line: ${[...new Set(open.map((o) => o.line))].join(', ')}` : `${fixes} has no open tester reopen`, 409);
-    const row = record(task, 'linked', { fixes, line: reopen.line, lineText: reopen.lineText, by: String(b.by || from), why: why.slice(0, 300) });
-    if (!row) return bad('the link could not be recorded', 500);
     // a clean pass given after the reopen: its tester was not shown the failure, so only the manager's or owner's word closes it with that pass
     const passed = events.filter((e) => e.kind === 'tested' && e.verdict === 'pass' && !e.deferred?.length && Date.parse(e.at) > Date.parse(reopen.at)).at(-1);
     const stands = passed && !openReopensOf(task).length;
     // every failure closing this link takes with it, oldest first: a line reopened several times is closed all at once
     const closes = failuresOf(fixes, open.filter((o) => sameFailure(o, reopen))).map((f) => ({ ...f, proof: markCut(oneLine(f.proof), PROOF_MAX) }));
     const said = { ok: true, task, fixes, line: reopen.line, count: closes.length, closes };
+    // the same checks and list, nothing recorded: `wouldClose` is whether this sender's real link would close them now
+    if (b.preview) return { status: 200, body: { ...said, preview: true, closed: false, wouldClose: !!(manager && stands) } };
+    const row = record(task, 'linked', { fixes, line: reopen.line, lineText: reopen.lineText, by: String(b.by || from), why: why.slice(0, 300) });
+    if (!row) return bad('the link could not be recorded', 500);
     if (manager && stands) {
       closeLinked(row, task, String(b.by), passed.request);
       return { status: 200, body: { ...said, closed: true, pass: passed.request } };
