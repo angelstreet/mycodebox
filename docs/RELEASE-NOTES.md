@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The load check and a live deploy say what they mean** — `codebox-spawns` states that its counts are minimums (`at least N`, `--json` field `note`), and once a self-deploy is live the first line of `integrate status` shows "live since HH:MM:SS UTC" in place of "restart pending" / "restart scheduled". · area: host
+
 - **The sender is also told when Enter does not submit a queued message** — recovery gives it one Enter and then drops it from the queue; until now only the log said so · area: sessions
 
 - **A new or changed test now always runs the temp folder cleanup check** — a test using a temp folder name missing from the cleanup list fails on its own branch, locally and in the integration lane, instead of turning main red for the next one · area: tests
