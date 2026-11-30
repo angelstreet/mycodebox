@@ -1,5 +1,6 @@
 // A delivery interrupted between its paste and its Enter (a restart, 2026-11-30) or left in the box by a swallowed Enter is submitted ONCE,
 // and a box holding anything a person typed is never submitted.
+import { checklistFields } from '../goal-check.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -478,10 +479,10 @@ function queuedRig(opts = {}) {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   const from = src.indexOf('function reportQueuedSent('), to = src.indexOf('\n}\n', src.indexOf('function settleDelivery(')) + 3;
   const events = [], feed = [], told = [], waiting = new Set(['q-1']);
-  const server = new Function('logEvent', 'promptSenders', 'pendingWakes', 'sendQueue', 'queueEventOf', 'tellUnsent', 'MANAGER_ACTOR', 'loadManagerSessions', 'sessionExists', 'push', 'managerEvents', 'oneLine',
+  const server = new Function('logEvent', 'promptSenders', 'pendingWakes', 'sendQueue', 'queueEventOf', 'tellUnsent', 'MANAGER_ACTOR', 'loadManagerSessions', 'sessionExists', 'push', 'managerEvents', 'oneLine', 'checklistFields',
     `${src.slice(from, to)}\nreturn { settleDelivery, queuedRecordEnded, reportQueuedSent };`)(
     (e) => events.push(e.type), { note() {} }, { delivered() {}, add() {} }, { cancel: (id) => waiting.delete(id) }, queueEventOf, async (r, why) => { told.push(why); }, 'manager-agent', () => [], async () => true,
-    { record: (i) => feed.push(i.title) }, {}, (t) => t);
+    { record: (i) => feed.push(i.title) }, {}, (t) => t, checklistFields);
   assert.ok(src.includes('onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },'));
   assert.ok(src.includes('onEnded: (r, how) => queuedRecordEnded(r, how),'));
   const r = rig(opts);

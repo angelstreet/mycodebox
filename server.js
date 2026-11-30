@@ -138,7 +138,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
-import { createGoalGate, createGoalStore, approvedRound, roundListText, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
+import { createGoalGate, createGoalStore, approvedRound, roundListText, checklistFields, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
@@ -149,6 +149,7 @@ const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
 const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
+import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
@@ -1482,10 +1483,21 @@ function suggestionHold(name, text, doneAt = null) {
 // Opus triages the suggestions (suggestion-triage.js, owner 2026-11-27): worthy -> yes, unworthy -> no, sent to the session at once; only doubt or an
 // owner floor goes to the owner, as a table row, and the session does not wait on it. manager.json `suggestionTriage` live (default) | off.
 const suggestionTriageMode = () => { try { return readManagerConfig().suggestionTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
+// Another session with the same fix approved or in progress (dup-approved.js): one Sonnet read per approved round, beside the approval, and
+// the session is told. manager.json `suggestionDupCheck` live (default) | off.
+const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, logEvent: (e) => logEvent(e),
+  mode: () => { try { return readManagerConfig().suggestionDupCheck === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
+  ask: (prompt) => askOpusOnAccounts(prompt, { system: DUP_SYSTEM, model: 'sonnet', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-dup-check'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the duplicate-work check' }).catch(() => {}); } }),
+  send: async (name, text) => {
+    try { await harnessSend(name, text); }
+    catch { await managerEvents.record({ key: `suggestions-dup:${name}`, title: `${name}: an approved suggestion may repeat another session's work (pass it on with SendMessage)`, body: String(text).slice(0, 300), url: '/', priority: 'default' }).catch(() => {}); }
+  } });
+// Every approval starts its round here (triage, second opinion, a parked or typed owner / manager yes).
+const startRound = (name, approved) => { void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
   askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
-  onApproved: (name, approved) => approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }),
+  onApproved: startRound,
   onReconsidered: (name, answered) => {
     if (!answered.length) return;
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
@@ -1503,7 +1515,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
     if (decided.length) fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, suggestions (Opus triage): ${decided.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
       why: 'Opus triages improvement suggestions so sessions never wait on them (owner 2026-11-27).', undo: `Tell ${name} which items to drop or build.` })
       .catch((e) => console.error('[triage] decision', e.message));
-    if (r.approved.length) return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).catch((e) => { console.error('[suggestions] new round', e.message); return null; });
+    if (r.approved.length) return startRound(name, r.approved).catch((e) => { console.error('[suggestions] new round', e.message); return null; });
     return null;
   },
   // purely technical Fable doubts (owner / manager 2026-11-29): the manager answers them, the owner never sees them (the owner may still answer: theirs wins)
@@ -1636,7 +1648,7 @@ async function answerParkedItem(session, n, a, by, via) {
   const it = r.answered[0];
   logEvent({ type: 'suggestions-answered', session, via, by, answered: [`${n}:${a}`], parked: true });
   if (a === 'yes' && it) {
-    const round = roundListText(await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => { console.error('[suggestions] new round', e.message); return null; }));
+    const round = roundListText(await startRound(session, r.approved.length ? r.approved : [it]).catch((e) => { console.error('[suggestions] new round', e.message); return null; }));
     const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.${round ? ` ${round}` : ''}`;
     try { await harnessSend(session, text); }
     catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: relayBody(session, text), url: '/', priority: 'default' }).catch(() => {}); }
@@ -1689,7 +1701,7 @@ function ownerAnswered(name, text, via, by = 'owner') {
       .catch((e) => console.error('[manager-owned] decision', e.message));
   }
   // the owner's or manager's own words reach the session, the recorded list does not: send it too (a closed or Mac session has no pane: logged)
-  if (r.approved.length) approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).then((e) => { const t = roundListText(e); return t ? harnessSend(name, t) : null; }).catch((e) => console.error('[suggestions] new round', e.message));
+  if (r.approved.length) startRound(name, r.approved).then((e) => { const t = roundListText(e); return t ? harnessSend(name, t) : null; }).catch((e) => console.error('[suggestions] new round', e.message));
 }
 // A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.
@@ -2980,7 +2992,7 @@ async function harnessSend(name, text) {
   if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
   const r = await sendKeys(name, text, true, { by: 'harness' });
   if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
-  logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200) });
+  logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200), ...checklistFields(text) });
   promptSenders.note(name, 'harness', String(text || ''));
   return r;
 }
@@ -2990,7 +3002,7 @@ function logSend(session, by, payload) {
   if (payload.key === undefined && payload.accept_final !== true && isTaskMessage(by, payload.keys)) reopenFinal(session, by, String(payload.keys));
   if (payload.key === undefined) promptSenders.note(session, by, String(payload.keys || ''));
   noteAnswerer(session, by);   // round 9: who answered, for owner-roundtrips.jsonl
-  logEvent({ type: 'send', session, by, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
+  logEvent({ type: 'send', session, by, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) }) });
   // an owner tap on a NEEDS YOU option closes its ledger line (Q245/Q262 stayed open after the owner answered)
   // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
   if (payload.key === undefined) {
@@ -3030,7 +3042,7 @@ function afterSend(session, record) {
 
 // A queued message is called sent only once it was submitted: at the delivery when the send saw that, else when the send journal ends its record.
 function reportQueuedSent(e, extra = {}) {
-  logEvent({ type: 'send-queued-delivered', session: e.session, by: e.by, id: e.id, ...extra, ...(e.key !== undefined ? { key: e.key } : { text: String(e.keys || '').slice(0, 200) }) });
+  logEvent({ type: 'send-queued-delivered', session: e.session, by: e.by, id: e.id, ...extra, ...(e.key !== undefined ? { key: e.key } : { text: String(e.keys || '').slice(0, 200), ...checklistFields(e.keys) }) });
   push.record({ title: `Queued message sent: ${e.session}`, body: oneLine(e.keys || e.key || '', 200) || 'sent', url: `/?s=${encodeURIComponent(e.session)}`, tag: `send-queue-${e.session}` });
 }
 function queuedRecordEnded(r, how) {
@@ -3089,7 +3101,7 @@ async function guardedSend(session, payload) {
     : await sendKeys(session, payload.keys || '', payload.enter !== false, { by: actorOf(payload), queueId: payload.queueId });
   if (actorOf(payload) !== 'harness') logSend(session, actorOf(payload), payload);
   else {   // a held harness check (draft-hold.js): recorded as harnessSend records it
-    logEvent({ type: 'send', session, by: 'harness', text: String(payload.keys || '').slice(0, 200) });
+    logEvent({ type: 'send', session, by: 'harness', text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) });
     promptSenders.note(session, 'harness', String(payload.keys || ''));
   }
   return out;
