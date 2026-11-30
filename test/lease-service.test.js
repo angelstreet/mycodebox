@@ -1297,6 +1297,25 @@ test('catch-up supersede in the registry: only a containing ref cancels, the sur
   }
 });
 
+test('deploy queue (rolling, TASK-276 G1 gap): a running deploy of every host frees the server once the server boxes are done', async () => {
+  const h = harness({ serverBoxes: { 'env-a': ['pi-1', 'pi-4'] } });
+  const all = await qd(h, 'host', 'r1');
+  assert.equal((await h.svc.deploy.start({ id: all.id })).state, 'running');
+  const sv = await qd(h, 'server', 'r2');
+  assert.equal((await h.svc.deploy.start({ id: sv.id })).code, 'E_HELD', 'the boxes are not done yet');
+  await h.svc.deploy.releaseHosts({ id: all.id, hosts: ['pi-1', 'host-2'] });
+  assert.equal((await h.svc.deploy.start({ id: sv.id })).code, 'E_HELD', 'pi-4 is not done yet');
+  const again = await qd(h, 'host', 'r3', { hosts: ['pi-4'] });
+  assert.equal((await h.svc.deploy.start({ id: again.id })).code, 'E_HELD', 'pi-4 is still in the running deploy');
+  const done2 = await qd(h, 'host', 'r4', { hosts: ['host-2'] });
+  assert.equal((await h.svc.deploy.start({ id: done2.id })).state, 'running', 'a host the running deploy finished is free');
+  await h.svc.deploy.finish({ id: done2.id, status: 'done' });
+  await h.svc.deploy.releaseHosts({ id: all.id, hosts: ['pi-4'] });
+  assert.equal((await h.svc.deploy.start({ id: sv.id })).state, 'running', 'every box done: the server deploy runs beside the rest of the host deploy');
+  const full = await qd(h, 'full', 'r5');
+  assert.equal((await h.svc.deploy.start({ id: full.id })).code, 'E_HELD', 'a full deploy still waits');
+});
+
 test('heartbeat with a stalled note: shown on the lease, cleared by the next plain heartbeat; idle clock not reset', async () => {
   const h = harness();
   const a = (await h.claim('st', 'host-1/device1', { heartbeat_s: 120 })).lease;
