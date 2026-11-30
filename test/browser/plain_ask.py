@@ -157,6 +157,41 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             shot(c, f'manager-question-{label}-fail')
             failed.append(f'manager question {label}')
             print('FAIL manager question', label, re.sub(r'\s+', ' ', str(e))[:400])
+# a long manager question (bug-a7ee2cdb): no part sits in a scroll box of its own; on a short screen the popup scrolls to all of it
+LONG = {**ASK, 'what': ' '.join(['The hosting invoice for the shop is unpaid and the provider has sent a last reminder about it.'] * 14)}
+PARTS = ('You decide:', 'Why you:', 'If you do nothing: the site')
+SEEN = '''(el, part) => { const n = [...el.querySelectorAll('.ap-tldr-what')].find((e) => e.textContent.startsWith(part));
+  if (!n) return 'missing';
+  n.scrollIntoView({ block: 'nearest' });
+  const r = n.getBoundingClientRect();
+  for (let p = n.parentElement; p && el.contains(p); p = p.parentElement) {
+    const b = p.getBoundingClientRect();
+    if (getComputedStyle(p).overflowY !== 'visible' && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) return 'clipped by ' + p.className;
+  }
+  return r.top >= 0 && r.bottom <= innerHeight ? 'ok' : 'off screen'; }'''
+for label, size in (('desktop', (1440, 900)), ('phone', (390, 844)), ('short phone', (390, 560))):
+    with live_check(base, viewport=size, status={}) as c:
+        c.fake('/api/sessions', {'sessions': [], 'status': {}})
+        c.fake('/api/owner-asks', {'ok': True, 'asks': [LONG]})
+        try:
+            c.goto()
+            popup, pill = c.page.locator('#askPopup'), c.page.locator('#askPopupPill')
+            wait_for(c, lambda: popup.is_visible() or pill.is_visible())
+            if not popup.is_visible():
+                pill.click()
+            assert wait_for(c, lambda: popup.is_visible() and PARTS[2] in popup.inner_text()), 'no manager question'
+            shot(c, f'{label.replace(" ", "-")}-long-question')
+            cut = popup.locator('.ap-q').evaluate('(e) => e.scrollHeight - e.clientHeight')
+            assert cut <= 2, f'the question has its own scroll box: {cut}px hidden'
+            seen = {part: popup.evaluate(SEEN, part) for part in PARTS}
+            assert set(seen.values()) == {'ok'}, seen
+            shot(c, f'{label.replace(" ", "-")}-long-question-end')
+            assert not c.errors, c.errors
+            print('pass long manager question', label)
+        except Exception as e:
+            shot(c, f'long-{label}-fail')
+            failed.append(f'long manager question {label}')
+            print('FAIL long manager question', label, re.sub(r'\s+', ' ', str(e))[:400])
 if server:
     server.shutdown()
 sys.exit(1 if failed else 0)
