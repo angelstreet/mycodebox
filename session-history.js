@@ -127,6 +127,17 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
     queue = p.catch(() => {});
     return p;
   }
+  // When each name was first opened. A reopen (fresh context, account move, crash resume) keeps the name, so its clock keeps
+  // counting from the first one (owner 2026-11-30). tmux_created covers a session older than this log.
+  function firstStarts() {
+    const out = new Map();
+    for (const i of instances()) {
+      if (i.started_by === 'v2') continue;
+      const at = i.tmux_created ? Math.min(i.start, i.tmux_created * 1000) : i.start;
+      if (!out.has(i.name) || at < out.get(i.name)) out.set(i.name, at);
+    }
+    return out;
+  }
   const openOf = (name) => { fresh(); return folder.open.get(name) || null; };
   const openNames = () => { fresh(); return new Set(folder.open.keys()); };
   const covers = (i, ts) => ts >= i.start && (i.end == null || ts < i.end);
@@ -174,5 +185,5 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
       if (t - since >= missMs) { missingSince.delete(name); await append({ kind: 'session.ended', name, reason: 'vanished' }); }
     }
   }
-  return { append, instances, openOf, openNames, instanceAt, byCwd, sync, file };
+  return { append, instances, firstStarts, openOf, openNames, instanceAt, byCwd, sync, file };
 }

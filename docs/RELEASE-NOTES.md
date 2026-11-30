@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A single card says how long its session has been open** — on a computer, the header of the one open card shows the age from the session's first open, and a reopen under the same name (fresh context, account move, crash resume) does not reset it · area: dashboard
+
 - **No more repeat tests from misfiled or already-checked work** — an old task id typed again by mistake is now refused (a real follow-up fix says so), and a test that waited for a restart checks first whether it is still needed · area: testing
 
 - **No more overlap warning for the release notes** — sessions that each added a release note were told to coordinate or wait for one another; the lane keeps both entries, so this file alone no longer counts · area: overlap-guard
