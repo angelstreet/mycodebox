@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The usage page shows its numbers about 2 s sooner, and Jev credits as money** — it stayed on "loading…" until its slowest side feed answered (3.6 to 7.6 s in 15 loads on 2026-11-30), and the credits row read "[object Object]" · area: usage
+
 - **No 60 s hold for VirtualPyTest integrations, and a way to count what it costs** — the live config has had `settleMs: 0` since 2026-11-29; a test now pins that it removes the hold on a re-send too, and `scripts/hold-extra-runs.js` counts the extra lane runs and extra pushes since then · area: integration lane
 
 - **The "queued message not sent" notice also goes out with no restart** — the queue removes a message as soon as it has typed it, so the notice stayed silent outside restart recovery · area: sessions

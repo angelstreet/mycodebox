@@ -131,6 +131,25 @@ export function tilesHtml(u, tab, score, rows = []) {
 // The API answers { today, days, bugs }; the tiles and the quality row read one scorecard with the days on it.
 export const pageScore = (j) => (j?.today ? { ...j.today, days: j.days } : null);
 
+// The page's three reads into `v`. The first load paints as soon as the usage summary is here, then again as each optional feed
+// lands: /api/jev-ai asks another server and takes about 2 s, and the page sat on "loading…" until it answered (2026-11-30).
+// Later loads (poll, refresh) paint once, so a view the owner is reading is not rebuilt three times.
+// getJson(url) -> the parsed reply, or null when the server says no ; a throw is the same as null for the optional feeds.
+export async function loadFeeds(getJson, v, paint) {
+  const first = !v.settled;
+  const early = () => { if (first) paint(); };
+  try { v.usage = await getJson('/api/usage'); } catch { v.usage = null; }
+  v.loaded = true;
+  early();
+  const feed = (url, put) => getJson(url).then((j) => { put(j); early(); }).catch(() => {});
+  await Promise.all([
+    feed('/api/manager/scorecard?days=14', (j) => { v.score = pageScore(j); }),
+    feed('/api/jev-ai', (j) => { v.jev = j; }),
+  ]);
+  v.settled = true;
+  if (!first) paint();
+}
+
 export function qualityHtml(score) {
   const c = score?.components;
   if (!c) return '';
@@ -299,8 +318,9 @@ export function quotaHtml(quota, jev) {
     return `<div class="uv-plan">${head}${rows}</div>`;
   }).join('') || '<div class="uv-note dim">no quota reading yet</div>';
 
-  const credits = jev?.credits;
-  const creditRow = credits == null ? '' : `<div class="uv-plan"><div class="uv-qh"><b>Jev credits</b><span class="grow"></span><b>${esc(String(credits))}</b></div><div class="uv-note dim">OpenRouter budget behind the manager's Jev calls</div></div>`;
+  // /api/jev-ai `credits` is credits.js's reading, not a number (it showed as "[object Object]"); no reading = no row
+  const balance = jev?.credits?.ok ? jev.credits.balance : null;
+  const creditRow = balance == null ? '' : `<div class="uv-plan"><div class="uv-qh"><b>Jev credits</b><span class="grow"></span><b>${balance < 0 ? '-' : ''}${esc(fmtUsd(Math.abs(balance)))}</b></div><div class="uv-note dim">OpenRouter budget behind the manager's Jev calls</div></div>`;
   return `<section class="uv-sec"><h2>Quota &amp; pace</h2>${body}${creditRow}</section>`;
 }
 
