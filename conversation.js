@@ -10,11 +10,17 @@ export const TAIL_BYTES = 3 * 1024 * 1024;   // the newest ~3 MB of the file: th
 const ID_RE = /^[0-9a-f-]{8,64}$/i;
 
 // -> absolute path of <id>.jsonl under one of the roots (each holds project dirs), or null
+// A found path is remembered: the search tries every project dir of every root (466 dirs behind 3 roots on codebox, ~5% of the
+// dashboard's main-thread CPU, 2026-11-30). One access() proves it still exists, else it is searched again. A miss is never
+// remembered: a new session's file appears a moment after its id.
+const foundFiles = new Map();
 export async function findSessionFile(id, roots = defaultRoots()) {
   if (!ID_RE.test(String(id || ''))) return null;
+  const key = [id, ...roots].join('\n'), known = foundFiles.get(key);
+  if (known) { try { await fsp.access(known); return known; } catch { foundFiles.delete(key); } }
   for (const root of roots) {
     let dirs; try { dirs = await fsp.readdir(root); } catch { continue; }
-    for (const d of dirs) { const f = join(root, d, `${id}.jsonl`); try { await fsp.access(f); return f; } catch { /* next */ } }
+    for (const d of dirs) { const f = join(root, d, `${id}.jsonl`); try { await fsp.access(f); foundFiles.set(key, f); return f; } catch { /* next */ } }
   }
   return null;
 }

@@ -7,6 +7,11 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A finished session no longer reads idle while Claude's command list is open** — with a tall list under the box the dashboard lost the finished turn, its status line and the saved draft flag; the list is now left out when the screen is read · area: dashboard
+- **Four more ways of typing into another session are refused** — the block let the command through behind `timeout` with options or `sudo -u`, inside `$(...)` in quotes, and in a script fed to `bash`; it now refuses these too · area: session-guard
+
+- **Less load from the dashboard and its tests** — the file of a session's conversation is remembered instead of searched for in every project folder each time, bug titles are processed once when matched to merged fixes (same answers; a small extra saving of about 6% on top of the larger fix made the same day), and the restart-safety test uses lightweight shell stand-ins (about 40 CPU seconds a run instead of about 90) · area: performance
+- **Sessions can no longer type notes into each other as if they were you** — a note typed straight into another session's terminal showed up there as your own typing. Claude sessions are now refused that command and told to send the note through the dashboard, which records who sent it. Scripts and other kinds of agent are not covered.
+
 - **A tester is closed only once it is finished** — the first version closed a tester 5 minutes after its verdict, which cut short testers building approved suggestions and told six of them to discard edits; it now waits until the done is accepted and no suggestion is open, and a later round closes after its own done · area: tester
 
 - **A follow-up on a reopened task keeps its ID** — a new session taking one over got a new ID, so the tester checked the new task and the old record never updated; `cbsession -R <task>` now keeps it while the task is reopened · area: tasks

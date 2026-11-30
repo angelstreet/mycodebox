@@ -12,61 +12,75 @@ const snapshot = (patch = {}) => ({
 });
 const deploy = (state, o = {}) => ({ id: 'test-deploy', env: 'test', state, ...o });
 
-function invoke(t, responses, args = [], sudoCode = 0, { dir = tempDir(t), env = {} } = {}) {
-  writeFileSync(join(dir, 'input.json'), JSON.stringify({ responses, sudoCode }));
-  const fake = `#!${process.execPath}
-const fs = require('node:fs');
-const path = require('node:path');
-const dir = process.env.FAKE_DIR;
-const command = path.basename(process.argv[1]);
-const args = process.argv.slice(2);
-const input = JSON.parse(fs.readFileSync(path.join(dir, 'input.json')));
-const read = (file, fallback) => { try { return fs.readFileSync(path.join(dir, file), 'utf8'); } catch { return fallback; } };
-const write = (file, value) => fs.writeFileSync(path.join(dir, file), String(value));
-fs.appendFileSync(path.join(dir, 'calls'), JSON.stringify([command, ...args]) + '\\n');
-if (command === 'curl') {
-  const n = Number(read('polls', 0)); write('polls', n + 1);
-  const r = input.responses[Math.min(n, input.responses.length - 1)];
-  // like the live API, a snapshot asked for later is stamped later (only where a test waits past the 60 s freshness window)
-  const body = process.env.FAKE_FRESH && r.body && typeof r.body === 'object' ? { ...r.body, at: r.body.at + Number(read('elapsed', 0)) } : r.body;
-  process.stdout.write(typeof body === 'string' ? body : JSON.stringify(body));
-  if (args.includes('--write-out')) process.stdout.write('\\n' + (r.http || 200));
-  process.exit(r.code || 0);
-}
-if (command === 'date') console.log(args[0] === '+%s%3N' ? ${NOW} + Number(read('elapsed', 0)) : Math.floor((${NOW} + Number(read('elapsed', 0))) / 1000));
-if (command === 'sleep') {
-  write('elapsed', Number(read('elapsed', 0)) + Number(args[0]) * 1000);
-  // a fake review that "finishes" after N polls: stop that process (this test's own) and wait until its command line is gone
-  if (process.env.FAKE_REVIEW_PID && Number(read('elapsed', 0)) >= Number(process.env.FAKE_REVIEW_ENDS_S) * 1000) {
-    try { process.kill(Number(process.env.FAKE_REVIEW_PID)); } catch {}
-    const gone = () => { try { return !fs.readFileSync('/proc/' + process.env.FAKE_REVIEW_PID + '/cmdline').length; } catch { return true; } };
-    while (!gone()) {}
-  }
-  // the lane's hold ends after N s of waiting (the in-turn review finished, or the queued self deploy was done)
-  if (process.env.FAKE_HOLD_CLEAR_S && Number(read('elapsed', 0)) >= Number(process.env.FAKE_HOLD_CLEAR_S) * 1000) {
-    const f = path.join(dir, 'integration', 'restart-hold.json');
-    const h = JSON.parse(fs.readFileSync(f, 'utf8')); fs.writeFileSync(f, JSON.stringify({ ...h, turnReviews: [], selfAhead: [] }));
-  }
-  // FAKE_HOLD_SEQ='[[0,["a"]],[300,["b"]]]': from each elapsed second on, the named turn reviews run
-  if (process.env.FAKE_HOLD_SEQ) {
-    const cur = JSON.parse(process.env.FAKE_HOLD_SEQ).filter(([sec]) => Number(read('elapsed', 0)) >= sec * 1000).at(-1);
-    const f = path.join(dir, 'integration', 'restart-hold.json');
-    if (cur) { const h = JSON.parse(fs.readFileSync(f, 'utf8')); fs.writeFileSync(f, JSON.stringify({ ...h, turnReviews: cur[1].map((id) => ({ id, repo: 'virtualpytest' })) })); }
-  }
-}
-if (command === 'sudo') { const n = Number(read('sudos', 0)); write('sudos', n + 1); process.exit(Array.isArray(input.sudoCode) ? input.sudoCode[Math.min(n, input.sudoCode.length - 1)] : input.sudoCode); }
-if (command === 'systemctl') console.log('0');
+// The fake commands are /bin/sh: a run starts ~1600 of them, and as Node scripts their startup alone was about 39 of this file's 87 CPU s
+// (2026-11-30, 19% of all test CPU). sh cannot read JSON, so everything a fake answers with is written out as plain files first.
+// They call only builtins and cat / cp / wc: `date` and `sleep` on this PATH are fakes themselves.
+const FAKES = {
+  curl: `read_n polls; put polls $((n + 1))
+[ "$n" -lt "$(cat "$d/r.count")" ] || n=$(($(cat "$d/r.count") - 1))
+k=$n
+if [ -f "$d/r$n.at" ]; then   # FAKE_FRESH: stamped later, by the time slept so far
+  at=$(cat "$d/r$n.at"); body=$(cat "$d/r$k.body"); read_n elapsed
+  printf '%s%s%s' "\${body%%__AT__*}" $((at + n)) "\${body#*__AT__}"
+  n=$k
+else cat "$d/r$n.body"; fi
+for a; do [ "$a" != --write-out ] || printf '\\n%s' "$(cat "$d/r$n.http")"; done
+exit "$(cat "$d/r$k.code")"`,
+  date: `read_n elapsed; if [ "$1" = '+%s%3N' ]; then echo $((NOW + n)); else echo $(((NOW + n) / 1000)); fi`,
+  sleep: `read_n elapsed; e=$((n + $1 * 1000)); put elapsed $e
+# a fake review that "finishes" after N polls: stop that process (this test's own) and wait until its command line is gone
+if [ -n "\${FAKE_REVIEW_PID:-}" ] && [ $e -ge $((FAKE_REVIEW_ENDS_S * 1000)) ]; then
+  kill "$FAKE_REVIEW_PID" 2>/dev/null
+  while [ "$(wc -c 2>/dev/null < "/proc/$FAKE_REVIEW_PID/cmdline" || echo 0)" -gt 0 ]; do :; done
+fi
+# the lane's hold ends after N s of waiting (the in-turn review finished, or the queued self deploy was done)
+if [ -n "\${FAKE_HOLD_CLEAR_S:-}" ] && [ $e -ge $((FAKE_HOLD_CLEAR_S * 1000)) ]; then cp "$d/hold.clear" "$d/integration/restart-hold.json"; fi
+# FAKE_HOLD_SEQ='[[0,["a"]],[300,["b"]]]': from each elapsed second on, the named turn reviews run (hold.seq lists the seconds in order)
+if [ -n "\${FAKE_HOLD_SEQ:-}" ]; then
+  at=; for s in $(cat "$d/hold.seq"); do [ $e -lt $((s * 1000)) ] || at=$s; done
+  [ -z "$at" ] || cp "$d/hold.at$at" "$d/integration/restart-hold.json"
+fi`,
+  sudo: `read_n sudos; put sudos $((n + 1))
+set -- $(cat "$d/sudo.codes"); [ "$n" -lt $# ] || n=$(($# - 1)); shift "$n"; exit "$1"`,
+  systemctl: `echo 0`,
+};
+const fakeScript = (command) => `#!/bin/sh
+d=$FAKE_DIR; NOW=${NOW}
+{ printf '%s\\037' ${command} "$@"; printf '\\036'; } >> "$d/calls"
+read_n() { n=0; [ ! -f "$d/$1" ] || read -r n < "$d/$1" || :; }
+put() { printf '%s\\n' "$2" > "$d/$1"; }
+${FAKES[command]}
 `;
-  for (const command of ['curl', 'sudo', 'systemctl', 'date', 'sleep']) {
-    writeFileSync(join(dir, command), fake, { mode: 0o755 });
-  }
+
+function writeFakeData(dir, responses, sudoCode, env) {
+  const w = (file, value) => writeFileSync(join(dir, file), String(value));
+  w('r.count', responses.length);
+  responses.forEach((r, i) => {
+    const fresh = env.FAKE_FRESH && typeof r.body?.at === 'number';
+    if (fresh) w(`r${i}.at`, r.body.at);
+    w(`r${i}.body`, typeof r.body === 'string' ? r.body : JSON.stringify(fresh ? { ...r.body, at: '__AT__' } : r.body).replace('"__AT__"', '__AT__'));
+    w(`r${i}.http`, r.http || 200);
+    w(`r${i}.code`, r.code || 0);
+  });
+  w('sudo.codes', [sudoCode].flat().join(' '));
+  if (!env.FAKE_HOLD_CLEAR_S && !env.FAKE_HOLD_SEQ) return;
+  const hold = JSON.parse(readFileSync(join(dir, 'integration', 'restart-hold.json'), 'utf8'));
+  w('hold.clear', JSON.stringify({ ...hold, turnReviews: [], selfAhead: [] }));
+  const seq = JSON.parse(env.FAKE_HOLD_SEQ || '[]');
+  w('hold.seq', seq.map(([sec]) => sec).join(' '));
+  for (const [sec, ids] of seq) w(`hold.at${sec}`, JSON.stringify({ ...hold, turnReviews: ids.map((id) => ({ id, repo: 'virtualpytest' })) }));
+}
+
+function invoke(t, responses, args = [], sudoCode = 0, { dir = tempDir(t), env = {} } = {}) {
+  writeFakeData(dir, responses, sudoCode, env);
+  for (const command of Object.keys(FAKES)) writeFileSync(join(dir, command), fakeScript(command), { mode: 0o755 });
   const result = spawnSync('/bin/bash', [resolve('scripts/safe-restart.sh'), ...args], {
     env: { PATH: `${dir}:/usr/bin:/bin`, LANG: 'C.UTF-8', GHOSTY_STATE_DIR: dir, UI_REVIEW_STATE_DIR: dir, FAKE_DIR: dir,
       GHOSTY_URL: 'http://localhost:7777', GHOSTY_LANE_YOUNG_S: '0', ...env }, encoding: 'utf8', timeout: 240000,   // several fake commands start per wait loop; a hold test of ~100 polls passed 60 s at load 28-32 (2026-11-30)
   });
   assert.ifError(result.error);
   let calls = [];
-  try { calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').map(JSON.parse); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  try { calls = readFileSync(join(dir, 'calls'), 'utf8').split('\x1e').slice(0, -1).map((c) => c.split('\x1f').slice(0, -1)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   return { ...result, calls };
 }
 const restarts = (r) => r.calls.filter(([c, ...a]) => c === 'sudo' && a.includes('ghosty-sessions'));
