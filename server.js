@@ -2970,8 +2970,8 @@ function settleDelivery(r, outcome) {
   }
   if (!r.queueId || !sendQueue.cancel(r.queueId)) return;
   logEvent({ type: queueEventOf(outcome), session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
-  if (outcome !== 'edited') return;
-  tellUnsent(r, { managers: [MANAGER_ACTOR, ...loadManagerSessions()], exists: sessionExists, feed: (item) => push.record(item), event: (e) => managerEvents.record(e), wake: (w) => pendingWakes.add(w), log: logEvent })
+  if (queueEventOf(outcome) !== 'send-queued-unsent') return;
+  tellUnsent(r, outcome, { managers: [MANAGER_ACTOR, ...loadManagerSessions()], exists: sessionExists, feed: (item) => push.record(item), event: (e) => managerEvents.record(e), wake: (w) => pendingWakes.add(w), log: logEvent })
     .catch((e) => console.error('[send-recovery] unsent notice', e.message));
 }
 
