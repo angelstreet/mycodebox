@@ -876,6 +876,14 @@ body{ display:flex; flex-direction:column; }
   }
 }
 
+/* 360-480px: all the count chips must fit beside the buttons. */
+@media (max-width: 480px){
+  .topbar .summary{ gap:2px; }
+  .topbar .summary .chip{ padding:5px 3px; gap:2px; }
+  .topbar .summary .chip .sticon{ width:11px; height:11px; margin:0; }
+  .topbar .summary .chip .dot{ margin:0; }
+}
+
 /* ------------ Dock collapse: hide quick prompts + keys ------------ */
 .dock.collapsed .prompts, .dock.collapsed .keys{ display:none; }
 .dock .dtoggle{
