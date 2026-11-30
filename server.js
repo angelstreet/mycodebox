@@ -3897,7 +3897,7 @@ async function handleHttp(req, res) {
     try { return json(res, 200, closeSuggestion(req, await readJsonBody(req))); }
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }   // every suggestion and the owner's yes / no (suggestions.js)
-  if (req.method === 'GET' && p === '/api/code-review/rows') return json(res, 200, { ok: true, rows: codeReviewTrial.read().slice(-200) });   // code review trial rows (code-review-trial.js)
+  if (req.method === 'GET' && p === '/api/code-review/rows') { const all = codeReviewTrial.read(), done = new Set(all.filter((x) => !x.pending).map((x) => x.request)); return json(res, 200, { ok: true, rows: all.filter((x) => !x.pending || !done.has(x.request)).slice(-200) }); }   // code review trial rows (code-review-trial.js)
   if (p === '/api/tester/verdict' || p === '/api/tester/runs') {   // stage 5 tester (tester-worker.js): loopback only (scripts/tester-verdict)
     if (!isLoopback(req.socket.remoteAddress)) return json(res, 403, { ok: false, error: 'loopback only' });
     if (req.method === 'GET' && p === '/api/tester/runs') return json(res, 200, { ok: true, rows: testerWorker.read().slice(-200) });
@@ -4206,6 +4206,8 @@ setInterval(() => { try { externalResult.sweep(); } catch { /* best effort */ } 
 integrationHooks.notify = async (r, e) => { const out = await integrationNotify(r, e); await externalResult.relay(r); return out; };
 integrationHooks.deploys = integrationDeploys;
 integrationLane.start();   // after the hooks: a request resumed at boot (pushed, mid-deploy) must find notify and deploys wired
+// code review reads a restart cut (bug-0a5458a7): read again a minute after boot, off the start path
+setTimeout(() => { codeReviewTrial.resume((id) => integrationLane.get(id)).catch((e) => console.error('[code-review] resume', e.message)); }, 60e3).unref?.();
 // ===== end integration lane, sessions side =====
 
 const server = http.createServer((req, res) => {

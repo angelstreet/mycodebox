@@ -48,13 +48,15 @@ export function createCodeReviewTrial({ stateDir, cfg = () => ({}), diffOf = asy
     const c = conf(), mode = ['dry', 'report'].includes(c.mode) ? c.mode : 'off';
     if (mode === 'off' || !e?.final || !r?.pushed || !r.mergeSha || r.docsOnly || r.revertOf) return null;
     if (Array.isArray(c.repos) && !c.repos.includes(r.repo)) return null;
-    if (busy.has(r.id) || read().some((x) => x.request === r.id)) return null;
+    if (busy.has(r.id) || read().some((x) => x.request === r.id && !x.pending)) return null;
     const day = iso().slice(0, 10), max = Number(c.maxPerDay) || 40;
-    if (read().filter((x) => String(x.at).startsWith(day) && !x.skipped).length >= max) return write({ request: r.id, repo: r.repo, mode, skipped: `over ${max} reads today` });
+    if (read().filter((x) => String(x.at).startsWith(day) && !x.skipped && !x.pending).length >= max) return write({ request: r.id, repo: r.repo, mode, skipped: `over ${max} reads today` });
     busy.add(r.id);
     try {
       const model = c.model || 'fable';
       const base = { request: r.id, repo: r.repo, branch: r.branch, session: r.forSession || r.session || null, sha: r.mergeSha, model, mode };
+      // a pending row first: a restart that cuts the read leaves it, and resume() reads that request again (bug-0a5458a7)
+      if (!read().some((x) => x.request === r.id && x.pending)) write({ ...base, pending: true });
       const d = await diffOf(r).catch((err) => ({ error: err.message }));
       if (!d || d.error || !d.diff) return write({ ...base, error: d?.error || 'no diff' });
       const files = d.files || [];
@@ -77,5 +79,13 @@ export function createCodeReviewTrial({ stateDir, cfg = () => ({}), diffOf = asy
       return row;
     } finally { busy.delete(r.id); }
   }
-  return { file, read, onLane };
+  // at start: a request whose read a restart cut (a pending row and no result), less than maxAgeMs old, is read again
+  async function resume(requestOf, { maxAgeMs = 6 * 3600e3 } = {}) {
+    const rows = read(), done = new Set(rows.filter((x) => !x.pending).map((x) => x.request));
+    const cut = [...new Set(rows.filter((x) => x.pending && !done.has(x.request) && now() - (Date.parse(x.at) || 0) < maxAgeMs).map((x) => x.request))];
+    const out = [];
+    for (const id of cut) { const r = await Promise.resolve(requestOf(id)).catch(() => null); if (r) out.push(await onLane(r, { final: true })); }
+    return out;
+  }
+  return { file, read, onLane, resume };
 }

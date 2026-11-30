@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Code review trial: a restart no longer loses a read** — a dashboard restart during the model read left no row (3 of 5 mycodebox merges, since each self deploy restarts). A pending row is written first, and the server reads such a request again a minute after boot · area: integration lane
+
 - **Focus projects now also stops the manager wakes sent by automatic checks** — a check about another project's session (for example "said done but did not reach its goal") still woke the manager · area: needs-you
 
 - **Focus projects now also recognises sessions that are already closed** — for a closed Mac session, or one whose work folder was removed, the project was never found, so its items stayed visible; two lists read at once could also show an item before its project was known · area: needs-you
