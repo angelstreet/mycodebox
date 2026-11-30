@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- Removal on close now also covers the dashboard's own worktrees, which the first version always kept; the live checkout itself is never removed · area: harness
+
 - **Sidebar age for a session waiting on its starter** — it showed a cut-off "starte" instead of how long it has waited · area: sidebar
 
 - **Old Opus approvals that never arrived are checked again** — an undelivered approval made before the 30 Nov rule is judged under it; one that is the owner's is withdrawn, comes back for a yes / no and the manager is told not to pass it on (suggestion 20) · area: suggestions

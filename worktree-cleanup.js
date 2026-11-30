@@ -15,7 +15,7 @@ export const SAFE_IGNORED_FILE = /(^|\/)[^/]*\.tsbuildinfo$|^frontend\/public\/d
 
 // -> { removed: boolean, reason: string, branchDeleted?: boolean }
 export async function cleanupWorktree({ worktree, branch, session = null, target, remote, laneClone, git,
-  liveCheckouts = [], liveCwds = async () => [], leaseHeld = async () => false } = {}) {
+  liveCheckouts = [], liveCwds = async () => [], leaseHeld = async () => false, linkedOfLive = false } = {}) {
   const no = (reason) => ({ removed: false, reason });
   try {
     if (!worktree || !path.isAbsolute(worktree) || !branch) return no('no worktree recorded');
@@ -30,7 +30,8 @@ export async function cleanupWorktree({ worktree, branch, session = null, target
     const entries = list.out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => real(l.slice(9)));
     if (!entries.includes(wt)) return no('not listed as a worktree of its repository');
     if (entries[0] === wt) return no('is the primary checkout of its repository (not a linked worktree)');
-    for (const l of liveCheckouts.filter(Boolean)) if (real(l) === entries[0] || real(l) === wt) return no('is the live checkout');
+    // linkedOfLive (cleanup on close): a separate linked worktree whose repository is the live checkout holds none of the live files.
+    for (const l of liveCheckouts.filter(Boolean)) if ((!linkedOfLive && real(l) === entries[0]) || real(l) === wt) return no('is the live checkout');
     const primary = entries[0];
     const head = await G(wt, ['symbolic-ref', '--short', '-q', 'HEAD']);
     if (head.code !== 0 || head.out.trim() !== branch) return no(`checked out ${head.code === 0 ? head.out.trim() : 'a detached HEAD'}, not ${branch}`);

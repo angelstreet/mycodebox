@@ -61,7 +61,7 @@ export async function cleanupOnClose({ session, cwd, startedAt = null, stateDir,
         || (unit && `the user unit ${unit} names it`);
       if (why) res = { removed: false, reason: why };
       else {
-        const args = { worktree: wt, branch, session, target: 'main', remote: 'origin', laneClone: primary, git, liveCheckouts, liveCwds, leaseHeld };
+        const args = { worktree: wt, branch, session, target: 'main', remote: 'origin', laneClone: primary, git, liveCheckouts, liveCwds, leaseHeld, linkedOfLive: true };
         res = await cleanupWorktree(args);
         // Fetch only when origin/main may be stale: the primary can be the lane's own clone, where a needless fetch could collide.
         if (/unpushed|unmerged/.test(res.reason) && (await git(['fetch', '-q', 'origin', 'main'], { cwd: primary, timeoutMs: 120_000 })).code === 0) res = await cleanupWorktree(args);
