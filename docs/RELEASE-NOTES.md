@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **"Queued message sent" waits for the real submit** — the feed and the log no longer say sent while Enter is unconfirmed, or when it did not submit the message · area: sessions
+
 - **No repeat tester for an unrelated later merge** — once every "Done when" line that is not deferred has passed, a later merge of the task that changes none of the tested lines starts no tester, and the tester run log says why. It compares lines, not meaning, and starts a tester whenever it cannot tell · area: harness
 
 - **Naming another question category no longer lets a secret request through** — under every category the check now catches any kind of key (payment, AI service, signing, encryption) and database, webhook or connection addresses; only clearly harmless keys, such as remote-control or keyboard keys, are left alone. · area: owner questions

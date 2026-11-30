@@ -472,3 +472,71 @@ test('unsent notice: a real stuck recovery of a queued send reaches its sender',
   assert.equal(r.enters, 1);
   assert.deepEqual(got.wake.map((w) => [w.session, w.key]), [['builder', 'send-unsent:q-7']]);
 });
+
+// the server's own reporting functions and its queue wiring, run with fakes against a real journal
+function queuedRig(opts = {}) {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const from = src.indexOf('function reportQueuedSent('), to = src.indexOf('\n}\n', src.indexOf('function settleDelivery(')) + 3;
+  const events = [], feed = [], told = [], waiting = new Set(['q-1']);
+  const server = new Function('logEvent', 'promptSenders', 'pendingWakes', 'sendQueue', 'queueEventOf', 'tellUnsent', 'MANAGER_ACTOR', 'loadManagerSessions', 'sessionExists', 'push', 'managerEvents', 'oneLine',
+    `${src.slice(from, to)}\nreturn { settleDelivery, queuedRecordEnded, reportQueuedSent };`)(
+    (e) => events.push(e.type), { note() {} }, { delivered() {}, add() {} }, { cancel: (id) => waiting.delete(id) }, queueEventOf, async (r, why) => { told.push(why); }, 'manager-agent', () => [], async () => true,
+    { record: (i) => feed.push(i.title) }, {}, (t) => t);
+  assert.ok(src.includes('onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },'));
+  assert.ok(src.includes('onEnded: (r, how) => queuedRecordEnded(r, how),'));
+  const r = rig(opts);
+  const make = () => createSendJournal({ file: opts.file, now: () => r.t, capture: async () => r.screen, exists: async () => opts.exists !== false, sleep: async (ms) => { r.t += ms; },
+    pressEnter: async () => { r.enters++; if (!opts.swallow) r.screen = EMPTY; }, onResolved: server.settleDelivery, onEnded: server.queuedRecordEnded });
+  r.journal = make();
+  // type a queued message; `confirmed`: the send itself saw it leave the box; then the queue drops its entry
+  r.deliver = (confirmed) => {
+    const id = r.journal.begin({ session: 'target', text: MSG, by: 'builder', queueId: 'q-1' });
+    r.journal.pasted(id); r.journal.entered(id);
+    if (confirmed) r.journal.done(id); else r.journal.release(id);
+    waiting.delete('q-1');
+    if (!r.journal.awaitResult('q-1')) server.reportQueuedSent({ session: 'target', by: 'builder', id: 'q-1', keys: MSG });
+  };
+  r.sweeps = async (n = 3) => { for (let i = 0; i < n; i++) { r.t += 10_000; await r.journal.sweep(); } };
+  r.restart = () => { r.journal = make(); };
+  return Object.assign(r, { events, feed, told });
+}
+const SENT = 'Queued message sent: target';
+
+test('queued report: a confirmed submit is called sent at once, and only once', async () => {
+  const r = queuedRig();
+  r.deliver(true);
+  await r.sweeps();
+  assert.deepEqual([r.feed, r.events], [[SENT], ['send-queued-delivered']]);
+});
+
+test('queued report: an unconfirmed send is not called sent until the text has left the box', async () => {
+  const r = queuedRig();
+  r.deliver(false);
+  assert.deepEqual([r.feed, r.events], [[], []]);
+  await r.sweeps();
+  assert.deepEqual([r.feed, r.events, r.enters], [[SENT], ['send-queued-delivered'], 0]);
+});
+
+test('queued report: still in the box gets one Enter, then one report with the real result', async () => {
+  for (const swallow of [false, true]) {
+    const r = queuedRig({ screen: pane(wrap(MSG)), swallow });
+    r.deliver(false);
+    await r.sweeps(5);
+    assert.equal(r.enters, 1);
+    assert.deepEqual(r.feed, swallow ? [] : [SENT]);
+    assert.deepEqual(r.told, swallow ? ['stuck'] : []);
+    assert.deepEqual(r.events, ['send-recovery', swallow ? 'send-queued-unsent' : 'send-queued-delivered']);
+  }
+});
+
+test('queued report: a restart keeps the held report; a record given up on is never called sent', async () => {
+  const file = join(tmp('send-journal-'), 'send-journal.json');
+  const r = queuedRig({ file });
+  r.deliver(false); r.restart();
+  await r.sweeps();
+  assert.deepEqual([r.feed, r.events], [[SENT], ['send-recovery', 'send-queued-delivered']]);
+  const old = queuedRig({ screen: pane(wrap(MSG)) });
+  old.deliver(false); old.t += 3 * 60_000;
+  await old.sweeps();
+  assert.deepEqual([old.feed, old.events, old.enters], [[], ['send-queued-unconfirmed'], 0]);
+});
