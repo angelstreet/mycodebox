@@ -2568,6 +2568,10 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   deleting data, host units, production migration, history rewrite / publishing) is not closed by either trigger: it stays open, gets one
   `{state:"moved-on-unconfirmed"}` line, and the manager gets `<s>:owner-ask-unconfirmed:<id>` to check whether the owner answered.
   Every ask closed without a popup tap (typed, moved on, merged) raises `<s>:owner-ask-closed:<id>` for the manager.
+  **A stopped or archived session asks nothing (owner 2026-11-30)**: Kill, Park (the archive button, a Mac row too) and a park after an
+  archive in the Claude app close its open asks, its own and `manager:<s>` ones, on every floor (`closeAsksOfStopped`: `{state:"resolved",
+  via:"session-stopped|session-archived"}`, nothing approved); the manager gets `<s>:owner-ask-dropped:<id>` and asks again from its own session if
+  the question still matters. An account swap parks and resumes, so it keeps them. A session that ends outside these (crash, reboot) keeps its asks.
 - **Cloud sessions** (`cloud-sessions.js`, `public/cloud-view.js`, owner 2026-11-28; runbook [CLOUD](CLOUD.md)): `scripts/cloud-start` logs each
   Claude Code cloud session to `<state>/cloud-sessions.jsonl` (`at, id, url, repo, base, label, branch, by, task`; `branch` = `claude/<label>`, the name the session is told to push). `GET /api/cloud-sessions[?limit=n]` returns
   them newest first (`{ sessions }`; a torn line is skipped; `url` kept only when it is a `https://claude.ai/code/session_…` link) with `handoff`:

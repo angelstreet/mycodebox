@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A stopped or archived session leaves "needs you"** — its open questions are closed unanswered and the manager is told · area: manager
+
 - **An open card no longer makes an idle session be captured every second** — opening a card deepens the capture; when the text came back the same, the new depth was not remembered, so the idle pane was captured again on every tick while the card stayed open (3 of 30 live sessions, about 30% of all captures); the depth of each real capture is now kept · area: dashboard
 - **The registry install also installs the token tool** — `scripts/registry-install.sh` now copies `scripts/lease-token.js` (it left the 2026-10-18 copy on the registry host, which silently ignored `--read-only` and issued a full-write token); a file new on the host is installed without a backup and removed on rollback; `lease-token.js` refuses an unknown flag or extra word instead of issuing a token (TASK-276) · area: lease
 
