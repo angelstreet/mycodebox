@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The dashboard stops re-reading the same files** — measured with a kernel trace, it read about 244 MB a minute: the manager settings ~300 times a second, the 300 KB goals file ~5 times a second, a 16 MB tail of the usage ledger every 20 s and other sessions' conversations backwards in 4 MB chunks each time they grew; the two settings files are now parsed again only when they change (a change still takes effect at once, no restart), and the ledger and conversation readers read only the appended bytes, with the same results · area: dashboard
+
 - **A tester's checklist is no longer cut without saying so** — a suggestion was cut at 300 characters when saved, so a tester read half a sentence as the whole point; it is now kept up to 1500, and any wording that still hits a limit ends on a whole word with `… [cut]` (older saved items are marked once; their lost words are gone) · area: tester
 
 - **A line saying nothing is left no longer counts as work left** — the done check sent back a finished session whose summary said "Leftovers and unverified items: none. I found no new bugs."; real items on such a line are still caught · area: done-check
