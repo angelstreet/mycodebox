@@ -388,7 +388,8 @@ functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `own
   The "sent" record is written at delivery, not at the POST;
 - Enter, Space, BSpace, digits, `y` / `n` and an empty send (`keys:""`) are refused with 409 (event `send-key-refused` for keys). Escape, arrows
   and Ctrl-C pass. A send with `accept_final: true` is refused too (409; record it with `POST /api/manager/accept-final/:session`).
-Owner sends (dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
+The `continue` that Resume types is the dashboard's word, not the owner's, so it waits too (`by:"resume"`).
+Owner sends (what the owner types or taps in the dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
 
 **Non-owner sends are gated on a live agent.** Any sender other than `owner` (`POST /api/send/:session`,
 `/api/send-many`, `/api/session-meta/:session`) gets a 409 when the pane has no claude / codex / minimax process —
