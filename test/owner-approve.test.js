@@ -16,13 +16,13 @@ import { tmp } from './helpers-tmp.js';
 const REPORTER = 'rep-token-0123456789abcdef', MANAGER = 'manager-token-0123456789abcdef';
 const infra = { 'scripts/update_core.sh': 'echo\n' };
 
-async function boot(w, test_, cfg = {}) {
+async function boot(w, test_, cfg = {}, extra = {}) {
   const stateDir = tmp('lane-owner-');
   mkdirSync(join(stateDir, 'leases'));
   writeFileSync(join(stateDir, 'leases', 'clients.json'), JSON.stringify({ clients: [{ name: 'mgr', sha256: hashToken(MANAGER), exemptAgents: [], integrate: true, manager: true }] }));
   const items = [], decisions = [];
   const lane = createIntegrationLane({ stateDir, config: { repos: { 'env-a': w.cfg(cfg) } }, notify: () => {}, managerItem: (it) => items.push(it), journal: (d) => decisions.push(d),
-    managerSessions: () => ['manager'], pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) }).start();
+    managerSessions: () => ['manager'], ...extra, pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)) }).start();
   const peer = { session: null, fails: false };
   const routes = createIntegrationRoutes({ lane, stateDir, isLoopback, reporterOk: (t) => t === REPORTER, ownAddresses: () => ['192.0.2.7'],
     peerSession: async () => { if (peer.fails) throw new Error('ss failed'); return peer.session; } });
@@ -127,6 +127,17 @@ test('a changed sha voids the approval: before the tap, and between the tap and 
   assert.equal(r.approvalStale.approvedSha, h2.branchSha);
   assert.equal(w.main(), before);
 });
+
+for (const external of ['mac-test', 'cloud-test']) {
+  test(`the approved copy of an outside request (${external}) keeps its task and origin`, async (tc) => {
+    const w = makeWorld(); const t = await boot(w, tc, {}, { taskOf: () => 'T-261130-0ther0' });
+    const h = await t.held('infra', infra, { external, task: 'T-261130-abc123' });
+    t.lane.stop();   // keeps the approved request queued
+    const q = await t.lane.ownerApprove(h.id, { sha: h.branchSha });
+    const r = t.lane.get(q.id);
+    assert.deepEqual([r.task, r.origin, r.externalLabel], ['T-261130-abc123', 'external', external]);
+  });
+}
 
 test('a repeat request keeps the owner approval unless it carries a claim or changes the deploy', async (tc) => {
   const w = makeWorld(); const t = await boot(w, tc, { deploy: { env: 'env-a', cmd: 'true' } });

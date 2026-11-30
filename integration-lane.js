@@ -83,6 +83,23 @@ const MIGRATION_REASON = /^touches a migration: /;   // the path-based floor lin
 // A request queued for a cloud session (`--mac cloud-<label>`): see evaluate().
 export const isCloudRequest = (r) => r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || ''));
 export const INSTALL_CMD = 'npm ci --no-audit --no-fund';
+// A cloud branch's code runs sandboxed on codebox (Fable review of the cloud merge flow, 2026-11-30, change 1): bubblewrap, the
+// home dir and /tmp hidden, node and the repo's git dir read-only, only the worktree, its temp state and the test slots
+// writable, no network for the tests, and the install with --ignore-scripts. Host pids are kept so test-run.js tickets hold.
+export const CLOUD_INSTALL_CMD = `${INSTALL_CMD} --ignore-scripts`;
+export function sandboxCmd(cmd, { bin = 'bwrap', cwd, rw = [], ro = [], home, net = false, nodeDir } = {}) {
+  const a = [bin, '--die-with-parent', '--new-session', '--unshare-user', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', ...(net ? [] : ['--unshare-net']),
+    '--ro-bind', '/', '/', '--tmpfs', '/home', '--tmpfs', '/tmp', '--proc', '/proc', '--dev', '/dev'];
+  for (const p of ['/root', '/run/user']) if (fs.existsSync(p)) a.push('--tmpfs', p);
+  for (const p of [nodeDir, ...ro].filter(Boolean)) a.push('--ro-bind', p, p);
+  for (const p of rw.filter(Boolean)) a.push('--bind', p, p);
+  a.push('--setenv', 'HOME', home, '--setenv', 'PATH', `${nodeDir ? `${nodeDir}/bin:` : ''}/usr/local/bin:/usr/bin:/bin`, '--chdir', cwd, 'sh', '-c', cmd);
+  return a.map((x) => `'${String(x).replace(/'/g, "'\\''")}'`).join(' ');
+}
+// -> true when the sandbox starts here (bwrap present and user namespaces allowed); a cloud branch never runs without it.
+export function sandboxWorks(bin = 'bwrap') {
+  try { return spawnSync(bin, ['--unshare-user', '--ro-bind', '/', '/', 'true'], { timeout: 10_000 }).status === 0; } catch { return false; }
+}
 const coded = (code, message, extra) => Object.assign(new Error(message), { code, ...extra });
 // Remote URLs may carry credentials: never let them into a tail, a reason or a notice.
 const redact = (t) => String(t ?? '').replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/gi, '$1***@');
@@ -204,6 +221,7 @@ export function validateConfig(raw) {
     if (!/^[A-Za-z0-9._-]{1,64}$/.test(remote)) { bad('invalid remote'); continue; }
     if (!BRANCH_RE.test(target)) { bad('invalid target'); continue; }
     if (c.test != null && (typeof c.test !== 'string' || !c.test.trim())) { bad('test must be a command string or null'); continue; }
+    if (c.testAfter != null && (typeof c.testAfter !== 'string' || !c.testAfter.trim())) { bad('testAfter must be a command string or null'); continue; }
     if (c.ci != null && c.ci !== 'github') { bad("ci must be 'github' or null"); continue; }
     const conventionResolver = c.conventionResolver ?? 'take-target';
     if (!['take-target', 'max-plus-one'].includes(conventionResolver)) { bad('invalid conventionResolver'); continue; }
@@ -248,7 +266,7 @@ export function validateConfig(raw) {
       settle = parseSettleMs(c.settleMs);
       if (settle == null) { bad(`settleMs must be an integer from 0 to ${MAX_SETTLE_MS} ms`); continue; }
     }
-    repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, ...(typeof c.baseTest === 'string' && c.baseTest.trim() ? { baseTest: c.baseTest.trim() } : c.baseTest === false ? { baseTest: false } : {}), testTimeoutMin: mins(c.testTimeoutMin, 30),
+    repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, ...(c.testAfter ? { testAfter: c.testAfter.trim() } : {}), ...(typeof c.baseTest === 'string' && c.baseTest.trim() ? { baseTest: c.baseTest.trim() } : c.baseTest === false ? { baseTest: false } : {}), testTimeoutMin: mins(c.testTimeoutMin, 30),
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
@@ -532,6 +550,19 @@ const TASK_BRANCH_RE = /^v2\/task\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})$/;
 // `git worktree add` writes a placeholder HEAD before the real one, and a fetch running at that moment (a review after the push adds its
 // worktree while the next turn fetches) fails on it: "bad object worktrees/<id>/HEAD". It is gone a moment later: run the call again.
 const HALF_WORKTREE_RE = /bad object (?:\S*\/)?worktrees\/[^\s/]+\/HEAD/;
+// A fetch that lost a race on a ref lock with another fetch of the same clone (2026-11-30, int-1a22d8fedb5a4382a: "cannot lock ref
+// 'refs/remotes/origin/main': is at X but expected Y") is tried again: the other fetch already moved the ref, the retry just agrees.
+export const REF_LOCK_RE = /cannot lock ref|unable to update local ref|\.lock': File exists/i;
+export async function fetchRetryLock(fetch, { tries = 3, waitMs = 1000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let f;
+  for (let i = 1; i <= tries; i++) {
+    f = await fetch();
+    if (f.code === 0 || !REF_LOCK_RE.test(`${f.err || ''}\n${f.out || ''}`) || i === tries) return f;
+    await sleep(waitMs * i);
+  }
+  return f;
+}
+
 export async function retryHalfWorktree(run, { tries = 5, waitMs = 300, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   let x = await run();
   for (let i = 1; i < tries && x.code !== 0 && HALF_WORKTREE_RE.test(`${x.err}\n${x.out}`); i++) { await sleep(waitMs); x = await run(); }
@@ -544,6 +575,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
   managerSessions = null,
+  sandboxBin = 'bwrap',
+  testAfterDelayMs = 60_000,   // a deploy burst settles before the test after the deploy starts (testAfterDeploy)   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
   uiReviewer = null,   // ui-review-lane.js; null: built from this lane's own git / run
   // (2026-11-28) async ({ repo, branch, sha, target, reason, diffStat, diff, truncated }) -> { ok, text }: one model read of a diff held
   // for approval, sent to the manager as advice. It never approves: the gate is the manager's (or the owner's) approval only.
@@ -1316,6 +1349,18 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
 
   // ---- doc reads (manager 2026-11-29: a doc reader is a test that really opens the file at run time) ----------------------
+  // -> box(cmd, { net }) for a cloud request's worktree, or a Ret when the sandbox does not start on this host (fail closed).
+  let sandboxOk = null;
+  async function sandboxFor(r, wt) {
+    if (sandboxOk === null) sandboxOk = sandboxWorks(sandboxBin);
+    if (!sandboxOk) throw new Ret(`cloud branch (${r.externalLabel}): the sandbox (${sandboxBin}) does not start on this host, so its code is not run`, '');
+    const gc = await git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: wt });
+    const home = path.join(dir, 'tmp', `${r.id}-home`), state = path.join(dir, 'tmp', r.id);
+    const slots = process.env.TEST_SLOT_DIR || path.join(os.tmpdir(), 'mycodebox-test-slots');
+    for (const d of [home, state, slots]) fs.mkdirSync(d, { recursive: true });
+    const nodeDir = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
+    return (cmd, { net = false } = {}) => sandboxCmd(cmd, { bin: sandboxBin, cwd: wt, rw: [wt, state, home, slots], ro: gc.code === 0 ? [gc.out.trim()] : [], home, net, nodeDir });
+  }
   const readsFile = (id) => { if (!readsCmd()) return null; fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true }); return path.join(dir, 'tmp', `${id}.reads.json`); };
   const withReads = (cmd, wt, rec) => (rec ? `${readsCmd()} ${sq(wt)} ${sq(rec)} -- sh -c ${sq(cmd)}` : cmd);
   // -> { files, dirs } when the record is complete, else null; the record file is removed either way
@@ -1389,22 +1434,24 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         // would read the same files, so it is not run again (manager 2026-11-29). Anything else, or no record, tests as before.
         if (c.test && tested) absorbed = await unreadDocs(r, c, wt, tested, sha);
         // a fresh worktree has no node_modules: install from the lockfile so the test command can be plain `npm test`
+        const box = isCloudRequest(r) && c.test && !absorbed ? await sandboxFor(r, wt) : null;   // a cloud branch's code: sandboxed
         if (c.test && !absorbed && fs.existsSync(path.join(wt, 'package-lock.json'))) {
+          const icmd = box ? CLOUD_INSTALL_CMD : INSTALL_CMD;
           const i = await step(r, 'install', async (setLive) => {
-            const res = await run(INSTALL_CMD, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive, env: { CI: '1' } });
-            return { ok: res.code === 0 && !res.timedOut, tail: res.out, info: { code: res.code, timedOut: !!res.timedOut } };
+            const res = await run(box ? box(icmd, { net: true }) : icmd, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive, env: { CI: '1' } });
+            return { ok: res.code === 0 && !res.timedOut, tail: res.out, info: { code: res.code, timedOut: !!res.timedOut, ...(box ? { sandbox: true } : {}) } };
           });
-          if (!i.ok) throw new Ret(i.info?.timedOut ? `${INSTALL_CMD} timed out` : `${INSTALL_CMD} failed (exit ${i.info?.code})`, r.steps.at(-1).tail);
+          if (!i.ok) throw new Ret(i.info?.timedOut ? `${icmd} timed out` : `${icmd} failed (exit ${i.info?.code})`, r.steps.at(-1).tail);
         }
         if (c.test) {
-          const pre = c.testWhileQueued && !r.revertOf ? await queuedTest(r, c, wt, targetSha, branchSha) : null;
+          const pre = c.testWhileQueued && !r.revertOf && !box ? await queuedTest(r, c, wt, targetSha, branchSha) : null;
           const t = await step(r, 'test', async (setLive) => {
             if (absorbed) return { ok: true, tail: `the target moved by docs no test opens (${absorbed.slice(0, 5).join(', ')}${absorbed.length > 5 ? ', …' : ''}): the test that passed on ${tested.sha.slice(0, 12)} holds, not run again`, info: { code: 0, absorbed } };
             if (pre) { tested = pre.reads ? { sha, reads: pre.reads } : null; return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } }; }
-            const rec = readsFile(r.id);
-            const res = await loggedRun(r, `${r.id}.log`, withReads(testCmd(c), wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
+            const rec = box ? null : readsFile(r.id);   // no read record in the sandbox: its test is never reused
+            const res = await loggedRun(r, `${r.id}.log`, box ? box(testCmd(c)) : withReads(testCmd(c), wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
               env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
-            fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true });
+            fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true }); if (box) fs.rmSync(path.join(dir, 'tmp', `${r.id}-home`), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
             const reads = takeReads(rec);
             tested = ok && reads ? { sha, reads } : null;
@@ -1835,8 +1882,65 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     let due = false;
     try { due = await liveReviewDue(r, c); } catch (e) { log('live ui review', r.id, e.message); }
     if (due) r.uiLive = 'pending';
+    if (c.testAfter && r.sha) r.testAfter = 'pending';   // ship first, test after (owner 2026-11-30): testAfterDeploy()
     transition(r, 'deployed', { reason: null });
     if (due) await reviewLive(r, c);
+    if (r.testAfter === 'pending') testAfterSoon(r.repo);
+  }
+  // Ship first, test after (owner 2026-11-30, mycodebox: "we ship and test afterwards"). A repo with `testAfter` and no `test`
+  // merges and deploys untested; once deployed, its new target is tested here in the background. Deploys come in bursts and a
+  // self-deploy restarts this process, so one run covers every pending request of the repo: the newest merge is tested against
+  // the target before the oldest one. Red: each covered request is returned after its deploy (its task reopens, its session is
+  // woken to fix forward); nothing is reverted. Cut by a restart: run again by start(), within 2 h.
+  const afterTimers = new Map();
+  function testAfterSoon(repo, ms = testAfterDelayMs) {
+    if (stopped || afterTimers.has(repo)) return;
+    afterTimers.set(repo, setTimeout(() => { afterTimers.delete(repo); const job = testAfterDeploy(repo).catch((e) => log('test after deploy', repo, e?.message)).finally(() => tailJobs.delete(job)); tailJobs.add(job); }, ms));
+  }
+  const afterRunning = new Set();
+  function afterUnchecked(r, why) {
+    try {
+      Promise.resolve(managerItem({ key: `integration:${r.id}:test-after-unchecked`, title: `${r.repo}: ${r.branch} is deployed but its test after the deploy did not run`,
+        priority: 'default', session: r.session || undefined, url: '/?integration=1',
+        body: `Integration ${r.id} (${r.branch}, ${String(r.sha || '').slice(0, 12)}) is deployed untested (ship first, test after): ${redact(String(why || '')).slice(0, 600)}` })).catch((e) => log('manager item failed', e?.message));
+    } catch (e) { log('manager item failed', e?.message); }
+  }
+  async function testAfterDeploy(repo) {
+    const c = repoCfg(repo);
+    const due = [...reqs.values()].filter((x) => x.repo === repo && x.testAfter === 'pending').sort((a, b) => a.seq - b.seq);
+    if (!due.length || afterRunning.has(repo)) return;
+    if (!c?.testAfter) { for (const x of due) { delete x.testAfter; persist(x); } return; }
+    const fresh = due.filter((x) => now() - (Date.parse(x.endedAt) || 0) <= 2 * 3600e3);
+    for (const x of due) if (!fresh.includes(x)) { delete x.testAfter; persist(x); afterUnchecked(x, 'its test after the deploy was cut by restarts for more than 2 h and was not run again'); }
+    if (!fresh.length) return;
+    afterRunning.add(repo);
+    const head = fresh.at(-1), wt = path.join(dir, 'wt', `${head.id}-a`), tmpd = path.join(dir, 'tmp', `${head.id}-a`);
+    try {
+      fs.rmSync(wt, { recursive: true, force: true }); await git(['worktree', 'prune'], { cwd: c.clone });
+      const base = await rev(head, c, `${fresh[0].sha}^1`);
+      const add = await G(head, c, ['worktree', 'add', '--detach', wt, head.sha]);
+      if (add.code !== 0 || !base) { for (const x of fresh) { delete x.testAfter; persist(x); afterUnchecked(x, `its test after the deploy could not start: ${add.code !== 0 ? add.err : 'no base commit'}`); } return; }
+      fs.mkdirSync(tmpd, { recursive: true });
+      const res = await loggedRun(head, `${head.id}-after.log`, `${fs.existsSync(path.join(wt, 'package-lock.json')) ? `${INSTALL_CMD} && ` : ''}${c.testAfter}`,
+        { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: base, TEST_LANE: '1' } });
+      if (stopped) return;   // cut by a restart: still pending, start() runs it again
+      const ok = res.code === 0 && !res.timedOut;
+      const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
+      const covers = fresh.map((x) => x.id);
+      for (const x of fresh) {
+        delete x.testAfter;
+        x.testAfterResult = { ok, at: iso(), sha: head.sha, base, covers, failing: f.failing.slice(0, 20), log: head.testLog || null };
+        if (!ok && x.state === 'deployed') {
+          const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
+          transition(x, 'returned_after_deploy', { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${head.sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${head.testLog ? ` · full output: ${head.testLog}` : ''}`, tail: f.tail, outcome: 'test_after' });
+        } else persist(x);
+      }
+    } finally {
+      afterRunning.delete(repo);
+      fs.rmSync(tmpd, { recursive: true, force: true });
+      if (!stopped) { fs.rmSync(wt, { recursive: true, force: true }); git(['worktree', 'prune'], { cwd: c.clone }).catch(() => {}); }
+      if (!stopped && [...reqs.values()].some((x) => x.repo === repo && x.testAfter === 'pending')) testAfterSoon(repo);
+    }
   }
   // A deployed change left with no live verdict is told to the manager (manager 2026-11-29: never unchecked in silence). Notice
   // only: nothing is retried, and the request keeps its state. pass, fail, partial and skip are answers; anything else is not.
@@ -2010,7 +2114,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     sd.phase = 'done'; sd.outcome = 'deployed';
     r.deployed = { id: null, version: short(sd.newSha), env: 'live', scope: 'self', previous: sd.prevSha };
     journalDeploy(r, repoCfg(r.repo), { env: 'live', scope: 'self', rollback: sd.prevSha !== sd.newSha ? sd.rollback : null });
+    if (repoCfg(r.repo)?.testAfter && r.sha) r.testAfter = 'pending';   // run by start() once the restart is done (testAfterDeploy)
     transition(r, 'deployed', { reason: null, rollback: sd.prevSha !== sd.newSha ? sd.rollback : null });
+    if (r.testAfter === 'pending') testAfterSoon(r.repo);   // no restart came (nothing changed): it runs here; a restart cuts it and start() runs it again
     return lastTold;
   }
 
@@ -2043,7 +2149,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // exactly the tested merge: never whatever the target is now (it may carry commits nobody tested).
       // The one exception is a superseded merge: the newer tip was green, so the tip is what gets deployed.
       if (!dsha) return { ok: false, tail: 'the request has no merge sha' };
-      const f = await L(['fetch', '-q', c.remote], { timeoutMs: 180_000 });
+      const f = await fetchRetryLock(() => L(['fetch', '-q', c.remote], { timeoutMs: 180_000 }), { sleep });
       if (f.code !== 0) return { ok: false, tail: f.err || f.out };
       if ((await L(['merge-base', '--is-ancestor', dsha, `${c.remote}/${c.target}`])).code !== 0) return { ok: false, tail: `${c.remote}/${c.target} no longer contains the tested merge ${short(dsha)} (rewound or rewritten)` };
       const x = await L(['merge', '--ff-only', '-q', dsha], { timeoutMs: 180_000 });
@@ -2639,6 +2745,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!c?.testWhileQueued || !c.test || r.state !== 'queued' || r.revertOf || TASK_BRANCH_RE.test(r.branch)) return;
     const ahead = aheadOf(r);
     if (!ahead) return;
+    if ([r, ...ahead].some(isCloudRequest)) return;   // a cloud branch's code runs only in its own sandboxed turn
     const branches = [...new Set([r.branch, ...ahead.map((x) => x.branch)])];
     const ls = await G(r, c, ['ls-remote', c.remote, `refs/heads/${c.target}`, ...branches.map((b) => `refs/heads/${b}`)], { timeoutMs: 60_000 });
     if (ls.code !== 0) return;
@@ -3028,6 +3135,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const job = reviewLive(r, c).catch((e) => log('live ui review', r.id, e?.message)).finally(() => tailJobs.delete(job));
         tailJobs.add(job);
       }
+      // a test after the deploy cut by a restart (every self-deploy restarts this process): run it again, one run per repo
+      for (const repo of new Set([...reqs.values()].filter((x) => x.testAfter === 'pending').map((x) => x.repo))) testAfterSoon(repo);
       // a review after the merge cut by a restart: run it again (within two hours of the push)
       for (const r of reqs.values()) {
         if (r.uiLate !== 'pending' || !r.pushed) continue;
@@ -3039,7 +3148,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
-    stop() { stopped = true; if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); },
+    stop() { stopped = true; if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
     // The approval reminders, once (the timer calls it every minute; tests call it directly).
     realertApprovals,
     // The outside-push check for main_red returns, once (the timer calls it every mainRedPollMs).

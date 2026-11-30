@@ -1,0 +1,56 @@
+// The throwaway dashboard for testers: picks a real login, and leaves nothing behind, also after being killed outright.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname, basename } from 'node:path';
+import { loginOf, reap, parseArgs, PREFIX } from '../scripts/test-dashboard.js';
+
+const cfg = { active: 'default', accounts: [{ id: 'default' }, { id: 'a', configDir: '/x/a' }, { id: 'b', configDir: '/x/b' }] };
+
+test('the login is the named account, else the active one, else any logged in; none is an error', () => {
+  const only = (...ids) => ({ home: '/h', has: (a) => ids.includes(a.id) });
+  assert.deepEqual(loginOf(cfg, only('default', 'a')), { id: 'default', configDir: '/h/.claude' });
+  assert.deepEqual(loginOf(cfg, only('b')), { id: 'b', configDir: '/x/b' });
+  assert.throws(() => loginOf(cfg, { ...only('b'), id: 'a' }), /not logged in/);
+  assert.throws(() => loginOf(cfg, only()), /--no-model/);
+});
+
+test('arguments', () => {
+  assert.deepEqual(parseArgs(['--no-model', '--session', 'x', '--', 'node', '--no-model']), { sessions: ['x'], account: null, model: false, command: ['node', '--no-model'] });
+  assert.deepEqual(parseArgs([]).sessions, ['box']);
+  assert.throws(() => parseArgs(['--port', '1']), /unknown argument/);
+});
+
+test('reap removes only the dirs of dead runs', () => {
+  const root = mkdtempSync(join(tmpdir(), 'testdash-reap-'));
+  const mk = (n, pid) => { const d = join(root, PREFIX + n); mkdirSync(d); writeFileSync(join(d, 'owner.json'), JSON.stringify({ pid, serverPid: null })); return d; };
+  const dead = mk('dead', 2 ** 22 + 5), live = mk('live', process.pid);
+  assert.deepEqual(reap(root), [dead]);
+  assert.equal(existsSync(live), true);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('running it: SIGTERM removes the server, the tmux server and the files', async () => {
+  const child = spawn(process.execPath, ['scripts/test-dashboard.js', '--no-model'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', err = '';
+  child.stdout.on('data', (b) => { out += b; }); child.stderr.on('data', (b) => { err += b; });
+  for (let i = 0; i < 700 && !out.includes('TEST_DASHBOARD_TMUX='); i++) await new Promise((r) => setTimeout(r, 100));
+  const url = /TEST_DASHBOARD_URL=(\S+)/.exec(out)?.[1], tmux = /TEST_DASHBOARD_TMUX=(\S+)/.exec(out)?.[1];
+  assert.ok(url && tmux, err);
+  assert.match(execFileSync(tmux, ['ls'], { encoding: 'utf8' }), /^box:/);
+  const dir = dirname(dirname(tmux));
+  child.kill('SIGTERM');
+  await new Promise((r) => child.on('exit', r));
+  assert.equal(existsSync(dir), false);
+  await assert.rejects(fetch(`${url}/api/sessions`));
+  assert.throws(() => execFileSync('tmux', ['-L', basename(dir), 'ls'], { stdio: 'pipe' }));
+});
+
+test('with a command: it gets the dashboard, its exit code comes back and nothing else is printed after it', () => {
+  const r = spawnSync(process.execPath, ['scripts/test-dashboard.js', '--no-model', '--', 'sh', '-c', 'curl -sf "$TEST_DASHBOARD_URL/api/health" >/dev/null && echo "$TEST_DASHBOARD_STATE"; exit 3'], { encoding: 'utf8', timeout: 90000 });
+  assert.equal(r.status, 3, r.stderr);
+  assert.doesNotMatch(r.stderr, /test server stopped|Error/);
+  assert.equal(existsSync(dirname(r.stdout.trim())), false);
+});

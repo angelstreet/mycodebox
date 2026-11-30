@@ -8,6 +8,47 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A tester is shown where each line's work landed** — its brief lists the merges made for the task and by its developer, and names the one for a suggestion when a commit message says so, so work merged earlier is not judged missing · area: testing
 
+- A device that connects to the dashboard directly counts as the owner only when it is on the approved device list (`owner-devices.json` in the state dir); viewing and sending still work from any device, and the Serve address is unchanged · area: needs-you
+
+- **A fix link can be previewed** — the manager or owner can see which earlier failures it would clear before anything is recorded or cleared; a mistyped option now stops the command · area: harness
+
+- **The sender check covers every address of this machine** — a local session could still use another name by calling the dashboard on a different address; those calls and the "Decided for you" undo are now checked too, except through the Tailscale web address · area: send
+
+- **mycodebox ships first and tests after** — the merge lane no longer runs the test suite before a mycodebox merge, so a fix is live about a minute after its turn; the tests run right after the deploy instead, and a red run sends the change back to its session to fix forward · area: integration
+
+- **A mycodebox deploy no longer fails when two git fetches collide** — the live checkout's fetch is tried again after a ref-lock race instead of refusing the deploy · area: integration
+
+- **Approved suggestions say who approved them, and you can say yes or no** — rows read only "Not delivered", so it looked like they waited for you with no buttons; each now names the approver, and any approval that is not yours has Yes (keep) and No (drop) until it reaches its session · area: dashboard
+
+- **The `cbsession -x` dry run works in sessions that may not start workers** — a tester can now check the launch command; real starts are still refused, and such a dry run writes to a temp folder, not over a session's own prompt files · area: harness
+
+- **Linking a fix shows every earlier failure it will clear** — the follow-up's tester and the link reply now list them all, and a tester's pass no longer clears a failure that arrived after it was briefed · area: harness
+
+- **A builder stays open while its code is unchecked** — it was still closed after six hours when its tester said nothing or never started; it now stays until the code gets a verdict, and the manager is told at once about a failed start · area: testing
+
+- **A later change that adds a code file is tested again** — after an earlier pass, a merge that only added new code got no tester, though a new file can change how things behave; new docs and tests are still skipped · area: testing
+
+- **A session waiting on its integration hears the result within a minute** — a result kept back because the session read as busy now goes in once the session has sat idle at its prompt for a minute, instead of after 5; a held one is logged with the reason · area: integration
+
+- **No "needs you" pop-up for a question its starter answers** — the dashboard's toast and browser notification now follow the NEEDS YOU list, so a session asking its starter (or the manager) no longer pops "needs you" on your screen · area: dashboard
+
+- **Copied browser details no longer make a script count as you** — a script on the dashboard's own machine that faked them closed a money question; an answer or approval now counts only from another device, directly or through Tailscale's proxy (a browser on that machine itself needs `GHOSTY_OWNER_LOCAL=allow`) · area: needs-you
+
+- **Testers get a ready-made test dashboard** — one command starts a separate copy with a model login and a stand-in session and removes it afterwards, so testers no longer build their own · area: testing
+
+- **Merged frontend worktrees are removed again** — the cleanup after a merge kept every worktree that held a TypeScript build cache file, which only the daily cleanup treated as a cache · area: disk
+
+- **A finished turn's time is read in Paris time** — the dashboard read the "done 5:58 PM" stamp of an agent as UTC, so a turn that ended an hour ago looked a day old after each restart; idle done testers were never closed because of it · area: sessions
+- **A failure fixed under a follow-up task no longer leaves the first task reopened** — the follow-up is linked to it, its tester is shown the failure, and only a pass that confirms it is gone closes the old reopen. Before, the old task stayed reopened although fixed · area: harness
+
+- **A tester that ends on done is closed** — testers that said done and went idle stayed open because the close waited for an answer to the follow-up question most never give; a tester idle on a done line after its verdict and latest round now closes 5 minutes later · area: tester
+
+- **Cloud branches run their tests in a sandbox** — code written on a cloud VM now installs and tests on codebox without access to the home dir, secrets or the network, a first step before cloud work can merge without a manager read; no sandbox on the host means the branch is not run · area: integration
+
+- **Saving settings no longer drops them for a moment** — while the dashboard rewrote its settings file, a check reading it at that instant used the built-in defaults, so a disk limit or a switch you had set could be ignored once; this also made a disk test fail now and then. The file is now replaced in one step. One earlier suggestion that was wrongly shown as built is open again · area: settings
+
+- **A reopen notice now says how to keep the task ID** — whoever started a follow-up had to remember the option or the task got a new ID; every notice of a reopened task now gives the ready `cbsession -R <task>` command · area: tasks
+
 - **A message another session typed no longer shows as yours** — a note one session typed straight into another's window showed in your blue, because nothing recorded who sent it. The dashboard now reads who typed from the sessions' own records, recognises a sender tag at the start of a message, and records everything it types itself; such messages show grey with the sender's name. What you type in the dashboard, on the phone, by voice or in a terminal stays blue · area: reader
 
 - **A follow-up on a never-tested task keeps its checklist** — its tester got only the goal sentence; the task now keeps its "Done when" lines and the tester checks each one · area: testing
@@ -91,6 +132,8 @@ what changed and why it matters, ending with `· area: <area>`.
 - **A password cannot slip into an owner question beside a sign-in step** — the own sign-in exception accepts only listed on-device steps and done / later answers; any other wording, and a request for a phone passcode, is checked as a secret request · area: sessions
 
 - **A tester closes itself after its verdict** — testers stayed open after posting their verdict until someone closed them by hand; the harness now closes each one 5 minutes after the verdict, hands a refused close (unsaved work, a lease) back to the tester once, and tells the manager once if it is still refused 15 minutes later · area: tester
+
+- **A question sent to a session's starter is never lost** — if the starter does not answer within 30 minutes, cannot be reached or is gone, the question comes to you (or the manager, for its own sessions) once, also after a dashboard restart; a starter never answers money, secrets, deletions or a physical step for its child · area: sessions
 
 - **A session started by another session asks that session, not you** — its questions and suggestion lists are typed into the pane of the session that started it, which answers or raises them itself; nothing reaches you or the manager. A new STATUS word, `needs-starter`, and an amber **needs starter** card. Once that session is gone, the stop goes to the next one up, else the manager or you as before · area: sessions
 

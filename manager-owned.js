@@ -109,7 +109,9 @@ export function forManagerSession(text) {
 
 // What a session spawned by another agent session is told (owner 2026-11-30: "3 states: needs-owner (me), needs-manager, or needs the parent of the session").
 export const STATUS_STARTER = 'needs-starter';
-export const starterRule = (starter) => `**${starter} started your session** (owner 2026-11-30): it answers you, not the owner and not the manager. Every question, decision and suggestion list ends \`STATUS: needs-starter: ...\`; ghosty types it into ${starter}'s pane, and ${starter} answers here (it raises to the owner or the manager what only they may decide). A needs-owner or needs-manager line reaches ${starter} too while it runs; when it is gone, your stops go to whoever is next (its own starter, the manager, else the owner). The hard floor does not change.`;
+// What a starter never answers for the session it started (owner floor, 2026-11-30): it raises it to the owner from its own session.
+export const STARTER_FLOOR = 'A starter never answers a person-only confirm (user_ok) or a hard-floor item (money, customers, publishing, credentials, data deletion, a physical action) for the session it started: it raises it to the owner from its own session.';
+export const starterRule = (starter) => `**${starter} started your session** (owner 2026-11-30): it answers you, not the owner and not the manager. Every question, decision and suggestion list ends \`STATUS: needs-starter: ...\`; ghosty types it into ${starter}'s pane, and ${starter} answers here (it raises to the owner or the manager what only they may decide). A needs-owner or needs-manager line reaches ${starter} too while it runs; when it is gone, or does not answer within 30 min, your stops go to whoever is next (its own starter, the manager, else the owner). ${STARTER_FLOOR} The hard floor does not change.`;
 const starterShort = (starter) => `[mycodebox: ${starter} started your session: read every "needs-owner" above as needs-starter; ${starter} answers, and raises what only the owner may decide.]`;
 // Pure. A harness text for such a session: the status line it is told to write is needs-starter.
 export function forStarterSession(text, starter) {
@@ -117,12 +119,12 @@ export function forStarterSession(text, starter) {
   if (!/needs-owner/.test(t) || t.includes(short)) return t;
   return `${t.replace(/STATUS: needs-owner/g, 'STATUS: needs-starter')} ${short}`;
 }
-// Pure. What ghosty types into the starter's pane when a session it spawned stops on a question (or a suggestion list). Under 600 characters.
+// Pure. What ghosty types into the starter's pane when a session it spawned stops on a question (or a suggestion list). Under 800 characters.
 export function starterAskText(child, starter, text, { suggestions = 0 } = {}) {
   const how = suggestions ? `answer yes / no per item: POST /api/send/${child} {"keys":"yes 1, no 2","by":"${starter}"}` : `answer it: POST /api/send/${child} {"keys":"<your answer>","by":"${starter}"}`;
-  const tail = ` [${how}. Only what you raise reaches the owner: an owner-only item goes in your own STATUS line.]`;
+  const tail = ` [${how}. Never answer a person-only confirm (user_ok) or a hard-floor item (money, customers, publishing, credentials, data deletion, a physical action) for it: raise it to the owner from your own session (scripts/manager-ask.js --source ${child}, or your own needs-owner line). If you do not answer within 30 min it goes on without you.]`;
   const what = String(text || '').replace(/\s+/g, ' ').trim();
-  return `[mycodebox: ${child} (you started it) needs you: ${what}`.slice(0, Math.max(80, 600 - tail.length)) + tail;
+  return `[mycodebox: ${child} (you started it) needs you: ${what}`.slice(0, Math.max(80, 800 - tail.length)) + tail;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

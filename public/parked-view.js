@@ -18,7 +18,14 @@ export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
       + `<div class="prkbtns"><button class="prk-yes${rec(i, 'yes')}" data-a="yes">Yes</button><button class="prk-no${rec(i, 'no')}" data-a="no">No</button></div></div>`).join('');
 }
 
-// Approved for a Mac session, with no confirmation that it arrived (suggestions.js undelivered). Nothing to press: the manager passes it on.
+// Approved for a Mac session, with no confirmation that it arrived (suggestions.js undelivered). The row says who approved it; an approval that
+// is not the owner's takes the owner's Yes (keep) or No (drop), as nothing has reached the session yet (owner 2026-11-30).
+const BY = { owner: 'you', manager: 'the manager', 'manager-agent': 'the manager', opus: 'Opus', fable: 'Fable' };
 export function undeliveredRowsHtml(items = [], { name = (s) => s } = {}) {
-  return items.map((i) => `<div class="qrow1 und" title="Approved; nothing confirms this Mac session got it"><span class="undtag">Not delivered</span> <b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.text)}</div>`).join('');
+  return items.map((i) => {
+    const mine = i.by === 'owner';
+    return `<div class="qrow1 und" data-s="${esc(i.session)}" data-n="${esc(i.n)}"><span class="undtag">Approved by ${esc(BY[i.by] || i.by || 'unknown')}</span> <b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.text)}`
+      + `<div class="undnote">Not delivered to the Mac session yet</div>`
+      + `${mine ? '' : '<div class="prkbtns"><button class="prk-yes rec" data-a="yes">Yes</button><button class="prk-no" data-a="no">No</button></div>'}</div>`;
+  }).join('');
 }

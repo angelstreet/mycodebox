@@ -75,6 +75,25 @@ test('the dashboard tile and its rows show what is not delivered', () => {
   assert.equal(alone.meta, '1 not delivered');
   assert.equal(suggestionsModel([{ session: 's', n: 1, text: 't' }], { undelivered }).meta, '1 not delivered');
   assert.notEqual(suggestionsModel([], { undelivered }).key, suggestionsModel([], {}).key);
-  assert.match(undeliveredRowsHtml(undelivered), /Not delivered.*add &lt;a&gt; test/);
+  assert.match(undeliveredRowsHtml(undelivered), /add &lt;a&gt; test.*Not delivered/);
   assert.equal(suggestionsModel([], {}).idle, true);
+});
+
+test('a row says who approved it; only an approval that is not the owner\'s takes a yes / no', () => {
+  const row = (by) => undeliveredRowsHtml([{ session: MAC, n: 2, text: 't', by }]);
+  assert.match(row('opus'), /Approved by Opus.*data-a="yes".*data-a="no"/);
+  assert.match(row('manager'), /Approved by the manager.*data-a="no"/);
+  assert.match(row('owner'), /Approved by you/);
+  assert.doesNotMatch(row('owner'), /<button/);
+});
+
+test('the owner review: yes makes the approval theirs, no drops it; an owner or delivered one cannot be reviewed', () => {
+  const { l } = make();
+  l.triaged(MAC, [{ n: 1, decision: 'yes', why: 'technical' }, { n: 2, decision: 'yes', why: 'technical' }, { n: 3, decision: 'yes', why: 'technical' }]);
+  assert.equal(l.ownerReview(MAC, 1, 'yes').by, 'owner');
+  assert.equal(l.ownerReview(MAC, 1, 'no'), null);
+  assert.equal(l.ownerReview(MAC, 2, 'no').dropped, true);
+  l.markDelivered(MAC, 3, { how: 'sent' });
+  assert.equal(l.ownerReview(MAC, 3, 'no'), null);
+  assert.deepEqual(l.undelivered().map((i) => [i.n, i.by]), [[1, 'owner']]);
 });

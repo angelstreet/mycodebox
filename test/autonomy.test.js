@@ -328,7 +328,7 @@ test('R8-9/16: the revert path is guarded and the digest day is marked after the
   const srv = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(srv, /revertedIds\(\)\)\.has\(id\)/);
   assert.match(srv, /await assertAgentPane\(item\.session, by\)/);
-  assert.match(srv, /logSend\(item\.session, by, \{ keys: plan\.send \}\)/);
+  assert.match(srv, /logSend\(item\.session, by, \{ keys: plan\.send \}, \{ sender \}\)/);
   assert.match(srv, /onDigest: \(\{ count, text \}\) => \{[\s\S]*?push\.record\(item\); else push\.notify\(item\)/);
   assert.doesNotMatch(srv, /alert\(`decided:digest/);
   const mgr = readFileSync(new URL('../manager.js', import.meta.url), 'utf8');
