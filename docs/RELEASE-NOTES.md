@@ -8,6 +8,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing tests from pytest runs, re-runs them on main alone and, when they fail there as well, returns the branch as "main is red" and queues it again after the next merge; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
 
+- **An unsent numbered list is protected too** — in Codex and MiniMax, a message you had typed as a numbered list was taken for a menu, so a manager or automatic send could submit it with its own text; long MiniMax drafts that scroll in their box were missed as well. Both are held now · area: dashboard
+
+- Main red retry, round 2: a branch returned because main is red is queued again on every move of main for 24 h (no count that unrelated merges use up), also after a direct push, keeps its manager or owner approval, and its session is told when the lane stops; a repo with its own `baseTest` is checked even when its tests name no files · area: integration lane
+
+- **An approval for a Mac session now shows as not delivered until someone confirms it arrived**: nothing can be typed into a Mac session, and one approval was passed to another session and held with nothing showing it never arrived. The Suggestions tile and its list mark these; passing the message on is recorded as delivery only once confirmed for that session, or when the item is closed as built or dropped. Older approvals with no confirmation show too. · area: dashboard
+
 - **Favorite projects in New session** — a star on each project row keeps that project at the top of the list, on every device · area: dashboard
 
 - **A branch that is red only because main is red is retried by the lane** — the lane re-runs the failing test files on main alone; when they fail there too, the request comes back as "main is red, nothing to fix on the branch" and is queued again by itself once the next merge moves main, so its author no longer rebases and force-pushes to retry · area: integration lane

@@ -381,7 +381,11 @@ test('Codex box (no rules): typed words are a draft in every shape; the dim plac
   assert.equal(typedDraft([`${glyph}row26`, '  row27', '  row28', '', ''].join('\n')), 'row26\nrow27\nrow28');
   // an older message above output that starts in column 0 is not the box
   assert.equal(typedDraft([`${glyph}an older message`, '', '• Done.', '  details', ...footer].join('\n')), null);
-  assert.equal(typedDraft(['  Switch to another model?', '', `${glyph}1. Switch`, '  2. Keep current model', '', '  enter select · esc back'].join('\n')), null);
+  // a numbered draft is a draft, alone or below numbered output (it was read as a menu's cursor and submitted, 2026-11-30)
+  assert.equal(typedDraft(codex(`${glyph}1. buy milk`, '  2. call Bob')), '1. buy milk\n2. call Bob');
+  assert.equal(typedDraft(codex('• Options:', '  1. one', '  2. two', '', `${glyph}1. my answer`)), '1. my answer');
+  // a real menu's cursor row: one style over the mark and the words
+  assert.equal(typedDraft(['  Select Model and Effort', '', '  1. GPT-6.2-Sol  \x1b[2mFast\x1b[0m\x1b[39m\x1b[49m', '\x1b[1;7m› 2. GPT-6.1-Sol  \x1b[0;7m\x1b[39m\x1b[49mPrevious', '', '  \x1b[1menter\x1b[0;2m select · esc back'].join('\n')), null);
 });
 
 test('MiniMax box: words that look like a placeholder, and a draft below an empty first row, are drafts', () => {
@@ -395,6 +399,13 @@ test('MiniMax box: words that look like a placeholder, and a draft below an empt
   assert.equal(typedDraft(mcode(`${glyph}\x1b[7m\x1b[38;2;173;173;173mA\x1b[0m\x1b[38;2;173;173;173m\x1b[49msk Mcode to do anything\x1b[39m`)), null);
   assert.equal(typedDraft(mcode(`${glyph}${cursor}`, '\x1b[39m     only on row two')), 'only on row two');
   assert.equal(typedDraft(`${mcode(`${glyph}Message Bob`)}${'\n'.repeat(40)}`), 'Message Bob');   // box near the top of a tall pane
+  // numbered drafts, with numbered rows in earlier output too
+  assert.equal(typedDraft(mcode(`${glyph}1. buy milk`, `\x1b[39m     2. call Bob${cursor}`)), '1. buy milk\n2. call Bob');
+  assert.equal(typedDraft(`  1. earlier\n  2. output\n\n${mcode(`${glyph}1. only${cursor}`)}`), '1. only');
+  // a long draft scrolls, and its top rule keeps three strokes before the count; a rule inside the draft does not cut it
+  const scrolled = [`  ${'─'.repeat(3)} ↑ 12 more ${'─'.repeat(30)}`, `${glyph}13. item`, '\x1b[39m     14. item', rule].join('\n');
+  assert.equal(typedDraft(scrolled), '13. item\n14. item');
+  assert.equal(typedDraft(mcode(`${glyph}before`, `\x1b[39m     ${'─'.repeat(12)}`, '\x1b[39m     after')), `before\n${'─'.repeat(12)}\nafter`);
 });
 
 test('the immediate retry presses Enter only for this send\'s own pasted block', async () => {

@@ -400,10 +400,15 @@ or `Message the team` are a draft; the word list (`PLACEHOLDERS` in `stall.js`) 
 `&` keep the `❯` prompt and were already seen.
 **Codex and MiniMax boxes (2026-11-30).** A Codex (0.172.0) draft was never seen: its box has no rules. It is now the bold `›` or `!` that is the
 last thing in column 0, with its indented rows; a blank row and the footer follow, except on a tall draft, which scrolls and hides it. Its dim
-placeholder and a numbered menu's cursor are not drafts. In a MiniMax (0.6.3) box, words on the placeholder list are a placeholder only when drawn
+placeholder and a menu's cursor are not drafts. In a MiniMax (0.6.3) box, words on the placeholder list are a placeholder only when drawn
 coloured, as MiniMax draws its own; typed words keep the default colour. A draft below an empty first row is read too. A new agent version that
 draws its box differently needs its shape captured again (type into your own scratch session, never a person's). Only the hold's reading changed:
 send recovery still reads rows of a Codex or MiniMax box as before.
+**Numbered drafts (2026-11-30).** A draft such as `1. ..` / `2. ..` was taken for a menu's cursor (numbered rows were counted) and submitted. In
+both composers the mark's style ends right after it; Codex draws a menu's cursor row in one style over mark and words, MiniMax draws menus in a
+panel with no such box. So style decides, not numbers. A scrolled MiniMax box (top rule `─── ↑ 12 more ───`) and a rule typed inside a draft are
+read too. Limits: a MiniMax draft that is ONLY a line of `─` is drawn without the mark and is not seen; a capture with no colour keeps the old
+numbered-row rule.
 
 **No manager or automatic send lands on a person's text (2026-11-30, `draft-hold.js`).** This covers sends without `when` too: both typing
 functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `owner`, and a call that names no one, with text in the box:
@@ -2821,17 +2826,21 @@ repository, run by the server in its own clone, one request at a time per repo (
   text names the command (`integrate request <branch> [--repo r] [--mac l] --approved-by manager`), says only a manager session can run it and
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
-- **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` in `integration-lane.js`).** When a
+- **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` / `checkMainRed` in `integration-lane.js`).** When a
   run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
   target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A pytest
   run (VirtualPyTest) is read from the `FAILED` / `ERROR` lines under its `short test summary info` header (`pytestFailures`; default
   `python3 -m pytest -q -p no:cacheprovider` for a test command that runs `python3 -m pytest`); a line that names no test file of the tree turns
   the check off for that run. `lane_guards.py` prints no such header and already compares with the target itself; a shell check with no
-  test names (bug ids) is not checked. Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red:
-  ... nothing to fix on the branch") and, once a later lane merge moves the target past that commit, queued again by itself as a new request
-  (`by: lane`, `mainRedOf`, same session, deploy and worktree; at most 3 in a chain; never when the author requested the branch again). A run
-  with one failure of the branch's own is returned as before. The session is woken with the retry's result; it does not rebase, force-push or
-  request again. Tests: `test/integration-lane-main-red.test.js`.
+  test names (bug ids) is not checked.
+  A repo
+  whose failing run names no files (a shell command) is checked only when it sets `baseTest`: that whole command then runs on the target, and
+  red there means main red. Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red: ... nothing to
+  fix on the branch") and queued again by itself as a new request each time the target moves past the red commit, by a lane merge or any push
+  (the remote tip is read every 30 s while one waits): `by: lane`, `mainRedOf`, same session, deploy, worktree, note and approval (a manager's
+  or the owner's, still bound to its commit). Never when the author requested the branch again. A chain is retried for 24 h after its first
+  return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
+  no rebase. A run with one failure of the branch's own is returned as before. Tests: `test/integration-lane-main-red.test.js`.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view
   (`POST /api/integration/requests/:id/owner-approve { sha }`): that commit only, the owner's browser only, recorded `approved by owner`; the UI
   review is not waived. Who is refused and the limit of a login-free server: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md#infra-paths-and-manager-approval).
@@ -3238,7 +3247,18 @@ reflection reply.
   owner. A peer message sent with Claude's `SendMessage` cannot be refused; it is only never recorded. Codex and MiniMax sessions have no
   reporter prompt event: answer from the dashboard. A suggestion written as plain prose, with no heading and no list, is only caught by the
   question's reply being `no suggestions` or a list.
-- **State** `<state>/suggestions.json`, journal `suggestions.jsonl` (`listed`, `asked`, `reply: "none"`, `answered`); `GET /api/suggestions`.
+- **State** `<state>/suggestions.json`, journal `suggestions.jsonl` (`listed`, `asked`, `reply: "none"`, `answered`, `delivered`); `GET /api/suggestions`.
+- **Undelivered Mac approvals** (approved suggestion, 2026-11-30: an approval was passed to a peer session and held, and nothing showed that
+  the Mac session never got it). Nothing can be typed into a `mac:` session, so every approved, unbuilt item of one is **undelivered** until
+  confirmed, whichever path approved it (dashboard, parked row, manager, Opus triage, later passes) and also after its row is gone. A manager
+  event, the triage message, the new round starting, or passing it to another session confirms nothing. Only these remove it:
+  a recorded confirmation, `POST /api/suggestions/delivered {"session":"mac:...","n":1,"how":"<what shows this session itself got it>",
+  "by":"manager-agent"}` (manager or the owner's dashboard; `how` required, at most the close `why` length; use it after `SendMessage` to that
+  session reported it sent, or the session answered); the owner's yes typed in the Mac session itself (recorded by its Stop hook); or the
+  item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them in `.undelivered` of `GET /api/suggestions`
+  and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), its list marks each **Not delivered**
+  (no button), and the phone chip counts them. The manager event for such an approval ends with how to record the delivery. Items approved
+  before this rule have no confirmation and show as undelivered too.
 
 ### Sessions the manager started (owner, 2026-11-26)
 

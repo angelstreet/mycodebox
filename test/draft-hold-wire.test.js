@@ -30,7 +30,7 @@ test('server: a nameless send is held on a typed draft unless the dashboard itse
   // the box always shows a person's unsent text (or $1, the prompt row); every line that is submitted is logged
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
 row="\${1:-❯ half written note}" log="\${2:-${got}}"
-box() { clear; printf '\\033[38;5;244m──────────────────────────────\\033[39m\\n%b\\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n' "$row"; }
+box() { clear; if [ -n "\${3:-}" ]; then printf '%b\\n' "$row"; return; fi; printf '\\033[38;5;244m──────────────────────────────\\033[39m\\n%b\\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n' "$row"; }
 box
 while IFS= read -r line; do printf '%s\\n' "$line" >> "$log"; box; done
 `);
@@ -39,7 +39,12 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$log"; box; done
   // a draft in Claude's shell mode ('!' and a no-break space), the empty shell box, and typed words that look like a placeholder
   const others = { shell: '!\\0302\\0240\\033[39mecho PERSON-UNSENT', shellempty: '!\\0302\\0240', lookalike: '\\033[39m❯\\0302\\0240Try "fix the tests"',
     mcodelike: '  \\033[1m› \\033[0m Message the team' };
+  // a numbered two-line draft as Codex and MiniMax draw their whole screen ($3: print the row alone)
+  const screens = { codexnum: '\\033[1m›\\033[0m\\033[39m 1. buy milk\\n  2. call Bob\\n\\n  model high · ~/work\\n  ? for shortcuts',
+    mcodenum: '  ──────────────────────────────\\n  \\033[1m› \\033[0m\\033[39m 1. buy milk\\n     2. call Bob\\n  ──────────────────────────────\\n  work │ Full access' };
   for (const [name, row] of Object.entries(others)) execFileSync(tmuxBin, ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', join(bin, 'claude'), row, join(base, `got-${name}`)]);
+  for (const [name, row] of Object.entries(screens)) execFileSync(tmuxBin, ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', join(bin, 'claude'), row, join(base, `got-${name}`), 'screen']);
+  Object.assign(others, screens);
   cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
   cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
   const port = await freePort(), url = `http://127.0.0.1:${port}`;

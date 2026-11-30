@@ -150,3 +150,39 @@ done
   assert.deepEqual([ok.status, ok.body.recorded, ok.body.open], [200, true, 0]);
   await until(() => readFileSync(join(state, 'manager-events.jsonl'), 'utf8').includes('pass it on with SendMessage'), 'the manager is asked to relay it');
 });
+
+test('server: a Mac approval stays undelivered after the manager event, until a confirmation for that session', { timeout: 90_000 }, async () => {
+  const base = tmp('sugg-mac-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
+  [state, home, bin, join(state, 'leases')].forEach((d) => mkdirSync(d, { recursive: true }));
+  writeFileSync(join(state, 'leases', 'clients.json'), JSON.stringify({ clients: [{ name: 'mac-a', sha256: hashToken(MAC), remote: true }] }));
+  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', routerShadow: false, wakeShadow: false }));
+  writeFileSync(join(bin, 'tmux'), '#!/bin/sh\nexit 1\n'); chmodSync(join(bin, 'tmux'), 0o755);
+  const port = await freePort(), url = `http://127.0.0.1:${port}`;
+  const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: join(bin, 'tmux'), GHOSTY_NO_UI_REVIEW_NIGHTLY: '1', TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem') };
+  const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  cleanups.push(() => child.kill('SIGKILL'));
+  let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
+  await waitServer(url, () => log);
+  const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  const read = async (path) => (await fetch(url + path)).json();
+  const dashboard = dashboardHeaders(url);
+
+  const mac = await (await fetch(`${url}/api/remote/v1/stops`, { method: 'POST', headers: { authorization: `Bearer ${MAC}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ machine: 'mac-test', project: 'demo', session_id: 'sid-wire-mac-2', session_name: 'macrow', text: 'Suggestions:\n1. cache the list of rows between two polls\nSTATUS: needs-owner: improvement suggestions above, nothing built - should I do 1?' }) })).json();
+  assert.equal((await post(`/api/send/${encodeURIComponent(mac.session)}`, { keys: 'yes 1' }, dashboard)).status, 200);
+  const events = () => (existsSync(join(state, 'manager-events.jsonl')) ? readFileSync(join(state, 'manager-events.jsonl'), 'utf8') : '');
+  for (let i = 0; i < 40 && !events().includes('UNDELIVERED'); i++) await sleep(250);
+  assert.match(events(), /UNDELIVERED until this session itself has it.*\/api\/suggestions\/delivered/, 'the manager is told how to record it');
+  const waiting = [`${mac.session}:1`];
+  const listed = async (path) => (await read(path)).undelivered.map((u) => `${u.session}:${u.n}`);
+  assert.deepEqual(await listed('/api/suggestions'), waiting, 'the event alone delivers nothing');
+  assert.deepEqual(await listed('/api/suggestions/owner'), waiting, 'what the dashboard polls');
+
+  const confirm = (extra, headers) => post('/api/suggestions/delivered', { session: mac.session, n: 1, how: 'SendMessage to the session returned sent', ...extra }, headers);
+  assert.equal((await confirm({ by: 'worker-session' })).status, 403);
+  assert.equal((await confirm({ by: 'manager-agent', how: ' ' })).status, 400);
+  assert.equal((await confirm({ by: 'manager-agent', session: 'mac:peer-000000' })).status, 404, 'another session confirms nothing');
+  assert.deepEqual(await listed('/api/suggestions'), waiting);
+  assert.equal((await confirm({ by: 'manager-agent' })).status, 200);
+  assert.deepEqual(await listed('/api/suggestions'), []);
+});
