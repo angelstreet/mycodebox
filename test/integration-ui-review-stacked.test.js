@@ -3,7 +3,7 @@
 // that is voided or stale never lets a merge through. Real throwaway git repos, a stand-in reviewer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createIntegrationLane, validateConfig } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
@@ -118,11 +118,15 @@ test('stacked: a request ahead that is returned voids the verdict built on it; t
 test('a stale verdict never passes: the branch moved after a pass while queued, the broken commit is reviewed and returned', async () => {
   for (const mode of ['stacked', 'target']) {
     const w = world(); w.branch('slow', { slow: '1\n', 'src.js': 'b\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
-    const { lane } = mk(w, { mode });
+    // the one ahead holds the lane until the new commit is pushed: with the timed 3 s a busy host started feat's turn first,
+    // which rightly merged the old commit and failed this test (2026-11-30)
+    const gate = join(tmp('lane-gate-'), 'go');
+    const { lane } = mk(w, { mode, test: `if [ -f slow ]; then while [ ! -e ${gate} ]; do sleep 0.05; done; fi; test ! -f bad` });
     const a = add(lane, 'slow', `${mode}a`); await until(() => lane.get(a).state === 'running');
     const b = add(lane, 'feat', `${mode}b`);
     await until(() => lane.get(b).uiPre?.verdict === 'pass');
     w.branch('feat', { 'frontend/src/Page.tsx': 'BROKEN\n' }, 'breaks it');   // same branch, a new commit
+    writeFileSync(gate, '');
     await lane.idle();
     const r = lane.get(b);
     assert.notEqual(r.state, 'merged', `${mode}: ${JSON.stringify(r)}`);
