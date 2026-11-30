@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Focus chip stays on screen on narrow phones** — at 360 to 390 px it and its hidden count were pushed out of the top bar by the other chips · area: needs-you
+
 - **Focus projects shows on the dashboard** — a "Focus on · N hidden" chip lists what is kept out of Needs you and can turn focus off (two taps) · area: needs-you
 
 - **A session can be given its project when it starts** — `cbsession -P`, so another project's session started from the home folder is hidden without a manual setting; a later session with the same name does not inherit it · area: needs-you

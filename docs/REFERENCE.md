@@ -3415,7 +3415,7 @@ Config is `<state>/manager.json`, read live (no restart):
 "focusProjects": { "on": true, "projects": ["mycodebox", "virtualpytest*"], "assign": { "<session>": "<project>" } }
 ```
 
-**Chip** (2026-11-30): while focus is on, the top bar shows "Focus on · N hidden" (a phone shows the icon and N). N counts what is kept out of Needs you right now: open questions, parked suggestions and sessions stopped waiting for the owner (not held feed notices, not manager wakes).
+**Chip** (2026-11-30): while focus is on, the top bar shows "Focus on · N hidden" (a phone shows the icon and N; up to 480 px the count chips are narrower so all stay on screen, and if they still do not fit the focus chip stays at the right edge of the strip). N counts what is kept out of Needs you right now: open questions, parked suggestions and sessions stopped waiting for the owner (not held feed notices, not manager wakes).
 Tapping it lists them, read only, with **Turn focus off** (two taps). `GET /api/focus` -> `{ on, items }`. `POST /api/focus` `{ "on": false }` is the owner's dashboard only; it sets `focusProjects.on` and no other key, read at the moment of the write. The dashboard has no switch-on: set `"on": true` in the file.
 A manager-settings save (`POST /api/manager`) keeps what the file says now for every key it did not change (`config-write.js`; before, it wrote back the copy read at server start).
 

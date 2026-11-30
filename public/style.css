@@ -876,6 +876,17 @@ body{ display:flex; flex-direction:column; }
     box-shadow:0 4px 12px rgba(0,0,0,.5);
   }
 }
+/* 360-480px: six or seven count chips, the focus one last, must all fit beside the buttons. When they still do not, the focus chip
+   stays at the right edge of the scrolling strip so its hidden count is never off screen. */
+@media (max-width: 720px){
+  .topbar .summary .chip.focus{ position:sticky; right:0; z-index:1; background:var(--bg-2); }
+}
+@media (max-width: 480px){
+  .topbar .summary{ gap:2px; }
+  .topbar .summary .chip{ padding:5px 3px; gap:2px; }
+  .topbar .summary .chip .sticon{ width:11px; height:11px; margin:0; }
+  .topbar .summary .chip .dot{ margin:0; }
+}
 
 /* ------------ Dock collapse: hide quick prompts + keys ------------ */
 .dock.collapsed .prompts, .dock.collapsed .keys{ display:none; }
