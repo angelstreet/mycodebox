@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Tester skip survives a returned merge** — a returned request whose merge was never pushed no longer turns off the skip of unrelated merges for its whole task · area: testers
+
 - **A dashboard restart no longer breaks an archive in progress** — the restart now waits for it. Before, it could leave the exit command typed but not
   sent, with the session half archived. · area: sessions
 

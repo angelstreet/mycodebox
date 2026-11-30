@@ -48,7 +48,11 @@ const MAX_HUNKS = 400;
 export async function touchesTested({ cwd, mergeSha, passSha, testedShas = [], git = run }) {
   const has = (a, b) => git(cwd, ['merge-base', '--is-ancestor', a, b]).then(() => true, (e) => { if (e.code === 1) return false; throw e; });
   const tested = new Set();
+  // a returned request's merge that was never pushed is not in git: it was never tested on the target, so it is skipped
+  // instead of failing the whole check (bug-9e4dd79f: one such sha turned the skip off for every later merge of its task)
+  const known = (t) => git(cwd, ['cat-file', '-e', `${t}^{commit}`]).then(() => true, () => false);
   for (const t of new Set([...testedShas, passSha])) {
+    if (t !== passSha && !await known(t)) continue;
     if (!await has(t, passSha)) continue;   // merged after the pass: not what was tested
     for (const c of (await git(cwd, ['rev-list', `${t}^1..${t}`])).split('\n').filter(Boolean)) tested.add(c);
   }
