@@ -2281,6 +2281,12 @@ merged main; the lane then polls every 250 ms (others every 2 s) and gets the ne
 test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
 of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
 
+**A run ends what its tests left** (2026-11-30). A killed or force-exited test file never runs its `after()`, so its private tmux
+servers and stand-in agents stayed alive for hours. When the test runner ends, `test-run.js` sends SIGTERM, then SIGKILL, to every
+process whose `TMPDIR` or working folder is the run's own temp folder or inside it, and prints `ended N process(es) the tests left
+running`. A command line that only names the folder is not matched, so other runs' and sessions' processes are left alone. Not
+covered: `test-run.js` itself killed with SIGKILL, and processes left by runs before this change.
+
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
 in its command line: Node forwards its zero default thresholds. Coverage is on only with `--experimental-test-coverage` (the child
