@@ -7,6 +7,8 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A test copy of the dashboard can no longer slip through to the real reservation list with an empty setting** — a setting of "null" or "0" is now refused, and the merge evaluation tool on a test copy without a fake list contacts neither the real list nor the live dashboard by itself · area: leases
+- **A queued or automatic message no longer sends what you were typing** — in a new or busy session, your half-written text is now seen and the message waits until the box is empty · area: sessions
+
 - **A test copy of the dashboard no longer reaches the real lab reservation list** — with a fake list configured, the lease reads and releases, the bug intake, the bug drain a blocking bug starts and the lease statistics now use the fake or nothing · area: leases
 - **A tester now gets the task's whole Goal and "Done when" lines** — lines wrapped over several lines in a brief were cut at the first one, so a tester could pass a check it had only half read. A rule line that ran a command while the brief was written, and lost a word, is fixed too · area: sessions
 

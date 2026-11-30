@@ -370,6 +370,12 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
 
 The immediate Enter retry reads the whole box too (a draft over about 12 rows used to read as submitted) and does not press when text was added.
 
+**A person's draft is read off the live pane (2026-11-30, bug-959ac0b2).** `status.stall` is built after a finished turn only, so `when:"idle"`
+could submit a draft typed in a fresh session, together with the message. `when:"idle"` (at the POST and again right before the queue types),
+kept wakes (also on their timeout path) and integration, lease-nudge, lease-watchdog and lease-service notes now read the whole box
+(`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out) and wait while it holds text or the pane cannot be read. A send
+without `when` is typed at once, as before.
+
 **Non-owner sends are gated on a live agent.** Any sender other than `owner` (`POST /api/send/:session`,
 `/api/send-many`, `/api/session-meta/:session`) gets a 409 when the pane has no claude / codex / minimax process —
 the guard looks at the live process tree, never at the pane text, so a `sleep` shell with old MiniMax JSON in its
