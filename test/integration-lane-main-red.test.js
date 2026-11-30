@@ -189,6 +189,11 @@ test('main red, pytest with a whole-command baseTest: no file names are appended
   const again = await until(() => lane.get(r.id).retriedAs);
   assert.ok(again);
   assert.equal((await lane.wait(again, 60000)).state, 'merged');
+  // pytest names on both sides are still compared: a branch's own extra failure on a red main is not main_red
+  w.moveMain({ 't/test_routes.py': `${OKPY}def test_main():\n    assert 0\n` }, 'main goes red again');
+  w.branch('own', { 't/test_own.py': 'def test_own():\n    assert 0\n' });
+  const o = await go(lane, { branch: 'own' });
+  assert.equal(o.state, 'returned'); assert.notEqual(o.outcome, 'main_red', o.reason);
   await lane.idle(); lane.stop();
 });
 
