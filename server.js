@@ -4930,7 +4930,7 @@ server.listen(PORT, HOST, async () => {
   setInterval(() => archiveSyncTick().catch((e) => console.error('[archive-sync]', e.message)), 60000).unref?.();
   setInterval(() => leaseService.tick().catch((e) => console.error('[lease-service] tick', e.message)), 5000).unref?.();
   setInterval(() => askGuard.sweep().catch((e) => console.error('[ask-guard] sweep', e.message)), 30000).unref?.();
-  setInterval(digestTick, 60000);   // digest tier: one push per 30 min while the owner is awake
+  setInterval(digestTick, Number(process.env.DIGEST_TICK_MS) || 60000);   // digest tier: one push per 30 min while the owner is awake (env: tests only)
   setInterval(() => decidedDigestTick().catch((e) => console.error('[decided-digest]', e.message)), 60000).unref?.();   // "Decided for you today", once a day
   healthTick();
   setInterval(healthTick, HEALTH_MS);

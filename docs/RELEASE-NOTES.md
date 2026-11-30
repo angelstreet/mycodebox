@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The delayed-starter test runs in about half the time** — it no longer waits for the once-a-minute notice timer, still checks that you receive nothing, and its last step now proves you hear of the new question, not an earlier one (suggestion 1) · area: tests
+
 - **Browser checks can play a status change** — the shared helper now sends a working, then stopped status to the page, so a check can see the alert that only fires on a change without writing its own socket code · area: tests
 
 - **An OpenCode session still counts as a starter** — the rule that only a running AI agent counts had left it out (suggestion 1) · area: harness
