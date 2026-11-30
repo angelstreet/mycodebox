@@ -3009,9 +3009,11 @@ promptSenders.seed(LOG_FILE).catch(() => {});
 // A check of the dashboard itself (done / goal check, rules watch, overlap and checkout guards, bug drain) types into a session: send it and
 // record it as the AI side's (by 'harness'), so the reader and the terminal do not show it as the owner's. Not through logSend: these are
 // not answers to a stop, and the owner round-trip counters must not count them.
+// A harness note to a session another session started ends needs-starter; one the manager started ends needs-manager.
+function routedText(name, text) { const sp = starterOf(name); return sp ? forStarterSession(text, sp) : managerOwned(name) ? forManagerSession(text) : text; }
 async function harnessSend(name, text) {
   noCheckIn(name);
-  const sp = starterOf(name); text = sp ? forStarterSession(text, sp) : managerOwned(name) ? forManagerSession(text) : text;   // needs-starter / needs-manager
+  text = routedText(name, text);
   const r = await sendKeys(name, text, true, { by: 'harness' });
   if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
   logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200) });
