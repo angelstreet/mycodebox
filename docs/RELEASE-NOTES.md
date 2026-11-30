@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **All the stop-command safety rules now live in one tested place** — safe commands aimed at your own folder are no longer refused when the folder is stored in a variable, and a few broad stop commands that slipped through are now refused · area: harness
+
 - **A search-and-kill loop can no longer end other sessions' processes** — the guard on codebox now refuses a command that searches the whole machine for processes and kills what it finds; list them, check each is yours, then kill by number · area: harness
 
 - **Test tmux servers no longer outlive a cut-off run** — every test that starts its own tmux server now ends it once the test process is gone, and a guard test keeps new ones in line · area: tests
