@@ -16,6 +16,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ownerOnly } from './doubt.js';
 import { saysBuilt, refOf } from './suggestions.js';
+import { writePlain } from './suggestion-plain.js';
 import { usableAccounts, onAccounts } from './claude-accounts.js';
 
 // A destruction word in a suggestion is the data floor only when data follows it in the same sentence ("drop the users table",
@@ -212,7 +213,7 @@ export const askOpusOnAccounts = (prompt, { accounts, onLimit, ...opts } = {}) =
 // A session building an approved round has that round as its task. A model judging those items would read its own approval as the owner's request.
 const ROUND_TASK_RE = /^build the approved improvement suggestions\b/i;
 
-export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, onRecalled = () => {}, onApproved = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
+export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, askPlain = null, onReconsidered = () => {}, onRecalled = () => {}, onApproved = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
   const askedTask = async (s) => { const g = String((await goalOf(s)) || ''); return ROUND_TASK_RE.test(g) ? '' : g; };
   const running = new Map();   // session -> promise (one triage at a time per session)
   const record = (e) => {
@@ -262,6 +263,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     const mgr = decisions.filter((d) => d.decision === 'manager');
     if (mgr.length) { try { managerItems(name, mgr); } catch (e) { log.error?.('[triage] manager items', e.message); } }
     try { await send(name, sessionMessage(decisions, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
+    if (owner.length) plain().catch((e) => log.error?.('[triage] plain', e.message));   // never holds the session's answer
     return { decisions };
   }
   // Start a triage for the session's open items (deduplicated while one runs). -> the promise
@@ -348,5 +350,22 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     }
     return out;
   }
-  return { triage, pending, sweep, reconsider, recheck, running: (n) => running.has(n) };
+  // The everyday-words text of each item left to the owner (suggestion-plain.js), at most `max` sessions per call. A model that cannot be
+  // reached costs no try: the next sweep asks again. -> the session names written to
+  let writing = null;
+  function plain({ max = 3 } = {}) {
+    if (!askPlain || !ledger.toPlain || mode() !== 'live') return Promise.resolve([]);
+    writing ||= (async () => {
+      const done = [];
+      for (const { session, items } of ledger.toPlain().slice(0, max)) {
+        const r = await writePlain(items, askPlain);
+        if (r.error && !Object.keys(r.texts).length) { logEvent({ type: 'suggestion-plain-error', session, error: String(r.error).slice(0, 200) }); break; }
+        ledger.setPlain(session, (r.error ? items.filter((i) => r.texts[i.n]) : items).map((i) => i.n), r.texts);
+        done.push(session);
+      }
+      return done;
+    })().finally(() => { writing = null; });
+    return writing;
+  }
+  return { triage, pending, sweep, reconsider, recheck, plain, running: (n) => running.has(n) };
 }

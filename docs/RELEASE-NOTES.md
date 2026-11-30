@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Improvement suggestions left to you are in everyday words** — each is rewritten and checked before you read it, and the list says what yes, no and no answer do; the screen test also checks the recommended mark on a manager question · area: harness
+
 - **A session whose latest report is refused is no longer closed right after another session closes** — closing one cleared what the check reads, so the next one in the same pass looked fine; a real-server test now covers this decision (suggestion 2) · area: harness
 
 - **Published pages are no longer replaced by accident** — publishing a file whose name matches another session's page is refused unless the name is chosen on purpose, and the last 5 versions of each page are kept · area: pages

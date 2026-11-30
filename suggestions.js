@@ -14,6 +14,8 @@ const unmark = (s) => String(s || '').replace(/[*`]+/g, '');
 const HANDOVER = new Set(['done', 'ok', 'complete', 'completed', 'finished', 'shipped', 'needs-owner', 'needs-manager']);
 export const DONE_WORDS = new Set(['done', 'ok', 'complete', 'completed', 'finished', 'shipped']);
 
+const PLAIN_TRIES = 3;   // a text the writer cannot make plain keeps its own words
+
 // ---- reading a list ----
 // A heading that opens a list of suggestions: its own words, or any "... improvements / suggestions ...:" line ("Improvements raised by the audit
 // that no worker has taken on:", mcp-server-audit 2026-11-26). A heading about improvements already made is not one.
@@ -476,6 +478,17 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     return { answered };
   }
   const toRejudge = () => Object.entries(st.s).map(([session, r]) => ({ session, items: [...ownerOf(r), ...managerOf(r)].filter((i) => i.rule !== RULE && !hiddenNo(i)).map((i) => ({ n: i.n, text: i.text, tier: i.tier })) })).filter((x) => x.items.length);
+  // The owner's items with no everyday-words text yet (suggestion-plain.js), each tried at most PLAIN_TRIES times: [{ session, items: [{ n, text }] }]
+  const toPlain = () => Object.entries(st.s).map(([session, r]) => ({ session, items: ownerOf(r).filter((i) => !i.plain && !hiddenNo(i) && (i.plainTries || 0) < PLAIN_TRIES).map((i) => ({ n: i.n, text: i.text })) })).filter((x) => x.items.length);
+  // texts: { n: text that passed the word check }; an item asked about and given none counts one try (until then its own words show)
+  function setPlain(session, asked, texts = {}) {
+    for (const i of ownerOf(rec(session))) {
+      if (!asked.includes(i.n)) continue;
+      if (texts[i.n]) i.plain = texts[i.n]; else i.plainTries = (i.plainTries || 0) + 1;
+    }
+    note({ session, plain: Object.keys(texts).map(Number), asked });
+    save();
+  }
   // the parked items Fable has not read yet (no floor), and its doubts read before the "for manager" tag (2026-11-29, read once more): [{ session, items }]
   const toReconsider = () => Object.entries(st.s).map(([session, r]) => ({ session, items: ownerOf(r).filter((i) => !i.floor && (!i.fable || (i.fable === 'doubt' && !i.who))) })).filter((x) => x.items.length);
   // A message that reached the session and was typed by the owner: records it when it reads as an answer. -> answer() result or null
@@ -640,7 +653,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   const entriesOf = (live) => Object.entries(st.s).filter(([session]) => live(session));
   // every item parked with the owner, across sessions: [{ session, n, text, proposed, why, floor?, at }]
   // (a withdrawn approval shows whether or not its Mac session is listed, as it did while undelivered; only an answer or a stop removes it)
-  const ownerItems = (live = () => true) => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i) && (i.reopened || live(session))).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), at: i.answeredAt })));
+  const ownerItems = (live = () => true) => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i) && (i.reopened || live(session))).map((i) => ({ session, n: i.n, text: i.text, ...(i.plain ? { plain: i.plain } : {}), proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), at: i.answeredAt })));
   // the quiet chip lists the parked items and the ones Opus has not answered yet; built, duplicate and answered items never show
   // Two sessions that ask the owner for the same action are asked once (owner / manager 2026-11-29): the later one rides on the first row as `also`,
   // both names visible, and one answer answers both. Only parked items with the same floor (or none) and sameItem() merge; in doubt they stay apart.
@@ -658,7 +671,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

@@ -128,9 +128,37 @@ with live_check(base, status=STATUS, mode='grid') as c:
         shot(c, 'manager-fail')
         failed.append('manager card')
         print('FAIL manager card', re.sub(r'\s+', ' ', str(e))[:400])
+# suggestions left to the owner: everyday words, and one line saying what each answer and no answer do (suggestion 1, 2026-11-30)
+SUGG = {'items': [{'session': 'zz-idea', 'n': 1, 'text': 'cache the `--json` reply in server.js', 'plain': 'Make the page load faster by remembering the last answer.', 'proposed': 'yes', 'why': 'new', 'at': 1}], 'undelivered': []}
+NOTE = 'If you do nothing: it is not built and nothing waits for you.'
+for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
+    with live_check(base, viewport=size, status={}, mode='grid') as c:
+        c.fake('/api/sessions', {'sessions': [], 'status': {}})
+        c.fake('/api/owner-asks', {'ok': True, 'asks': []})
+        c.fake('/api/suggestions/owner', SUGG)
+        try:
+            c.goto()
+            opener = c.page.locator('[data-parked]:visible, [data-parked-chip]:visible')
+            assert wait_for(c, lambda: opener.count() > 0), 'no suggestions tile or chip'
+            if label == 'phone':   # with no session the phone opens on the session list, which covers the top bar: tap beside it
+                c.page.mouse.click(size[0] - 20, size[1] // 2)
+                c.page.wait_for_timeout(600)
+            opener.first.click()
+            pop = c.page.locator('#parkPop')
+            assert wait_for(c, lambda: pop.count() == 1), 'no suggestions list'
+            got = pop.inner_text()
+            assert NOTE in got and 'Make the page load faster' in got and 'server.js' not in got, f'list: {got[:300]}'
+            shot(c, f'{label}-suggestions')
+            assert not c.errors, c.errors
+            print('pass suggestions', label)
+        except Exception as e:
+            shot(c, f'suggestions-{label}-fail')
+            failed.append(f'suggestions {label}')
+            print('FAIL suggestions', label, re.sub(r'\s+', ' ', str(e))[:400])
+
 # the manager's own question, in the shape the server stores it: "what happens if you do nothing" is on the card and in the Needs you list
 ASK = {'id': 'zz-ask', 'state': 'open', 'source': 'manager', 'question': 'Should we pay the open hosting invoice?', 'what': 'The hosting invoice is unpaid.\nIf you do nothing: the site goes offline next week',
-       'ifNothing': 'the site goes offline next week', 'why': 'It spends your money', 'options': ['1 pay the invoice now', '2 let the account lapse'], 'recommend': 1, 'floor': 'money', 'at': '2026-11-30T14:47:32.275Z'}
+       'ifNothing': 'the site goes offline next week', 'why': 'It spends your money', 'options': ['1 pay the invoice now', '2 let the account lapse'], 'recommendation': '1', 'floor': 'money', 'at': '2026-11-30T14:47:32.275Z'}
 for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
     with live_check(base, viewport=size, status={}) as c:
         c.fake('/api/sessions', {'sessions': [], 'status': {}})
@@ -144,6 +172,9 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             line = 'If you do nothing: the site goes offline next week'
             assert wait_for(c, lambda: popup.is_visible() and line in popup.inner_text()), f'popup: {popup.inner_text()[:300]}'
             assert 'You decide: Should we pay the open hosting invoice?' in popup.inner_text(), popup.inner_text()[:300]
+            # the recommended choice is marked, in the stored shape of a real question (suggestion 2, 2026-11-30)
+            marked = popup.locator('button.ap-b.isrec').all_inner_texts()
+            assert len(marked) == 1 and 'pay the invoice now' in marked[0] and '\u2605' in marked[0], f'recommended mark: {marked}'
             shot(c, f'{label}-manager-question')
             if label == 'desktop':   # the phone has no Needs you tile
                 popup.evaluate('(e) => e.classList.add("hidden")')
