@@ -10,6 +10,8 @@ const S = (inner) => ({ s: inner });          // stroked
 const F = (inner) => ({ f: inner });          // filled
 export const ICONS = {
   menu: S('<line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>'),
+  'panel-right': { s: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>' },
+  scale: { s: '<path d="M12 3v18M7 21h10M3 7h18M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/>' },
   'chevron-left': S('<polyline points="15 18 9 12 15 6"/>'),
   'chevron-right': S('<polyline points="9 18 15 12 9 6"/>'),
   'chevron-up': S('<polyline points="6 15 12 9 18 15"/>'),

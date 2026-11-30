@@ -51,6 +51,8 @@
 //   GET  /api/manager/merge-decisions?limit=50 → newest journal lines first, kind merge only (alias; the journal is manager-decisions.jsonl + the round-7 merge-decisions.jsonl)
 //   GET|POST /api/ready  → {device|host|session, minutes} open a hardware ready window ("ready for N minutes"); {clear: id|'all'} closes (ready-window.js)
 //   GET  /api/manager/roundtrips?hours=24 → { summary, records } owner waits per class (owner-roundtrips.jsonl, roundtrips.js)
+//   GET  /api/session-panel/:name → { prompts, files, links, summary } of a Claude session, newest first (the single card's right panel)
+//   GET  /api/manager/session-decisions?session=&limit=100&auto=0 → { items, total, hidden } every decision about a session, or all
 //   GET  /api/manager/decided?hours=24|since=<iso>&limit=100 → { items, summary }: everything the manager answered for the owner (decided.js, OWNER_DECISIONS §15)
 //   POST /api/manager/decided/:id/revert {by?} → merge/push/deploy: sends the revert text to the session (409 unless it is stopped with no draft); other kinds: { draft }
 //   GET  /api/manager/wakes?day=YYYY-MM-DD → {summary, wakes} per wake of the manager agent, from its Claude transcript (manager-wakes.js, cached 60 s)
@@ -209,6 +211,8 @@ import { createTurnMeter, statusMeterLine } from './turn-meter.js';
 import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
+import { createPanelReader } from './session-panel.js';
+import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
 import { createTts, parseRange } from './tts.js';
 import { publicLinks, loadAssetlinks } from './assetlinks.js';
@@ -468,6 +472,7 @@ async function capturePane(session, lines = PANE_LINES) {
 const paneShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) || 1500 });
 const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${session}|${lines}`, () => capturePane(session, lines));
 const transcriptShared = createFileCache({ stat });
+const panelReader = createPanelReader();   // the single card's right panel: prompts, files, links (session-panel.js)
 const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
 
 const lastSendAt = new Map();    // session -> ms epoch
@@ -2941,6 +2946,7 @@ async function setSessionMeta(session, body) {
 // Who typed: every send is logged with its actor (the owner's UI sends no `by`, the manager agent sends 'manager-agent').
 // Who typed each prompt (owner 2026-11-22): the AI side's sends, so the reader and the terminal show the owner's own messages apart.
 const promptSenders = createPromptSenders();
+const decisionStore = createDecisionStore({ stateDir: STATE_DIR, stallRecs, readJournal });
 promptSenders.seed(LOG_FILE).catch(() => {});
 // A check of the dashboard itself (done / goal check, rules watch, overlap and checkout guards, bug drain) types into a session: send it and
 // record it as the AI side's (by 'harness'), so the reader and the terminal do not show it as the owner's. Not through logSend: these are
@@ -3516,6 +3522,17 @@ async function handleHttp(req, res) {
     if (!file) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('no such file in the session folder'); }
     res.writeHead(302, { location: '/files' + file.split('/').map(encodeURIComponent).join('/'), 'cache-control': 'no-store' });
     return res.end();
+  }
+  if (req.method === 'GET' && p.startsWith('/api/session-panel/')) {   // the single card's right panel (session-panel.js)
+    const session = decodeURIComponent(p.slice('/api/session-panel/'.length));
+    const sid = (latest || lastPolled || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
+    const file = sid ? await findSessionFile(sid).catch(() => null) : null;
+    if (!file) return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // not a Claude session with a file here
+    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.of(session)) });
+  }
+  if (req.method === 'GET' && p === '/api/manager/session-decisions') {   // every decision about a session, or all of them (session-decisions.js)
+    const q = url.searchParams;
+    return json(res, 200, { ok: true, ...await decisionStore.get({ session: q.get('session') || '', limit: q.get('limit') || 100, auto: q.get('auto') === '1' }) });
   }
   if (req.method === 'GET' && p === '/api/file') {   // a text file an agent named, for the file panel (file-view.js)
     const session = url.searchParams.get('s') || '', path = url.searchParams.get('p') || '';
