@@ -164,3 +164,14 @@ test('server: the sweep runs at start; restarts repeat no reminder and no backlo
   await s.stop();
   assert.deepEqual(events(), []);
 });
+
+test('start steps run shortly after every restart, also when the sweep itself is not due', async () => {
+  const c = clock(), stateDir = tmp('sweep-'), sweeps = [], starts = [];
+  const boot = () => createSuggestionSweep({ stateDir, steps: [() => sweeps.push(c.now())], startSteps: [() => starts.push(c.now())], now: c.now, setTimer: c.setTimer, clearTimer: c.clearTimer }).start();
+  boot(); await c.up(60000); c.exit();
+  const t1 = c.now(); boot(); await c.up(SWEEP_START_MS);
+  assert.deepEqual(starts.slice(1), [t1 + SWEEP_START_MS]);
+  assert.equal(sweeps.length, 1);
+  await c.up(60000);
+  assert.equal(starts.length, 2);   // once per start
+});

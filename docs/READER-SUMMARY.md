@@ -284,7 +284,8 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **Suggestion lines**: once every listed item has its answer, a leftover `needs-owner: improvement suggestions ...` line is not a needs-you stop
   (`ownerStop: answered`).
 - **Suggestions left to the owner** (`suggestion-plain.js`): each is rewritten in everyday words by one Opus call, because the session that
-  listed it has finished. The same word list checks the text (code words, internal ids, and technology names or short forms such as processor,
+  listed it has finished. The rewrite starts as soon as a row joins the list, whichever way it got there (also an approval for a Mac session); rows still
+  waiting are also taken about 30 s after every dashboard restart and by the 5-min sweep. The same word list checks the text (code words, internal ids, and technology names or short forms such as processor,
   picture-format and command-line terms); a refused one is sent back to that writer once. After 3 failed tries the session's
   own words show, with a note on the row that it was not simplified (also on an approved row not yet passed on); a writer that cannot be reached costs no try (asked again by the 5-min sweep). The list shows the everyday text (the original is
   the row's hover text) and one line: yes builds it, no drops it, no answer means it is not built and nothing waits. Approvals not yet passed to

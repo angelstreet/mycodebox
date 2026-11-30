@@ -270,7 +270,22 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   function save() {
     try { mkdirSync(stateDir, { recursive: true }); writeFileSync(`${file}.tmp`, JSON.stringify(st)); renameSync(`${file}.tmp`, file); }
     catch (e) { log.error?.('[suggestions] save', e.message); }
+    tellPlainWanted();
   }
+  // Every way a row joins the owner's list ends in save(), so that is where a new one that needs everyday words is noticed. A row already
+  // known (also one whose try failed) is not told again: setPlain() cannot start another model call.
+  let plainListener = null, plainKnown = new Set();
+  const plainKeys = () => toPlain().flatMap(({ session, items }) => items.map((i) => ({ session, key: JSON.stringify([session, i.n, i.text]) })));
+  function tellPlainWanted() {
+    if (!plainListener) return;
+    try {
+      const rows = plainKeys(), fresh = rows.filter((r) => !plainKnown.has(r.key));
+      plainKnown = new Set(rows.map((r) => r.key));
+      if (fresh.length) plainListener([...new Set(fresh.map((r) => r.session))]);
+    } catch (e) { log.error?.('[suggestions] plain listener', e.message); }
+  }
+  // fn(sessions): called with the sessions that have a new such row; rows already there are left to the start run and the sweep
+  function onPlainWanted(fn) { plainKnown = new Set(plainKeys().map((r) => r.key)); plainListener = fn; }
   if (fresh) save();
   // once: the one record this session's own "Nothing is built" marked built, which refused the manager's yes. Only it: others are reported, not changed.
   {
@@ -732,7 +747,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, linkSame, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, toPlain, setPlain, onPlainWanted, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, releaseMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in
