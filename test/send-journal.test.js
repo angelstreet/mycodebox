@@ -2,9 +2,8 @@
 // and a box holding anything a person typed is never submitted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { tmp } from './helpers-tmp.js';
 import { createSendJournal, boxContent, matchDraft } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
 import { confirmDelivered, verifyDelivered } from '../send-verify.js';
@@ -48,7 +47,7 @@ function rig({ screen = EMPTY, swallow = false, file, exists = true } = {}) {
     pressEnter: async () => { r.enters++; if (!swallow) r.screen = EMPTY; }, onResolved: (rec, outcome) => r.outcomes.push([outcome, rec.queueId, rec.by]), log: (l) => r.logs.push(l) });
   return r;
 }
-const tmpFile = () => join(mkdtempSync(join(tmpdir(), 'send-journal-')), 'send-journal.json');
+const tmpFile = () => join(tmp('send-journal-'), 'send-journal.json');
 // the first process types and dies before its Enter; the second one reads the journal back
 function interrupted(opts, { pasted = true, text = MSG, queueId = 'q1' } = {}) {
   const file = tmpFile();
