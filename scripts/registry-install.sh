@@ -15,7 +15,7 @@ ENVN=${REGISTRY_ENV:-node1-vpt}
 PROBES=${REGISTRY_PROBES:-"vpt-lenovo4/device1 vpt-mf1/device2 vpt-pi1/device5"}
 PROC=${REGISTRY_PROC:-[^ ]*node scripts/lease-serve\.js}   # regexp of the registry command line (tests override it)
 DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
-FILES="lease-service.js lease-routes.js catchup-supersede.js lease-equivalence.js scripts/lease-serve.js"
+FILES="lease-service.js lease-routes.js catchup-supersede.js lease-equivalence.js scripts/lease-serve.js scripts/lease-token.js"
 # the lane runs with a minimal PATH (no ~/.local/bin): find the client, and fail closed without it (the first two lane runs rolled back on this)
 VL=${VPT_LEASE_BIN:-$(command -v vpt-lease 2>/dev/null)}
 [ -n "$VL" ] || for c in "$HOME/bin/vpt-lease" "$HOME/.local/bin/vpt-lease"; do [ -x "$c" ] && { VL=$c; break; }; done
@@ -37,9 +37,9 @@ for f in $CHANGED; do
   tmp=/tmp/registry-install.$$.js
   rssh "cat > $tmp" < "$HERE/$f" || exit 1
   rssh "node --check $tmp" || { echo "registry-install: syntax check failed for $f" >&2; rssh "rm -f $tmp"; exit 1; }
-  rssh "cd ~/$DIR && cp -p $f $f.bak-$TS-pre-install && cp $tmp $f && rm -f $tmp" || exit 1
+  rssh "cd ~/$DIR && { [ ! -e $f ] || cp -p $f $f.bak-$TS-pre-install; } && cp $tmp $f && rm -f $tmp" || exit 1   # a file new on the host has no backup
 done
-rollback() { for f in $CHANGED; do rssh "cd ~/$DIR && cp -p $f.bak-$TS-pre-install $f"; done; restart; echo "registry-install: rolled back (backups *.bak-$TS-pre-install)" >&2; }
+rollback() { for f in $CHANGED; do rssh "cd ~/$DIR && if [ -e $f.bak-$TS-pre-install ]; then cp -p $f.bak-$TS-pre-install $f; else rm -f $f; fi"; done; restart; echo "registry-install: rolled back (backups *.bak-$TS-pre-install)" >&2; }
 # The pattern is anchored so the remote shell that runs this (its own command line contains the words) is never the match: the first
 # version killed itself and the registry kept running the old code. A restart that does not end in a NEW pid fails (-> rollback).
 restart() {

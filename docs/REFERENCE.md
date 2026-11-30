@@ -1462,6 +1462,12 @@ on each `VPT_PROGRESS` health ok|skipped, restarts its hold clock (`timeoutMs`) 
 - `lease-routes.js`: `/api/lease/v1/*` for lease clients, bearer token per machine (`node scripts/lease-token.js add
   <name>`; hashed in `<state>/leases/clients.json`), loopback and tailnet addresses only (`LEASE_ALLOW_CIDRS` adds
   ranges), `LEASE_ENVS` lists the valid environments (empty: any sane name).
+  **Read-only token** (TASK-276, `node scripts/lease-token.js add <name> --read-only`, `"scope": "read"` in `clients.json`): the client may call
+  only `READ_ONLY_ROUTES` (`GET /check`, `/list`, `/status`, `/inventory`, `/leases/<id>`, `/events`, `/deploy/list`, `/deploy/last`); every other
+  route answers `403 E_AUTH "this token is read-only"` before the body is read. It is an allowlist, so a route added later is refused to such a
+  token until it is listed on purpose (`test/lease-readonly-scope.test.js` walks the whole route table). Tickets (`GET /tickets/<id>` can grant a
+  claim) and `/deploy/wait` are not read routes. Tokens without a scope behave as before. For a machine that only looks, e.g. the VPT server
+  asking whether a host is leased before a self-update restart.
 - `scripts/vpt-lease`: the compatible client (Python 3, standard library): the registry CLI's commands, output and exit
   codes, plus `--wait`, `--ticket`, `run -- <cmd>`, `heartbeat`, `validate`, modes `exclusive | observe | pin`. Mode
   `legacy | central-through-ssh | shadow | central` in `~/.config/vpt-lease/config`. `central-through-ssh` forwards every call over ssh to the

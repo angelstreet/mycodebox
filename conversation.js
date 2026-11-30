@@ -179,3 +179,90 @@ export async function timelineOf(file, { bytes = TAIL_BYTES, limit = 120 } = {})
     return out.slice(-limit);
   } catch { return []; } finally { await fh?.close().catch(() => {}); }
 }
+
+// readConversation's text, reading only what was appended since the last call for the same file and maxChars (2026-11-30: the reader
+// re-scanned other sessions' files backwards in 4 MiB chunks each time they grew, a third of the dashboard's disk reads). Each kept
+// record is a rendered line with its byte offset; the oldest are dropped once the newer ones hold maxChars. A new inode, a shorter file,
+// or changed first bytes or bytes before the read offset (a rewrite) read the file again from the end. A file whose first scan stopped
+// on maxScan before maxChars is read in full each time (readConversation). -> { read(file, { maxChars, maxScan }) => Promise<string> }
+export function createConversationReader({ maxEntries = 40 } = {}) {
+  const states = new Map();   // `${file}\0${maxChars}\0${maxScan}` -> state
+  const MARK = 128;
+  const bytesAt = async (fh, pos, len) => { const b = Buffer.alloc(len); const { bytesRead } = await fh.read(b, 0, len, pos); return b.toString('latin1', 0, bytesRead); };
+  const render = (line) => { if (!line || !worth(line)) return null; let o; try { o = JSON.parse(line); } catch { return null; } const pieces = renderRecord(o); if (!pieces.length) return null; let chars = 0; for (const p of pieces) chars += p.length + 2; return { pieces, chars }; };
+  // the first read: backwards from the end like readConversation, keeping each record's offset. -> { recs (oldest first), offset, bounded }
+  async function scanBack(fh, size, maxChars, maxScan) {
+    let pos = size, carry = Buffer.alloc(0), chars = 0, offset = null;
+    const recs = [];   // newest first
+    while (pos > 0 && size - pos < maxScan && chars < maxChars) {
+      const start = Math.max(0, pos - CHUNK);
+      const buf = Buffer.alloc(pos - start); await fh.read(buf, 0, buf.length, start);
+      const data = Buffer.concat([buf, carry]);
+      const nl = start > 0 ? data.indexOf(0x0a) : -1;
+      carry = nl >= 0 ? data.subarray(0, nl) : Buffer.alloc(0);
+      let end = data.length;   // lines of data[nl + 1 .. end), newest first; data index i is file offset start + i
+      for (;;) {
+        const b = data.lastIndexOf(0x0a, end - 1);
+        const a = Math.max(b, nl) + 1;
+        if (offset === null) offset = start + a;   // the newest line: the text after the last newline ('' when the file ends with one)
+        else if (chars < maxChars) { const r = render(data.toString('utf8', a, end)); if (r) { recs.push({ start: start + a, ...r }); chars += r.chars; } }
+        if (a <= nl + 1 || chars >= maxChars) break;
+        end = a - 1;
+      }
+      pos = start;
+    }
+    // the text after the last newline (if any) is rendered by every read, never kept
+    return { recs: recs.reverse(), offset: offset ?? size, bounded: pos > 0 && chars < maxChars };
+  }
+  async function step(st, file, maxChars, maxScan) {
+    const fh = await fsp.open(file, 'r');
+    try {
+      const { size, ino } = await fh.stat();
+      if (st.ino !== ino || size < st.offset || (st.offset > 0 && (await bytesAt(fh, 0, st.head.length) !== st.head || await bytesAt(fh, st.offset - st.mark.length, st.mark.length) !== st.mark))) {
+        const s = await scanBack(fh, size, maxChars, maxScan);
+        Object.assign(st, { ino, recs: s.recs, offset: s.offset, bounded: s.bounded });
+      } else if (size > st.offset) {
+        const buf = Buffer.alloc(size - st.offset), got = buf.subarray(0, (await fh.read(buf, 0, buf.length, st.offset)).bytesRead);
+        const last = got.lastIndexOf(0x0a);
+        for (let a = 0, b = last >= 0 ? got.indexOf(0x0a) : -1; b !== -1 && b <= last; a = b + 1, b = got.indexOf(0x0a, a)) {
+          const r = render(got.toString('utf8', a, b)); if (r) st.recs.push({ start: st.offset + a, ...r });
+        }
+        st.offset += last + 1;
+      }
+      if (st.bounded) { st.recs = []; return null; }   // readConversation reads it
+      st.head = await bytesAt(fh, 0, Math.min(MARK, st.offset)); st.mark = await bytesAt(fh, Math.max(0, st.offset - MARK), Math.min(MARK, st.offset));
+      // drop the oldest records the newer ones make unneeded
+      let sum = 0, keep = st.recs.length;
+      while (keep > 0 && sum < maxChars) sum += st.recs[--keep].chars;
+      if (keep > 0) st.recs.splice(0, keep);
+      let frag = null;   // the text after the last newline, as readConversation renders it
+      if (size > st.offset) { const fb = Buffer.alloc(size - st.offset); const { bytesRead } = await fh.read(fb, 0, fb.length, st.offset); frag = render(fb.toString('utf8', 0, bytesRead)); }
+      // the same choice as readConversation: newest first until maxChars, inside the scanned window
+      const floor = size - Math.ceil(maxScan / CHUNK) * CHUNK;
+      const out = []; let chars = 0;
+      if (frag) { out.push(frag.pieces); chars += frag.chars; }
+      for (let i = st.recs.length - 1; i >= 0 && chars < maxChars; i--) {
+        if (floor > 0 && st.recs[i].start <= floor) break;
+        out.push(st.recs[i].pieces); chars += st.recs[i].chars;
+      }
+      return out.reverse().flat().join('\n\n');
+    } finally { await fh.close(); }
+  }
+  return {
+    async read(file, { maxChars = MAX_CHARS, maxScan = MAX_SCAN } = {}) {
+      const key = `${file}\0${maxChars}\0${maxScan}`;
+      let st = states.get(key);
+      if (!st) {
+        st = { ino: null, offset: 0, head: '', mark: '', recs: [], bounded: false, chain: Promise.resolve() };
+        states.set(key, st);
+        if (states.size > maxEntries) states.delete(states.keys().next().value);
+      }
+      const p = st.chain.then(() => step(st, file, maxChars, maxScan));
+      st.chain = p.catch(() => {});
+      try {
+        const text = await p;
+        return text === null ? readConversation(file, { maxChars, maxScan }) : text;
+      } catch (e) { states.delete(key); throw e; }
+    },
+  };
+}
