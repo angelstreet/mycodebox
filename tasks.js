@@ -119,6 +119,15 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
       if (read().some((e) => e.task === task && e.kind === 'reopened' && e.request === request && e.cause === cause)) return null;
       return record(task, 'reopened', { session, request, cause, detail: String(detail || '').slice(0, 300), ...(line ? { line: String(line) } : {}), ...(lineText ? { lineText: String(lineText) } : {}) });
     },
+    // A tester reopen that no tester can clear any more (testers off for the repo since, owner 2026-11-30 mycodebox): the owner or the
+    // manager closes it explicitly, with evidence that the line now holds. A deploy alone never does (manager 2026-11-30).
+    // line: close that line's reopen only; none: every open tester reopen of the task. -> the event, or null when nothing was open.
+    closeReopen(task, { by, evidence, line = null } = {}) {
+      if (!isTaskId(task) || !by || String(evidence || '').trim().length < 20) return null;
+      const open = this.openReopens(task).filter((o) => o.cause === 'tester' && (!line || o.line === String(line)));
+      if (!open.length) return null;
+      return record(task, 'reopen-closed', { by: String(by), evidence: String(evidence).trim().slice(0, 600), ...(line ? { line: String(line) } : {}), closes: open.map((o) => o.request || null) });
+    },
     // the reopen still open: the last one with no later proof (a live match, or a deploy whose live answer is not a mismatch)
     openReopen(task) { return this.openReopens(task).at(-1) || null; },
     openReopens(task) {
@@ -135,6 +144,8 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
         // or by a confirmed fix in a linked task, which has its own wording: the row copies this reopen's line and wording
         // (a tester's close carries `upTo`, when it was briefed: a failure seen later than that stays open)
         else if (e.kind === 'linked-pass') open = open.filter((o) => !(sameFailure(o, e) && !(e.upTo && o.at > e.upTo)));
+        // or by the owner or the manager, with evidence (closeReopen): the tester reopens before it, of that line when it names one
+        else if (e.kind === 'reopen-closed') open = open.filter((o) => !(o.cause === 'tester' && o.at <= e.at && (!e.line || o.line === e.line)));
         // a return cleared by a later green run (lane-red-run.js) closes its own reopen and says nothing about any other
         else if (e.kind === 'lane' && e.cleared) open = open.filter((o) => !(o.cause === 'returned_after_deploy' && o.request === e.request));
         // the others also by a good deploy
