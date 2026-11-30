@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The backup kill guard no longer blocks plain text** — a script being written or a message that only mentions `pkill` or `killall` passes, while commands a shell really runs are still checked; the backup is now version-controlled and tested (suggestion 1) · area: session guard
+
 - **A left process no longer stalls a test run after its plugin tests** — the runner waits 5 s for plugin-test output after an exit, then goes on to its cleanup, and ends plugin tests that ignore a cut. · area: tests
 
 - **A tester is shown the right merge when another session built the item** — the brief also searches under the other session's suggestion number when the duplicate-work check matched the two items. · area: harness
