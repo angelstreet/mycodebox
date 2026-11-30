@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A card waiting on the manager says "needs manager"** — in place of the teal dot, worded like "needs you" · area: ui
+
 - **An unwatched restart still alerts on old code** — the live check skipped every restart that finished before the dashboard started, so a usage service left on old code raised nothing. It now raises the `not-live` item when a required unit is older than the scheduled restart; such a restart is still never called live · area: integration
 
 - **The daily checks finish inside their time limit** — a check over its time is now stopped at once, even one that catches the stop signal; before, the leak check could run 10 min over and systemd killed the whole run with no report (29 and 30 Nov) · area: daily-checks
