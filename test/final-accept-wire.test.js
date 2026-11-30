@@ -3,7 +3,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { writeFileSync, mkdirSync, readFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
+import { writeFileSync, appendFileSync, mkdirSync, readFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
@@ -17,7 +17,7 @@ const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catc
 const cleanups = [];
 after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 
-test('server: accept_final on the manager send keeps the session quiet, a later task message reopens it', { timeout: 280_000, skip: !hasTmux && 'no tmux' }, async () => {
+test('server: accept_final on the manager send keeps the session quiet, a later task message reopens it', { timeout: 340_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('final-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', routerShadow: false, wakeShadow: false }));
@@ -116,11 +116,28 @@ done
   await sleep(6000);
   assert.ok((await accepted())['partial-session']);
   const res = await fetch(`${url}/api/integration/requests`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ghosty-reporter-token': readFileSync(join(state, 'reporter.token'), 'utf8').trim() },
-    body: JSON.stringify({ repo: 'scratch', branch: 'feat/not-pushed', session: 'partial-session' }) });
+    body: JSON.stringify({ repo: 'scratch', branch: 'feat/not-pushed', session: 'partial-session', task: 'T-261130-def456' }) });
   const merge = { status: res.status, body: await res.text() };
   assert.ok(merge.status < 300, JSON.stringify(merge));
   await until(() => lines('accepted-final.jsonl').some((e) => e.type === 'reopened' && /^integration int-\w+ returned$/.test(e.why || '')), 'the returned merge lifts the record');
   assert.deepEqual(await accepted(), {});
+
+  // a tester holds a line on that returned part: nothing is reopened, so only the "lines on hold" notice can lift the record
+  const returnedId = JSON.parse(merge.body).id;
+  await sleep(6000);
+  assert.equal((await post('/api/send/partial-session', { keys: 'Final, stop here.', by: 'manager-agent', accept_final: true })).status, 200);
+  await sleep(6000);
+  assert.ok((await accepted())['partial-session']);
+  const askedBeforeHold = asks().length;
+  appendFileSync(join(state, 'tester', 'runs.jsonl'), JSON.stringify({ kind: 'run', request: 'int-wire-held', task: 'T-261130-def456', repo: 'mycodebox', developer: 'partial-session', tester: 'tester-wire', mode: 'live', lineTexts: ['y is live'] }) + '\n');
+  const hold = await post('/api/tester/verdict', { request: 'int-wire-held', verdict: 'pass', waiting: '1', by: 'tester-wire', proof: 'line 1 waits on the returned part' });
+  assert.equal(hold.status, 200, JSON.stringify(hold.body));
+  assert.equal(hold.body.reopened, false);
+  assert.deepEqual(await accepted(), {});
+  const lifted = lines('accepted-final.jsonl').filter((e) => e.type === 'reopened').at(-1);
+  assert.equal(lifted.by, 'tester');
+  assert.equal(lifted.why, `task T-261130-def456: tester holds lines on ${returnedId}, to be fixed`);
+  await until(() => asks().length === askedBeforeHold + 1, 'the stop after the on-hold notice is a new ask');
 
   // 2026-11-29: a done line with open items. The manager's event names the call, and its typed answer must say whether it accepts.
   await sleep(6000);
