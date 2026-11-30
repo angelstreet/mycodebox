@@ -2226,8 +2226,12 @@ event on the fixing task with the reopened line and its wording. **The link alon
   reopen opens it again. A tester's close also leaves open a failure recorded after it was briefed (`upTo` on the row; the
   reply's `closedLinked` names the requests it closed). A pass without `--confirms` leaves it open and the reply lists it (`linkedStillOpen`). While a link
   is open, no merge of the fixing task is skipped as unrelated.
-- `--confirms` is refused with `reopen` or `found-bug`, with a held or deferred line (400), and for a task with no open linked
+- `--confirms` is refused with `reopen` or `found-bug`, with a deferred line (400), and for a task with no open linked
   reopen (409); nothing is recorded then.
+- A pass that holds a line (`--waiting`) can confirm too (2026-11-30: a landed, checked fix stayed reopened only because an
+  unrelated line was held). The harness cannot tell which request carries a linked fix, so the tester adds `--fix-landed
+  "<what landed carries the fix, and why it needs none of the unlanded requests>"` (`fixLanded`, kept on the verdict and the
+  `linked-pass` row). Without it: 400, nothing recorded. A fix that waits on an unlanded request is not confirmed.
 - Linked after the fixing task already passed: that tester was never shown the failure, so the developer's link records only.
   The manager's or the owner's link (`--by manager-agent`) closes the reopen with that pass, if it is later than the reopen,
   held and deferred nothing, and the fixing task has no open reopen of its own.

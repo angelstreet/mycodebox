@@ -104,6 +104,41 @@ test('--confirms is refused without a link, on another verdict, and records noth
   assert.ok(tasks.openReopen(OLD));
 });
 
+test('a pass that holds a line confirms a linked fix only with --fix-landed, which is kept', async () => {
+  const stateDir = tmp('linked-held-');
+  let at = Date.parse('2026-11-30T10:00:00Z');
+  const tasks = createTasks({ stateDir, now: () => (at += 1000) });
+  const briefs = {};
+  const held = req('int-1a2290000000fffff', FIX, 'dev-fix');
+  const unlanded = { ...held, id: 'int-1a2290000000ggggg', branch: 'feat/other', state: 'returned_after_deploy' };
+  const w = createTesterWorker({ stateDir, now: () => (at += 1000), mode: () => 'live', dirOf: () => '/tmp/checkout',
+    goalOf: async () => ({ goal: 'G', parts: ['needs the other request', 'the release note is written'] }), requestsOf: () => [held, unlanded],
+    startSession: async (o) => { const { readFileSync } = await import('node:fs'); briefs[o.name] = readFileSync(o.promptFile, 'utf8'); }, sendToSession: async () => {},
+    reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data),
+    eventsOf: (task) => tasks.history(task), openLinksOf: (task) => tasks.openLinks(task), openReopensOf: (task) => tasks.openReopens(task) });
+  tasks.record(OLD, 'goal', { session: 'dev-old' });
+  tasks.record(FIX, 'goal', { session: 'dev-fix' });
+  tasks.reopen(OLD, { session: 'dev-old', request: 'int-old', cause: 'tester', line: '1', lineText: 'a draft is never submitted', detail: FAILURE });
+  assert.equal(w.link({ task: FIX, fixes: OLD, why: WHY, session: 'dev-fix' }).status, 200);
+  await w.onLane(held, FINAL);
+  assert.match(briefs[testerName(held)], /--fix-landed/);
+  assert.deepEqual(taskLinesOf(briefs[testerName(held)]), ['needs the other request', 'the release note is written']);
+  const post = (extra) => w.verdict({ request: held.id, by: testerName(held), verdict: 'pass', waiting: '1', confirms: OLD, proof: 'the old failure is gone on live', ...extra });
+  for (const fixLanded of [undefined, '  ', 'yes']) {
+    const no = await post({ fixLanded });
+    assert.deepEqual([no.status, /--fix-landed/.test(no.body.error)], [400, true], String(fixLanded));
+  }
+  assert.ok(!w.read().some((x) => x.kind === 'verdict'));
+  assert.ok(tasks.openReopen(OLD));
+  const why = 'the fix is in the request under test; the unlanded one only touches line 1';
+  const ok = await post({ fixLanded: why });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(ok.body.closedLinked.map((c) => c.task), [OLD]);
+  assert.equal(ok.body.verdict.fixLanded, why);
+  assert.equal(tasks.openReopen(OLD), null);
+  assert.equal(tasks.history(OLD).at(-1).fixLanded, why);
+});
+
 test('after the pass: the developer cannot close with it, the manager or the owner can', async () => {
   const { tasks, fixReq, link, test1 } = await world();
   await test1(fixReq, { verdict: 'pass' });
