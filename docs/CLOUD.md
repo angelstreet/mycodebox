@@ -89,6 +89,26 @@ So plan for **at most about 50 cloud sessions running at once per login**; a sta
 queued with no sign. Sessions are stopped with `POST https://api.anthropic.com/v1/code/sessions/<cse_id>/archive`
 (OAuth bearer of the login; `session_` ids from `cloud-sessions.jsonl` become `cse_`).
 
+## Start time and storage (measured 2026-11-30)
+
+Two `haiku` sessions on this repo, tiny read-only task; seconds from launching `cloud-start`. A sample of two. No setup script,
+npm or tests ran in them.
+
+| Step | A | B |
+|---|---|---|
+| Session created | 4.8 | 6.1 |
+| VM ready (environment runner started) | 6.1 | 8.1 |
+| Checkout present (clone 2.1 s in A, fetch 1.1 s in B) | 8.2 | 9.3 |
+| First command | 13.5 | 12.8 |
+
+- The times come from the session's event log (`GET /v1/code/sessions/<cse_id>/events`, the `env_manager_log` entries). A logged
+  "Saving setup for next time" and cloned a shallow checkout; B logged "Restored saved setup" and only fetched.
+- No shared disk seen: A wrote a marker in `$HOME` and `/var/tmp`; B, started while A was unarchived, found neither. Each had its
+  own boot id, a local `/dev/vda`, and no network mount among the types checked (nfs, cifs, fuse, virtiofs, 9p).
+- Reused between sessions: Anthropic's [environment cache](https://code.claude.com/docs/en/cloud-environments), a filesystem
+  snapshot taken at setup, rebuilt after about 7 days. Neither VM had `node_modules`.
+- Archiving does not delete: A's command output was still readable through the API afterwards.
+
 ## Which login owns it
 
 The `default` login (the Max plan in `~/.claude` on codebox). It has the most headroom, it is the login `claude --cloud`
