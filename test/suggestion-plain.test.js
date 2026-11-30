@@ -55,6 +55,20 @@ test('a list still being sorted does not promise that nothing is built', () => {
   assert.equal(parkedNoteHtml([{ session: 's', n: 1, text: 't', open: true }]), '');
 });
 
+test('after the last failed try the row says it was not simplified; before that it says nothing', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ledger = createSuggestions({ stateDir: dir });
+  ledger.observe('zz-hard', `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
+  ledger.triaged('zz-hard', [{ n: 1, decision: 'owner', why: 'new', proposed: 'yes' }]);
+  for (let i = 0; i < 2; i++) ledger.setPlain('zz-hard', [1], {});
+  assert.equal(ledger.ownerItems()[0].unsimplified, undefined);
+  assert.doesNotMatch(parkedRowsHtml(ledger.ownerItems()), /Not simplified/);
+  ledger.setPlain('zz-hard', [1], {});
+  assert.equal(ledger.ownerItems()[0].unsimplified, true);
+  assert.match(parkedRowsHtml(ledger.ownerItems()), /Not simplified: it could not be put in everyday words/);
+});
+
 test('an undelivered approval gets everyday text too, also once its session is gone, and its row says what no answer does', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -76,4 +90,15 @@ test('an undelivered approval gets everyday text too, also once its session is g
   assert.match(html, /If you do nothing: it stays approved/);
   assert.match(undeliveredRowsHtml([{ ...rows[0], by: 'owner' }]), /Nothing to answer: it stays approved/);
   assert.match(parkedNoteHtml([{}], { approvedBelow: true }), /Rows without an "Approved by" label: Yes/);
+});
+
+test('an approval not delivered whose text stayed technical says it was not simplified', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ledger = createSuggestions({ stateDir: dir });
+  ledger.observe('mac:zz-hard', `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
+  ledger.triaged('mac:zz-hard', [{ n: 1, decision: 'yes', why: 'technical' }]);
+  for (let i = 0; i < 3; i++) ledger.setPlain('mac:zz-hard', [1], {});
+  assert.equal(ledger.undelivered()[0].unsimplified, true);
+  assert.match(undeliveredRowsHtml(ledger.undelivered()), /Not simplified/);
 });

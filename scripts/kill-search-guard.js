@@ -4,16 +4,17 @@
 // Also refused (2026-11-30: a tester's `for p in $(pgrep -f ..); do kill $p; done` ended other sessions' test processes, past its own cwd
 // filter): one command holding BOTH a host-wide search (pgrep, pidof, `ps | grep/awk`, a /proc glob) and a kill of pids it does not spell
 // out (`$p`, `$(..)`, `xargs kill`). A filter inside the loop does not count: the guard cannot tell a right ownership check from a wrong
-// one. So: list first, check, then `kill <pid>` by number.
+// one. So: list first, check, then `kill <pid>` by number. A search inside `<(..)` and a kill in the shell `xargs sh -c` starts count too.
 // Not a sandbox: it reads the Bash command, not what a script file runs, nor pids carried over from an earlier command.
 import { basename } from 'node:path';
 import { shellSegments } from './live-checkout-guard.js';
 import { splitHeredocs, substitutions, unwrap, noRedirects, sshHere, SHELL } from './send-keys-guard.js';
 
-// every simple command the line shows, in order, also inside heredoc scripts, `$(..)`, `bash -c`, `eval` and `ssh` to this box
-function commands(cmd, depth = 0, out = []) {
+// every simple command the line shows, in order, also inside heredoc scripts, `$(..)`, `<(..)`, `bash -c`, `eval`, `ssh` to this box and
+// the shell `xargs` starts. `from`: { fed: run by xargs, so its words are the lines piped in; piped: inside a `<(..)` }
+function commands(cmd, depth = 0, out = [], from = {}) {
   const { outer, scripts } = splitHeredocs(cmd);
-  const inner = (text) => { if (depth < 3) commands(String(text).replace(/\0/g, '$'), depth + 1, out); };
+  const inner = (text, more) => { if (depth < 3) commands(String(text).replace(/\0/g, '$'), depth + 1, out, { ...from, ...more }); };
   for (const { words, op } of shellSegments(outer)) {
     const assign = (name, value) => out.push({ assign: name, value });
     let [first, ...args] = noRedirects(unwrap(words, assign));
@@ -22,12 +23,18 @@ function commands(cmd, depth = 0, out = []) {
       [first, ...args] = at < 0 ? [] : unwrap(args.slice(at), assign);
     }
     const bin = basename(first || '');
-    out.push({ bin, args, op, words });
-    if (SHELL.test(bin)) { const at = args.findIndex((w) => /^-\w*c$/.test(w)); if (at >= 0 && args[at + 1]) inner(args[at + 1]); }
+    out.push({ ...from, bin, args, op, words });
+    const shellAt = bin === 'xargs' ? args.findIndex((w) => SHELL.test(basename(w))) : SHELL.test(bin) ? -1 : null;
+    if (shellAt !== null) {   // `sh -c <script>`, itself or as what xargs runs
+      const at = args.findIndex((w, i) => i > shellAt && /^-\w*c$/.test(w));
+      if (at >= 0 && args[at + 1]) inner(args[at + 1], bin === 'xargs' ? { fed: true } : {});
+    }
     else if (bin === 'eval') inner(args.join(' '));
     else if (bin === 'ssh') { const there = sshHere(args); if (there) inner(there.join(' ')); }
   }
-  for (const text of [...scripts, ...substitutions(outer)]) inner(text);
+  const procs = [], subs = substitutions(outer, procs);
+  for (const text of [...scripts, ...subs]) inner(text);
+  for (const text of procs) inner(text, { piped: true });
   return out;
 }
 
@@ -69,21 +76,26 @@ function ownVars(list, end, cwd) {
   return vars;
 }
 
+const MATCHER = /^(?:grep|egrep|fgrep|rg|awk|sed)$/;
+// a `ps` that names its parent, pid or session is not a search
+const psSelects = (args) => args.some((w) => /^(?:--(?:ppid|pid|sid)\b|-?[a-zA-Z]*[ps]$|-[ps]\d)/.test(w));
+
 // -> the host-wide search (text) | null
 function hostSearch(list, cwd) {
   for (let i = 0; i < list.length; i++) {
-    const { bin, args, op, words } = list[i];
+    const { bin, args, op, words, piped } = list[i];
     if (!bin) continue;
     if (bin === 'pgrep') {
       const { scoped, patterns } = selection(args);
       // `$(pgrep -f "$(pwd)/x")`: the splitter cuts at the inner `)`, so the whole word list is read for the path
       if (!scoped && !ownPath(expand(args.join(' '), ownVars(list, i, cwd)), cwd)) return `pgrep ${patterns.join(' ')}`.trim();
     } else if (bin === 'pidof') return `pidof ${args.join(' ')}`;
-    else if (bin === 'ps' && op === '|' && !args.some((w) => /^(?:--(?:ppid|pid|sid)\b|-?[a-zA-Z]*[ps]$|-[ps]\d)/.test(w))) {
+    else if (bin === 'ps' && !psSelects(args) && piped && op !== '|' && list.some((c) => MATCHER.test(c.bin))) return 'grep <(ps)';
+    else if (bin === 'ps' && op === '|' && !psSelects(args)) {
       let text = '', matches = false;
       for (let j = i; list[j]?.op === '|' && list[j + 1]; j++) {
         const next = list[j + 1];
-        if (/^(?:grep|egrep|fgrep|rg|awk|sed)$/.test(next.bin)) { matches = true; text += ` ${next.args.join(' ')}`; }
+        if (MATCHER.test(next.bin)) { matches = true; text += ` ${next.args.join(' ')}`; }
       }
       if (matches && !ownPath(expand(text, ownVars(list, i, cwd)), cwd)) return 'ps | grep';
     }
@@ -97,13 +109,14 @@ function unnamedKill(list) {
   // `server & pid=$!` ... `kill $pid`: the shell's own record of what it started
   const started = new Set(list.filter((c) => c.assign && /^\$\{?!\}?$/.test(c.value)).map((c) => c.assign));
   const own = (w) => /^(?:%\S*|\d+|\$\{?!\}?|\$\$|\$PPID)$/.test(w) || started.has(/^\$\{?(\w+)\}?$/.exec(w)?.[1]);
-  for (const { bin, args } of list) {
+  for (const { bin, args, fed } of list) {
     if (bin === 'xargs') { const at = args.findIndex((w) => basename(w) === 'kill'); if (at >= 0 && !args.slice(at).includes('-0')) return `xargs ${args.slice(at).join(' ')}`; }
     if (bin !== 'kill' || /^-(?:0|l|L)$/.test(args[0] || '') || (args[0] === '-s' && args[1] === '0')) continue;   // signal 0 only asks
     const targets = args.slice(args[0] === '-s' || args[0] === '-n' ? 2 : /^-./.test(args[0] || '') ? 1 : 0).filter((w) => w !== '--' && w !== ')');
     // `kill $(cat server.pid)`: a pid file is a record of what was started, not a search
     if (/^(?:\$\(|`)(?:cat|<)$/.test(targets[0] || '') && /\.pid[`)]?$/.test(targets[1] || '')) continue;
-    if (targets.some((w) => !own(w) && /[$`]/.test(w))) return `kill ${targets.join(' ')}`;
+    // in a shell xargs starts, `{}` (or any -I word) is a pid from the pipe: only a spelled number or the shell's own `$!` is named
+    if (fed ? targets.some((w) => !/^(?:\d+|\$\{?!\}?)$/.test(w)) : targets.some((w) => !own(w) && /[$`]/.test(w))) return `kill ${targets.join(' ')}`;
   }
   return null;
 }

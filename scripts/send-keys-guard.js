@@ -140,8 +140,9 @@ export function splitHeredocs(cmd) {
   return { outer: outer.join('\n'), scripts };
 }
 
-// the bodies of `$(...)` and backticks the shell runs, also inside double quotes; not in single quotes, comments or after a backslash
-export function substitutions(cmd) {
+// the bodies of `$(...)` and backticks the shell runs, also inside double quotes; not in single quotes, comments or after a backslash.
+// `procs` (kill-search only): the unquoted `<(...)` / `>(...)` bodies are collected there
+export function substitutions(cmd, procs = null) {
   const out = [];
   let q = '';
   for (let i = 0; i < cmd.length; i++) {
@@ -155,7 +156,7 @@ export function substitutions(cmd) {
       let j = i + 1;
       while (j < cmd.length && cmd[j] !== '`') j += cmd[j] === '\\' ? 2 : 1;
       if (j < cmd.length) { out.push(cmd.slice(i + 1, j)); i = j; }
-    } else if (ch === '$' && cmd[i + 1] === '(') {
+    } else if (cmd[i + 1] === '(' && (ch === '$' || (procs && !q && (ch === '<' || ch === '>')))) {
       let j = i + 2, open = 1, iq = '';
       for (; j < cmd.length; j++) {
         const c = cmd[j];
@@ -165,7 +166,7 @@ export function substitutions(cmd) {
         else if (c === '(') open++;
         else if (c === ')' && !--open) break;
       }
-      if (j < cmd.length) { out.push(cmd.slice(i + 2, j)); i = j; }
+      if (j < cmd.length) { (ch === '$' ? out : procs).push(cmd.slice(i + 2, j)); i = j; }
     }
   }
   return out;

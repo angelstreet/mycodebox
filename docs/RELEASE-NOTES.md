@@ -6,6 +6,14 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An OpenCode session still counts as a starter** — the rule that only a running AI agent counts had left it out (suggestion 1) · area: harness
+
+- **More technical words are caught, and a suggestion that stayed technical says so** — technology names and short forms now count as technical words in every text meant for you; when a suggestion still has no everyday text after three tries, its row says it was not simplified · area: needs-you
+
+- **Sessions no longer look gone for a moment after an action** — every server check that reads the session list now uses the last poll while a new one is due, and a dashboard that connects at that moment gets the list at once · area: sessions
+
+- **Two more ways around the stop-command safety rules are closed** — a search fed into a loop from the side, or a stop run in a helper shell, can no longer end other sessions' programs · area: harness
+
 - **The alert for a builder kept open says when a busy machine caused the delay** — if the done check had to wait because the host was loaded, the alert gives how often and when, and the check's log records it · area: harness
 
 - **The test dashboard can ignore a busy host** — with `--idle-host`, a tester's throwaway dashboard still messages its sessions when the machine is loaded, so acceptance can be tested · area: tests
