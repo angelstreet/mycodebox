@@ -1503,7 +1503,8 @@ that ended on a hand-over STATUS line, so it cannot overrule that line. `summary
 the status payload).
 
 Develop / test the plugin: `claude plugin validate claude-plugin/ghosty-reporter` and
-`claude plugin test claude-plugin/ghosty-reporter` (tests in `ghosty-reporter.test.ts`); ghosty side: `npm test`.
+`claude plugin test claude-plugin/ghosty-reporter` (tests in `ghosty-reporter.test.ts`); ghosty side: `npm test`, which
+also runs the plugin tests when a plugin file changed (see "Changed-only selection", plugin tests).
 
 ## Central lease service (round 10, owner 2026-10-14)
 
@@ -3789,6 +3790,12 @@ each script it runs by its file name. Non-Python files there, sub-folders and ev
 A change that adds or edits any `test/*.test.js` also runs `test/health-watch.test.js` (owner-approved 2026-11-30): it reads every test and
 script for temp folder prefixes missing from `TMP_PREFIXES` (`scripts/health-watch.js`) and no test names it, so a new prefix passed its own
 run and turned main red for the next branch.
+**Plugin tests** (2026-11-30): a changed file under `claude-plugin/<name>/`, in a folder with its own `*.test.ts`, also runs
+`claude plugin test claude-plugin/<name>` after the node tests, in sessions and in the integration lane; a failure makes
+`npm test` fail (180 s limit per plugin). Node cannot run them, and nothing did, so a test that times out reached main. `claude`
+is `CLAUDE_BIN`, else found on `PATH`, else `~/.local/bin` (the lane's service `PATH` does not have it). Without it a lane run
+fails; any other run (a cloud VM, another machine) prints `SKIPPED, not checked` and goes on. Not run by `npm run test:full`
+or when test files are named on the command line.
 
 `GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window. It exists so a server
 test can prove "no new ask" without waiting a minute (`test/final-accept-wire.test.js`); the live service does not set it.
