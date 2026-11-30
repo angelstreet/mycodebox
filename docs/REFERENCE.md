@@ -2853,6 +2853,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   pending, do not check it live yet). Read again: integrate status <id>.`, or `unknown`. It is read each time from the commit the process started on (does it contain the merge?),
   not from the restart plan or `times.liveAt`, which only a passing `restart-check.js` sets. JSON / kv: `dashboardLoaded=yes|no|unknown`. The message sent before the restart
   says NOT loaded: read the status again before a live check. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
+- **Self-deploy keeps the installed `integrate` current (2026-11-30; `refreshCopy` in `integration-lane.js`, lane option `cliCopy`, set by
+  `server.js` to `~/.local/bin/integrate` or `$MYCODEBOX_BIN_DIR/integrate`).** After every pull of the live checkout (docs-only too) a plain-file
+  copy that differs from `scripts/integrate` is replaced (`sh -n` first, `.bak` kept, installed by rename). A missing copy or a link is left
+  alone. Best effort: a failure is recorded (`selfDeploy.cliCopy: 'failed'`, server log) and never blocks the deploy; the `installed-copies`
+  daily check still reports drift. The running server does the deploy, so a change to this logic acts from the deploy after its own restart.
+  Tests: `test/integration-self-deploy.test.js`.
 - **Self-deploy restart (one waiter).** For `deploy.kind: 'self'` the lane launches one `safe-restart` waiter (files `<state>/integration/restart/<id>.{log,exit,pid}`). While it is alive (no `.exit`, pid file names a live safe-restart shell; a dead or recycled pid does not count) a later self-deploy pulls and checks as usual but launches no second waiter: `selfDeploy.restart: 'coalesced'`, `restartWaiter: <id>`, notice "restart pending (coalesced with <id>)". The pending waiter restarts into whatever the live checkout holds then, so the latest pulled sha goes live. Read from the persisted requests, so it survives a lane restart. **A waiter that gives up is retried (2026-11-29).** When it exits non-zero with a unit still on old code, `restart-check.js` (every 2 min) calls the lane's `retryRestart` before raising anything: a new guarded waiter, 3 per chain at most. The high manager item `integration:<id>:not-live` is raised when a retry is refused or all are used up. Detail: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md).
 
 - **Config** `<state>/integration.json`: `{ repos: { <key>: { clone, remote: 'origin', target: 'main', test: '<cmd>'|null, testTimeoutMin: 30,
