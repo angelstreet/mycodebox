@@ -524,7 +524,12 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
     const draftNow = async () => { try { return promptDraft(await capturePane(session, 30)); } catch { return null; } };
     const pressEnter = () => exec(TMUX, ['send-keys', '-t', tgt(session), 'Enter']);
     // A long paste arrives in chunks: wait until the pane stops changing (bounded by the chunk count) before the Enter. Short text: as before.
-    if (long) { await sleep(400); await waitSettled({ capture: () => capturePane(session, 30), sleep, budgetMs: settleBudgetMs(text) }); }
+    // Each capture on the way also tells the journal which "[Pasted text #n]" is ours; the first one early, so a restart rarely beats it.
+    const look = async () => { const p = await capturePane(session, 30); if (entry) sendJournal.shown(entry, p); return p; };
+    if (long) {
+      for (const ms of [50, 100, 100, 150]) { await sleep(ms); await look().catch(() => {}); }
+      await waitSettled({ capture: look, sleep, budgetMs: settleBudgetMs(text) });
+    }
     else await sleep(80);
     const seen = long && isOurDraft(await draftNow(), text);   // an empty box after the Enter only counts if our text was in it before
     await pressEnter();
