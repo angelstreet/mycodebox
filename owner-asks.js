@@ -562,6 +562,23 @@ export async function recordOwnerTyped(file, { session = '', by = 'owner', text,
   });
 }
 
+// ---- a stopped or archived session asks nothing any more (owner 2026-11-30) ----
+// "When we archive or stop a session the need you associated must be removed": its open asks are closed, whether it filed them or
+// the manager filed them about it ("manager:<s>" / source). The record says why and approves nothing. -> [{ id, floor }]
+export async function closeAsksOfStopped(file, session, { how = 'stopped', now = new Date() } = {}) {
+  if (!session) return [];
+  return withFileLock(file, async () => {
+    const { records } = await readLedger(file);
+    const out = [];
+    for (const a of openAsksFromRecords(records)) {
+      if (a.session !== session && a.session !== `manager:${session}` && a.source !== session) continue;
+      await appendFile(file, JSON.stringify({ at: now.toISOString(), id: a.id, state: 'resolved', via: `session-${how}`, session, reason: `session ${session} was ${how}: not answered, nothing approved` }) + '\n');
+      out.push({ id: a.id, floor: floorOf(a) });
+    }
+    return out;
+  });
+}
+
 // ---- stale asks (owner, 2026-10-31) ----
 // Q245 and Q246 stayed "open" for 4 days while the world moved on (the login was done, the routes were moved back). An open
 // ask older than `hours` is listed for the manager's sweep to re-verify: still true -> keep or narrow (--supersedes), gone ->

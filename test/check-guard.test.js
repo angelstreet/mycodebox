@@ -5,7 +5,9 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDoneCheck } from '../done-check.js';
 import { createOwnJobs } from '../own-jobs.js';
-import { checksSkip, heldByDraft, noticeSkip, itemSession } from '../check-guard.js';
+import { checksSkip, heldByDraft, noticeSkip, itemSession, managerSkip, managerSkipEvent } from '../check-guard.js';
+import { createManagerEvents } from '../manager-events.js';
+import { findUnanswered } from '../stop-answer.js';
 import { createPush, createAlerts, tierConfig } from '../push.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -116,4 +118,42 @@ test('server.js hides zz- notices from both the push feed and the alerts', () =>
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(src, /createPush\(\{ stateDir: STATE_DIR, hidden: noticeHidden \}\)/);
   assert.match(src, /createAlerts\(\{ push, hidden: noticeHidden,/);
+});
+
+test('a throwaway session never reaches the manager: no feed line, no annotation call, no unanswered-stop reminder', async () => {
+  const dir = tmp('zz-manager-');
+  const annotated = [];
+  const feed = createManagerEvents({ stateDir: dir, skip: (e) => managerSkipEvent(e, {}), annotate: async (e) => { annotated.push(e.key); } });
+  const events = [
+    { key: 'zz-drill:asks', title: 'zz-drill asks', body: 'Which one?' },
+    { key: 'zz-drill:waiting', title: 'zz-drill needs you' },
+    { key: 'zz-drill:needs-manager', title: 'zz-drill: needs the manager', session: 'zz-drill' },
+    { key: 'deploy:x1:manager-item', title: 'zz-drill: deploy stop', session: 'zz-drill' },
+    { key: 'suggestions:zz-drill', title: 'suggestions' },
+    { key: 'zz-a+zz-b:overlap', title: 'overlap' },
+  ];
+  for (const e of events) assert.equal(await feed.record(e), false, e.key);
+  assert.deepEqual(annotated, []);
+  for (const key of ['real:asks', 'zz-a+real:overlap', 'zz-drill:bug', 'quota:claude:5h']) assert.equal(await feed.record({ key, title: key, body: key }), true, key);
+  const rows = await feed.tail({ limit: 20 });
+  assert.deepEqual(rows.map((r) => r.key), ['real:asks', 'zz-a+real:overlap', 'zz-drill:bug', 'quota:claude:5h']);
+  assert.deepEqual(findUnanswered({ events: rows, now: Date.now() + 20 * 60_000 }).map((s) => s.session), ['real']);
+});
+
+test('GHOSTY_ZZ_MANAGER=1 turns the manager path back on, to test it on a temp server', () => {
+  assert.equal(managerSkip('zz-drill', {}), true);
+  assert.equal(managerSkip('zz-drill', { GHOSTY_ZZ_MANAGER: '1' }), false);
+  assert.equal(managerSkipEvent({ key: 'zz-drill:asks' }, { GHOSTY_ZZ_MANAGER: '1' }), false);
+  for (const name of ['example', 'fuzz-test', 'mac:zz', '', null]) assert.equal(managerSkip(name, {}), false);
+});
+
+test('server.js and manager.js wire the manager rule to the feed and to every model call on a stop', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.match(read('server.js'), /createManagerEvents\(\{[^\n]*skip: managerSkipEvent,/);
+  assert.match(read('server.js'), /!managerSkip\(s\.name\) && !managerOwned\(s\.name\)[^\n]*ownerStopTriage\.check\(/);
+  const m = read('manager.js');
+  assert.match(m, /async function jev\(stall, ctx = \{\}\) \{\n\s*if \(managerSkip\(ctx\.session\)\) return/);
+  assert.match(m, /config\.routerShadow === false \|\| managerSkip\(session\)/);
+  assert.match(m, /config\.aiTriage === 'off' \|\| managerSkip\(name\)\) return null;/);
+  assert.equal(m.match(/mergeJev\(b\)/g).length, m.match(/managerSkip\(name\) \? \{ skipped: 'test session' \} : mergeJev\(b\)/g).length);
 });

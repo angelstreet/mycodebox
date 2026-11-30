@@ -6,13 +6,13 @@ import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
-import { LIVE_STATE_DIR, registryRefused, sshRun } from '../leases.js';
+import { LIVE_STATE_DIR, isLiveDashboard, markCopy, registryRefused, serviceMainPid, sshRun } from '../leases.js';
 import { loadLeaseStats } from '../lease-stats.js';
 import { execFileSync } from 'node:child_process';
 import { defaultRegistry } from '../deploy-runner.js';
 import { tmp } from './helpers-tmp.js';
 
-test('registryRefused: only the live state dir, DEPLOY_REGISTRY or GHOSTY_REAL_REGISTRY=1 reach the real registry', () => {
+test('registryRefused: only the live state dir reaches the real registry (DEPLOY_REGISTRY names another command)', () => {
   assert.match(registryRefused({ GHOSTY_STATE_DIR: '/tmp/gtr-x/state' }), /no deploy registry for state dir/);
   assert.equal(registryRefused({}), null);
   assert.equal(registryRefused({ HOME: join(LIVE_STATE_DIR, '..', '..', '..') }), null, 'the account home is live');
@@ -20,7 +20,25 @@ test('registryRefused: only the live state dir, DEPLOY_REGISTRY or GHOSTY_REAL_R
   assert.equal(registryRefused({ GHOSTY_STATE_DIR: LIVE_STATE_DIR }), null);
   assert.equal(registryRefused({ GHOSTY_STATE_DIR: `${LIVE_STATE_DIR}/` }), null);
   assert.equal(registryRefused({ GHOSTY_STATE_DIR: '/tmp/x', DEPLOY_REGISTRY: '["node","fake.js"]' }), null);
-  assert.equal(registryRefused({ GHOSTY_STATE_DIR: '/tmp/x', GHOSTY_REAL_REGISTRY: '1' }), null);
+  assert.match(registryRefused({ GHOSTY_STATE_DIR: '/tmp/x', GHOSTY_REAL_REGISTRY: '1' }), /no deploy registry/, 'the old switch no longer lifts the refusal');
+  assert.match(registryRefused({ GHOSTY_STATE_DIR: LIVE_STATE_DIR, GHOSTY_NOT_LIVE: '1' }), /this server is a copy/);
+});
+
+// 2026-11-30 (tester-f405823324, tester-267f498889): a copy run by hand with no GHOSTY_STATE_DIR counted as live.
+test('markCopy and isLiveDashboard: only the process systemd runs as the service is the live dashboard', () => {
+  const live = { GHOSTY_STATE_DIR: LIVE_STATE_DIR };
+  const copy = { ...live }; markCopy({ env: copy, pid: 200, mainPid: 100 });
+  assert.match(registryRefused(copy), /this server is a copy/);
+  const service = { ...live, GHOSTY_NOT_LIVE: '1' }; markCopy({ env: service, pid: 100, mainPid: 100 });
+  assert.equal(registryRefused(service), null, 'the service clears an inherited mark');
+  const unknown = { ...live }; markCopy({ env: unknown, pid: 200, mainPid: null });
+  assert.equal(registryRefused(unknown), null, 'systemd cannot say: reads keep the state dir rule, the live dashboard is never cut off');
+  assert.equal(isLiveDashboard({ env: live, pid: 100, mainPid: 100 }), true);
+  for (const [why, o] of [['another pid', { env: live, pid: 200, mainPid: 100 }], ['systemd cannot say', { env: live, pid: 200, mainPid: null }],
+    ['temp state dir', { env: { GHOSTY_STATE_DIR: '/tmp/x' }, pid: 100, mainPid: 100 }], ['fake registry', { env: { ...live, DEPLOY_REGISTRY: '["fake"]' }, pid: 100, mainPid: 100 }]]) assert.equal(isLiveDashboard(o), false, why);
+  assert.equal(serviceMainPid(() => '4242\n'), 4242);
+  assert.equal(serviceMainPid(() => '0\n'), null);
+  assert.equal(serviceMainPid(() => { throw new Error('no systemd'); }), null);
 });
 
 // A fake `ssh` first on PATH records every call: the guard must answer before any ssh is spawned.
@@ -34,13 +52,13 @@ test('defaultRegistry and sshRun on a temp state dir refuse without spawning ssh
   const ssh = fakeSsh();
   const saved = { ...process.env };
   try {
-    process.env.PATH = `${ssh.bin}:${process.env.PATH}`; process.env.GHOSTY_STATE_DIR = tmp('state-'); delete process.env.DEPLOY_REGISTRY; delete process.env.GHOSTY_REAL_REGISTRY;
+    process.env.PATH = `${ssh.bin}:${process.env.PATH}`; process.env.GHOSTY_STATE_DIR = tmp('state-'); delete process.env.DEPLOY_REGISTRY;
     const d = await defaultRegistry()(['deploy', 'finish', 'x', '--status', 'failed']);
     assert.equal(d.code, 1); assert.match(d.stderr, /no deploy registry/);
     const l = await sshRun(['release', 'l1']);
     assert.equal(l.code, 1);
     assert.deepEqual(ssh.calls(), [], 'no ssh at all');
-    process.env.GHOSTY_REAL_REGISTRY = '1';   // the explicit way still reaches it (here: the fake)
+    process.env.GHOSTY_STATE_DIR = LIVE_STATE_DIR;   // the live state dir reaches it (here: the fake ssh first on PATH; reads only)
     assert.equal((await defaultRegistry()(['deploy', 'list', '--json'])).code, 0);
     assert.equal(ssh.calls().length, 1);
   } finally { for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]; Object.assign(process.env, saved); }
@@ -50,7 +68,7 @@ test('a real server.js on a temp state dir never runs ssh to the registry', asyn
   const ssh = fakeSsh(), state = tmp('srv-state-');
   mkdirSync(state, { recursive: true });
   const env = { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: state, PORT: '0', TLS_PORT: '0', DEPLOY_POLL_MS: '200' };
-  delete env.DEPLOY_REGISTRY; delete env.GHOSTY_REAL_REGISTRY;
+  delete env.DEPLOY_REGISTRY;
   const srv = spawn(process.execPath, ['server.js'], { cwd: join(import.meta.dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; srv.stdout.on('data', (b) => { out += b; }); srv.stderr.on('data', (b) => { out += b; });
   try {
@@ -75,7 +93,7 @@ const withEnv = async (set, fn) => {
 
 test('a fake DEPLOY_REGISTRY is the only registry sshRun reaches; a broken value refuses instead of falling back to ssh', async () => {
   const ssh = fakeSsh(), reg = fakeRegistry();
-  await withEnv({ PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: tmp('state-'), DEPLOY_REGISTRY: reg.env, GHOSTY_REAL_REGISTRY: '1' }, async () => {
+  await withEnv({ PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: tmp('state-'), DEPLOY_REGISTRY: reg.env }, async () => {
     assert.equal((await sshRun(['release', 'l1', '--reason', 'two words'])).code, 0);
     assert.deepEqual(reg.calls(), ['pre release l1 --reason two words']);
     for (const bad of ['not json', '[]', '"ssh"', '[1]']) {
@@ -89,7 +107,7 @@ test('a fake DEPLOY_REGISTRY is the only registry sshRun reaches; a broken value
 
 test('the deploy runner and merge-eval never take "null" or "0" for no registry setting, and refuse on a temp state dir without one', async () => {
   const ssh = fakeSsh(), root = join(import.meta.dirname, '..'), base = { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: tmp('state-') };
-  delete base.DEPLOY_REGISTRY; delete base.GHOSTY_REAL_REGISTRY; delete base.GHOSTY_URL;
+  delete base.DEPLOY_REGISTRY; delete base.GHOSTY_URL;
   writeFileSync(join(base.GHOSTY_STATE_DIR, 'manager.json'), JSON.stringify({ deployRunner: true }));   // else the runner switch answers first
   for (const bad of ['null', '0', 'false', '""', '{}', '[]', 'not json']) {
     await withEnv({ PATH: base.PATH, GHOSTY_STATE_DIR: base.GHOSTY_STATE_DIR, DEPLOY_REGISTRY: bad }, async () => {
@@ -132,7 +150,7 @@ test('a real server.js with a fake registry reads only the fake, bug intake and 
     const port = await new Promise((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
     const env = { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: state, TMUX_TMPDIR: sock, PORT: String(port), TLS_PORT: '0', DEPLOY_POLL_MS: '200', BUG_REPO_VIRTUALPYTEST_DIR: join(state, 'none'), HOME: tmp('home-'), BUG_DRAIN_DIR: tmp('drain-dir-') };
     for (const k of Object.keys(env)) if (/NTFY|^BUG_DRAIN_(LEASE|CBSESSION|MODE)$|^GHOSTY_BUG_DRAIN/.test(k)) delete env[k];
-    delete env.TMUX; delete env.DEPLOY_REGISTRY; delete env.GHOSTY_REAL_REGISTRY; if (withFake) env.DEPLOY_REGISTRY = reg.env; else if (kind === 'null') env.DEPLOY_REGISTRY = 'null';
+    delete env.TMUX; delete env.DEPLOY_REGISTRY; if (withFake) env.DEPLOY_REGISTRY = reg.env; else if (kind === 'null') env.DEPLOY_REGISTRY = 'null';
     const srv = spawn(process.execPath, ['server.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; srv.stdout.on('data', (b) => { out += b; }); srv.stderr.on('data', (b) => { out += b; });
     try {

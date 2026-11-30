@@ -7,6 +7,23 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **The owner is no longer asked to type a secret we may already hold** — a credentials question that has the owner add, enter or provide a value is refused unless it says which setting names were searched for, in which places (`--searched`), and why no existing copy can be used (`--why-not-reuse`), never a value; the refusal says to look first and to use a found copy without asking (Q340: the session waited about 8 h for two secrets we already held) · area: owner questions
+- **Test sessions no longer reach the manager** — a throwaway test session now adds nothing to the manager's event feed, so the manager is not woken or reminded about it, and its stops make no model call; a bug it files is still sent · area: manager
+
+- **An open bug can get a note** — `found-bug --note <id> "text"` adds what was learned (manual steps, a new clue) without resolving the bug; `found-bug list` and the bug-drain worker show it (installed copies: `found-bug --self-update`) · area: bugs
+
+- **A test copy of the dashboard cannot reach the lab lease host** — only the running service reads the lab lease registry or installs the lease client there; a copy started from the main code, by hand or with the old override switch is refused · area: lease
+
+- **A script that leaves out its name is no longer taken for you** — a send with no sender name counts as yours only when the dashboard itself made it (a real browser on this dashboard's page; the origin header alone, a copied browser name alone and a headless browser do not count). Anything else is logged as `unnamed`: it waits while your unsent text is in the box, closes no question of yours, answers no suggestion and accepts no result. The voice answer route follows the same rule · area: dashboard
+
+- **The load check and a live deploy say what they mean** — `codebox-spawns` states that its counts are minimums (`at least N`, `--json` field `note`), and once a self-deploy is live the first line of `integrate status` shows "live since HH:MM:SS UTC" in place of "restart pending" / "restart scheduled". · area: host
+
+- **The sender is also told when Enter does not submit a queued message** — recovery gives it one Enter and then drops it from the queue; until now only the log said so · area: sessions
+
+- **A new or changed test now always runs the temp folder cleanup check** — a test using a temp folder name missing from the cleanup list fails on its own branch, locally and in the integration lane, instead of turning main red for the next one · area: tests
+
+- **Opus decides the technical suggestions; the owner sees only new features, on-screen adds or removes and real floors** — the owner list had grown to 30, most of them technical (keyword hits like "drops", "rm", "reboot" and Opus doubts). Opus now answers yes / no for everything technical, Fable reads its doubts and keyword-flagged yeses, nothing goes to the manager, and the items already parked are judged once under the new rule · area: suggestions
+
+- **A stopped or archived session leaves "needs you"** — its open questions are closed unanswered and the manager is told · area: manager
 
 - **A helper Claude started inside a session no longer gives away that session's devices** — a background `claude -p` (a script, a triage call or a test server run from a session's window) took the session's name from its window and, when it finished, released that session's device leases; only the session's own interactive Claude releases them now (bug-9f650428) · area: leases
 
