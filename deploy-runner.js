@@ -32,11 +32,20 @@ export const flagsFor = (scope) => SCOPE_FLAGS[scope] || null;
 // A host deploy naming several hosts takes each of their keys; a host deploy naming none means every host (`<env>#host:*`, which
 // overlaps every host key); `full` takes every key of the env. Two deploys run at the same time only when no key overlaps.
 // perTarget=false restores the old keys exactly: `<env>` for host/server/full and `<env>#frontend` for frontend.
-export function deployKeys(d, perTarget = true) {
+// Secondary-server boxes (TASK-276 G1 follow-up): update_core.sh syncs the whole tree (`rsync --delete`, one TARGET_DIR) to a Pi that
+// runs a secondary server, for a `--server` run and for a `--host` run alike, and restarts vpt-server or vpt-host there. So the two share
+// the tree: a server deploy also takes `<env>#host:<box>` for every box, and a host deploy reaching a box (or every host) also takes `<env>#server`.
+// `boxes` = the lowercase box names of d.env (config `serverBoxes`, default DEFAULT_SERVER_BOXES).
+export const DEFAULT_SERVER_BOXES = { 'node1-vpt': ['vpt-pi1', 'vpt-pi4'] };
+export function deployKeys(d, perTarget = true, boxes = []) {
   if (!perTarget) return [d.scope === 'frontend' ? `${d.env}#frontend` : d.env];
+  const bx = (boxes || []).map((b) => String(b).toLowerCase());
   if (d.scope === 'frontend') return [`${d.env}#frontend`];
-  if (d.scope === 'server') return [`${d.env}#server`];
-  if (d.scope === 'host') return d.hosts?.length ? [...new Set(d.hosts.map((h) => `${d.env}#host:${String(h).toLowerCase()}`))] : [`${d.env}#host:*`];
+  if (d.scope === 'server') return [`${d.env}#server`, ...bx.map((b) => `${d.env}#host:${b}`)];
+  if (d.scope === 'host') {
+    const hs = d.hosts?.length ? [...new Set(d.hosts.map((h) => String(h).toLowerCase()))] : null;
+    return [...(hs ? hs.map((h) => `${d.env}#host:${h}`) : [`${d.env}#host:*`]), ...((hs ? hs.some((h) => bx.includes(h)) : bx.length) ? [`${d.env}#server`] : [])];
+  }
   return [`${d.env}#server`, `${d.env}#frontend`, `${d.env}#host:*`];     // full (and any scope with no flags): the whole env
 }
 const keyHit = (a, b) => a === b || (a.includes('#host:') && b.includes('#host:') && a.split('#host:')[0] === b.split('#host:')[0] && (a.endsWith('#host:*') || b.endsWith('#host:*')));
@@ -290,6 +299,7 @@ export function createDeployRunner({
   rolling = process.env.GHOSTY_DEPLOY_ROLLING !== 'off',   // release each finished host of a host deploy at once (rollingTracker)
   // 'registry' is the central client every agent's `vpt-lease deploy request` arrives through (codebox -> registry host); the env replaces the list.
   approveClients = autoApproveClients(),
+  serverBoxes = DEFAULT_SERVER_BOXES,   // { env: [box, ...] } or () => that: boxes that run a secondary server (share the tree with the host there)
   perTargetQueues = true,      // boolean or () => boolean: one queue per target (deployKeys); false = the old two lanes per env
 } = {}) {
   const perTarget = () => (typeof perTargetQueues === 'function' ? perTargetQueues() !== false : perTargetQueues !== false);
@@ -298,7 +308,8 @@ export function createDeployRunner({
   let envs = {};
   let snap = { ok: false, error: 'not polled yet', deploys: [], lastRef: {}, deployed: {}, at: 0 };
   const running = new Map();          // queue key (deployKeys) -> deploy id this process is running; a deploy holds one entry per key
-  const keysOf = (d) => deployKeys(d, perTarget());
+  const boxesOf = (env) => ((typeof serverBoxes === 'function' ? serverBoxes() : serverBoxes) || {})[env] || [];
+  const keysOf = (d) => deployKeys(d, perTarget(), boxesOf(d.env));
   const hold = (d) => { for (const k of keysOf(d)) running.set(k, d.id); };
   const release = (id) => { for (const [k, v] of [...running]) if (v === id) running.delete(k); };
   const tracked = (d) => [...running.values()].includes(d.id);

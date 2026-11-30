@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A server deploy now also waits for a deploy of the Pis that run a secondary server (and the other way round)** — they share one code tree there; the box list is the `serverBoxes` key of manager.json per environment (default vpt-pi1 and vpt-pi4) · area: deploy
 - **A host deploy no longer blocks a server deploy of the same environment** — the deploy queue now has one lane per target (server, frontend, each host); a full deploy waits for all of them and holds them; `perTargetQueues: false` in manager.json restores the two lanes per environment · area: deploy
 - **A restart no longer cuts the wait before a summary reminder** — the time of each session's last message is now kept, so the reminder still waits its 2 minutes after a deploy · area: sessions
 - **Follow-ups with a date now start by themselves** — a task due on a date wakes the manager that day; the missing-summary count uses it and leaves out testers' practice sessions · area: manager

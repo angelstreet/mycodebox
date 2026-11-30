@@ -1305,3 +1305,21 @@ test('heartbeat with a stalled note: shown on the lease, cleared by the next pla
   await h.svc.heartbeat({ id: a.id, active: true });
   assert.equal((await h.svc.list({})).leases.find((l) => l.id === a.id).stalled, null);
 });
+
+test('deploy queue (server boxes): a server deploy waits for a running host deploy of a secondary-server box, not of another host; configurable per env', async () => {
+  const h = harness({ serverBoxes: { 'env-a': ['pi-1'] } });
+  const host = await qd(h, 'host', 'r1', { hosts: ['pi-1'] });
+  assert.equal((await h.svc.deploy.start({ id: host.id })).state, 'running');
+  const sv = await qd(h, 'server', 'r2');
+  assert.equal((await h.svc.deploy.start({ id: sv.id })).code, 'E_HELD', 'the Pi tree is shared with the secondary server');
+  await h.svc.deploy.finish({ id: host.id, status: 'done' });
+  const other = await qd(h, 'host', 'r3', { hosts: ['host-2'] });
+  assert.equal((await h.svc.deploy.start({ id: other.id })).state, 'running');
+  assert.equal((await h.svc.deploy.start({ id: sv.id })).state, 'running', 'another host does not hold the server');
+  const h2 = harness({ serverBoxes: { 'env-a': ['pi-1'] } });
+  const s1 = await qd(h2, 'server', 'r1'); await h2.svc.deploy.start({ id: s1.id });
+  const p1 = await qd(h2, 'host', 'r2', { hosts: ['pi-1'] });
+  assert.equal((await h2.svc.deploy.start({ id: p1.id })).code, 'E_HELD', 'a host deploy of the box waits for the running server deploy');
+  const p2 = await qd(h2, 'host', 'r3', { hosts: ['host-2'] });
+  assert.equal((await h2.svc.deploy.start({ id: p2.id })).state, 'running');
+});

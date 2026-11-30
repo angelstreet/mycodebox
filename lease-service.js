@@ -113,11 +113,23 @@ const defaultKind = (parsed) => (parsed.length && parsed.every((r) => r.type ===
 const independentScopes = (a, b) => (a === 'frontend' && b === 'host') || (a === 'host' && b === 'frontend');
 // Per-target deploy queues (TASK-276 G1): two running deploys of one env may overlap in time when they share no target. Targets: `server`,
 // `frontend`, one `host` per name (a host deploy naming none = every host); `full` is all of them. `perTarget` false = the old rule above.
-const deployTargets = (d) => (d.scope === 'full' ? ['server', 'frontend', 'host:*'] : d.scope === 'host' ? (d.hosts?.length ? d.hosts.map((h) => `host:${String(h).toLowerCase()}`) : ['host:*']) : [d.scope]);
-export const deploysIndependent = (a, b, perTarget = true) => {
+// `boxes`: the boxes that run a secondary server (share the code tree with the host there): a server deploy also takes their host target,
+// a host deploy reaching one (or every host) also takes `server`.
+export const DEFAULT_SERVER_BOXES = { 'node1-vpt': ['vpt-pi1', 'vpt-pi4'] };
+const deployTargets = (d, boxes = []) => {
+  const bx = boxes.map((b) => String(b).toLowerCase());
+  if (d.scope === 'full') return ['server', 'frontend', 'host:*'];
+  if (d.scope === 'server') return ['server', ...bx.map((b) => `host:${b}`)];
+  if (d.scope === 'host') {
+    const hs = d.hosts?.length ? d.hosts.map((h) => String(h).toLowerCase()) : null;
+    return [...(hs ? hs.map((h) => `host:${h}`) : ['host:*']), ...((hs ? hs.some((h) => bx.includes(h)) : bx.length) ? ['server'] : [])];
+  }
+  return [d.scope];
+};
+export const deploysIndependent = (a, b, perTarget = true, boxes = []) => {
   if (!perTarget) return independentScopes(a.scope, b.scope);
   const hit = (x, y) => x === y || (x.startsWith('host:') && y.startsWith('host:') && (x === 'host:*' || y === 'host:*'));
-  return !deployTargets(a).some((x) => deployTargets(b).some((y) => hit(x, y)));
+  return !deployTargets(a, boxes).some((x) => deployTargets(b, boxes).some((y) => hit(x, y)));
 };
 // Scopes whose queued requests of one env collapse into the newest (host requests carry host lists and catch-up semantics: never merged here).
 // A host deploy coalesces only when it is an unrestricted, non-catch-up one: a request limited to `hosts` (a catch-up) may cover hosts
@@ -180,7 +192,8 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     idleMs: { env: 20 * MIN, server: 20 * MIN, frontend: 20 * MIN, host: 20 * MIN, device: 20 * MIN, ...(config.idleMs || {}) },
   };
   const io = cfg.io;
-  const independent = (x, d) => deploysIndependent(x, d, (typeof cfg.perTargetDeploys === 'function' ? cfg.perTargetDeploys() : cfg.perTargetDeploys) !== false);
+  const serverBoxesOf = (env) => ((typeof cfg.serverBoxes === 'function' ? cfg.serverBoxes() : cfg.serverBoxes) || DEFAULT_SERVER_BOXES)[env] || [];
+  const independent = (x, d) => deploysIndependent(x, d, (typeof cfg.perTargetDeploys === 'function' ? cfg.perTargetDeploys() : cfg.perTargetDeploys) !== false, serverBoxesOf(d.env));
   const journalPath = join(dir, 'journal.jsonl');
   const snapshotPath = join(dir, 'snapshot.json');
   const auditPath = join(dir, 'audit.jsonl');

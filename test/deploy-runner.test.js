@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp as mkTmp } from './helpers-tmp.js';
-import { deploysIndependent } from '../lease-service.js';
+import { deploysIndependent, DEFAULT_SERVER_BOXES } from '../lease-service.js';
 import { deployKeys, keysOverlap, CATCHUP_CAP, backoffMs, createDeployRunner, flagsFor, covers, parseSkipped, extraFlagsFor, mergeable, remoteLeaseCmd, RUNNER_AGENT, DEFAULT_ORPHAN_IDLE_MS, isCatchUp, coveringCatchUps, catchUpPlan } from '../deploy-runner.js';
 
 // In-memory registry that mimics `vpt-lease deploy ...` (start = atomic check against leases + one running per env).
@@ -24,7 +24,7 @@ function fakeRegistry({ leases = [], deploys = [], armCatchUp = false, perTarget
     }
     if (sub === 'start') {
       if (!d || d.state !== 'queued') return { code: 1, stdout: '', stderr: 'not queued' };
-      if (st.deploys.some((x) => x.env === d.env && x.state === 'running' && !deploysIndependent(x, d, perTarget))) return { code: 3, stdout: '', stderr: 'running' };
+      if (st.deploys.some((x) => x.env === d.env && x.state === 'running' && !deploysIndependent(x, d, perTarget, DEFAULT_SERVER_BOXES[d.env] || []))) return { code: 3, stdout: '', stderr: 'running' };
       if (st.leases.some((l) => l.env === d.env && l.agent !== 'manager:deploy' && !l.heartbeat_s && (touches(d.scope, l.resource) || (d.strict && d.hosts?.includes(l.resource))))) return { code: 3, stdout: '', stderr: 'leases' };
       d.state = 'running'; if (st.grantLease) st.leases.push({ id: `L${d.id}`, env: d.env, resource: 'server', agent: 'manager:deploy', deploy_id: d.id }); return { code: 0, stdout: 'running', stderr: '' };
     }
@@ -1104,4 +1104,36 @@ test('perTargetQueues can be a function read on every tick', async () => {
   assert.deepEqual(started, ['h']);
   on = true; await runner.tick(); await until(() => started.length === 2);
   g.release(); await until(() => reg.deploys.every((d) => d.state === 'done'));
+});
+
+// ---- TASK-276 G1 follow-up: boxes that run a secondary server share the tree with the host --------------------------
+test('server boxes: a server deploy also takes the host key of every box; a host deploy on a box (or on every host) also takes the server key', () => {
+  const bx = ['vpt-pi1', 'vpt-pi4'];
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'server' }, true, bx), ['e#server', 'e#host:vpt-pi1', 'e#host:vpt-pi4']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'host', hosts: ['VPT-Pi1'] }, true, bx), ['e#host:vpt-pi1', 'e#server']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'host', hosts: ['other'] }, true, bx), ['e#host:other']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'host' }, true, bx), ['e#host:*', 'e#server']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'server' }, true, []), ['e#server']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'server' }, false, bx), ['e']);
+});
+
+test('server boxes: a server deploy waits for a running host deploy of vpt-pi1, but not of another host (runner and registry)', async () => {
+  for (const [hostName, serverRuns] of [['vpt-pi1', false], ['other-host', true]]) {
+    const reg = fakeRegistry({ deploys: [dep('1', { scope: 'host', hosts: [hostName], ref: 'h' }), dep('2', { scope: 'server', ref: 's' })] });
+    const g = gated(); const started = [];
+    const { runner } = make(reg, { run: async (env, o) => { started.push(o.ref); o.onLine('x'); await g.gate; return { code: 0 }; } });
+    await runner.tick(); await until(() => started.length >= 1); await sleep(40);
+    assert.equal(started.includes('s'), serverRuns, hostName);
+    g.release(); await until(() => reg.deploys.every((d) => d.state === 'done'));
+  }
+});
+
+test('server boxes: the list comes from config per env (function or object); another env has none', async () => {
+  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'host', hosts: ['box-x'], ref: 'h' }), dep('2', { scope: 'server', ref: 's' })] });
+  const g = gated(); const started = [];
+  const stateDir = mkTmp('ghosty-dep-');
+  const runner = createDeployRunner({ stateDir, registry: reg.fn, isEnabled: () => true, serverBoxes: () => ({ 'node1-vpt': ['box-x'] }), alert() {}, log: { error() {} }, run: async (env, o) => { started.push(o.ref); o.onLine('x'); await g.gate; return { code: 0 }; } });
+  await runner.tick(); await sleep(40);
+  assert.deepEqual(started, ['h']);
+  g.release();
 });
