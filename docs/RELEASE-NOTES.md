@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **One session fixes a shared failed test run** — when one run returns several merges, one live session is named to fix it and the others are told to wait · area: integration
+
+- **A returned merge is marked landed by itself** — a later green run that ran the failed tests and contains the merge withdraws the return, so nothing has to be sent again · area: integration
+
 - **A quick tester is no longer told it gave no verdict** — a verdict posted before the tester's start had returned was missed by the silent-tester check, which nudged the tester, told the manager the code was unjudged and would later have closed the session · area: testers
 
 - **The test dashboard can start with prepared data** — `--seed <dir>` loads test files before the server starts, so a tester no longer writes their own launcher; the live data and links are refused (suggestion 2) · area: test

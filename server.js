@@ -4503,6 +4503,8 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
   liveCheckouts: LIVE_CHECKOUTS,
   liveCwds: async () => [...(await listPanes()).values()].map((p) => p.cwd),
   leaseHeld: sessionLeaseHeld,
+  // who can be named to fix a shared red test run: a tmux session whose agent runs (a Mac session cannot be woken by the lane)
+  sessionAlive: async (name) => { const p = (await listPanes()).get(name); return !!p && !p.dead && !!agentPidFromTree(p.pid, await processTable()); },
   // only a manager session may pass --approved-by / --migration-applied; any other session's claim is ignored (2026-10-20)
   managerSessions: loadManagerSessions,
   // a v2/task/<id> branch merges only at a SHA the owner granted an `integration:merge:*:<sha>` key for in the V2 store

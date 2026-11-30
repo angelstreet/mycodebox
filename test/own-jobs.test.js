@@ -269,3 +269,16 @@ test('a Claude Code background task id (b + 8 chars) is the harness\'s own job, 
   for (const t of ['waiting on blocking review b1c2d3e4f of the task', 'the background build bootstrap finished']) assert.equal(jobRefs(t).watcher, null, t);
   assert.equal((await harness().jobs.watch('s', { text: 'waiting on nohup ./run.sh &', stopAt: 's' })).harnessOwned, false);
 });
+
+test('a request waiting on the session named for a shared red test run counts as running until the lane marks it landed (lane-red-run.js)', async () => {
+  let r = { id: 'int-abc123', state: 'returned_after_deploy', outcome: 'test_after', session: 'sb', testAfterResult: { ok: false }, redRun: { fixer: 'sa' }, endedAt: new Date().toISOString() };
+  const woken = [];
+  const jobs = createOwnJobs({ integrationState: async () => r, send: async (s, text) => { woken.push([s, text]); } });
+  await jobs.watch('sb', { text: 'integration int-abc123', stopAt: 1 });
+  await jobs.tick();
+  assert.equal(woken.length, 0);
+  r = { ...r, state: 'deployed', outcome: 'test_after_cleared', clearedBy: { headId: 'int-def456', sha: 'a'.repeat(40), files: ['test/wire.test.js'] } };
+  await jobs.tick();
+  assert.equal(woken.length, 1);
+  assert.match(woken[0][1], /marked landed/);
+});

@@ -57,7 +57,7 @@ export const describeAfter = (a) => {
 export const afterState = (r) => (r?.testAfterResult ? (r.testAfterResult.ok ? 'passed' : 'failed') : r?.testAfter === 'pending' ? 'pending' : null);
 export const describeAfterResult = (r) => {
   const x = r.testAfterResult;
-  return `Test after the deploy: ${afterState(r)} at ${x.at}, tested ${String(x.sha).slice(0, 12)}, in a run covering ${x.covers.length} merge${x.covers.length === 1 ? '' : 's'}${!x.ok && x.log ? `; output: ${x.log}` : ''}.`;
+  return `Test after the deploy: ${afterState(r)} at ${x.at}, tested ${String(x.sha).slice(0, 12)}, in a run covering ${x.covers.length} merge${x.covers.length === 1 ? '' : 's'}${!x.ok && x.log ? `; output: ${x.log}` : ''}.${r.clearedBy ? ` A later run passed its failed file(s) (started at ${r.clearedBy.headId}): marked landed.` : ''}`;
 };
 export const kv = (o, tail = '') => `${Object.entries(o).map(([k, v]) => `${k}=${one(v)}`).join('\n')}\n${tail ? `---\n${tail}\n` : ''}`;
 

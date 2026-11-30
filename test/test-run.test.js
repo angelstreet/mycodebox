@@ -361,3 +361,22 @@ test('npm test runs the plugin tests when a plugin file changes, also with no no
   assert.match(full.stdout, /1 of 1 test files \(TEST_SCOPE=full\) \+ plugin tests of claude-plugin\/one/);
   assert.match(full.stdout, /plugin tests of claude-plugin\/one FAILED/);
 });
+
+test('TEST_ALSO: the named test files run besides the changed-only pick, and the run says so when it ends (lane-red-run.js)', () => {
+  const d = tmp('also-');
+  const put = (f, text = '') => { mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); writeFileSync(path.join(d, f), text); };
+  for (const f of ['test-run.js', 'test-blocking-stdio.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
+  put('package.json', '{"type":"module"}');
+  put('test/earlier.test.js', "import { test } from 'node:test';\ntest('failed earlier', () => {});\n");
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: d, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-q', '-m', 'start');
+  const env = { ...process.env, V2_BASE_SHA: git('rev-parse', 'HEAD') }; delete env.NODE_TEST_CONTEXT; delete env.TEST_SCOPE; delete env.TEST_ALSO;
+  const run = (extra) => spawnSync(process.execPath, [path.join(d, 'scripts/test-run.js')], { env: { ...env, ...extra }, encoding: 'utf8' });
+  const plain = run({});
+  assert.match(plain.stdout, /0 of 1 test files/);
+  assert.doesNotMatch(plain.stdout, /asked to run too/);
+  const asked = run({ TEST_ALSO: 'test/earlier.test.js test/removed-since.test.js' });
+  assert.equal(asked.status, 0, asked.stdout);
+  assert.match(asked.stdout, /1 of 1 test files/);
+  assert.match(asked.stdout, /failed earlier[\s\S]*test-run: asked to run too: test\/earlier\.test\.js\n/, 'only the file that exists, printed after the tests');
+});

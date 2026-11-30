@@ -79,6 +79,7 @@ Origin checks protect browser requests but are not user authentication. Any allo
 | A manager-started session stopped on an owner-only step reads "needs you" and is in NEEDS YOU; anything else stays "needs manager" | `owner-step.js`, `public/state.js` `displayState`, `public/ask-model.js` `isOwnersTurn` | `test/owner-step.test.js` |
 | The owner's words in a session close or mark its open question | `ask-reply.js` (hooked in `server.js`: dashboard, voice, typed prompt, Mac prompt) | `test/ask-reply.test.js` |
 | The test after a deploy keeps running across a server restart (output and exit code in files) | `lane-detached-run.js` | `test/lane-detached-run.test.js`, `test/integration-lane-test-after.test.js` |
+| A shared red test run after a deploy: one named fixer; a later green run that ran the failed files marks the returns landed | `lane-red-run.js` | `test/lane-red-run.test.js` |
 | Format of `integration/requests.jsonl` (full and change lines; writer and the one reader for all consumers) | `integration-log.js` | `test/integration-log.test.js` |
 | Lane release-note merge (target's file + branch's added Unreleased entries) | `release-note-merge.js`, hook in `integration-lane.js` `resolveUnion` | `test/release-note-merge.test.js`, `test/integration-lane.test.js` |
 | Lane merge of a marked name list (`TMP_PREFIXES`): both sides kept, repeats dropped | `union-list-merge.js`, `listMerge` / `dedupeLists` in `integration-lane.js` | `test/union-list-merge.test.js` |
