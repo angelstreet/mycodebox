@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The reused pass survives a cleared red run** — a pass is also kept after the lane has marked an unrelated red test run as cleared; before, the clearing made every later merge test the unchanged line again · area: tester
+
 - **A child's question is not typed into a starter whose agent just quit** — the agent is checked again right before typing; if it is gone, the question goes the fallback way instead of into the plain terminal (suggestion 1) · area: harness
 
 - **Stopping processes by group is allowed only for a session's own group** — the guard accepted any group number, so one command could end another session's processes (suggestion 2) · area: session guard

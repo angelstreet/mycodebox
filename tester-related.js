@@ -1,7 +1,7 @@
 // Stage 5 tester: may a later merge of a task go without a tester (2026-11-30)? Only when every line that is not deferred has passed,
 // no tester is still out since that pass, and the merge changes none of the lines the tested merges wrote. Any doubt starts one.
 import { execFile } from 'node:child_process';
-import { redReturn } from './lane-red-run.js';
+import { redReturn, clearedRed } from './lane-red-run.js';
 
 const key = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
@@ -38,9 +38,9 @@ export function standingPass({ lineTexts = [], deferred = [], events = [], runs 
   return last && wanted.length && wanted.every((l) => passed.has(l.text)) ? last : null;
 }
 
-// Pure: is this return only a red test run after the deploy, every failure in a named test file and none of them one of `files`?
+// Pure: is this return, still open or cleared since, only a red test run after the deploy, every failure in a named test file and none of them one of `files`?
 // failingFiles is absent when any failure has no file (lane-red-run.js provableFailures); a failed UI review is about what is on screen.
-export const redElsewhere = (r, files) => redReturn(r) && r.uiReviewLive?.verdict !== 'fail' && !r.uiLateFail
+export const redElsewhere = (r, files) => (redReturn(r) || clearedRed(r)) && r.uiReviewLive?.verdict !== 'fail' && !r.uiLateFail
   && !!r.testAfterResult.failingFiles?.length && !r.testAfterResult.failingFiles.some((f) => files.includes(f));
 
 const run = (cwd, args) => new Promise((resolve, reject) => execFile('git', args, { cwd, timeout: 30000, maxBuffer: 32 * 1024 * 1024 },

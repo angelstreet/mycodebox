@@ -451,6 +451,11 @@ test('red after the deploy: the pass is reused only when every red test is in a 
     ['a UI review return', red({ outcome: 'ui_review' }), false],
     ['also a failed UI review', red({ uiReviewLive: { verdict: 'fail' } }), false],
     ['unknown request', null, false],
+    // the lane's usual end: a later green run clears the return, and the task keeps its reopened event
+    ['cleared since, red elsewhere', red({ state: 'deployed', outcome: 'test_after_cleared' }), true],
+    ['cleared since, the line\'s own test was red', red({ state: 'deployed', outcome: 'test_after_cleared', testAfterResult: { ok: false, failingFiles: ['test/parser.test.js'] } }), false],
+    ['cleared since, a UI review failed later', red({ state: 'deployed', outcome: 'test_after_cleared', uiLateFail: true }), false],
+    ['deployed some other way', red({ state: 'deployed', outcome: 'deployed' }), false],
   ]) {
     for (const fix of [false, true]) {
       const x = lineRepo(), stateDir = tmp('related-red-'), tasks = createTasks({ stateDir }), reqs = [];

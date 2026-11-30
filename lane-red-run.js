@@ -7,6 +7,8 @@ export const CLEAR_WITHIN_MS = 24 * 3600e3;
 export const STUCK_AFTER_MS = 2 * 3600e3;
 export const ownerOf = (r) => r?.forSession || r?.session || null;
 export const redReturn = (r) => r?.state === 'returned_after_deploy' && r.outcome === 'test_after' && r.testAfterResult?.ok === false;
+// the same return once a later green run answered it: it keeps its red result (the task keeps its `reopened` event too)
+export const clearedRed = (r) => r?.state === 'deployed' && r.outcome === 'test_after_cleared' && r.testAfterResult?.ok === false;
 
 // The test files that failed, from node's own summary. [] = not all of the failure is in named files (cut run, install error, a failed
 // plugin test, a failure with no location): such a red is never cleared by itself, because no later run can be asked to prove it.
