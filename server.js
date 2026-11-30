@@ -166,7 +166,7 @@ import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines,
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createLastSend } from './last-send.js';
-import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
+import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
 import { checksSkip, noticeSkip, itemSession, managerSkip, managerSkipEvent } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
@@ -2253,7 +2253,8 @@ async function pollOnce() {
     if (sentAt && t.ackFor !== sentAt) { t.ackFor = sentAt; t.ackAt = null; }
     if (sentAt && t.ackAt == null && paneChanged && now > sentAt) t.ackAt = now;
 
-    const plain = offline ? [] : plainLines(pane);
+    const screen = offline ? pane : withoutCommandList(pane);   // Claude's tall command list under the box is cut: the readers below see the turn above it
+    const plain = offline ? [] : plainLines(screen);
     const tail = plain.filter((l) => l.trim()).slice(-15);
     const tailText = tail.join('\n');
     const ag = (!offline && agentFromTree(p.pid, table)) || (!offline && agentFromText(tailText)) || null;
@@ -2346,7 +2347,7 @@ async function pollOnce() {
     const scriptBusy = !offline && scriptBusyOf(p.pid, table) && !interactiveAgentOf(p.pid, table);
     const apiKeyBilling = !offline && apiKeyBillingOf(p.pid, table);
     if (!offline) {
-      observe({ name: s.name, state, agent, plain, raw: pane.split('\n').slice(0, plain.length), changed: paneChanged || t.prevObserved !== state, realWork: spinning,
+      observe({ name: s.name, state, agent, plain, raw: screen.split('\n').slice(0, plain.length), changed: paneChanged || t.prevObserved !== state, realWork: spinning,
         project: meta.project ?? null, cwd: meta.cwd || null, lastSendAt: sentAt, lastSendText: lastSendText.get(s.name) ?? null, now,
         scriptBusy,
         // a quiet reporter still holds the finished turn (turnForStop); the rest keeps the LIVE_MS window
