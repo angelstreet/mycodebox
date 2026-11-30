@@ -1737,7 +1737,7 @@ function showParked(anchor) {
   const project = tileProject('sg');
   const m = suggestionsModel(state.parked || [], { undelivered: state.undelivered || [], project, projectFor: projectOf });
   pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
-    ? (m.shown.length ? parkedNoteHtml(m.shown) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
+    ? (m.shown.length ? parkedNoteHtml(m.shown, { approvedBelow: m.lost.length > 0 }) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
     : noneForHtml(project));
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
@@ -1760,7 +1760,7 @@ function showParked(anchor) {
         const same = (i) => i.session === row.dataset.s && String(i.n) === row.dataset.n;
         if (review) {   // a yes keeps the row, now approved by the owner; a no removes it
           state.undelivered = b.dataset.a === 'yes' ? state.undelivered.map((i) => (same(i) ? { ...i, by: 'owner' } : i)) : state.undelivered.filter((i) => !same(i));
-          state.undeliveredKey = JSON.stringify(state.undelivered.map((i) => [i.session, i.n, i.by]));
+          state.undeliveredKey = JSON.stringify(state.undelivered.map((i) => [i.session, i.n, i.by, i.plain || '']));
           toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved by you' : 'dropped'}`, 2500);
           // the row changes where it is: reopening the list failed on a phone, where the chip it hangs from is redrawn
           if (b.dataset.a === 'yes') { row.querySelector('.undtag').textContent = 'Approved by you'; row.querySelector('.prkbtns').remove(); }
@@ -5883,7 +5883,7 @@ async function pollParked() {
     if (!r.ok) return;
     const j = await r.json();
     const items = j.items || [], undelivered = j.undelivered || [];
-    const lostKey = JSON.stringify(undelivered.map((i) => [i.session, i.n, i.by]));
+    const lostKey = JSON.stringify(undelivered.map((i) => [i.session, i.n, i.by, i.plain || '']));
     const key = JSON.stringify(items.map((i) => [i.session, i.n, i.plain || '', !!i.doneSince]));
     if (key === state.parkedKey && lostKey === state.undeliveredKey) return;
     state.parkedKey = key; state.parked = items;
