@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Manager questions say what you decide and what happens if you do nothing, and no codes slip through** — both lines now show on the question card, the list, the phone alert and read-aloud; ids in the answer choices and harness or machine words are sent back · area: needs-you
+
 - **No extra tester for a docs or test only change while another check is running** — once every line has passed, such a change starts no tester; the earlier change still has to be judged, and any code change still starts one · area: testers
 
 - **No repeat tester when a passed check's own files have not changed** — for a check on an approved suggestion, the earlier pass is reused while the code and test files behind it are unchanged, even if the task shipped other code or another tester is still out; any doubt still starts a tester, and the existing off switch covers it · area: harness

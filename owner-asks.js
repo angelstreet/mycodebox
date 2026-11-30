@@ -2,7 +2,7 @@
 // one line per question {at,id,session,question,options,recommendation,floor,what,why,state:"open"}, later lines per resolution
 // {id,state:"answered|superseded|partial|amended"} or {action:"ledger-close|ledger-amend|log_intent"}. The open ones are what
 // the owner still has to answer; the page shows them in the NEEDS YOU strip.
-import { codeWordsIn } from './public/plain-ask.js';
+import { jargonIn } from './public/plain-ask.js';
 import { readFile, appendFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { routineChange } from './host-unit-routine.js';
@@ -537,17 +537,18 @@ export function checkAsk({ question, what, options, recommend, floor, why, searc
     const copy = checkExistingCopy({ searched, whyNotReuse });
     if (!copy.ok) return copy;
   } else if (looksLikeValue(searched) || looksLikeValue(whyNotReuse)) return { ok: false, why: '--searched or --why-not-reuse holds what looks like a value (not repeated here): names and places only' };
-  return checkPlainWording({ q, w, opts, ifNothing });
+  return checkPlainWording({ q, w, y, opts, ifNothing });
 }
 
 // Plain words the owner can answer (owner 2026-11-30, the same rule as a session's stop, plain-ask.js). Checked last, so an ask that
 // fails an older rule is told that rule first.
-function checkPlainWording({ q, w, opts, ifNothing }) {
+function checkPlainWording({ q, w, y, opts, ifNothing }) {
   const idle = String(ifNothing || '').trim();
   if (!idle) return { ok: false, why: '--if-nothing is empty: say in plain words what happens if the owner does not answer' };
   const bare = opts.map((o, i) => [i + 1, o.replace(/^\s*\d+\s*[.):-]?\s*/, '').split(/\s+/).filter((x) => /[a-z0-9]/i.test(x)).length]).filter(([, n]) => n < 3).map(([i]) => i);
   if (bare.length) return { ok: false, why: `option ${bare.join(', ')} does not say what it does: write what happens if the owner picks it` };
-  const code = codeWordsIn([q, w, idle, ...opts].join('\n'));
+  // every line the owner reads, the choices and "why you" too: no code word and no internal id in any of them
+  const code = jargonIn([q, w, y, idle, ...opts.map((o) => o.replace(/^\s*\d+\s*[.):-]?\s*/, ''))].join('\n'));
   if (code.length) return { ok: false, why: `technical words the owner cannot read (${code.slice(0, 6).join(', ')}): say what each thing is, in everyday words` };
   return { ok: true };
 }

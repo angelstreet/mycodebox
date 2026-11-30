@@ -268,8 +268,11 @@ length, and only the manager's questions had a wording gate, with no "if you do 
   owner-started stops are not checked.
 - **Passes**: the plain block is the push text, the NEEDS YOU line and the answer popup's question (`ownerAsk` in the session status). The popup's answer buttons are then its own choices (the recommended one marked, each
   sends `Choice n: ...`); no AI pick and no "Yes, continue" (`deriveButtons` in `public/buttons.js`).
-- **Manager questions**: `checkAsk` also needs `--if-nothing`, options that say what they do, and no code words; the screen shows the do-nothing
-  line at the end of "what".
+- **Manager questions**: `checkAsk` also needs `--if-nothing`, options that say what they do, and no ids or code words in any line the owner
+  reads (question, what, why you, do-nothing, each choice). The question card, the Needs you list, the push text, copy and read-aloud show
+  `You decide: ...` (the question itself) and `If you do nothing: ...` on their own lines (`askSummary` in `public/manager-ask.js`; fixed 2026-11-30 after the first version kept only the first line of "what").
+- **Word list**: besides ids, commands, files and setting names it refuses harness and developer words (harness, lane, done check, CI, PR, HTTP, API
+  but not "API key", tmux, pane ...), machine and service names, decision codes and one-word setting names; Apple's system names pass.
 - **Suggestion lines**: once every listed item has its answer, a leftover `needs-owner: improvement suggestions ...` line is not a needs-you stop
   (`ownerStop: answered`).
 - **Manager lines**: a card's reason and its tooltip start with "Not for you (manager)" / "for the manager, not for you".
