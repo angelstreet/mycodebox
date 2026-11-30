@@ -87,6 +87,26 @@ test('a fake DEPLOY_REGISTRY is the only registry sshRun reaches; a broken value
   });
 });
 
+test('the deploy runner and merge-eval never take "null" or "0" for no registry setting, and refuse on a temp state dir without one', async () => {
+  const ssh = fakeSsh(), root = join(import.meta.dirname, '..'), base = { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: tmp('state-') };
+  delete base.DEPLOY_REGISTRY; delete base.GHOSTY_REAL_REGISTRY; delete base.GHOSTY_URL;
+  writeFileSync(join(base.GHOSTY_STATE_DIR, 'manager.json'), JSON.stringify({ deployRunner: true }));   // else the runner switch answers first
+  for (const bad of ['null', '0', 'false', '""', '{}', '[]', 'not json']) {
+    await withEnv({ PATH: base.PATH, GHOSTY_STATE_DIR: base.GHOSTY_STATE_DIR, DEPLOY_REGISTRY: bad }, async () => {
+      const r = await defaultRegistry()(['deploy', 'list', '--json']);
+      assert.equal(r.code, 1, bad); assert.match(r.stderr, /DEPLOY_REGISTRY is not a JSON command array/, bad);
+    });
+  }
+  for (const set of [{}, { DEPLOY_REGISTRY: 'null' }, { DEPLOY_REGISTRY: '0' }]) {
+    // source auto with no server named: the fallback must not be the live dashboard either, so no deploy state is known
+    for (const source of ['registry', 'auto']) {
+      const out = execFileSync(process.execPath, ['scripts/merge-eval.js', '--repo', root, '--kind', 'deploy', '--env', 'node1-vpt', '--source', source, '--ref', 'HEAD', '--text', 'tests green'], { cwd: root, env: { ...base, ...set }, encoding: 'utf8' });
+      assert.ok(JSON.parse(out).reasons.includes('deploy queue state unavailable'), `${source} ${JSON.stringify(set)}: ${out.slice(0, 600)}`);
+    }
+  }
+  assert.deepEqual(ssh.calls(), [], 'no ssh at all');
+});
+
 test('the lease statistics read no registry audit over ssh next to a fake registry or on a temp state dir', async () => {
   const ssh = fakeSsh(), stateDir = tmp('state-');
   await withEnv({ PATH: `${ssh.bin}:${process.env.PATH}` }, async () => {
@@ -96,11 +116,12 @@ test('the lease statistics read no registry audit over ssh next to a fake regist
   });
 });
 
-test('a real server.js with a fake registry reads only the fake, bug intake and the bug drain of a blocking bug included; without one they read nothing', async () => {
+test('a real server.js with a fake registry reads only the fake, bug intake and the bug drain of a blocking bug included; without one, or with "null", they read nothing', async () => {
   const root = join(import.meta.dirname, '..');
   const rev = (r) => execFileSync('git', ['rev-parse', '--verify', '-q', r], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   let sha; try { sha = rev('origin/main'); } catch { sha = rev('HEAD'); }   // the proof gate takes a commit of origin/main
-  for (const withFake of [true, false]) {
+  for (const kind of ['fake', 'unset', 'null']) {
+    const withFake = kind === 'fake';
     const ssh = fakeSsh(), reg = fakeRegistry(), state = tmp('srv-state-'), client = join(ssh.bin, 'client-calls');
     // the installed client, as bug intake would find it on PATH: it talks to the real registry
     writeFileSync(join(ssh.bin, 'vpt-lease'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(client)}\n`); chmodSync(join(ssh.bin, 'vpt-lease'), 0o755);
@@ -111,7 +132,7 @@ test('a real server.js with a fake registry reads only the fake, bug intake and 
     const port = await new Promise((res) => { const s = createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
     const env = { ...process.env, PATH: `${ssh.bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: state, TMUX_TMPDIR: sock, PORT: String(port), TLS_PORT: '0', DEPLOY_POLL_MS: '200', BUG_REPO_VIRTUALPYTEST_DIR: join(state, 'none'), HOME: tmp('home-'), BUG_DRAIN_DIR: tmp('drain-dir-') };
     for (const k of Object.keys(env)) if (/NTFY|^BUG_DRAIN_(LEASE|CBSESSION|MODE)$|^GHOSTY_BUG_DRAIN/.test(k)) delete env[k];
-    delete env.TMUX; delete env.DEPLOY_REGISTRY; delete env.GHOSTY_REAL_REGISTRY; if (withFake) env.DEPLOY_REGISTRY = reg.env;
+    delete env.TMUX; delete env.DEPLOY_REGISTRY; delete env.GHOSTY_REAL_REGISTRY; if (withFake) env.DEPLOY_REGISTRY = reg.env; else if (kind === 'null') env.DEPLOY_REGISTRY = 'null';
     const srv = spawn(process.execPath, ['server.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; srv.stdout.on('data', (b) => { out += b; }); srv.stderr.on('data', (b) => { out += b; });
     try {
