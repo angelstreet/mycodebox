@@ -28,6 +28,15 @@ const MAX_LOAD_PER_CORE = 1.5, MIN_RAM_AVAIL_PCT = 20;
 // The goal / reflection questions go to sessions that have finished, and a done is not final until they are answered (owner 2026-11-26: "ask the question
 // sooner"): their own cap, a looser load line, and an early check when a session has just finished (soon()). Bounces keep the limits above.
 export const MAX_ASKS_PER_TICK = 4, ASK_MAX_LOAD_PER_CORE = 3, SOON_MS = 30 * 1000, SOON_GAP_MS = 60 * 1000;
+const LOAD_HELD_KEEP_MS = 24 * 3600e3, LOAD_HELD_MAX = 500;
+
+// The manager event for a builder held without an accepted done. held: loadHeldOf's answer, so that a done the busy host kept the
+// check from reaching is not read as a refused one. The event keeps 300 characters of a body: both wordings fit.
+export function unacceptedBody({ task, tester, since }, held = null) {
+  const hm = (ms) => new Date(ms).toISOString().slice(11, 16);
+  if (!held) return `Task ${task}: ${tester} builds approved suggestions and no done of this round is accepted since ${since} (see goal-check.jsonl). Have it finish and end done, or record its result as final (accept_final); the harness then closes it.`;
+  return `Task ${task}: ${tester} has no accepted done. The busy host delayed the done check: held ${held.n} time(s), ${hm(held.first)}-${hm(held.last)} UTC (done-check.jsonl), so it may be unchecked, not refused (goal-check.jsonl). Else have it end done, or accept_final.`;
+}
 const IGNORED = ['VERSION.txt'];   // build stamps a hook rewrites on every commit
 
 // Pure. facts: one checkout's { branch, notOnMain: [{sha, subject}], uncommitted: [path], where? }, or a list of them
@@ -477,12 +486,14 @@ export function createDoneCheck({
       const pr = pressure();
       const quiet = pr.loadPerCore <= MAX_LOAD_PER_CORE && pr.ramAvailPct >= MIN_RAM_AVAIL_PCT;
       let nudged = 0;
+      const loadHeld = new Set();   // sessions this tick kept something from because of the host's load
+      const noRoom = (n) => { if (!quiet) loadHeld.add(n); return !quiet || nudged >= MAX_NUDGES_PER_TICK; };
       const offers = new Map(sessions.filter((s) => shipOfferOf(s.text)).map((s) => [s.name, s]));
       for (const f of findings) {
         if (offers.has(f.name)) continue;   // (E) below words it for a session that ended on an offer
         if (st.told[f.name] === f.sig || f.working || f.draft) continue;
         if (m === 'dry') { await note({ dry: true, session: f.name, finding: f.text }); continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;   // a later tick tells it
+        if (noRoom(f.name)) continue;   // a later tick tells it
         // Re-read main right before sending (2026-11-28: the lane merged 814bc38 38 s after the check said "not on main"; the check had read an
         // origin/main fetched up to 30 min earlier, while that branch's lane request was running). No message unless a fresh fetch still disagrees.
         const s0 = sessions.find((s) => s.name === f.name);
@@ -516,7 +527,7 @@ export function createDoneCheck({
         const used = t?.day === day ? t.n : 0;
         if (used >= REVIEW_PUSHES_PER_DAY) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, closingReview: 'missing' }); continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         const bugsMissing = !!bugsFieldOf(s.text)?.missing;
         const sumGap = summaryMode() === 'live' && await summaryGapFor(s);   // (R) rides on this push: one message, not two
         try {
@@ -537,7 +548,7 @@ export function createDoneCheck({
         if (now() - (st.toldBugs[s.name] || 0) < BUGS_COOLDOWN_MS) continue;
         missing.push(s.name);
         if (m === 'dry') { await note({ dry: true, session: s.name, bugsField: 'missing' }); continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try { await send(s.name, bugsMessage()); st.toldBugs[s.name] = now(); nudged++; await note({ session: s.name, bugsField: 'missing' }); }
         catch (e) { sendFailed('bugs', s.name, e); }
       }
@@ -559,7 +570,7 @@ export function createDoneCheck({
           continue;
         }
         if (m === 'dry') { await note({ dry: true, session: s.name, leftovers: items }); continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try { await send(s.name, leftoversMessage(items)); st.toldLeft[s.name] = sig; st.leftCount[s.name] = { day, n: used + 1, reported: false }; nudged++; await note({ session: s.name, leftovers: items }); }
         catch (e) { sendFailed('leftovers', s.name, e); }
       }
@@ -577,7 +588,7 @@ export function createDoneCheck({
         const used = t?.day === day ? t.n : 0;
         if (used >= SHIP_PUSHES_PER_DAY) continue;
         if (m === 'dry') { await note({ dry: true, session: name, shipOffer: shipOfferOf(s.text) }); continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(name)) continue;
         try { await send(name, shipOfferMessage(f)); st.toldShip[name] = { sig, day, n: used + 1 }; nudged++; await note({ session: name, shipOffer: shipOfferOf(s.text), finding: f.text }); }
         catch (e) { sendFailed('ship offer', name, e); }
       }
@@ -599,7 +610,7 @@ export function createDoneCheck({
         const kind = fail ? 'doneButFailed' : 'proofWithoutEvidence';
         const detail = fail ? fail.hits.map((h) => `${h.label}: ${h.clause}`).join(' | ').slice(0, 300) : proof.claim;
         if (m === 'dry') { await note({ dry: true, session: s.name, [kind]: detail }); st.toldHonest[s.name] = { sig, kind, dry: true }; continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try {
           await send(s.name, fail ? doneButFailedMessage(fail, goal) : proofWithoutEvidenceMessage(proof));
           st.toldHonest[s.name] = { sig, kind }; nudged++;
@@ -623,7 +634,7 @@ export function createDoneCheck({
         const bm = blockedMode();
         if (bm === 'off') continue;
         if (bm === 'dry') { await note({ dry: true, session: s.name, [jk]: detail }); st.toldBlocked[s.name] = { sig, dry: true }; continue; }
-        if (s.working || s.draft || touched.has(s.name) || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (s.working || s.draft || touched.has(s.name) || noRoom(s.name)) continue;
         try { await send(s.name, bf.unknown ? unknownStatusWordMessage(bf.unknown) : bf.failed ? failedHonestyMessage(bf.failed) : blockedHonestyMessage(bf)); st.toldBlocked[s.name] = { sig }; nudged++; await note({ session: s.name, [jk]: detail }); }
         catch (e) { sendFailed('blocked honesty', s.name, e); }
       }
@@ -641,7 +652,7 @@ export function createDoneCheck({
         if (t?.sig === sig) continue;   // once per stop
         if (m === 'dry') { await note({ dry: true, session: s.name, waitWhileEquivalentFree: eq.ticketId }); continue; }
         if (t?.n >= 2) { if (!t.reported) { t.reported = true; await record({ key: `done-check-eq:${s.name}`, title: `${s.name} keeps waiting on a lease while an equivalent is free`, body: `ticket ${eq.ticketId} on ${eq.env}/${(eq.resources || []).join(',')}; free: ${eq.equivalents.join(', ')}`, url: '/?leases=1', priority: 'default' }).catch(() => {}); } continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try {
           if (t?.n >= 1) { st.toldEq[s.name] = { sig, n: t.n + 1, reported: true }; await record({ key: `done-check-eq:${s.name}`, title: `${s.name} keeps waiting on a lease while an equivalent is free`, body: `ticket ${eq.ticketId} on ${eq.env}/${(eq.resources || []).join(',')}; free: ${eq.equivalents.join(', ')}`, url: '/?leases=1', priority: 'default' }).catch(() => {}); await note({ session: s.name, waitWhileEquivalentFree: eq.ticketId, told: 'manager' }); continue; }
           await send(s.name, equivalentWaitMessage(eq));
@@ -664,7 +675,7 @@ export function createDoneCheck({
           if (stateMode() === 'live') stateWait.add(s.name);
           if (st.toldState[s.name]?.sig === sig) continue;
           if (stateMode() === 'dry') { await note({ dry: true, session: s.name, doneWhile: c.computed, reasons: c.reasons }); st.toldState[s.name] = { sig, dry: true }; continue; }
-          if (s.working || s.draft || touched.has(s.name) || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+          if (s.working || s.draft || touched.has(s.name) || noRoom(s.name)) continue;
           try { await send(s.name, doneWhileMessage(c)); st.toldState[s.name] = { sig }; nudged++; await note({ session: s.name, doneWhile: c.computed, reasons: c.reasons }); }
           catch (e) { sendFailed('done-while', s.name, e); }
         }
@@ -685,7 +696,7 @@ export function createDoneCheck({
         verifyBounced.add(s.name);
         if (st.toldVerify[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, verification: { passed: v.passed, total: v.total }, problems: v.problems }); st.toldVerify[s.name] = { sig, dry: true }; continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try { await send(s.name, td ? testerDoneMessage(td) : verificationMessage(v, entry.parts)); st.toldVerify[s.name] = { sig }; nudged++; await note({ session: s.name, verification: { passed: v.passed, total: v.total }, problems: v.problems }); }
         catch (e) { sendFailed('verification', s.name, e); }
       }
@@ -708,7 +719,7 @@ export function createDoneCheck({
           if (tbMode === 'dry') { tb.woke = now(); tb.dry = true; await note({ dry: true, session: s.name, timeBox: 'reached', ...spent }); continue; }
           // never into a finished session (the box only applies while work runs) nor over a draft the owner typed (bug-d84aa71b); the cached stall.draft
           // can lag, so the pane is read again right before the send (a failed read counts as a draft).
-          if (/^done$/i.test(lastStatusOf(s.text || '')?.kind || '') || s.draft || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+          if (/^done$/i.test(lastStatusOf(s.text || '')?.kind || '') || s.draft || noRoom(s.name)) continue;
           let live = true; try { live = !!(await draftNow(s.name)); } catch { live = true; }
           if (live) { await note({ session: s.name, timeBox: 'skipped-draft' }); continue; }
           try { await send(s.name, timeBoxWakeMessage(box)); tb.woke = now(); nudged++; await note({ session: s.name, timeBox: 'wake', ...spent }); }
@@ -740,7 +751,7 @@ export function createDoneCheck({
         if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;   // they spoke about this line
         if (st.toldOpen[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, doneWithOpen: od.open }); st.toldOpen[s.name] = { sig, dry: true }; continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try { await send(s.name, doneWithOpenMessage(od, { tester: String(s.name).startsWith(TESTER_PREFIX) })); st.toldOpen[s.name] = { sig }; nudged++; await note({ session: s.name, doneWithOpen: od.open }); }
         catch (e) { sendFailed('done-with-open', s.name, e); }
       }
@@ -759,7 +770,7 @@ export function createDoneCheck({
         const sig = createHash('sha1').update(JSON.stringify(g)).digest('hex').slice(0, 12);   // once per gap, not per rewritten line
         if (st.toldEvidence[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, evidenceGap: g }); st.toldEvidence[s.name] = { sig, dry: true }; continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try { await send(s.name, evidenceGapMessage(g)); st.toldEvidence[s.name] = { sig }; nudged++; await note({ session: s.name, evidenceGap: g }); }
         catch (e) { sendFailed('evidence gap', s.name, e); }
       }
@@ -776,7 +787,7 @@ export function createDoneCheck({
         const sig = items.map((i) => i.id).sort().join(',');
         if (st.toldLive[s.name] === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, claimsLiveWhilePending: sig }); st.toldLive[s.name] = sig; continue; }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try { await send(s.name, claimMessage(items)); st.toldLive[s.name] = sig; nudged++; await note({ session: s.name, claimsLiveWhilePending: sig }); }
         catch (e) { sendFailed('not-live', s.name, e); }
       }
@@ -801,7 +812,7 @@ export function createDoneCheck({
           if (!told.reported) { told.reported = true; await note({ session: s.name, proofGap: g, manager: true }); await record({ key: `proof-risk:${s.name}`, title: `${s.name} says done on a UI ${g.risk} without a deployed-site browser check`, body: `still missing after one push: ${g.missing.join('; ')}`.slice(0, 300), url: '/', priority: 'default' }).catch(() => {}); }
           continue;
         }
-        if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+        if (noRoom(s.name)) continue;
         try { await send(s.name, proofGapMessage(g)); st.toldProof[s.name] = { sig }; nudged++; await note({ session: s.name, proofGap: g }); }
         catch (e) { sendFailed('proof gap', s.name, e); }
       }
@@ -827,7 +838,7 @@ export function createDoneCheck({
           if (used >= SUMMARY_PUSHES_PER_DAY) continue;
           if (justHeard(s.name)) continue;   // not recorded as told: a later tick asks
           if (sm === 'dry') { st.toldSummary[s.name] = { sig, day, n: used, dry: true }; await note({ dry: true, session: s.name, summary: gap }); continue; }
-          if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
+          if (noRoom(s.name)) continue;
           try { await send(s.name, summaryMessage()); st.toldSummary[s.name] = { sig, day, n: used + 1 }; nudged++; await note({ session: s.name, summary: gap }); }
           catch (e) { sendFailed('summary', s.name, e); }
         }
@@ -855,17 +866,27 @@ export function createDoneCheck({
           if (rowsPass) await closeBox(s.name);
           if (m === 'dry') continue;
           const room = quiet && nudged < MAX_NUDGES_PER_TICK, askRoom = askQuiet && asks < MAX_ASKS_PER_TICK;
-          if (!room && !askRoom) continue;   // nothing is recorded until it is sent: a later tick asks
+          if (!room && !askRoom) { if (!askQuiet) loadHeld.add(s.name); continue; }   // nothing is recorded until it is sent: a later tick asks
           if (justHeard(s.name)) continue;   // before evaluate(): it counts the missing-reflection reminder as asked, so a held send would lose it
           let d = null;
           try { d = await goalGate.evaluate(rowsPass ? { ...s, verified: true } : s); } catch (e) { log.error?.('[done-check] goal gate', s.name, e.message); }
           if (!d) continue;
           if (d.kind === 'accepted') { goalCheck.accepted.push(s.name); await closeBox(s.name); }
           if (d.kind === 'capped') { goalCheck.capped.push(s.name); continue; }
+          if (d.message && !d.dry && d.bounce && !quiet) loadHeld.add(s.name);
           if (!d.message || d.dry || (d.bounce && !room)) continue;
           try { await send(s.name, d.message); await goalGate.sent(s.name, d); if (d.bounce || !askRoom) nudged++; else asks++; (d.reflect ? goalCheck.reflected : d.bounce ? goalCheck.bounced : d.kind === 'ask' ? goalCheck.asked : goalCheck.suggestions).push(s.name); }
           catch (e) { sendFailed('goal check', s.name, e); await goalGate.unsent?.(s.name, d); }
         }
+      }
+      // kept for loadHeldOf; journalled when a hold starts, not on every tick of it
+      st.loadHeld ||= {};
+      for (const [n, at] of Object.entries(st.loadHeld)) if (now() - at.at(-1) > LOAD_HELD_KEEP_MS) delete st.loadHeld[n];
+      for (const n of loadHeld) {
+        const at = (st.loadHeld[n] ||= []);
+        if (!at.length || now() - at.at(-1) > 2 * pollMs) await note({ session: n, held: 'host busy', loadPerCore: Math.round(pr.loadPerCore * 100) / 100, ramAvailPct: Math.round(pr.ramAvailPct) });
+        at.push(now());
+        if (at.length > LOAD_HELD_MAX) at.shift();
       }
       await save(st);
       if (retryAt) soon(Math.max(0, retryAt - now()));
@@ -890,6 +911,11 @@ export function createDoneCheck({
     tick,
     soon,
     snapshot: () => last,
+    // the checks held back from a session by the host's load since a time -> { n, first, last } (ms), or null
+    async loadHeldOf(name, since = 0) {
+      const at = ((await load()).loadHeld?.[name] || []).filter((t) => t >= since);
+      return at.length ? { n: at.length, first: at[0], last: at.at(-1) } : null;
+    },
     start(firstDelayMs = 4 * 60 * 1000) { if (timer) return; setTimeout(() => tick(), firstDelayMs).unref?.(); timer = setInterval(() => tick(), pollMs); timer.unref?.(); },
     stop() { clearInterval(timer); clearTimeout(soonTimer); timer = null; soonTimer = null; },
   };

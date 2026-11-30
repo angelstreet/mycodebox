@@ -2270,7 +2270,10 @@ reply it accepted, or the reflection that follows only an accepted done), a `rou
 as final (`accept_final`). An earlier acceptance is not enough while the `STATUS: done` on screen is one the checks refuse (leftovers, a
 failing or missing Verification, a proof claim without evidence: `refused`): after the reflection question the goal check judges no later
 done. A result recorded as final overrides that. Held 2 hours (`HANDBACK_MS`) when it would otherwise have closed, the manager gets one event
-`tester-unaccepted:<tester>:<request>` (rows `close-unaccepted`, `close-unaccepted-told`). With the done check not `live`, or the
+`tester-unaccepted:<tester>:<request>` (rows `close-unaccepted`, `close-unaccepted-told`). If the done check held anything back from the
+builder because of the host's load since its goal was set, the event says so instead, with how many times and between which times (UTC):
+the done may be unchecked, not refused. The done check keeps those times for 24 h (`loadHeld` in `done-check.json`) and writes one row
+`{ session, held: 'host busy', loadPerCore, ramAvailPct }` to `done-check.jsonl` when a hold starts (`loadHeldOf`, `unacceptedBody`). With the done check not `live`, or the
 goal check or reflection `off`, no acceptance is recorded and the done line counts as before.
 How the server wires this builder decision is tested on a real server by `test/tester-close-wire.test.js`; `TESTER_CLOSE_TICK_MS` (60 s) and
 `TESTER_CLOSE_AFTER_MS` (5 min) shorten the close pass and the idle wait for it. The idle check (`idleDoneAt`) and the refused check read the last poll when a

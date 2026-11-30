@@ -160,7 +160,7 @@ import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, cr
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
-import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
+import { createDoneCheck, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
@@ -1419,8 +1419,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   doneRefusedOf: async (name) => !finalAccepted(name) && doneCheckMode() === 'live' && goalCheckMode() !== 'off' && reflectionMode() !== 'off' && goalGate.refused(name, closingTextOf((latest || lastPolled)?.status?.[name]?.stall) || ''),
   // nothing records an acceptance while the done check, goal check or reflection is off: the done line alone then counts, as before
   doneAcceptedOf: async (name, since) => finalAccepted(name) || doneCheckMode() !== 'live' || goalCheckMode() === 'off' || reflectionMode() === 'off' || goalGate.acceptedAfter(name, since),
-  onUnaccepted: (x) => managerEvents.record({ key: `tester-unaccepted:${x.tester}:${x.request}`, title: `${x.tester} not closed: its approved work has no accepted done`, priority: 'default', url: `/?s=${encodeURIComponent(x.tester)}`,
-    body: `Task ${x.task}: ${x.tester} builds approved suggestions and no done of this round is accepted since ${x.since} (see goal-check.jsonl). Have it finish and end done, or record its result as final (accept_final); the harness then closes it.` }),
+  onUnaccepted: async (x) => managerEvents.record({ key: `tester-unaccepted:${x.tester}:${x.request}`, title: `${x.tester} not closed: its approved work has no accepted done`, priority: 'default', url: `/?s=${encodeURIComponent(x.tester)}`,
+    body: unacceptedBody(x, await doneCheck.loadHeldOf(x.tester, Date.parse(goals.get(x.tester)?.at || '') || 0)) }),
   onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} is not judged (${x.developer} stays open)`, priority: 'default', url: '/?integration=1',
     body: `Task ${x.task}: ${x.why} (${x.tester}). ${x.developer} stays open until this code has a verdict: have a session check it and post the verdict for ${x.request}${x.promptFile ? ` (brief: ${x.promptFile})` : ''}. If it needs no test, close ${x.developer} yourself.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
