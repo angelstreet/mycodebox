@@ -13,17 +13,17 @@ const PROOF = '1. screenshot /tmp/ok.png shows X';
 const req = (x = {}) => ({ id: 'int-1a2290000000abcde', repo: 'mycodebox', branch: 'feat/x', state: 'deployed', deployScope: 'server', task: TASK, session: 'dev-1', mergeSha: 'a'.repeat(40), ...x });
 const refused = (msg) => Object.assign(new Error(msg), { status: 409 });
 
-async function world({ close, verdict = 'pass' } = {}) {
+async function world({ close, start, verdict = 'pass' } = {}) {
   const stateDir = tmp('tester-close-');
   const tasks = createTasks({ stateDir });
   let t = Date.parse('2026-11-30T12:00:00Z');
-  const untested = [], closes = [], sent = [], events = [], open = new Set(), goalAt = {}, openSugg = {};
+  const untested = [], closes = [], sent = [], events = [], open = new Set(), goalAt = {}, openSugg = {}, doneAt = {};
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', now: () => t,
     goalOf: async () => ({ goal: 'G', parts: ['the page shows X'] }),
-    startSession: async (o) => { open.add(o.name); goalAt[o.name] = new Date(t).toISOString(); },
+    startSession: async (o) => { start?.(o); open.add(o.name); goalAt[o.name] = new Date(t).toISOString(); },
     closeSession: async (name) => { closes.push(name); if (close) await close(name); open.delete(name); return { ok: true, name }; },
     sessionGone: async (name) => !open.has(name),
-    goalAtOf: (name) => goalAt[name] || null, openSuggestionsOf: (name) => openSugg[name] || 0,
+    goalAtOf: (name) => goalAt[name] || null, idleDoneAt: (name) => doneAt[name] || null, openSuggestionsOf: (name) => openSugg[name] || 0,
     onCloseRefused: async (x) => { events.push(x); },
     onUntested: async (x) => { untested.push(x); }, openReopenOf: (task) => tasks.openReopen(task),
     sendToSession: async (n, text) => { sent.push([n, text]); },
@@ -36,7 +36,7 @@ async function world({ close, verdict = 'pass' } = {}) {
   const r = await w.verdict(body);
   assert.equal(r.status, 200, r.body.error);
   tick(1000);                                                       // the done line comes after the verdict
-  return { w, tasks, untested, closes, sent, events, open, goalAt, openSugg, tick, name, iso: () => new Date(t).toISOString() };
+  return { w, tasks, untested, closes, sent, events, open, goalAt, openSugg, doneAt, now: () => t, tick, name, iso: () => new Date(t).toISOString() };
 }
 
 test('a settled verdict closes its tester through closeSession, once', async () => {
@@ -223,21 +223,55 @@ test('a tester whose own code is under test stays open, and after a reopen until
   assert.deepEqual(x.untested, []);
 });
 
-test('a builder whose code no tester judged closes after the wait, and the manager is told once first', async () => {
+test('a builder whose tester gives no verdict stays open however long; the manager is told once; a verdict releases it', async () => {
   const x = await world();
   const built = req({ id: 'int-2b3300000000bbbbb', task: 'T-261130-cccccc', session: x.name, mergeSha: 'b'.repeat(40) });
   x.tasks.record(built.task, 'goal', { session: x.name, source: 'suggestions' });
   x.tick(60e3);
-  await x.w.onLane(built, { final: true });
+  const row = await x.w.onLane(built, { final: true });
   x.w.roundDone(x.name);
   x.tick(3600e3);
-  assert.ok(!(await x.w.onClose()).some((r) => r.tester === x.name));
-  assert.deepEqual(x.untested, []);
-  x.tick(6 * 3600e3);
   await x.w.onClose();
+  assert.deepEqual(x.untested, []);
+  for (const h of [6, 24, 72]) { x.tick(h * 3600e3); await x.w.onClose(); await x.w.onClose(); }
+  assert.ok(!x.closes.includes(x.name));
+  assert.deepEqual(x.untested.map((u) => [u.request, u.why]), [[built.id, 'the tester gave no verdict']]);
+  await x.w.verdict({ request: built.id, verdict: 'pass', by: row.tester, proof: PROOF });
+  x.open.delete(row.tester);
+  x.tick(SETTLE_MAX_MS);
   await x.w.onClose();
   assert.ok(x.closes.includes(x.name));
-  assert.deepEqual(x.untested.map((u) => [u.request, u.why]), [[built.id, 'the tester gave no verdict']]);
+});
+
+test('a failed start is told at once and holds the builder; only a later tester\'s verdict releases it', async () => {
+  let fail = false;
+  const x = await world({ start: () => { if (fail) throw new Error('cbsession timeout'); } });
+  const build = (id) => req({ id, task: 'T-261130-cccccc', session: x.name, mergeSha: 'b'.repeat(40) });
+  x.tasks.record('T-261130-cccccc', 'goal', { session: x.name, source: 'suggestions' });
+  x.tick(60e3);
+  const older = await x.w.onLane(build('int-2b3300000000bbbbb'), { final: true });
+  fail = true;
+  x.tick(60e3);
+  await x.w.onLane(build('int-2b3300000000fffff'), { final: true });
+  x.w.roundDone(x.name);
+  await x.w.onClose();
+  assert.deepEqual(x.untested.map((u) => [u.request, u.why]), [['int-2b3300000000fffff', 'the tester did not start: cbsession timeout']]);
+  // the older tester answers late: it never saw the newer code
+  x.tick(60e3);
+  await x.w.verdict({ request: 'int-2b3300000000bbbbb', verdict: 'pass', by: older.tester, proof: PROOF });
+  x.open.delete(older.tester);
+  x.tick(72 * 3600e3);
+  await x.w.onClose();
+  assert.ok(!x.closes.includes(x.name));
+  assert.equal(x.untested.length, 1);
+  fail = false;
+  const next = await x.w.onLane(build('int-2b3300000000eeeee'), { final: true });
+  x.tick(1000);
+  await x.w.verdict({ request: 'int-2b3300000000eeeee', verdict: 'pass', by: next.tester, proof: PROOF });
+  x.open.delete(next.tester);
+  x.tick(SETTLE_MAX_MS);
+  await x.w.onClose();
+  assert.ok(x.closes.includes(x.name));
 });
 
 test('a follow-up on an earlier task is tested against that task\'s lines, not the developer\'s current ones', async () => {
@@ -253,4 +287,30 @@ test('a follow-up on an earlier task is tested against that task\'s lines, not t
   tasks.record('T-261130-eeeeee', 'goal', { session: 'dev-1', goal: 'never tested' });
   const other = await w.onLane(req({ id: 'int-1a2290000000nevert', task: 'T-261130-eeeeee' }), { final: true });
   assert.deepEqual(other.lineTexts, ['never tested']);
+  tasks.record('T-261130-dddddd', 'goal', { session: 'dev-1', goal: 'listed', lines: ['the old page shows Y', 'npm test passes'] });
+  const listed = await w.onLane(req({ id: 'int-1a2290000000listed', task: 'T-261130-dddddd' }), { final: true });
+  assert.deepEqual(listed.lineTexts, ['the old page shows Y', 'npm test passes']);
+});
+
+test('a tester idle on a done line after a later round closes 5 min later without a round-done', async () => {
+  const x = await world();
+  x.goalAt[x.name] = x.iso();                                       // approved suggestions: a later round
+  x.tick(10 * 60e3);
+  x.doneAt[x.name] = x.now();                                       // it ends on STATUS: done and goes idle; the reflection is never answered
+  x.tick(CLOSE_AFTER_MS - 1000);
+  await x.w.onClose();
+  assert.deepEqual(x.closes, []);
+  x.tick(1000);
+  await x.w.onClose();
+  assert.deepEqual(x.closes, [x.name]);
+});
+
+test('a done line older than the later round does not close the tester', async () => {
+  const x = await world();
+  x.doneAt[x.name] = x.now();
+  x.tick(60e3);
+  x.goalAt[x.name] = x.iso();                                       // a new round started after that done
+  x.tick(CLOSE_AFTER_MS * 2);
+  await x.w.onClose();
+  assert.deepEqual(x.closes, []);
 });

@@ -24,9 +24,20 @@ function repo() {
 const BASE = 'a\nb\nFIX1\nFIX2\nc\nd\ne\nf\n';
 const check = async (files) => { const r = repo(); const mergeSha = r.merge(files); return touchesTested({ cwd: r.cwd, mergeSha, passSha: r.fix, testedShas: [r.fix] }); };
 
-test('git: other lines, new files, docs and an insertion beside tested code are unrelated', async () => {
+test('git: a new code file is related, also empty, renamed or beside an unrelated change', async () => {
+  for (const files of [{ 'other.js': 'z\n' }, { 'lib/empty.js': '' }, { 'app.js': BASE.replace('e\n', 'E\n'), 'lib/more.js': 'z\n' }]) {
+    const a = await check(files);
+    assert.equal(a.related, true, JSON.stringify(files));
+    assert.match(a.why, /adds a new code file/);
+  }
+  const r = repo();
+  r.git('checkout', '-qb', 'mv'); r.git('mv', 'new.js', 'moved.js'); r.git('commit', '-qm', 'mv'); r.git('checkout', '-q', 'main'); r.git('merge', '-q', '--no-ff', '-m', 'mv', 'mv');
+  assert.equal((await touchesTested({ cwd: r.cwd, mergeSha: r.git('rev-parse', 'HEAD'), passSha: r.fix, testedShas: [r.fix] })).related, true);
+});
+
+test('git: other lines, new docs and tests, and an insertion beside tested code are unrelated', async () => {
   for (const files of [
-    { 'app.js': BASE.replace('e\n', 'E\n') }, { 'other.js': 'z\n' }, { 'docs/n.md': 'three\n' }, { 'test/t.test.js': 't\n' },
+    { 'app.js': BASE.replace('e\n', 'E\n') }, { 'docs/new.md': 'n\n' }, { 'docs/n.md': 'three\n' }, { 'test/t.test.js': 't\n' }, { 'README.md': 'r\n' },
     { 'app.js': BASE.replace('FIX2\n', 'FIX2\nbeside\n') }, { 'app.js': `${BASE}end\n` },
   ]) assert.equal((await check(files)).related, false, JSON.stringify(files));
 });
@@ -63,13 +74,13 @@ test('standing pass: every line not deferred; voided by a reopen, a hold, a due 
   assert.equal(at([pass(), { kind: 'deferred', line: '2', lineText: LINES[1], until: '2026-01-01' }]), null);
 });
 
-function world({ relate = async () => ({ related: false, why: 'it changes no tested line' }), skipUnrelated } = {}) {
+function world({ relate = async () => ({ related: false, why: 'it changes no tested line' }), skipUnrelated, buildingOf } = {}) {
   const stateDir = tmp('related-w-'), tasks = createTasks({ stateDir }), started = [], asked = [];
   const reqs = [];
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
     startSession: async (o) => { started.push(o.name); }, reopen: (t, o) => tasks.reopen(t, o), record: (t, k, d) => tasks.record(t, k, d),
-    eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, relate: (o) => { asked.push(o); return relate(o); }, skipUnrelated, log: { error() {} } });
-  const land = (n) => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40) }; reqs.push(r); return w.onLane(r, { final: true, state: 'deployed' }); };
+    eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, buildingOf, relate: (o) => { asked.push(o); return relate(o); }, skipUnrelated, log: { error() {} } });
+  const land = (n, session = 'dev-1') => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session, mergeSha: String(n).repeat(40) }; reqs.push(r); return w.onLane(r, { final: true, state: 'deployed' }); };
   const say = (row, verdict = 'pass', extra = {}) => w.verdict({ request: row.request, verdict, by: row.tester, proof: '1. seen on live dev', ...extra });
   return { w, tasks, started, asked, land, say };
 }
@@ -190,4 +201,11 @@ test('worker: a waiting tester still starts on any doubt: no verdict yet, a test
     assert.equal(row.started, true, JSON.stringify(set));
     assert.equal(t.started.length, 2, JSON.stringify(set));
   }
+});
+
+test('worker: another task\'s earlier pass never skips the tester of a builder\'s code filed under it', async () => {
+  const x = world({ buildingOf: (dev) => dev === 'tester-builder' });
+  await x.say(await x.land(1));
+  const row = await x.land(2, 'tester-builder');
+  assert.deepEqual([x.started.length, row.started, row.unrelated, x.asked.length], [2, true, undefined, 0]);
 });

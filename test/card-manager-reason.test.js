@@ -6,10 +6,10 @@ import { readFileSync } from 'node:fs';
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
 
-test('the card has the reason line, fills it on every sync and hides it outside the manager state', () => {
+test('the card has the reason line, fills it on every sync and hides it outside the manager and starter states', () => {
   assert.match(app, /<div class="mwhy hidden"><\/div>/);
   assert.match(app, /syncManagerWhy\(cell\.querySelector\('\.mwhy'\), n\);/);
-  assert.match(app, /const why = listStateOf\(n\) === 'manager' \? managerReasonOf\(state\.status\[n\]\) : '';/);
+  assert.match(app, /const why = \['manager', 'starter'\]\.includes\(listStateOf\(n\)\) \? managerReasonOf\(state\.status\[n\]\) : '';/);
   assert.ok(css.includes('.cell .mwhy.hidden{ display:none; }'));
   assert.ok(css.includes('.cell.doc-on .mwhy'));
 });

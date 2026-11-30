@@ -7,7 +7,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
-import { isManagerStarted, childrenOf, createManagerOwned, forManagerSession, ownerAskRoute, MANAGER_RULE, starterCloses } from '../manager-owned.js';
+import { isManagerStarted, childrenOf, createManagerOwned, forManagerSession, ownerAskRoute, MANAGER_RULE, starterCloses, routeOf, starterRule, forStarterSession, starterAskText } from '../manager-owned.js';
+import { classifyStall, HANDOVER_STATUSES, statusLine } from '../stall.js';
+import { toOwnerCase } from '../manager.js';
 import { createSessionHistory, validateRecord, fold } from '../session-history.js';
 import { reflectionQuestion, openSuggestionsMessage, missingReplyMessage, isReflectionAsk } from '../reflection.js';
 import { createSuggestions } from '../suggestions.js';
@@ -42,7 +44,9 @@ test('history keeps a starter that is a session name as parent, and the CLI cbse
   const owned = createManagerOwned({ stateDir: dir });
   assert.equal(owned('c'), true);
   const cli = (starter) => spawnSync(process.execPath, [join(ROOT, 'manager-owned.js'), starter], { env: { ...process.env, GHOSTY_STATE_DIR: dir }, encoding: 'utf8' });
-  for (const s of ['manager', 'manager-agent', 'w', 'c']) { const r = cli(s); assert.equal(r.status, 0, s); assert.equal(r.stdout.trim(), MANAGER_RULE); }
+  for (const s of ['manager', 'manager-agent']) { const r = cli(s); assert.equal(r.status, 0, s); assert.equal(r.stdout.trim(), MANAGER_RULE); }
+  // another agent session spawns it: it answers to that spawner, even under the manager (owner 2026-11-30)
+  for (const s of ['w', 'c']) { const r = cli(s); assert.equal(r.status, 0, s); assert.equal(r.stdout.trim(), starterRule(s)); assert.match(r.stdout, /STATUS: needs-starter/); }
   for (const s of ['cbsession', 'dashboard', 'owner-shell']) { const r = cli(s); assert.equal(r.status, 1, s); assert.equal(r.stdout, ''); }
 });
 
@@ -157,4 +161,68 @@ test('the requester closes (owner 2026-11-29): the manager closes what it starte
   assert.equal(starterCloses({ owned: true, requestedBy: null }), true);
   assert.equal(starterCloses({ owned: true, requestedBy: 'owner' }), false);
   assert.equal(starterCloses({ owned: false }), false);
+});
+
+// Owner 2026-11-30: "it should not go to me nor the manager but the agent that spawned the session"; "3 states: needs-owner (me), needs-manager, or
+// needs the parent of the session". The IMMEDIATE live spawner answers; a gone spawner hands over to the next live one up; then the manager or the owner.
+test('who a session answers to: its live immediate spawner, else the next live one up, else the manager for its spawns, else the owner', () => {
+  const meta = { a: 'manager', b: 'a', c: 'b', mine: 'owner', kid: 'mine', grandkid: 'kid', loop1: 'loop2', loop2: 'loop1' };
+  const at = (live) => ({ ...facts({ meta }), live: (n) => live.includes(n) });
+  // b was spawned by a (which the manager spawned): a answers b, not the manager
+  assert.deepEqual(routeOf('b', at(['a', 'b', 'c'])), { to: 'starter', starter: 'a' });
+  assert.deepEqual(routeOf('c', at(['a', 'b', 'c'])), { to: 'starter', starter: 'b' });
+  assert.equal(isManagerStarted('b', at(['a'])), false, 'not the manager while its spawner runs');
+  // the manager answers what it spawned itself
+  assert.deepEqual(routeOf('a', at(['a', 'b'])), { to: 'manager' });
+  // spawner gone: the next live one up; all gone: the manager (its chain) or the owner (an owner chain) -- today's route
+  assert.deepEqual(routeOf('c', at(['a'])), { to: 'starter', starter: 'a' });
+  assert.deepEqual(routeOf('c', at([])), { to: 'manager' });
+  assert.equal(isManagerStarted('c', at([])), true);
+  assert.deepEqual(routeOf('grandkid', at(['kid'])), { to: 'starter', starter: 'kid' });
+  assert.deepEqual(routeOf('grandkid', at(['mine'])), { to: 'starter', starter: 'mine' }, 'an owner-started agent session answers its own spawns too');
+  assert.deepEqual(routeOf('grandkid', at([])), { to: 'owner' });
+  assert.deepEqual(routeOf('mine', at(['mine'])), { to: 'owner' });
+  assert.deepEqual(routeOf('loop1', at([])), { to: 'owner' }, 'a loop ends');
+  // the server object: starterOf reads the live predicate
+  const dir = tmp('mowned-route-');
+  writeFileSync(join(dir, 'sessions.json'), JSON.stringify({ b: { startedBy: 'a' }, a: { startedBy: 'manager' } }));
+  let up = ['a'];
+  const owned = createManagerOwned({ stateDir: dir, live: (n) => up.includes(n) });
+  assert.equal(owned.starterOf('b'), 'a'); assert.equal(owned('b'), false);
+  up = [];
+  assert.equal(owned.starterOf('b'), null); assert.equal(owned('b'), true, 'spawner gone: back to the manager');
+  assert.equal(owned.starterOf('manager'), null);
+});
+
+test('needs-starter is a STATUS word: its own case, not an owner turn while a spawner answers, the owner fallback without one', () => {
+  assert.ok(HANDOVER_STATUSES.has('needs-starter'));
+  assert.equal(statusLine(['STATUS: needs-starter: keep layout A or B?']).kind, 'needs-starter');
+  const st = classifyStall({ state: 'done', plain: ['● Turn over.', '', '  STATUS: needs-starter: keep layout A or B?', '', '✻ Crunched for 3s'] });
+  assert.equal(st.case, 'needs_starter'); assert.equal(st.status, 'needs-starter'); assert.equal(st.starterAsk, 'keep layout A or B?');
+  assert.equal(toOwnerCase(st), true, 'with no live spawner it falls back like needs-owner');
+  const row = { state: 'done', stall: { id: 'x', case: 'needs_starter', status: 'needs-starter', question: 'keep layout A or B?', starterAsk: 'keep layout A or B?' }, triage: { state: 'done' } };
+  assert.equal(isOwnersTurn(row), true, 'fallback: the owner');
+  assert.equal(isOwnersTurn({ ...row, starter: 'lead' }), false);
+  assert.equal(displayState({ ...row, starter: 'lead' }), 'starter');
+  for (const status of ['needs-owner', 'needs-manager']) assert.equal(displayState({ ...row, stall: { ...row.stall, case: status === 'needs-owner' ? 'owner_decision' : 'needs_manager', status }, starter: 'lead' }), 'starter', status);
+  assert.equal(displayState({ ...row, starter: 'lead', state: 'working' }), 'working');
+  // what the spawned session is told, and what its spawner reads
+  assert.match(starterRule('lead'), /lead started your session.*STATUS: needs-starter/);
+  const t = forStarterSession('Answer, then end `STATUS: needs-owner: improvement suggestions above`.', 'lead');
+  assert.match(t, /STATUS: needs-starter: improvement suggestions above/); assert.doesNotMatch(t, /STATUS: needs-owner/);
+  assert.equal(forStarterSession(t, 'lead'), t, 'once');
+  const ask = starterAskText('kid', 'lead', 'keep layout A or B?');
+  assert.match(ask, /kid \(you started it\) needs you: keep layout A or B\?.*POST \/api\/send\/kid .*"by":"lead"/);
+  assert.ok(ask.length <= 800);
+});
+
+test('a starter never answers a person-only confirm or a hard-floor item for the session it started: both texts say so', () => {
+  const floor = /never answers? a person-only confirm \(user_ok\) or a hard-floor item \(money, customers, publishing, credentials, data deletion, a physical action\)/i;
+  assert.match(starterRule('lead'), floor); assert.match(starterRule('lead'), /raises it to the owner from its own session/);
+  assert.match(starterRule('lead'), /does not answer within 30 min/);
+  for (const ask of [starterAskText('kid', 'lead', 'which card shall I pay with?'), starterAskText('kid', 'lead', '1. a | 2. b', { suggestions: 2 }), starterAskText('kid', 'lead', 'x'.repeat(2000))]) {
+    assert.match(ask, floor); assert.match(ask, /scripts\/manager-ask\.js --source kid/); assert.match(ask, /your own needs-owner line/);
+    assert.match(ask, /within 30 min it goes on without you/); assert.ok(ask.length <= 800, String(ask.length));
+  }
+  assert.match(starterAskText('kid', 'lead', 'which card shall I pay with?'), /needs you: which card shall I pay with\?/, 'the question itself is kept');
 });

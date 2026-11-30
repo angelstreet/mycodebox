@@ -27,6 +27,7 @@
   --waiting:   #ff5f5f;
   --done:      #6aa8ff;
   --manager:   #4fd6c8;   /* STATUS needs-manager: the AI manager owns the next step -- teal, apart from done blue / deploy violet */
+  --starter:   #e6c84f;   /* STATUS needs-starter: the session that spawned it answers (owner 2026-11-30) -- amber, apart from the owner's red and the manager's teal */
   --deploy:    #a070ff;   /* waiting for a deploy: violet, apart from done blue / agent purple */
   --idle:      #8a909c;
   --offline:   #3b3f48;
@@ -114,6 +115,7 @@ button{ font-family:inherit; cursor:pointer; }
 .summary .chip.parked{ color:var(--accent); border-color:var(--accent); }   /* suggestions parked with the owner (parked-view.js) */
 .summary .chip.deploy{ color:var(--deploy); border-color:rgba(160,112,255,0.4); background:rgba(160,112,255,0.08); }
 .summary .chip.manager{ color:var(--manager); border-color:rgba(79,214,200,0.4); background:rgba(79,214,200,0.08); }
+.summary .chip.starter{ color:var(--starter); border-color:rgba(230,200,79,0.4); background:rgba(230,200,79,0.08); }
 .summary .chip.on{ border-color:var(--ink-2); }
 
 .modes, .gridsizes{
@@ -202,6 +204,7 @@ button{ font-family:inherit; cursor:pointer; }
 .dot.waiting{ background:var(--waiting); }
 .dot.done{ background:var(--done); }
 .dot.manager{ background:var(--manager); }
+.dot.starter{ background:var(--starter); }
 .dot.deploy{ background:var(--deploy); }
 .dot.waiting::after{ animation-duration:1.1s; }
 @keyframes ring{
@@ -235,6 +238,7 @@ button{ font-family:inherit; cursor:pointer; }
 .state.done{ color:var(--done); }
 .state.deploy{ color:var(--deploy); border:1px solid rgba(160,112,255,.55); background:rgba(160,112,255,.12); padding:1px 8px 1px 6px; border-radius:999px; cursor:pointer; }
 .state.manager{ color:var(--manager); border:1px solid rgba(79,214,200,.5); background:rgba(79,214,200,.12); padding:1px 8px 1px 6px; border-radius:999px; }
+.state.starter{ color:var(--starter); border:1px solid rgba(230,200,79,.5); background:rgba(230,200,79,.12); padding:1px 8px 1px 6px; border-radius:999px; }
 .state.offline{ color:var(--ink-3); }
 @keyframes blink{ 50%{ opacity:.65; } }
 
@@ -290,6 +294,7 @@ body{ display:flex; flex-direction:column; }
 .cell.waiting.focus{ box-shadow: 0 0 0 2px var(--waiting), 0 0 0 4px var(--accent); }
 .cell.deploy{ border-color:var(--deploy); box-shadow:0 0 0 1px var(--deploy), 0 0 14px rgba(160,112,255,0.22); }
 .cell.manager{ border-color:var(--manager); box-shadow:0 0 0 1px var(--manager), 0 0 14px rgba(79,214,200,0.20); }
+.cell.starter{ border-color:var(--starter); box-shadow:0 0 0 1px var(--starter), 0 0 14px rgba(230,200,79,0.20); }
 .cell.done::before{ content:''; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--done); z-index:2; pointer-events:none; }   /* a marker drawn inside, not a thicker border: the card's content never shifts when the state changes */
 /* A grid of several cards (owner 2026-11-22): a lean header. No reporter ⚡, no account label (it is in the agent badge's tooltip), no priority
    chip, no worktree fork: the branch says enough. The single card and the one-session view keep them. */
@@ -391,6 +396,7 @@ body{ display:flex; flex-direction:column; }
 /* the manager reason under a "needs manager" header: two lines in a grid card, more in the full card */
 /* no bottom padding: the line below the clamp is painted into it (bug-7714284a) */
 .cell .mwhy{ flex-shrink:0; padding:3px 10px 0; margin-bottom:4px; color:var(--manager); font-size:12px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
+.cell .mwhy.starter{ color:var(--starter); }
 .card-pane .cell .mwhy{ -webkit-line-clamp:4; }
 .cell .mwhy.hidden{ display:none; }
 .cell .ask .q{ flex:1 1 100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -449,6 +455,7 @@ body{ display:flex; flex-direction:column; }
 .row-item.waiting{ border-color:var(--waiting); background:rgba(255,95,95,0.06); }
 .row-item.deploy{ border-color:var(--deploy); background:rgba(160,112,255,0.07); }
 .row-item.manager{ border-color:var(--manager); background:rgba(79,214,200,0.07); }
+.row-item.starter{ border-color:var(--starter); background:rgba(230,200,79,0.07); }
 .row-item{ position:relative; }
 .row-item.done::before{ content:''; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--done); border-radius:10px 0 0 10px; pointer-events:none; }
 /* 'needs you' accent on list rows: a thick red bar on the left edge so the owner
@@ -456,10 +463,11 @@ body{ display:flex; flex-direction:column; }
    you'). Deploy cards get the same treatment in violet for symmetry. */
 .row-item.waiting::before,
 .row-item.deploy::before,
-.row-item.manager::before{ content:''; position:absolute; left:-1px; top:0; bottom:0; width:5px; border-radius:10px 0 0 10px; pointer-events:none; }
+.row-item.manager::before, .row-item.starter::before{ content:''; position:absolute; left:-1px; top:0; bottom:0; width:5px; border-radius:10px 0 0 10px; pointer-events:none; }
 .row-item.waiting::before{ background:var(--waiting); }
 .row-item.deploy::before{ background:var(--deploy); }
 .row-item.manager::before{ background:var(--manager); }
+.row-item.starter::before{ background:var(--starter); }
 .row-item.offline{ opacity:.55; }
 .row-item .l1{ display:flex; align-items:center; gap:8px; min-width:0; }
 .row-item .name{ font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; flex:1; }
@@ -2269,9 +2277,9 @@ body.res-hidden .topbar .summary{ margin-left:auto; }
 }
 /* owner 2026-11-29 / 30: a card header says "needs you" / "needs manager" in words, not with a dot */
 .state .ny{ display:none; }
-.cell .h .state.waiting .dot, .cell .h .state.manager .dot{ display:none; }
-.cell .h .state.waiting .ny, .cell .h .state.manager .ny{ display:inline; white-space:nowrap; }
-.cell .h .state.waiting, .cell .h .state.manager{ padding:2px 8px; }
+.cell .h .state.waiting .dot, .cell .h .state.manager .dot, .cell .h .state.starter .dot{ display:none; }
+.cell .h .state.waiting .ny, .cell .h .state.manager .ny, .cell .h .state.starter .ny{ display:inline; white-space:nowrap; }
+.cell .h .state.waiting, .cell .h .state.manager, .cell .h .state.starter{ padding:2px 8px; }
 /* Attach button: while a /api/upload is in flight, dim the button and swap the paperclip
    for the loader spinner so the owner sees the upload is happening. Removes the 'click and
    nothing happens' silence. */

@@ -34,7 +34,7 @@ const CODE = ['--', '.', ':(exclude)docs', ':(exclude)test', ':(exclude,glob)**/
 const MAX_HUNKS = 400;
 
 // -> { related: false, why } | { related: true, why } ; throws when git cannot tell (the caller then starts a tester).
-// "Touches" = changes or removes a line a tested merge wrote, or inserts between two such lines (at a file's end: after one).
+// Related = adds a code file, or "touches": changes or removes a line a tested merge wrote, or inserts between two such lines (at a file's end: after one).
 export async function touchesTested({ cwd, mergeSha, passSha, testedShas = [], git = run }) {
   const has = (a, b) => git(cwd, ['merge-base', '--is-ancestor', a, b]).then(() => true, (e) => { if (e.code === 1) return false; throw e; });
   const tested = new Set();
@@ -46,6 +46,9 @@ export async function touchesTested({ cwd, mergeSha, passSha, testedShas = [], g
   if (await has(mergeSha, passSha)) throw new Error('the merge is already part of what was tested');
   const range = [`${mergeSha}^1`, mergeSha];
   if ((await git(cwd, ['diff', '--numstat', '--no-renames', ...range, ...CODE])).split('\n').some((l) => l.startsWith('-\t-\t'))) throw new Error('a binary file changed');
+  // a new file changes no tested line but can change behaviour (a renamed one counts too, with --no-renames)
+  const added = (await git(cwd, ['-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', '--diff-filter=A', ...range, ...CODE])).split('\n').filter(Boolean);
+  if (added.length) return { related: true, why: `it adds a new code file: ${added[0]}${added.length > 1 ? ` (and ${added.length - 1} more)` : ''}` };
   const diff = await git(cwd, ['-c', 'core.quotepath=off', 'diff', '-U0', '--no-renames', '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', ...range, ...CODE]);
   const hunks = [];
   let file = null, header = false;

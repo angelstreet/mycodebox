@@ -9,6 +9,9 @@ const real = (p) => { try { return fs.realpathSync(p); } catch { return path.res
 const inside = (child, parent) => child === parent || child.startsWith(parent.endsWith('/') ? parent : `${parent}/`);
 // Ignored entries that are always regenerable (dependency and tool caches, any depth); anything else ignored (keystores, notes) may be real content: leave the tree.
 const SAFE_IGNORED = /(^|\/)(node_modules|\.cache|coverage|__pycache__|\.pytest_cache|\.ruff_cache|\.mypy_cache)(\/|$)/;
+// Regenerable files outside a cache dir (tsc incremental cache, the spec the docs generator rewrites). Shared with scripts/disk-cleanup.js:
+// when only that one knew them, merged worktrees stayed after every frontend merge.
+export const SAFE_IGNORED_FILE = /(^|\/)[^/]*\.tsbuildinfo$|^frontend\/public\/docs\/api\/specs\/server-all\.yaml$/;
 
 // -> { removed: boolean, reason: string, branchDeleted?: boolean }
 export async function cleanupWorktree({ worktree, branch, session = null, target, remote, laneClone, git,
@@ -35,7 +38,7 @@ export async function cleanupWorktree({ worktree, branch, session = null, target
     const st = await G(wt, ['status', '--porcelain', '--ignored', '--untracked-files=all']);
     if (st.code !== 0) return no('git status failed');
     for (const line of st.out.split('\n').filter(Boolean)) {
-      if (line.startsWith('!! ') && SAFE_IGNORED.test(line.slice(3))) continue;
+      if (line.startsWith('!! ') && (SAFE_IGNORED.test(line.slice(3)) || SAFE_IGNORED_FILE.test(line.slice(3)))) continue;
       return no(line.startsWith('!! ') ? `ignored file present: ${line.slice(3, 80)}` : 'dirty (uncommitted or untracked changes)');
     }
     // Merged and nothing unpushed: HEAD must be an ancestor of the target the lane just pushed (checked in the lane clone).

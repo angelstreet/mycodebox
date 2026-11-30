@@ -9,6 +9,7 @@
 import { spawn, execFile } from 'node:child_process';
 import { planCatchUps, gitContains } from './catchup-supersede.js';
 import { recordSkipped } from './deploy-live.js';   // live truth: which hosts this deploy left on old code
+import { hostTargetsHit } from './lease-service.js';   // the registry's own overlap rule for host targets
 import { mkdir, readFile, writeFile, appendFile, stat, open } from 'node:fs/promises';
 import { createWriteStream, openSync, closeSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,12 +44,21 @@ export function deployKeys(d, perTarget = true, boxes = []) {
   if (d.scope === 'frontend') return [`${d.env}#frontend`];
   if (d.scope === 'server') return [`${d.env}#server`, ...bx.map((b) => `${d.env}#host:${b}`)];
   if (d.scope === 'host') {
+    // a RUNNING rolling deploy frees the hosts it reported done (doneHosts, from release-hosts): `#host:*!a,b` = every host but a, b,
+    // and `#server` is dropped once every secondary-server box it reaches is done (same rule as lease-service.js deployTargets)
+    const done = d.state === 'running' && d.doneHosts?.length ? [...new Set(d.doneHosts.map((h) => String(h).toLowerCase()))].sort() : [];
     const hs = d.hosts?.length ? [...new Set(d.hosts.map((h) => String(h).toLowerCase()))] : null;
-    return [...(hs ? hs.map((h) => `${d.env}#host:${h}`) : [`${d.env}#host:*`]), ...((hs ? hs.some((h) => bx.includes(h)) : bx.length) ? [`${d.env}#server`] : [])];
+    const reach = hs ? bx.filter((b) => hs.includes(b)) : bx;
+    const hostK = hs ? hs.filter((h) => !done.includes(h)).map((h) => `${d.env}#host:${h}`) : [`${d.env}#host:*${done.length ? `!${done.join(',')}` : ''}`];
+    return [...hostK, ...(reach.some((b) => !done.includes(b)) ? [`${d.env}#server`] : [])];
   }
   return [`${d.env}#server`, `${d.env}#frontend`, `${d.env}#host:*`];     // full (and any scope with no flags): the whole env
 }
-const keyHit = (a, b) => a === b || (a.includes('#host:') && b.includes('#host:') && a.split('#host:')[0] === b.split('#host:')[0] && (a.endsWith('#host:*') || b.endsWith('#host:*')));
+const keyHit = (a, b) => {
+  if (a === b) return true;
+  const [ea, ta] = a.split('#'), [eb, tb] = b.split('#');
+  return ea === eb && !!ta && !!tb && hostTargetsHit(ta, tb);
+};
 export const keysOverlap = (as, bs) => as.some((a) => bs.some((b) => keyHit(a, b)));
 // full and host deploys never wait for a leased host: update_core.sh drops it (--skip-leased) and reports
 // SKIPPED_HOSTS=a,b, which becomes a catch-up request. A request with `hosts` (the catch-up) deploys only those.
@@ -456,6 +466,7 @@ export function createDeployRunner({
     const track = rolling && d.scope === 'host' ? rollingTracker() : null;
     const planned = [], doneRoles = new Set();   // hosts the run means to walk (lease check line) / hosts that reported health ok|skipped (host role)
     let renewing = false;
+    const doneNow = new Set();                   // hosts the registry accepted as done (release-hosts): their queue keys are free
     const onLine = (l) => {
       lines.push(l); if (lines.length > 400) lines.shift(); out.write(l + '\n');
       planned.push(...leaseCheckHosts(l));
@@ -466,7 +477,11 @@ export function createDeployRunner({
         if (!(track && hd.role === 'host') && !renewing) { renewing = true; reg(['deploy', 'progress', d.id]).catch(() => {}).finally(() => { renewing = false; }); }
       }
       for (const h of track ? track(l) : []) {
-        reg(['deploy', 'release-hosts', d.id, '--hosts', h]).then((r) => !out.writableEnded && out.write(`# rolling: ${r.code === 0 ? `released ${h} (done)` : `could not release ${h}: ${String(r.stderr || `exit ${r.code}`).trim().slice(0, 160)}`}\n`))
+        reg(['deploy', 'release-hosts', d.id, '--hosts', h]).then((r) => {
+          // the queue keys shrink with the hosts done (deployKeys): a server deploy waits only until the secondary-server boxes are done
+          if (r.code === 0 && tracked(d)) { doneNow.add(h); release(d.id); hold({ ...d, state: 'running', doneHosts: [...new Set([...(d.doneHosts || []), ...doneNow])] }); }
+          if (!out.writableEnded) out.write(`# rolling: ${r.code === 0 ? `released ${h} (done)` : `could not release ${h}: ${String(r.stderr || `exit ${r.code}`).trim().slice(0, 160)}`}\n`);
+        })
           .catch((e) => log.error?.('[deploy] release-hosts', e.message));
       }
     };
