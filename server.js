@@ -522,7 +522,7 @@ async function sendKeys(session, keys, enter = true, origin = {}) {   // origin:
   return carryNotes(sessionNotes, session, String(keys || ''), carry, (text) => typeKeys(session, text, enter, String(keys || ''), origin));
 }
 // `keys` is what the caller asked to send; `text` is what is typed (the same, plus any carried notes).
-async function typeKeys(session, text, enter, keys, { by = null, queueId = null } = {}) {
+async function typeKeys(session, text, enter, keys, { by = null, queueId = null, guard = null } = {}) {
   // Always go through a tmux paste-buffer (QF-06). `send-keys -l` needs an
   // attached client on some tmux versions and the user hit "no current
   // client" with single-line text on codeboxv2. `paste-buffer` works without
@@ -535,6 +535,7 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
   if (text.length > 1_000_000) throw httpError(400, 'text too large (max 1MB)');
   const lines = text.split('\n');
   if (lines.length > 5000) throw httpError(400, 'too many lines (max 5000)');
+  if (guard) await guard();   // the caller's last look at the pane: it throws and nothing is typed. Before the journal, or the sweep would type it later
   // written before the paste: a restart or a swallowed Enter between here and the submit is finished by sendJournal.sweep()
   const entry = enter && text.length ? sendJournal.begin({ session, text: pasteTextOf(text), keys, by, queueId }) : null;
   let submitted, watching = false;
@@ -1527,13 +1528,19 @@ const starterPending = createStarterPending({ file: join(STATE_DIR, STARTER_PEND
 const managerOwned = (name) => (starterPending.fellBack(name) ? managerOwnedGone()(name) : managerOwnedFn()(name));
 // Sessions an agent session spawned answer to that spawner (owner 2026-11-30, manager-owned.js routeOf): the live spawner, or null.
 const starterOf = (name) => (starterPending.fellBack(name) ? null : managerOwnedFn().starterOf(name));
+// `agentPanes` is as old as the last poll, and an agent that quit since leaves a shell that would run the question: look again right before typing
+// (suggestion 1). A failed `ps` confirms nothing, so nothing is typed. A refusal is a failed delivery: the stop takes today's route.
+async function assertStarterAgent(starter) {
+  const pane = (await listPanes()).get(starter);
+  if (!pane || pane.dead || !agentFromTree(pane.pid, await processTable(), starterAgentFromArgs)) throw new Error(`no agent runs in ${starter} now: nothing typed`);
+}
 // Types a stop of `child` into its spawner's pane, once per question (a live prompt and its settled stop are one ask; a restart does not type it again).
 function askStarter(child, starter, text) {
   const open = suggestions.openOf(child);
   const what = open.length ? `${open.length} improvement suggestion(s): ${open.map((i) => `${i.n}. ${i.text.slice(0, 60)}`).join(' | ')}` : text;
   if (!starterPending.note(child, starter, shortHash(`${starter}\n${what}`)).fresh) return;
   logEvent({ type: 'starter-ask', session: child, starter, text: String(what || '').slice(0, 200) });
-  harnessSend(starter, starterAskText(child, starter, what, { suggestions: open.length }))
+  harnessSend(starter, starterAskText(child, starter, what, { suggestions: open.length }), { guard: () => assertStarterAgent(starter) })
     .catch((e) => { console.error('[starter-route]', e.message); starterPending.failed(child); });
 }
 // Each tick: a child that works again or is gone has nothing pending; a due one takes today's route once (starter-pending.js).
@@ -3223,10 +3230,10 @@ if (!process.env.GHOSTY_NO_RAW_TYPINGS) {
 // not answers to a stop, and the owner round-trip counters must not count them.
 // A harness note to a session another session started ends needs-starter; one the manager started ends needs-manager.
 function routedText(name, text) { const sp = starterOf(name); return sp ? forStarterSession(text, sp) : managerOwned(name) ? forManagerSession(text) : text; }
-async function harnessSend(name, text) {
+async function harnessSend(name, text, { guard = null } = {}) {
   noCheckIn(name);
   text = routedText(name, text);
-  const r = await sendKeys(name, text, true, { by: 'harness' });
+  const r = await sendKeys(name, text, true, { by: 'harness', guard });
   if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
   logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200), ...checklistFields(text) });
   promptSenders.note(name, 'harness', String(text || ''));
