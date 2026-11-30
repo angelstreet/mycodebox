@@ -5884,7 +5884,7 @@ async function pollParked() {
     const j = await r.json();
     const items = j.items || [], undelivered = j.undelivered || [];
     const lostKey = JSON.stringify(undelivered.map((i) => [i.session, i.n, i.by]));
-    const key = JSON.stringify(items.map((i) => [i.session, i.n, i.plain || '']));
+    const key = JSON.stringify(items.map((i) => [i.session, i.n, i.plain || '', !!i.doneSince]));
     if (key === state.parkedKey && lostKey === state.undeliveredKey) return;
     state.parkedKey = key; state.parked = items;
     state.undeliveredKey = lostKey; state.undelivered = undelivered;

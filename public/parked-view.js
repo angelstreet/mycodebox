@@ -17,6 +17,7 @@ export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
   // no header and no proposal line (owner 2026-11-29): the button Opus proposes carries the green border, as the Needs you answers do
   const rec = (i, a) => (!i.open && (i.proposed || 'no') === a ? ' rec' : '');
   return items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(i.plain ? `${why(i)}\n${i.text}` : why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b>${(i.also || []).map((t) => ` <b>+ ${esc(name(t.session))} · ${esc(t.n)}</b>`).join('')} ${esc(said(i))}`
+      + (i.doneSince ? '<div class="undnote">Its session reported done after the first approval: the work may be finished, and No would not undo it</div>' : '')
       + (i.open && items.some((x) => !x.open) ? '<div class="undnote">Still being sorted: it may be built without you</div>' : '')
       + `<div class="prkbtns"><button class="prk-yes${rec(i, 'yes')}" data-a="yes">Yes</button><button class="prk-no${rec(i, 'no')}" data-a="no">No</button></div></div>`).join('');
 }

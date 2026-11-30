@@ -210,6 +210,19 @@ const RECHECK = 2;
 const oldRuleYes = (i) => (i.by === 'opus' || i.by === 'fable') && i.recheck !== RECHECK && (i.answeredAt || 0) < RULE_SINCE;
 // The session's last done line after an approval (task ledger rows). An approval can have arrived and be built with nobody confirming it.
 export const doneSince = (events, session, at) => events.filter((e) => e.kind === 'done' && e.session === session && Date.parse(e.at) > (at || 0)).at(-1) || null;
+// A withdrawn approval may have arrived and been acted on: its session reported done since (approved suggestion, 2026-11-30). Worked out at
+// each look, as that done can come after the recall. events() is read only when a row needs it. -> the rows, doneSince: true where it did
+export function markDone(rows, events) {
+  let all;
+  const since = (x) => !!x.approvedAt && !!doneSince(all ||= events(), x.session, x.approvedAt);
+  return rows.map((row) => ([row, ...(row.also || [])].some(since) ? { ...row, doneSince: true } : row));   // a merged row: any of its sessions
+}
+// What the manager reads when an approval is withdrawn. done: that session's last done line since the approval, or null
+export function recallNotice(session, item, done) {
+  const state = done ? 'no delivery confirmed, but it reported done since: check what it built' : 'never delivered';
+  return { title: `${session}: do NOT pass on suggestion ${item.n}, its approval is withdrawn: the owner answers it now${done ? ' (it reported done since)' : ''}`,
+    body: `Approved by ${item.approvedBy} before the 30 Nov rule, ${state}. Today's rule gives it to the owner: ${item.text}`.slice(0, 300) };
+}
 const ownerOf = (r) => (r?.items || []).filter((i) => i.answer === 'owner');
 // parked with the manager: a purely technical Fable doubt (suggestion-triage.js technicalDoubt, owner / manager 2026-11-29); the manager answers it
 const managerOf = (r) => (r?.items || []).filter((i) => i.answer === 'manager');
@@ -663,7 +676,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   const entriesOf = (live) => Object.entries(st.s).filter(([session]) => live(session));
   // every item parked with the owner, across sessions: [{ session, n, text, proposed, why, floor?, at }]
   // (a withdrawn approval shows whether or not its Mac session is listed, as it did while undelivered; only an answer or a stop removes it)
-  const ownerItems = (live = () => true) => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i) && (i.reopened || live(session))).map((i) => ({ session, n: i.n, text: i.text, ...(i.plain ? { plain: i.plain } : {}), proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), at: i.answeredAt })));
+  const ownerItems = (live = () => true) => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i) && (i.reopened || live(session))).map((i) => ({ session, n: i.n, text: i.text, ...(i.plain ? { plain: i.plain } : {}), proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), ...(i.reopened ? { approvedAt: i.approvedAt } : {}), at: i.answeredAt })));
   // the quiet chip lists the parked items and the ones Opus has not answered yet; built, duplicate and answered items never show
   // Two sessions that ask the owner for the same action are asked once (owner / manager 2026-11-29): the later one rides on the first row as `also`,
   // both names visible, and one answer answers both. Only parked items with the same floor (or none) and sameItem() merge; in doubt they stay apart.
@@ -671,7 +684,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     const kept = [];
     for (const it of items) {
       const twin = kept.find((k) => k.session !== it.session && (k.floor || null) === (it.floor || null) && !(k.also || []).some((a) => a.session === it.session) && sameItem(k.text, it.text));
-      if (twin) (twin.also ||= []).push({ session: it.session, n: it.n, text: it.text });
+      if (twin) (twin.also ||= []).push({ session: it.session, n: it.n, text: it.text, ...(it.approvedAt ? { approvedAt: it.approvedAt } : {}) });
       else kept.push({ ...it });
     }
     return kept;
