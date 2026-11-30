@@ -201,6 +201,7 @@ export function testFailure(text, chars = 6000) {
 // The whole output of a lane test run, on disk: a step keeps only its last 200k chars and a return only a tail, so a red run
 // could name no failure (2026-11-29). Whole lines are redacted before they are written. Best effort: never fails a run.
 export const TEST_LOG_KEEP = 60;
+export const AFTER_TRIES = 3;   // runs of a test after the deploy that may time out with no failed test before its merges are left untested
 export function createTestLog(file, { keep = TEST_LOG_KEEP, max = 20 * 1024 * 1024 } = {}) {
   let carry = '', size = 0, got = false, cut = false, ok = true;
   const attempt = (fn) => { if (ok) try { fn(); } catch { ok = false; } };
@@ -1957,7 +1958,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (stopped || afterTimers.has(repo)) return;
     afterTimers.set(repo, setTimeout(() => { afterTimers.delete(repo); const job = testAfterDeploy(repo).catch((e) => log('test after deploy', repo, e?.message)).finally(() => tailJobs.delete(job)); tailJobs.add(job); }, ms));
   }
-  const afterRunning = new Set();
+  const afterRunning = new Map();   // repo -> the run being waited for (null while it starts)
   function afterUnchecked(r, why) {
     try {
       Promise.resolve(managerItem({ key: `integration:${r.id}:test-after-unchecked`, title: `${r.repo}: ${r.branch} is deployed but its test after the deploy did not run`,
@@ -1976,7 +1977,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // One run for every request of `fresh`: the newest merge against the target before the oldest. null = it could not start
   async function startAfter(repo, c, fresh) {
     const head = fresh.at(-1);
-    const run = { headId: head.id, sha: head.sha, base: null, covers: fresh.map((x) => x.id), wt: path.join(dir, 'wt', `${head.id}-a`), tmpd: path.join(dir, 'tmp', `${head.id}-a`) };
+    const run = { headId: head.id, startedAt: iso(), limitMin: c.testTimeoutMin, sha: head.sha, base: null, covers: fresh.map((x) => x.id), wt: path.join(dir, 'wt', `${head.id}-a`), tmpd: path.join(dir, 'tmp', `${head.id}-a`) };
     fs.rmSync(run.wt, { recursive: true, force: true }); await git(['worktree', 'prune'], { cwd: c.clone });
     run.base = await rev(head, c, `${fresh[0].sha}^1`);
     const add = await G(head, c, ['worktree', 'add', '--detach', run.wt, head.sha]);
@@ -1996,6 +1997,41 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     fs.rmSync(run.tmpd, { recursive: true, force: true });
     fs.rmSync(run.wt, { recursive: true, force: true }); git(['worktree', 'prune'], { cwd: c.clone }).catch(() => {});
   }
+  // A run that ran out of time before any test failed says nothing about the merges (2026-11-30: a full run took 17 of its 30 min):
+  // they stay pending and are tested again; after AFTER_TRIES such runs they are left untested and the manager is told once.
+  function noResultAfter(run, logFile) {
+    const left = run.covers.map((id) => reqs.get(id)).filter((x) => x?.testAfter === 'pending');
+    const gaveUp = [];
+    for (const x of left) {
+      x.testAfterTimeouts = (x.testAfterTimeouts || 0) + 1;
+      if (x.testAfterTimeouts >= AFTER_TRIES) { delete x.testAfter; gaveUp.push(x); }
+      persist(x);
+    }
+    log('test after deploy', run.headId, `timed out with no failed test: no result, ${left.length - gaveUp.length} merge(s) to test again, ${gaveUp.length} given up`);
+    if (!gaveUp.length) return;
+    const r = gaveUp.at(-1);
+    try {
+      Promise.resolve(managerItem({ key: `integration:${run.headId}:test-after-timeout`, title: `${r.repo}: the test after the deploy keeps timing out`,
+        priority: 'default', url: '/?integration=1',
+        body: `${gaveUp.length} deployed merge(s) of ${r.repo} are untested: their test after the deploy timed out ${AFTER_TRIES} times with no failed test, so none was returned and they are not tested again: ${gaveUp.map((x) => x.id).join(', ')}${logFile ? ` · output of the last run: ${logFile}` : ''}` })).catch((e) => log('manager item failed', e?.message));
+    } catch (e) { log('manager item failed', e?.message); }
+  }
+  // What `integrate status` shows: per repo with a test after the deploy running or merges waiting for one
+  function afterRuns(repo) {
+    const out = [];
+    for (const key of Object.keys(cfgAll().repos)) {
+      if (repo && key !== repo) continue;
+      const pending = [...reqs.values()].filter((x) => x.repo === key && x.testAfter === 'pending');
+      if (!pending.length) continue;
+      const kept = afterRunning.get(key) || readKept(key);
+      const run = kept && kept.covers.some((id) => reqs.get(id)?.testAfter === 'pending') ? kept : null;
+      const startedAt = run ? run.startedAt || (run.job ? new Date(run.job.startedAt).toISOString() : null) : null;
+      const covers = run ? pending.filter((x) => run.covers.includes(x.id)).map((x) => x.id) : [];
+      out.push({ repo: key, running: run ? { headId: run.headId, sha: run.sha, startedAt, limitMin: run.limitMin ?? repoCfg(key)?.testTimeoutMin ?? null, covers } : null,
+        waiting: pending.filter((x) => !covers.includes(x.id)).map((x) => x.id) });
+    }
+    return out;
+  }
   // The result goes to every covered request that still waits for one
   function finishAfter(run, res) {
     const { sha, base, covers } = run;
@@ -2003,6 +2039,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (run.job) { const full = createTestLog(logFile); full.write(res.out); logFile = full.end(res); }
     const ok = res.code === 0 && !res.timedOut;
     const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
+    // a run cut by its time limit prints no failure summary: the lines of the tests that had already failed count
+    if (res.timedOut && !f.failing.length) f.failing = [...new Set([...String(res.out ?? '').matchAll(/^\s*✖ (.+?) \([\d.]+m?s\)\s*$/gm)].map((m) => redact(m[1])))];
+    if (res.timedOut && !f.failing.length) { noResultAfter(run, logFile); return; }
     for (const x of covers.map((id) => reqs.get(id)).filter((x) => x?.testAfter === 'pending')) {
       delete x.testAfter;
       x.testAfterResult = { ok, at: iso(), sha, base, covers, failing: f.failing.slice(0, 20), log: logFile };
@@ -2026,11 +2065,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       for (const x of due) if (!fresh.includes(x)) { delete x.testAfter; persist(x); afterUnchecked(x, 'its test after the deploy gave no result for more than 2 h and was not run again'); }
       if (!fresh.length) return;
     }
-    afterRunning.add(repo);
+    afterRunning.set(repo, run);
     let cut = false;
     try {
       if (!run) run = await startAfter(repo, c, fresh);
       if (!run) return;
+      afterRunning.set(repo, run);
       const res = run.job ? await waitDetached(run.job, { stopped: () => stopped, pollMs: Math.min(Math.max(pollMs, 20), 1000) }) : await run.wait();
       if (stopped || res.cut) { cut = true; return; }   // still pending: the next server takes this run's result, or runs it again
       if (res.lost) log('test after deploy', repo, `the run of ${run.headId} is gone with no result: it runs again`);
@@ -3435,6 +3475,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return true;
     },
     retryRestart,
+    afterRuns,
     // Newest first. state: one state or a comma list or an array.
     list({ repo, state, limit = 50 } = {}) {
       const states = state ? (Array.isArray(state) ? state : String(state).split(',')) : null;
