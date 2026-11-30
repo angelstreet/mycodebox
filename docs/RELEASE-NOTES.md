@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Xcode install question is accepted in its real wording** — the first fix passed only a trimmed copy; and asking to be texted, messaged or read a password or PIN is now checked as a request for a secret · area: sessions
+
 - **A dashboard freeze now leaves a clue** — each logged pause of 0.5 s or more also says how long the main thread ran its own code, did system work or waited for a processor (`userMs`, `sysMs`, `cpuWaitMs`, `majorFaults` in `event-loop-lag.jsonl` and `/api/health`); what is left was blocked · area: dashboard
 
 - **Listing filed bugs no longer stalls the dashboard** — each listing stopped every request for about 0.4 s, because each commit title was split into words again for every open bug; once per commit now, about 0.07 s, with the same marks · area: dashboard

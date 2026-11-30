@@ -533,11 +533,13 @@ sign-in on their own device (2026-11-30, an Xcode install was refused twice): "t
 account ...) password" hands nothing over. The exemption is closed: it applies only when **every** clause of the question, what and
 options is a listed one, namely that sign-in phrase, "on your Mac", opening / downloading / installing / updating Xcode, the installer,
 the app or the device (from Apple's pages or the App Store), "put it in Applications", "accept the terms", selecting a listed button or
-platform (tvOS, Trust, OK ...), waiting, a time estimate, "it needs your ... sign-in; agents must not use either", and done / later
+platform (tvOS, Trust, OK ...), waiting, a time estimate, why that Xcode version ("your Mac cannot run the newest Xcode without a
+macOS update; Xcode 26 runs as is"), "it needs your ... sign-in; agents must not use either", and done / later
 answers ("reply: done, or later"). Any other wording keeps the two lines, so word a person-only step with these (`OWN_STEP_CLAUSE_RE`
 in `owner-asks.js`; add a new local step there with a refusal test). A list of forbidden follow-ups is not enough: "DM it over" and
 "press Send" walked through the first version. Tokens, keys and "your password" with no device or account named are never exempt;
-a phone passcode or PIN counts as a secret.
+a phone passcode or PIN counts as a secret. Asking to be told one ("text me your ...", "DM me your PIN", "read it out") is a
+handover without any of the usual verbs (`TOLD_RE`). The accept test is the real command text unchanged: do not edit its wording.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
