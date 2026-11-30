@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A failed deploy no longer costs repeat testers** — one deploy that failed on a git race voided every earlier tester pass of its task; the next deploy is now skipped when both its merge and the failed one change nothing tested, and any doubt still starts a tester · area: testers
+
 - **Cloud branches get an agent review** — a second model reads each cloud branch and passes or returns it, failing closed to the manager; a branch the cloud log names is gated whoever queues it; shadow mode by default · area: integration
 
 - **Testers wait for a free slot instead of being killed** — on a full host a tester start waited for a session slot past its 3 min limit and was killed with no retry; the start now outlives the slot wait · area: testers

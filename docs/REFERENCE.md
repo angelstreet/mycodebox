@@ -2261,7 +2261,8 @@ request queued by the owner's approval keep the task of the request they replace
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
 
 - Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
-  deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass.
+  deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass
+  (a failed deploy excepted, below).
 - No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
 - git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
   nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
@@ -2270,6 +2271,12 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 
 The rule is asked before the wait for a self deploy's restart (a skipped merge waits for nothing) and, for a merge that had to
 wait, again when its tester is due, leaving out its own wait row: a pass posted during the wait counts then.
+
+**A failed deploy does not void a pass by itself** (suggestion 1 of tester-6704601e8c, 2026-11-30: a git ref-lock race in one deploy
+cost two repeat testers). Its `deploy_failed` reopen says nothing about a line. But its merge got no tester and ships with the next
+deploy, so the skip needs all of: the later request is `deployed`, in the same repo, with the same deploy scope or `full`, and the
+failed merge passes the same two git checks as the later one. Otherwise a tester starts. A pass given after the failure voids the
+passes before it, as before; `returned_after_deploy`, `not_live` and every other reopen still void all of them.
 
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
