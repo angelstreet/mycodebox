@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Sidebar age for a session waiting on its starter** — it showed a cut-off "starte" instead of how long it has waited · area: sidebar
+
 - **Old Opus approvals that never arrived are checked again** — an undelivered approval made before the 30 Nov rule is judged under it; one that is the owner's is withdrawn, comes back for a yes / no and the manager is told not to pass it on (suggestion 20) · area: suggestions
 
 - **The manager is reminded of an approval that has not arrived** — after 3 hours, once per item, so they no longer pile up unseen (suggestion 21) · area: suggestions

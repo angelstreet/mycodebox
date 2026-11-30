@@ -310,7 +310,7 @@ function fmtShort(sec) {
 //   idle     → time since last output
 // card / board badge: the pulsing dot already says "working", so show only the elapsed time
 // the dot's colour says the state; the badge only carries the time ("7m"), the word is in the tooltip
-function badgeText(name) { return vstateOf(name) === 'deploy' ? '' : stateText(name).replace(/^(working|done|idle|needs you|manager) ?/, ''); }
+function badgeText(name) { return vstateOf(name) === 'deploy' ? '' : stateText(name).replace(/^(working|done|idle|needs you|manager|starter) ?/, ''); }
 function stateText(name) {
   const st = state.status[name] || {};
   const s = vstateOf(name);   // a done session waiting on a loop / wakeup reads as working
