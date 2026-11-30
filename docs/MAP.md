@@ -106,7 +106,7 @@ Origin checks protect browser requests but are not user authentication. Any allo
 | Nightly RTSP check and replacement | `scripts/agent/rtsp_check.py`, `rtsp_replace.py`, `rtsp_tiles.mjs`, `rtsp_tile_verdict.mjs`, `config/rtsp-pool.json`, `scripts/rtsp-nightly/`, `systemd/rtsp-nightly.*`, [RTSP-NIGHTLY](RTSP-NIGHTLY.md) | `test/rtsp-check.test.js` |
 | Scheduled bug drain | `scripts/bug-drain-tick.js`, `systemd/ghosty-bug-drain.*`, [BUG-DRAIN](BUG-DRAIN.md) | `test/bug-drain-tick.test.js` |
 | Documentation links | `README.md`, `docs/` | `test/v2-docs-links.test.js` |
-| Operations and reports | `scripts/` (daily checks incl. `harness-health-check.js`, `dated-tasks-check.js`; `summary-gap-count.js`), `systemd/` | `test/daily-checks.test.js`, `test/dated-tasks-check.test.js`, `test/summary-gap-count.test.js`, `test/daily-checks-args.test.js`, `test/harness-health-check.test.js`, `test/scorecard.test.js` |
+| Operations and reports | `scripts/` (daily checks incl. `harness-health-check.js`, `dated-tasks-check.js`; `summary-gap-count.js`, `landed-match-count.js`), `systemd/` | `test/daily-checks.test.js`, `test/dated-tasks-check.test.js`, `test/summary-gap-count.test.js`, `test/landed-match-count.test.js`, `test/daily-checks-args.test.js`, `test/harness-health-check.test.js`, `test/scorecard.test.js` |
 
 Find a route with `rg -n '/api/<name>' server.js api-extras.js`; follow imported helpers and matching `test/` files.
 Do not import `server.js` into a unit test: importing it starts listeners and background polling.

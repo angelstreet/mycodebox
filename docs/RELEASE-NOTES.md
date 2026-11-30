@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **How often testers are shown the right merge can be counted** — one read-only command reports how many suggestion lines in real tester briefs name a merge · area: testing
+
 - **A warning for crowded task checks** — when a new task puts several numbered parts in one check, whoever starts it and the session doing it are told, since any failed part would read as that one check · area: harness
 
 - **Closing a session now removes its worktree when that loses nothing** (merged, nothing unsaved, nothing else using it), and the daily cleanup removes old temporary files, trash older than 14 days and MiniMax task logs older than 30 days, so the coding machine stops filling with leftovers · area: harness
