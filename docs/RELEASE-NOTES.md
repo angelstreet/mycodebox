@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **"Needs manager" now means the manager has something left to do** — a step only you can do (your own sign-in or install, or an open owner question) reads "needs you" and is in your needs-you list, also for a session the manager started; a question for such a step is no longer refused as a request for a stored value · area: sessions
+
 - **A headless browser can no longer save the dashboard layout** — a verify run saved a favorite project into the owner's real settings; the server now refuses layout saves from headless Chrome (403 `headless`) except on a test server that sets `GHOSTY_HEADLESS_LAYOUT=1` · area: dashboard
 
 - **Fewer false or incomplete prompts about a session's work** — the unfinished-work check leaves out branches and folders known to be another session's; a tester that starts while an unlanded merge request looks abandoned tells the manager how to release it; and an approval now carries the new round's "Done when" list, which a line break in an item no longer cuts short · area: harness

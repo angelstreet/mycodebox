@@ -523,7 +523,12 @@ secret store) and `--why-not-reuse` (at least four words: why no existing copy c
 string in either line is refused under every floor and not echoed (a value that is a plain word cannot be told from prose). A usable copy means no
 question: use it. Both lines are kept in the ledger record (`searched`, `whyNotReuse`). The gate checks that the search is
 stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
-asking permission to do something itself ("may I ...", "the session would ...") do not need them.
+asking permission to do something itself ("may I ...", "the session would ...") do not need them. Nor does the owner's own
+sign-in on their own device (2026-11-30, an Xcode install was refused twice): "type / enter your Mac (iPhone, Apple ID, Google
+account ...) password" hands nothing over. The exemption is narrow and fails toward the two lines: the phrase ends its clause or
+goes on with a local step ("and select ..."), nothing names a place a value is kept (`.env`, secrets, a vault, a chat, a dashboard),
+its sentence names no file, field, message or us, asks for no second value, and nothing later passes the password on or has "we /
+me / I need" in it. Tokens, keys and "your password" with no device or account named are never exempt.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
@@ -3340,7 +3345,20 @@ started answer to the manager". Owner-started sessions behave as before.
   text that names `needs-owner` (done-check, goal-check, UI review) is rewritten on send (`forManagerSession`).
 - **No owner ask:** `waiting` / `asks` alerts become the manager event `<session>:needs-manager` instead of a push; a stop the rules would have
   escalated to the owner is a manager item (`manager.js` `escalate`); no "is done" push for a turn that ends `needs-*`; the status row carries
-  `managerStarted`, so it is never in NEEDS YOU, the answer popup or the voice queue and shows as **manager**. Health, bug and hold notices are unchanged.
+  `managerStarted`, so it is never in the voice queue, and it shows as **manager** and stays out of NEEDS YOU and the answer popup except for
+  an owner step (next item). Health, bug and hold notices are unchanged.
+- **A step only the owner can do is "needs you"** (owner 2026-11-30: "if it needs me should see needs-owner and need you"; `owner-step.js`,
+  status row `ownerStep`). "needs manager" means the manager has something left to do. It applies to such a session stopped on `needs-owner`
+  or `needs-manager`:
+  - `ask`: an owner question filed for it (`--source <s>`) covers the stop (filed after the stop began, or the stop line names its id) and
+    is open. The card reads needs you; NEEDS YOU and the popup hold that question, which names the session, so there is no second row.
+    Once all covering questions are closed it reads manager again. A stop already on screen at a server restart has no start time: then
+    only an open question counts, on a `needs-owner` stop or a line that says "owner".
+  - `line`: none covers it and the `needs-owner` line is plainly person-only (their own Apple ID or account sign-in, their own device,
+    unplug / by hand, an SMS code, a QR code). The card reads needs you and the session itself is a NEEDS YOU / popup row. Not when the
+    needs-owner check (`ownerStop`) judged the line technical or is still reading it.
+  - Unchanged: a technical stop, a `needs-manager` stop with no question, a live prompt, open suggestions and an accepted result stay the
+    manager's. No push and no voice item is added. Not covered: wording outside the person-only list reads manager until the question is filed.
 - **Suggestions:** `POST /api/send/<s>` (or `/api/send-many`) with `by: "manager-agent"` and a yes / no records it with `by: "manager"`
   (`suggestions.json`, `suggestions.jsonl`, "Decided for you"). "do the N" of N items gets 400, a menu key 409. For an owner-started session, and for any
   other sender, the 409 of [No done while a suggestion has no yes / no](#no-done-while-a-suggestion-has-no-yes--no-owner-2026-11-26-suggestionsjs) stands. The owner can still answer.

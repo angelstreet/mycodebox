@@ -1,6 +1,7 @@
 // A session the manager started answers to the manager (owner, 2026-11-26): "there is 2 sessiosn that you opened those should not ask me since you opened
 // you need to handle them ... if there is things i need to answer it has to come from your session". So its questions and suggestions are the manager's:
-// no owner push, NEEDS YOU row or owner ask of its own; the manager answers, and raises what only the owner may decide (scripts/manager-ask.js --source).
+// no owner push or owner ask of its own; the manager answers, and raises what only the owner may decide (scripts/manager-ask.js --source).
+// It is never in NEEDS YOU, except a step only the owner can do (owner 2026-11-30, owner-step.js).
 // The hard floor itself does not change. The same holds for the sessions such a session starts. Owner-started sessions: nothing changes.
 // Rule text: AGENTS.md "Sessions the manager started".
 // CLI (cbsession): node manager-owned.js <starter> -> when a session started by <starter> is the manager's: prints MANAGER_RULE, exit 0; else exit 1.
