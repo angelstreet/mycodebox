@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The duplicate-work warning names every matching session** — it named only one, so a session could check the wrong one and build a fix that another was about to ship · area: harness
 - **No more "held" badge on a session card** — a session the manager holds for quota shows only its Resume button; the hold itself works as before. · area: sessions
 - **A session can no longer close another as the owner** — a close sent from a session's own terminal is recorded and judged as that session, whatever name it gives, like a send already is · area: sessions
 

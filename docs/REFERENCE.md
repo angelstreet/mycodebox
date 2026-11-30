@@ -3543,12 +3543,15 @@ Two sessions built the same checklist message at once and found out from merge c
   The duplicate check runs beside it: no answer or message waits on it.
 - **What is compared:** each approved item against other sessions' suggestions approved **before** it that are not recorded as built, or
   were built in the last 24 h (dropped and refused items never). Only the later session is told, so two never both stand down. A word
-  match keeps the 15 likeliest per item and one Sonnet call says which, if any, is about the same problem. Words alone do not decide:
+  match keeps the 15 likeliest per item and one Sonnet call names **every one** that is about the same problem (until 2026-11-30 it named
+  one: a session was pointed to one of two that were building its fix, and the other one landed). Words alone do not decide:
   the real pair scored 0.21 in a replay where 0.2 flagged 63 of 365 approvals, and its two sessions proposed different remedies.
-- **What the session gets:** one message naming the other session, its item, and whether it is recorded as built. It is a model's reading:
-  the session looks for that work first, and builds what theirs does not cover. A session with no pane becomes a manager event.
+- **What the session gets:** one message naming each matching session, its item, and whether it is recorded as built. It is a model's
+  reading: the session looks for each one's work first, and builds what theirs does not cover. A session with no pane becomes a manager event.
 - **How good it is (replay of 2026-11-30):** it finds the known pairs. It flagged 7 of 36 items in the 25 latest approval rounds, and
-  raised one wrong match in 3 repeats of one round, so treat a warning as "look first", never as "stop".
+  raised one wrong match in 3 repeats of one round, so treat a warning as "look first", never as "stop". Naming every match, old and new
+  wording run once each on the 20 latest approved items: 11 items flagged with 11 names before, 13 with 19 after, no earlier name lost;
+  some added names are only loosely related.
 - **Not covered:** work that is not an approved suggestion (a brief, a filed bug: `found-bug --claim` covers bugs; edits to one file:
   the overlap guard).
 - **Record:** actions log `suggestion-dup-check` (`items`, `compared`, `matches` as `<n>=<session>:<n>`) or `suggestion-dup-error`.

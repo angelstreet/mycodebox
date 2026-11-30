@@ -9,7 +9,7 @@ import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
-import { shortlist, promptOf, parseReply, createDupCheck, BUILT_WINDOW_MS } from '../dup-approved.js';
+import { shortlist, promptOf, parseReply, dupMessage, createDupCheck, BUILT_WINDOW_MS } from '../dup-approved.js';
 import { roundListText, checklistFields } from '../goal-check.js';
 import { sessionMessage, reconsideredMessage } from '../suggestion-triage.js';
 import { forManagerSession } from '../manager-owned.js';
@@ -35,6 +35,20 @@ test('prompt and reply: a match names a listed candidate; NONE, an unknown lette
   assert.match(promptOf(rows), /NEW 4: a\nCANDIDATES:\n  A\. b\n\nNEW 6: c/);
   assert.deepEqual(parseReply('4: SAME A - same gap\n6: NONE', rows).map((m) => [m.n, m.other.session, m.why]), [[4, 'first', 'same gap']]);
   assert.deepEqual(parseReply('4: SAME B - no such\n7: SAME A - no such item\nall of them look the SAME', rows), []);
+});
+
+test('every matching session is named, however the model lists them, and none twice', () => {
+  const candidates = ['one', 'two', 'three'].map((session) => ({ session, n: 1, text: session, answeredAt: NOW - H }));
+  const rows = [{ n: 4, text: 'a', candidates }];
+  for (const reply of ['4: SAME B - x\n4: SAME C - y\n4: SAME B - again', '4: SAME B, C - x', '4: SAME B and C - x']) {
+    assert.deepEqual(parseReply(reply, rows).map((m) => m.other.session), ['two', 'three'], reply);
+  }
+  assert.deepEqual(parseReply('4: SAME A - a gap, B is not it', rows).map((m) => m.other.session), ['one']);   // a letter in the reason is no match
+  const text = dupMessage(parseReply('4: SAME B - x\n4: SAME C - y', rows), { now: NOW });
+  assert.match(text, /^Duplicate-work check .*: 2 other sessions have approved fixes .*\(two, three\)/);
+  for (const s of ['two', 'three']) assert.ok(text.includes(`suggestion 1 of session ${s},`), s);
+  assert.match(text, /the work of EACH of these sessions/);
+  assert.match(dupMessage(parseReply('4: SAME B - x', rows), { now: NOW }), /another session has an approved fix .*look for that session's work/);
 });
 
 test('check: tells the later session once; off, no candidate, no match and a model error tell nobody', async () => {
