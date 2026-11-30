@@ -404,6 +404,9 @@ typed command. Rows are no longer counted for Claude's live box: farther up, it 
 space and every row under it is indented (output and a shell write in column 0, so a left-behind box stays ignored).
 The saved draft flag (`stall.draft`: cards, send queue, automatic decisions, done check) uses the same reader: `manager.js` hands `typedDraft`
 to `classifyStall` as `readDraft` (`send-journal.js` imports `stall.js`, so it cannot be imported there). Offline callers keep `inputBox`.
+The dashboard's other pane readers (`bodyEnd`, `bodyLines`) look 14 lines back too: with a tall list open a finished turn read `idle` and lost
+its stop and flag (seen live, 23 rows under the box). The status tick now cuts the list first (`withoutCommandList`), so state, closing text and
+stop id stay as with the list closed.
 **Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
 box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
 (`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
