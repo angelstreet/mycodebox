@@ -129,7 +129,8 @@ with live_check(base, status=STATUS, mode='grid') as c:
         failed.append('manager card')
         print('FAIL manager card', re.sub(r'\s+', ' ', str(e))[:400])
 # suggestions left to the owner: everyday words, and one line saying what each answer and no answer do (suggestion 1, 2026-11-30)
-SUGG = {'items': [{'session': 'zz-idea', 'n': 1, 'text': 'cache the `--json` reply in server.js', 'plain': 'Make the page load faster by remembering the last answer.', 'proposed': 'yes', 'why': 'new', 'at': 1}],
+SUGG = {'items': [{'session': 'zz-idea', 'n': 1, 'text': 'cache the `--json` reply in server.js', 'plain': 'Make the page load faster by remembering the last answer.', 'proposed': 'yes', 'why': 'new', 'at': 1},
+                  {'session': 'zz-hard', 'n': 3, 'text': 'convert frames on the GPU', 'unsimplified': True, 'proposed': 'no', 'why': 'new', 'at': 1}],
         'undelivered': [{'session': 'mac:zz-video', 'n': 2, 'text': 'convert frames to NV12 in scan.py', 'plain': 'Make the video picture arrive sooner.', 'by': 'manager', 'at': 1}]}
 LOST = 'If you do nothing: it stays approved, and it may be passed on and built.'
 NOTE = 'If you do nothing: it is not built and nothing waits for you.'
@@ -151,6 +152,8 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             got = pop.inner_text()
             assert NOTE in got and 'Make the page load faster' in got and 'server.js' not in got, f'list: {got[:300]}'
             assert 'Rows without an "Approved by" label' in got and LOST in got and 'video picture arrive sooner' in got and 'NV12' not in got, f'undelivered: {got[:600]}'
+            marked = pop.locator('.prk', has_text='Not simplified').all_inner_texts()
+            assert len(marked) == 1 and 'convert frames on the GPU' in marked[0], f'not simplified: {marked}'
             shot(c, f'{label}-suggestions')
             assert not c.errors, c.errors
             print('pass suggestions', label)

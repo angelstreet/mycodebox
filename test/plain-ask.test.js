@@ -166,3 +166,11 @@ test('a manager question: no code in a choice or in why you, and "if you do noth
   assert.equal(askSummary({ question: 'Pay it?' }).decide, '', 'a record with no "what" shows its question once');
   for (const f of ['app.js', 'ask-popup.js']) for (const re of [/If you do nothing: \$\{(?:escapeHtml\(|esc\()?s\.nothing/, /You decide: \$\{(?:escapeHtml\(|esc\()?s\.decide/]) assert.match(readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8'), re, f);
 });
+
+test('technology names and short forms are technical words; everyday short forms are not', () => {
+  // the three suggestions that passed the check (2026-11-30), shortened
+  for (const t of ["Set up the profile in the Mac's command-line tools too, so signing doesn't depend on codebox alone.",
+    'Convert frames to NV12 on the GPU instead of the CPU. It removes the copy.',
+    'Check that all redroid hosts use the file-pipe ("FIFO") screen capture, not the PNG loop.']) assert.ok(jargonIn(t).length, t);
+  assert.deepEqual(jargonIn('Save the film as an MP4 for your TV, your PS5 and your Mac. See https://example.com/PNG'), []);
+});

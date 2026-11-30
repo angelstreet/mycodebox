@@ -9,6 +9,9 @@ export function parkedChipHtml(items = []) {
   return `<button data-parked="1" title="${esc(title)}">suggestions · ${items.length}</button>`;
 }
 
+// Under a row whose own technical words show because no everyday text passed the check (suggestions.js unsimplifiedOf)
+const unsimplifiedNote = (i) => (i.unsimplified ? '<div class="undnote">Not simplified: it could not be put in everyday words, so this is the original technical text</div>' : '');
+
 // One row per item: session, the suggestion, Opus's proposal (green), then Yes / No; why it is the owner's is the row's hover text.
 export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
   // the everyday-words text when there is one (suggestion-plain.js); the session's own words stay in the hover text
@@ -17,6 +20,7 @@ export function parkedRowsHtml(items = [], { name = (s) => s } = {}) {
   // no header and no proposal line (owner 2026-11-29): the button Opus proposes carries the green border, as the Needs you answers do
   const rec = (i, a) => (!i.open && (i.proposed || 'no') === a ? ' rec' : '');
   return items.map((i) => `<div class="qrow1 prk" data-s="${esc(i.session)}" data-n="${esc(i.n)}" title="${esc(i.plain ? `${why(i)}\n${i.text}` : why(i))}"><b>${esc(name(i.session))} · ${esc(i.n)}</b>${(i.also || []).map((t) => ` <b>+ ${esc(name(t.session))} · ${esc(t.n)}</b>`).join('')} ${esc(said(i))}`
+      + unsimplifiedNote(i)
       + (i.doneSince ? '<div class="undnote">Its session reported done after the first approval: the work may be finished, and No would not undo it</div>' : '')
       + (i.open && items.some((x) => !x.open) ? '<div class="undnote">Still being sorted: it may be built without you</div>' : '')
       + `<div class="prkbtns"><button class="prk-yes${rec(i, 'yes')}" data-a="yes">Yes</button><button class="prk-no${rec(i, 'no')}" data-a="no">No</button></div></div>`).join('');
@@ -38,6 +42,7 @@ export function undeliveredRowsHtml(items = [], { name = (s) => s } = {}) {
     const note = mine ? 'Not delivered to the Mac session yet. Nothing to answer: it stays approved.'
       : 'Not delivered to the Mac session yet. Yes: keep it. No: drop it. If you do nothing: it stays approved, and it may be passed on and built.';
     return `<div class="qrow1 und" data-s="${esc(i.session)}" data-n="${esc(i.n)}"${i.plain ? ` title="${esc(i.text)}"` : ''}><span class="undtag">Approved by ${esc(BY[i.by] || i.by || 'unknown')}</span> <b>${esc(name(i.session))} · ${esc(i.n)}</b> ${esc(i.plain || i.text)}`
+      + unsimplifiedNote(i)
       + `<div class="undnote">${note}</div>`
       + `${mine ? '' : '<div class="prkbtns"><button class="prk-yes rec" data-a="yes">Yes</button><button class="prk-no" data-a="no">No</button></div>'}</div>`;
   }).join('');

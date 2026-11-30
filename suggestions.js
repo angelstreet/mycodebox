@@ -15,6 +15,8 @@ const HANDOVER = new Set(['done', 'ok', 'complete', 'completed', 'finished', 'sh
 export const DONE_WORDS = new Set(['done', 'ok', 'complete', 'completed', 'finished', 'shipped']);
 
 const PLAIN_TRIES = 3;   // a text the writer cannot make plain keeps its own words
+// every try used and no everyday text: the list says why the technical words show
+const unsimplifiedOf = (i) => (!i.plain && i.plainTries >= PLAIN_TRIES ? { unsimplified: true } : {});
 
 // ---- reading a list ----
 // A heading that opens a list of suggestions: its own words, or any "... improvements / suggestions ...:" line ("Improvements raised by the audit
@@ -620,7 +622,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // Read from the answers themselves, so no approval path can leave one out. Only markDelivered() or closing the item removes it.
   const waiting = () => Object.entries(st.s).filter(([session]) => isMacSession(session)).flatMap(([session, r]) => (r.items || []).filter((i) => unbuiltYes(i) && !i.delivered).map((i) => ({ session, i })))
     .concat((st.backlog || []).filter((b) => isMacSession(b.session) && !b.closed && !b.delivered).map((b) => ({ session: b.session, i: b, gone: true })));
-  const rowOf = ({ session, i }) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt, ...(i.plain ? { plain: i.plain } : {}) });
+  const rowOf = ({ session, i }) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt, ...(i.plain ? { plain: i.plain } : {}), ...unsimplifiedOf(i) });
   const undelivered = () => waiting().map(rowOf);
   // Undelivered approvals a model made before today's rule: judged once under it (approved suggestion, 2026-11-30). -> [{ session, items }]
   function toRecheck() {
@@ -701,7 +703,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   const entriesOf = (live) => Object.entries(st.s).filter(([session]) => live(session));
   // every item parked with the owner, across sessions: [{ session, n, text, proposed, why, floor?, at }]
   // (a withdrawn approval shows whether or not its Mac session is listed, as it did while undelivered; only an answer or a stop removes it)
-  const ownerItems = (live = () => true) => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i) && (i.reopened || live(session))).map((i) => ({ session, n: i.n, text: i.text, ...(i.plain ? { plain: i.plain } : {}), proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), ...(i.reopened ? { approvedAt: i.approvedAt } : {}), at: i.answeredAt })));
+  const ownerItems = (live = () => true) => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i) && (i.reopened || live(session))).map((i) => ({ session, n: i.n, text: i.text, ...(i.plain ? { plain: i.plain } : {}), ...unsimplifiedOf(i), proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), ...(i.reopened ? { approvedAt: i.approvedAt } : {}), at: i.answeredAt })));
   // the quiet chip lists the parked items and the ones Opus has not answered yet; built, duplicate and answered items never show
   // Two sessions that ask the owner for the same action are asked once (owner / manager 2026-11-29): the later one rides on the first row as `also`,
   // both names visible, and one answer answers both. Only parked items with the same floor (or none) and sameItem() merge; in doubt they stay apart.
