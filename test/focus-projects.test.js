@@ -90,6 +90,33 @@ test('manager events: parked in their own file while on, delivered when the same
   assert.equal(await ev.record({ key: 'other:needs-manager', body: 'body other:needs-manager' }), true);
 });
 
+// a check often wakes once only: what was held must reach the manager by itself, at the end of the feed (it reads from a byte cursor)
+test('manager events: what was held comes back by itself when focus is off or the session is in focus again, once', async () => {
+  let cfg = focusConfig(ON), t = Date.parse('2026-11-30T11:00:00Z');
+  const f = createFocus({ config: () => cfg, log: quiet });
+  f.observe('other', 'otherapp'); f.observe('second', 'otherapp');
+  const dir = tmp('focus-release-');
+  const ev = createManagerEvents({ stateDir: dir, parks: f.hidesEvent, now: () => t });
+  const rows = (file) => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  await ev.record({ key: 'done-but-failed:other', body: 'once only' });
+  await ev.record({ key: 'integration:int-1:merged', session: 'second', body: 'merged' });   // the session is not in the key
+  await ev.record({ key: 'other:needs-manager', body: 'sent again later' });
+  assert.equal(await ev.release(), 0);   // focus still on: all stay
+  assert.equal(rows('manager-events-parked.jsonl').length, 3);
+  t += 60 * 60e3;
+  cfg = focusConfig({ focusProjects: { ...ON.focusProjects, assign: { second: 'mycodebox' } } });
+  assert.equal(await ev.release(), 1);
+  assert.deepEqual(rows('manager-events.jsonl').map((r) => r.key), ['integration:int-1:merged']);
+  cfg = focusConfig({});
+  await ev.record({ key: 'other:needs-manager', body: 'sent again later' });   // its check fired again before the release: not delivered twice
+  assert.equal(await ev.release(), 1);
+  const live = rows('manager-events.jsonl');
+  assert.deepEqual(live.map((r) => r.key), ['integration:int-1:merged', 'other:needs-manager', 'done-but-failed:other']);
+  assert.deepEqual([live[2].at, live[2].heldAt, live[2].parkedAs], ['2026-11-30T12:00:00.000Z', '2026-11-30T11:00:00.000Z', undefined]);
+  assert.deepEqual(rows('manager-events-parked.jsonl'), []);
+  assert.equal(await ev.release(), 0);
+});
+
 // the checks name themselves first and the session after: every one of those wakes must read the session
 test('manager events: a check that puts its own name first is still about the session after it', async () => {
   const named = ['done-but-failed', 'done-check', 'done-check-left-cap', 'done-check-eq', 'goal-check', 'goal-check-cap', 'time-box', 'proof-risk', 'reflection-relay',
@@ -241,8 +268,7 @@ done
   assert.equal(isOwnersTurn(off.status['live-other']), true);
   assert.deepEqual(off.suggestions.map((i) => i.session).sort(), ['gone-box', 'gone-other', 'mac:past-other', 'removed-other']);
   assert.deepEqual(off.asks.map((a) => a.session).sort(), ['gone-box', 'gone-other']);
-  await stop();
-  await until((v) => about(v.wakes, 'live-other').length > 0, 'its next stop wakes the manager');
+  await until((v) => about(v.wakes, 'live-other').length > 0, 'the held wake reaches the manager without the session stopping again');
   // nothing was answered for anyone
   const ledger = JSON.parse(readFileSync(join(state, 'suggestions.json'), 'utf8')).s['gone-other'].items[0];
   assert.deepEqual([ledger.answer, ledger.by], ['owner', 'opus']);

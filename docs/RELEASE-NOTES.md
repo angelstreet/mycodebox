@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Manager wakes held by Focus projects now come back when it is switched off** — a held wake only returned if its check sent it again, and some checks send only once; it is now delivered within about 30 seconds · area: needs-you
+
 - **Focus projects now also stops the manager wakes sent by automatic checks** — a check about another project's session (for example "said done but did not reach its goal") still woke the manager · area: needs-you
 
 - **Focus projects now also recognises sessions that are already closed** — for a closed Mac session, or one whose work folder was removed, the project was never found, so its items stayed visible; two lists read at once could also show an item before its project was known · area: needs-you

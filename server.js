@@ -1141,6 +1141,7 @@ const focusBackfill = createFocusBackfill({
   },
 });
 let focusLearnedAt = 0;
+let focusReleasedAt = 0;
 const historyStarting = new Set();   // names being created right now: the tick must not record them as 'unknown'
 const historyLog = (rec) => history.append(rec).catch((e) => console.error('[history]', e.message));   // history never breaks a session action
 const layoutStore = createLayoutStore({ file: join(STATE_DIR, 'layout.json') });   // order / pins / groups of the session list
@@ -2309,6 +2310,11 @@ async function pollOnce() {
       .catch((e) => console.error('[focus] backfill', e.message));
   }
   focus.flush();
+  // wakes held for another project reach the manager once focus no longer holds them (switched off, or the session was assigned back)
+  if (now - focusReleasedAt > 30000) {
+    focusReleasedAt = now;
+    managerEvents.release().catch((e) => console.error('[focus] release', e.message));
+  }
   for (const [k, v] of Object.entries(status)) { const rw = readyStore.chipFor(k, `${v.stall?.question || ''}\n${v.stall?.excerpt || ''}`); v.ready = rw && (rw.scope === 'session' || v.stall) ? rw : null; }   // round 9 item 8: the window covering this session, for the chip
   for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; }
   return { sessions, status, changedSessions };
