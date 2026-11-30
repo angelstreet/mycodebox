@@ -159,7 +159,7 @@ import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
 import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
-import { verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
+import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createSendJournal, promptDraft } from './send-journal.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -519,11 +519,12 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
     // A long paste arrives in chunks: wait until the pane stops changing (bounded by the chunk count) before the Enter. Short text: as before.
     if (long) { await sleep(400); await waitSettled({ capture: () => capturePane(session, 30), sleep, budgetMs: settleBudgetMs(text) }); }
     else await sleep(80);
+    const seen = long && isOurDraft(await draftNow(), text);   // an empty box after the Enter only counts if our text was in it before
     await pressEnter();
     sendJournal.entered(entry);
     if (long) {
       // Awaited and honest: the Enter may still have been swallowed; press it once more, and report submitted:false if the text stays.
-      const r = await confirmDelivered({ text, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) });
+      const r = await confirmDelivered({ text, seen, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) });
       submitted = r.submitted;
     } else {
       // The agent may swallow that Enter while it is still processing the paste (an image path becomes an attachment): the text then sits in the
