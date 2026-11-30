@@ -2177,6 +2177,8 @@ Optional `"fixWindow": {"from": 1, "to": 6, "tz": "Europe/Zurich"}` (owner, 2026
 
 ## Tester after the deploy (owner 2026-11-29)
 
+**No tester on mycodebox (owner 2026-11-30).** manager.json `testerWorker.offRepos` lists repos that get no tester at all (`mode(repo)` answers `off`); set to `["mycodebox"]`. The developing session reviews its own diff before `integrate request` instead (AGENTS.md). Testers already open finish and close as before.
+
 **A tester only tests, then closes (owner 2026-11-30: "suggestions should go to manager ... if we decide to do we assign a sonnet to do but the tester just test").** Once a `tester-*` session has recorded its verdict (`tester-worker.js` `judged`), the goal check asks it `testerReflectionQuestion` (`reflection.js`): suggestions only, build none. Opus triages them as anyone's (`suggestion-triage.js`), and the tester is told `testerTriageMessage` (approved / not done, build nothing), never "build now". An approval starts no round on a tester (`server.js` `startRound`); its approved items are the manager's backlog at once (`suggestionBacklog`, event `suggestion-orphan`: "a tester only tests: start a Sonnet builder"). Before, the approved items came back to the tester as a new round: it wrote code, got a tester of its own and stayed open.
 
 Stage 5 of the five stages (`docs/v2/INTEGRATION-LANE.md`). On a final lane notice `deployed`, or `merged` when the request has no

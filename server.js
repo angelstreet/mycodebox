@@ -1415,7 +1415,8 @@ const tasks = createTasks({ stateDir: STATE_DIR });
 // live dev; a reopen verdict reopens the task with its developer. manager.json `testerWorker`: { mode: dry (default) | live | off, dirs }.
 const testerCfg = () => { const t = liveManagerKey('testerWorker'); return typeof t === 'string' ? { mode: t } : (t && typeof t === 'object' ? t : {}); };
 const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
-  mode: (repo) => { const c = testerCfg(); if (c.mode === 'off') return 'off'; if (c.mode !== 'live') return 'dry'; const only = typeof c.liveRepos === 'string' ? [c.liveRepos] : c.liveRepos; return !Array.isArray(only) || only.includes(repo) ? 'live' : 'dry'; },
+  // offRepos: no tester at all for those repos (owner 2026-11-30: mycodebox is a dev project, its own agent reviews its code)
+  mode: (repo) => { const c = testerCfg(); if (c.mode === 'off' || (Array.isArray(c.offRepos) && c.offRepos.includes(repo))) return 'off'; if (c.mode !== 'live') return 'dry'; const only = typeof c.liveRepos === 'string' ? [c.liveRepos] : c.liveRepos; return !Array.isArray(only) || only.includes(repo) ? 'live' : 'dry'; },
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => {   // the whole "Done when" lines, not the goal check's labels
     const g = goals.get(dev), inst = history.instances().filter((i) => i.name === dev).sort((a, b) => (b.start || 0) - (a.start || 0))[0];

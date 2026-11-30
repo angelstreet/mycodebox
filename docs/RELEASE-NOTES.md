@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No tester for mycodebox** — mycodebox merges no longer get a tester session; the session that wrote the code reviews its own change before shipping. VirtualPyTest is unchanged · area: tester
+
 - **A restart no longer shortens the wait after a failed suggestion check, and an unwritten message is not counted as sent** — frequent deploys could call the model again every few minutes, and a reminder that failed to save never went out · area: suggestions
 
 - **A tester's ideas go to the manager** — a tester still lists its improvement ideas after its verdict, but builds none: the approved ones go to the manager, who hands them to a builder session · area: tester
