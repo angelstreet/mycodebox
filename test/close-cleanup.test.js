@@ -36,6 +36,14 @@ test('close: a merged, clean worktree the session sat in (any subdirectory) is r
   assert.equal(j.on, 'close'); assert.equal(j.session, 's1'); assert.equal(j.removed, true);
 });
 
+test('close: a linked worktree of the live checkout goes, the live checkout itself never does', async () => {
+  const { w, wt, opts } = world();
+  const [live] = await cleanupOnClose({ ...opts, cwd: w.dev, liveCheckouts: [w.dev] });
+  assert.equal(live.removed, false); assert.match(live.reason, /live checkout/); assert.ok(fs.existsSync(w.dev));
+  const [r] = await cleanupOnClose({ ...opts, liveCheckouts: [w.dev] });
+  assert.equal(r.removed, true, r.reason); assert.equal(fs.existsSync(wt), false);
+});
+
 test('close: unmerged or unsaved work stays', async () => {
   const a = world({ merge: false });
   const [r] = await cleanupOnClose(a.opts);
