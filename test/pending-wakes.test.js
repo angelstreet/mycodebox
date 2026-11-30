@@ -156,3 +156,19 @@ test('a kept wake is read again right before it is typed; a failing refresh type
   for (const s of ['Running dashboard: unknown whether it has loaded the merged code aaaaaaaaaaaa.', 'Running dashboard: has loaded the merged code (runs aaaaaaaaaaaa).'])
     assert.equal(refreshDashboardSentence(`x. ${s} y.`, 'NEW.'), 'x. NEW. y.');
 });
+
+test('a refreshed wake a restart interrupted in mid-send is cleared by the text that was typed, so it is not typed twice (tester-3eb945285b)', async () => {
+  const file = join(tmp('pending-wakes-sent-'), 'pending-wakes.json');
+  // the send never returns: the process "dies" with the new text in the pane
+  const before = createPendingWakes({ file, canSend: () => true, refresh: async () => 'new text', send: () => new Promise(() => {}) });
+  before.add({ session: 's', key: 'k', text: 'old text' });
+  before.onStop('s');
+  await new Promise((r) => setTimeout(r, 20));
+  before.stop();
+  const after = createPendingWakes({ file });
+  assert.equal(after.restore(), 1);
+  after.delivered('s', 'new text');   // what send-journal.js recovery reports
+  assert.equal(after.size(), 0);
+  assert.deepEqual(after.add({ session: 's', key: 'k', text: 'old text' }), { dup: true });
+  after.stop();
+});

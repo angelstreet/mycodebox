@@ -5,7 +5,8 @@
 import { PERMISSION_RE } from './stall.js';
 
 const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
-const LIVE_MENU = /^\s*[❯›>]\s*1[.)]\s+\S/m;   // the cursor on option 1 of a menu the CLI draws, not a "1." in the agent's own text
+// the cursor on ANY option of a menu the CLI draws, not a "1." in the agent's own text: a moved cursor left the prompt open to every send (tester-3eb945285b)
+const LIVE_MENU = /^\s*[❯›>]\s*\d{1,2}[.)]\s+\S/m;
 // Claude Code's plan approval is a permission prompt in other words ("Would you like to proceed? ❯ 1. Yes, and bypass permissions"; tester-78a9de40a6)
 const PLAN_RE = /Would you like to proceed\?|Yes, and (?:bypass permissions|auto-accept edits|manually approve edits)|No, keep planning/i;
 const ANSWER_MAX = 80;                       // a reply to a confirm is short; a harness note that mentions "approved" is not an answer

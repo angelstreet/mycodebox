@@ -101,7 +101,7 @@ test('server: an automatic send to a pane at a permission prompt waits in the qu
   // lead: a permission menu while the flag file exists (checked twice a second), else an empty box; kid: any line ends its turn on a needs-owner stop
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
-menu() { printf '● I will run the deploy.\\n\\n Bash command\\n   ./deploy.sh --prod\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. Yes, and don'"'"'t ask again for ./deploy.sh commands\\n   3. No, and tell Claude what to do differently (esc)\\n'; }
+menu() { printf '● I will run the deploy.\\n\\n Bash command\\n   ./deploy.sh --prod\\n\\n Do you want to proceed?\\n   1. Yes\\n ❯ 2. Yes, and don'"'"'t ask again for ./deploy.sh commands\\n   3. No, and tell Claude what to do differently (esc)\\n'; }
 if [ "$2" = lead ]; then
   shown=
   while true; do
@@ -143,7 +143,13 @@ done
   assert.equal(r.status, 200);
   await until(() => events().some((e) => e.type === 'send-queued' && e.session === 'lead' && e.why === 'permission'), 'the ask to lead is parked at its permission prompt');
   await sleep(3000);
-  assert.equal(typed(), '', 'nothing typed into the menu (its Enter would pick "Yes")');
+  // the cursor was moved to option 2 here (tester-3eb945285b: only a cursor on 1 counted): a peer's words and Enter are refused too
+  for (const body of [{ keys: 'yes', by: 'some-peer' }, { key: 'Enter', by: 'some-peer' }]) {
+    const out = await fetch(`${url}/api/send/lead`, { method: 'POST', headers: { 'content-type': 'application/json', ...CLOSE }, body: JSON.stringify(body) });
+    assert.equal(out.status, 409, JSON.stringify(body));
+  }
+  await sleep(500);
+  assert.equal(typed(), '', 'nothing typed into the menu (its Enter would pick the option under the cursor)');
   rmSync(flag);
   await until(() => /kid \(you started it\) needs you: which of the two layouts should I keep\?/.test(typed()), 'the ask reaches lead once the prompt is gone');
 });

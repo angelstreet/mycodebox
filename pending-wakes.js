@@ -59,6 +59,7 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       if (!pending.includes(e)) return false;   // delivered or cleared while we looked
       let text = e.text;
       try { text = (await refresh(e)) || e.text; } catch (err) { log({ type: 'pending_wake_refresh_failed', key: e.key, error: String(err?.message || err).slice(0, 160) }); }
+      if (text !== (e.sent || e.text)) { e.sent = text; save(); }   // a restart in mid-send reports THIS text delivered (tester-3eb945285b)
       await send(e.session, text, e.by);
       finish(e, 'delivered');
       return true;
@@ -102,7 +103,7 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       return n;
     },
     // the text reached the session another way (send-journal.js finished a send a restart interrupted): never type it again
-    delivered(session, text) { for (const e of pending.filter((x) => x.session === session && x.text === text)) finish(e, 'delivered'); },
+    delivered(session, text) { for (const e of pending.filter((x) => x.session === session && (x.text === text || x.sent === text))) finish(e, 'delivered'); },
     has: (session) => pending.some((e) => e.session === session),
     pendingOf: (session) => pending.filter((e) => e.session === session).map((e) => ({ key: e.key, text: e.text, attempts: e.attempts })),
     // the session ended: nothing to deliver any more
@@ -114,7 +115,7 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       if (!file) return 0;
       let j = null; try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return 0; }
       done = Array.isArray(j?.done) ? j.done.map(String) : [];
-      pending = (Array.isArray(j?.pending) ? j.pending : []).filter((e) => e && e.session && e.key && e.text).map((e) => ({ session: String(e.session), key: String(e.key), text: String(e.text), by: e.by || 'integration', at: Number(e.at) || now(), due: Number(e.due) || now(), attempts: Number(e.attempts) || 0 }));
+      pending = (Array.isArray(j?.pending) ? j.pending : []).filter((e) => e && e.session && e.key && e.text).map((e) => ({ session: String(e.session), key: String(e.key), text: String(e.text), by: e.by || 'integration', at: Number(e.at) || now(), due: Number(e.due) || now(), attempts: Number(e.attempts) || 0, ...(e.sent ? { sent: String(e.sent) } : {}) }));
       for (const e of pending) arm(e, BOOT_DELAY_MS);
       return pending.length;
     },

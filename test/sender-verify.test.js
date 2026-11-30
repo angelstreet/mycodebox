@@ -70,9 +70,9 @@ test('server: a note sent from inside a pane is recorded under that session, wha
   await sleep(1500);
   let n = 0;
   // curl run by a script in the pane of session `sender`, with the headers a copied dashboard request would carry
-  const fromPane = async (body, path = '/api/send/box') => {
+  const fromPane = async (body, path = '/api/send/box', via = '') => {
     const out = join(base, `out-${++n}`), script = join(base, `send-${n}.sh`);
-    writeFileSync(script, `curl -s -X POST ${url}${path} -H 'content-type: application/json' -H 'origin: ${url}' -A '${BROWSER_UA}' -d '${JSON.stringify(body)}' > ${out}.part\nmv ${out}.part ${out}\nsleep 60\n`);
+    writeFileSync(script, `curl -s ${via} -X POST ${url}${path} -H 'content-type: application/json' -H 'origin: ${url}' -A '${BROWSER_UA}' -d '${JSON.stringify(body)}' > ${out}.part\nmv ${out}.part ${out}\nsleep 60\n`);
     tmux('new-session', '-d', '-s', 'sender', `sh ${script}`);
     for (let i = 0; i < 100 && !existsSync(out); i++) await sleep(100);
     tmux('kill-session', '-t', '=sender');
@@ -83,6 +83,9 @@ test('server: a note sent from inside a pane is recorded under that session, wha
     assert.equal(r.by, 'sender', JSON.stringify([claim, r, log.slice(-500)]));
     assert.equal(r.claimed, claim.by || 'owner');
   }
+  // the tester's way round (tester-84ec05838f x3): the same pane, connecting from another 127/8 address
+  const other = await fromPane({ keys: 'from another loopback address', by: 'owner' }, '/api/send/box', '--interface 127.0.0.2');
+  assert.deepEqual([other.by, other.claimed], ['sender', 'owner'], JSON.stringify(other));
   assert.equal((await fromPane({ keys: 'a label stays', by: 'demo-watch' })).claimed, undefined);
   await fromPane({ sessions: ['box'], keys: 'a note to many', by: 'owner' }, '/api/send-many');
   const direct = await new Promise((done, fail) => {   // this test process sits in no pane of that tmux server
