@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A merge waiting in the lane no longer runs out a session's time box**: time queued is not on the clock, up to one box and 2 h at most (2026-11-30: 55 min queued ended a 1 h box before the test started). · area: harness
 - **A wrapped STATUS line is read whole, and the card reason clamps cleanly** — a STATUS line over two or three closing rows was read as its first row only, so a needs-manager reason stopped mid-sentence; the card also showed the top of a hidden third line · area: dashboard
 
 - **Piped script output is no longer cut off** — `codebox-spawns --json` lost everything past the first 64–128 KB when another program read it, so the JSON did not parse; the same early exit cut long output from the leak scan, the docs check, the task record, the page list and four replay / score scripts · area: host

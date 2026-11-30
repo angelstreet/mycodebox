@@ -1732,6 +1732,8 @@ const goalGate = createGoalGate({
 // uncommitted files); a mismatch is told once to the session and the feed. manager.json `doneCheck`: live | dry | off.
 let stopFactsImpl = async () => ({});   // set where the manager is initialised (it needs own-jobs and the lane): stop-state.js facts
 const stopStateMode = () => { try { const m = readManagerConfig().stopState; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } };
+// integrationLane is declared further down; the time box only asks once the server is up
+const laneQueueOf = (n) => { try { return integrationLane.queueSpans(n); } catch { return []; } };
 // Live truth of deploys (deploy-live.js): "deployed" is not "live" while a leased host's restart waits for its catch-up deploy.
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
@@ -1741,7 +1743,7 @@ const doneCheck = createDoneCheck({
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: checkDraft, skipSession: checksSkip,
   testerDoneOf: (n, text) => testerWorker.doneOf(n, text, goals.get(n)),
-  goalEntryOf: (n) => goals.get(n), timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
+  goalEntryOf: (n) => goals.get(n), laneQueueOf, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   listSessions: async () => { const out = []; for (const [name, st] of Object.entries(latest?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
   stateDir: STATE_DIR,
   ignoreBranches: () => { try { const l = readManagerConfig().doneCheckIgnoreBranches; return Array.isArray(l) ? l.map(String) : DEFAULT_IGNORE_BRANCHES; } catch { return DEFAULT_IGNORE_BRANCHES; } },
@@ -4249,7 +4251,7 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, l
 
 const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
   suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed) => { if (suggestions.openOf(n).length && isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) ownerAnswered(n, text, 'mac'); } },
-  stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
+  stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, laneQueueOf, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // POST /api/remote/v1/stops from the Mac Stop hook (token of a `remote` client)
 

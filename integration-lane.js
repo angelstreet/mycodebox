@@ -2914,6 +2914,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     get: (id) => (reqs.has(id) ? view(reqs.get(id)) : null),
     // every request's repo, state and times (GET /api/integration/stats): no tails, no views
     records: () => [...reqs.values()].map((x) => ({ repo: x.repo, state: x.state, createdAt: x.createdAt, startedAt: x.startedAt, endedAt: x.endedAt })),
+    // when this session's requests sat queued -> [[fromMs, toMs | null]] for the time box (status-honesty.js laneWaitOf)
+    queueSpans: (name) => [...reqs.values()].filter((x) => (x.forSession || x.session) === name).map((x) => {
+      const to = Date.parse(x.startedAt || x.endedAt || '');
+      return [Date.parse(x.createdAt), Number.isFinite(to) ? to : x.state === 'queued' ? null : NaN];
+    }).filter(([a, b]) => Number.isFinite(a) && (b === null || Number.isFinite(b))),
     // the checkout this service runs from, for a repo it deploys itself (dashboard-load.js)
     liveCheckoutOf: (key) => { const d = repoCfg(key)?.deploy; return d?.kind === 'self' ? d.liveCheckout : null; },
     // The self-deploy's restart really happened (restart-check.js saw ghosty-sessions start after it): r.times.liveAt = that start,
