@@ -380,11 +380,11 @@ export function createDoneCheck({
       if (f && (f.notOnMain.length || f.uncommitted.length)) out.push({ ...f, where: p });
     }
     const ign = new Set(ignoreBranches());
-    for (const b of branches) {
-      if (b === own.branch || ign.has(b) || theirBranches.has(b)) continue;
-      let ref = null;
-      for (const r of [`refs/heads/${b}`, `refs/remotes/origin/${b}`]) { try { await git(cwd, ['rev-parse', '-q', '--verify', r]); ref = r; break; } catch {} }
-      if (!ref) continue;
+    const wanted = branches.filter((b) => b !== own.branch && !ign.has(b) && !theirBranches.has(b));
+    // One listing for all the words (most are not branches), read now: after factsOf's fetch, and never kept for a later check.
+    const refs = new Set(wanted.length ? (await git(cwd, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin']).catch(() => '')).split('\n') : []);
+    for (const b of wanted) {
+      const ref = [`refs/heads/${b}`, `refs/remotes/origin/${b}`].find((r) => refs.has(r));
       const notOnMain = await notOnMainOf(cwd, own.base, ref);
       if (notOnMain.length) out.push({ branch: b, notOnMain, uncommitted: [] });
     }
