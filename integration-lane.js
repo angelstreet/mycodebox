@@ -26,6 +26,7 @@ import { isTaskId } from './tasks.js';
 import { attribute, readLedgerTail, rowCwdMatchesWorktree } from './usage-window.js';
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
 import { deployFlag } from './integration-notify.js';
+import { STUCK_AFTER_MS, ownerOf, redReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
 export const STATES = Object.freeze(['queued', 'running', ...FINAL]);
@@ -615,7 +616,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   settleQuietMs = DEFAULT_SETTLE_QUIET_MS,   // 0 = every request settles (the first of a branch included)
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
-  worktreeCleanup = () => true, liveCwds = async () => [], leaseHeld = async () => false, liveCheckouts = [],
+  worktreeCleanup = () => true, liveCwds = async () => [],
+  sessionAlive = async () => true,   // may this session be named to fix a shared red test run (lane-red-run.js) leaseHeld = async () => false, liveCheckouts = [],
   pollMs = 15_000, mainRedPollMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), restart = createTmuxRestart(), pidAlive = waiterAlive,
   cliCopy = null,   // path of the installed `integrate` copy a self deploy keeps current; null = off
   docReads = undefined } = {}) {   // the recorder's command prefix; null = off (undefined: found once, defaultDocReads)
@@ -858,7 +860,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
       priority: 'high', url: '/?integration=1', session: r.session || undefined });
   }
-  let realertTimer = null, mainRedTimer = null;
+  let realertTimer = null, mainRedTimer = null, redRunTimer = null;
   // A picked request: the older queued ones it passed count one more pass; its priority is spent.
   function picked(r) {
     for (const x of reqs.values()) if (x.repo === r.repo && x.state === 'queued' && x !== r && x.seq < r.seq) passedOver.set(x.id, (passedOver.get(x.id) || 0) + 1);
@@ -1983,7 +1985,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (add.code !== 0 || !run.base) { for (const x of fresh) { delete x.testAfter; persist(x); afterUnchecked(x, `its test after the deploy could not start: ${add.code !== 0 ? add.err : 'no base commit'}`); } cleanAfter(c, run); return null; }
     fs.mkdirSync(run.tmpd, { recursive: true });
     const cmd = `${fs.existsSync(path.join(run.wt, 'package-lock.json')) ? `${INSTALL_CMD} && ` : ''}${c.testAfter}`;
-    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1' } };
+    const prove = filesToProve([...reqs.values()], repo, now());   // `npm test` picks from this run's changes: it could skip the test that failed
+    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1', ...(prove.length ? { TEST_ALSO: prove.join(' ') } : {}) } };
     if (!runGiven) {   // an injected runner keeps the in-process run
       fs.mkdirSync(AFTER_DIR, { recursive: true, mode: 0o700 });
       const job = startDetached(cmd, { ...opts, env: { ...scrubEnv(), ...opts.env }, out: path.join(AFTER_DIR, `${head.id}.out`), exit: path.join(AFTER_DIR, `${head.id}.exit`) });
@@ -1996,21 +1999,80 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     fs.rmSync(run.tmpd, { recursive: true, force: true });
     fs.rmSync(run.wt, { recursive: true, force: true }); git(['worktree', 'prune'], { cwd: c.clone }).catch(() => {});
   }
+  // Several merges returned by one red run: name one session to fix it (suggestion 5). A later red run on the same files keeps it.
+  // -> Map(request id -> redRun); empty = every session is told to fix its own, as before
+  async function nameFixer(c, run, returned, files) {
+    const out = new Map();
+    if (!returned.length) return out;
+    const alive = async (s) => { try { return !!s && await sessionAlive(s); } catch { return false; } };
+    const earlier = openFixFor([...reqs.values()], returned[0].repo, files);
+    let pick = earlier && await alive(earlier.fixer) ? { fixer: earlier.fixer, fixRequest: earlier.fixRequest, why: earlier.why } : null;
+    if (!pick) {
+      if (new Set(returned.map(ownerOf)).size < 2) return out;
+      const candidates = [];
+      for (const x of returned) {
+        if (!await alive(ownerOf(x))) continue;
+        const d = await git(['diff', '--name-only', `${x.mergeSha}^1`, x.mergeSha], { cwd: c.clone });
+        candidates.push({ id: x.id, session: ownerOf(x), changed: d.code === 0 ? d.out.split('\n').filter(Boolean) : [] });
+      }
+      pick = pickFixer(candidates, files);
+    }
+    if (!pick) return out;
+    const waiting = [...new Set(returned.map(ownerOf))].filter((s) => s && s !== pick.fixer);
+    for (const x of returned) out.set(x.id, { ...pick, headId: run.headId, waiting, at: iso() });
+    return out;
+  }
+  // A green run that ran the failed test files clears the earlier returns whose merge it contains (suggestion 6)
+  async function clearReturned(c, run, out) {
+    const ran = ranAsAsked(out);
+    if (!ran.size) return;
+    const all = [...reqs.values()];
+    for (const x of all.filter((r) => mayClear(r, { repo: repoOfRun(run), sha: run.sha, ran, now: now() }))) {
+      const inside = await git(['merge-base', '--is-ancestor', x.mergeSha, run.sha], { cwd: c.clone });
+      if (inside.code !== 0) continue;
+      const undone = await git(['log', '--format=%H', `--grep=This reverts commit ${x.mergeSha}`, `${x.mergeSha}..${run.sha}`], { cwd: c.clone });
+      if (undone.code !== 0 || undone.out.trim() || all.some((r) => r.revertOf === x.id && r.pushed) || !redReturn(x)) continue;
+      transition(x, 'deployed', { reason: null, tail: '', outcome: 'test_after_cleared', clearedBy: { headId: run.headId, sha: run.sha, at: iso(), files: x.testAfterResult.failingFiles } });
+    }
+  }
+  const repoOfRun = (run) => reqs.get(run.headId)?.repo ?? run.covers.map((id) => reqs.get(id)?.repo).find(Boolean);
+  // a named fixer that is gone, or has not cleared its run after 2 h, is the manager's: the others are waiting. Told once per run
+  async function sweepRedRuns() {
+    const heads = new Map();
+    for (const x of reqs.values()) if (redReturn(x) && x.redRun?.fixer && x.redRun.waiting?.length && !x.redRun.told) heads.set(x.redRun.headId, [...(heads.get(x.redRun.headId) || []), x]);
+    for (const [headId, list] of heads) {
+      const { fixer, at, waiting } = list[0].redRun;
+      let gone = false; try { gone = !await sessionAlive(fixer); } catch { /* unknown: only the time counts */ }
+      if (!gone && now() - (Date.parse(at) || 0) < STUCK_AFTER_MS) continue;
+      const still = list.filter((x) => redReturn(x) && !x.redRun.told);
+      if (!still.length) continue;
+      for (const x of still) { x.redRun.told = iso(); persist(x); }
+      try {
+        await managerItem({ key: `integration:${headId}:red-run-stuck`, title: `${still[0].repo}: the shared red test run is not fixed (${fixer}${gone ? ' is gone' : ', 2 h'})`, priority: 'default', url: '/?integration=1',
+          body: `${fixer} was named to fix the red test run after the deploy${gone ? ' and its session is gone' : ' and nothing has cleared it in 2 h'}. Waiting on it: ${waiting.join(', ')}. Still returned: ${still.map((x) => x.id).join(', ')}. Give the fix to a live session or tell one of the waiting ones to take it.` });
+      } catch (e) { log('manager item failed', e?.message); }
+    }
+  }
   // The result goes to every covered request that still waits for one
-  function finishAfter(run, res) {
+  async function finishAfter(c, run, res) {
     const { sha, base, covers } = run;
     let logFile = path.join(dir, 'test-logs', `${run.headId}-after.log`);
     if (run.job) { const full = createTestLog(logFile); full.write(res.out); logFile = full.end(res); }
     const ok = res.code === 0 && !res.timedOut;
     const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
-    for (const x of covers.map((id) => reqs.get(id)).filter((x) => x?.testAfter === 'pending')) {
+    const files = ok || res.timedOut ? [] : provableFailures(res.out);
+    const mine = () => covers.map((id) => reqs.get(id)).filter((x) => x?.testAfter === 'pending');
+    const named = ok ? new Map() : await nameFixer(c, run, mine().filter((x) => x.state === 'deployed'), files);
+    for (const x of mine()) {
       delete x.testAfter;
-      x.testAfterResult = { ok, at: iso(), sha, base, covers, failing: f.failing.slice(0, 20), log: logFile };
+      x.testAfterResult = { ok, at: iso(), sha, base, covers, failing: f.failing.slice(0, 20), ...(files.length ? { failingFiles: files } : {}), log: logFile };
+      if (named.has(x.id) && x.state === 'deployed') x.redRun = named.get(x.id);
       if (!ok && x.state === 'deployed') {
         const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
         transition(x, 'returned_after_deploy', { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
       } else persist(x);
     }
+    if (ok) await clearReturned(c, run, res.out);
   }
   async function testAfterDeploy(repo) {
     const c = repoCfg(repo);
@@ -2034,7 +2096,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const res = run.job ? await waitDetached(run.job, { stopped: () => stopped, pollMs: Math.min(Math.max(pollMs, 20), 1000) }) : await run.wait();
       if (stopped || res.cut) { cut = true; return; }   // still pending: the next server takes this run's result, or runs it again
       if (res.lost) log('test after deploy', repo, `the run of ${run.headId} is gone with no result: it runs again`);
-      else finishAfter(run, res);
+      else await finishAfter(c, run, res);
     } finally {
       afterRunning.delete(repo);
       if (run && !cut) { if (run.job) dropKept(repo, run); cleanAfter(c, run); }
@@ -3218,6 +3280,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     start() {
       load(); started = true; stopped = false; writeHold();
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
+      if (!redRunTimer) { redRunTimer = setInterval(() => { sweepRedRuns().catch((e) => log('red run check failed', e?.message)); }, 60e3); redRunTimer.unref?.(); }
       if (!mainRedTimer) { mainRedTimer = setInterval(() => { checkMainRed().catch((e) => log('main red check failed', e?.message)); }, mainRedPollMs); mainRedTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
       stopOrphanRuns();
@@ -3248,9 +3311,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
-    stop() { stopped = true; if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
+    stop() { stopped = true; if (redRunTimer) { clearInterval(redRunTimer); redRunTimer = null; } if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
     // The approval reminders, once (the timer calls it every minute; tests call it directly).
-    realertApprovals,
+    realertApprovals, sweepRedRuns,
     // The outside-push check for main_red returns, once (the timer calls it every mainRedPollMs).
     checkMainRed,
     // Queue order of a repo's queued requests (ids), as the picker will take them.

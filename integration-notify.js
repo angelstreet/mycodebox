@@ -8,6 +8,7 @@
 // the session side reads different names — `normRequest(r)` maps the lane shape onto the names below.
 import { pendingText, liveAfterSkipText } from './deploy-live.js';
 import { followUpHint } from './tasks.js';
+import { redRunText, waitsOnOther, clearedText } from './lane-red-run.js';
 export const FINAL_STATES = ['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled'];
 export const isFinal = (state) => FINAL_STATES.includes(state);
 
@@ -152,11 +153,12 @@ function stateText(r) {
   switch (n.state) {
     case 'merged': if (none) return `Integration ${id}: ${none}.${sup}`;
       return `Integration ${id}: merged ${where(n)}.${sup}`;
-    case 'deployed': if (sd) return `Integration ${id}: merged ${where(n)}, deployed live ghosty at ${sha12(sd.newSha)} (was ${sha12(sd.prevSha)})${sd.note ? `, ${one(selfNote(n, sd))}` : ''}.${restartWhen(n, sd, id)}${rollback}${sup}`;
+    case 'deployed': if (n.clearedBy) return `Integration ${id}: marked landed, ${clearedText(n)}. Its return after the deploy is withdrawn and the task reopen it caused is closed. Nothing to request again.`;
+      if (sd) return `Integration ${id}: merged ${where(n)}, deployed live ghosty at ${sha12(sd.newSha)} (was ${sha12(sd.prevSha)})${sd.note ? `, ${one(selfNote(n, sd))}` : ''}.${restartWhen(n, sd, id)}${rollback}${sup}`;
       if (none) return `Integration ${id}: ${none}; redeployed ${one(n.target) || 'the target'} as ${one(n.version) || 'the same version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}, with no new code of yours.${sup}`;
       return `Integration ${id}: merged ${where(n)}, deployed ${one(n.version) || 'the new version'} to ${one(n.env) || 'the environment'}${scopeOf(n) ? ` (scope ${scopeOf(n)})` : ''}${liveSuffix(n, id)}.${sup}`;
     case 'returned_after_deploy':
-      return `Integration ${id}: merged ${where(n)}${n.state === 'returned_after_deploy' && (n.deployed || n.selfDeploy) ? ' and deployed' : ''}, then returned to you: ${reason.replace(/[.\s]+$/, '')}. The merge stays live: fix it on a new commit and run integrate request again.${hint(r)}\n${tailLines(n.tail, UI_LINES)}`;
+      return `Integration ${id}: merged ${where(n)}${n.state === 'returned_after_deploy' && (n.deployed || n.selfDeploy) ? ' and deployed' : ''}, then returned ${waitsOnOther(r) ? 'with other merges' : 'to you'}: ${reason.replace(waitsOnOther(r) ? /; fix forward on a new branch/ : /$^/, '').replace(/[.\s]+$/, '')}.${redRunText(r) || ' The merge stays live: fix it on a new commit and run integrate request again.'}${waitsOnOther(r) ? '' : hint(r)}\n${tailLines(n.tail, UI_LINES)}`;
     case 'returned': {
       const t = tailLines(n.tail, n.outcome === 'ui_review' ? UI_LINES : undefined);
       const next = n.outcome === 'ui_review' && n.uiReview?.verdict === 'cannot' ? cannotNext(n.uiReview) : n.outcome === 'needs_approval' ? approvalNext(n) : n.outcome === 'main_red_stopped' ? 'Nothing to fix on your branch: request it again once main is green, no rebase or force-push needed.' : n.outcome === 'main_red' ? 'Nothing to fix on your branch and nothing to do: the lane queues it again by itself when main moves (you are woken with that result); do not rebase, force-push or request it again.' : 'Fix it on your branch and run integrate request again.';
@@ -175,9 +177,9 @@ export function integrationNotice(r) {
   const n = normRequest(r);
   const id = one(n.id), what = `${one(n.branch) || '?'} -> ${one(n.target) || '?'}`;
   const title = {
-    merged: `Integration ${id} merged: ${what}`, deployed: `Integration ${id} deployed${n.liveTruth?.state === 'pending' ? ', NOT live yet' : ''}: ${what}`, returned: `Integration ${id} returned: ${what}`,
+    merged: `Integration ${id} merged: ${what}`, deployed: n.clearedBy ? `Integration ${id} marked landed: ${what}` : `Integration ${id} deployed${n.liveTruth?.state === 'pending' ? ', NOT live yet' : ''}: ${what}`, returned: `Integration ${id} returned: ${what}`,
     merged_ci_red: `Integration ${id} merged, CI red: ${what}`, merged_ci_superseded: `Integration ${id} merged, CI superseded: ${what}`, deploy_failed: `Integration ${id} merged, deploy failed: ${what}`, cancelled: `Integration ${id} cancelled: ${what}`,
-    returned_after_deploy: `Integration ${id} returned after ${n.deployed || n.selfDeploy ? 'deploy' : 'merge'} (UI review): ${what}`,
+    returned_after_deploy: `Integration ${id} returned after ${n.deployed || n.selfDeploy ? 'deploy' : 'merge'} (${n.outcome === 'test_after' ? 'tests' : 'UI review'}): ${what}`,
   }[n.state] || `Integration ${id}: ${n.state}`;
   const t = n.state === 'returned' ? tailLines(n.tail, { lines: 3, chars: 240 }) : '';
   const body = [integrationText(r)?.split('\n')[0], t].filter(Boolean).join('\n').slice(0, 600);

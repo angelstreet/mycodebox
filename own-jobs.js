@@ -16,6 +16,7 @@ import { jobRefs, hasRef, waitsOnOwnJob, DETACHED_RE } from './job-refs.js';
 import { integrationText, isFinal, normRequest } from './integration-notify.js';
 import { pendingText } from './deploy-live.js';
 import { waitIds, runState } from './wait-ids.js';
+import { waitsOnOther } from './lane-red-run.js';
 import { forbiddenMatch } from './stall.js';
 export { jobRefs, hasRef, waitsOnOwnJob };
 
@@ -211,6 +212,8 @@ export function createOwnJobs({ hasDraft = async () => false, now = () => Date.n
       // live truth (deploy-live.js): a deployed request whose host restart is deferred is still running for the waiting session; it ends, with the live line, when the catch-up ran
       const lt = isFinal(r.state) && r.state === 'deployed' ? await liveTruth({ request: r }).catch(() => null) : null;
       if (lt?.state === 'pending') return { state: 'running', summary: `integration ${j.id} deployed, ${pendingText(lt)}` };
+      // returned with other merges and another session is named to fix the red run: it ends when the lane marks it landed
+      if (waitsOnOther(r)) return { state: 'running', summary: `integration ${j.id} waits on ${r.redRun.fixer}, named to fix its red test run` };
       if (isFinal(r.state)) return { state: 'ended', at: Number(r.finishedAt || r.updatedAt) || t, summary: `integration ${j.id} ${r.state}`, text: integrationText(lt ? { ...r, liveTruth: lt } : r) };
       return { state: 'running', summary: `integration ${j.id} is ${r.state}${r.step ? ` (${r.step})` : ''}` };
     }

@@ -135,6 +135,8 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
         // or by a confirmed fix in a linked task, which has its own wording: the row copies this reopen's line and wording
         // (a tester's close carries `upTo`, when it was briefed: a failure seen later than that stays open)
         else if (e.kind === 'linked-pass') open = open.filter((o) => !(sameFailure(o, e) && !(e.upTo && o.at > e.upTo)));
+        // a return cleared by a later green run (lane-red-run.js) closes its own reopen and says nothing about any other
+        else if (e.kind === 'lane' && e.cleared) open = open.filter((o) => !(o.cause === 'returned_after_deploy' && o.request === e.request));
         // the others also by a good deploy
         else if ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed')) open = open.filter((o) => o.cause === 'tester' || (e.kind === 'lane' && e.request === o.request));
       }
@@ -163,6 +165,7 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
       const d = r.deployed || {};
       if (event.state === 'deployed' && d.live?.verdict) this.live(r, { verdict: d.live.verdict, hosts: { match: d.live.match.length, mismatch: d.live.mismatch.map((h) => `${h.host}/${h.service}`), unknown: d.live.unknown.map((h) => `${h.host}/${h.service}`) } });
       return record(r.task, 'lane', { session: r.forSession || r.session || null, request: r.id, repo: r.repo, branch: r.branch, state: event.state,
+        ...(event.state === 'deployed' && r.clearedBy ? { cleared: r.clearedBy.headId } : {}),
         ...(r.mergeSha ? { mergeSha: r.mergeSha } : {}), ...(event.state === 'deployed' ? { deploy: d.id || r.deployId || null, version: d.version || r.deployVersion || null, scope: r.deployScope || null } : {}),
         ...(r.reason && event.final ? { reason: String(r.reason).slice(0, 200) } : {}) });
     },

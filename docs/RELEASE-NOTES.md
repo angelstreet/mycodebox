@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **One session fixes a shared failed test run** — when one run returns several merges, one live session is named to fix it and the others are told to wait · area: integration
+
+- **A returned merge is marked landed by itself** — a later green run that ran the failed tests and contains the merge withdraws the return, so nothing has to be sent again · area: integration
+
 - **Linking a fix says when the task id is missing** — a session with no task of its own was told that two task ids must differ; it is now told to name the task with `--task` · area: harness
 
 - **A final report is no longer read as new suggestions** — lines such as "Suggestion 1: built and live." started a new list, so the report's own sentences came back as five suggestions to judge · area: harness
