@@ -2309,7 +2309,10 @@ skipped under a task whose line had passed, so no tester saw it). Asked first, o
 of this merge, or of a failed deploy it carries, whose subject starts `fix:` / `fix(...)` or names a `bug-<id>`, that changes a code
 file that is not a test, and whose message names none of the task's `suggestion <n> - ` lines (work for a line names it; a task
 with other lines has none to name). The run row lists it in `separateFixes`, and the brief has the tester check it on live dev; a
-broken one is a `found-bug` verdict, since no line covers it. Everything else is a repeat and may be skipped as below. On the 14
+broken one is a `found-bug` verdict, since no line covers it. When the lines' own files are unchanged (next paragraph), that same
+brief tells the tester not to test the "Done when" lines again: it tests the fix and writes each line as "pass, reused from
+<request>" with the work commit and landing request to cite (the next reuse reads the latest proof for them); the run row names the
+reused pass in `reused`. Everything else is a repeat and may be skipped as below. On the 14
 merges skipped until then, 9 would have had a tester: more tester runs, on purpose. **Limit:** a fix whose subject says neither
 (`perf:`, `feat:`, plain wording) is not seen as one. A git error starts a tester.
 
@@ -2317,7 +2320,7 @@ merges skipped until then, 9 would have had a tester: more tester runs, on purpo
 files behind it never changed; other code of the task and the "other tester" rules below started them). The earlier pass is
 reused, whatever else the merge changes and even while another tester waits or gave no verdict, only when all of this holds:
 
-- Every line passed as in the first point of the list below, and the latest passing verdict is a `pass` with no held line whose
+- Every line passed as in the first point of the list below (or only red tests elsewhere came since, below), and the latest passing verdict is a `pass` with no held line whose
   run had all of them, in this repo.
 - Every line that is not deferred is a `suggestion <n> - ` line. Its work is the commits naming suggestion `<n>` in the
   task's merged requests and in the developer's since the task's goal (as the brief lists them, under any task).
@@ -2329,11 +2332,19 @@ reused, whatever else the merge changes and even while another tester waits or g
 Anything else, a git or lane error included, is left to the list below. **Limit:** a change in another file that alters what
 the line does (a caller, a config) starts no tester.
 
+**Red tests of other files after a deploy keep the pass** (suggestion 1 of tester-c804427209, 2026-11-30: one line's pass was voided
+by red runs of two test files it never touched, so the next merges got testers for unchanged code). A `returned_after_deploy` reopen
+does not void the pass for this way only, when each such request since the pass is outcome `test_after` with a failed run whose
+failures all have a named test file (`testAfterResult.failingFiles`), none of them among the lines' own files, and no failed live UI
+review. A cut run, an install, plugin or unlocated failure, a UI review return or an unknown request voids it as before. "The other
+way" below is never used after such a return. The skip's reason lists the returns. A pass given after a return voids the passes
+before it. **Limit:** a red test in another file may still be about the line; the lane returns that request to the developer either way.
+
 **The other way**, for any wording, only when all of this holds:
 
 - Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
   deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass
-  (a failed deploy excepted, below).
+  (a failed deploy excepted, below; after a return for red tests only the paragraph above applies).
 - No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
   **Except a docs or test only merge** (suggestion 1 of tester-c6c62bbdb6, 2026-11-30: int-1a22da6a7699b3c47 changed one test line
   and got a tester only because another was out): when git shows no file outside `docs/`, `test/` and `*.md` changed, here and in
@@ -2352,7 +2363,8 @@ wait, again when its tester is due, leaving out its own wait row: a pass posted 
 cost two repeat testers). Its `deploy_failed` reopen says nothing about a line. But its merge got no tester and ships with the next
 deploy, so the skip needs all of: the later request is `deployed`, in the same repo, with the same deploy scope or `full`, and the
 failed merge passes the same two git checks as the later one. Otherwise a tester starts. A pass given after the failure voids the
-passes before it, as before; `returned_after_deploy`, `not_live` and every other reopen still void all of them.
+passes before it, as before; `not_live` and every other reopen still void all of them, and so does `returned_after_deploy` for
+this way (red tests of other files keep a pass only through the lines' own unchanged files, above).
 
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A passed line is not tested again when only other files' tests went red** — a red test run after a deploy no longer cancels a pass whose own code and tests are unchanged, and a tester started for a separate bug fix is told to reuse that proof and test only the fix · area: tester
+
 - **More technical words are caught, and a suggestion that stayed technical says so** — technology names and short forms now count as technical words in every text meant for you; when a suggestion still has no everyday text after three tries, its row says it was not simplified · area: needs-you
 
 - **Sessions no longer look gone for a moment after an action** — every server check that reads the session list now uses the last poll while a new one is due, and a dashboard that connects at that moment gets the list at once · area: sessions

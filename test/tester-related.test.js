@@ -275,7 +275,7 @@ function lineRepo() {
 test('git: a suggestion line\'s own files unchanged since the pass, whatever else the merge does', async () => {
   const x = lineRepo();
   const other = x.merge({ 'brand-new.js': 'n\n', 'app.js': BASE.replace('FIX1', 'changed'), 'docs/n.md': 'x\n' });
-  assert.deepEqual(await x.ask(other), { files: ['parser.js', 'test/parser.test.js'] });
+  assert.deepEqual(await x.ask(other), { files: ['parser.js', 'test/parser.test.js'], work: [{ suggestion: '7', sha: x.work.commit.sha.slice(0, 12), request: x.work.id }] });
   assert.ok(await x.ask(other, { proof: `1. pass, merged by ${x.work.id}` }));   // citing the request is enough
 });
 
@@ -439,4 +439,51 @@ test('worker: when git cannot say whether a merge holds a separate fix, a tester
 test('worker: a separate fix carried by a failed deploy gets a tester from the next deploy', async () => {
   const x = await afterFailedDeploy({ separate: async (o) => (o.mergeSha[0] === '2' ? [{ sha: o.mergeSha, subject: 'fix: carried' }] : []) });
   assert.deepEqual([x.row.unrelated, x.started.length, x.row.separateFixes], [undefined, 2, ['2'.repeat(40)]]);
+});
+
+// 2026-11-30: a pass was voided twice by red tests of other files, and each next merge got a tester for the same unchanged line
+test('red after the deploy: the pass is reused only when every red test is in a named file outside the line\'s own', async () => {
+  const red = (o = {}) => ({ state: 'returned_after_deploy', outcome: 'test_after', testAfterResult: { ok: false, failingFiles: ['test/other.test.js'] }, ...o });
+  for (const [name, q, reused] of [
+    ['red elsewhere', red(), true],
+    ['the line\'s own test is red', red({ testAfterResult: { ok: false, failingFiles: ['test/other.test.js', 'test/parser.test.js'] } }), false],
+    ['a failure with no file', red({ testAfterResult: { ok: false } }), false],
+    ['a UI review return', red({ outcome: 'ui_review' }), false],
+    ['also a failed UI review', red({ uiReviewLive: { verdict: 'fail' } }), false],
+    ['unknown request', null, false],
+  ]) {
+    for (const fix of [false, true]) {
+      const x = lineRepo(), stateDir = tmp('related-red-'), tasks = createTasks({ stateDir }), reqs = [];
+      const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => x.cwd, goalOf: async () => ({ goal: 'G', parts: [SLINE] }),
+        startSession: async () => {}, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), requestsOf: () => reqs,
+        landedOf: async () => x.landed, relate: async () => ({ related: false, why: 'no tested line' }),
+        separate: async ({ mergeSha }) => (fix && mergeSha !== x.work.merge ? [{ sha: mergeSha, subject: 'fix: other' }] : []), log: { error() {} } });
+      const land = (n, mergeSha) => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha }, { final: true, state: 'deployed' });
+      const first = await land(1, x.work.merge);
+      await w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: `1. pass, commit ${x.work.commit.sha.slice(0, 12)}` });
+      if (q) reqs.push({ id: 'int-0000000000r1', ...q });
+      tasks.reopen('T-261129-abc123', { request: 'int-0000000000r1', cause: 'returned_after_deploy' });
+      const row = await land(2, x.merge({ 'app.js': 'z\n' }));
+      const brief = row.promptFile ? readFileSync(row.promptFile, 'utf8') : '';
+      if (!fix) {
+        assert.equal(!!row.unrelated, reused, name);
+        if (reused) assert.match(row.skipped, /unchanged since .*; the red tests after the deploy since are in other files \(int-0000000000r1\)$/);
+        assert.doesNotMatch(brief, /DO NOT TEST/, name);
+      } else {   // the fix still gets its tester; only the brief differs
+        assert.equal(row.started, true, name);
+        assert.equal(row.reused, reused ? first.request : undefined, name);
+        assert.equal(brief.includes(`"pass, reused from ${first.request}"`), reused, name);
+        if (reused) assert.ok(brief.includes(`> suggestion 7: commit ${x.work.commit.sha.slice(0, 12)}, ${x.work.id}`));
+      }
+    }
+  }
+});
+
+test('standing pass: a return after the deploy voids unless asked for, and a later pass voids the older ones', () => {
+  const back = { kind: 'reopened', cause: 'returned_after_deploy', request: 'x1' };
+  const at = (events) => { const red = new Set(); return [standingPass({ lineTexts: LINES, events, runs: RUNS, red }), [...red]]; };
+  assert.equal(standingPass({ lineTexts: LINES, events: [pass(), back], runs: RUNS }), null);
+  assert.deepEqual(at([pass(), back]), ['r1', ['x1']]);
+  assert.deepEqual(at([pass(), back, pass({ covered: [{ line: '1', text: LINES[0] }] })]), [null, []]);
+  assert.deepEqual(at([pass(), back, { kind: 'reopened', cause: 'not_live' }]), [null, ['x1']]);
 });

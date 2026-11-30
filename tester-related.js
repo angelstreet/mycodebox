@@ -1,6 +1,7 @@
 // Stage 5 tester: may a later merge of a task go without a tester (2026-11-30)? Only when every line that is not deferred has passed,
 // no tester is still out since that pass, and the merge changes none of the lines the tested merges wrote. Any doubt starts one.
 import { execFile } from 'node:child_process';
+import { redReturn } from './lane-red-run.js';
 
 const key = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
@@ -13,7 +14,8 @@ export const namingRow = (message, n) => String(message || '').split('\n')
 // for a line by a later hold, deferral or tester reopen of it; any other reopen after the latest pass voids all of them.
 // A failed deploy is the exception when the caller passes `failed`: it says nothing about a line, so the passes stand and its request is
 // listed there (those after the latest pass), for the caller to check its never-judged code. A later pass voids the older ones, as before.
-export function standingPass({ lineTexts = [], deferred = [], events = [], runs = [], failed = null } = {}) {
+// So is a return after the deploy when the caller passes `red`: only redElsewhere() and unchanged line files may then reuse the pass.
+export function standingPass({ lineTexts = [], deferred = [], events = [], runs = [], failed = null, red = null } = {}) {
   const wanted = lineTexts.map((text, i) => ({ text: key(text), n: String(i + 1) })).filter((l) => !deferred.some((d) => d.line === l.n));
   const passed = new Set();
   let last = null;
@@ -21,7 +23,7 @@ export function standingPass({ lineTexts = [], deferred = [], events = [], runs 
     if (e.kind === 'tested') {
       const all = e.verdict === 'pass' ? e.covered || (runs.find((x) => x.kind === 'run' && x.request === e.request)?.lineTexts || []).map((text) => ({ text })) : [];
       const now = [...all, ...(e.passed || [])];
-      if (now.length && failed?.size) { passed.clear(); failed.clear(); }
+      if (now.length && (failed?.size || red?.size)) { passed.clear(); failed?.clear(); red?.clear(); }
       for (const l of now) passed.add(key(l.text));
       if (now.length) last = e.request;
     } else if (e.kind === 'held') for (const l of e.lines || []) passed.delete(key(l.text));
@@ -29,11 +31,17 @@ export function standingPass({ lineTexts = [], deferred = [], events = [], runs 
     else if (e.kind === 'reopened') {
       if (e.cause === 'tester' && e.lineText) passed.delete(key(e.lineText));
       else if (failed && e.cause === 'deploy_failed' && e.request) failed.add(e.request);
+      else if (red && e.cause === 'returned_after_deploy' && e.request) red.add(e.request);
       else passed.clear();
     }
   }
   return last && wanted.length && wanted.every((l) => passed.has(l.text)) ? last : null;
 }
+
+// Pure: is this return only a red test run after the deploy, every failure in a named test file and none of them one of `files`?
+// failingFiles is absent when any failure has no file (lane-red-run.js provableFailures); a failed UI review is about what is on screen.
+export const redElsewhere = (r, files) => redReturn(r) && r.uiReviewLive?.verdict !== 'fail' && !r.uiLateFail
+  && !!r.testAfterResult.failingFiles?.length && !r.testAfterResult.failingFiles.some((f) => files.includes(f));
 
 const run = (cwd, args) => new Promise((resolve, reject) => execFile('git', args, { cwd, timeout: 30000, maxBuffer: 32 * 1024 * 1024 },
   (err, out) => (err ? reject(err) : resolve(String(out)))));
@@ -101,17 +109,19 @@ const SHOWN = 6;
 // The second way to reuse a pass: the passed lines' own code and test files are as they were tested, whatever else the merge changed
 // and whoever else is still out (the files are compared whole, passing merge against this one, so every merge between them counts).
 // A line's files are known only for a "suggestion <n> - " line: those of the commits that name it. `landed` as landedFor gives it,
-// `proof` the passing verdict's. -> { files } when reusable, else null; throws when git cannot tell.
+// `proof` the passing verdict's. -> { files, work: [what the proof cited, per line] } when reusable, else null; throws when git cannot tell.
 export async function lineFilesUnchanged({ cwd, mergeSha, passSha, lines = [], landed = [], proof = '', git = run }) {
   const has = (a, b) => git(cwd, ['merge-base', '--is-ancestor', a, b]).then(() => true, (e) => { if (e.code === 1) return false; throw e; });
   const cited = new Set(String(proof).toLowerCase().match(/\b[0-9a-f]{8,40}\b/g) || []);
-  const files = new Set();
+  const files = new Set(), seen = [];
   for (const text of lines) {
     const n = /^suggestion (\d+) - /.exec(key(text))?.[1];
     if (!n) return null;
     const work = landed.flatMap((m) => m.commits.filter((c) => namingRow(c.message, n)).map((c) => ({ ...c, request: m.id })));
     // the tester must have seen this work: its proof names one of the commits or the request that landed it
-    if (!work.some((c) => String(proof).includes(c.request) || [...cited].some((h) => c.sha.startsWith(h)))) return null;
+    const shown = work.find((c) => String(proof).includes(c.request) || [...cited].some((h) => c.sha.startsWith(h)));
+    if (!shown) return null;
+    seen.push({ suggestion: n, sha: shown.sha.slice(0, 12), request: shown.request });
     const mine = [];
     for (const c of work) {
       if (!await has(c.sha, passSha)) return null;   // newer work on this line: never tested
@@ -123,7 +133,7 @@ export async function lineFilesUnchanged({ cwd, mergeSha, passSha, lines = [], l
   }
   if (!files.size) return null;
   const changed = await git(cwd, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', passSha, mergeSha, '--', ...files]);
-  return changed.trim() ? null : { files: [...files].sort() };
+  return changed.trim() ? null : { files: [...files].sort(), work: seen };
 }
 // A separate bug fix the passes never saw (suggestion 2 of tester-6704601e8c): a commit of this merge that says it fixes something,
 // changes code and names none of the task's "suggestion <n>" lines (work for a line names it). It gets its own tester, whatever lines
