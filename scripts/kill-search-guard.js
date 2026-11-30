@@ -4,7 +4,7 @@
 // Also refused (2026-11-30: a tester's `for p in $(pgrep -f ..); do kill $p; done` ended other sessions' test processes, past its own cwd
 // filter): one command holding BOTH a host-wide search (pgrep, pidof, `ps | grep/awk`, a /proc glob) and a kill of pids it does not spell
 // out (`$p`, `$(..)`, `xargs kill`). A filter inside the loop does not count: the guard cannot tell a right ownership check from a wrong
-// one. So: list first, check, then `kill <pid>` by number.
+// one. So: list first, check, then `kill <pid>` by number. A search inside `<(..)` and a kill in the shell `xargs sh -c` starts count too.
 // Not a sandbox: it reads the Bash command, not what a script file runs, nor pids carried over from an earlier command.
 import { basename } from 'node:path';
 import { shellSegments } from './live-checkout-guard.js';
