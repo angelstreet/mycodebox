@@ -3541,7 +3541,9 @@ doing" and "smaller", a recommendation, "should I do them?", none built.
 beside them, so a slow model call holds neither, the undelivered reminder and the backlog messages. A run is due 5 min after the last one
 began (`<state>/suggestion-sweep.json`): an overdue one starts about 30 s after a dashboard start (`GHOSTY_SUGGESTION_SWEEP_START_MS`), so
 frequent deploys cannot starve it and restarts never make it run more often. One run at a time. What was sent is saved with the item
-(`remindedAt`, `backlogTold`, saved one by one), and no backlog message goes out when the tmux list failed.
+(`remindedAt`, `backlogTold`, saved one by one) only once its event is written (a failed write is tried at the next sweep), and no backlog
+message goes out when the tmux list failed. The 30-min wait after a failed triage of a list is on disk too
+(`<state>/suggestion-triage-failed.json`), so a restart does not call the model again early.
 
 **Owner rule 2026-11-30 (supersedes the doubt, floor and manager paths below):** "if technical opus does, if it is a new feature or impacts the
 frontend in terms of adding or removing i am asked". Verdicts are `<n>: YES | NO | OWNER feature|frontend|floor [proposed yes|no] - why`; Opus

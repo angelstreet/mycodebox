@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A restart no longer shortens the wait after a failed suggestion check, and an unwritten message is not counted as sent** — frequent deploys could call the model again every few minutes, and a reminder that failed to save never went out · area: suggestions
+
 - **A tester's ideas go to the manager** — a tester still lists its improvement ideas after its verdict, but builds none: the approved ones go to the manager, who hands them to a builder session · area: tester
 
 - **The top bar shows the tests under way** — a Testing tile beside Integration counts the testers with no verdict yet and the ones waiting for a restart, leads with the session being tested, and lists them per project; a tap opens the tester. · area: dashboard

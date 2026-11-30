@@ -1731,10 +1731,10 @@ async function tellBacklog() {
   const fresh = (await suggestionBacklog()).filter((b) => !b.told);
   if (!listOk || !fresh.length) return;   // a failed tmux list would call every session gone
   for (const b of fresh.slice(0, 10)) {
-    await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (${String(b.session).startsWith('tester-') ? 'a tester only tests: start a Sonnet builder' : 'the session is gone'})`,
+    const wrote = await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (${String(b.session).startsWith('tester-') ? 'a tester only tests: start a Sonnet builder' : 'the session is gone'})`,
       body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
-      url: '/', priority: 'low' }).catch(() => {});
-    suggestions.backlogTold([b]);   // saved item by item: a restart mid-list repeats none
+      url: '/', priority: 'low' }).catch((e) => { console.error('[suggestions] backlog', e.message); return null; });
+    if (wrote !== null) suggestions.backlogTold([b]);   // null: not written, the next sweep tries again. Saved item by item: a restart mid-list repeats none
   }
 }
 // A Mac approval nobody passed on piles up unseen after its one first event (nine had, 2026-11-30): after a few hours the manager is reminded,
@@ -1748,9 +1748,9 @@ async function remindUndelivered() {
     const done = doneSince(tasks.read(), session, Math.min(...rows.map((x) => x.at || 0)));
     const check = done ? ', but it reported done since: check what it built before sending' : '';
     try {
-      await managerEvents.record({ key: `suggestion-undelivered:${session}`, title: `${session}: approved suggestion(s) ${ns} not delivered after ${hours} h${check}`,
+      const wrote = await managerEvents.record({ key: `suggestion-undelivered:${session}`, title: `${session}: approved suggestion(s) ${ns} not delivered after ${hours} h${check}`,
         body: relayBody(session, `Pass on ${ns}: ${rows.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}`), url: '/', priority: 'default' });
-      suggestions.reminded(rows);
+      if (wrote !== null) suggestions.reminded(rows);   // null: not written
     } catch (e) { console.error('[suggestions] remind', e.message); }   // not marked: tried again on the next sweep
   }
 }

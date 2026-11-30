@@ -12,7 +12,7 @@
 import { roundListText } from './goal-check.js';
 import { testerTriageMessage } from './reflection.js';
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ownerOnly } from './doubt.js';
@@ -268,12 +268,19 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     return { decisions };
   }
   // Start a triage for the session's open items (deduplicated while one runs). -> the promise
-  const failed = new Map();   // session -> { sig, at } of the last failed try: the same items are tried again only after retryMs
+  // session -> { sig, at } of the last failed try: the same items are tried again only after retryMs. On disk: a restart must not retry at once.
+  const failedFile = join(stateDir, 'suggestion-triage-failed.json');
+  const failed = new Map((() => { try { return Object.entries(JSON.parse(readFileSync(failedFile, 'utf8'))); } catch { return []; } })());
+  const saveFailed = () => {
+    for (const [name, f] of failed) if (now() - f.at >= retryMs) failed.delete(name);   // its wait is over
+    try { mkdirSync(stateDir, { recursive: true }); writeFileSync(failedFile, JSON.stringify(Object.fromEntries(failed))); } catch (e) { log.error?.('[triage] failed tries', e.message); }
+  };
+  const noteTry = (name, ok) => { if (ok) { if (!failed.delete(name)) return; } else failed.set(name, { sig: sigOf(name), at: now() }); saveFailed(); };
   const sigOf = (name) => ledger.openOf(name).map((i) => i.n).join(',');
   function triage(name) {
     if (running.has(name)) return running.get(name);
-    const p = run(name).then((r) => { if (r?.error) failed.set(name, { sig: sigOf(name), at: now() }); else failed.delete(name); return r; })
-      .catch((e) => { log.error?.('[triage]', e.message); failed.set(name, { sig: sigOf(name), at: now() }); return { error: e.message }; }).finally(() => running.delete(name));
+    const p = run(name).then((r) => { noteTry(name, !r?.error); return r; })
+      .catch((e) => { log.error?.('[triage]', e.message); noteTry(name, false); return { error: e.message }; }).finally(() => running.delete(name));
     running.set(name, p);
     return p;
   }
