@@ -209,7 +209,7 @@ export const askOpusOnAccounts = (prompt, { accounts, onLimit, ...opts } = {}) =
 
 // ledger: suggestions.js; ask(prompt) -> { ok, text } (Opus); send(name, text) -> Promise (to the session); apply(name, decisions) records yes / no
 // in the ledger (the server's path, with approvedRound); ownerItems(name, rows, decisions) tells the manager the owner rows; mode() 'live' | 'off'.
-export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, onApproved = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
+export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, onRecalled = () => {}, onApproved = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
   const running = new Map();   // session -> promise (one triage at a time per session)
   const record = (e) => {
     try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, 'manager-asks.jsonl'), JSON.stringify({ at: new Date(now()).toISOString(), point: 'suggestion-triage', ...e }) + '\n'); }
@@ -292,6 +292,20 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     }
     return started;
   }
+  // Items already answered once, judged again (Opus, then the second model for its doubts) and recorded under `via`. -> decisions, or null on an error
+  async function judge(session, items, via) {
+    const p = (async () => {
+      const r = await ask(promptOf(items, { session, goal: await goalOf(session), context: ledger.get?.(session)?.context || '' }));
+      if (!r?.ok) return { error: r?.error || 'no reply' };
+      return { decisions: await second(session, decide(items, parseVerdicts(r.text, items))), account: r.account };
+    })();
+    running.set(session, p);
+    let res;
+    try { res = await p; } catch (e) { res = { error: e.message }; } finally { running.delete(session); }
+    if (res.error) { record({ session, verdict: 'error', via, error: String(res.error).slice(0, 200) }); return null; }
+    for (const d of res.decisions) record({ session, n: d.n, text: d.text.slice(0, 200), verdict: d.decision, via, opus: d.opus, why: d.why, ...(d.ownerKind ? { ownerKind: d.ownerKind } : {}), ...(d.fable ? { fable: d.fable } : {}), ...(d.opusWhy ? { opusWhy: d.opusWhy } : {}), ...(d.floor ? { floor: d.floor, floorWords: d.floorWords } : {}), ...(res.account ? { account: res.account } : {}) });
+    return res.decisions;
+  }
   // Owner rule 2026-11-30: the items parked with the owner or the manager before it are judged once more under it (Opus, then the second model
   // for its doubts), at most `max` sessions per call (the 5-min sweep spreads them). Each item is judged once: one kept for the owner is marked.
   // -> [{ session, decisions }]
@@ -300,17 +314,8 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     const out = [];
     for (const { session, items } of ledger.toRejudge().slice(0, max)) {
       if (running.has(session)) continue;
-      const p = (async () => {
-        const r = await ask(promptOf(items, { session, goal: await goalOf(session), context: ledger.get?.(session)?.context || '' }));
-        if (!r?.ok) return { error: r?.error || 'no reply' };
-        return { decisions: await second(session, decide(items, parseVerdicts(r.text, items))), account: r.account };
-      })();
-      running.set(session, p);
-      let res;
-      try { res = await p; } catch (e) { res = { error: e.message }; } finally { running.delete(session); }
-      if (res.error) { record({ session, verdict: 'error', via: 'rejudge-20261130', error: String(res.error).slice(0, 200) }); out.push({ session, error: true }); continue; }   // asked again on the next sweep
-      const { decisions } = res;
-      for (const d of decisions) record({ session, n: d.n, text: d.text.slice(0, 200), verdict: d.decision, via: 'rejudge-20261130', opus: d.opus, why: d.why, ...(d.ownerKind ? { ownerKind: d.ownerKind } : {}), ...(d.fable ? { fable: d.fable } : {}), ...(d.opusWhy ? { opusWhy: d.opusWhy } : {}), ...(d.floor ? { floor: d.floor, floorWords: d.floorWords } : {}), ...(res.account ? { account: res.account } : {}) });
+      const decisions = await judge(session, items, 'rejudge-20261130');
+      if (!decisions) { out.push({ session, error: true }); continue; }   // asked again on the next sweep
       const r = ledger.rejudged(session, decisions);
       logEvent({ type: 'suggestion-rejudged', session, decisions: decisions.map((d) => `${d.n}:${d.decision}`) });
       try { await onReconsidered(session, r.answered, decisions); } catch (e) { log.error?.('[triage] rejudged', e.message); }
@@ -324,5 +329,20 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     }
     return out;
   }
-  return { triage, pending, sweep, reconsider, running: (n) => running.has(n) };
+  // The undelivered approvals a model made before that rule are judged once under it; the ones it gives to the owner are withdrawn (onRecalled).
+  async function recheck({ max = 3 } = {}) {
+    if (mode() !== 'live' || !ledger.toRecheck) return [];
+    const out = [];
+    for (const { session, items } of ledger.toRecheck().slice(0, max)) {
+      if (running.has(session)) continue;
+      const decisions = await judge(session, items, 'recheck-approved');
+      if (!decisions) { out.push({ session, error: true }); continue; }
+      const { recalled } = ledger.rechecked(session, decisions);
+      logEvent({ type: 'suggestion-rechecked', session, decisions: decisions.map((d) => `${d.n}:${d.decision}`), recalled: recalled.map((i) => i.n) });
+      if (recalled.length) { try { await onRecalled(session, recalled); } catch (e) { log.error?.('[triage] recalled', e.message); } }
+      out.push({ session, decisions });
+    }
+    return out;
+  }
+  return { triage, pending, sweep, reconsider, recheck, running: (n) => running.has(n) };
 }
