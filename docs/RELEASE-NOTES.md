@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An automatic answer no longer lands on a permission menu whose cursor was moved** — the menu was recognised only with the cursor on option 1, so a harness message or another session's send could pick an option; a kept result cut by a restart is also no longer typed twice · area: sessions
+
 - **Close a stuck tester reopen with evidence** — the owner or the manager can now close a tester's reopen that no tester can clear any more (mycodebox testers are off), by writing what shows the line holds; a deploy alone still never clears it · area: tester
 
 - **Start a session in the cloud from New session** — a cloud switch in the New session dialog starts a Claude cloud session for the chosen project; cloud sessions started that way show in the left panel as cloud:<name> · area: cloud

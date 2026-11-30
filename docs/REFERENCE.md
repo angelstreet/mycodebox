@@ -3279,7 +3279,8 @@ repository, run by the server in its own clone, one request at a time per repo (
   not from the restart plan or `times.liveAt`, which only a passing `restart-check.js` sets. JSON / kv: `dashboardLoaded=yes|no|unknown`. The message sent before the restart
   says NOT loaded: read the status again before a live check. A result typed later than it was written (a wake kept for a later stop, or a notice parked in
   the send queue behind a draft or a permission prompt) has this sentence read again right before it is typed (`createFreshDashboardText`; suggestion 5,
-  2026-11-30), so one delivered after the restart says loaded. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
+  2026-11-30), so one delivered after the restart says loaded. A kept wake records the re-read text before typing it, so a restart in mid-send that
+  finds it typed clears the wake instead of typing it again. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
 - **Self-deploy keeps the installed `integrate` current (2026-11-30; `refreshCopy` in `integration-lane.js`, lane option `cliCopy`, set by
   `server.js` to `~/.local/bin/integrate` or `$MYCODEBOX_BIN_DIR/integrate`).** After every pull of the live checkout (docs-only too) a plain-file
   copy that differs from `scripts/integrate` is replaced (`sh -n` first, `.bak` kept, installed by rename). A missing copy or a link is left
@@ -3790,6 +3791,8 @@ STATUS table.
   The server's own typing (lane results, harness notes, the manager's sends, quota resume) goes through the draft hold (`draft-hold.js`,
   suggestion 4): at a permission prompt its text waits in the send queue (`send-queued`, `why: permission`) and is typed once the prompt is gone;
   a key that would pick an option is refused (`send-key-refused`); a person-only confirm is never typed by it, not even later.
+  A live menu counts with the cursor on **any** numbered option (`LIVE_MENU` in `person-only.js`; tester reopen, 2026-11-30: with the cursor moved to
+  option 2 the prompt read as no prompt, so an automatic answer and a peer's send were typed into it).
 - **Limits:** `by` is declared by the caller, as for the manager. A live prompt is typed once it settles, not while the session still works.
 
 ### Sessions the manager started (owner, 2026-11-26)
