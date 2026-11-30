@@ -1922,7 +1922,8 @@ Stage 5 of the five stages (`docs/v2/INTEGRATION-LANE.md`). On a final lane noti
 deploy scope, of a request that carries a task id and is not docs-only, `tester-worker.js` briefs a tester that is never the
 developer session: the task's Goal and its "Done when" lines (goal store, the developer's first prompt), uncut with their wrapped
 lines (`lines`, up to 2000 characters each; not the goal check's short labels. A goal stored before `lines` takes them from the start
-record's prompt or handover file that gives the same labels, else the labels), the integration id, branch
+record's prompt or handover file that gives the same labels, an older suggestions round from the suggestion ledger's item
+texts, else the labels), the integration id, branch
 and merge commit. The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
 with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows):
 

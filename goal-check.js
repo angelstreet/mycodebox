@@ -82,12 +82,18 @@ const labelOf = (item) => { const t = unmark(item[0]).replace(/\s+/g, ' '); cons
 const wraps = (line) => /^\s{2,}\S/.test(line || '') && !/^\s*(?:\(?\d+[.)]|[-*•])\s/.test(line);
 export const taskPartsOf = (prompt) => listOf(prompt).map(labelOf);
 export const taskLinesOf = (prompt) => listOf(prompt).map((i) => oneLine(i).slice(0, 2000));
-// A goal stored before `lines` was kept: they come from the first of its prompts that gives the very same labels, else none.
-export function fullLinesOf(entry, texts = []) {
+// A goal stored before `lines` was kept: they come from the first of its prompts that gives the very same labels. A suggestions round has no
+// prompt on disk: each line is rebuilt from the ledger item that gives its label (two different matches: keep the label). Else the labels.
+const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/:/g, ' -')}`;
+export function fullLinesOf(entry, texts = [], items = []) {
   const parts = entry?.parts || [];
   if (entry?.lines?.length === parts.length) return entry.lines;
   for (const t of texts) if (parts.length && JSON.stringify(taskPartsOf(t)) === JSON.stringify(parts)) return taskLinesOf(t);
-  return parts;
+  if (entry?.source !== 'suggestions') return parts;
+  return parts.map((p) => {
+    const found = new Set(items.map(roundLineOf).filter((l) => labelOf([l]) === p).map((l) => oneLine([l])));
+    return found.size === 1 ? [...found][0] : p;
+  });
 }
 // the list's items, each as its first line plus the indented lines that wrap it
 function listOf(prompt) {
@@ -194,7 +200,7 @@ export async function approvedRound({ goals, gate, ledger, name, approved }) {
   const prev = goals.get(name);
   const since = (prev && await gate.closedAt(name, prev.goal)) || prev?.since || null;
   goals.forget(name);
-  const entry = goals.capture(name, `Goal: build the approved improvement suggestions (${list.map((i) => i.n).join(', ')}): ${list.map((i) => i.text).join(' / ')}\nDone when:\n${list.map((i, k) => `${k + 1}. suggestion ${i.n} - ${i.text.replace(/:/g, ' -')}`).join('\n')}`, 'suggestions', { since });
+  const entry = goals.capture(name, `Goal: build the approved improvement suggestions (${list.map((i) => i.n).join(', ')}): ${list.map((i) => i.text).join(' / ')}\nDone when:\n${list.map((i, k) => `${k + 1}. ${roundLineOf(i)}`).join('\n')}`, 'suggestions', { since });
   await gate.drop(name);
   ledger.newRound(name);
   return entry;
