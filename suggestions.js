@@ -446,8 +446,20 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // the one nudge for a reply that answers neither way
   function claimMissing(name, text) { const r = rec(name); if (!r?.asked || r.clear || openOf(r).length || r.missing || textSig(text) === r.asked.sig) return false; r.missing = now(); save(); return true; }
 
+  // A stopped or archived session's suggestions are removed (owner 2026-11-30): every unanswered one (not triaged, or parked with the owner or the
+  // manager) is closed, nothing approved. Approved work it never built stays in the backlog. -> the closed items
+  function closeStopped(name, how = 'stopped') {
+    const r = rec(name), left = [...openOf(r), ...ownerOf(r), ...managerOf(r)];
+    if (!left.length) return [];
+    for (const i of left) Object.assign(i, { answer: 'closed', by: 'server', via: `session-${how}`, answeredAt: now() });
+    note({ session: name, closed: left.map((i) => i.n), how }); save();
+    return left;
+  }
+  // The lists below take live(session): a session that no longer runs shows nothing, also when no stop was recorded (/exit, an older close).
+  // Nothing is written, so a session lost in a crash shows its items again once it runs.
+  const entriesOf = (live) => Object.entries(st.s).filter(([session]) => live(session));
   // every item parked with the owner, across sessions: [{ session, n, text, proposed, why, floor?, at }]
-  const ownerItems = () => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i)).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), at: i.answeredAt })));
+  const ownerItems = (live = () => true) => entriesOf(live).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i)).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), at: i.answeredAt })));
   // the quiet chip lists the parked items and the ones Opus has not answered yet; built, duplicate and answered items never show
   // Two sessions that ask the owner for the same action are asked once (owner / manager 2026-11-29): the later one rides on the first row as `also`,
   // both names visible, and one answer answers both. Only parked items with the same floor (or none) and sameItem() merge; in doubt they stay apart.
@@ -460,12 +472,12 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     }
     return kept;
   };
-  const chipItems = () => Object.entries(st.s).flatMap(([session, r]) => openOf(r).map((i) => ({ session, n: i.n, text: i.text, open: true, at: i.at })))
-    .concat(mergeTwins(ownerItems()));
+  const chipItems = (live = () => true) => entriesOf(live).flatMap(([session, r]) => openOf(r).map((i) => ({ session, n: i.n, text: i.text, open: true, at: i.at })))
+    .concat(mergeTwins(ownerItems(live)));
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
-  const managerItems = () => mergeTwins(Object.entries(st.s).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, chipItems, managerItems, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
+  return { file, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, backlog, backlogTold, closeItem, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

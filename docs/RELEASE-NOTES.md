@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- Suggestions of a closed or archived session are removed from the Suggestions list, including ones already stuck there; nothing is approved. · area: manager
 - **A stopped or archived session leaves "needs you"** — its open questions are closed unanswered and the manager is told · area: manager
 
 - **An open card no longer makes an idle session be captured every second** — opening a card deepens the capture; when the text came back the same, the new depth was not remembered, so the idle pane was captured again on every tick while the card stayed open (3 of 30 live sessions, about 30% of all captures); the depth of each real capture is now kept · area: dashboard
