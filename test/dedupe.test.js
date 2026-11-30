@@ -115,3 +115,17 @@ test('a resized window re-wraps the same stop: still one record', async () => {
   await sleep(300);
   assert.equal(of('stall', 'r9').length, 1);
 });
+
+test('first sight after a restart: a fresh stop never logged is routed; an old one or one of unknown age is not (bug-2af8a4e3)', async () => {
+  const S = pane('Turn 1 is over.\n\n  STATUS: needs-owner: which of the two layouts should I keep?');
+  for (const [name, idleSec] of [['fs-fresh', 8], ['fs-old', 3600], ['fs-unknown', undefined]]) {
+    tick(name, 'done', S, 0, { idleSec });
+    tick(name, 'done', S, 2000, { idleSec });
+    tick(name, 'done', S, 4000, { idleSec });
+  }
+  await sleep(300);
+  assert.equal(of('stall', 'fs-fresh').length, 1, 'the stop made while the dashboard was down is logged and routed');
+  assert.equal(of('stop_caught_after_restart', 'fs-fresh').length, 1);
+  assert.equal(of('stall', 'fs-old').length, 0, 'a stop already sitting there before the restart stays quiet');
+  assert.equal(of('stall', 'fs-unknown').length, 0, 'no pane time: quiet, as before');
+});

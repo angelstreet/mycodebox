@@ -106,6 +106,8 @@ test('close reasons the old code cut at 300 are restored from the journal once; 
 });
 
 test('a negated or conditional "built" is not a report that the item is built (2026-11-30)', () => {
+  for (const t of ["Ask before a yes: you could answer about work that's already done, and a no wouldn't undo it.", 'Skip the parts which are already merged.', 'List what is already shipped on the page.'])
+    assert.equal(saysBuilt(t), false, `${t} (bug-06847111: other work, not this item)`);
   for (const t of ['Nothing is built into the live records.', 'This is not already built.', 'It was never merged, it is not done: nothing got shipped.', 'Wait until it is built.', 'This small fix would help even if no new design is built.', "It isn't already merged.", 'Check it once the page is shipped.'])
     assert.equal(saysBuilt(t), false, t);
   for (const t of ['Built and merged.', 'The check is already built.', 'If you say no I revert it. Already built on a yes.', 'Not needed any more: it was shipped.', 'It was not there before, now merged.', 'Nothing is built for the page; the check got merged.'])
@@ -135,4 +137,13 @@ test('bar-alert item 1, never answered, is open again; every other record stays'
   assert.deepEqual(d.s['bar-alert'].items[1], no);
   assert.deepEqual(d.s['zz-other'], { items: [wrong()], clear: { at: 1, how: 'built' } });
   assert.deepEqual(createSuggestions({ stateDir, log: {} }).openOf('bar-alert').map((i) => i.n), [1], 'a second start changes nothing');
+});
+
+test('tester-0bcef1fce7 item 1, never answered, is open again; other records stay (bug-06847111)', () => {
+  const stateDir = tmp('built-reopen2-'), file = join(stateDir, 'suggestions.json');
+  const wrong = () => ({ n: 1, text: "Say so. Without that, you could answer about work that's already done, and a no wouldn't undo it.", answer: 'built', by: 'session', via: 'listed', built: true, answeredAt: 5 });
+  writeFileSync(file, JSON.stringify({ since: 1, cutMarked: 2, cutWhys: 3, s: { 'tester-0bcef1fce7': { items: [wrong()], clear: { at: 1, how: 'built' } }, 'zz-other': { items: [wrong()], clear: { at: 1, how: 'built' } } } }));
+  const s = createSuggestions({ stateDir, log: {} });
+  assert.deepEqual(s.openOf('tester-0bcef1fce7').map((i) => [i.n, i.answer, i.built]), [[1, undefined, undefined]]);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).s['zz-other'], { items: [wrong()], clear: { at: 1, how: 'built' } });
 });

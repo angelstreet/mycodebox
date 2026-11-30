@@ -174,8 +174,8 @@ export const refOf = (t) => { const m = REF.exec(String(t || '').replace(/[*`"]+
 // The session says the item is already done ("Built and merged", "already built"): never open, never the owner's. "Not built" is not.
 const BUILT = /\b(?:built and merged|built, (?:tested and )?merged|(?:already|now) (?:built|merged|shipped|done)|(?:was|is|got) (?:built|merged|shipped)(?: and merged)?)\b/i;
 // "Nothing is built", "until it is built": a negation or a condition earlier in the same clause makes it no report (2026-11-30: a yes was refused).
-// In doubt the item stays open.
-const BUILT_NEGATED = /\b(?:nothing|not|never|no|none|nor|neither|without|until|unless|before|after|once|when|whether|if)\b|n['’]t\b/i;
+// A relative word ("work that's already done", "parts which are merged") describes other work, not this item (bug-06847111). In doubt the item stays open.
+const BUILT_NEGATED = /\b(?:nothing|not|never|no|none|nor|neither|without|until|unless|before|after|once|when|whether|if|that|which|what|whatever)\b|n['’]t\b/i;
 const CLAUSE_END = /[.!?;:,()\n—–]|\s-\s/;
 export function saysBuilt(t) {
   const s = String(t || '').replace(/[*`]+/g, '');
@@ -270,6 +270,16 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   {
     const r = st.s['bar-alert'];
     const i = r?.items?.find((x) => x.n === 1 && x.answer === 'built' && x.via === 'listed' && x.text?.includes('would help even if no new design is built'));
+    if (i) {
+      for (const k of ['answer', 'by', 'via', 'built', 'answeredAt']) delete i[k];
+      delete r.clear;
+      save();
+    }
+  }
+  // once: tester-0bcef1fce7's item 1 stayed recorded as built from "work that's already done" (bug-06847111). It was never answered: it is open again.
+  {
+    const r = st.s['tester-0bcef1fce7'];
+    const i = r?.items?.find((x) => x.n === 1 && x.answer === 'built' && x.via === 'listed' && x.text?.includes("answer about work that's already done"));
     if (i) {
       for (const k of ['answer', 'by', 'via', 'built', 'answeredAt']) delete i[k];
       delete r.clear;

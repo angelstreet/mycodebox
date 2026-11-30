@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A suggestion that mentions finished work is no longer marked built** — "work that's already done" in an item's text describes other work, so the item stays open for triage; the one item recorded wrongly is open again · area: suggestions
+
+- **A stop made during a dashboard restart is no longer lost** — a session that stopped while the dashboard was restarting now reaches its starter, NEEDS YOU or the fallback like any other stop · area: manager
+
 - **A session whose latest report is refused is no longer closed right after another session closes** — closing one cleared what the check reads, so the next one in the same pass looked fine; a real-server test now covers this decision (suggestion 2) · area: harness
 
 - **Published pages are no longer replaced by accident** — publishing a file whose name matches another session's page is refused unless the name is chosen on purpose, and the last 5 versions of each page are kept · area: pages
