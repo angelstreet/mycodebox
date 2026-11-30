@@ -7,6 +7,9 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **The kill guard sees through more command forms** — `xargs -rn 1 killall`, `xargs ionice -c3 killall` and `stdbuf -o0 pkill node` used to slip past the check that blocks killing every session's processes · area: session guard
+- **A tester run says why the earlier proof was not reused** — when lines that had passed get a tester again, its run entry names the check that stopped the reuse, so nobody has to replay old records to find out · area: tester
+
+- **A folder variable set after moving into a folder no longer counts on later lines** — if the move had failed, the process search could have reached other sessions; stop the command on a failed move first, or keep everything on one chain (suggestion 3) · area: session guard
 
 - **A Codex table reads as one table** — the reader now shows a Codex session from Codex's own conversation log, with the text as written and the earlier conversation; before, it was rebuilt from the terminal, which broke tables into separate boxes · area: reader
 

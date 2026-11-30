@@ -116,12 +116,30 @@ test('a plain statement outside every block still sets the own folder', () => {
   for (const c of [
     `export W=${OWN}; kill $(pgrep -f "$W")`, `cd ${OWN}\nW=${OWN}\nkill $(pgrep -f "$W")`, `set -e; cd x && ls; W=${OWN}; pgrep -f "$W" | xargs kill`,
     `W=${OWN} && kill $(pgrep -f "$W")`, `# note\nW=${OWN}\nfor p in $(pgrep -f "$W/x"); do kill $p; done`,
-    // real commands: the replayed one (`cd x && W=$PWD`, then a subshell), and an assignment after a closed subshell, block or loop
-    `cd ${OWN} && W=$PWD\n( cd frontend && true ) &\nfor p in $(ps -eo pid,args | grep -F "$W/node_modules" | awk '{print $1}'); do kill $p; done`,
+    // real commands: the replayed one (rewritten with `cd x || exit 1`, then a subshell), and an assignment after a closed subshell, block or loop
+    `cd ${OWN} || exit 1; W=$PWD\n( cd frontend && true ) &\nfor p in $(ps -eo pid,args | grep -F "$W/node_modules" | awk '{print $1}'); do kill $p; done`,
     `(sleep 60) & mp=$!; sleep 1; W=$PWD; for p in $(pgrep -f "$W/marker"); do kill $p; done`,
     `if [ -d x ]; then echo; fi; for i in $(seq 3); do echo "$i)"; done; { echo; }; W=${OWN}; kill $(pgrep -f "$W")`,
     `W=${OWN}; while read p; do kill $p; done < <(pgrep -f "$W/x")`, `W=${OWN}; unset X; read -r Y < f; printf '%s\\n' "$W"; kill $(pgrep -f "$W")`,
   ]) assert.equal(killFromSearch(c, { cwd }), null, c);
+});
+
+// suggestion 3 (2026-11-30): `cd x && W=$PWD` was trusted on later lines, where a failed cd leaves W empty
+test('a variable set behind a step that can fail counts only on the same && chain', () => {
+  const kills = ['kill $(pgrep -f "$W/x")', 'pgrep -f "$W/x" | xargs kill'];
+  for (const k of kills) {
+    for (const before of [
+      `cd ${OWN} && W=$PWD\n`, `cd ${OWN} && W=${OWN}; `, `mkdir -p d && W=${OWN}\n`, `set -e; cd x && W=$PWD\n`, `X=$(false) && W=${OWN}\n`,
+      `cd x && W=${OWN} && echo ok\n`, `cd x && W=${OWN} || true; `, `cd x && W=${OWN} && false || `, `cd x && W=${OWN} &\n`,
+      `cd x && W=${OWN} && echo $(date)\n`,
+    ]) assert.ok(killFromSearch(before + k, { cwd }), before + k);
+    for (const before of [
+      `cd ${OWN} && W=$PWD && `, `cd ${OWN} && W=${OWN} && echo ok && `, `cd ${OWN} && W=$PWD && ( cd f && true ) && `,
+      `cd ${OWN} || exit 1; W=$PWD; `, `cd ${OWN} || exit 1\nW=$PWD\n`, `cd ${OWN} || { echo no; exit 1; }\nW=${OWN}\n`, `A=1 && W=${OWN}\n`,
+    ]) assert.equal(killFromSearch(before + k, { cwd }), null, before + k);
+  }
+  const loop = `cd ${OWN} && W=$PWD && for p in $(pgrep -f "$W/x"); do kill $p; done`;
+  assert.equal(killFromSearch(loop, { cwd }), null);
 });
 
 test('a kill of searched pids is refused', () => {
