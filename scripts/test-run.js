@@ -7,7 +7,8 @@
 //                                    origin/main (falls back to full)
 //   TEST_SCOPE=full npm test         the whole suite (npm run test:full)
 //   npm test -- test/a.test.js ...   exactly these files
-// A change under claude-plugin/<name>/ also runs that plugin's own tests (`claude plugin test`), which node cannot run.
+// A change under claude-plugin/<name>/ also runs that plugin's own tests (`claude plugin test`), which node cannot run; the
+// full suite runs every plugin's, so a break with no plugin change (a Claude Code upgrade) shows the same day.
 // A run of BIG_RUN files or more waits for a ticket: a slot file in TEST_SLOT_DIR holding the owner's pid, freed on
 // exit, taken over when that pid is dead. Waiting runs other than the lane's take turns in the order they came. The last ticket is the integration lane's (TEST_LANE=1, set by the lane for the
 // run of a request's turn): every other run shares the first TEST_SLOTS-1, so the lane never waits behind one (2026-11-30:
@@ -92,6 +93,11 @@ export function pluginsOf(changed, root) {
   const hasTests = (d) => { try { return readdirSync(path.join(root, d)).some((f) => /\.test\.tsx?$/.test(f)); } catch { return false; } };
   const dirs = (changed || []).map((f) => /^claude-plugin\/[^/]+(?=\/)/.exec(f)?.[0]).filter(Boolean);
   return [...new Set(dirs)].sort().filter(hasTests);
+}
+export function allPlugins(root) {
+  let names = [];
+  try { names = readdirSync(path.join(root, 'claude-plugin')); } catch { /* no plugins */ }
+  return pluginsOf(names.map((n) => `claude-plugin/${n}/`), root);
 }
 // CLAUDE_BIN, else PATH, else ~/.local/bin: the lane's service PATH does not have the folder Claude Code installs into.
 export function findClaude(env) {
@@ -260,7 +266,7 @@ async function main() {
   const args = process.argv.slice(2).filter((a) => a !== '--');
   let files, why, plugins = [];
   if (args.length) { files = args; why = 'files given'; }
-  else if (process.env.TEST_SCOPE === 'full') { files = all; why = 'TEST_SCOPE=full'; }
+  else if (process.env.TEST_SCOPE === 'full') { files = all; why = 'TEST_SCOPE=full'; plugins = allPlugins(root); }
   else {
     const { base, changed } = changedPaths(root);
     plugins = pluginsOf(changed, root);
