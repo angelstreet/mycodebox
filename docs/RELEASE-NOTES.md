@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The usage page shows its numbers about 2 s sooner, and Jev credits as money** — it stayed on "loading…" until its slowest side feed answered (3.6 to 7.6 s in 15 loads on 2026-11-30), and the credits row read "[object Object]" · area: usage
+
 - `integrate wait` stops when it is killed (it kept polling after SIGTERM), and a request the lane stopped retrying because main stayed red for 24 h now says there is nothing to fix on the branch: request it again once main is green. Client scripts version 19. · area: integration
 
 - **VirtualPyTest retries when its main is broken; testers see earlier verdicts** — a VirtualPyTest request that is red because main itself fails is now queued again by the lane once main moves (lane setting, live since 2026-11-30). A new tester of a task now gets the earlier testers' verdicts, proof and notes in its brief. · area: integration lane

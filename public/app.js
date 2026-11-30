@@ -4574,21 +4574,9 @@ async function openUsagePage() {
       fillOptions();
     };
 
-    const load = async () => {
-      try {
-        const r = await fetch('/api/usage');
-        v.usage = r.ok ? await r.json() : null;
-        if (!r.ok) v.usage = null;
-      } catch { v.usage = null; }
-      v.loaded = true;
-      // the scorecard and the Jev tab feed the tiles and the quality row; either may be missing, so neither blocks the page
-      await Promise.all([
-        fetch('/api/manager/scorecard?days=14').then((r) => (r.ok ? r.json() : null)).then((j) => { v.score = uv.pageScore(j); }).catch(() => {}),
-        fetch('/api/jev-ai').then((r) => (r.ok ? r.json() : null)).then((j) => { v.jev = j; }).catch(() => {}),
-      ]);
-      v.quota = state.quota;
-      if (body.isConnected) paint();
-    };
+    const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null));
+    // the scorecard and the Jev tab feed the quality and credits rows; either may be missing or slow, and neither holds back the page
+    const load = () => uv.loadFeeds(getJson, v, () => { v.quota = state.quota; if (body.isConnected) paint(); });
 
     foot.onclick = (e) => {
       const a = e.target.closest('[data-a]')?.dataset.a;
