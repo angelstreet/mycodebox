@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Copied browser details no longer make a script count as you** — a script on the dashboard's own machine that faked them closed a money question; an answer or approval now counts only from another device, directly or through Tailscale's proxy (a browser on that machine itself needs `GHOSTY_OWNER_LOCAL=allow`) · area: needs-you
+
+- **Testers get a ready-made test dashboard** — one command starts a separate copy with a model login and a stand-in session and removes it afterwards, so testers no longer build their own · area: testing
+
 - **Merged frontend worktrees are removed again** — the cleanup after a merge kept every worktree that held a TypeScript build cache file, which only the daily cleanup treated as a cache · area: disk
 
 - **A finished turn's time is read in Paris time** — the dashboard read the "done 5:58 PM" stamp of an agent as UTC, so a turn that ended an hour ago looked a day old after each restart; idle done testers were never closed because of it · area: sessions

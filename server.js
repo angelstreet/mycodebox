@@ -230,6 +230,7 @@ import { cachedScorecard } from './scorecard.js';
 import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './deploy-runner.js';
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
 import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
+import { ownerPeer, localRule } from './owner-peer.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -1777,7 +1778,22 @@ function ownerAnswered(name, text, via, by = 'owner') {
 }
 // A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.
-const fromOwnerUi = (req, by) => by === DEFAULT_ACTOR && fromDashboard(req.headers);
+const fromOwnerUi = (req, by) => by === DEFAULT_ACTOR && fromOwnerScreen(req);
+// Dashboard headers AND a connection a script on this host cannot have (owner-peer.js). Read once, while the socket is open:
+// some callers ask after the send has landed. Each reason is logged once a minute, so an owner wrongly refused is diagnosable.
+const OWNER_LOCAL = localRule(process.env.GHOSTY_OWNER_LOCAL);
+const ownerScreens = new WeakMap(), ownerPeerLogged = new Map();
+function fromOwnerScreen(req) {
+  if (!ownerScreens.has(req)) {
+    let r = { ok: false };
+    if (fromDashboard(req.headers)) {
+      r = ownerPeer({ remoteAddress: req.socket.remoteAddress, remotePort: req.socket.remotePort, localPort: req.socket.localPort, headers: req.headers }, { rule: OWNER_LOCAL, loopbackOnly: isLoopback(HOST) || HOST === 'localhost' });
+      if (Date.now() - (ownerPeerLogged.get(r.why) || 0) > 60_000) { ownerPeerLogged.set(r.why, Date.now()); console.log(`[owner-screen] ${r.ok ? 'counted' : 'NOT counted'} as the owner's dashboard: ${r.why}`); }
+    }
+    ownerScreens.set(req, r.ok);
+  }
+  return ownerScreens.get(req);
+}
 // The `by` to record for a request that types or relays a note: a caller found in a local pane cannot take another's name.
 // `sender` goes into the journal: `from` = that pane's session, `claimed` = the name it asked for when that was not kept.
 async function whoSends(req, body) {
@@ -3295,6 +3311,7 @@ function originOk(req) {
 const hostAllow = createHostAllow();
 
 async function handleHttp(req, res) {
+  if (req.method !== 'GET' && fromDashboard(req.headers)) fromOwnerScreen(req);   // judged now: the socket may be closed when asked
   if (hostAllow.refuses(req)) return json(res, 421, { ok: false, error: 'this dashboard does not answer to that host name (GHOSTY_ALLOWED_HOSTS adds one)' });
   // Tight CORS — bound to Tailscale only anyway, but be explicit.
   res.setHeader('referrer-policy', 'no-referrer');
@@ -3528,7 +3545,7 @@ async function handleHttp(req, res) {
     return;
   }
   if (p.startsWith('/api/voice/')) {
-    const r = await voice.route({ method: req.method, path: p, query: url.searchParams, readBody: () => readJsonBody(req), owner: fromDashboard(req.headers) });
+    const r = await voice.route({ method: req.method, path: p, query: url.searchParams, readBody: () => readJsonBody(req), owner: fromOwnerScreen(req) });
     if (r) return json(res, r.status, r.body);
   }
   if (req.method === 'GET' && p === '/api/owner-asks') {   // the manager's open questions for the owner (NEEDS YOU strip)
