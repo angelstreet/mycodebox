@@ -33,3 +33,10 @@ export function createDashboardLoad({ liveCheckoutOf, running, startedAt = null,
     return { loaded, running: run, sha, text: dashboardText({ id: r.id, loaded, running: run, startedAt, sha, restart: r.selfDeploy?.restart }) };
   };
 }
+
+// The "Running dashboard: ..." sentence inside a text written earlier, replaced by `now` (dashboardText). No sentence, or no `now`: the text as is.
+const DASH_SENTENCE = /Running dashboard: (?:unknown whether it has loaded the merged code \w*\.|has NOT loaded the merged code [^\n]*?\)\.(?: Read again: integrate status [^\s.]+\.)?|has loaded the merged code \([^)\n]*\)\.)/;
+export function refreshDashboardSentence(text, now) {
+  const t = String(text || '');
+  return now && DASH_SENTENCE.test(t) ? t.replace(DASH_SENTENCE, () => now) : t;
+}

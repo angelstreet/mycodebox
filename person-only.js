@@ -6,24 +6,30 @@ import { PERMISSION_RE } from './stall.js';
 
 const ANSI = /\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 const LIVE_MENU = /^\s*[❯›>]\s*1[.)]\s+\S/m;   // the cursor on option 1 of a menu the CLI draws, not a "1." in the agent's own text
+// Claude Code's plan approval is a permission prompt in other words ("Would you like to proceed? ❯ 1. Yes, and bypass permissions"; tester-78a9de40a6)
+const PLAN_RE = /Would you like to proceed\?|Yes, and (?:bypass permissions|auto-accept edits|manually approve edits)|No, keep planning/i;
+const ANSWER_MAX = 80;                       // a reply to a confirm is short; a harness note that mentions "approved" is not an answer
 const TAIL_LINES = 15;                       // an open prompt sits at the bottom of the pane; one scrolled up was answered
 // the words owner-stop-triage.js reads as a human confirmation (its regex is global, so not shared)
 const CONFIRM_RE = /\b(?:reply|answer|type|send|respond)\s+(?:with\s+)?["'`]?([\w.-]+)["'`]?\s+to\s+confirm\b|\buser_ok\b|\b(?:human|person|owner)(?:'s)?\s+(?:confirm\w*|approval)\b|\bonly (?:from )?(?:a|the) (?:person|human|owner)\b/i;
-const AFFIRM = /^\W*(?:y|yes|yep|ok(?:ay)?|sure|go(?: ahead)?|proceed|confirm(?:ed)?|approved?|accept(?:ed)?|do it|\d+)\b|\buser_ok\b|\bconfirm(?:ed)?\b|\bapprov(?:e|ed)\b/i;
+const CONFIRM_WORD = /\b(?:reply|answer|type|send|respond)\s+(?:with\s+)?["'`]?([\w.-]+)["'`]?\s+to\s+confirm\b/i;   // its own match: user_ok earlier in the line would hide it
+const AFFIRM = /^\W*(?:y|yes|yep|ok(?:ay)?|sure|go(?: ahead)?|proceed|confirm(?:ed)?|approved?|accept(?:ed)?|do it|\d+)\b|\buser_ok\b/i;   // a reply that opens with an approval; "I raised your confirm to the owner" is a note
 
 // Pure: the pane's text -> 'a permission prompt' when the CLI shows one now, else null
 export function permissionPrompt(pane = '') {
   const tail = String(pane || '').replace(ANSI, '').split('\n').filter((l) => l.trim()).slice(-TAIL_LINES).join('\n');
-  return LIVE_MENU.test(tail) && PERMISSION_RE.test(tail) ? 'a permission prompt' : null;
+  return LIVE_MENU.test(tail) && (PERMISSION_RE.test(tail) || PLAN_RE.test(tail)) ? 'a permission prompt' : null;
 }
 
-// Pure: a stop's question and a send -> true when the send would answer a person-only confirm
+// Pure: a stop's question (whatever the session's state: a text stop reads 'done') and a send -> true when the send would answer a person-only confirm
 export function answersConfirm(question, payload = {}) {
-  const m = String(question || '').match(CONFIRM_RE);
-  if (!m) return false;
+  const q = String(question || '');
+  if (!CONFIRM_RE.test(q)) return false;
+  const word = q.match(CONFIRM_WORD)?.[1];
   if (payload.key !== undefined) return true;   // a menu key or Enter on that stop
-  const keys = String(payload.keys || '');
-  return AFFIRM.test(keys) || (!!m[1] && new RegExp(`(?:^|\\W)${m[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\W|$)`, 'i').test(keys));
+  const keys = String(payload.keys || '').trim();
+  if (keys.length > ANSWER_MAX) return false;
+  return AFFIRM.test(keys) || (!!word && new RegExp(`(?:^|\\W)${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\W|$)`, 'i').test(keys));
 }
 
 export const personOnlyRefusal = (session, what) => `${session} is at ${what}: only the owner answers it, on the dashboard. Do not answer it for them: `

@@ -1,5 +1,7 @@
 """scripts/live_check.py play(): a status change reaches the page as a live one (the 'needs you' toast fires on working -> stopped, never on the
-first list), and nothing reaches the fixture server but reads."""
+first list), and nothing reaches the server but reads. With no argument it runs on the fixture server; `live_check_play.py <dashboard url>
+[<shot dir>]` plays the same rows against the code a running dashboard serves, through the live_check gate (no write reaches it, no live status
+or session list gets in, no live card is opened; suggestion 6, 2026-11-30)."""
 import sys
 import time
 from pathlib import Path
@@ -16,7 +18,13 @@ STOP = {'state': 'waiting', 'agent': 'claude', 'cmd': 'claude', 'priority': 'P2'
 WATCH = """window.__seen = []; new MutationObserver(() => document.querySelectorAll('.toast,#toast,[class*=toast]').forEach((e) => {
   const t = e.innerText.trim(); if (t && !window.__seen.includes(t)) window.__seen.push(t); })).observe(document.body, { subtree: true, childList: true, characterData: true })"""
 
-server, url = start()
+url = sys.argv[1] if len(sys.argv) > 1 else None
+shots = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+server = None
+if not url:
+    server, url = start()
+if shots:
+    shots.mkdir(parents=True, exist_ok=True)
 with live_check(url, status={'zz-play': WORK}) as c:
     c.fake('/api/sessions', {'sessions': [{'name': 'zz-play', 'cmd': 'claude'}], 'status': {'zz-play': WORK}})
     c.goto()
@@ -28,9 +36,14 @@ with live_check(url, status={'zz-play': WORK}) as c:
     c.play([{'zz-play': STOP}], gap_ms=2500)
     seen = c.page.evaluate('window.__seen')
     assert any('zz-play' in t and 'needs you' in t for t in seen), seen
-    assert not [s for s in server.seen if not s.startswith('GET ')], server.seen
+    if shots:
+        c.page.screenshot(path=str(shots / 'play.png'))
+    if server:
+        assert not [s for s in server.seen if not s.startswith('GET ')], server.seen
+    assert not c.blocked, c.blocked   # the page wrote nothing (live_check answered it here)
     assert not c.errors, c.errors
-server.shutdown()
+if server:
+    server.shutdown()
 try:
     with live_check(url, mute_ws=False) as c:
         c.page.set_content('<p>no dashboard</p>')

@@ -145,7 +145,7 @@ import { createTasks, newTaskId, followUpHint } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
 import { liveFromLog, readCommit } from './live-version.js';
-import { createDashboardLoad } from './dashboard-load.js';
+import { createDashboardLoad, refreshDashboardSentence } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
 const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
@@ -1178,7 +1178,7 @@ const historyStarting = new Set();   // names being created right now: the tick 
 const historyLog = (rec) => history.append(rec).catch((e) => console.error('[history]', e.message));   // history never breaks a session action
 const layoutStore = createLayoutStore({ file: join(STATE_DIR, 'layout.json') });   // order / pins / groups of the session list
 const sendQueue = createSendQueue({ file: join(STATE_DIR, 'send-queue.json') });   // when:'idle' sends parked while a session is busy (send-queue.js)
-const draftHold = createDraftHold({ hasDraft: boxHasText, queue: sendQueue, log: (e) => logEvent(e) });
+const draftHold = createDraftHold({ hasDraft: boxHasText, queue: sendQueue, log: (e) => logEvent(e), personOnly: (s, send) => personOnlyNow(s, send) });
 const turnMeter = createTurnMeter({ ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl') });   // elapsed + tokens of a finished turn, shown with its STATUS line (turn-meter.js)
 const usage = createUsage({ file: usageFile(process.env, STATE_DIR) });   // USAGE_SUMMARY overrides the path
 const usageBehind = createBehindCheck({ cwd: dirname(fileURLToPath(import.meta.url)) });
@@ -1283,6 +1283,8 @@ const pendingWakes = createPendingWakes({
   // a kept wake older than a minute goes to a session idle at its prompt (done or idle, no wait reason, nothing typed, no menu): the stop it waited for already happened
   canSoon: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
   whyNot: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
+  // an integration result kept for a later stop: its "Running dashboard" sentence is read again when it is typed (suggestion 5)
+  refresh: async (e) => { const id = /^integration:([^:]+):/.exec(e.key)?.[1], r = id && integrationLane.get(id), d = r && await dashboardLoad(r); return refreshDashboardSentence(e.text, d?.text); },
   exists: (session) => sessionExists(session),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
@@ -1432,6 +1434,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   // gone only when the tmux list was read and the name is neither a tmux session nor a Mac one
   sessionGone: async (name) => { if (String(name).startsWith('mac:') || remote.owns(name)) return false; const live = await runningSession(); return !live(name); },
   landedOf: (q) => integrationLane.landedFor(q),
+  itemsOf: (dev) => suggestions.get(dev)?.items || [],
   onAbandoned: (a) => managerEvents.record({ key: `tester-abandoned:${a.part.id}`, title: `${a.task}: unlanded request ${a.part.id} looks abandoned (a tester started)`, priority: 'default', url: '/?integration=1',
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
@@ -1585,7 +1588,7 @@ function suggestionHold(name, text, doneAt = null) {
 const suggestionTriageMode = () => { try { return readManagerConfig().suggestionTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
 // Another session with the same fix approved or in progress (dup-approved.js): one Sonnet read per approved round, beside the approval, and
 // the session is told. manager.json `suggestionDupCheck` live (default) | off.
-const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, logEvent: (e) => logEvent(e),
+const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, logEvent: (e) => logEvent(e), link: (name, matches) => suggestions.linkSame(name, matches),
   mode: () => { try { return readManagerConfig().suggestionDupCheck === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
   ask: (prompt) => askOpusOnAccounts(prompt, { system: DUP_SYSTEM, model: 'sonnet', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-dup-check'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the duplicate-work check' }).catch(() => {}); } }),
   send: async (name, text) => {
@@ -1878,11 +1881,16 @@ async function whoSends(req, body) {
   return { by, sender: { ...(found ? { from: found.session } : {}), ...(by !== claimed ? { claimed } : {}) } };
 }
 // A permission prompt or a person-only confirm is the owner's: no agent (starter, manager, peer) answers it through the API (person-only.js).
+// What only a person answers in the pane right now (person-only.js): a live permission prompt, or a waiting stop's person-only confirm this send answers
+async function personOnlyNow(session, send = {}) {
+  if (permissionPrompt(await capturePane(session, 60).catch(() => ''))) return 'a permission prompt';
+  const st = (latest || lastPolled)?.status?.[session];
+  // any stop, not only 'waiting': a needs-owner / needs-manager text stop reads 'done' (tester-78a9de40a6); a working session has no open stop
+  return st && st.state !== 'working' && answersConfirm(st.stall?.question, send) ? 'a person-only confirm' : null;
+}
 async function guardPersonOnly(req, session, by, payload) {
   if (fromOwnerUi(req, by)) return;
-  const st = (latest || lastPolled)?.status?.[session];
-  const what = permissionPrompt(await capturePane(session, 60).catch(() => ''))
-    || (st?.state === 'waiting' && answersConfirm(st.stall?.question, payload) ? 'a person-only confirm' : null);
+  const what = await personOnlyNow(session, payload);
   if (!what) return;
   logEvent({ type: 'send-refused', session, by, reason: what });
   throw httpError(409, personOnlyRefusal(session, what));
@@ -4473,6 +4481,8 @@ const voice = createVoice({
     const owner = by === VOICE_BY;   // the owner speaking; anything else is a script (voice.js)
     // refused, not queued: voice.js tells its caller what happened, and a held answer would be reported as sent
     if (!owner && await liveDraft(session)) throw httpError(409, "a person's unsent text is in the input box; nothing was sent");
+    const only = owner ? null : await personOnlyNow(session, answer.key != null ? { key: answer.key } : { keys: answer.text || '' });   // a script is not the owner speaking
+    if (only) { logEvent({ type: 'send-refused', session, by, reason: only }); throw httpError(409, personOnlyRefusal(session, only)); }
     const typedBy = owner ? 'owner' : by;
     const out = answer.key != null ? await sendKey(session, String(answer.key), { by: typedBy }) : await sendKeys(session, answer.text || '', true, { by: typedBy });
     logSend(session, by, answer.key != null ? { key: answer.key } : { keys: answer.text });
@@ -4759,7 +4769,7 @@ async function sendQueueTick(status) {
       status: (s) => status?.[s] ?? (latest || lastPolled)?.status?.[s],
       isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
-      hasDraft: liveDraft,
+      hasDraft: async (s) => (await liveDraft(s)) || !!permissionPrompt(await capturePane(s, 60).catch(() => '')),   // a queued note waits for the prompt to go too
       deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
       onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },
       onError: (e, err) => console.error('[send-queue]', e.session, err.message),

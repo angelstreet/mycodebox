@@ -1,10 +1,12 @@
 // Rule (g) of scripts/session-guard-hook.js: every kill rule of the shared host, tested here.
 // Refused: `killall`, and a `pkill` not tied to a parent, a session or its own process group (`-g 0`, `-g $$`) whose patterns are not all paths (2026-10-20: `pkill -f "node --test"`
-// ended the integration lane's run). The untracked ~/.claude/hooks/kill-guard.py holds these two as well and stays wired as a backup.
+// ended the integration lane's run). ~/.claude/hooks/kill-guard.py (a copy of scripts/kill-guard-backup.py) holds these two as well and stays wired as a backup.
 // Also refused (2026-11-30: a tester's `for p in $(pgrep -f ..); do kill $p; done` ended other sessions' test processes, past its own cwd
 // filter): one command holding BOTH a host-wide search (pgrep, pidof, `ps | grep/awk`, a /proc glob) and a kill of pids it does not spell
 // out (`$p`, `$(..)`, `xargs kill`). A filter inside the loop does not count: the guard cannot tell a right ownership check from a wrong
 // one. So: list first, check, then `kill <pid>` by number. A search inside `<(..)` and a kill in the shell `xargs sh -c` starts count too.
+// A `$W` counts as the own folder only if every place that sets W is a plain statement that surely ran in this shell (plainAssigns) and
+// nothing else in the command can change or drop it; anything the guard cannot prove is refused.
 // Not a sandbox: it reads the Bash command, not what a script file runs, nor pids carried over from an earlier command.
 import { basename } from 'node:path';
 import { shellSegments } from './live-checkout-guard.js';
@@ -24,12 +26,13 @@ function findRuns(args) {
 }
 
 // every simple command the line shows, in order, also inside heredoc scripts, `$(..)`, `<(..)`, `bash -c`, `eval`, `ssh` to this box,
-// what `find -exec` runs and the shell `xargs` starts. `from`: { fed: run by xargs, so its words are the lines piped in; piped: inside a `<(..)` }
+// what `find -exec` runs and the shell `xargs` starts. `from`: { fed: run by xargs, so its words are the lines piped in; piped: inside a `<(..)`;
+// child: in another shell (`bash -c`, a heredoc script, ssh), which does not get this command's variables unless they are exported }
 function commands(cmd, depth = 0, out = [], from = {}) {
   const { outer, scripts } = splitHeredocs(cmd);
   const inner = (text, more) => { if (depth < 3) commands(String(text).replace(/\0/g, '$'), depth + 1, out, { ...from, ...more }); };
   const one = (words, op) => {
-    const assign = (name, value) => out.push({ assign: name, value });
+    const assign = (name, value) => out.push({ ...from, assign: name, value });
     let [first, ...args] = noRedirects(unwrap(words, assign));
     while (basename(first || '') === 'setsid') {
       const at = args.findIndex((w) => !w.startsWith('-'));
@@ -40,15 +43,16 @@ function commands(cmd, depth = 0, out = [], from = {}) {
     const shellAt = bin === 'xargs' ? args.findIndex((w) => SHELL.test(basename(w))) : SHELL.test(bin) ? -1 : null;
     if (shellAt !== null) {   // `sh -c <script>`, itself or as what xargs runs
       const at = args.findIndex((w, i) => i > shellAt && /^-\w*c$/.test(w));
-      if (at >= 0 && args[at + 1]) inner(args[at + 1], bin === 'xargs' ? { fed: true } : {});
+      if (at >= 0 && args[at + 1]) inner(args[at + 1], { child: true, ...(bin === 'xargs' && { fed: true }) });
     }
     else if (bin === 'eval') inner(args.join(' '));
-    else if (bin === 'ssh') { const there = sshHere(args); if (there) inner(there.join(' ')); }
+    else if (bin === 'ssh') { const there = sshHere(args); if (there) inner(there.join(' '), { child: true }); }
     else if (bin === 'find') for (const run of findRuns(args)) one(run, op);
   };
   for (const { words, op } of shellSegments(outer)) one(words, op);
   const procs = [], subs = substitutions(outer, procs);
-  for (const text of [...scripts, ...subs]) inner(text);
+  for (const text of scripts) inner(text, { child: true });
+  for (const text of subs) inner(text);
   for (const text of procs) inner(text, { piped: true });
   return out;
 }
@@ -83,15 +87,71 @@ const ownPath = (text, cwd) => /\$\{?PWD\b|\$\(pwd\b/.test(text) || (cwd.length 
 // `$W`, `${W}` -> the value, for the variables in `vars`. A single-quoted `$` (\0 here) stays text, as in the shell
 const expand = (text, vars) => text.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, a, b) => vars.get(a || b) ?? all);
 
-// the variables that, before command `end`, hold only this session's folder: `W=/home/u/wt; pgrep -f "$W/x"`
+// how many `if` / loop / `case` / `{` blocks a simple command opens (+) or closes (-): keywords count only where the shell reads them
+function blocks(words) {
+  let n = 0;
+  for (const w of words) {
+    if (/^(?:if|while|until|\{)$/.test(w)) n++;
+    else if (/^(?:for|case|select)$/.test(w)) return n + 1;   // the words after these are names and values
+    else if (/^(?:fi|done|esac|\})$/.test(w)) n--;
+    else if (!/^(?:then|do|else|elif|!|time)$/.test(w) && !w.endsWith('(') && w !== 'function') break;
+  }
+  return n;
+}
+
+// how often each name is set by a statement that surely ran in this shell: nothing but `NAME=value`, outside every block, subshell,
+// function and `$(..)`, not after `||` or a pipe, not piped or in the background. After `&&` only behind setup steps (`cd x && W=$PWD`)
+function plainAssigns(cmd) {
+  const count = new Map();
+  let before = ';', setup = true, block = 0, paren = 0, cases = 0;
+  for (const { words, op, bg } of shellSegments(splitHeredocs(cmd).outer)) {
+    const sets = words[0] === 'export' ? words.slice(1) : words, assignsOnly = sets.every((w) => /^\w+=/.test(w));
+    const sure = before === ';' || (before === '&&' && setup);
+    if (!block && !paren && sure && (op === ';' || op === '&&') && !bg && assignsOnly && !sets.some((w) => /\$\(|`/.test(w))) {   // a value a command prints is unknown (`$(pwd)` is read before)
+      for (const w of sets) { const name = w.slice(0, w.indexOf('=')); count.set(name, (count.get(name) || 0) + 1); }
+    }
+    setup = sure && (assignsOnly || /^(?:cd|mkdir|set)$/.test(words[0]));
+    before = op;
+    block = Math.max(0, block + blocks(words));
+    // `(` and `)` come as words of their own; a `$(` or `f(` that the splitter cut leaves one open until its `)`
+    const text = words.join(' ');
+    cases = Math.max(0, cases + (words.includes('case') ? 1 : words[0] === 'esac' ? -1 : 0));   // a pattern's `)` closes nothing
+    paren = Math.max(0, paren + (text === ')' ? (cases ? 0 : -1) : Math.max(0, text.split('(').length - text.split(')').length)));
+  }
+  return count;
+}
+
+// builtins that set or drop a variable they name in a word of its own: `unset W`, `read -r W`, `printf -v W`, `declare W`
+const SETTER = /^(?:unset|read|mapfile|readarray|printf|getopts|for|select|declare|typeset|local|readonly|let|wait)$/;
+
+// can anything but a plain statement change `name` somewhere in the command?
+function changedElsewhere(list, name) {
+  const assigns = new RegExp(`^${name}(?:\\+|\\[[^\\]]*\\])?=`), steps = new RegExp(`^(?:\\+\\+|--)${name}\\b|^${name}(?:\\+\\+|--|[-+*/%&|^]=)`);
+  let seen = 0;
+  for (const { words = [] } of list) {
+    const setter = words.some((w) => SETTER.test(w));
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (assigns.test(w)) seen++;
+      if (steps.test(w) || (w === name && /^(?:[-+*/%&|^]?=|\+\+|--)$/.test(words[i + 1] || ''))) return true;   // `(( W++ ))`
+      if (setter && (w === name || w === `-v${name}` || w.startsWith(`${name}[`))) return true;
+    }
+  }
+  return seen !== list.plain.get(name);
+}
+
+// the variables that, at command `end`, surely hold only this session's folder: `W=/home/u/wt; pgrep -f "$W/x"`
 function ownVars(list, end, cwd) {
   const vars = new Map(), other = new Set();
-  for (const { assign, value, bin, args } of list.slice(0, end)) {
-    if (assign) { const v = expand(value, vars); if (ownPath(v, cwd)) vars.set(assign, v); else other.add(assign); }
-    else if (bin === 'for') other.add(args[0]);
-    else if (bin === 'read') for (const w of args) other.add(w);
+  if (list[end]?.child) return vars;
+  // a sourced file or an `eval` of text built at run time can set any variable
+  if (list.some(({ bin, args }) => { const run = bin === 'builtin' ? args[0] : bin; return run === 'source' || run === '.' || (run === 'eval' && /[$`\0]/.test(args.join(' '))); })) return vars;
+  for (const { assign, value } of list.slice(0, end)) {
+    if (!assign || other.has(assign)) continue;
+    const v = expand(value, vars);
+    if (!changedElsewhere(list, assign) && ownPath(v, cwd)) vars.set(assign, v);
+    else { other.add(assign); vars.delete(assign); }
   }
-  for (const name of other) vars.delete(name);   // set to anything else anywhere before: not provably its own
   // `$(..)` commands come last in `list`, so the text decides too: used before it is first set, it was something else (or empty) there
   for (const name of vars.keys()) { const used = list.text.search(new RegExp(`\\$\\{?${name}\\b`)); if (used >= 0 && used < list.text.search(new RegExp(`\\b${name}=`))) vars.delete(name); }
   return vars;
@@ -157,7 +217,7 @@ function xargsRuns(args) {
 export function killFromSearch(cmd, { cwd = '' } = {}) {
   if (!/\b(?:kill|pkill|killall)\b/.test(cmd)) return null;
   const text = String(cmd).replace(/\b(\w+)=("?)\$\(pwd\)\2/g, '$1=$$PWD');   // `W=$(pwd)`: the splitter would lose the assignment
-  const list = Object.assign(commands(text), { text });
+  const list = Object.assign(commands(text), { text, plain: plainAssigns(text) });
   for (let i = 0; i < list.length; i++) {
     const { bin, args } = list[i];
     if (bin === 'killall') return { killall: `killall ${args.join(' ')}`.trim() };

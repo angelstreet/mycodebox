@@ -27,7 +27,7 @@ export function shellSegments(cmd) {
     else if (ch === '|' && c[i + 1] === '|') { end('||'); i++; }
     else if (ch === ';' || ch === '\n') end(';');
     else if (ch === '|') end('|');
-    else if (ch === '&' && !/[<>]/.test(c[i - 1] || '') && c[i + 1] !== '>') end(';');
+    else if (ch === '&' && !/[<>]/.test(c[i - 1] || '') && c[i + 1] !== '>') { end(';'); if (out.length) out.at(-1).bg = true; }
     else if ((ch === '(' && w === null) || (ch === ')' && !(w || '').includes('$('))) { end(';'); out.push({ words: [ch], op: ';' }); }
     else if (ch === ' ' || ch === '\t') word();
     else w = (w ?? '') + ch;

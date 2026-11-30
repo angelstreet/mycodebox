@@ -8,6 +8,18 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Stopping processes by group is allowed only for a session's own group** — the guard accepted any group number, so one command could end another session's processes (suggestion 2) · area: session guard
 
+- **A merge result delivered late says whether the dashboard runs it now** — a result kept until the session stops is checked again just before it is typed, so it no longer says the new code is not loaded when the dashboard already restarted on it · area: integration
+
+- **The kill guard trusts a folder variable only when it surely still holds your folder** — a variable that was emptied again, or set where the setting does not carry over (a subshell, a skipped branch, another shell), no longer lets a search-and-kill through · area: session guard
+
+- **The backup kill guard no longer blocks plain text** — a script being written or a message that only mentions `pkill` or `killall` passes, while commands a shell really runs are still checked; the backup is now version-controlled and tested (suggestion 1) · area: session guard
+
+- **A left process no longer stalls a test run after its plugin tests** — the runner waits 5 s for plugin-test output after an exit, then goes on to its cleanup, and ends plugin tests that ignore a cut. · area: tests
+
+- **A tester is shown the right merge when another session built the item** — the brief also searches under the other session's suggestion number when the duplicate-work check matched the two items. · area: harness
+
+- **Only the owner answers a permission prompt or a person-only confirm, whatever the path** — the plan approval prompt now counts, a confirm asked in a finished reply is protected too, scripts on the voice answer are refused, and the server's own automatic messages wait until a permission prompt is gone instead of typing into it · area: sessions
+
 - **The kill guard also stops a broad `pkill` or `killall` run through `find -exec`** — `find . -exec pkill node \;` used to slip past and could end other sessions' processes (suggestion 1) · area: session guard
 
 - **More ways of saying "waiting for another session's merge" are understood** — saying whose merge it is after the word merge could still queue your own unfinished work; it is now a plain wait · area: integration lane
@@ -96,7 +108,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Published pages are no longer replaced by accident** — publishing a file whose name matches another session's page is refused unless the name is chosen on purpose, and the last 5 versions of each page are kept · area: pages
 
-- **The merge status now says whether the test after a deploy passed or failed** — before, a pass left no trace there and a session had to read the lane's raw records; the list also marks pending, passed or failed (suggestion 2) · area: testing
+- **The merge status now says whether the test after a deploy passed or failed** — before, a pass left no trace there and a session had to read the lane's raw records; the list also marks pending, passed or failed, and says when a failed one was later marked landed (suggestion 2) · area: testing
 
 - **A manager question shows in full** — "You decide", "Why you" and "If you do nothing" are no longer hidden in a small scroll box above the answer buttons; on a short screen the whole popup scrolls. · area: needs-you
 

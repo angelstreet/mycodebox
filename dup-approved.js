@@ -75,7 +75,9 @@ export function dupMessage(matches, { now = Date.now() } = {}) {
 }
 
 // sessions(): the ledger's records; ask(prompt) -> { ok, text }; send(name, text) -> Promise; mode() 'live' | 'off'.
-export function createDupCheck({ sessions, ask, send, mode = () => 'live', logEvent = () => {}, now = Date.now, log = console } = {}) {
+// link(name, matches) keeps each match on the ledger: the session may stand down and report the other's commit, which names the other's
+// number, and its tester's brief has to find that merge (tester-worker.js).
+export function createDupCheck({ sessions, ask, send, link = () => {}, mode = () => 'live', logEvent = () => {}, now = Date.now, log = console } = {}) {
   // -> { matches } | { skipped } | { error }; never throws
   async function check(name, approved) {
     try {
@@ -87,7 +89,10 @@ export function createDupCheck({ sessions, ask, send, mode = () => 'live', logEv
       if (!r?.ok) { logEvent({ type: 'suggestion-dup-error', session: name, error: String(r?.error || 'no reply').slice(0, 200) }); return { error: r?.error || 'no reply' }; }
       const matches = parseReply(r.text, rows);
       logEvent({ type: 'suggestion-dup-check', session: name, items: rows.map((x) => x.n), compared: rows.reduce((s, x) => s + x.candidates.length, 0), matches: matches.map((m) => `${m.n}=${m.other.session}:${m.other.n}`) });
-      if (matches.length) await send(name, dupMessage(matches, { now: now() }));
+      if (matches.length) {
+        link(name, matches.map((m) => ({ n: m.n, session: m.other.session, m: m.other.n, since: m.other.answeredAt })));
+        await send(name, dupMessage(matches, { now: now() }));
+      }
       return { matches };
     } catch (e) { log.error?.('[dup-check]', e.message); logEvent({ type: 'suggestion-dup-error', session: name, error: String(e.message).slice(0, 200) }); return { error: e.message }; }
   }

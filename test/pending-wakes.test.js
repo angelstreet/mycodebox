@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPendingWakes, MAX_ATTEMPTS } from '../pending-wakes.js';
+import { refreshDashboardSentence } from '../dashboard-load.js';
 import { createIntegrationNotify } from '../integration-notify.js';
 import { eventNote } from '../lease-source.js';
 import { tmp } from './helpers-tmp.js';
@@ -133,4 +134,25 @@ test('the sweep types a wake kept soonMs into a session idle at its prompt, even
   assert.equal(await pw.sweep(), 1);
   assert.deepEqual(w.sent.map((x) => x.text), ['Integration int-9: deployed']);
   assert.equal(pw.has('s1'), false);
+});
+
+// suggestion 5: a result kept across a restart said "has NOT loaded the merged code" while the dashboard already ran it.
+test('a kept wake is read again right before it is typed; a failing refresh types the kept text', async () => {
+  const w = world();
+  let now = 'Running dashboard: has loaded the merged code (runs bbbbbbbbbbbb, started 20:16:35 UTC).';
+  const pw = w.mk({ refresh: async (e) => refreshDashboardSentence(e.text, now) });
+  const old = 'Integration int-9: merged. Running dashboard: has NOT loaded the merged code aaaaaaaaaaaa (runs cccccccccccc, started 19:00:00 UTC; restart pending, do not check it live yet). Read again: integrate status int-9. Next line.';
+  pw.add({ session: 's', key: 'integration:int-9:deployed:s', text: old });
+  w.stopped = true; await pw.onStop('s');
+  assert.equal(w.sent.length, 1);
+  assert.equal(w.sent[0].text, `Integration int-9: merged. ${now} Next line.`);
+  const pw2 = w.mk({ refresh: async () => { throw new Error('git failed'); } });
+  pw2.add({ session: 's', key: 'integration:int-10:deployed:s', text: old });
+  await pw2.onStop('s');
+  assert.equal(w.sent[1].text, old);
+  assert.ok(w.logs.some((l) => l.type === 'pending_wake_refresh_failed'));
+  now = null;
+  assert.equal(refreshDashboardSentence(old, now), old, 'nothing known now: the kept sentence stays');
+  for (const s of ['Running dashboard: unknown whether it has loaded the merged code aaaaaaaaaaaa.', 'Running dashboard: has loaded the merged code (runs aaaaaaaaaaaa).'])
+    assert.equal(refreshDashboardSentence(`x. ${s} y.`, 'NEW.'), 'x. NEW. y.');
 });

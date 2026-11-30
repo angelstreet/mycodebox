@@ -6,6 +6,8 @@ import { createTesterWorker, testerBrief, namingRow, LANDED_MAX } from '../teste
 import { taskLinesOf, taskPartsOf } from '../goal-check.js';
 import { createTasks } from '../tasks.js';
 import { tmp } from './helpers-tmp.js';
+import { createSuggestions } from '../suggestions.js';
+import { createDupCheck } from '../dup-approved.js';
 import { readFileSync } from 'node:fs';
 
 const R = { id: 'int-1a2290000000abcd2', repo: 'mycodebox', branch: 'fix/other', state: 'deployed', deployScope: 'server', task: 'T-261130-abc123', session: 'dev-1', mergeSha: 'b'.repeat(40) };
@@ -61,5 +63,37 @@ test('worker: asks the lane for the task, the developer and the time of its goal
     assert.deepEqual(asked, [{ task: R.task, session: 'dev-1', sinceMs: Date.parse('2026-11-30T10:52:59.000Z') }]);
     assert.equal(started.length, 1);
     assert.equal(readFileSync(started[0].promptFile, 'utf8').includes('> line 1: int-1a2290000000abcd1'), !fail);
+  }
+});
+
+// 2026-11-30: line "suggestion 3" was built by another session as its suggestion 1, on its own task: no number or task led to the merge.
+test('worker: a line the duplicate check matched to another session gets the merge naming THAT number', async () => {
+  const stateDir = tmp('tester-landed-same-');
+  const ledger = createSuggestions({ stateDir, log: { error() {} } });
+  ledger.observe('dev-1', 'Suggestions:\nWorth doing:\n3. Give the race test the same owner check\n\nSTATUS: needs-owner: improvement suggestions above, nothing built', { at: Date.now() });
+  await createDupCheck({ sessions: () => ({ other: { items: [{ n: 1, text: 'Give the race test the strict owner check', answer: 'yes', answeredAt: 1000 }] }, 'dev-1': ledger.get('dev-1') }),
+    ask: async () => ({ ok: true, text: '3: SAME A - same gap' }), send: async () => { throw new Error('pane gone'); }, link: ledger.linkSame, log: {} })
+    .check('dev-1', [{ n: 3, text: 'Give the race test the same owner check', answeredAt: 2000 }]);
+  const saved = createSuggestions({ stateDir });   // kept over a restart
+  assert.deepEqual(saved.get('dev-1').items[0].sameAs, [{ session: 'other', n: 1, since: 1000 }]);
+
+  const lines = ['suggestion 3 - Give the race test the same owner check'];
+  for (const theirs of [[merge(4, 'test: the race test hears the digest\n\nsuggestion 1: same check.'), merge(5, 'suggestion 3: another thing of theirs')], []]) {
+    const asked = [], started = [];
+    const dir = tmp('tester-landed-same-run-');
+    const tasks = createTasks({ stateDir: dir, now: () => Date.parse('2026-11-30T10:52:59.000Z') });
+    tasks.record(R.task, 'goal', { session: 'dev-1', source: 'suggestions' });
+    const w = createTesterWorker({ stateDir: dir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'X ships', parts: lines }),
+      startSession: async (o) => { started.push(o); }, eventsOf: (t) => tasks.history(t), log: { error() {} },
+      itemsOf: (s) => saved.get(s)?.items || [], landedOf: async (q) => { asked.push(q); return q.session === 'other' ? theirs : []; } });
+    await w.onLane(R, { final: true });
+    const brief = readFileSync(started[0].promptFile, 'utf8');
+    assert.deepEqual(asked.find((q) => q.session === 'other'), { task: null, session: 'other', sinceMs: 1000 });
+    if (theirs.length) {
+      assert.match(brief, /> line 1: int-1a2290000000abcd4 \(merged 444444444444\), .*which says "suggestion 1: same check\." \[number 1 is session other's: /);
+      assert.doesNotMatch(brief, /int-1a2290000000abcd5/, 'their commit naming MY number is not this line');
+    } else assert.match(brief, /> line 1: no merge matched by a commit message: .*matched this line to suggestion 1 of session other: no merged commit of theirs names it\)/);
+    assert.match(brief, /oldest first:\n> none\n/);
+    assert.deepEqual(taskPartsOf(brief), taskPartsOf(testerBrief(R, { goal: 'X ships', parts: lines })));
   }
 });
