@@ -39,6 +39,9 @@ export function boxContent(rawLines) {
   return null;
 }
 
+// The log line for a queue entry that recovery removed: 'edited' and 'stuck' text is still in the box, so it was not delivered.
+export const queueEventOf = (outcome) => (outcome === 'edited' || outcome === 'stuck' ? 'send-queued-unsent' : 'send-queued-delivered');
+
 // What the Enter check reads: the whole box ('' = empty, so the text left it), else stall.js's one-row reading; null = cannot tell.
 export function promptDraft(pane) {
   const rows = String(pane).split('\n');

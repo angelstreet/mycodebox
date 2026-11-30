@@ -363,7 +363,8 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
   with the matching K, alone in the box, for 10 min), unchanged between two reads. Anything added or different is never submitted. A text under
   20 characters counts for 1 min, a text that already got its Enter for 2 min, any record for 24 h;
 - the outcome is logged as `send-recovery` (`resubmitted`, `gone`, `edited`, `stuck`, `not_typed`). Unless it never reached the box, the matching
-  send-queue entry and kept wake are removed, so the message is not typed twice. While a record is unsettled (max 2 min after the send) the queue
+  send-queue entry is removed, so the message is not typed twice; the kept wake is removed too, except on `stuck`. A removed queue entry is
+  logged `send-queued-delivered`, or `send-queued-unsent` when the text is still in the box (`edited`, `stuck`). While a record is unsettled (max 2 min after the send) the queue
   does not type into that session.
 
 The immediate Enter retry reads the whole box too (a draft over about 12 rows used to read as submitted) and does not press when text was added.
