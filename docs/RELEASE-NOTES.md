@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A branch that is red only because main is red is retried by the lane** — the lane re-runs the failing test files on main alone; when they fail there too, the request comes back as "main is red, nothing to fix on the branch" and is queued again by itself once the next merge moves main, so its author no longer rebases and force-pushes to retry · area: integration lane
+
 - **The owner is no longer asked to type a secret we may already hold** — a credentials question that has the owner add, enter or provide a value is refused unless it says which setting names were searched for, in which places (`--searched`), and why no existing copy can be used (`--why-not-reuse`), never a value; the refusal says to look first and to use a found copy without asking (Q340: the session waited about 8 h for two secrets we already held) · area: owner questions
 
 - **A test now catches scripts that would cut off piped output**: a command-line script that prints and then forces an exit now fails the tests unless it is listed with why its output stays small; `npm test` runs the check for any changed script. · area: host

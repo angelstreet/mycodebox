@@ -88,6 +88,18 @@ const redact = (t) => String(t ?? '').replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@
 export const tailOf = (text, lines = 60, chars = 6000) => redact(String(text ?? '')).split('\n').slice(-lines).join('\n').slice(-chars).trim();
 // Red tests: the node test runner's `✖ failing tests:` block (names, assertions, own stack frames) matters more than the
 // last lines, which a long block or trailing npm noise pushes out. -> { tail, failing: [names] }; plain tail without one.
+// The test files of node's "✖ failing tests:" block ("test at <file>:<line>:<col>"), relative to `root` when absolute.
+export function failingFiles(text, root = '') {
+  const t = String(text ?? ''); const i = t.lastIndexOf('✖ failing tests:');
+  if (i < 0) return [];
+  const pre = root ? `${root.replace(/\/+$/, '')}/` : null;
+  return [...new Set(t.slice(i).split('\n').map((l) => /^test at (.+?):\d+:\d+\s*$/.exec(l.trim())?.[1]).filter(Boolean)
+    .map((f) => (pre && f.startsWith(pre) ? f.slice(pre.length) : f)).filter((f) => !path.isAbsolute(f) && !f.split('/').includes('..')))];
+}
+// The command that re-runs some test files on the target alone: `baseTest` from the config, else `<test> --` for a test command that ends in npm test.
+export const baseTestCmd = (c) => (c.baseTest === false ? null : c.baseTest || (/(^|&&\s*)npm (run )?test$/.test(c.test || '') ? `${c.test} --` : null));
+export const MAIN_RED_RETRIES = 3;
+
 export function testFailure(text, chars = 6000) {
   const t = redact(String(text ?? ''));
   const i = t.lastIndexOf('✖ failing tests:');
@@ -195,7 +207,7 @@ export function validateConfig(raw) {
       settle = parseSettleMs(c.settleMs);
       if (settle == null) { bad(`settleMs must be an integer from 0 to ${MAX_SETTLE_MS} ms`); continue; }
     }
-    repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, testTimeoutMin: mins(c.testTimeoutMin, 30),
+    repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, ...(typeof c.baseTest === 'string' && c.baseTest.trim() ? { baseTest: c.baseTest.trim() } : c.baseTest === false ? { baseTest: false } : {}), testTimeoutMin: mins(c.testTimeoutMin, 30),
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
@@ -485,6 +497,68 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const ui = uiReviewer || createUiReview({ stateDir, git, run, log });
   const file = path.join(dir, 'requests.jsonl');
   const reqs = new Map();          // id -> request (insertion = enqueue order)
+  // Main red (owner 2026-11-30): a red run whose failing tests all fail on the target alone is not the branch's doing. The failing
+  // test files run again on a worktree of the target; when every failing test fails there too the request is returned as
+  // `main_red` and queued again by itself once the target moves (retryMainRed), instead of its author rebasing and force-pushing.
+  // -> a Ret, or null (not main red, no file names to re-run, or the check itself could not run: the plain red return stands).
+  const baseRuns = new Map();      // `${targetSha} ${files}` -> Promise<{ failing } | null>: one base run per red target per batch
+  async function mainRedRet(r, c, targetSha, failing, logFile, tail) {
+    const cmd = baseTestCmd(c);
+    if (!cmd || !failing?.length || !targetSha) return null;
+    let text = tail || '';
+    try { if (logFile) text = fs.readFileSync(logFile, 'utf8'); } catch { /* the tail stands in */ }
+    const files = failingFiles(text, wtPath(r));
+    if (!files.length) return null;
+    const k = `${targetSha} ${files.join(' ')}`;
+    if (!baseRuns.has(k)) baseRuns.set(k, (async () => {
+      const bw = path.join(dir, 'wt', `${r.id}-base`), tmpd = path.join(dir, 'tmp', `${r.id}-base`);
+      try {
+        const s = await step(r, 'base-test', async (setLive) => {
+          fs.rmSync(bw, { recursive: true, force: true }); fs.mkdirSync(path.dirname(bw), { recursive: true });
+          const x = await G(r, c, ['worktree', 'add', '--detach', bw, targetSha]);
+          if (x.code !== 0) return { ok: false, tail: x.err, info: { skipped: 'worktree' } };
+          if (fs.existsSync(path.join(bw, 'package-lock.json'))) {
+            const i = await run(INSTALL_CMD, { cwd: bw, timeoutMs: c.testTimeoutMin * 60_000, env: { CI: '1' } });
+            if (i.code !== 0 || i.timedOut) return { ok: false, tail: i.out, info: { skipped: 'install' } };
+          }
+          const res = await run(`${cmd} ${files.map(sq).join(' ')}`, { cwd: bw, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
+            env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });
+          const base = res.code === 0 || res.timedOut ? [] : testFailure(res.out).failing;
+          return { ok: true, tail: testFailure(res.out).tail, info: { code: res.code, failing: base } };
+        });
+        return s.ok ? { failing: s.info?.failing || [] } : null;
+      } catch (e) { if (e instanceof Ret) throw e; log('base test failed', r.id, e?.message); return null; }
+      finally {
+        await G(r, c, ['worktree', 'remove', '--force', bw]).catch(() => {});
+        fs.rmSync(bw, { recursive: true, force: true }); fs.rmSync(tmpd, { recursive: true, force: true });
+      }
+    })());
+    const base = await baseRuns.get(k);
+    if (baseRuns.size > 20) baseRuns.delete(baseRuns.keys().next().value);
+    if (!base || !failing.every((n) => base.failing.includes(n))) return null;
+    const shown = failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ') + (failing.length > 3 ? '; …' : '');
+    return new Ret(`main is red: the ${failing.length} failing test${failing.length > 1 ? 's' : ''} (${shown}) fail on ${c.target} ${targetSha.slice(0, 12)} without this branch; nothing to fix on the branch, the lane queues it again when ${c.target} moves`,
+      tail, { failing, outcome: 'main_red', mainRed: { targetSha, files, at: iso() } });
+  }
+  // A request returned `main_red` is queued again, as a new request, once the target has moved past the red commit; never when a
+  // later request for the same branch exists (its author re-requested), and at most MAIN_RED_RETRIES times in a chain.
+  function retryMainRed(repo, tip) {
+    for (const r of [...reqs.values()]) {
+      if (r.repo !== repo || r.state !== 'returned' || r.outcome !== 'main_red' || r.retriedAs || !r.mainRed || !tip || r.mainRed.targetSha === tip) continue;
+      if ([...reqs.values()].some((x) => x.repo === repo && x.branch === r.branch && x.seq > r.seq)) continue;
+      const n = (r.mainRedRetry || 0) + 1;
+      if (n > MAIN_RED_RETRIES) continue;
+      try {
+        const q = api.enqueue({ repo, branch: r.branch, session: r.session, forSession: r.forSession, worktree: r.worktree,
+          deploy: r.deployExplicit ? r.deployScope : undefined, external: r.externalLabel || undefined, by: 'lane',
+          note: `again after main moved: ${r.id} was returned because ${r.target} ${r.mainRed.targetSha.slice(0, 12)} was red (retry ${n} of ${MAIN_RED_RETRIES})`,
+          mainRedOf: r.id, mainRedRetry: n });
+        r.retriedAs = q.id; persist(r);
+        log('main red: queued again', r.id, '->', q.id);
+      } catch (e) { log('main red retry failed', r.id, e?.message); }
+    }
+  }
+
   async function loggedRun(r, name, cmd, opts) {
     const full = createTestLog(path.join(dir, 'test-logs', name));
     const res = await run(cmd, { ...opts, onData: (s) => { full.write(s); opts.onData?.(s); } });
@@ -516,7 +590,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   const iso = () => new Date(now()).toISOString();
   // Per-request milestone times (r.times, ISO): set once, where the state changes. integrate status shows them (integration-notify.js timeline()).
   const stamp = (r, k) => { r.times = r.times || {}; if (!r.times[k]) r.times[k] = iso(); };
-  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); };   // the target moved: queued ones may conflict now
+  const markPushed = (r) => { r.pushed = true; stamp(r, 'mergedAt'); precheck(r.repo); queueMicrotask(() => retryMainRed(r.repo, r.sha || r.mergeSha)); };   // the target moved: queued ones may conflict now
   const writeRequest = createRequestWriter(file);
   const persist = (r) => { try { writeRequest(r); } catch (e) { log('persist failed', e.message); } writeHold(); };
   // ---- restart hold (manager 2026-11-29: five self-deploy restarts in 23 min cut one VirtualPyTest turn's UI review each time) ----
@@ -1199,6 +1273,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           const failing = t.info?.failing || [];
           const names = failing.length ? `: ${failing.length} failing: ${failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${failing.length > 3 ? '; …' : ''}` : '';
           if (!t.ok && t.info?.releaseNote) throw new Ret('release note conflict with main: merge origin/main and keep main\'s shipped sections', r.steps.at(-1).tail, { conflicts: ['docs/release_note/README.md'] });
+          if (!t.ok && !t.info?.timedOut && !r.revertOf) { const mr = await mainRedRet(r, c, targetSha, failing, r.testLog, r.steps.at(-1).tail); if (mr) throw mr; }
           if (!t.ok) throw new Ret(`${t.info?.timedOut ? `tests timed out after ${c.testTimeoutMin} min` : `tests red (exit ${t.info?.code})${names}`}${r.testLog ? ` · full output: ${r.testLog}` : ''}`, r.steps.at(-1).tail, failing.length ? { failing } : {});
         }
         if (c.uiReview && !r.revertOf) await uiGate(r, c, wt, targetSha, sha);
@@ -1376,7 +1451,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (todo.length === 1) { bad.push([todo[0], first]); ok = []; } else ok = await solve(todo);
       if (!bad.length) throw new BatchFallback('the combined tree is red but every half is green');
       good = todo.filter((x) => ok.includes(x));
-      for (const [m, r] of bad) { drop(m); failRequest(m, testRet(m, r)); }
+      for (const [m, r] of bad) { drop(m); failRequest(m, (await mainRedRet(m, c, targetSha, r.info?.failing || [], r.info?.log, [...m.steps].reverse().find((s) => s.name === 'test')?.tail)) || testRet(m, r)); }
       if (!good.length) return {};
       if (!(await check(good)).ok) throw new BatchFallback('the green parts are red together');
     }
@@ -2757,7 +2832,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // leader is the same process (start time) and still leads that group, started by another server. Never a parent, never a
   // group found by its cwd: an outside killer that signalled a parent ended the tmux server and 27 sessions (2026-11-29).
   function stopOrphanRuns() { return groupsDir ? stopOwnLeftRuns(groupsDir, { log }) : 0; }
-  return {
+  const api = {
     // Load the log and resume: running requests continue, queued ones start. Safe to call once.
     start() {
       load(); started = true; stopped = false; writeHold();
@@ -2854,6 +2929,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const r = { id: `int-${now().toString(16)}${randomBytes(3).toString('hex')}`, seq, repo: key, branch, target: c.target, session, forSession, ...(task ? { task } : {}),
         ...(external ? { origin: 'external', externalLabel: external } : {}),
         deployScope, deployExplicit: !!input.deploy, worktree, note: input.note ? String(input.note).slice(0, 500) : null, by: input.by ? String(input.by).slice(0, 80) : null,
+        ...(typeof input.mainRedOf === 'string' ? { mainRedOf: input.mainRedOf, mainRedRetry: Number(input.mainRedRetry) || 1 } : {}),
         state: 'queued', createdAt: iso(), updatedAt: iso(), startedAt: null, endedAt: null, step: null, steps: [], reason: null, tail: '',
         sha: null, branchSha: null, ci: null, deployed: null,
         settleUntil: quietBranch(key, branch, c.target) ? null : settleUntilOf(key), afterId: null };
@@ -2987,4 +3063,5 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return u.code === 0 ? this.repoForUrl(u.out) : null;
     },
   };
+  return api;
 }
