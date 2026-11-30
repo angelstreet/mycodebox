@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A restored session keeps its project** — Focus projects still knows the project declared at its start after Resume or an account swap; another session reusing the name gets nothing · area: needs-you
+
+- **Focus can be turned back on from the dashboard** — a "Focus off" chip names the listed projects and turns it on (two taps), changing only that setting · area: needs-you
+
 - **A long send that worked now says so** — the reply lacked its "submitted" confirmation because an empty input box was read as unreadable · area: sessions
 - **A message sent to a session is no longer left typed and unsent** — a dashboard restart between typing and Enter left it in the input box, and a queued one could then arrive twice. Restarts now wait for sends in progress, and an interrupted send is submitted once, never when a person added text · area: sessions
 
