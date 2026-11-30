@@ -108,6 +108,17 @@ test('the rules taken over from kill-guard.py: killall and an unscoped pkill, be
   assert.match(guardCommand('killall node', { cwd }).why, /^session-guard \(kill-search\): `killall node` matches processes of every session/);
 });
 
+test('killall and an unscoped pkill run by find -exec are refused; a scoped or own-path one passes', () => {
+  for (const c of [String.raw`find . -exec pkill node \;`, `find . -exec pkill -f "node --test" ';'`, String.raw`find /tmp -name x -execdir killall node \;`,
+    'find . -exec killall -9 node {} +', String.raw`find . -ok pkill node \;`, String.raw`find . -okdir killall node \;`, String.raw`find . -exec sudo -n pkill node \;`,
+    String.raw`find . -exec timeout 5 pkill -HUP node \;`, String.raw`find . -exec true \; -exec pkill node \;`, String.raw`find . \( -name a -o -name b \) -exec pkill node \;`,
+    String.raw`find . -exec sh -c 'pkill node' \;`, String.raw`find . -exec bash -c 'killall node' _ {} \;`, String.raw`find . -name '*.pid' -exec pkill -f {} \;`,
+    String.raw`for i in 1; do find . -exec pkill node \; ; done`, `bash -c 'find . -exec pkill node +'`, String.raw`echo . | xargs -I{} find {} -exec pkill node \;`]) assert.ok(killFromSearch(c, { cwd }), c);
+  for (const c of [String.raw`find . -exec pkill -P 123 \;`, String.raw`find . -exec pkill -f /home/u/wt-mine/x \;`, String.raw`find . -exec grep -n pkill {} \;`,
+    'find . -exec grep -l killall {} +', 'find . -name pkill', 'find . -name killall -delete', String.raw`find . -exec echo pkill node \;`,
+    `find . -exec cat {} + | grep pkill`, `echo 'find . -exec pkill node'`]) assert.equal(killFromSearch(c, { cwd }), null, c);
+});
+
 test('the guard names the rule and the way out; the owner override switches it off', () => {
   const r = guardCommand(INCIDENT, { cwd });
   assert.equal(r.rule, 'kill-search');
