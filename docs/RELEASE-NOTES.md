@@ -7,6 +7,10 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A message another session typed no longer shows as yours** — a note one session typed straight into another's window showed in your blue, because nothing recorded who sent it. The dashboard now reads who typed from the sessions' own records, recognises a sender tag at the start of a message, and records everything it types itself; such messages show grey with the sender's name. What you type in the dashboard, on the phone, by voice or in a terminal stays blue · area: reader
+- **The dashboard checks which session sent a note** — a session on this machine can no longer have its note recorded as yours, the manager's or another session's: it is recorded under its own name. Senders the dashboard cannot place in a session, such as background services, are recorded as before. · area: send
+
+- **You can see whether replies lost in a restart come back** — the server now records each late end-of-turn report, whether it was used or ignored and why, without the reply text · area: reporter
+
 - **The daily full check now tests the message reporter too** — its own tests run every day even when nothing in it changed, so a break caused from outside (such as a Claude Code upgrade) is reported by name; a run that skips them no longer counts as green · area: tests
 
 - **A broken reporter test can no longer slip in** — when the message reporter's files change, its own tests now run with the usual test run and before the change is merged, and a failure stops it · area: tests
