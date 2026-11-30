@@ -436,12 +436,17 @@ export function createDoneCheck({
         retryAt = Math.min(retryAt || Infinity, at + MESSAGE_HOLD_MS);
         return true;
       };
+      // a hold is on purpose: a normal log line, so that an error line is always a real failure
+      const sendFailed = (what, name, e) => (e?.held
+        ? log.log?.(`[done-check] ${what} held`, name, e.message)
+        : log.error?.(`[done-check] send ${what}`, name, e?.message));
+      const hold = (why) => Object.assign(new Error(why), { held: true });
       // draftNow is the live pane read, last before typing (s.draft is cached and lags). A held send throws, so nothing is recorded as told
       // and a later tick sends it.
       const send = async (n, x) => {
         touched.add(n);
-        if (await heldByDraft(draftNow, n)) throw new Error('held: something is typed in the input box, or the pane cannot be read');
-        if (justHeard(n)) throw new Error('held: another message just reached the session');
+        if (await heldByDraft(draftNow, n)) throw hold('something is typed in the input box, or the pane cannot be read');
+        if (justHeard(n)) throw hold('another message just reached the session');
         return sendRaw(n, x);
       };
       let sessions = await listDone();
@@ -456,7 +461,7 @@ export function createDoneCheck({
           let d = null;
           try { d = await goalGate.openSuggestions(s); } catch (e) { log.error?.('[done-check] open suggestions', s.name, e.message); }
           if (!d?.message) continue;
-          try { await send(s.name, d.message); await goalGate.sent(s.name, d); told++; openTold.push(s.name); } catch (e) { log.error?.('[done-check] send open suggestions', s.name, e.message); }
+          try { await send(s.name, d.message); await goalGate.sent(s.name, d); told++; openTold.push(s.name); } catch (e) { sendFailed('open suggestions', s.name, e); }
         }
         // a session with an open suggestion is not done: no other done check reads it until the owner answers (or it ends needs-owner)
         sessions = sessions.filter((s) => !touched.has(s.name) && !(goalGate.openCount?.(s.name) > 0));
@@ -490,7 +495,7 @@ export function createDoneCheck({
           st.told[f.name] = f.sig; nudged++;
           await note({ session: f.name, finding: f.text });
           await record({ key: `done-check:${f.name}`, title: `${f.name} said done, git disagrees`, body: f.text, url: '/', priority: 'default' });
-        } catch (e) { log.error?.('[done-check] send', f.name, e.message); }
+        } catch (e) { sendFailed('git disagrees', f.name, e); }
       }
       for (let i = findings.length - 1; i >= 0; i--) if (stale.has(findings[i].name)) findings.splice(i, 1);   // git agrees now: the other checks read the line
       // (C) a done STATUS without the closing review segment gets one push per session turn (one done line), while idle, no draft,
@@ -520,7 +525,7 @@ export function createDoneCheck({
           st.toldReview[s.name] = { sig, day, n: used + 1 }; nudged++; reviewSent.add(s.name);
           if (bugsMissing) st.toldBugs[s.name] = now();   // the same push asked for it
           await note({ session: s.name, closingReview: 'missing', parts: cr.parts });
-        } catch (e) { log.error?.('[done-check] send closing review', s.name, e.message); }
+        } catch (e) { sendFailed('closing review', s.name, e); }
       }
       // (A) a done STATUS without the bugs field gets one push (while idle, host not busy)
       for (const n of Object.keys(st.toldBugs)) if (!live.has(n)) delete st.toldBugs[n];
@@ -534,7 +539,7 @@ export function createDoneCheck({
         if (m === 'dry') { await note({ dry: true, session: s.name, bugsField: 'missing' }); continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(s.name, bugsMessage()); st.toldBugs[s.name] = now(); nudged++; await note({ session: s.name, bugsField: 'missing' }); }
-        catch (e) { log.error?.('[done-check] send bugs', s.name, e.message); }
+        catch (e) { sendFailed('bugs', s.name, e); }
       }
       // (B) a done STATUS that lists leftovers / "not fully confirmed" is sent back to finish them, once per distinct list
       st.toldLeft ||= {}; st.leftCount ||= {};
@@ -556,7 +561,7 @@ export function createDoneCheck({
         if (m === 'dry') { await note({ dry: true, session: s.name, leftovers: items }); continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(s.name, leftoversMessage(items)); st.toldLeft[s.name] = sig; st.leftCount[s.name] = { day, n: used + 1, reported: false }; nudged++; await note({ session: s.name, leftovers: items }); }
-        catch (e) { log.error?.('[done-check] send leftovers', s.name, e.message); }
+        catch (e) { sendFailed('leftovers', s.name, e); }
       }
       // (E) an offer / permission question for an authorised step while git shows unfinished work: one push per distinct closing text
       st.toldShip ||= {};
@@ -574,7 +579,7 @@ export function createDoneCheck({
         if (m === 'dry') { await note({ dry: true, session: name, shipOffer: shipOfferOf(s.text) }); continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(name, shipOfferMessage(f)); st.toldShip[name] = { sig, day, n: used + 1 }; nudged++; await note({ session: name, shipOffer: shipOfferOf(s.text), finding: f.text }); }
-        catch (e) { log.error?.('[done-check] send ship offer', name, e.message); }
+        catch (e) { sendFailed('ship offer', name, e); }
       }
       // (F) STATUS honesty (owner 2026-11-11): a done line whose own words say the goal was not achieved ("anchor not valid ... no v3 was built",
       // "goal not met", "proof is incomplete") gets ONE wake per done line (restate as failed / blocked) and one manager event, never a second push.
@@ -600,7 +605,7 @@ export function createDoneCheck({
           st.toldHonest[s.name] = { sig, kind }; nudged++;
           await note({ session: s.name, [kind]: detail, goal: goal.slice(0, 160) });
           if (fail) await record({ key: `done-but-failed:${s.name}`, title: `${s.name} said done, its text says the goal was not achieved`, body: `${detail}${goal ? ` · goal: ${goal.slice(0, 160)}` : ''}`, url: '/', priority: 'default' }).catch(() => {});
-        } catch (e) { log.error?.('[done-check] send honesty', s.name, e.message); }
+        } catch (e) { sendFailed('honesty', s.name, e); }
       }
       // (I) blocked is not a wait (owner 2026-11-11 evening): a blocked line that names something running or queued, or lacks tried: / need:, is sent back
       // ONCE per line (deterministic). A line that passes is a manager item as before. Types into sessions, so `blockedCheck` defaults to dry.
@@ -620,7 +625,7 @@ export function createDoneCheck({
         if (bm === 'dry') { await note({ dry: true, session: s.name, [jk]: detail }); st.toldBlocked[s.name] = { sig, dry: true }; continue; }
         if (s.working || s.draft || touched.has(s.name) || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(s.name, bf.unknown ? unknownStatusWordMessage(bf.unknown) : bf.failed ? failedHonestyMessage(bf.failed) : blockedHonestyMessage(bf)); st.toldBlocked[s.name] = { sig }; nudged++; await note({ session: s.name, [jk]: detail }); }
-        catch (e) { log.error?.('[done-check] send blocked honesty', s.name, e.message); }
+        catch (e) { sendFailed('blocked honesty', s.name, e); }
       }
       // (D) a lease wait while a healthy equivalent is free: one push; the manager is told on the second distinct stop
       st.toldEq ||= {};
@@ -642,7 +647,7 @@ export function createDoneCheck({
           await send(s.name, equivalentWaitMessage(eq));
           st.toldEq[s.name] = { sig, n: 1, reported: false }; nudged++;
           await note({ session: s.name, waitWhileEquivalentFree: eq.ticketId, equivalents: eq.equivalents });
-        } catch (e) { log.error?.('[done-check] send equivalent wait', s.name, e.message); }
+        } catch (e) { sendFailed('equivalent wait', s.name, e); }
       }
       // (H) goal check (owner 2026-11-11, goal-check.js): a done line that passed every check above is asked the owner's question once
       // ("Goal as given: ... Did you reach it?"); the next done turn is the reply, accepted only with the goal restated and evidence. 2+ filed
@@ -661,7 +666,7 @@ export function createDoneCheck({
           if (stateMode() === 'dry') { await note({ dry: true, session: s.name, doneWhile: c.computed, reasons: c.reasons }); st.toldState[s.name] = { sig, dry: true }; continue; }
           if (s.working || s.draft || touched.has(s.name) || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
           try { await send(s.name, doneWhileMessage(c)); st.toldState[s.name] = { sig }; nudged++; await note({ session: s.name, doneWhile: c.computed, reasons: c.reasons }); }
-          catch (e) { log.error?.('[done-check] send done-while', s.name, e.message); }
+          catch (e) { sendFailed('done-while', s.name, e); }
         }
       }
       // (K) goal first, verification last (owner 2026-11-11, docs/GOAL-RULE.md): a done line needs a `Verification:` block with one row per stored Done-when line,
@@ -682,7 +687,7 @@ export function createDoneCheck({
         if (m === 'dry') { await note({ dry: true, session: s.name, verification: { passed: v.passed, total: v.total }, problems: v.problems }); st.toldVerify[s.name] = { sig, dry: true }; continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(s.name, td ? testerDoneMessage(td) : verificationMessage(v, entry.parts)); st.toldVerify[s.name] = { sig }; nudged++; await note({ session: s.name, verification: { passed: v.passed, total: v.total }, problems: v.problems }); }
-        catch (e) { log.error?.('[done-check] send verification', s.name, e.message); }
+        catch (e) { sendFailed('verification', s.name, e); }
       }
       // (L) time box (owner 2026-11-11): at 100% of the stored box ONE wake ("write Verification as it stands and end failed / needs-manager"); 30 min later, when the
       // session is still going, ONE manager item. Never kills or closes a session. timeBoxMode dry (default) journals only.
@@ -707,7 +712,7 @@ export function createDoneCheck({
           let live = true; try { live = !!(await draftNow(s.name)); } catch { live = true; }
           if (live) { await note({ session: s.name, timeBox: 'skipped-draft' }); continue; }
           try { await send(s.name, timeBoxWakeMessage(box)); tb.woke = now(); nudged++; await note({ session: s.name, timeBox: 'wake', ...spent }); }
-          catch (err) { log.error?.('[done-check] send time box', s.name, err.message); }
+          catch (err) { sendFailed('time box', s.name, err); }
         } else if (!tb.mgr && !ended && now() - tb.woke >= TIMEBOX_GRACE_MS) {
           tb.mgr = now();
           await note({ ...(tb.dry ? { dry: true } : {}), session: s.name, timeBox: 'manager-item', boxMin: Math.round(box / 6e4) });
@@ -737,7 +742,7 @@ export function createDoneCheck({
         if (m === 'dry') { await note({ dry: true, session: s.name, doneWithOpen: od.open }); st.toldOpen[s.name] = { sig, dry: true }; continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(s.name, doneWithOpenMessage(od, { tester: String(s.name).startsWith(TESTER_PREFIX) })); st.toldOpen[s.name] = { sig }; nudged++; await note({ session: s.name, doneWithOpen: od.open }); }
-        catch (e) { log.error?.('[done-check] send done-with-open', s.name, e.message); }
+        catch (e) { sendFailed('done-with-open', s.name, e); }
       }
       // (O) release note and bug record after a code fix: one push per done line (see evidenceGapOf); runs after (N), before the goal question.
       st.toldEvidence ||= {};
@@ -756,7 +761,7 @@ export function createDoneCheck({
         if (m === 'dry') { await note({ dry: true, session: s.name, evidenceGap: g }); st.toldEvidence[s.name] = { sig, dry: true }; continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(s.name, evidenceGapMessage(g)); st.toldEvidence[s.name] = { sig }; nudged++; await note({ session: s.name, evidenceGap: g }); }
-        catch (e) { log.error?.('[done-check] send evidence gap', s.name, e.message); }
+        catch (e) { sendFailed('evidence gap', s.name, e); }
       }
       // (Q) a closing text that claims deployed / live for an integration that is still pending (host restart deferred behind a lease): one push
       // per set of pending integrations; wording and detection in deploy-live.js (claimsLive, claimMessage).
@@ -773,7 +778,7 @@ export function createDoneCheck({
         if (m === 'dry') { await note({ dry: true, session: s.name, claimsLiveWhilePending: sig }); st.toldLive[s.name] = sig; continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(s.name, claimMessage(items)); st.toldLive[s.name] = sig; nudged++; await note({ session: s.name, claimsLiveWhilePending: sig }); }
-        catch (e) { log.error?.('[done-check] send not-live', s.name, e.message); }
+        catch (e) { sendFailed('not-live', s.name, e); }
       }
       // (P) proof by risk (proof-risk.js, owner 2026-11-25): a UI fix / feature needs a headless run on the deployed URL; cosmetic needs none. ONE push per
       // done line; a second distinct miss goes to the manager, not to the session. Counts as evidenceOpen so the goal question waits.
@@ -798,7 +803,7 @@ export function createDoneCheck({
         }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
         try { await send(s.name, proofGapMessage(g)); st.toldProof[s.name] = { sig }; nudged++; await note({ session: s.name, proofGap: g }); }
-        catch (e) { log.error?.('[done-check] send proof gap', s.name, e.message); }
+        catch (e) { sendFailed('proof gap', s.name, e); }
       }
       // (R) the owner's summary: a closing turn (done / failed / blocked / needs-*) with no `Summary:` block or a too long one gets one push per
       // distinct STATUS line, at most SUMMARY_PUSHES_PER_DAY a day, while idle and the host is quiet. The first run only records the lines it finds,
@@ -824,7 +829,7 @@ export function createDoneCheck({
           if (sm === 'dry') { st.toldSummary[s.name] = { sig, day, n: used, dry: true }; await note({ dry: true, session: s.name, summary: gap }); continue; }
           if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
           try { await send(s.name, summaryMessage()); st.toldSummary[s.name] = { sig, day, n: used + 1 }; nudged++; await note({ session: s.name, summary: gap }); }
-          catch (e) { log.error?.('[done-check] send summary', s.name, e.message); }
+          catch (e) { sendFailed('summary', s.name, e); }
         }
         if (first) st.summarySince = new Date(now()).toISOString();
       }
@@ -859,7 +864,7 @@ export function createDoneCheck({
           if (d.kind === 'capped') { goalCheck.capped.push(s.name); continue; }
           if (!d.message || d.dry || (d.bounce && !room)) continue;
           try { await send(s.name, d.message); await goalGate.sent(s.name, d); if (d.bounce || !askRoom) nudged++; else asks++; (d.reflect ? goalCheck.reflected : d.bounce ? goalCheck.bounced : d.kind === 'ask' ? goalCheck.asked : goalCheck.suggestions).push(s.name); }
-          catch (e) { log.error?.('[done-check] send goal check', s.name, e.message); await goalGate.unsent?.(s.name, d); }
+          catch (e) { sendFailed('goal check', s.name, e); await goalGate.unsent?.(s.name, d); }
         }
       }
       await save(st);

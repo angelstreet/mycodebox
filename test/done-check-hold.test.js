@@ -111,6 +111,34 @@ for (const [what, [says, fixture]] of Object.entries(REMINDERS)) {
   });
 }
 
+// suggestion 2 (2026-11-30): a hold is on purpose, so it is a normal log line; an error line is a real failure
+async function logged(t, fixture, more) {
+  const lines = { log: [], error: [] };
+  const log = { log: (...a) => lines.log.push(a.join(' ')), error: (...a) => lines.error.push(a.join(' ')) };
+  const h = harness(t, null, async (at) => ({ liveNames: async () => ['a'], ...await fixture(at), log, ...more }));
+  const w = await h.ready;
+  await w.tick(); w.stop();
+  return { ...lines, sent: h.sent };
+}
+
+for (const [what, [, fixture]] of Object.entries(REMINDERS)) {
+  test(`log: a held ${what} reminder is a hold, a failed send is an error (suggestion 2)`, async (t) => {
+    const held = await logged(t, fixture, { draftNow: async () => true });
+    assert.deepEqual([held.sent, held.error], [[], []]);
+    // the time box reads the input box itself before it tries to send and only journals the skip
+    assert.equal(held.log.length, what === 'time box' ? 0 : 1, held.log.join('\n'));
+    for (const line of held.log) assert.match(line, /^\[done-check\] .+ held a something is typed in the input box/);
+    const failed = await logged(t, fixture, { send: async () => { throw new Error('pane gone'); } });
+    assert.deepEqual([failed.log, failed.error.length], [[], 1], failed.error.join('\n'));
+    assert.match(failed.error[0], /^\[done-check\] send .+ a pane gone$/);
+  });
+}
+
+test('log: a send held for a recent message is logged as a hold (suggestion 2)', async (t) => {
+  const r = await logged(t, REMINDERS['bugs field'][1], { lastMessageAt: () => Date.parse('2026-01-10T12:00:00Z') });
+  assert.deepEqual([r.sent, r.error, r.log], [[], [], ['[done-check] bugs held a another message just reached the session']]);
+});
+
 test('hold: the goal check is not evaluated during the hold, so a once-only message is not used up unsent', async (t) => {
   let evaluated = 0; const delivered = [];
   // like goal-check.js reflect-missing: evaluate() claims the message, a second call has nothing left to say
