@@ -1953,7 +1953,7 @@ with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/t
 |---|---|---|
 | `pass` | proof | task event `tested` (verdict pass); it clears an open reopen like a live match |
 | `reopen` | `--line <n>`, proof | `tasks.reopen(task, cause: tester)`, the developer is woken once with the line and the proof; its done line is refused while the reopen is open (goal gate `reopenedOf`) |
-| `found-bug` | `--bug <id>` (filed first), proof | task event `tested` (found-bug); the task is not reopened |
+| `found-bug` | `--bug <id>` (filed first), proof; optional `--passed <n,n>`: the brief's lines the tester saw pass | task event `tested` (found-bug, with the passed lines); the task is not reopened; an earlier tester reopen of a passed line closes |
 
 Refused: a verdict from the developer session (403), without proof (400), a second verdict for the same request (409). One tester
 per request (`runs.jsonl` row `kind: run`). The developer's own done no longer closes the task: the task's summary carries
@@ -1961,7 +1961,11 @@ per request (`runs.jsonl` row `kind: run`). The developer's own done no longer c
 (nobody waits on the tester), and a later `reopen` brings it back. The run row is written before the tester starts (a self deploy restarts the server while cbsession runs);
 a verdict for a request with no row is taken from its own tester (`tester-<id tail>`, live repo, due request) and rebuilds the row
 (`recovered: true`). A tester's reopen is closed only by a later tester `pass`
-(the next deploy of the task starts a new tester), never by a deploy or a live match alone. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
+(the next deploy of the task starts a new tester), or by a later `found-bug` that names the reopened line in `--passed` (2026-11-30:
+a passed line next to another bug left the reopen open), never by a deploy or a live match alone. The line must have the same number
+and the same wording as in the reopening run (a later round has its own "line 1"); a plain `found-bug` closes nothing, and neither
+does a reopen recorded before this change, or one from a rebuilt row (no wording kept: only a `pass`). With two lines reopened,
+each closes on its own. `--passed` is refused on `pass` and `reopen`, and for a number that is not a line of the brief. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
 "dirs": { "<repo>": "<main checkout>" }, "model": "sonnet", "liveRepos": ["<repo>"] }`; with `liveRepos`, `live` applies to those
 repos only and the others stay `dry`. Read live (no restart: the file is parsed again when it changes). Default `dry`: one row per due request with `wouldStart`, nothing
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the
