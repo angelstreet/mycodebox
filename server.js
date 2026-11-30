@@ -138,7 +138,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
-import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
+import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf, quotedGoalOf, roundLinesOf } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
@@ -148,7 +148,7 @@ import { createDashboardLoad } from './dashboard-load.js';
 const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
 const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
-import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
+import { createSuggestionTriage, askOpusOnAccounts, linesNote, roundStartedMessage } from './suggestion-triage.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
@@ -1401,6 +1401,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
+  skipUnrelated: () => testerCfg().skipUnrelated !== 'off',   // manager.json testerWorker.skipUnrelated "off": every later merge gets a tester again
   log: { error: (...a) => console.error(...a) } });
 // a tester waiting for the restart that loads its code (also what starts it in the process that restart brought up)
 setInterval(() => testerWorker.onLoaded().catch((e) => console.error('[tester]', e.message)), 30000).unref();
@@ -1497,6 +1498,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
   askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
   onApproved: (name, approved) => approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }),
+  roundLines: (name) => roundLinesOf(goals.get(name)),
   onReconsidered: (name, answered) => {
     if (!answered.length) return;
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
@@ -1646,8 +1648,8 @@ async function answerParkedItem(session, n, a, by, via) {
   const it = r.answered[0];
   logEvent({ type: 'suggestions-answered', session, via, by, answered: [`${n}:${a}`], parked: true });
   if (a === 'yes' && it) {
-    await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => console.error('[suggestions] new round', e.message));
-    const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.`;
+    const round = await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => console.error('[suggestions] new round', e.message));
+    const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.${linesNote(roundLinesOf(round))}`;
     try { await harnessSend(session, text); }
     catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: relayBody(session, text), url: '/', priority: 'default' }).catch(() => {}); }
   }
@@ -1698,7 +1700,10 @@ function ownerAnswered(name, text, via, by = 'owner') {
       why: 'The manager started this session, so it answers its suggestions (owner 2026-11-26).', undo: `Tell ${name} which items to drop or build.` })
       .catch((e) => console.error('[manager-owned] decision', e.message));
   }
-  if (r.approved.length) approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).catch((e) => console.error('[suggestions] new round', e.message));
+  // their own words went into the session, not the round's lines: those follow once the round is stored (a Mac session has no pane to type into)
+  if (r.approved.length) approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved })
+    .then(async (round) => { if (via !== 'mac' && !name.startsWith('mac:')) await harnessSend(name, roundStartedMessage(roundLinesOf(round))); })
+    .catch((e) => console.error('[suggestions] new round', e.message));
 }
 // A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.

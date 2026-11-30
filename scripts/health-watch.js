@@ -466,6 +466,7 @@ function readDisk() {
 // mkdtemp prefix (join of tmpdir and a literal) in test/ and scripts/; test/health-watch.test.js asserts the list stays complete.
 export const TMP_PREFIXES = [
   'pipeout-',
+  'round-lines-',
   'dated-',
   'lease-ro-',
   'lease-ro-tok-',

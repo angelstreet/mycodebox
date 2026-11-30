@@ -2130,7 +2130,8 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
 reads lines, not meaning. A change elsewhere that alters the tested behaviour (called code the task did not write, a line added
-just before or after the tested ones) starts no tester. No switch: `relate: null` in `createTesterWorker` turns it off. Tests:
+just before or after the tested ones) starts no tester. Off switch, read live (no restart): `manager.json`
+`testerWorker: { "mode": "live", "skipUnrelated": "off" }` (keep your `mode` and other keys); every later merge gets a tester again. Tests:
 `test/tester-related.test.js`.
 
 **A note on a posted verdict** (2026-11-30): a check made after the verdict goes in with
@@ -3160,6 +3161,11 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   `floor`). A floor wins over an Opus YES. The floor reads the item's own words only, and money means spending (buy, pay for, a paid plan, a
   subscription, billing, "spends money", the owner's key or card), not a word about a price or a cost. An item reported built or pointing at
   another item is answered `no` before Opus or a floor counts.
+- **The round's lines are quoted** (2026-11-30): every message that sends an approval back to be built (the triage reply, a later second
+  review, a parked item the owner or manager approves) lists the stored "Done when" lines the final `Verification:` block is checked
+  against, older approved items not built yet included. A yes typed or sent by the owner or the manager reaches the session in their own
+  words, so a harness note with the lines follows once the round is stored. A Mac session gets that note only where its message is passed on
+  by hand; a message cut short in the manager event keeps its full text in `GET /api/suggestions` `.undelivered`.
 - **The session is told at once** (`harnessSend`; a Mac row: manager event `suggestions-triaged:<s>` to pass on with SendMessage): what to
   build, what not, what is with the owner ("do not wait, do not ask again"), then the done line. Parked items do not hold the done
   (`openOf` excludes them) and the goal check does not push "suggestions open" while the triage runs (`triaging`).

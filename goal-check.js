@@ -218,6 +218,9 @@ export async function approvedRound({ goals, gate, ledger, name, approved }) {
   return entry;
 }
 
+// the "Done when" lines of a stored approved round (its parts: what verificationOf (status-honesty.js) counts); [] for any other stored goal
+export const roundLinesOf = (entry) => (entry?.source === 'suggestions' ? entry.parts || [] : []);
+
 // Pure. Is this prompt a task a goal check can quote? Not a command, a yes / no, or a few words of steering ("continue", "ok do it").
 export function worthAGoal(text) {
   const t = String(text || '').trim();

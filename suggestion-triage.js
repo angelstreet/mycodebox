@@ -151,8 +151,17 @@ export function decide(items, verdicts) {
   });
 }
 
+// Pure. The round's stored "Done when" lines (what its done is checked against), quoted in every message that sends an approval back to be
+// built (2026-11-30: a session wrote three lines of its own where the round had one, and its done was refused). It can hold older approved
+// items not built yet. No lines known: nothing is said.
+export const linesNote = (lines = []) => (lines.length ? ` The "Done when" list of this round is exactly ${lines.length === 1 ? 'this line' : `these ${lines.length} lines`}: ${lines.map((l, i) => `${i + 1}. ${String(l).slice(0, 120)}`).join(' ')} `
+  + 'State it as it is, and give your final `Verification:` block one row per line in this order: add, split or merge none.' : '');
+
+// Pure. For a yes typed by the owner or the manager: their words reached the session, the round's lines did not.
+export const roundStartedMessage = (lines = []) => `The approved improvement suggestion(s) are a new round.${linesNote(lines)}`;
+
 // Pure. The message the session gets at once: what is approved, what is not, what went to the owner (not waited on), and how to finish.
-export function sessionMessage(decisions) {
+export function sessionMessage(decisions, lines = []) {
   const by = (d) => decisions.filter((x) => x.decision === d);
   const yes = by('yes'), no = by('no'), owner = by('owner'), manager = by('manager');
   const row = (x) => `${x.n}. ${x.text.slice(0, 70)}${x.why ? ` (${x.why.slice(0, 80)})` : ''}`;
@@ -161,15 +170,15 @@ export function sessionMessage(decisions) {
     no.length && `NO, do not build: ${no.map(row).join(' | ')}.`,
     owner.length && `With the owner, NOT for you: ${owner.map((x) => `${x.n}. ${x.text.slice(0, 60)}${x.floor ? ` [${x.floor}]` : ''}`).join(' | ')}. Do not wait for them and do not ask again: they are recorded as open owner items.`,
     manager.length && `With the manager (a technical call), NOT for you: ${manager.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}. Do not wait for them and do not ask again.`,
-    yes.length ? 'Build the YES items as a new round (your goal check follows), then end with your done line, Verification block and closing review.'
+    yes.length ? `Build the YES items as a new round (your goal check follows), then end with your done line, Verification block and closing review.${linesNote(lines)}`
       : 'Nothing to build: write your done line again now, with its Verification block, closing review and bugs field.',
   ].filter(Boolean).join(' ');
 }
 
 // Pure. A parked item the second opinion later approves: only the yes items, as a new round.
-export function reconsideredMessage(yes) {
+export function reconsideredMessage(yes, lines = []) {
   return `A second review approved your parked improvement suggestion(s). YES, build now: ${yes.map((x) => `${x.n}. ${String(x.text).slice(0, 200)}`).join(' | ')}. `
-    + 'Build them as a new round (your goal check follows), then end with your done line, Verification block and closing review.';
+    + `Build them as a new round (your goal check follows), then end with your done line, Verification block and closing review.${linesNote(lines)}`;
 }
 
 const KIND = { feature: 'new feature', frontend: 'adds or removes on screen' };
@@ -207,7 +216,7 @@ export const askOpusOnAccounts = (prompt, { accounts, onLimit, ...opts } = {}) =
 
 // ledger: suggestions.js; ask(prompt) -> { ok, text } (Opus); send(name, text) -> Promise (to the session); apply(name, decisions) records yes / no
 // in the ledger (the server's path, with approvedRound); ownerItems(name, rows, decisions) tells the manager the owner rows; mode() 'live' | 'off'.
-export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, onApproved = () => {}, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
+export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, onReconsidered = () => {}, onApproved = () => {}, roundLines = () => [], send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
   const running = new Map();   // session -> promise (one triage at a time per session)
   const record = (e) => {
     try { mkdirSync(stateDir, { recursive: true }); appendFileSync(join(stateDir, 'manager-asks.jsonl'), JSON.stringify({ at: new Date(now()).toISOString(), point: 'suggestion-triage', ...e }) + '\n'); }
@@ -255,7 +264,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     if (owner.length) { try { ownerItems(name, owner.map((d) => ownerRow(name, d)), owner); } catch (e) { log.error?.('[triage] owner items', e.message); } }
     const mgr = decisions.filter((d) => d.decision === 'manager');
     if (mgr.length) { try { managerItems(name, mgr); } catch (e) { log.error?.('[triage] manager items', e.message); } }
-    try { await send(name, sessionMessage(decisions)); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
+    try { await send(name, sessionMessage(decisions, roundLines(name))); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
     return { decisions };
   }
   // Start a triage for the session's open items (deduplicated while one runs). -> the promise
@@ -315,7 +324,7 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
       const yes = r.answered.filter((i) => i.answer === 'yes');
       if (yes.length) {
         try { await onApproved(session, yes); } catch (e) { log.error?.('[triage] new round', e.message); }
-        try { await send(session, reconsideredMessage(yes)); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session, error: e.message }); }
+        try { await send(session, reconsideredMessage(yes, roundLines(session))); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session, error: e.message }); }
       }
       out.push({ session, decisions });
     }
