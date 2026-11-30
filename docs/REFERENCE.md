@@ -3722,6 +3722,11 @@ STATUS table.
 - **Floor** (`STARTER_FLOOR`, in `starterRule` and the typed ask): a starter never answers a person-only confirm (`user_ok`) or a hard-floor item
   (money, customers, publishing, credentials, data deletion, a physical action) for the session it started; it raises it to the owner from its own
   session (`scripts/manager-ask.js --source <child>` or its own needs-owner line).
+  Enforced in code (suggestion 1, 2026-11-30, `person-only.js`): `POST /api/send/<s>` and `/api/send-many` answer 409 to anyone but the owner's
+  dashboard while the pane shows a live CLI permission menu (the cursor on option 1 plus the `stall.js` `PERMISSION_RE` words, in the last 15
+  lines, colour escapes stripped), or while the waiting stop asks a person-only confirm (user_ok, "type X to confirm", a human's approval) and the
+  send would answer it (a key, an affirmative or the confirm word); a plain note still goes through. Each refusal is a `send-refused` event in
+  `stalls.jsonl`. Internal harness typing (lane, notes) does not pass this route.
 - **Limits:** `by` is declared by the caller, as for the manager. A live prompt is typed once it settles, not while the session still works.
 
 ### Sessions the manager started (owner, 2026-11-26)
