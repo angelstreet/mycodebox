@@ -37,7 +37,8 @@ while IFS= read -r line; do printf '%s\\n' "$line" >> "$log"; box; done
   chmodSync(join(bin, 'claude'), 0o755);
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'box', '-x', '200', '-y', '50', join(bin, 'claude')]);
   // a draft in Claude's shell mode ('!' and a no-break space), the empty shell box, and typed words that look like a placeholder
-  const others = { shell: '!\\0302\\0240\\033[39mecho PERSON-UNSENT', shellempty: '!\\0302\\0240', lookalike: '\\033[39m❯\\0302\\0240Try "fix the tests"' };
+  const others = { shell: '!\\0302\\0240\\033[39mecho PERSON-UNSENT', shellempty: '!\\0302\\0240', lookalike: '\\033[39m❯\\0302\\0240Try "fix the tests"',
+    mcodelike: '  \\033[1m› \\033[0m Message the team' };
   for (const [name, row] of Object.entries(others)) execFileSync(tmuxBin, ['new-session', '-d', '-s', name, '-x', '200', '-y', '50', join(bin, 'claude'), row, join(base, `got-${name}`)]);
   cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
   cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));

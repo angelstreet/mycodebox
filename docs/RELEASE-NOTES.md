@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Unsent text in Codex and MiniMax is now protected** — in Codex, a message you had typed but not sent was not seen at all, so a manager or automatic send could submit it with its own text; in MiniMax, one starting like its example text ("Message ...") or below an empty first line was missed. Both are held now · area: dashboard
+
 - **A repeated integration request no longer throws away an approval** — if a session asked again for the same change while it waited in the queue, or the dashboard asked on its behalf, the manager's approval was dropped and the change came back to be approved again. The approval now stays when nothing about the change or what it deploys is different, and the dashboard no longer asks again for a change already in the queue · area: integration
 
 - **A right panel on the single card** — on a computer with one card on screen, a panel that closes to a thin strip shows the session's summary, every manager decision (this session or all), your prompts (a click moves the conversation there), its files and its links · area: dashboard
