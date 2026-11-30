@@ -1622,7 +1622,10 @@ const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, l
     catch { await managerEvents.record({ key: `suggestions-dup:${name}`, title: `${name}: an approved suggestion may repeat another session's work (pass it on with SendMessage)`, body: String(text).slice(0, 300), url: '/', priority: 'default' }).catch(() => {}); }
   } });
 // Every approval starts its round here (triage, second opinion, a parked or typed owner / manager yes).
-const startRound = (name, approved) => { void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
+// A tester only tests, then closes (owner 2026-11-30): an approval for one starts no round; once it is closed its unbuilt items go to the
+// manager's backlog like any closed session's.
+const startRound = (name, approved) => { if (testerWorker.judged(name)) { console.log(`[suggestions] ${name} is a tester: no build round`); return Promise.resolve(null); }
+  void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
   askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
@@ -1965,6 +1968,7 @@ const handedOff = (name) => claimedElsewhere(foundBugs.claimsNow(), Object.entri
 const goalGate = createGoalGate({
   stateDir: STATE_DIR,
   testerDoneOf: (name, text) => testerWorker.doneOf(name, text, goals.get(name)),
+  testsOnly: (n) => testerWorker.judged(n),
   reopenedOf: (name) => { const t = goals.get(name)?.task; return t ? tasks.openReopen(t) : null; },
   onDone: (name, ls) => { const t = goals.get(name)?.task; if (t) tasks.done(t, { session: name, line: ls.line, kind: ls.kind }); },
   suggestions,

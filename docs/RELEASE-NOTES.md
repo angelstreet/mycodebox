@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Testers only test, then close** — a tester session that gave its verdict is no longer asked for improvement ideas or handed approved ones to build, so testers stop turning into builders and piling up · area: tester
+
 - **Codex sessions in one folder are no longer mixed up** — resuming a Codex session and its usage line now use only the conversation whose text is on that session's screen, and the reader remembers it through dashboard restarts · area: sessions
 
 - **A tester run says why the earlier proof was not reused** — when lines that had passed get a tester again, its run entry names the check that stopped the reuse, so nobody has to replay old records to find out · area: tester

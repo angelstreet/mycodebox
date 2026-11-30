@@ -613,3 +613,14 @@ This is live.`;
   assert.deepEqual(suggestionsIn('Suggestion 3: already fixed by others:\n- the cause'), []);
   assert.deepEqual(suggestionsIn('Suggestion 1: fix the slow test.').map((x) => x.text), ['fix the slow test.']);
 });
+
+test('a tester that recorded its verdict gets no reflection question: it only tests, then closes (owner 2026-11-30)', async () => {
+  const r = rig({ parts: PARTS, testsOnly: (n) => n === 'tester-abc' });
+  r.turn(VERIFIED, 'tester-abc');
+  const first = await r.dc.tick();
+  assert.deepEqual(first.goalCheck.reflected, [], 'no reflection for the tester');
+  assert.equal(reflections(r.sent).length, 0);
+  const o = rig({ parts: PARTS, testsOnly: (n) => n === 'tester-abc' });
+  o.turn(VERIFIED, 'dev');
+  assert.deepEqual((await o.dc.tick()).goalCheck.reflected, ['dev'], 'any other session is still asked');
+});

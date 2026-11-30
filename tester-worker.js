@@ -910,5 +910,9 @@ export function createTesterWorker({
     return write({ kind: 'round-done', tester: name });
   }
 
-  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, roundDone, verdict, defer, link, runOf, doneOf };
+  // a tester that recorded a verdict: it only tests, then closes (owner 2026-11-30). No reflection question and no round of approved
+  // suggestions: those turned testers into builders that got testers of their own and stayed open.
+  const judged = (name) => String(name || '').startsWith(TESTER_PREFIX) && read().some((x) => x.kind === 'verdict' && x.by === name);
+
+  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, roundDone, verdict, defer, link, runOf, doneOf, judged };
 }
