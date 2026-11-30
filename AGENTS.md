@@ -31,6 +31,13 @@ Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames
 
 **Summary before the STATUS (owner 2026-11-28).** The final message of a turn that ends `done`, `failed`, `blocked`, `needs-manager` or `needs-owner` carries a summary for the owner, placed after your answer and before `Verification:` and the STATUS line: a line `Summary:` and then 1 to 10 short lines (160 characters each at most) in plain words: what happened, what it means, what the owner must do, if anything. No ids, hashes, paths, branch names or commands in it. The reader shows it above the STATUS and the play button reads only it. A `running` or `waiting` turn may carry one. Missing or too long, the done-check sends it back once ([READER-SUMMARY](docs/READER-SUMMARY.md)).
 
+**What reaches the owner is in plain words (owner 2026-11-30: "i dont understand so i cannot answer").** A stop that is the owner's (an owner-started
+session's `needs-owner`, or a person-only step of a manager-started one) writes its `Summary:` block as these labelled lines, in everyday words,
+with no ids, commands, files, setting names or harness words: `What happened:` · `You decide:` · `Choice 1: <answer> - <what then happens>` ·
+`Choice 2: ...` · `I recommend: choice <n>, because ...` · `If you do nothing: ...`. The block replaces the technical line on the owner's screen
+and phone. One that fails is sent back (2 a day at most; shown as written if no new answer in 15 min). The manager's own questions follow the
+same rule and need `--if-nothing`. A `needs-manager` line is not for the owner, and the dashboard says so ([READER-SUMMARY](docs/READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)).
+
 Before you fix a filed bug, run `found-bug --claim <id>` (exit 3: someone else is fixing it).
 
 **Goal first, verification last (owner 2026-11-11).** A task opens and closes with the same list.

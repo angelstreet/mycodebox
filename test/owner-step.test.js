@@ -16,7 +16,8 @@ const XCODE = {
   recommend: '1 - you already said yes to the simulator; only this step is left before the first build',
   question: 'Please install Xcode 26 on your Mac so we can build the Apple TV app in the free simulator, then reply: done, or later.',
   what: 'On your Mac, download Xcode 26 from developer.apple.com/download/all with your free Apple ID, put it in Applications, open it once, accept the terms, type your Mac password and select tvOS. About 20 minutes. Your Mac cannot run the newest Xcode without a macOS update; Xcode 26 runs as is.',
-  options: ['1 Done, I installed it', '2 Later'],
+  options: ['1 Done, I installed it', '2 I will do it later'],   // was '2 Later': since the plain-words rule an option says what it does
+  ifNothing: 'Nothing changes until you answer.',
   why: 'It needs your Apple ID sign-in and your Mac password; agents must not use either.',
 };
 

@@ -1,0 +1,126 @@
+// What reaches the owner is in plain words (owner 2026-11-30). The first text is the owner's own example of what could not be answered.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkPlainAsk, jargonIn, plainAskText, rewriteMessage } from '../public/plain-ask.js';
+import { checkAsk } from '../owner-asks.js';
+import { createOwnerStopTriage } from '../owner-stop-triage.js';
+import { isOwnersTurn } from '../public/ask-model.js';
+
+const OWNERS_EXAMPLE = 'needs-manager: the four checks pass; decide whether to accept the report on the added freeze bug and keep bug-1c1220ef open until a long freeze is recorded (recommended) · bugs: reported bug-1c1220ef (cause not proven; claim released)';
+const PLAIN = `Summary:
+What happened: the four checks passed, but we still do not know why the picture freezes.
+You decide: is this report good enough for now?
+Choice 1: accept it - the freeze problem stays open until a long freeze is recorded.
+Choice 2: reject it - the session keeps looking for the cause now.
+I recommend: choice 1, because there is nothing to study until a long freeze happens.
+If you do nothing: the problem stays open and nothing else changes.
+STATUS: needs-owner: accept the report?`;
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('the owner example fails: no plain block, and its ids and harness words are named', () => {
+  const r = checkPlainAsk(`Summary:\n${OWNERS_EXAMPLE.replace('needs-manager: ', '')}\nSTATUS: ${OWNERS_EXAMPLE}`);
+  assert.equal(r.ok, false);
+  assert.match(r.gaps.join(' '), /What happened.*You decide.*Choice 1.*I recommend.*If you do nothing/);
+  assert.match(r.gaps.join(' '), /bug-1c1220ef/);
+  assert.deepEqual(jargonIn(OWNERS_EXAMPLE), ['bug-1c1220ef', 'needs-manager', 'claim released']);
+  assert.equal(checkPlainAsk(OWNERS_EXAMPLE).ok, false, 'no Summary block at all');
+});
+
+test('the same decision in everyday words passes and is what the owner reads', () => {
+  const r = checkPlainAsk(PLAIN);
+  assert.deepEqual(r.gaps, []);
+  const shown = plainAskText(r.ask);
+  assert.match(shown, /^What happened: the four checks passed/);
+  assert.match(shown, /\nChoice 1: accept it - the freeze problem stays open/);
+  assert.match(shown, /\nIf you do nothing: the problem stays open and nothing else changes\.$/);
+  assert.deepEqual(jargonIn(shown), []);
+});
+
+test('each part is needed, a choice says what it does, and a wrapped pane line is joined', () => {
+  for (const label of ['What happened:', 'You decide:', 'Choice 2:', 'I recommend:', 'If you do nothing:']) {
+    assert.equal(checkPlainAsk(PLAIN.split('\n').filter((l) => !l.startsWith(label)).join('\n')).ok, false, label);
+  }
+  assert.match(checkPlainAsk(PLAIN.replace(/Choice 2: .*/, 'Choice 2: hold')).gaps.join(' '), /choice 2 does not say what it does/);
+  assert.match(checkPlainAsk(PLAIN.replace('choice 1, because', 'choice 3, because')).gaps.join(' '), /does not name one of the choice numbers/);
+  for (const word of ['int-1a22d48077b382e21', 'T-261129-4ac407', 'TASK-276', 'accept_final', '`integrate request x`', '--approved-by manager', 'server.js', 'the deploy', 'eb00c0b8']) {
+    assert.equal(checkPlainAsk(PLAIN.replace('this report', word)).ok, false, word);
+  }
+  assert.equal(checkPlainAsk(rewriteMessage(['x'])).ok, false, 'the send-back template is not an answer');
+  const wrapped = PLAIN.replace('but we still do not know', 'but we still\n    do not know');
+  assert.match(checkPlainAsk(wrapped).ask.happened, /we still do not know/);
+  assert.equal(checkPlainAsk(PLAIN.replace('this report', 'the report at https://example.com/p/x-1a2b3c4d/')).ok, true, 'a page link is allowed');
+});
+
+const triage = (o = {}) => {
+  const sent = [];
+  const t = createOwnerStopTriage({ stateDir: mkdtempSync(join(tmpdir(), 'plain-')), mode: () => 'live', ask: async () => ({ verdict: 'OWNER', why: 'x' }),
+    askSecond: async () => ({ verdict: 'OWNER', why: 'x' }), toManager: () => {}, rewrite: async (name, text) => { sent.push({ name, text }); }, log: { error() {} }, ...o });
+  return { t, sent };
+};
+
+test('an owner stop in technical words goes back to its session and is not shown; the plain rewrite is', async () => {
+  const { t, sent } = triage();
+  const question = 'accept the report?';
+  t.check('w1', { question, context: `STATUS: needs-owner: ${OWNERS_EXAMPLE}` });
+  for (let i = 0; i < 20 && !sent.length; i++) await tick();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /Plain-words check.*If you do nothing/s);
+  assert.equal(t.stateOf('w1'), 'rewrite');
+  assert.equal(isOwnersTurn({ state: 'waiting', ownerStop: 'rewrite' }), false);
+  let pushed = 0;
+  assert.equal(t.takeAlert('w1', () => { pushed += 1; }), true, 'the push is held');
+  t.check('w1', { question, context: PLAIN });
+  assert.equal(t.stateOf('w1'), null);
+  assert.equal(pushed, 1, 'the held push goes out');
+  assert.match(t.plainOf('w1'), /^What happened: the four checks passed/);
+});
+
+test('it fails toward the owner: no send, no answer in time, or two send-backs already', async () => {
+  const noSend = triage({ rewrite: async () => { throw new Error('pane gone'); } });
+  noSend.t.check('w1', { question: 'q', context: 'x', direct: true });
+  await tick(); await tick();
+  assert.equal(noSend.t.stateOf('w1'), null);
+  const slow = triage({ rewriteMs: 5 });
+  slow.t.check('w1', { question: 'q', context: 'x', direct: true });
+  let pushed = 0;
+  slow.t.takeAlert('w1', () => { pushed += 1; });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual([slow.t.stateOf('w1'), pushed], [null, 1]);
+  const stubborn = triage();
+  for (const q of ['q1', 'q2', 'q3']) stubborn.t.check('w1', { question: q, context: 'x', direct: true });
+  await tick();
+  assert.equal(stubborn.sent.length, 2);
+  assert.equal(stubborn.t.stateOf('w1'), null, 'the third is shown as written');
+  const mac = triage();
+  mac.t.check('mac:laptop', { question: 'q', context: 'x', direct: true });
+  assert.equal(mac.t.stateOf('mac:laptop'), null, 'no pane to send to');
+});
+
+test('an answered suggestion line is not the owner turn any more', () => {
+  const st = { state: 'done', stall: { kind: 'human-attention', status: 'needs-owner' } };
+  assert.equal(isOwnersTurn(st), true);
+  assert.equal(isOwnersTurn({ ...st, ownerStop: 'answered' }), false);
+});
+
+test('the manager questions follow the same rule', () => {
+  const ask = { question: 'Pay the hosting invoice or let it lapse?', what: 'The hosting invoice is overdue.', options: ['1 pay the invoice now', '2 let the account lapse'], recommend: '1', floor: 'money', why: 'It spends the owner money.' };
+  assert.match(checkAsk(ask).why, /--if-nothing is empty/);
+  const full = { ...ask, ifNothing: 'The account is suspended in three days.' };
+  assert.deepEqual(checkAsk(full), { ok: true });
+  assert.match(checkAsk({ ...full, options: ['1 pay', '2 let the account lapse'] }).why, /option 1 does not say what it does/);
+  assert.match(checkAsk({ ...full, what: 'The invoice blocks the deploy.' }).why, /technical words.*deploy/);
+});
+
+test('the answer buttons of a plain stop are its own choices, never "Yes, continue", and no AI pick of the technical line', async () => {
+  const { deriveButtons } = await import('../public/buttons.js');
+  const ownerAsk = 'What happened: x\nYou decide: y\nChoice 1: Keep it open - we close it later\nChoice 2: Close it now - we stop watching\nI recommend: choice 2, because it is quiet\nIf you do nothing: it stays open';
+  const d = deriveButtons({ state: 'done', stall: { status: 'needs-owner', question: 'decide whether to keep it' }, triage: null, ownerAsk });
+  assert.deepEqual(d.buttons.map((b) => b.id), ['o1', 'o2', 'reply']);
+  assert.equal(d.buttons[0].text, 'Choice 1: Keep it open - we close it later');
+  assert.equal(d.buttons[1].rec, true);
+  assert.ok(!d.buttons[0].rec);
+  assert.ok(deriveButtons({ state: 'done', stall: { question: 'x?', forbidden: 'money' }, triage: null, ownerAsk }).buttons[0].confirm, 'a money question still needs the second tap');
+});

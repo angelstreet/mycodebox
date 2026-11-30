@@ -106,7 +106,7 @@ export function isRoutineAlert(item) {
 export function managerReasonOf(status) {
   if (!status || displayState(status) !== 'manager') return '';
   const a = String(status.stall?.managerAsk || '').replace(/\s+/g, ' ').trim();
-  return a ? `needs the manager: ${a}` : '';
+  return a ? `for the manager, not for you: ${a}` : '';
 }
 
 // A session's full age for the single card's header: "40s", "12m", "3h 05m", "2d 4h 12m".

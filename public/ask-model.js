@@ -31,7 +31,7 @@ export function isOwnersTurn(st) {
   // The manager started it, so the manager answers it, except a step only the owner can do (owner 2026-11-30: "if it needs me should see
   // needs-owner and need you"). With a question already filed ('ask') the list holds that question (unattachedAsks), not a second row.
   if (st.managerStarted) return st.ownerStep === 'line' && st.state === 'done' && displayState(st) === 'waiting';
-  if (st.ownerStop === 'pending' || st.ownerStop === 'manager' || st.ownerStop === 'proceed') return false;   // a needs-owner stop Opus is checking, a technical one the manager answers, or a minor one the session goes on with (owner-stop-triage.js)
+  if (['pending', 'manager', 'proceed', 'rewrite', 'answered'].includes(st.ownerStop)) return false;   // a needs-owner stop Opus is checking, one sent back for plain words, an answered suggestion line, a technical one the manager answers, or a minor one the session goes on with (owner-stop-triage.js)
   if (st.suggestions?.state === 'triaging' && st.state !== 'waiting') return false;   // Opus is answering its suggestions (suggestion-triage.js)
   // open suggestions never open a popup or fill NEEDS YOU (owner 2026-11-27): they are a quiet chip (parked-view.js), a yes / no each
   if (isManagerOperationalStop(st)) return false;

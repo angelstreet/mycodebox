@@ -486,6 +486,8 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     if (!active() || !ls || !DONE_WORDS.has(ls.kind) || r?.clear || (at && at < st.since)) return null;
     return { state: 'pending' };
   }
+  // true once items were listed and none waits for its first answer (a parked one is the Suggestions tile's, not a needs-you stop)
+  const allAnswered = (name) => { const r = rec(name); return !!r?.items?.length && !openOf(r).length; };
   // a new round of work (approved suggestions): its done is asked again
   // lines: the item numbers that are Done-when lines of the new round: no longer missed
   function newRound(name, lines = []) { const r = rec(name); if (r) { for (const i of r.items || []) if (lines.includes(i.n)) { delete i.missed; delete i.backlogTold; } delete r.clear; delete r.asked; delete r.missing; delete r.closeTold; seen.delete(name); save(); } }
@@ -584,7 +586,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, undelivered, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, undelivered, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

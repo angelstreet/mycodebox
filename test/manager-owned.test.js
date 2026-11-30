@@ -109,7 +109,7 @@ test('suggestions: the manager\'s answer is recorded as the manager\'s; ready to
 });
 
 const ASK = { question: 'Publish the package to the public registry now?', what: 'The session built the package. Option 1 publishes it. Option 2 leaves it unpublished.',
-  options: ['1 publish it', '2 leave it unpublished'], recommend: '1', floor: 'history_rewrite', why: 'A publish cannot be taken back: the package would be public.' };
+  options: ['1 publish it now', '2 leave it unpublished'], ifNothing: 'Nothing changes until you answer.', recommend: '1', floor: 'history_rewrite', why: 'A publish cannot be taken back: the package would be public.' };
 
 test('an owner-only item: the manager files it naming the source session, it stays open when that session moves on, and the session itself is refused', async () => {
   const owned = (n) => n === 'w';
@@ -127,7 +127,7 @@ test('an owner-only item: the manager files it naming the source session, it sta
   assert.equal(unattachedAsks([a], { w: { state: 'done', managerStarted: true } }, [{ name: 'w' }]).length, 1);
   // the real CLI, from a state dir where the manager started `w`
   writeFileSync(join(dir, 'sessions.json'), JSON.stringify({ w: { startedBy: 'manager' } }));
-  const args = ['--session', 'w', '--question', 'Delete the old backup table?', '--what', 'An old backup table of the session.', '--options', '1 delete it|2 keep it', '--recommend', '1', '--floor', 'deleting_data', '--why', 'The table rows would be deleted for good.'];
+  const args = ['--session', 'w', '--question', 'Delete the old backup table?', '--what', 'An old backup table of the session.', '--options', '1 delete it now|2 keep it as backup', '--if-nothing', 'Nothing changes until you answer.', '--recommend', '1', '--floor', 'deleting_data', '--why', 'The table rows would be deleted for good.'];
   const run = (env) => spawnSync(process.execPath, [join(ROOT, 'scripts', 'owner-ask.js'), 'ask', ...args], { env: { PATH: process.env.PATH, GHOSTY_STATE_DIR: dir, ...env }, encoding: 'utf8' });
   const own = run({ CBSESSION_PARENT: 'w' });
   assert.equal(own.status, 2); assert.match(own.stderr, /never ask the owner/);

@@ -254,6 +254,26 @@ const actions = `<div class="rd-actions">${copyPromptButtonHtml({ text: audioTex
 4. Running sessions need no migration: the rule reaches them through the push on their next closing turn; old turns show
    "No summary in this reply." and read the STATUS aloud.
 
+## Plain words for the owner (2026-11-30)
+
+Cause: the STATUS line is written for the harness and the manager (ids, commands, harness words). The summary check looked only at presence and
+length, and only the manager's questions had a wording gate, with no "if you do nothing" and no check of code words.
+
+- **The one check**: `public/plain-ask.js` (`checkPlainAsk`): the labelled lines of the last `Summary:` block, at least two choices that each say
+  what they do, a recommendation naming a choice number, no ids / code / harness words (a web address is allowed), no unfilled template.
+- **Where**: `owner-stop-triage.js`, once a stop is the owner's (floor wording, Opus, error or timeout), and for a manager-started session's
+  person-only step (`owner-step.js` `line`). Who decides what reaches the owner is unchanged.
+- **Fails the check**: sent back to the session; `ownerStop: rewrite`, not in NEEDS YOU, push held. It fails toward the owner: the stop is shown as
+  written after 15 min, when the message cannot be sent, after 2 send-backs a day, and for Mac / cloud rows. With `ownerStopTriage: off`,
+  owner-started stops are not checked.
+- **Passes**: the plain block is the push text, the NEEDS YOU line and the answer popup's question (`ownerAsk` in the session status). The popup's answer buttons are then its own choices (the recommended one marked, each
+  sends `Choice n: ...`); no AI pick and no "Yes, continue" (`deriveButtons` in `public/buttons.js`).
+- **Manager questions**: `checkAsk` also needs `--if-nothing`, options that say what they do, and no code words; the screen shows the do-nothing
+  line at the end of "what".
+- **Suggestion lines**: once every listed item has its answer, a leftover `needs-owner: improvement suggestions ...` line is not a needs-you stop
+  (`ownerStop: answered`).
+- **Manager lines**: a card's reason and its tooltip start with "Not for you (manager)" / "for the manager, not for you".
+
 ## 9. How the numbers in section 2 were made
 
 A throwaway script imported `readConversation` from `conversation.js` and `TOOL_LINE` from `public/tool-lines.js`, read

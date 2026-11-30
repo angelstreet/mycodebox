@@ -567,7 +567,7 @@ function suggestionOf(stall, buttons, ai, topicForbidden) {
   return { text: sg, confirm: topicForbidden || !!stall?.suggestionForbidden };
 }
 
-export function deriveButtons({ state, stall, triage, suggestions = null }) {
+export function deriveButtons({ state, stall, triage, suggestions = null, ownerAsk = '' }) {
   // Open improvement suggestions (status.suggestions): the two answers say what they approve. A generic "Yes, continue" would approve them all unsaid.
   if (suggestions?.state === 'open' && state !== 'working') {
     const n = suggestions.open, list = (suggestions.items || []).map((i) => `${i.n}. ${trunc(i.text, 70)}`).join(' · ');
@@ -579,6 +579,15 @@ export function deriveButtons({ state, stall, triage, suggestions = null }) {
   }
   const kind = questionKind({ state, stall });
   const topicForbidden = !!stall?.forbidden;
+  // A stop shown in plain words (plain-ask.js): the buttons are its own choices. A generic "Yes, continue" answers none of them.
+  const choices = kind === 'menu' ? [] : [...String(ownerAsk || '').matchAll(/^Choice (\d): (.+)$/gm)];
+  if (choices.length >= 2) {
+    const picked = /^I recommend: .*?\b(\d)\b/m.exec(ownerAsk)?.[1];
+    return { kind: 'either', buttons: [
+      ...choices.map(([, n, text]) => ({ id: `o${n}`, label: trunc(text, 60), text: `Choice ${n}: ${text}`, confirm: topicForbidden, ...(n === picked ? { primary: true, rec: true } : {}) })),
+      { id: 'reply', label: '\u270e reply\u2026', reply: true },
+    ], esc: false, keys: RAW_KEYS, suggestion: null };
+  }
   const buttons = [];
   const ai = triage?.ai && triage.ai.proposed_reply ? triage.ai : null;
   if (kind === 'menu') {

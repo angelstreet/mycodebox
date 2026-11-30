@@ -281,7 +281,8 @@ export const summaryModeOf = (v) => (v === 'dry' || v === 'off' ? v : 'live');
 export function summaryMessage() {
   return 'Done check: your last message has no `Summary:` block, or it is longer than 10 lines (or a line is over 160 characters). '
     + 'The owner reads only the summary and the STATUS on the phone, and the play button reads only the summary. '
-    + 'Add `Summary:` with 1 to 10 short plain-language lines (what happened, what it means, what the owner must do; no ids, paths or commands) just before `Verification:`, then repeat the STATUS line unchanged.';
+    + 'Add `Summary:` with 1 to 10 short plain-language lines (what happened, what it means, what the owner must do; no ids, paths or commands) just before `Verification:`, then repeat the STATUS line unchanged. '
+    + 'If the owner must decide something, use the lines `What happened:`, `You decide:`, `Choice 1:`, `Choice 2:`, `I recommend:`, `If you do nothing:`.';
 }
 
 export function createDoneCheck({

@@ -2,6 +2,7 @@
 // one line per question {at,id,session,question,options,recommendation,floor,what,why,state:"open"}, later lines per resolution
 // {id,state:"answered|superseded|partial|amended"} or {action:"ledger-close|ledger-amend|log_intent"}. The open ones are what
 // the owner still has to answer; the page shows them in the NEEDS YOU strip.
+import { codeWordsIn } from './public/plain-ask.js';
 import { readFile, appendFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { routineChange } from './host-unit-routine.js';
@@ -427,7 +428,7 @@ const OWN_STEP_CLAUSE_RE = new RegExp('^(?:(?:please|then|and|or)\\s+)*(?:' + [
   'accept the (?:terms|licen[cs]e|agreement)',
   `(?:select|tick|click|tap|choose|press) (?:the )?${BUTTON}(?: to (?:finish|install))?`,
   'wait(?: for it)?(?: to finish)?',
-  '(?:\\d\\s*[-.):]?\\s*)?(?:done|later|not now|i installed it|i did it)',
+  '(?:\\d\\s*[-.):]?\\s*)?(?:done|later|not now|i installed it|i did it|i will do it later)',
 ].join('|') + ')$', 'i');
 const isOwnSignInOnly = (text) => new RegExp(`\\b${OWN_SIGN_IN}\\b`, 'i').test(text)
   // "reply" is a step only when what to reply is "done": a bare "then reply" could mean "with it"
@@ -493,7 +494,7 @@ export function checkExistingCopy({ searched, whyNotReuse } = {}) {
 // Requires: a question, a plain "what it is / where / what each option does", the options and a recommendation, a floor
 // from FLOORS, and a one-line "why you" in plain words that names the floor's risk. Refuses bare internal ids in the
 // owner's wording and a recommendation that changes nothing (owner, 2026-10-25).
-export function checkAsk({ question, what, options, recommend, floor, why, searched, whyNotReuse } = {}) {
+export function checkAsk({ question, what, options, recommend, floor, why, searched, whyNotReuse, ifNothing } = {}) {
   const q = String(question || '').trim(), w = String(what || '').trim(), y = String(why || '').trim();
   const opts = Array.isArray(options) ? options.map((o) => String(o).trim()).filter(Boolean) : [];
   if (!q) return { ok: false, why: '--question is empty: write the question in plain words' };
@@ -513,7 +514,7 @@ export function checkAsk({ question, what, options, recommend, floor, why, searc
     const what = noopLabel ? `"${optionLabel(opts[rec.n - 1])}"` : `the recommendation "${rec.text}"`;
     return { ok: false, why: `the recommended option (${rec.n}) changes nothing (${what}): there is nothing for the owner to decide - decide it yourself and journal it with "owner-ask.js decide"` };
   }
-  const ids = [...bareInternalIds(q), ...bareInternalIds(w)];
+  const ids = [...bareInternalIds(q), ...bareInternalIds(w), ...bareInternalIds(String(ifNothing || ''))];
   if (ids.length) return { ok: false, why: `internal id without an explanation (${ids.join(', ')}): name the thing in plain words, and quote the id only where you explain it` };
   // the routine-change exceptions (owner 2026-10-25 / 2026-10-26): a reviewed unit / timer install, a change that only makes
   // something safer, a permission fix on a settings file are decided and journaled by the manager, whatever floor was named
@@ -528,8 +529,22 @@ export function checkAsk({ question, what, options, recommend, floor, why, searc
   if (!FLOOR_HINT[floor].test(`${q} ${w} ${y}`)) return { ok: false, why: `--why does not show why the "${floor}" floor applies: say in one line what makes this a hard-floor item` };
   // whatever floor is named, so another floor is no way around it; the two lines are checked whenever they are given,
   // because they are stored
-  if (asksOwnerForValue([q, w, ...opts].join(' | '), { secretOnly: floor !== 'credentials' })) return checkExistingCopy({ searched, whyNotReuse });
-  if (looksLikeValue(searched) || looksLikeValue(whyNotReuse)) return { ok: false, why: '--searched or --why-not-reuse holds what looks like a value (not repeated here): names and places only' };
+  if (asksOwnerForValue([q, w, ...opts].join(' | '), { secretOnly: floor !== 'credentials' })) {
+    const copy = checkExistingCopy({ searched, whyNotReuse });
+    if (!copy.ok) return copy;
+  } else if (looksLikeValue(searched) || looksLikeValue(whyNotReuse)) return { ok: false, why: '--searched or --why-not-reuse holds what looks like a value (not repeated here): names and places only' };
+  return checkPlainWording({ q, w, opts, ifNothing });
+}
+
+// Plain words the owner can answer (owner 2026-11-30, the same rule as a session's stop, plain-ask.js). Checked last, so an ask that
+// fails an older rule is told that rule first.
+function checkPlainWording({ q, w, opts, ifNothing }) {
+  const idle = String(ifNothing || '').trim();
+  if (!idle) return { ok: false, why: '--if-nothing is empty: say in plain words what happens if the owner does not answer' };
+  const bare = opts.map((o, i) => [i + 1, o.replace(/^\s*\d+\s*[.):-]?\s*/, '').split(/\s+/).filter((x) => /[a-z0-9]/i.test(x)).length]).filter(([, n]) => n < 3).map(([i]) => i);
+  if (bare.length) return { ok: false, why: `option ${bare.join(', ')} does not say what it does: write what happens if the owner picks it` };
+  const code = codeWordsIn([q, w, idle, ...opts].join('\n'));
+  if (code.length) return { ok: false, why: `technical words the owner cannot read (${code.slice(0, 6).join(', ')}): say what each thing is, in everyday words` };
   return { ok: true };
 }
 
@@ -557,7 +572,9 @@ export async function fileAsk(file, ask, { now = new Date() } = {}) {
     const record = {
       at: now.toISOString(), id, session: String(ask.session || '').trim(), question: String(ask.question).trim(),
       options: ask.options.map((o) => String(o).trim()), recommendation: String(ask.recommendation || ask.recommend),
-      floor: ask.floor, what: String(ask.what).trim(), why: String(ask.why).trim(), state: 'open',
+      // the screen shows `what`, so the do-nothing line is its last line
+      floor: ask.floor, what: `${String(ask.what).trim()}\nIf you do nothing: ${String(ask.ifNothing).trim()}`, why: String(ask.why).trim(),
+      ifNothing: String(ask.ifNothing).trim(), state: 'open',
     };
     if (ask.source) record.source = String(ask.source).trim();   // the manager asks for a session it started (manager-owned.js)
     if (ask.searched) record.searched = String(ask.searched).trim().slice(0, 600);
