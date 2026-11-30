@@ -1391,6 +1391,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
   closeSession: (name) => killSession(name, name, { by: 'tester-worker', meta: { why: 'tester verdict recorded' } }),
   goalAtOf: (name) => goals.get(name)?.at || null,   // a goal captured after the verdict = a later round at work
+  // when the session went idle on a STATUS: done line (null while working or on another word)
+  idleDoneAt: (name) => { const st = latest?.status?.[name]; if (st?.state !== 'done' || !st.doneAt) return null; return lastStatus(closingTextOf(st.stall) || '')?.kind === 'done' ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
   openSuggestionsOf: (name) => suggestions.openOf(name).length,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester that ends on done is closed** — testers that said done and went idle stayed open because the close waited for an answer to the follow-up question most never give; a tester idle on a done line after its verdict and latest round now closes 5 minutes later · area: tester
+
 - **Cloud branches run their tests in a sandbox** — code written on a cloud VM now installs and tests on codebox without access to the home dir, secrets or the network, a first step before cloud work can merge without a manager read; no sandbox on the host means the branch is not run · area: integration
 
 - **Saving settings no longer drops them for a moment** — while the dashboard rewrote its settings file, a check reading it at that instant used the built-in defaults, so a disk limit or a switch you had set could be ignored once; this also made a disk test fail now and then. The file is now replaced in one step. One earlier suggestion that was wrongly shown as built is open again · area: settings

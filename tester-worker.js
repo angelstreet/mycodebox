@@ -189,7 +189,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -526,6 +526,11 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (reopens.some((x) => openReopenOf(x.task))) return false;
     const vAt = Math.max(Date.parse(v.at), reopens.length ? Date.parse(own.at(-1).at) : 0), goalAt = Date.parse(goalAtOf(name) || '') || 0;
     const rd = rows.filter((x) => x.kind === 'round-done' && x.tester === name).at(-1), rdAt = rd ? Date.parse(rd.at) : 0;
+    // idle on a STATUS: done line since after the verdict and the latest goal: finished, whether or not the reflection was answered
+    // (2026-11-30: most testers never answer it, so no round-done came and five done testers stayed open). Unbuilt approved items of a
+    // closed session go to the manager's backlog.
+    const dAt = Number(idleDoneAt(name)) || 0;
+    if (dAt > vAt && dAt > goalAt) return now() - dAt >= CLOSE_AFTER_MS;
     if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= CLOSE_AFTER_MS;
     return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
   }
