@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createSendJournal, boxContent, matchDraft, promptDraft } from '../send-journal.js';
+import { createSendJournal, boxContent, matchDraft, promptDraft, queueEventOf } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
 import { confirmDelivered, verifyDelivered } from '../send-verify.js';
 
@@ -204,4 +204,8 @@ test('promptDraft: an emptied box reads as submitted, not as unreadable', async 
   assert.equal(promptDraft('$ ls\n'), null);
   const r = await confirmDelivered({ text: MSG, draftNow: async () => promptDraft(EMPTY), pressEnter: async () => {}, sleep: async () => {} });
   assert.equal(r.submitted, true);
+});
+
+test('a queue entry whose text stayed in the box is not logged as delivered', () => {
+  assert.deepEqual(['resubmitted', 'gone', 'edited', 'stuck'].map(queueEventOf), ['send-queued-delivered', 'send-queued-delivered', 'send-queued-unsent', 'send-queued-unsent']);
 });

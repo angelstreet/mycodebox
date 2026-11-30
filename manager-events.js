@@ -110,7 +110,7 @@ export function createManagerEvents({ stateDir, managerSessions = () => [], fs: 
     if (!built) return false;
     if (parks && parks(event)) {
       // what parks() judged, as it was given: the record below no longer says it (its `session` is read from the key)
-      const p = chain.then(() => park({ ...built.rec, parkedAs: { key: event.key, session: event.session, bug: event.bug } }));
+      const p = chain.then(() => park({ ...built.rec, parkedAs: { key: event.key, session: event.session, bug: event.bug, resultRepo: event.resultRepo } }));
       chain = p.catch(() => {});
       await p;
       return false;

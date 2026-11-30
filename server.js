@@ -160,7 +160,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
-import { createSendJournal, promptDraft } from './send-journal.js';
+import { createSendJournal, promptDraft, queueEventOf } from './send-journal.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -1277,7 +1277,8 @@ const pendingWakes = createPendingWakes({
     // an integration outcome the lane marked handled (the wake was kept for the session) never reached it: now it is the manager's
     if ((r.type === 'pending_wake_gave_up' || r.type === 'pending_wake_session_gone') && /^integration:/.test(String(r.key || ''))) {
       managerEvents.record({ key: `${r.key}:undelivered`, title: `${r.session}: integration result never delivered (${r.type === 'pending_wake_session_gone' ? 'session gone' : 'never stopped'})`,
-        body: `${r.key}: the kept wake was dropped after ${r.attempts ?? MAX_PENDING_ATTEMPTS} attempts; relay the lane result to the session or close the item`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default', session: r.session })
+        body: `${r.key}: the kept wake was dropped after ${r.attempts ?? MAX_PENDING_ATTEMPTS} attempts; relay the lane result to the session or close the item`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default', session: r.session,
+        resultRepo: integrationLane.get(String(r.key).split(':')[1])?.repo })
         .catch((e) => console.error('[pending-wake] undelivered event', e.message));
     }
   },
@@ -2962,7 +2963,7 @@ function settleDelivery(r, outcome) {
     if (r.by) promptSenders.note(r.session, r.by, r.keys);
     pendingWakes.delivered(r.session, r.keys);
   }
-  if (r.queueId && sendQueue.cancel(r.queueId)) logEvent({ type: 'send-queued-delivered', session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
+  if (r.queueId && sendQueue.cancel(r.queueId)) logEvent({ type: queueEventOf(outcome), session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
 }
 
 // What a queued send sees of a session: the last poll status, plus the hold and pause flags, which live off it.

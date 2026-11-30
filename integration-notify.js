@@ -208,8 +208,8 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
         if (quiet(request.state) || request.outcome === 'ui_review') digest(item); else feed(item);
       } catch (e) { log({ type: 'integration_feed_failed', id: request.id, error: e.message }); }
       const cannot = reviewCannotEvent(request);
-      if (cannot) await Promise.resolve(managerEvent(cannot)).catch((e) => log({ type: 'integration_event_failed', id: request.id, error: e.message }));
-      const managerEventOf = (handled) => ({ key: `integration:${request.id}:${request.state}`, title: n.title, body: n.body, url, priority: n.priority, ...(session ? { session } : {}), ...(handled ? { handled } : {}) });
+      if (cannot) await Promise.resolve(managerEvent({ ...cannot, ...(request.repo ? { resultRepo: String(request.repo) } : {}) })).catch((e) => log({ type: 'integration_event_failed', id: request.id, error: e.message }));
+      const managerEventOf = (handled) => ({ key: `integration:${request.id}:${request.state}`, title: n.title, body: n.body, url, priority: n.priority, ...(request.repo ? { resultRepo: String(request.repo) } : {}), ...(session ? { session } : {}), ...(handled ? { handled } : {}) });
       // Who is told: the session named by `--for` (forSession) first, then the requester, once each. Without --for it is the requester only.
       const forSession = request.forSession ? String(request.forSession) : '';
       const targets = [...new Set([forSession, session].filter(Boolean))];

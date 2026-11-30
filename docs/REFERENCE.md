@@ -364,7 +364,8 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
   with the matching K, alone in the box, for 10 min), unchanged between two reads. Anything added or different is never submitted. A text under
   20 characters counts for 1 min, a text that already got its Enter for 2 min, any record for 24 h;
 - the outcome is logged as `send-recovery` (`resubmitted`, `gone`, `edited`, `stuck`, `not_typed`). Unless it never reached the box, the matching
-  send-queue entry and kept wake are removed, so the message is not typed twice. While a record is unsettled (max 2 min after the send) the queue
+  send-queue entry is removed, so the message is not typed twice; the kept wake is removed too, except on `stuck`. A removed queue entry is
+  logged `send-queued-delivered`, or `send-queued-unsent` when the text is still in the box (`edited`, `stuck`). While a record is unsettled (max 2 min after the send) the queue
   does not type into that session.
 
 The immediate Enter retry reads the whole box too (a draft over about 12 rows used to read as submitted) and does not press when text was added.
@@ -3448,7 +3449,8 @@ A manager-settings save (`POST /api/manager`) keeps what the file says now for e
 - Hidden for another project's session: card Needs you state, counts and chips (`outOfFocus` on the status row), `GET /api/suggestions/owner` (before twins are merged, so an in-focus twin stays), the voice queue, the push feed,
   Web Push, ntfy and the digest (the item is stored, not sent), and `GET /api/owner-asks` (`focusHidden` lists the ids, so `manager-ask.js` still files the ask and says the owner does not see it). The card itself stays on the board.
 - Manager wakes: the event goes to `<state>/manager-events-parked.jsonl`, which nothing wakes on, and is not marked as seen. A bug event whose bug repo is a focus project is delivered
-  whoever filed it. Events without a session (disk, health) are always delivered.
+  whoever filed it, and so is an integration lane result (also its "cannot review" and "never delivered" follow-ups) for a request whose lane repo is one (`resultRepo`), whichever folder the requesting session started in.
+  Only the manager event: that session's cards and pushes stay hidden unless it is assigned or declared into focus. Events without a session (disk, health) are always delivered.
 - Switching off: cards, suggestions, asks, voice queue and feed show everything again at once. Pushes that were held are in the feed but are not sent late. Held manager events are delivered within about 30 s (also those of a session assigned back into focus): appended to the end of the feed once, with `at` = delivery time and `heldAt` = when they happened, then removed from the parked file.
 
 Tests: `test/focus-projects.test.js`, `test/tester-lines-git-lookup.test.js` (failed lookup).
