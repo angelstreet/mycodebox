@@ -230,8 +230,46 @@ Do this:
    Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
 }
 
-export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, idleAt = () => null, onSilent = async () => {}, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], buildingOf = () => false, doneAcceptedOf = async () => true, onUnaccepted = async () => {}, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, sameFiles = lineFilesUnchanged, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+export function createTesterWorker({
+  stateDir,
+  mode = () => 'dry',
+  dirOf = () => null,
+  goalOf = async () => ({ goal: '', parts: [] }),
+  startSession = async () => {},
+  closeSession = null,
+  onCloseRefused = async () => {},
+  onUntested = async () => {},
+  openReopenOf = () => null,
+  goalAtOf = () => null,
+  idleDoneAt = () => null,
+  idleAt = () => null,
+  onSilent = async () => {},
+  openSuggestionsOf = () => 0,
+  sendToSession = async () => {},
+  newWork = () => {},
+  reopen = () => null,
+  record = () => null,
+  deferredOf = () => [],
+  everDeferred = () => false,
+  requestOf = () => null,
+  loadedOf = async () => null,
+  onLate = () => {},
+  requestsOf = () => [],
+  eventsOf = () => [],
+  landedOf = async () => [],
+  buildingOf = () => false,
+  doneAcceptedOf = async () => true,
+  onUnaccepted = async () => {},
+  sessionGone = async () => false,
+  onAbandoned = async () => {},
+  openLinksOf = () => [],
+  openReopensOf = () => [],
+  relate = touchesTested,
+  sameFiles = lineFilesUnchanged,
+  skipUnrelated = () => true,
+  now = Date.now,
+  log = console,
+} = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
