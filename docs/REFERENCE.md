@@ -2845,6 +2845,9 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   or is dropped because the session moved on writes `parked_wake_held` once per stop and reason; still held after `heldAlertMin` (15) it writes
   `parked_wake_stuck` and a manager event `<session>: wake held N min`. `scripts/harness-health-check.js` counts sent / held / stuck / lost per day
   and raises `harness-health:parked-wake-held` when any is stuck or lost.
+  A parked watch removed before its wake was sent (`forget()`: the session moved on, its final result was accepted, or it was removed) writes
+  `parked_wake_dropped` (`why`, `due`, `deps`, `parkedMin`); one dropped while due counts as lost. A recent idle pane that ends on
+  `STATUS: waiting` / `running` reads `done`, like a hand-over line, so a short turn the poll never saw working keeps its parked wake (2026-11-30).
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
   that came free, one P3 session yielded to a P1 CI claim and never retried, and lane results were dropped after `pending-wakes` gave up.

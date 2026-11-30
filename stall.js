@@ -1055,6 +1055,9 @@ export const endsHandedOver = (plain) => HANDOVER_STATUSES.has(statusLine(closin
 // "STATUS: running / waiting" with something of the session's own still alive: the turn must not age into idle (grey) while that runs
 // (owner 2026-11-30: "running should be in green not grey"). Without a live signal an old line does not keep the row green.
 export const endsOnLiveWork = (plain, alive) => !!alive && ['running', 'waiting'].includes(statusLine(closingLines(plain, 16))?.kind);
+// Does the pane end on any closing STATUS (a hand-over, or waiting / running on a dependency)? Such a pane is a finished turn: an idle state
+// read from it must not drop the stop (2026-11-30: a short turn ending "STATUS: waiting" read idle, and its parked wake was forgotten).
+export const endsOnStatus = (plain) => { const k = statusLine(closingLines(plain, 16))?.kind; return !!k && (HANDOVER_STATUSES.has(k) || k === 'waiting' || k === 'running'); };
 // Claude's footer while only background subagents run after the turn ended ("✻ Waiting for 1 background agent to finish").
 export const BG_AGENT_WAIT_RE = /\bWaiting for \d+ background (?:agents?|tasks?)\b[^\n]*\bto finish\b/i;
 // Claude's own main-turn marker: its spinner line ends "(12s · ↓ 3k tokens · esc to interrupt)". A subagent's "⠼ Running…" line has none.
