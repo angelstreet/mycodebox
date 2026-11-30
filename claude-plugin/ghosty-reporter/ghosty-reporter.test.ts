@@ -381,7 +381,8 @@ test('peer.send text is capped to 8 KB', async ($, on) => {
 // A report that says "this session got a message" holds the summary reminder: it must survive a dashboard restart (2026-11-30).
 const heard = (sent: Sent[]) => sent.filter(s => s.body.event === 'heard')
 async function pass(sent: any, ms: number) {   // time goes by in steps: each retry arms its timer only after the one before it
-  for (let left = ms; left > 0; left -= 1000) { await sent.clock.advance(1000); await settle() }
+  for (let left = ms; left > 0; left -= 1000) { await sent.clock.advance(1000); await new Promise(r => setTimeout(r, 8)) }
+  await settle()
 }
 
 test('a job notice inside the quiet period is not lost: ghosty hears of it, with its age, once it answers again', async ($, on) => {
@@ -444,4 +445,66 @@ test('a delivered message, a headless run and other events are not retried', asy
   await pass(sent, 40_000)
   expect(sent.attempts).toBe(after)
   expect(after > before).toBe(true)
+})
+
+// The end of a turn, lost the same way: told again as `late`, and only while nothing newer has happened (2026-11-30).
+const late = (sent: Sent[], of?: string) => sent.filter(s => s.body.event === 'late' && (!of || s.body.of === of))
+const endTurn = async ($: any, extra: Record<string, unknown> = {}) => {
+  await $.turn.complete({ answer: 'all done\nSTATUS: done — x', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer', usage: { input_tokens: 3 }, ...extra } as any)
+  await settle()
+}
+
+test('a turn end lost in a restart arrives late, with its text and age, and so does the Stop report the quiet period skipped', async ($, on) => {
+  const opts = { down: true }
+  const sent = world(on, opts)
+  await endTurn($)
+  await $.classic.Stop({ last_assistant_message: 'all done\nSTATUS: done — x', background_tasks: [{ type: 'shell', status: 'running', description: 'build' }], session_crons: [] } as any)
+  await settle()
+  opts.down = false
+  await pass(sent, 8000)
+  expect(late(sent, 'turn.end').length).toBe(1)
+  const end = late(sent, 'turn.end')[0]!.body
+  expect(end.text).toBe('all done\nSTATUS: done — x')
+  expect(end.reason).toBe('answer')
+  expect(end.ago >= 2000 && end.ago <= 8000).toBe(true)
+  expect(late(sent, 'stop').length).toBe(1)
+  expect(late(sent, 'stop')[0]!.body.backgroundWork).toBe(1)
+  expect(sent.some(s => s.body.event === 'turn.end' || s.body.event === 'stop')).toBe(false)
+})
+
+test('a lost turn end is given up as soon as something newer reaches the session, or it ends', async ($, on) => {
+  const opts = { down: true }
+  const sent = world(on, opts)
+  for (const newer of [
+    () => $.prompt.submit({ text: 'next task', wait: false } as any),
+    () => $.session.receive({ origin: { kind: 'peer' }, text: 'a note from a teammate' } as any),
+    () => $.session.end({ reason: 'clear', sessionId: 's' } as any),
+  ]) {
+    opts.down = true
+    await pass(sent, 31_000)   // past the quiet period
+    await endTurn($)
+    await newer()
+    await settle()
+    opts.down = false
+    await pass(sent, 40_000)
+  }
+  expect(late(sent).length).toBe(0)
+})
+
+test('a delivered turn end, a subagent turn and a headless run get no late report', async ($, on) => {
+  const opts = { down: false }
+  const sent = world(on, opts)
+  await endTurn($)
+  await pass(sent, 10_000)
+  opts.down = true
+  await endTurn($, { agentId: 'a1' })
+  opts.down = false
+  await pass(sent, 40_000)
+  await $.session.start({ surface: 'cli', isInteractive: false, cwd: '/w' } as any)
+  await settle()
+  opts.down = true
+  await endTurn($)
+  opts.down = false
+  await pass(sent, 40_000)
+  expect(late(sent).length).toBe(0)
 })

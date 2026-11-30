@@ -11,13 +11,14 @@ const SEND_MS = 800        // longest a hook waits for ghosty
 const SEND_END_MS = 300    // session.end shares a short wall-clock bound
 const LEASE_MS = 2500      // longest session.end waits for the lease release (ssh to proxmox)
 const DOWN_MS = 30_000     // after a failed send, stay quiet this long
-// A lost "a message reached this session" report lets the summary reminder land on top of that message: told again in the
-// background, 2, 7, 17, 37 and 77 s later, all inside ghosty's 2 min hold (done-check.js SUMMARY_HOLD_MS).
-const HEARD_RETRY_MS = [2000, 5000, 10_000, 20_000, 40_000]
+// Two kinds of lost report are told again in the background, 2, 7, 17, 37 and 77 s later: "a message reached this session"
+// (else the summary reminder lands on top of it; all tries fit ghosty's 2 min hold, done-check.js SUMMARY_HOLD_MS) and the end
+// of a turn (else ghosty keeps the previous answer, or reads the screen).
+const RETRY_MS = [2000, 5000, 10_000, 20_000, 40_000]
 const NOTES_EVERY_MS = 60_000   // after a tool call, ask for parked notes at most this often (ghosty's guards run once a minute)
 
-type State = { ident: Identity | null; tmuxTried: number; downUntil: number; lastAgents: string; url: string; headless: boolean; notesAt: number }
-const state: State = { ident: null, tmuxTried: 0, downUntil: 0, lastAgents: '', url: '', headless: false, notesAt: 0 }
+type State = { ident: Identity | null; tmuxTried: number; downUntil: number; lastAgents: string; url: string; headless: boolean; notesAt: number; moved: number }
+const state: State = { ident: null, tmuxTried: 0, downUntil: 0, lastAgents: '', url: '', headless: false, notesAt: 0, moved: 0 }
 
 async function identity($: any): Promise<Identity> {
   if (state.ident && (state.ident.session || state.tmuxTried >= 3)) return state.ident
@@ -76,21 +77,38 @@ async function report($: any, event: string, data: Record<string, unknown> = {},
   } catch { return null }
 }
 
+// Sends `data` as `event` with its age (ms since `at`) until ghosty answers, while `wanted()` holds. Outside the quiet period,
+// which stays as it is for everything a hook waits on.
+async function tellLate($: any, event: string, at: number, data: Record<string, unknown>, wanted: () => boolean = () => true): Promise<void> {
+  const id = await identity($)
+  if (!id.session) return
+  for (const wait of RETRY_MS) {
+    await $.clock.sleep(wait)
+    if (!wanted()) return
+    const now = await $.clock.now()
+    const sent = send($, payload(event, id, now, { ...data, ago: now - at })).then(() => true, () => false)
+    if (await Promise.race([sent, $.clock.sleep(SEND_MS).then(() => false, () => false)])) return
+  }
+}
+
 // A report of an arriving message (`prompt`, `peer.recv`). When it was skipped (quiet period) or failed, only the fact and
-// its age are retried, as `heard`: the full event told late would restart ghosty's picture of the turn. The retries are
-// outside the quiet period, which stays as it is for everything a hook waits on.
+// its age are retried, as `heard`: the full event told late would restart ghosty's picture of the turn.
 async function reportMessage($: any, event: string, data: Record<string, unknown>): Promise<void> {
   try {
     const at = await $.clock.now()
     if ((await report($, event, data)) !== null || state.headless) return
-    const id = await identity($)
-    if (!id.session) return
-    for (const wait of HEARD_RETRY_MS) {
-      await $.clock.sleep(wait)
-      const now = await $.clock.now()
-      const sent = send($, payload('heard', id, now, { ago: now - at })).then(() => true, () => false)
-      if (await Promise.race([sent, $.clock.sleep(SEND_MS).then(() => false, () => false)])) return
-    }
+    await tellLate($, 'heard', at, {})
+  } catch { /* silent */ }
+}
+
+// A report of the session's turn ending (`turn.end`, `stop`; both, since the first one's failure makes the quiet period skip
+// the second). Retried as `late`, which ghosty applies only while nothing newer has arrived, and given up here as soon as a
+// message reaches the session or it ends. `moved` is `state.moved` as it was when the turn ended.
+async function reportEnd($: any, of: 'turn.end' | 'stop', data: Record<string, unknown>, moved: number): Promise<void> {
+  try {
+    const at = await $.clock.now()
+    if ((await report($, of, data)) !== null || state.headless) return
+    void tellLate($, 'late', at, { ...data, of }, () => state.moved === moved).catch(() => {})
   } catch { /* silent */ }
 }
 
@@ -152,6 +170,7 @@ export const register: Register = (on, options) => {
   })
 
   on('session.end', async ($, e, next) => {
+    state.moved += 1
     const out = await next(e)
     // both bounded and in parallel; each swallows its own errors, so exiting is never delayed by more than LEASE_MS
     await Promise.all([report($, 'session.end', { reason: e.reason }, undefined, SEND_END_MS), releaseLeases($, e.reason)])
@@ -159,6 +178,7 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
+    state.moved += 1
     // Parked notes ride along with this real prompt, as context only the model reads. Acked once it entered: else they wait.
     const notes = e.command ? [] : await takeNotes($)
     const out = await next(notes.length ? { ...e, context: [...(e.context ?? []), ...notes.map(n => n.text)] } : e)
@@ -174,10 +194,13 @@ export const register: Register = (on, options) => {
   // The model's turn ended: the exact final answer, why, and what it cost. A subagent's turn is tagged
   // with its agentId and is not the session's turn.
   on('turn.complete', async ($, e, next) => {
+    const moved = state.moved
     const out = await next(e)
     // one background chain, so a failed report trips the quiet period before the snapshot tries
     void (async () => {
-      await report($, 'turn.end', { text: cap(e.answer), reason: e.reason, durationMs: e.durationMs, usage: e.usage }, e.agentId)
+      const data = { text: cap(e.answer), reason: e.reason, durationMs: e.durationMs, usage: e.usage }
+      if (e.agentId) await report($, 'turn.end', data, e.agentId)   // a subagent's turn only adds tokens: not retried
+      else await reportEnd($, 'turn.end', data, moved)
       if (!e.agentId) await snapshot($)
     })()
     return out
@@ -185,18 +208,19 @@ export const register: Register = (on, options) => {
 
   // The Stop hook carries what turn.complete does not: whether background work is still in flight.
   on('classic.Stop', async ($, e, next) => {
+    const moved = state.moved
     const out = await next(e)
     // One re-prompt for a missing STATUS line. Anything going wrong here lets the stop through unchanged.
     try {
       const id = await identity($)
       if (shouldRequireStatus(e as any, id.session)) return { ...out, block: STATUS_REASON }
     } catch { /* fail open */ }
-    void report($, 'stop', {
+    void reportEnd($, 'stop', {
       text: cap(e.last_assistant_message ?? ''),
       backgroundWork: (e.background_tasks ?? []).length,
       background: taskRows(e.background_tasks),
       crons: (e.session_crons ?? []).length,
-    })
+    }, moved)
     return out
   })
 
@@ -213,6 +237,7 @@ export const register: Register = (on, options) => {
     const out = await next(e)
     if (e.agentId) return out
     if (e.origin?.kind !== 'peer' && e.origin?.kind !== 'peer-send-message') return out
+    state.moved += 1
     void reportMessage($, 'peer.recv', { text: cap(e.text), kind: e.origin.kind })
     return out
   })

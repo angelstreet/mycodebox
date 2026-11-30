@@ -81,7 +81,7 @@ must match the actual configuration until they are migrated.
 ## Cloud sessions (claude.ai/code, `claude --cloud`; owner 2026-11-28)
 
 `CLAUDE_CODE_REMOTE=true` means you run in an Anthropic-hosted VM, not on codebox. There: code only.
-- First run `bash scripts/cloud-setup.sh` (idempotent), then `npm test`.
+- First run `bash scripts/cloud-setup.sh` (idempotent); test what you touch ("Working in the code").
 - No secrets, `.env`, state dir, tailnet, lab or production host; no deploy, lease, device run, DB, `integrate`, `found-bug`
   or ghosty API (none is reachable, and none may be made reachable).
 - Push only your own branch (`claude/<slug>`), never `main`; end with the branch name. Codebox queues it
@@ -102,10 +102,15 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   every prompt and refuses a start from a session that was not started with `-K` (`CBSESSION_PARENT` / `CBSESSION_WORKERS_OK`;
   `-A` automation is exempt).
 - Node 20+, ES modules, one runtime dependency (`ws`). No build step: `server.js` serves `public/` as is.
-- Run `npm test` before you commit; it must pass. It runs only the tests your change touches (vs `origin/main`), and so
-  does the integration lane on each merge. The full suite (`npm run test:full`) runs once a day on main as a daily check;
-  do not run it yourself unless the selection says `full`. In a fresh worktree run `npm ci` first: without `node_modules` the
+- Before `integrate request`, run only the tests you touched, by file: `npm test -- test/a.test.js test/b.test.js` (the test
+  files you added or changed and those that cover the behaviour you changed); they must pass. The wider changed-only run is
+  the integration lane's: it runs it on every merge, so do not run plain `npm test` first, also not after merging main into
+  your branch (owner-triaged 2026-11-30: a 54 min fix spent about 45 min waiting on such runs). A branch the lane returns on a
+  failing test: run that file, fix, request again. The full suite (`npm run test:full`) runs once a day on main as a daily
+  check; do not run it yourself. In a fresh worktree run `npm ci` first: without `node_modules` the
   server tests fail on "Cannot find package 'ws'", which reads like a real failure.
+  A change under `claude-plugin/<name>/` with its own `*.test.ts`: also run `claude plugin test claude-plugin/<name>`.
+  Naming test files skips the plugin tests; the lane runs them ([REFERENCE](docs/REFERENCE.md), "Plugin tests").
   Never symlink `node_modules` from another checkout: `npm ci` empties the link's target (2026-11-28, it crash-looped the live
   dashboard); `cbsession` copies it.
   At most two big test runs share the host: a third waits for a ticket (owner, 2026-10-20; `scripts/test-run.js`). One of the

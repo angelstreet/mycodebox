@@ -31,7 +31,7 @@ Read [AGENTS.md](../AGENTS.md) first. This contract applies to repository change
 
 ## Validation and delivery
 
-- Tests must use temporary state; never write the live `layout.json`. Create test temp dirs with `tmp()` from `test/helpers-tmp.js`, never a bare `mkdtemp()`: the tracker removes them when the test file ends (untracked calls filled the system temp dir until the box ran out of inodes; `test/tmp-cleanup.test.js` guards it). Run `GHOSTY_STATE_DIR="$(mktemp -d)" npm test` before a commit. It runs the tests your change touches (the integration lane does the same per merge); the full suite (`npm run test:full`) runs daily on main. Add meaningful tests for behavior changes, not duplicate tests for prose.
+- Tests must use temporary state; never write the live `layout.json`. Create test temp dirs with `tmp()` from `test/helpers-tmp.js`, never a bare `mkdtemp()`: the tracker removes them when the test file ends (untracked calls filled the system temp dir until the box ran out of inodes; `test/tmp-cleanup.test.js` guards it). Before `integrate request`, run only the test files you touched: `GHOSTY_STATE_DIR="$(mktemp -d)" npm test -- test/<name>.test.js`. The integration lane runs the wider changed-only selection (plain `npm test`) on every merge; the full suite (`npm run test:full`) runs daily on main. Add meaningful tests for behavior changes, not duplicate tests for prose.
 - A temporary state directory alone does not isolate a running server: it still discovers tmux and may poll optional integrations. Prefer module tests and fake adapters.
 - For UI changes, check the affected flow on phone and desktop sizes, and review the service worker's cache/update behavior.
 - For docs, verify local links, commands, source defaults and consistency across the index, install guide and reference.
@@ -52,7 +52,7 @@ pairs are listed at the end of this section).
 
 Ship rule (owner, 2026-11-11), on the integration lane (round 13, owner 2026-10-18):
 
-1. Run the touched tests and typecheck yourself (`npm test` here; it selects the touched tests).
+1. Run the touched tests and typecheck yourself (here by file: `npm test -- test/<name>.test.js`; the wider changed-only run is the lane's).
 2. Read `git diff --staged`, commit by explicit path on your own branch.
 3. `git push -u origin <branch>`.
 4. `integrate request <branch> [--deploy frontend|server|host|full]`, smallest scope that covers the change.
