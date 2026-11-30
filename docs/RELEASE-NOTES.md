@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Only the owner answers a permission prompt or a person-only confirm, whatever the path** — the plan approval prompt now counts, a confirm asked in a finished reply is protected too, scripts on the voice answer are refused, and the server's own automatic messages wait until a permission prompt is gone instead of typing into it · area: sessions
+
 - **The kill guard also stops a broad `pkill` or `killall` run through `find -exec`** — `find . -exec pkill node \;` used to slip past and could end other sessions' processes (suggestion 1) · area: session guard
 
 - **More ways of saying "waiting for another session's merge" are understood** — saying whose merge it is after the word merge could still queue your own unfinished work; it is now a plain wait · area: integration lane

@@ -6,31 +6,49 @@ const ANON = 'automatic';
 // keys that submit the box or change its text; the others (Escape, arrows, C-c) never send a draft
 const SUBMITS_OR_TYPES = (key) => ['Enter', 'Space', 'BSpace'].includes(key) || String(key).length === 1;
 
-const refuse = (what) => Object.assign(new Error(`a person's unsent text is in the input box: ${what}`), { status: 409, reason: 'draft' });
+// The same hold covers what only a person answers (suggestion 4 of T-261130-560255, person-only.js): at a live permission prompt a key that would
+// pick an option is refused and text is parked until the prompt is gone (its Enter would pick "Yes"); a send that would answer a person-only
+// confirm is refused outright. /api/send refuses agents earlier; this is every other automatic sender (manager answers, harness notes, the lane).
+const refuse = (what, reason = 'draft') => Object.assign(new Error(reason === 'draft' ? `a person's unsent text is in the input box: ${what}` : `the session is at ${reason}, which only the owner answers: ${what}`), { status: 409, reason });
+const CONFIRM = 'a person-only confirm';
 
-// deps: hasDraft(session) -> true only when a draft was positively read, queue (send-queue.js), log(event)
-export function createDraftHold({ hasDraft, queue, log = () => {} }) {
+// deps: hasDraft(session) -> true only when a draft was positively read, queue (send-queue.js), log(event),
+// personOnly(session, { key } | { keys, enter }) -> 'a permission prompt' | 'a person-only confirm' | null
+export function createDraftHold({ hasDraft, queue, log = () => {}, personOnly = async () => null }) {
   const held = new Set();   // sends just parked: their caller's "sent" record must not be written, the queue delivery writes it
   const mark = (session, keys) => `${session}\0${keys}`;
   return {
     // null = type it now; otherwise the reply to give instead of typing
     async text(session, { by = null, keys = '', enter = true, queueId = null } = {}) {
       held.delete(mark(session, keys));
-      if (by === OWNER || !(await hasDraft(session))) return null;
-      if (queueId) throw refuse('the queued message waits');   // the queue keeps its entry
+      if (by === OWNER) return null;
+      const only = await personOnly(session, { keys, enter });
+      if (only === CONFIRM) {
+        log({ type: 'send-refused', session, by: by || ANON, reason: only, text: keys.slice(0, 200) });
+        throw refuse('not typed', only);
+      }
+      const why = only ? 'permission' : 'draft';
+      if (!only && !(await hasDraft(session))) return null;
+      if (queueId) throw refuse('the queued message waits', only || 'draft');   // the queue keeps its entry
       if (!keys) {
         if (!enter) return null;
-        throw refuse('an empty send would press Enter on it');
+        throw refuse('an empty send would press Enter on it', only || 'draft');
       }
       const who = by || ANON;
       const same = queue.list(session).find((e) => e.keys === keys && e.enter === enter);
       const entry = same || queue.enqueue({ session, keys, enter, by: who });
       held.add(mark(session, keys));
-      if (!same) log({ type: 'send-queued', session, by: who, id: entry.id, why: 'draft', text: keys.slice(0, 200) });
-      return { ok: true, queued: true, held: 'draft', id: entry.id, session, pending: queue.pending(session) };
+      if (!same) log({ type: 'send-queued', session, by: who, id: entry.id, why, text: keys.slice(0, 200) });
+      return { ok: true, queued: true, held: why, id: entry.id, session, pending: queue.pending(session) };
     },
     async key(session, key, by = null) {
-      if (by === OWNER || !SUBMITS_OR_TYPES(key) || !(await hasDraft(session))) return;
+      if (by === OWNER || !SUBMITS_OR_TYPES(key)) return;
+      const only = await personOnly(session, { key });
+      if (only) {
+        log({ type: 'send-key-refused', session, by: by || ANON, key: String(key), why: only });
+        throw refuse(`${key} not pressed`, only);
+      }
+      if (!(await hasDraft(session))) return;
       log({ type: 'send-key-refused', session, by: by || ANON, key: String(key), why: 'draft' });
       throw refuse(`${key} not pressed`);
     },

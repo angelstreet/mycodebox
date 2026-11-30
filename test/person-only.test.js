@@ -29,3 +29,18 @@ test('a person-only confirm stop: an answer is refused, a note is not; any other
   assert.equal(answersConfirm('', { key: '1' }), false);
   assert.match(personOnlyRefusal('kid', 'a permission prompt'), /^kid is at a permission prompt: only the owner answers it.*manager-ask\.js --source kid/);
 });
+
+test('the plan approval is a permission prompt; a long note that only mentions approval is not an answer (tester-78a9de40a6)', () => {
+  const PLAN = ['Here is Claude\'s plan:', '  1. change the walk', '', ' Would you like to proceed?', '', ' ❯ 1. Yes, and bypass permissions', '   2. Yes, and manually approve edits', '   3. No, keep planning'].join('\n');
+  assert.equal(permissionPrompt(PLAN), 'a permission prompt');
+  const q = 'needs-owner: the publish tool asks user_ok: reply "publish-now" to confirm';
+  assert.equal(answersConfirm(q, { keys: 'yes' }), true);
+  assert.equal(answersConfirm(q, { keys: 'publish-now' }), true);
+  assert.equal(answersConfirm(q, { keys: 'Integration int-1 merged and approved by the lane; the deploy is confirmed and the dashboard restarted at 20:08 UTC.' }), false);
+});
+
+test('a short note that mentions the confirm is not an answer', () => {
+  const q = 'the publish tool asks user_ok: reply "publish-now" to confirm';
+  assert.equal(answersConfirm(q, { keys: 'I raised your publish confirm to the owner; wait for them.' }), false);
+  assert.equal(answersConfirm(q, { keys: 'confirmed, publish it' }), true);
+});
