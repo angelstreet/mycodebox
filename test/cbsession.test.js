@@ -220,3 +220,23 @@ test('a start waits while /api/session-cap says held, then starts; off and an un
   r = start('cb-cap-down');
   assert.doesNotMatch(r.stderr, /full/); assert.match(fs.readFileSync(log, 'utf8'), /tmux/);
 });
+
+test('-P: the project is checked, and reported with the start; without it none is sent', () => {
+  const bad = run('-x', '-n', 'cb-proj-bad', '-d', work, '-t', 'x', '-P', 'two words');
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /-P PROJECT must be a repo name/);
+  const bin = path.join(home, 'shim-proj'); fs.mkdirSync(bin, { recursive: true });
+  const state = path.join(home, 'state-proj'); fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'reporter.token'), 'fake-token\n');
+  const bodies = path.join(home, 'start-bodies');
+  fs.writeFileSync(path.join(bin, 'tmux'), '#!/bin/sh\n[ "$1" = has-session ] && exit 1\n[ "$1" = capture-pane ] && echo "remote-control is active"\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\ncat >/dev/null 2>&1 </dev/null\nfor a in "$@"; do case $a in '{"name"'*) echo "$a" >> "${bodies}";; esac; done\nexit 0\n`, { mode: 0o755 });
+  const start = (name, ...extra) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-t', 'x', ...extra], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: state, CBSESSION_CAP: 'off', PROJECT: 'from-env' } });
+  let r = start('cb-proj', '-P', 'otherapp');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /started: cb-proj .*, project otherapp/);
+  r = start('cb-noproj');
+  assert.equal(r.status, 0, r.stderr);
+  const sent = fs.readFileSync(bodies, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(sent.map((b) => [b.name, b.project]), [['cb-proj', 'otherapp'], ['cb-noproj', undefined]]);
+});

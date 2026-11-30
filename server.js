@@ -179,7 +179,7 @@ import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
-import { createFocus, createFocusBackfill, focusConfig, reportedProject, FOCUS_OFF } from './focus-projects.js';
+import { createFocus, createFocusBackfill, focusConfig, reportedProject, hiddenItems, switchFocusOff, validProject, FOCUS_OFF } from './focus-projects.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
@@ -938,7 +938,8 @@ const askSessionOf = (id) => {   // sync: a push is judged where it is recorded
   } catch { /* no ledger */ }
   return askSessions.by.get(id) || null;
 };
-focus = createFocus({ config: loadFocusConfig, managers: loadManagerSessions, file: join(STATE_DIR, 'session-projects.json'), askSession: askSessionOf });
+focus = createFocus({ config: loadFocusConfig, managers: loadManagerSessions, file: join(STATE_DIR, 'session-projects.json'), declaredFile: join(STATE_DIR, 'session-declared-projects.json'), askSession: askSessionOf });
+const BAD_PROJECT = 'project: letters, digits, dot, dash and underscore, 64 at most';
 // Jev's wake opinion on each event line (TASK-47 G10, shadow): the facts ghosty knows at that moment.
 const wakeAnnotateEvent = (event, cls) => {
   const snap = deployRunner.snapshot();
@@ -2305,6 +2306,7 @@ async function pollOnce() {
     v.rssMb = c && table.rss.get(c.pid) ? Math.round(table.rss.get(c.pid) / 1024) : null;
   }
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
+  if (listOk) for (const s of sessions) focus.seen(s.name, s.created);   // a reused name does not keep a declared project
   for (const [k, v] of Object.entries(status)) {
     if (k.startsWith('mac:')) focus.observe(k, reportedProject(v.project, v.cwd));
     else if (v.state !== 'offline' && !v.projectUnread) focus.observe(k, v.project);   // offline or a failed lookup names no project: keep what was seen
@@ -2527,7 +2529,8 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
   try { const { stdout } = await exec(TMUX, ['display-message', '-p', '-t', `=${name}:`, '#{session_created}']); return Number(stdout.trim()) || null; } catch { return null; }
 }
 
-async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount }) {
+async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, project = null }) {
+  if (project !== null && !validProject(project)) throw httpError(400, BAD_PROJECT);
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
   if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|bash');
@@ -2567,7 +2570,9 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
-  await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: await tmuxCreated(real) });
+  const createdAt = await tmuxCreated(real);
+  focus.declare(real, project, createdAt);
+  await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
   goalGate.drop(real).catch(() => {}); suggestions.drop(real); goals.forget(real); if (prompt || handover) captureGoal(real, prompt || handover, 'dashboard');   // goal check: the goal as given at start
   sessionMeta.reset(real);
@@ -3221,12 +3226,14 @@ async function handleHttp(req, res) {
     if (['x-forwarded-for', 'forwarded', 'tailscale-user-login'].some((h) => req.headers[h] !== undefined)) return json(res, 403, { ok: false, error: 'proxied requests refused' });
     if (!reporter.tokenOk(req.headers[TOKEN_HEADER])) return json(res, 401, { ok: false, error: 'bad token' });
     try {
-      const { ts: _ts, tmux_created: _tc, parent: _parent, ...b } = await readJsonBody(req);   // server time and tmux facts only, never the client's
+      const { ts: _ts, tmux_created: _tc, parent: _parent, project = null, ...b } = await readJsonBody(req);   // server time and tmux facts only, never the client's
+      if (project !== null && !validProject(project)) return json(res, 400, { ok: false, error: BAD_PROJECT });
       // cbsession reports who started it (CBSESSION_BY env or its calling tmux session). The dashboard create path
       // records 'owner' itself; cbsession is the default when the caller forgot both (legacy cbsession, manual run).
       const sb = typeof b.started_by === 'string' && b.started_by ? b.started_by : 'cbsession';
       // a starter that is a session name is kept as `parent` (manager-owned.js follows it: what a manager's session starts is the manager's too)
       const r = await history.append({ ...b, kind: 'session.started', ...(STARTED_BY.includes(sb) ? { started_by: sb } : { started_by: 'cbsession', parent: sb }), tmux_created: typeof b.name === 'string' ? await tmuxCreated(b.name) : null });
+      if (typeof b.name === 'string' && b.name) focus.declare(b.name, project, r?.tmux_created ?? await tmuxCreated(b.name));   // -P; without it nothing of an earlier session of the name stays
       if (typeof b.name === 'string' && b.name) { reopenFinal(b.name, sb, 'a new session took the name'); goalGate.drop(b.name).catch(() => {}); suggestions.drop(b.name); goals.forget(b.name); captureGoal(b.name, b.prompt_ref || b.handover_ref, 'cbsession'); }   // goal check: the goal as given at start
       if (typeof b.name === 'string' && b.name) {
         try { sessionMeta.setStartedBy(b.name, sb); } catch (e) { console.error('[history] setStartedBy', e.message); }
@@ -3892,6 +3899,21 @@ async function handleHttp(req, res) {
     const since = q.get('since') || '';
     const limit = Math.min(2000, Math.max(1, Number(q.get('limit')) || 50));
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
+  }
+  if (p === '/api/focus' && (req.method === 'GET' || req.method === 'POST')) {   // the dashboard's "Focus on · N hidden" chip and its off switch
+    try {
+      if (req.method === 'POST') {
+        const body = await readJsonBody(req);
+        if (!fromOwnerUi(req, actorOf(body))) throw httpError(403, 'only the owner switches focus off (dashboard)');
+        if (body?.on !== false) throw httpError(400, 'body: { on: false } (the dashboard only switches focus off)');
+        if (switchFocusOff(managerConfigFile)) { focusCache.key = ''; latest = null; logEvent({ type: 'focus-off', by: 'owner', via: 'dashboard' }); }
+      }
+      if (!focus.on()) return json(res, 200, { ok: true, on: false, items: [] });
+      const asks = await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'));
+      await focusBackfill([...asks.map((a) => a.session), ...suggestions.chipItems().flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)])].filter(Boolean));
+      const { status } = latest || await poll();
+      return json(res, 200, { ok: true, on: true, items: hiddenItems({ focus, status, asks, suggestions: suggestions.chipItems() }) });
+    } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
     await focusBackfill(suggestions.chipItems().flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)]));
