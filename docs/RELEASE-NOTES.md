@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An open card no longer makes an idle session be captured every second** — opening a card deepens the capture; when the text came back the same, the new depth was not remembered, so the idle pane was captured again on every tick while the card stayed open (3 of 30 live sessions, about 30% of all captures); the depth of each real capture is now kept · area: dashboard
 - **The registry install also installs the token tool** — `scripts/registry-install.sh` now copies `scripts/lease-token.js` (it left the 2026-10-18 copy on the registry host, which silently ignored `--read-only` and issued a full-write token); a file new on the host is installed without a backup and removed on rollback; `lease-token.js` refuses an unknown flag or extra word instead of issuing a token (TASK-276) · area: lease
 
 - **Lease tokens can be read-only** — `node scripts/lease-token.js add <name> --read-only` stores `"scope": "read"`; that token may only look (check, list, status, inventory, a lease, events, deploy list/last) and gets 403 on claim, release, renew, heartbeat, narrow, mode, owner routes, import, every deploy write and ticket polling; tokens without a scope are unchanged. The VPT server will hold one so hosts can ask whether they are leased before a self-update restart (TASK-276). After the merge run `scripts/registry-install.sh` on the registry host (lease-routes.js is not part of the dashboard deploy); the owner issues the token · area: lease
