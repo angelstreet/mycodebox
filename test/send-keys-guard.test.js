@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { guardCommand } from '../scripts/session-guard-hook.js';
 import { rawTyping } from '../scripts/send-keys-guard.js';
 import { tmp } from './helpers-tmp.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const PANES = { other: [{ session: 'other-work', paneId: '%2', agent: true }], '%2': [{ session: 'other-work', paneId: '%2', agent: true }],
   manager: [{ session: 'manager', paneId: '%3', agent: true }], mine: [{ session: 'me-fix', paneId: '%1', agent: true }], helper: [{ session: 'helper', paneId: '%4', agent: false }] };
@@ -148,6 +149,7 @@ test('the real hook: refuses a pane that runs claude, allows a shell pane, a zz-
   const penv = { PATH: process.env.PATH, HOME: dir, TMUX_TMPDIR: dir, GHOSTY_STATE_DIR: dir };
   const tmux = (...a) => execFileSync(REAL_TMUX, a, { encoding: 'utf8', env: penv }).trim();
   t.after(() => { try { tmux('kill-server'); } catch { /* none */ } });
+  reapTmuxWhenGone('default', dir);
   tmux('new-session', '-d', '-s', 'demo-agent', fake);
   tmux('new-session', '-d', '-s', 'demo-shell', 'sleep 600');
   tmux('new-session', '-d', '-s', 'zz-demo', fake);

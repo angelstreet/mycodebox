@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **One more test tmux server is cleaned up, and the cleanup cannot reach the live one** — the send-keys guard test's server no longer outlives a cut-off run, the guard test now catches that setup, and the cleanup ends a server by its exact socket · area: tests
+
 - **A finished session keeps its five-minute wait when another one closes just before it** — closing one cleared the idle time the check reads, so a session more than an hour past its verdict was closed at once (suggestion 4) · area: harness
 
 - **A test run cut off by a restart now cleans up** — when the program reading a run's output went away, the runner crashed and left its tests and their background processes running; it now ends them and tidies up · area: tests
