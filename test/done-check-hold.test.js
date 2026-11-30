@@ -125,14 +125,21 @@ for (const [what, [, fixture]] of Object.entries(REMINDERS)) {
   test(`log: a held ${what} reminder is a hold, a failed send is an error (suggestion 2)`, async (t) => {
     const held = await logged(t, fixture, { draftNow: async () => true });
     assert.deepEqual([held.sent, held.error], [[], []]);
-    // the time box reads the input box itself before it tries to send and only journals the skip
-    assert.equal(held.log.length, what === 'time box' ? 0 : 1, held.log.join('\n'));
+    assert.equal(held.log.length, 1, held.log.join('\n'));
     for (const line of held.log) assert.match(line, /^\[done-check\] .+ held a something is typed in the input box/);
     const failed = await logged(t, fixture, { send: async () => { throw new Error('pane gone'); } });
     assert.deepEqual([failed.log, failed.error.length], [[], 1], failed.error.join('\n'));
     assert.match(failed.error[0], /^\[done-check\] send .+ a pane gone$/);
   });
 }
+
+test('log: a time box reminder held by the cached draft flag is logged as a hold (suggestion 1)', async (t) => {
+  const r = await logged(t, async (at) => {
+    const f = await REMINDERS['time box'][1](at);
+    return { ...f, listSessions: async () => (await f.listSessions()).map((s) => ({ ...s, draft: true })) };
+  }, {});
+  assert.deepEqual([r.sent, r.error, r.log], [[], [], ['[done-check] time box held a something is typed in the input box, or the pane cannot be read']]);
+});
 
 test('log: a send held for a recent message is logged as a hold (suggestion 2)', async (t) => {
   const r = await logged(t, REMINDERS['bugs field'][1], { lastMessageAt: () => Date.parse('2026-01-10T12:00:00Z') });

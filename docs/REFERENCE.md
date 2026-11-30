@@ -2621,7 +2621,7 @@ shows the last check and its findings.
 message it received (which records count: [READER-SUMMARY](READER-SUMMARY.md)): the two compete for the agent's attention.
 This covers every reminder and question the done check types, the goal check and open-suggestions messages included. A held
 message is not recorded as sent (a normal log line, `[done-check] <reminder> held <session> <reason>`; the typed-text hold logs
-the same way, and `[done-check] send <reminder>` on the error log is a real failure); the check runs again when
+the same way, the time box wake included, and `[done-check] send <reminder>` on the error log is a real failure); the check runs again when
 the hold ends, never closer than 60 s to the last run, and sends it if the other checks (idle, no draft, quiet host) still allow.
 
 **Another session's work is not counted (2026-11-30).** A name in the closing text is only a candidate: the screen also shows
