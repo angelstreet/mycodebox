@@ -33,7 +33,7 @@ test('an ask for a value with no search is refused, and the refusal says what to
 
 test('with the search and the reason it passes, and both are kept in the ledger', async () => {
   assert.deepEqual(checkAsk({ ...ASK, ...FOUND }), { ok: true });
-  const dir = await mkdtemp(join(tmpdir(), 'ghosty-askval-'));
+  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-'));
   try {
     const file = join(dir, 'asks.jsonl');
     assert.equal((await fileAsk(file, { ...ASK, ...FOUND })).ok, true);
@@ -100,7 +100,7 @@ test('other credentials asks and other floors need no search', () => {
 });
 
 test('both commands take the two flags', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'ghosty-askval-cli-'));
+  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-'));
   const flags = ['ask', '--session', 's1', '--question', ASK.question, '--what', ASK.what, '--options', ASK.options.join('|'), '--recommend', '1', '--floor', 'credentials', '--why', ASK.why];
   const run = (extra) => new Promise((done) => execFile(process.execPath, [join(ROOT, 'scripts', 'owner-ask.js'), ...flags, ...extra],
     { env: { ...process.env, GHOSTY_STATE_DIR: dir, CBSESSION_PARENT: '' } }, (err, stdout, stderr) => done({ code: err ? err.code : 0, stdout, stderr })));
