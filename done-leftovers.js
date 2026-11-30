@@ -3,6 +3,7 @@
 // (feed kind `leftovers`, items in the event); it never types into the session, the manager decides and sends the push.
 // Switch: manager.json `leftovers` "live" (default) | "off".
 import { createHash } from 'node:crypto';
+import { saysLeftoversNone } from './status-honesty.js';
 
 export const IDLE_MS = 10 * 60 * 1000;
 export const MAX_PER_HOUR = 4;
@@ -35,7 +36,8 @@ function unwrap(lines) {
 
 // Pure. text: the closing text of a turn (pane excerpt). -> { items: [string], ownerOnly: [string], actionable: [string] } or null
 // when the last STATUS is not done or no leftovers are listed. A list is read from `open:` on the STATUS line (items split on
-// ';' and ',') and from a "Left to do / Remaining" header with bullets or inline text below it.
+// ';' and ',') and from a "Left to do / Remaining" header with bullets or inline text below it. With bare `leftovers none` in that
+// line's closing review nothing above it is read: a "Leftovers: I have none. ..." explanation was sent back as open work (2026-11-30).
 export function leftoversOf(text) {
   const lines = unwrap(String(text || '').split('\n'));
   let statusAt = -1, status = null;
@@ -45,7 +47,8 @@ export function leftoversOf(text) {
   const add = (s) => { const c = clean(s); if (c && !NONE.test(c) && !items.includes(c)) items.push(c); };
   const open = /\bopen\s*:\s*(.+)$/i.exec(status[2]);
   if (open) open[1].split(/[;,]|\s+\band\b\s+(?=[A-Z])/).forEach(add);
-  for (let i = 0; i < lines.length; i++) {
+  const reviewedNone = saysLeftoversNone(text);
+  for (let i = reviewedNone ? statusAt + 1 : 0; i < lines.length; i++) {
     if (i === statusAt) continue;
     const h = HEADER.exec(lines[i]);
     // a header is the label alone or the label followed by ':' (prose like "remaining time is short" is not a list)

@@ -197,15 +197,23 @@ export const DECIDED_RULE = 'If the manager or the owner already moved or accept
 // Pure. Is the leftovers text nothing but bug ids that other live sessions have claimed? (a bracket note after an id is about that id)
 const onlyHandedOff = (left, theirs) => !!theirs.length && !left.replace(/\([^()]*\)/g, ' ').replace(BUG_OR_IDEA, (id) => (theirs.includes(id.toLowerCase()) ? ' ' : id))
   .replace(/\b(?:and|filed|reported)\b/gi, ' ').replace(/[\s,;:&+.]+/g, '');
-// Pure. -> null (not a done line, no closing review, or nothing open) | { open: ['leftovers: ...', 'unverified: ...'], ids: n }.
-export function doneWithOpenOf(text, { elsewhere = null } = {}) {
+// Pure. The closing-review fields of the last STATUS line, if it is a done line with a review: { left, unv } ('' when absent), else null.
+function reviewFieldsOf(text) {
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind)) return null;
   const seg = /\bclosing[ -]review\s*[:=]\s*(.*)$/i.exec(unmark(st.text));
   if (!seg) return null;
   const body = seg[1].replace(/[·;|]\s*bugs\s*[:=].*$/i, '');
   const part = (k, others) => (new RegExp(`\\b${k}\\s*:?\\s+(.+?)(?=\\s*[·;|]\\s*(?:${others}|bugs)\\b|\\s+(?:${others})\\s*:|$)`, 'i').exec(body) || [])[1]?.trim().replace(/[.,;·\s]+$/, '') || '';
-  const left = part('leftovers', 'docs|unverified'), unv = part('unverified', 'docs|leftovers');
+  return { left: part('leftovers', 'docs|unverified'), unv: part('unverified', 'docs|leftovers') };
+}
+// Pure. Does that line say bare `leftovers none`? Then what the reply says above it is explanation, not a list of open work (done-leftovers.js).
+export const saysLeftoversNone = (text) => isNothing(reviewFieldsOf(text)?.left || '');
+// Pure. -> null (not a done line, no closing review, or nothing open) | { open: ['leftovers: ...', 'unverified: ...'], ids: n }.
+export function doneWithOpenOf(text, { elsewhere = null } = {}) {
+  const fields = reviewFieldsOf(text);
+  if (!fields) return null;
+  const { left, unv } = fields;
   const ids = [...new Set((left.match(BUG_OR_IDEA) || []).map((x) => x.toLowerCase()))];
   const theirs = ids.filter((id) => elsewhere?.has(id));
   const open = [];
