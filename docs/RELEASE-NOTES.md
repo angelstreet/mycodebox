@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- A device that connects to the dashboard directly counts as the owner only when it is on the approved device list (`owner-devices.json` in the state dir); viewing and sending still work from any device, and the Serve address is unchanged · area: needs-you
 - **The sender check covers every address of this machine** — a local session could still use another name by calling the dashboard on a different address; those calls and the "Decided for you" undo are now checked too, except through the Tailscale web address · area: send
 
 - **mycodebox ships first and tests after** — the merge lane no longer runs the test suite before a mycodebox merge, so a fix is live about a minute after its turn; the tests run right after the deploy instead, and a red run sends the change back to its session to fix forward · area: integration

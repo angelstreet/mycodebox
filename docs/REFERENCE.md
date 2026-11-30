@@ -449,12 +449,14 @@ session that is no longer live, and any failure of `ss` / `tmux`. It is attribut
 objection, park and account swap): its `by`; with none, `owner` only for the dashboard itself (`fromDashboard`: a browser user agent that is not
 headless **and** an `Origin` equal to the `Host`; neither alone, since the manager scripts sent the `Origin` header from `curl`). Anything else is
 **Owner proof (2026-11-30, `owner-peer.js`).** Those headers can be copied (a copied pair closed a money question), so recording an owner
-answer or approval (`fromOwnerUi`, and the owner's voice) also needs a connection a script on this host cannot have: another machine, or a
+answer or approval (`fromOwnerUi`, and the owner's voice) also needs a connection a script on this host cannot have: an **approved device**
+connecting directly (`<state>/owner-devices.json`, `{"<address>": "<name>"}`, re-read on use; without the file no direct device counts;
+direct access itself stays open for viewing and sending), or a
 root-run proxy (Tailscale Serve, uid read from `/proc/net/tcp`) forwarding an address that is not this host's. A browser **on the dashboard's
 own host**, or one coming in through an SSH port forward or a non-root reverse proxy, is therefore not counted once the server listens beyond
 loopback or sits behind a proxy; a plain loopback install is unchanged. `GHOSTY_OWNER_LOCAL=allow` turns the check off, `refuse` forces it.
-The journal says why, at most once a minute per reason (`[owner-screen] ...`). Not stopped: root, another machine that may reach the
-dashboard, a program editing the state files, and typing straight into a terminal. A refused request is still sent; it just is not the owner's answer.
+The journal says why, at most once a minute per reason (`[owner-screen] ...`). Not stopped: root, another machine coming through Serve, anything running on an
+approved device (it is recognised by its address alone), a program editing the state files, and typing straight into a terminal. A refused request is still sent; it just is not the owner's answer.
 `unnamed`, which is an automatic sender everywhere, not only for the hold: it needs a live agent pane, is logged and queued (`when:"idle"`) as
 `unnamed`, closes no owner ask, answers no suggestion and cannot `accept_final`. `POST /api/voice/answer` takes no `by`: from the dashboard (voice
 view, notification button) it is `owner-voice` and types as the owner; from anything else it is `unnamed`, is not recorded as the owner's choice,
