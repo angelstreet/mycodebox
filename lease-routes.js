@@ -53,7 +53,7 @@ export function addrAllowed(addr, cidrs) {
 export function readClients(file) {
   try {
     const j = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return Array.isArray(j.clients) ? j.clients.filter((c) => c && typeof c.name === 'string' && /^[0-9a-f]{64}$/.test(c.sha256 || '')).map((c) => ({ ...c, exemptAgents: Array.isArray(c.exemptAgents) ? c.exemptAgents.filter((x) => typeof x === 'string') : [], owner: c.owner === true, remote: c.remote === true, integrate: c.integrate === true, manager: c.manager === true })) : [];
+    return Array.isArray(j.clients) ? j.clients.filter((c) => c && typeof c.name === 'string' && /^[0-9a-f]{64}$/.test(c.sha256 || '')).map((c) => ({ ...c, exemptAgents: Array.isArray(c.exemptAgents) ? c.exemptAgents.filter((x) => typeof x === 'string') : [], owner: c.owner === true, remote: c.remote === true, integrate: c.integrate === true, manager: c.manager === true, scope: c.scope === 'read' ? 'read' : undefined })) : [];
   } catch { return []; }
 }
 export function clientOf(clients, token) {
@@ -71,6 +71,11 @@ export const isRunner = (client) => (client.exemptAgents || []).length > 0;
 // Clients whose deploy requests may arrive already approved besides owner and runner clients: DEPLOY_AUTO_APPROVE_CLIENTS (comma list, default 'registry',
 // the central client agents' `vpt-lease deploy request` goes through). Read per call so the env can change without a restart.
 export const autoApproveClients = (env = process.env) => (env.DEPLOY_AUTO_APPROVE_CLIENTS ?? 'registry').split(',').map((x) => x.trim()).filter(Boolean);
+// Read-only scope (TASK-276): a client with `scope: "read"` in clients.json may call ONLY the routes listed here; every other route (any method, any
+// route added later) answers 403 for it. This is an allowlist on purpose: a new route is refused to a read-only token until it is listed here.
+// Not listed although they are GET: /tickets/<id> (polling a ticket can grant the claim) and /deploy/wait (long-poll tied to a request), /shadow-reports.
+export const READ_ONLY_ROUTES = new Set(['GET /check', 'GET /list', 'GET /status', 'GET /inventory', 'GET /leases/([^/]+)', 'GET /events', 'GET /deploy/list', 'GET /deploy/last']);
+export const isReadOnly = (client) => client?.scope === 'read';
 // Owner-only routes need a client with `owner: true` in clients.json (lease-token.js add --owner).
 export const OWNER_ONLY = /^\/(owner\/|import$|deploy\/approve$)/;
 // Who is acting, for the logs. A Tailscale-User-Login header on a request the server saw forwarding headers on (viaServe) is recorded as an
@@ -116,7 +121,7 @@ export function createLeaseRoutes({ service, dir, cidrs = process.env.LEASE_ALLO
 
   // [method, regexp, handler({ body, query, m, client }) -> result | { shadowOp, args }]
   const R = [];
-  const route = (method, path, fn) => R.push([method, new RegExp(`^${path}$`), fn]);
+  const route = (method, path, fn) => R.push([method, new RegExp(`^${path}$`), fn, path]);
   // The caller's identity always comes from the token: body fields client / exempt / owner are discarded.
   const post = (path, op, fn = (b) => b) => route('POST', path, ({ body, client, who }) => {
     const { client: _c, exempt: _e, owner: _o, ...b } = fn(body, who);
@@ -187,6 +192,7 @@ export function createLeaseRoutes({ service, dir, cidrs = process.env.LEASE_ALLO
       send(res, known ? 405 : 404, { ok: false, code: known ? 'E_INVALID' : 'E_NOT_FOUND', error: known ? 'method not allowed' : 'no such route' });
       return true;
     }
+    if (isReadOnly(client) && !READ_ONLY_ROUTES.has(`${hit[0]} ${hit[3]}`)) { send(res, 403, { ok: false, code: 'E_AUTH', error: 'this token is read-only' }); return true; }
     let body = {};
     if (req.method === 'POST') {
       try { body = await readBody(req); } catch (e) { send(res, e.status || 400, { ok: false, code: 'E_INVALID', error: e.message }); return true; }
@@ -209,5 +215,6 @@ export function createLeaseRoutes({ service, dir, cidrs = process.env.LEASE_ALLO
     send(res, out.ok === false ? (forced || STATUS[out.code] || 400) : 200, rest);
     return true;
   }
-  return { handle, clients };
+  const routeTable = () => R.map(([method, , , path]) => ({ method, path, read: READ_ONLY_ROUTES.has(`${method} ${path}`) }));
+  return { handle, clients, routeTable };
 }
