@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Stopping processes by group is allowed only for a session's own group** — the guard accepted any group number, so one command could end another session's processes (suggestion 2) · area: session guard
+
 - **The kill guard also stops a broad `pkill` or `killall` run through `find -exec`** — `find . -exec pkill node \;` used to slip past and could end other sessions' processes (suggestion 1) · area: session guard
 
 - **More ways of saying "waiting for another session's merge" are understood** — saying whose merge it is after the word merge could still queue your own unfinished work; it is now a plain wait · area: integration lane

@@ -119,6 +119,16 @@ test('killall and an unscoped pkill run by find -exec are refused; a scoped or o
     `find . -exec cat {} + | grep pkill`, `echo 'find . -exec pkill node'`]) assert.equal(killFromSearch(c, { cwd }), null, c);
 });
 
+// suggestion 2 (2026-11-30): a process group counts only when it is the session's own
+test('pkill / pgrep -g ties a command to its own process group only', () => {
+  for (const c of ['pkill -g 3', 'pkill -g 3 node', 'pkill -g3 node', 'pkill -fg 3 node', 'pkill --pgroup 3 node', 'pkill --pgroup=3 node', 'pkill -g 0,3 node',
+    'pkill -g "$PGID" node', 'pkill -g $! node', "pkill -g '$$' node", 'pkill -g 01 node', 'ls | xargs pkill -g 3', 'ls | xargs pkill -g', 'bash -c "pkill -g 3 node"',
+    'kill $(pgrep -g 3)', 'pgrep -g 3 node | xargs kill']) assert.ok(killFromSearch(c, { cwd }), c);
+  for (const c of ['pkill -g 0', 'pkill -g 0 node', 'pkill -g0 node', 'pkill -fg 0 node', 'pkill --pgroup 0 node', 'pkill --pgroup=0 node', 'pkill -g $$ node',
+    'pkill -g "${$}" node', 'pkill -TERM -g 0', 'ls | xargs pkill -g 0', 'kill $(pgrep -g 0)', 'pgrep -g $$ | xargs -r kill',
+    'pkill -g 3 -P $$', 'pkill -g 3 -f /home/u/wt-mine/x']) assert.equal(killFromSearch(c, { cwd }), null, c);
+});
+
 test('the guard names the rule and the way out; the owner override switches it off', () => {
   const r = guardCommand(INCIDENT, { cwd });
   assert.equal(r.rule, 'kill-search');
