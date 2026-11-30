@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester verdict survives a dashboard restart** — when the reply is lost, the tool waits, checks whether it was recorded, and posts again only if it was not, so it is neither lost nor posted twice (suggestion 1) · area: harness
+
 - **A passed line is not tested again when only other files' tests went red** — a red test run after a deploy no longer cancels a pass whose own code and tests are unchanged, and a tester started for a separate bug fix is told to reuse that proof and test only the fix · area: tester
 
 - **Browser checks can play a status change** — the shared helper now sends a working, then stopped status to the page, so a check can see the alert that only fires on a change without writing its own socket code · area: tests

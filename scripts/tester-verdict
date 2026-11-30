@@ -9,6 +9,8 @@
 // --confirms <task id,...>: with a pass, when the brief names a LINKED FIX and you saw that failure gone: closes that task's reopen.
 // --fix-landed "<why>": needed for --confirms on a pass that holds a line: the linked fix has landed and needs no unlanded request.
 // --passed: the "Done when" lines you saw pass next to the other bug; it closes an earlier reopen of those lines.
+// A lost reply (dashboard restart): wait, read GET /api/tester/runs, and post again only when a read that worked shows no such row
+// (the server takes a note twice). 5 s between tries (TESTER_VERDICT_WAIT_MS), 12 tries, 3 posts at most.
 // The tester is the tmux session it runs in (--by overrides); the developer session is refused. Loopback: GHOSTY_URL or 127.0.0.1:$PORT|7777.
 import { execFileSync } from 'node:child_process';
 
@@ -21,9 +23,38 @@ if (!o.request || (!o.verdict && !noting) || (noting && !o.note) || o.help !== u
 }
 let by = o.by || process.env.TESTER_SESSION || '';
 if (!by && process.env.TMUX) { try { by = execFileSync('tmux', ['display-message', '-p', '#S'], { encoding: 'utf8' }).trim(); } catch { /* none */ } }
-const url = `${(process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '')}/api/tester/verdict`;
-const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ request: o.request, verdict: o.verdict, line: o.line, bug: o.bug, passed: o.passed, waiting: o.waiting, landedFault: o['landed-fault'], confirms: o.confirms, fixLanded: o['fix-landed'], proof: o.proof, note: o.note, by }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
-const text = await res.text();
-console.log(text);
-process.exit(res.ok ? 0 : 1);
+const api = `${(process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '')}/api/tester`;
+const body = { request: o.request, verdict: o.verdict, line: o.line, bug: o.bug, passed: o.passed, waiting: o.waiting, landedFault: o['landed-fault'], confirms: o.confirms, fixLanded: o['fix-landed'], proof: o.proof, note: o.note, by };
+const WAIT_MS = Number(process.env.TESTER_VERDICT_WAIT_MS || 5000), TRIES = 12, POSTS = 3;
+// -> { ok, text }, or { lost } when no whole reply came back: the row may or may not be written
+const post = async () => {
+  try {
+    const res = await fetch(`${api}/verdict`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+    return { ok: res.ok, text: await res.text() };
+  } catch (e) { return { lost: e.cause?.code || e.cause?.message || e.message }; }
+};
+// -> the row of this very post, null when the list has none, undefined when the list could not be read
+const recorded = async () => {
+  try {
+    const res = await fetch(`${api}/runs`, { signal: AbortSignal.timeout(10000) });
+    const { rows } = await res.json();
+    if (!res.ok || !Array.isArray(rows)) return undefined;
+    const same = (x) => (noting ? x.kind === 'note' && x.note === String(o.note).trim()
+      : x.kind === 'verdict' && x.verdict === o.verdict && x.proof === String(o.proof || '').trim());
+    return rows.find((x) => x.request === o.request && x.by === by && same(x)) || null;
+  } catch { return undefined; }
+};
+
+let reply = await post(), posts = 1;
+for (let i = 1; reply.lost && i <= TRIES; i++) {
+  console.error(`tester-verdict: no reply from the dashboard (${reply.lost}); checking in ${WAIT_MS / 1000} s whether it was recorded (${i}/${TRIES})`);
+  await new Promise((r) => setTimeout(r, WAIT_MS));
+  const row = await recorded();
+  if (row) {
+    console.error('tester-verdict: it was recorded, only the reply was lost: not posted again. GET /api/tester/runs lists the row');
+    reply = { ok: true, text: JSON.stringify({ ok: true, alreadyRecorded: true, [noting ? 'note' : 'verdict']: row }) };
+  } else if (row === null && posts < POSTS) { posts++; reply = await post(); }
+}
+if (reply.lost) console.error(`tester-verdict: gave up after ${posts} post(s) (${reply.lost}). Check GET ${api}/runs before you run it again`);
+else console.log(reply.text);
+process.exit(reply.ok ? 0 : 1);
