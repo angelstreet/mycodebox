@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A reopened task can reach the manager again** — a session accepted as final stayed muted when a tester reopened its task, so its urgent request to the manager was lost until an hourly sweep (2026-11-30). A tester reopen, a failed deploy or a not-live merge now drops the acceptance before the session is woken · area: manager
+
 - **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing tests from pytest runs, re-runs them on main alone and, when they fail there as well, returns the branch as "main is red" and queues it again after the next merge; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
 
 - **The session that started a session for you can close it again** — a session started at your request could be closed only by you, even when its starter had opened it by mistake (2026-11-30: a review started on the wrong model). Its own starter may now close it too; any other agent is still refused · area: sessions

@@ -154,7 +154,7 @@ import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
+import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
@@ -1357,6 +1357,9 @@ function reopenFinal(session, by, why) {
   if (finalAccept.reopen(session, { by, why })) logEvent({ type: 'final-reopened', session, by });
 }
 
+// every harness reopen of a task goes through this (tasks is declared just below; only called once the server runs)
+const reopenTask = unmuteOnReopen((task, o) => tasks.reopen(task, o), reopenFinal);
+
 // Goal check (goal-check.js, owner 2026-11-11): the goal is captured at session start (cbsession / dashboard prompt, Mac first prompt) in
 // <state>/goals.json; the gate asks the owner's "did you reach the goal?" once per done and bounces a reply without the goal or evidence.
 // Harness v2 step 1 (tasks.js): a new goal is a new task id; the lane stamps it on the session's requests, the done check adds the done line.
@@ -1386,7 +1389,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onAbandoned: (a) => managerEvents.record({ key: `tester-abandoned:${a.part.id}`, title: `${a.task}: unlanded request ${a.part.id} looks abandoned (a tester started)`, priority: 'default', url: '/?integration=1',
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
-  reopen: (task, o) => tasks.reopen(task, o),
+  reopen: reopenTask,
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
@@ -4270,7 +4273,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
     if (e?.kind !== 'step') {
       tasks.lane(r, e);
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
-      if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) tasks.reopen(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
+      if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) reopenTask(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
       if (e?.final) testerWorker.onLane(r, e).then(() => testerWorker.onHeld(tasks.read())).catch((err) => console.error('[tester]', err.message));
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
@@ -4674,7 +4677,7 @@ server.listen(PORT, HOST, async () => {
       if (up) integrationLane.markLive(r.id, up);   // integrate status then shows the live time
       // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
       const who = r.forSession || r.session;
-      const ro = v.ok ? null : tasks.reopen(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });
+      const ro = v.ok ? null : reopenTask(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });
       if (ro && who) harnessSend(who, `Integration ${r.id} merged but is not live: ${v.reason}. Task ${r.task} is reopened: fix it and integrate request again (node scripts/task.js ${r.task}).`).catch((e) => console.error('[restart-check] reopen wake', e.message));
     },
     managerItem: (e) => managerEvents.record(e) });
