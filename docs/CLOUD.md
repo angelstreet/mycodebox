@@ -191,6 +191,16 @@ bubblewrap, home dir and `/tmp` hidden, no network for the tests, `npm ci --igno
 relays it and acks (`integrate ack <id>`), else the owner is pushed after 10 min. A returned request is fixed by a
 follow-up message to the same cloud session, which pushes the same branch again; then request it again.
 
+**Agent review (2026-11-30, Fable review changes 2 to 5).** Before the manager ask, a reviewer on another model than the author
+(Opus by default, `cloudReviewModel: "fable"` in `manager.json`; cloud tasks run on Sonnet) reads the whole diff and answers
+`VERDICT: pass|return`, `FLAGS:`, `SUMMARY:`. Its verdict is its own field (`agentReview`, bound to the commit; a new push is reviewed
+again), journalled in `merge-decisions.jsonl` (`kind: cloud_review`). It fails closed: a diff over 60 000 characters, a dependency or
+lock file (`package.json`, lock files, `requirements*.txt`, `pyproject.toml` ...), any flag, an unreadable answer or no answer sends the
+branch to the manager. A pass opens the cloud gate only, never `--approved-by`: the infra, lane-control, fingerprint and UI-review floors
+still ask the manager. `manager.json` `cloudReview`: `shadow` (default: reviewed and journalled, the manager still approves every
+branch), `on` (a pass runs and merges without the manager), `off`. A branch that `cloud-start` logged (`cloud-sessions.jsonl`
+`branch`) is a cloud branch whoever queues it and with any label.
+
 ## Proof (2026-11-28)
 
 One cloud session per repo, Default environment, pushed `claude/cloud-proof-mycodebox-20261128` and

@@ -45,3 +45,13 @@ test('the view: an error, an empty log and a list', () => {
   assert.match(viewHtml({ ok: true, sessions: [] }), /No cloud session started yet/);
   assert.equal((viewHtml({ ok: true, sessions: [{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }] }, { now: NOW }).match(/cv-row/g) || []).length, 2);
 });
+
+test('cloudBranchLabel: the label logged for a pushed branch, null otherwise', async () => {
+  const { cloudBranchLabel } = await import('../cloud-sessions.js');
+  const fsm = await import('node:fs'), pm = await import('node:path'), os = await import('node:os');
+  const d = fsm.mkdtempSync(pm.join(os.tmpdir(), 'cloud-log-'));
+  fsm.writeFileSync(pm.join(d, 'cloud-sessions.jsonl'), '{"id":"a","label":"fix-x","branch":"claude/fix-x"}\n{torn\n');
+  assert.equal(cloudBranchLabel(d, 'claude/fix-x'), 'fix-x');
+  assert.equal(cloudBranchLabel(d, 'feat/other'), null);
+  assert.equal(cloudBranchLabel(pm.join(d, 'none'), 'claude/fix-x'), null);
+});

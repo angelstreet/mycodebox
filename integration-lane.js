@@ -81,7 +81,33 @@ export function defaultDocReads() {
 }
 const MIGRATION_REASON = /^touches a migration: /;   // the path-based floor line the effect-based migration reasons replace
 // A request queued for a cloud session (`--mac cloud-<label>`): see evaluate().
-export const isCloudRequest = (r) => r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || ''));
+// A cloud branch is one queued with a cloud-* label, or one the cloud session log names (Fable review 2026-11-30, change 4: a cloud
+// branch queued by a local session, or with another label, is still gated; r.cloudLog is the label scripts/cloud-start logged).
+export const isCloudRequest = (r) => !!r?.cloudLog || (r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || '')));
+const cloudLabel = (r) => (r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || '')) ? r.externalLabel : `cloud-${r?.cloudLog}`);
+// The agent review of a cloud branch (Fable review 2026-11-30, changes 2, 3, 5). A reviewer on another model than the author reads the
+// diff and answers in a fixed form; its verdict is its own field (r.agentReview, bound to the commit) and opens the cloud gate only, never
+// the manager approval, so the infra, lane-control, fingerprint and UI-review floors still return the branch to the manager. It fails
+// closed: a cut diff, a dependency or lock file, any flag, an unreadable answer or no answer sends the branch to the manager.
+// Mode (manager.json cloudReview): off | shadow (default: the review runs and is journalled, the manager still approves) | on.
+export const CLOUD_REVIEW_DEPS_RE = /(?:^|\/)(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|\.npmrc|requirements[^/]*\.txt|pyproject\.toml|poetry\.lock|Pipfile(?:\.lock)?|setup\.(?:py|cfg)|go\.(?:mod|sum)|Cargo\.(?:toml|lock)|Gemfile(?:\.lock)?)$/;
+export function cloudVerdict(answer, { truncated = false, files = [] } = {}) {
+  const text = String(answer?.ok ? answer.text || '' : '');
+  const line = (k) => (text.match(new RegExp(`^\\s*${k}:\\s*(.*)$`, 'im')) || [])[1]?.trim() || '';
+  const verdict = line('VERDICT').toLowerCase().replace(/[^a-z]/g, '');
+  const flagsRaw = line('FLAGS');
+  const flags = /^(?:none\.?)?$/i.test(flagsRaw) ? [] : flagsRaw.split(/\s*,\s*/).filter(Boolean).slice(0, 12);
+  const summary = line('SUMMARY').slice(0, 300);
+  const deps = files.filter((f) => CLOUD_REVIEW_DEPS_RE.test(f));
+  const why = !answer?.ok ? `no answer from the reviewer${answer?.error ? ` (${String(answer.error).slice(0, 80)})` : ''}`
+    : truncated ? 'the diff was cut: the reviewer did not read all of it'
+    : deps.length ? `dependency or lock file changed: ${deps.slice(0, 5).join(', ')}`
+    : !['pass', 'return'].includes(verdict) || !/^\s*FLAGS:/im.test(text) ? 'unreadable answer (no VERDICT / FLAGS line)'
+    : flags.length ? `flags: ${flags.join(', ')}`
+    : verdict !== 'pass' ? `the reviewer returned it${summary ? `: ${summary}` : ''}`
+    : null;
+  return { pass: !why, why: why || 'pass', flags, summary, verdict: verdict || null };
+}
 export const INSTALL_CMD = 'npm ci --no-audit --no-fund';
 // A cloud branch's code runs sandboxed on codebox (Fable review of the cloud merge flow, 2026-11-30, change 1): bubblewrap, the
 // home dir and /tmp hidden, node and the repo's git dir read-only, only the worktree, its temp state and the test slots
@@ -581,6 +607,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // (2026-11-28) async ({ repo, branch, sha, target, reason, diffStat, diff, truncated }) -> { ok, text }: one model read of a diff held
   // for approval, sent to the manager as advice. It never approves: the gate is the manager's (or the owner's) approval only.
   advise = null,
+  // cloudReview(input) -> { ok, text, model? } (server.js: another model than the author); cloudReviewMode() -> 'off' | 'shadow' | 'on'
+  cloudReview = null, cloudReviewMode = () => 'shadow',
+  // cloudBranch(repo, branch) -> the label scripts/cloud-start logged for that branch, or null (server.js: cloud-sessions.jsonl)
+  cloudBranch = () => null,
   settleQuietMs = DEFAULT_SETTLE_QUIET_MS,   // 0 = every request settles (the first of a branch included)
   // Worktree cleanup (2026-11-10): worktreeCleanup() -> bool (the lane.worktreeCleanup switch, default ON); liveCwds() -> cwds of live tmux sessions;
   // leaseHeld(session, worktree) -> bool; liveCheckouts: paths never removed. Un-wired = nothing known about sessions/leases, so only the git guards apply.
@@ -821,7 +851,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     r.realert = { n: n + 1, at: iso() };
     persist(r);
     const mins = Math.round((t - asked) / 60e3);
-    const cmd = `integrate request ${r.branch} --repo ${r.repo}${isCloudRequest(r) ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${r.branchSha.slice(0, 12)}${deployFlag(r)}`;
+    const cmd = `integrate request ${r.branch} --repo ${r.repo}${r.origin === 'external' && r.externalLabel ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${r.branchSha.slice(0, 12)}${deployFlag(r)}`;
     sendItem({ key: `lane:approval-wait:${r.id}:${n + 1}`, title: `${r.repo}: ${r.branch} still waits for your approval (${mins} min)`,
       body: `Reminder ${n + 1} of ${REALERT_MAX}: ${String(r.reason || '').slice(0, 300)}. Asked ${mins} min ago for commit ${r.branchSha.slice(0, 12)}.`
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
@@ -1251,11 +1281,35 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       body: `Advice on commit ${item.sha.slice(0, 12)} (${String(item.text || '').split('\n')[0].slice(0, 160)}). The approval is still yours to give or refuse.\n${text}`, priority: 'default', url: '/?integration=1' }); } catch (e) { log('manager item failed', e?.message); }
   }
   const diffStat = async (r, c) => { const st = await G(r, c, ['diff', '--stat', `${c.remote}/${c.target}...${r.branchSha}`]); return tailOf(st.out || st.err || ''); };
-  async function cloudAsk(r, c) {
+  const reviewMode = () => { let m; try { m = cloudReviewMode(); } catch { m = 'shadow'; } return ['off', 'shadow', 'on'].includes(m) ? m : 'shadow'; };
+  // One review per commit (r.agentReview.sha): a new push is reviewed again. Journalled whatever the mode, so shadow mode measures it.
+  async function agentReview(r, c) {
+    const mode = reviewMode();
+    if (mode === 'off' || !cloudReview || !r.branchSha) return null;
+    if (r.agentReview?.sha === r.branchSha) return { ...r.agentReview, mode };
+    const range = `${c.remote}/${c.target}...${r.branchSha}`;
+    const names = await G(r, c, ['diff', '--name-only', range]);
+    const d = await G(r, c, ['diff', range], { timeoutMs: 60_000 });
+    const files = String(names.out || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    const diff = String(d.out || '');
+    const truncated = d.code !== 0 || names.code !== 0 || diff.length > ADVICE_DIFF_MAX;
+    let a;
+    try { a = await cloudReview({ repo: r.repo, branch: r.branch, sha: r.branchSha, target: c.target, label: cloudLabel(r), files, diffStat: await diffStat(r, c), diff: diff.slice(0, ADVICE_DIFF_MAX), truncated }); } catch (e) { a = { ok: false, error: e?.message }; }
+    const v = cloudVerdict(a, { truncated, files });
+    r.agentReview = { sha: r.branchSha, pass: v.pass, why: v.why, flags: v.flags, summary: v.summary, model: a?.model || null, at: iso() };
+    persist(r);
+    jr({ decision_id: `lane-cloud-review-${r.id}-${String(r.branchSha).slice(0, 12)}`, kind: 'cloud_review', ts: iso(), question: `Cloud branch ${r.branch}: may the lane run and merge it without a manager read?`,
+      chosen: v.pass ? 'pass' : 'return', rationale: v.why, evidence: [`branch ${r.branch}@${String(r.branchSha).slice(0, 12)} -> ${c.target}`, `mode: ${mode}`, `files: ${files.length}`, ...(v.flags.length ? [`flags: ${v.flags.join(', ')}`] : []), ...(v.summary ? [`summary: ${v.summary}`] : [])],
+      actor: { role: 'cloud-reviewer', runtime: null, model: a?.model || null }, confidence: null, rollback: 'none: a verdict changes nothing by itself',
+      session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id, label: cloudLabel(r), shadow: mode !== 'on' });
+    return { ...r.agentReview, mode };
+  }
+  async function cloudAsk(r, c, v = null) {
     const stat = await diffStat(r, c);
-    const reason = `needs manager approval: cloud branch (${r.externalLabel}); read the diff before the lane runs its code on codebox`;
-    return { reason, tail: stat, extra: { outcome: 'needs_approval', cloud: true },
-      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --mac ${r.externalLabel} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
+    const said = v ? `; agent review${v.mode === 'on' ? '' : ` (${v.mode})`}: ${v.pass ? 'pass' : `return: ${v.why}`}` : '';
+    const reason = `needs manager approval: cloud branch (${cloudLabel(r)}); read the diff before the lane runs its code on codebox${said}`;
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', cloud: true, ...(v ? { agentReview: { pass: v.pass, why: v.why, mode: v.mode } } : {}) },
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, diffStat: stat, text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo}${r.origin === 'external' && r.externalLabel ? ` --mac ${r.externalLabel}` : ''} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
   // Fingerprint algorithm floor (owner 2026-11-22): the virtualpytest repo only; the list is read from the target ref now.
   async function fingerprintAsk(r, c) {
@@ -1287,7 +1341,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // Cloud branches (owner 2026-11-28, security review): code written on an Anthropic cloud VM or a cloud agent host is
     // untrusted, and the lane runs its install and tests on codebox with the dev user's files and the tailnet in reach. No run
     // before a manager has read the diff of this exact commit (an approval is SHA-bound: a new push needs a new one).
-    if (isCloudRequest(r) && !r.approvedBy) throw askReturn(await cloudAsk(r, c));
+    // An agent pass (mode on, this exact commit) opens this gate only: r.approvedBy stays unset, so every other floor still applies.
+    if (isCloudRequest(r) && !r.approvedBy) {
+      const v = await agentReview(r, c);
+      if (!(v?.pass && v.mode === 'on')) throw askReturn(await cloudAsk(r, c, v));
+    }
     const ev = await step(r, 'evaluate', async () => {
       const e = await floorOf(r, c);
       const reasons = Array.isArray(e?.reasons) ? e.reasons : [];
@@ -1353,7 +1411,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   let sandboxOk = null;
   async function sandboxFor(r, wt) {
     if (sandboxOk === null) sandboxOk = sandboxWorks(sandboxBin);
-    if (!sandboxOk) throw new Ret(`cloud branch (${r.externalLabel}): the sandbox (${sandboxBin}) does not start on this host, so its code is not run`, '');
+    if (!sandboxOk) throw new Ret(`cloud branch (${cloudLabel(r)}): the sandbox (${sandboxBin}) does not start on this host, so its code is not run`, '');
     const gc = await git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: wt });
     const home = path.join(dir, 'tmp', `${r.id}-home`), state = path.join(dir, 'tmp', r.id);
     const slots = process.env.TEST_SLOT_DIR || path.join(os.tmpdir(), 'mycodebox-test-slots');
@@ -2910,6 +2968,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       kick(r.repo);   // the head of the queue may have changed
     };
     if (isCloudRequest(r) && !r.approvedBy) {   // no code of the branch runs: the ask is a diff stat
+      if (reviewMode() === 'on' && cloudReview) return;   // the real run reviews it: an agent pass needs no manager ask
       const a = await cloudAsk(asked, c);
       if (await settledStill()) { if (a.item) askItem(a.item); returnNow(a.reason, a.tail, a.extra); }
       return;
@@ -3206,6 +3265,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // branch + target only, and never a revert (it merges a different commit by construction).
       const open = [...reqs.values()].find((x) => x.state === 'queued' && x.repo === key && x.branch === branch && x.target === c.target && !x.revertOf);
       const bound = approvalBinding(input, claimantOf(input, session), { repo: key, branch, target: c.target }, open);   // throws before any change
+      let logged = null;
+      try { logged = cloudBranch(key, branch) || null; } catch (e) { log('cloud log read failed', e?.message); }
+      if (logged) logged = String(logged).replace(/^cloud-/i, '').replace(/[^\w.:@-]/g, '?').slice(0, 60);
+      if (open && logged && !open.cloudLog) { open.cloudLog = logged; persist(open); }
       if (open) return coalesce(open, input, { key, branch, target: c.target, session, forSession, worktree, deployScope, explicit: !!input.deploy, bound });
       const seq = Math.max(0, ...[...reqs.values()].map((x) => x.seq || 0)) + 1;
       const external = typeof input.external === 'string' && input.external.trim() ? input.external.trim().replace(/[^\w.:@ -]/g, '?').slice(0, 60) : null;   // Mac/cloud origin: nobody to wake (external-result.js)
@@ -3220,7 +3283,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       }
       if (!task) { try { task = taskOf(forSession || session) || null; } catch { task = null; } }
       const r = { id: `int-${now().toString(16)}${randomBytes(3).toString('hex')}`, seq, repo: key, branch, target: c.target, session, forSession, ...(task ? { task } : {}),
-        ...(external ? { origin: 'external', externalLabel: external } : {}),
+        ...(external ? { origin: 'external', externalLabel: external } : {}), ...(logged ? { cloudLog: logged } : {}),
         deployScope, deployExplicit: !!input.deploy, worktree, note: input.note ? String(input.note).slice(0, 500) : null, by: input.by ? String(input.by).slice(0, 80) : null,
         ...(typeof input.mainRedOf === 'string' ? { mainRedOf: input.mainRedOf, mainRedRetry: Number(input.mainRedRetry) || 1, ...(input.mainRedSince ? { mainRedSince: String(input.mainRedSince) } : {}) } : {}),
         state: 'queued', createdAt: iso(), updatedAt: iso(), startedAt: null, endedAt: null, step: null, steps: [], reason: null, tail: '',

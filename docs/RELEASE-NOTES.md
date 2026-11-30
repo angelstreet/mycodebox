@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Cloud branches get an agent review** — a second model reads each cloud branch and passes or returns it, failing closed to the manager; a branch the cloud log names is gated whoever queues it; shadow mode by default · area: integration
+
 - **A fix link can be previewed** — the manager or owner can see which earlier failures it would clear before anything is recorded or cleared; a mistyped option now stops the command · area: harness
 
 - **The sender check covers every address of this machine** — a local session could still use another name by calling the dashboard on a different address; those calls and the "Decided for you" undo are now checked too, except through the Tailscale web address · area: send
