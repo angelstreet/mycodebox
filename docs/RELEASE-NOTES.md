@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **More ways of saying "waiting for another session's merge" are understood** — saying whose merge it is after the word merge could still queue your own unfinished work; it is now a plain wait · area: integration lane
+
 - **Changes to the kill and send-keys guards now wait for the manager's approval** — like the other session guard files; a test fails if a new guard module is left off that list · area: integration lane
 
 - **The kill guard also stops `killall` and `pkill` run through `xargs`** — `pgrep ... | xargs killall` used to slip past the check that blocks killing every session's processes · area: session guard

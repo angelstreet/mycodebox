@@ -156,3 +156,43 @@ test('still handed off: the manager is no peer, an unknown bare name is not one,
     assert.equal(enq.length, n + 1, name);
   }
 });
+
+test("suggestion 1: \"the merge by session X\" and \"merge of session X's fix\" are waits on that session", async () => {
+  repo = 'mycodebox'; listed = [];
+  tick('peer-known', 'working', ['busy'], 0);
+  const n = enq.length;
+  const lines = {
+    'mw-by1': 'waiting: the merge by session other-fix-2',
+    'mw-by2': 'waiting: for the merge by peer-known of its fix to main',
+    'mw-by3': 'blocked: merge by the worker `build-fix-2` · tried: asked it · need: its merge',
+    'mw-of1': "waiting: merge of session other-fix-2's fix to main",
+    'mw-of2': 'waiting: on the merge of `peer-known`’s change',
+  };
+  for (const [name, line] of Object.entries(lines)) {
+    const e = await stop(name, `Waiting.\nSTATUS: ${line}`, (r) => r.type === 'stall' || r.type === 'merge_handoff');
+    assert.equal(e.type, 'stall', name);
+    assert.notEqual(e.case, 'merge_wait', name);
+  }
+  await wait(300);
+  assert.equal(enq.length, n, 'nothing enqueued');
+  for (const name of Object.keys(lines)) assert.ok(!sent.some((x) => x.name === name), `nothing typed into ${name}`);
+});
+
+test('suggestion 1: a wait for the own merge is still handed off when it mentions another session', async () => {
+  repo = 'mycodebox'; listed = [];
+  const lines = {
+    'mw-keep1': 'waiting: the merge by session other-fix-2 of my branch v2/keep1',
+    'mw-keep2': 'waiting: merge of branch v2/keep2 by session other-fix-2',
+    'mw-keep3': 'waiting: the merge by session other-fix-2 of the branch v2/keep3',
+    'mw-keep4': "waiting: merge of session other-fix-2's review into our branch v2/keep4",
+    'mw-keep5': 'waiting: the merge of my fix on branch v2/keep5, reviewed by session other-fix-2',
+    'mw-keep6': "waiting: merge of peer-unknown's fix on branch v2/keep6",   // a bare name the manager does not watch
+    'mw-keep7': 'waiting: the merge by session manager-agent of branch v2/keep7',
+    'mw-keep8': 'needs-owner: merge of session other-fix-2\'s fix on branch v2/keep8 to main?',
+  };
+  for (const [name, line] of Object.entries(lines)) {
+    const n = enq.length;
+    await stop(name, `Pushed.\nSTATUS: ${line}`, (r) => r.type === 'merge_handoff');
+    assert.equal(enq.length, n + 1, name);
+  }
+});
