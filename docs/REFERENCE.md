@@ -2512,6 +2512,13 @@ manager follow-up that is **not** a new task carries `accept_final: true` again.
 `/compact`, ...) and harness actors (`integration`, `lease-nudge`, ...) do not reopen. A new session started under the same name
 starts without the record. Text typed outside ghosty (`tmux attach`, Claude Remote Control, a Mac) is not seen: use `DELETE`.
 
+**A harness reopen of the task reopens the record too** (2026-11-30). A tester verdict `reopen`, a failed or returned deploy and
+a merge that is not live give the developer new work: its record is dropped before the wake is typed (`unmuteOnReopen`; journal
+`reopened` by `tester` or `harness`), so a later `needs-manager` / `needs-owner` stop raises its event again. The dropped record
+raises nothing by itself: the old stop is not re-read. A verdict that reopens nothing new (pass, found-bug, the same reopen twice)
+leaves the record, and the manager may accept again afterwards. Before this, a session reopened 7 minutes after its acceptance
+ended `needs-manager` and no event reached the manager (`stalls.jsonl`: `final_accepted_quiet`).
+
 **Not recording it is hard to do by accident (2026-11-29).** A session was told "accepted" in words, without `accept_final`; the next
 done-check told it to take back bugs the manager had moved to another session. So:
 
@@ -3360,6 +3367,29 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   8 lines, a replaced goal, a `dropped` row) is marked `missed`: it stays unbuilt and joins `backlog` (`missed: true`) while its session
   still runs, with the same single manager event. A later round that takes the item as a line clears the mark. A session's own
   "built and merged" listing still records an unanswered or parked item as built, as before. Items marked built earlier are not rechecked.
+
+#### Duplicate approved work, and the checklist mark on sends (2026-11-30, `dup-approved.js`)
+
+Two sessions built the same checklist message at once and found out from merge conflicts.
+
+- **When:** every approval starts its round in `server.js` `startRound` (triage, second opinion, a parked or typed owner / manager yes).
+  The duplicate check runs beside it: no answer or message waits on it.
+- **What is compared:** each approved item against other sessions' suggestions approved **before** it that are not recorded as built, or
+  were built in the last 24 h (dropped and refused items never). Only the later session is told, so two never both stand down. A word
+  match keeps the 15 likeliest per item and one Sonnet call says which, if any, is about the same problem. Words alone do not decide:
+  the real pair scored 0.21 in a replay where 0.2 flagged 63 of 365 approvals, and its two sessions proposed different remedies.
+- **What the session gets:** one message naming the other session, its item, and whether it is recorded as built. It is a model's reading:
+  the session looks for that work first, and builds what theirs does not cover. A session with no pane becomes a manager event.
+- **How good it is (replay of 2026-11-30):** it finds the known pairs. It flagged 7 of 36 items in the 25 latest approval rounds, and
+  raised one wrong match in 3 repeats of one round, so treat a warning as "look first", never as "stop".
+- **Not covered:** work that is not an approved suggestion (a brief, a filed bug: `found-bug --claim` covers bugs; edits to one file:
+  the overlap guard).
+- **Record:** actions log `suggestion-dup-check` (`items`, `compared`, `matches` as `<n>=<session>:<n>`) or `suggestion-dup-error`.
+  A model error tells nobody and is not retried. Switch: `manager.json` `suggestionDupCheck`: `live` (default) | `off`.
+- **Checklist mark:** the log keeps a sent message's first 200 characters and the round's "Done when" list comes last, so a `send`,
+  `send-queued-delivered` or held-check line carries `checklist: true, checklistLines: n` (the list and all its lines were in the
+  message) or `checklist: false` (an approval message without it, or a list cut short). Other messages carry neither
+  (`goal-check.js` `checklistFields`). It says what was sent, not that the session read it.
 
 #### No done while a suggestion has no yes / no (owner, 2026-11-26, `suggestions.js`)
 

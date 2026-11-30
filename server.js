@@ -138,7 +138,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
-import { createGoalGate, createGoalStore, approvedRound, roundListText, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
+import { createGoalGate, createGoalStore, approvedRound, roundListText, checklistFields, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
@@ -149,12 +149,13 @@ const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
 const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
+import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
+import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
@@ -1357,6 +1358,9 @@ function reopenFinal(session, by, why) {
   if (finalAccept.reopen(session, { by, why })) logEvent({ type: 'final-reopened', session, by });
 }
 
+// every harness reopen of a task goes through this (tasks is declared just below; only called once the server runs)
+const reopenTask = unmuteOnReopen((task, o) => tasks.reopen(task, o), reopenFinal);
+
 // Goal check (goal-check.js, owner 2026-11-11): the goal is captured at session start (cbsession / dashboard prompt, Mac first prompt) in
 // <state>/goals.json; the gate asks the owner's "did you reach the goal?" once per done and bounces a reply without the goal or evidence.
 // Harness v2 step 1 (tasks.js): a new goal is a new task id; the lane stamps it on the session's requests, the done check adds the done line.
@@ -1392,7 +1396,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   eventsOf: (task) => tasks.history(task),
   openLinksOf: (task) => tasks.openLinks(task),
   openReopensOf: (task) => tasks.openReopens(task),
-  reopen: (task, o) => tasks.reopen(task, o),
+  reopen: reopenTask,
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
@@ -1491,10 +1495,21 @@ function suggestionHold(name, text, doneAt = null) {
 // Opus triages the suggestions (suggestion-triage.js, owner 2026-11-27): worthy -> yes, unworthy -> no, sent to the session at once; only doubt or an
 // owner floor goes to the owner, as a table row, and the session does not wait on it. manager.json `suggestionTriage` live (default) | off.
 const suggestionTriageMode = () => { try { return readManagerConfig().suggestionTriage === 'off' ? 'off' : 'live'; } catch { return 'live'; } };
+// Another session with the same fix approved or in progress (dup-approved.js): one Sonnet read per approved round, beside the approval, and
+// the session is told. manager.json `suggestionDupCheck` live (default) | off.
+const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, logEvent: (e) => logEvent(e),
+  mode: () => { try { return readManagerConfig().suggestionDupCheck === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
+  ask: (prompt) => askOpusOnAccounts(prompt, { system: DUP_SYSTEM, model: 'sonnet', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-dup-check'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the duplicate-work check' }).catch(() => {}); } }),
+  send: async (name, text) => {
+    try { await harnessSend(name, text); }
+    catch { await managerEvents.record({ key: `suggestions-dup:${name}`, title: `${name}: an approved suggestion may repeat another session's work (pass it on with SendMessage)`, body: String(text).slice(0, 300), url: '/', priority: 'default' }).catch(() => {}); }
+  } });
+// Every approval starts its round here (triage, second opinion, a parked or typed owner / manager yes).
+const startRound = (name, approved) => { void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
   askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
-  onApproved: (name, approved) => approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }),
+  onApproved: startRound,
   onReconsidered: (name, answered) => {
     if (!answered.length) return;
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
@@ -1512,7 +1527,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
     if (decided.length) fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, suggestions (Opus triage): ${decided.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
       why: 'Opus triages improvement suggestions so sessions never wait on them (owner 2026-11-27).', undo: `Tell ${name} which items to drop or build.` })
       .catch((e) => console.error('[triage] decision', e.message));
-    if (r.approved.length) return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).catch((e) => { console.error('[suggestions] new round', e.message); return null; });
+    if (r.approved.length) return startRound(name, r.approved).catch((e) => { console.error('[suggestions] new round', e.message); return null; });
     return null;
   },
   // purely technical Fable doubts (owner / manager 2026-11-29): the manager answers them, the owner never sees them (the owner may still answer: theirs wins)
@@ -1652,7 +1667,7 @@ async function answerParkedItem(session, n, a, by, via) {
   const it = r.answered[0];
   logEvent({ type: 'suggestions-answered', session, via, by, answered: [`${n}:${a}`], parked: true });
   if (a === 'yes' && it) {
-    const round = roundListText(await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => { console.error('[suggestions] new round', e.message); return null; }));
+    const round = roundListText(await startRound(session, r.approved.length ? r.approved : [it]).catch((e) => { console.error('[suggestions] new round', e.message); return null; }));
     const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.${round ? ` ${round}` : ''}`;
     try { await harnessSend(session, text); }
     catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: relayBody(session, text), url: '/', priority: 'default' }).catch(() => {}); }
@@ -1705,7 +1720,7 @@ function ownerAnswered(name, text, via, by = 'owner') {
       .catch((e) => console.error('[manager-owned] decision', e.message));
   }
   // the owner's or manager's own words reach the session, the recorded list does not: send it too (a closed or Mac session has no pane: logged)
-  if (r.approved.length) approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).then((e) => { const t = roundListText(e); return t ? harnessSend(name, t) : null; }).catch((e) => console.error('[suggestions] new round', e.message));
+  if (r.approved.length) startRound(name, r.approved).then((e) => { const t = roundListText(e); return t ? harnessSend(name, t) : null; }).catch((e) => console.error('[suggestions] new round', e.message));
 }
 // A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.
@@ -1782,7 +1797,7 @@ const laneQueueOf = (n) => { try { return integrationLane.queueSpans(n); } catch
 const deployLive = createDeployLive({ dir: join(STATE_DIR, 'deploys'), deploys: () => (deployRunner.snapshot().ok ? deployRunner.snapshot().deploys : null),
   leases: async () => (await leaseSource.view(false))?.leases || [] });
 const doneCheck = createDoneCheck({
-  finalAccepted, handedOff, lastMessageAt: (n) => lastSend.at(n),
+  finalAccepted, handedOff, lastMessageAt: (n) => Math.max(lastSend.at(n) ?? 0, reporter.messageAt(n) ?? 0) || null,
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: checkDraft, skipSession: checksSkip,
@@ -3001,7 +3016,7 @@ async function harnessSend(name, text) {
   if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
   const r = await sendKeys(name, text, true, { by: 'harness' });
   if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
-  logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200) });
+  logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200), ...checklistFields(text) });
   promptSenders.note(name, 'harness', String(text || ''));
   return r;
 }
@@ -3011,7 +3026,7 @@ function logSend(session, by, payload) {
   if (payload.key === undefined && payload.accept_final !== true && isTaskMessage(by, payload.keys)) reopenFinal(session, by, String(payload.keys));
   if (payload.key === undefined) promptSenders.note(session, by, String(payload.keys || ''));
   noteAnswerer(session, by);   // round 9: who answered, for owner-roundtrips.jsonl
-  logEvent({ type: 'send', session, by, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
+  logEvent({ type: 'send', session, by, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) }) });
   // an owner tap on a NEEDS YOU option closes its ledger line (Q245/Q262 stayed open after the owner answered)
   // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
   if (payload.key === undefined) {
@@ -3051,7 +3066,7 @@ function afterSend(session, record) {
 
 // A queued message is called sent only once it was submitted: at the delivery when the send saw that, else when the send journal ends its record.
 function reportQueuedSent(e, extra = {}) {
-  logEvent({ type: 'send-queued-delivered', session: e.session, by: e.by, id: e.id, ...extra, ...(e.key !== undefined ? { key: e.key } : { text: String(e.keys || '').slice(0, 200) }) });
+  logEvent({ type: 'send-queued-delivered', session: e.session, by: e.by, id: e.id, ...extra, ...(e.key !== undefined ? { key: e.key } : { text: String(e.keys || '').slice(0, 200), ...checklistFields(e.keys) }) });
   push.record({ title: `Queued message sent: ${e.session}`, body: oneLine(e.keys || e.key || '', 200) || 'sent', url: `/?s=${encodeURIComponent(e.session)}`, tag: `send-queue-${e.session}` });
 }
 function queuedRecordEnded(r, how) {
@@ -3111,7 +3126,7 @@ async function guardedSend(session, payload) {
     : await sendKeys(session, payload.keys || '', payload.enter !== false, { by: actorOf(payload), queueId: payload.queueId });
   if (actorOf(payload) !== 'harness') logSend(session, actorOf(payload), payload);
   else {   // a held harness check (draft-hold.js): recorded as harnessSend records it
-    logEvent({ type: 'send', session, by: 'harness', text: String(payload.keys || '').slice(0, 200) });
+    logEvent({ type: 'send', session, by: 'harness', text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) });
     promptSenders.note(session, 'harness', String(payload.keys || ''));
   }
   return out;
@@ -4294,7 +4309,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
     if (e?.kind !== 'step') {
       tasks.lane(r, e);
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
-      if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) tasks.reopen(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
+      if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) reopenTask(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
       if (e?.final) testerWorker.onLane(r, e).then(() => testerWorker.onHeld(tasks.read())).catch((err) => console.error('[tester]', err.message));
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
@@ -4698,7 +4713,7 @@ server.listen(PORT, HOST, async () => {
       if (up) integrationLane.markLive(r.id, up);   // integrate status then shows the live time
       // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
       const who = r.forSession || r.session;
-      const ro = v.ok ? null : tasks.reopen(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });
+      const ro = v.ok ? null : reopenTask(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });
       if (ro && who) harnessSend(who, `Integration ${r.id} merged but is not live: ${v.reason}. Task ${r.task} is reopened: fix it and integrate request again (node scripts/task.js ${r.task}).`).catch((e) => console.error('[restart-check] reopen wake', e.message));
     },
     managerItem: (e) => managerEvents.record(e) });

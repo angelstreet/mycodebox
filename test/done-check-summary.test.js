@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createReporter } from '../reporter.js';
 import { createDoneCheck, summaryGapOf, summaryMessage, summaryModeOf, SUMMARY_HOLD_MS } from '../done-check.js';
 
 const WITH = 'answer\n\nSummary:\n- It works now.\n\nVerification:\n1. pass\n\nSTATUS: done — fixed';
@@ -133,4 +134,47 @@ test('tick (R): a reminder waits after another message, and is sent later', asyn
   clock += 2000;
   await h.w.tick();
   assert.equal(h.sent.length, 1, 'held, not dropped');
+});
+
+test('tick (R): a job notice or a peer message holds the reminder too, also after a dashboard restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'done-check-heard-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = Date.parse('2026-01-10T12:00:00Z');
+  const make = async () => { const r = createReporter({ stateDir: dir, now: () => clock }); await r.init(); return r; };
+  const ev = (r, event, extra) => r.ingest({ v: 1, session: 'a', sessionId: 'sid', event, ...extra });
+  const NOTICE = '<task-notification><task-id>b1</task-id></task-notification>';
+  const arrivals = {
+    notice: (r) => ev(r, 'prompt', { text: NOTICE, synthetic: true }),
+    peer: (r) => ev(r, 'peer.recv', { text: 'a message from another session, long enough' }),
+    // the feed drops this one as the other half of the send, but it still arrived
+    'peer recorded at its send': (r) => { r.ingest({ v: 1, session: 'b', sessionId: 'other', event: 'peer.send', to: 'a', text: 'the same words, sent and received' }); assert.equal(ev(r, 'peer.recv', { text: 'the same words, sent and received' }).ignored, 'duplicate peer'); },
+  };
+  for (const [what, arrive] of Object.entries(arrivals)) {
+    const first = await make();
+    arrive(first);
+    assert.equal(first.messageAt('a'), clock, what);
+    await first.flush();
+    let reporter = await make(), s = [];
+    assert.equal(reporter.messageAt('a'), clock, `${what}: kept across a restart`);
+    const h = harness(t, { sessions: () => s, now: () => clock, lastMessageAt: (n) => reporter.messageAt(n) });
+    await h.w.tick();   // baseline
+    s = [{ name: 'a', text: done(what) }];
+    clock += 98_000;
+    await h.w.tick();
+    assert.equal(h.sent.length, 0, `${what}: 98 s later is still held`);
+    clock += SUMMARY_HOLD_MS - 98_000;
+    await h.w.tick();
+    assert.equal(h.sent.length, 1, `${what}: held, not dropped`);
+    clock += 60_000;
+  }
+});
+
+test('the reporter counts no headless child prompt and nothing for a session it never heard from', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'done-check-heard-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const r = createReporter({ stateDir: dir }); await r.init();
+  r.ingest({ v: 1, session: 'a', sessionId: 'child', event: 'prompt', text: 'ask', headless: true });
+  assert.equal(r.messageAt('a'), null);
+  assert.equal(r.messageAt('never'), null);
+  await r.flush();
 });
