@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A manager message sent the instant a session stops is checked too** — a message to a session that just ended "done" with open items could be typed without saying whether it accepts the result, because the dashboard's status was one check behind. · area: sessions
+
+- **The cost chip and usage view read less from disk** — after the first load following a restart, a new cost summary no longer reads the usage history that is too old for the period shown. · area: sessions
+
 - **`integrate request` says at once when a branch needs the manager's approval** — a change to a deploy, lane-control or guard file was queued with "keep working, wait for the lane" and came back seconds later held for approval; the first reply now names the files and tells the session to ask the manager · area: integration
 
 - **The dashboard reads much less from disk** — the task list, tester runs and owner-question list are read again only when they change, and the wake check, decision list and per-request usage lookup read only new lines · area: sessions

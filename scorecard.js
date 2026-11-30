@@ -41,7 +41,6 @@ import { promises as fs } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { effectiveLabels, outcomeFromReplyKind } from './decisions.js';
 import { OWNER_THRESHOLD } from './router-shadow.js';
@@ -616,20 +615,52 @@ const LOOKBACK_MS = 8 * 86400000;   // rows older than the window by this much a
 // and 40 MB stall log on every scorecard load (about 3 s of blocked event loop a minute), while a 7-day window needs the last few days
 // (owner 2026-11-23: the dashboard got slow). The file is streamed, so no giant string is held either.
 const TS_RE = /"ts":(\d{12,})/, AT_RE = /"at":"(\d{4}-\d\d-\d\dT[^"]*)"/;
+// Where a `since` read may start (2026-11-30: each rebuild still streamed all 191 MB to keep the last 9 days). Every line before the
+// first one a read kept was too old for that `since`, so it is for any later one: remember that byte offset. Same output as a read
+// from the start while the file only grows; a new inode, a shorter file or changed bytes at the start or before the offset drop it.
+const floors = new Map();   // path -> [{ since, ino, offset, head, mark }]
+const MARK = 128, FLOORS = 4;
+const bytesAt = async (fh, pos, len) => { const b = Buffer.alloc(len); const { bytesRead } = await fh.read(b, 0, len, pos); return b.toString('latin1', 0, bytesRead); };
+async function floorFor(fh, st, path, since) {
+  let best = null;
+  for (const f of floors.get(path) || []) {
+    if (f.since > since || f.ino !== st.ino || f.offset > st.size || (best && f.offset <= best.offset)) continue;
+    if ((await bytesAt(fh, 0, f.head.length)) === f.head && (await bytesAt(fh, f.offset - f.mark.length, f.mark.length)) === f.mark) best = f;
+  }
+  return best ? best.offset : 0;
+}
+async function keepFloor(fh, st, path, since, offset) {
+  if (!offset || offset > st.size) return;
+  const mark = await bytesAt(fh, Math.max(0, offset - MARK), Math.min(MARK, offset));
+  if (!mark.endsWith('\n')) return;   // not a line start
+  const f = { since, ino: st.ino, offset, head: await bytesAt(fh, 0, Math.min(MARK, offset)), mark };
+  floors.set(path, [f, ...(floors.get(path) || []).filter((x) => x.since !== since)].slice(0, FLOORS));
+}
 export async function readJsonl(path, opts = {}) {
   const out = [];
   const sinceIso = opts.since ? new Date(opts.since).toISOString() : '';
-  let stream;
-  try { await fs.access(path); stream = createReadStream(path, { encoding: 'utf8' }); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
-  for await (const l of createInterface({ input: stream, crlfDelay: Infinity })) {
-    if (!l) continue;
-    if (opts.since) {
-      const t = TS_RE.exec(l);
-      if (t) { if (+t[1] < opts.since) continue; }
-      else { const a = AT_RE.exec(l); if (a && a[1] < sinceIso) continue; }
+  let fh;
+  try { fh = await fs.open(path, 'r'); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  try {
+    const st = await fh.stat();
+    const start = opts.since ? await floorFor(fh, st, path, opts.since) : 0;
+    const stream = fh.createReadStream({ encoding: 'utf8', start, autoClose: false });
+    let offset = start, counting = !!opts.since;
+    for await (const l of createInterface({ input: stream, crlfDelay: Infinity })) {
+      if (opts.since) {
+        let old = !l;
+        const t = l && TS_RE.exec(l);
+        if (t) old = +t[1] < opts.since;
+        else if (l) { const a = AT_RE.exec(l); old = !!a && a[1] < sinceIso; }
+        // bytes that are not UTF-8 would make the count wrong: stop counting there
+        if (counting) { if (old && !l.includes('\uFFFD')) offset += Buffer.byteLength(l) + 1; else counting = false; }
+        if (old) continue;
+      }
+      if (!l) continue;
+      try { out.push(JSON.parse(l)); } catch { if (opts.silent) continue; else throw new Error(`bad json in ${path}: ${l.slice(0, 80)}`); }
     }
-    try { out.push(JSON.parse(l)); } catch { if (opts.silent) continue; else throw new Error(`bad json in ${path}: ${l.slice(0, 80)}`); }
-  }
+    if (opts.since) await keepFloor(fh, st, path, opts.since, offset);
+  } finally { await fh.close(); }
   return out;
 }
 

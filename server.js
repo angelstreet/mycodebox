@@ -1398,7 +1398,7 @@ function acceptFinal(session, by, note) {
 // The manager's text to a session stopped on a done line with open items says whether it is the acceptance (final-accept.js).
 function requireFinalWord(session, by, payload) {
   const st = (latest || lastPolled)?.status?.[session];
-  const why = unrecordedAnswerOf({ session, by, payload, stop: st?.state === 'working' ? null : st?.stall, accepted: finalAccept.has(session), suggesting: !!suggestions.openOf(session).length });
+  const why = unrecordedAnswerOf({ session, by, payload, stop: st?.state === 'working' ? null : st?.stall, live: stallOf(session), accepted: finalAccept.has(session), suggesting: !!suggestions.openOf(session).length });
   if (why) throw httpError(409, why);
 }
 function reopenFinal(session, by, why) {
