@@ -1509,7 +1509,14 @@ const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => refle
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
 // A spawner counts while it is a local agent session that runs now (a Mac row has no pane to type into).
 // `latest` is cleared by any action (session-meta, create, kill, hook) until the next poll: read the last poll then, or a live starter counts as gone (tester, T-261130-560255).
-const liveAgentSession = (n) => { const st = (latest || lastPolled)?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
+let firstPollLive = null;   // until the first poll ends there is no status to read: the sessions that poll found with a running pane
+const liveAgentSession = (n) => {
+  if (remote.owns(n)) return false;
+  const polled = latest || lastPolled;
+  if (!polled) return !!firstPollLive?.has(n);
+  const st = polled.status?.[n];
+  return !!st?.agent && st.state !== 'offline' && st.state !== 'dead';
+};
 const managerOwnedFn = () => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: liveAgentSession }));
 // today's route, as if no spawner were live: the manager for a chain it started, else the owner (a stop that fell back from its starter)
 let managerOwnedGoneImpl = null;
@@ -2374,6 +2381,7 @@ async function pollOnce() {
   const [sessions, panes, table] = await Promise.all([listSessions(), listPanes(), processTable()]);
   const now = Date.now();
   const sessionNames = sessions.map((x) => x.name);
+  if (!lastPolled) firstPollLive = new Set(sessionNames.filter((n) => !panes.get(n)?.dead));   // known before any row asks for its starter
   const status = {};
   const firstStart = history.firstStarts();
   const changedSessions = [];
