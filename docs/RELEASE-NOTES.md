@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The plain-words rule is counted, and a manager question must open with a full sentence** — a count of questions sent back, fixed or shown as written reports itself after a week; the one description line your card shows must make sense alone · area: needs-you
+
 - **Improvement suggestions left to you are in everyday words** — each is rewritten and checked before you read it, and the list says what yes, no and no answer do; the screen test also checks the recommended mark on a manager question · area: harness
 
 - **A session whose latest report is refused is no longer closed right after another session closes** — closing one cleared what the check reads, so the next one in the same pass looked fine; a real-server test now covers this decision (suggestion 2) · area: harness

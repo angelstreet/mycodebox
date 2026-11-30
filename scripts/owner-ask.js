@@ -5,7 +5,7 @@
 //
 // Usage:
 //   node scripts/owner-ask.js ask --session <s> --question "<plain words>" \
-//          --what "<2-4 lines: what it is, where, what each option does>" \
+//          --what "<2-4 lines: what it is, where, what each option does; line 1 a whole sentence, the card shows only it>" \
 //          --options "1 ...|2 ..." --recommend <n> --floor <floor> --why "<why you>" --if-nothing "<what happens with no answer>"
 //          [--source <session the manager started>]
 //   node scripts/owner-ask.js decide --session <s> --decision "<what was decided>" --why "<reason>" --undo "<how to revert>"
@@ -74,7 +74,7 @@ const opts = (flags) => String(flags.options || '').split('|').map((s) => s.trim
 function help() {
   return `usage:
   node scripts/owner-ask.js ask --session <s> --question "<plain words>" \\
-                          --what "<2-4 lines: what it is, where, what each option does>" \\
+                          --what "<2-4 lines: what it is, where, what each option does; line 1 a whole sentence, the card shows only it>" \\
                           --options "1 ...|2 ..." --recommend <n> --floor <floor> --why "<why you>" \\
                           --if-nothing "<what happens if the owner does not answer>"
   node scripts/owner-ask.js decide --session <s> --decision "<what was decided>" --why "<reason>" --undo "<how to revert>"

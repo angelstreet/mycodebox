@@ -537,7 +537,7 @@ changes nothing** ("keep it as it is", "change nothing", "leave as is", "no chan
 owner to decide, so the manager decides it and journals it with `owner-ask.js decide`. Every route into the ledger runs it:
 `scripts/owner-ask.js ask`, `scripts/manager-ask.js ask` (the same flags: `--what`, `--options`, `--recommend` or
 `--recommendation`, `--floor`, `--why`, `--if-nothing`), and the guard's auto-registration. Since 2026-11-30 the gate also needs a
-`--if-nothing` line, options that say what they do and no code words ([READER-SUMMARY](READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)). A refused ask writes nothing and exits 2.
+`--if-nothing` line, options that say what they do, no ids or code words, and a first `--what` line that is a whole sentence on its own ([READER-SUMMARY](READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)). A refused ask writes nothing and exits 2.
 
 **A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
 GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now

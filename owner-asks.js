@@ -3,8 +3,9 @@
 // {id,state:"answered|superseded|partial|amended"} or {action:"ledger-close|ledger-amend|log_intent"}. The open ones are what
 // the owner still has to answer; the page shows them in the NEEDS YOU strip.
 import { jargonIn } from './public/plain-ask.js';
+import { PLAIN_FILE } from './owner-stop-triage.js';
 import { readFile, appendFile, mkdir } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { routineChange } from './host-unit-routine.js';
 
 const CLOSED = new Set(['answered', 'superseded', 'closed', 'resolved', 'withdrawn']);
@@ -542,14 +543,25 @@ export function checkAsk({ question, what, options, recommend, floor, why, searc
 
 // Plain words the owner can answer (owner 2026-11-30, the same rule as a session's stop, plain-ask.js). Checked last, so an ask that
 // fails an older rule is told that rule first.
+// The card shows only the first line of `what` (askSummary), so that line must be a whole sentence that needs nothing around it.
+function firstLineGap(what) {
+  const line = what.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
+  if (line.split(/\s+/).length < 4) return 'is too short to say what happened';
+  if (!/[.!?]["')\]]*$/.test(line)) return 'is not a whole sentence (it must end on that line)';
+  if (/^(?:it|this|that|these|those|they|also|and|but|so|same|as (?:said|above|below)|see)\b/i.test(line)) return 'starts by pointing at something the card does not show';
+  return '';
+}
 function checkPlainWording({ q, w, y, opts, ifNothing }) {
+  const gap = firstLineGap(w);
+  const refused = (why) => ({ ok: false, why, plain: true });   // counted by scripts/plain-words-count.js
   const idle = String(ifNothing || '').trim();
-  if (!idle) return { ok: false, why: '--if-nothing is empty: say in plain words what happens if the owner does not answer' };
+  if (!idle) return refused('--if-nothing is empty: say in plain words what happens if the owner does not answer');
   const bare = opts.map((o, i) => [i + 1, o.replace(/^\s*\d+\s*[.):-]?\s*/, '').split(/\s+/).filter((x) => /[a-z0-9]/i.test(x)).length]).filter(([, n]) => n < 3).map(([i]) => i);
-  if (bare.length) return { ok: false, why: `option ${bare.join(', ')} does not say what it does: write what happens if the owner picks it` };
+  if (bare.length) return refused(`option ${bare.join(', ')} does not say what it does: write what happens if the owner picks it`);
   // every line the owner reads, the choices and "why you" too: no code word and no internal id in any of them
   const code = jargonIn([q, w, y, idle, ...opts.map((o) => o.replace(/^\s*\d+\s*[.):-]?\s*/, ''))].join('\n'));
-  if (code.length) return { ok: false, why: `technical words the owner cannot read (${code.slice(0, 6).join(', ')}): say what each thing is, in everyday words` };
+  if (code.length) return refused(`technical words the owner cannot read (${code.slice(0, 6).join(', ')}): say what each thing is, in everyday words`);
+  if (gap) return refused(`the first line of --what ${gap}: the owner's card shows only that line, so write one full sentence there that says what happened`);
   return { ok: true };
 }
 
@@ -569,7 +581,11 @@ async function nextAskId(file) {
 // owner (owner-asks.js showable()).
 export async function fileAsk(file, ask, { now = new Date() } = {}) {
   const check = checkAsk(ask);
-  if (!check.ok) return check;
+  if (!check.ok) {
+    // a manager question sent back for its wording is part of the count of the plain-words rule (scripts/plain-words-count.js)
+    if (check.plain) await appendFile(join(dirname(file), PLAIN_FILE), JSON.stringify({ at: now.toISOString(), session: String(ask.session || '').trim(), outcome: 'refused', why: check.why.slice(0, 200) }) + '\n').catch(() => {});
+    return check;
+  }
   // the next id is read and the record written under one lock: two asks in flight at once must not both read the
   // same "next" id and write two records under it, which would drop one of the questions from the open set
   const written = await withFileLock(file, async () => {
