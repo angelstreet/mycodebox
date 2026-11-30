@@ -17,7 +17,7 @@ const tsx = (dir) => {
   return out;
 };
 // fails a tree that holds BROKEN in a visual file; records what each review saw; `slowMs` keeps a review in flight
-const fakeReviewer = ({ slowMs = 0 } = {}) => {
+const fakeReviewer = ({ slowMs = 0, gate = null } = {}) => {
   const calls = [], stops = [], inFlight = new Set();
   return {
     calls, stops,
@@ -28,6 +28,7 @@ const fakeReviewer = ({ slowMs = 0 } = {}) => {
       let stopped = false;
       const t0 = Date.now();
       while (Date.now() - t0 < slowMs && !stopped) { await new Promise((r) => setTimeout(r, 10)); if (!inFlight.has(o.id)) stopped = true; }
+      if (gate) await gate;
       inFlight.delete(o.id);
       calls.push({ id: o.id, head: o.head, base: o.base, files: Object.keys(files), stopped });
       if (stopped) return { verdict: 'absent', summary: 'stopped', table: '', dir: '/tmp' };
@@ -208,13 +209,17 @@ test('config: uiReviewLockOrder keeps priority/off and drops anything else', () 
 // 11-29 22:31Z: a restart saw no in-turn review while a turn waited for its own queued verdict, and cut that review
 test('restart hold: a turn waiting for its own queued review is named in restart-hold.json', async () => {
   const w = world(); w.branch('first', { slow: '1\n' }); w.branch('feat', { 'frontend/src/Page.tsx': 'fine\n' });
-  const reviewer = fakeReviewer({ slowMs: 8000 });
+  // held until the turn has been watched waiting: a fixed 8 s review could end before a busy host got the turn there
+  let open; const gate = new Promise((r) => { open = r; });
+  const reviewer = fakeReviewer({ gate });
   const { lane, stateDir } = mk(w, { reviewer });
   const hold = () => { try { return JSON.parse(readFileSync(join(stateDir, 'integration', 'restart-hold.json'), 'utf8')); } catch { return null; } };
   const samples = [];
   const a = add(lane, 'first'); await until(() => lane.get(a).state === 'running');
   const b = add(lane, 'feat');
   const tick = setInterval(() => samples.push([Date.now(), (hold()?.turnReviews || []).map((x) => x.id)]), 5);
+  await until(() => uiStep(lane.get(b))?.startedAt, 60000);
+  const seen = samples.length; await until(() => samples.length >= seen + 120, 60000); open();
   const r = await lane.wait(b, 60000); clearInterval(tick);
   assert.equal(r.state, 'merged'); assert.match(uiStep(r).tail, /reviewed while queued/);
   assert.deepEqual(reviewer.calls.map((c) => c.id), [`${b}-q`]);   // no review in the turn: it waited for the queued one
