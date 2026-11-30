@@ -23,7 +23,7 @@
 // where a tester of that repo starts (cbsession makes its own worktree); a repo without one is skipped with a row that says so.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
+import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS, followUpHint } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
 import { standingPass, touchesTested } from './tester-related.js';
 import { laneAsksWork } from './final-accept.js';
@@ -74,8 +74,9 @@ export function abandonedWhy(x, { now, gone = false }) {
 // Pure: the task's events -> was it opened for this session's approved suggestions? That code is new work, not a testing round
 export const improvementRound = (events = [], session) => events.some((x) => x.kind === 'goal' && x.source === 'suggestions' && x.session === session);
 
-// Pure: the final lane notice (and the task's events) -> why no tester is due ('' = due)
-export function notDue(r, e, events = []) {
+// Pure: the final lane notice (and the task's events) -> why no tester is due ('' = due). building: the developer's goal now is
+// its approved suggestions, whatever task the request is filed under
+export function notDue(r, e, events = [], building = false) {
   if (!e?.final) return 'not final';
   if (!(r.state === 'deployed' || (r.state === 'merged' && !r.deployScope))) return `state ${r.state}`;
   if (r.docsOnly) return 'docs only';
@@ -83,7 +84,7 @@ export function notDue(r, e, events = []) {
   const dev = r.forSession || r.session;
   if (!dev) return 'no developer session';
   // testers do not test testers: only what a tester ships from an approved improvement round gets one
-  if (String(dev).startsWith(TESTER_PREFIX) && !improvementRound(events, dev)) return 'the developer is a tester, outside an approved improvement round';
+  if (String(dev).startsWith(TESTER_PREFIX) && !building && !improvementRound(events, dev)) return 'the developer is a tester, outside an approved improvement round';
   return '';
 }
 
@@ -198,7 +199,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, onUntested = async () => {}, openReopenOf = () => null, goalAtOf = () => null, idleDoneAt = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, newWork = () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], buildingOf = () => false, sessionGone = async () => false, onAbandoned = async () => {}, openLinksOf = () => [], openReopensOf = () => [], relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -239,12 +240,16 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   async function onLane(r, e, given = null) {
     const m = mode(r?.repo);
     if (m === 'off' || !e?.final) return null;
-    const why = notDue(r, e, eventsOf(r.task));
+    const wait = pendingLoads(read()).find((w) => w.request === r.id);
+    const dev = r.forSession || r.session;
+    // (a wait already open was found due then: the developer's goal may be gone by the restart)
+    const why = notDue(r, e, eventsOf(r.task), !!wait || buildingOf(dev));
     if (why) return null;
     if (runOf(r.id)) return null;
-    const wait = pendingLoads(read()).find((w) => w.request === r.id);
     given ||= wait?.goal || null;
-    const dev = r.forSession || r.session, name = testerName(r);
+    const name = testerName(r);
+    // a builder's code under a task that is not its round's: that task's pass never saw this work, so it cannot skip the test
+    const foreign = String(dev).startsWith(TESTER_PREFIX) && !improvementRound(eventsOf(r.task), dev);
     let base = { kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: dev, tester: name, state: r.state, mergeSha: r.mergeSha || null };
     const cwd = dirOf(r.repo);
     if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
@@ -253,12 +258,13 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     // the developer is on another task (a follow-up on an earlier one): test this task's lines, as its last tester had them
     if (!given && g.task && g.task !== r.task) {
       const prev = read().filter((x) => x.kind === 'run' && x.task === r.task && x.lineTexts?.length).at(-1);
-      g = prev ? { goal: prev.goal || '', parts: prev.lineTexts } : { goal: eventsOf(r.task).filter((x) => x.kind === 'goal').at(-1)?.goal || '', parts: [] };
+      const asked = eventsOf(r.task).filter((x) => x.kind === 'goal').at(-1);
+      g = prev ? { goal: prev.goal || '', parts: prev.lineTexts } : { goal: asked?.goal || '', parts: asked?.lines || [] };
     }
     // before any wait for a restart: a skipped merge has nothing to wait for. Not for a due or held line (given its goal, no wait)
     const skip = async () => {
       const lineTexts = linesOf(g), deferred = heldLines(lineTexts, deferredOf(r.task));
-      const why2 = await unrelatedWhy(r, cwd, lineTexts, deferred, wait ? r.id : null);
+      const why2 = foreign ? null : await unrelatedWhy(r, cwd, lineTexts, deferred, wait ? r.id : null);
       if (runOf(r.id)) return null;
       return why2 && write({ ...base, mode: m, started: false, unrelated: true, skipped: why2, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) });
     };
@@ -395,7 +401,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     // no row (written before the fix by a process the restart cut): rebuild it from the lane's request when the sender is its tester
     if (!run && by) {
       const r = await Promise.resolve(requestOf(request)).catch(() => null);
-      if (r?.task && by === testerName(r) && mode(r.repo) === 'live' && !notDue(r, { final: true, state: r.state }, eventsOf(r.task))) {
+      if (r?.task && by === testerName(r) && mode(r.repo) === 'live' && !notDue(r, { final: true, state: r.state }, eventsOf(r.task), buildingOf(r.forSession || r.session))) {
         run = write({ kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: r.forSession || r.session, tester: by, state: r.state, mergeSha: r.mergeSha || null, mode: 'live', started: true, recovered: true });
       }
     }
@@ -470,7 +476,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       const fault = unlanded.length ? `Wrong in what landed (other requests are still open): ${landedFault.slice(0, 600)}\n` : '';
       reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', line, lineText: run.lineTexts?.[Number(line) - 1] || null, detail: `Done when line ${line}: ${proof}` });
       if (reopened) {
-        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open. If another task carries the fix, link it before its integrate request (from its session): scripts/task-link --fixes ${run.task} --line ${line} --why "..."`); }
+        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.\nIf another task carries the fix, link it before its integrate request (from its session): scripts/task-link --fixes ${run.task} --line ${line} --why "..."\n${followUpHint(run.task)}`); }
         catch (e) { log.error?.('[tester] wake', e.message); }
       }
     }
@@ -578,6 +584,11 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (reopens.some((x) => openReopenOf(x.task))) return false;
     const vAt = Math.max(Date.parse(v.at), reopens.length ? Date.parse(own.at(-1).at) : 0), goalAt = Date.parse(goalAtOf(name) || '') || 0;
     const rd = rows.filter((x) => x.kind === 'round-done' && x.tester === name).at(-1), rdAt = rd ? Date.parse(rd.at) : 0;
+    // idle on a STATUS: done line since after the verdict and the latest goal: finished, whether or not the reflection was answered
+    // (2026-11-30: most testers never answer it, so no round-done came and five done testers stayed open). Unbuilt approved items of a
+    // closed session go to the manager's backlog.
+    const dAt = Number(idleDoneAt(name)) || 0;
+    if (dAt > vAt && dAt > goalAt) return now() - dAt >= CLOSE_AFTER_MS;
     if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= CLOSE_AFTER_MS;
     return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
   }

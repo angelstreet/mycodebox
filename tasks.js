@@ -73,6 +73,9 @@ export function pendingHolds(events) {
 export const earlierRound = (events, { task, session, current }) => !!session && isTaskId(current) && task !== current
   && events.some((e) => e.task === task && e.kind === 'goal' && e.session === session);
 
+// every reopen notice carries it: a follow-up started without -R gets a new id and the old record is never updated
+export const followUpHint = (task) => (isTaskId(task) ? `A new session that takes this over is started with \`cbsession -R ${task}\` plus your usual cbsession options: it keeps the task id.` : '');
+
 export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
   const file = join(stateDir, FILE_NAME);
   const seen = new Set();   // done lines already recorded (same task + line): the done check sees one turn many times

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTasks } from '../tasks.js';
+import { integrationText } from '../integration-notify.js';
 import { createGoalGate, reopenedMessage } from '../goal-check.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -39,6 +40,7 @@ test('goal gate: a done line on a reopened task is sent back once per line, with
   assert.equal(d.kind, 'task-reopened'); assert.equal(d.bounce, true);
   assert.equal(d.message, reopenedMessage(ro));
   assert.match(d.message, /deploy_failed \(pi1 runs bbbbbbbbbbbb\), request int-1/);
+  assert.ok(d.message.includes(`\`cbsession -R ${T}\``), d.message);
   await gate.sent('s1', d);
   assert.equal(await gate.evaluate(s), null, 'the same done line is not sent back twice');
   // a new done line after the fix is proven: the usual goal question again
@@ -58,4 +60,13 @@ test('a tester reopen is closed by a tester pass only, not by a later deploy or 
   assert.ok(t.openReopen(T));
   t.record(T, 'tested', { session: 'tester-y', request: 'int-2', verdict: 'pass' });
   assert.equal(t.openReopen(T), null);
+});
+
+test('the lane notices that reopen a task carry the ready `cbsession -R`; the others and a request with no task do not', () => {
+  const r = (state, task = T) => ({ id: 'int-1', task, repo: 'r', branch: 'b', target: 'main', mergeSha: 'a'.repeat(40), state, reason: 'x' });
+  for (const state of ['deploy_failed', 'returned_after_deploy']) {
+    assert.ok(integrationText(r(state)).split('\n')[0].includes(`\`cbsession -R ${T}\``), state);
+    assert.doesNotMatch(integrationText(r(state, null)), /cbsession/);
+  }
+  for (const state of ['merged', 'deployed', 'returned', 'merged_ci_red']) assert.doesNotMatch(integrationText(r(state)) || '', /cbsession/, state);
 });

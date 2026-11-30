@@ -225,7 +225,9 @@ manager, parking a session (that frees space) and every read-only endpoint. An u
 and no decision: a failed reading never stops work.
 
 **The switch** — the policy is ON by default. The owner's setting in `$GHOSTY_STATE_DIR/manager.json` wins over the
-environment, and both are read fresh, so a change applies without a restart:
+environment, and both are read fresh, so a change applies without a restart. A reading of a missing or half-written file
+falls back to the environment and the defaults, so the server saves `manager.json` through a temp file and a rename
+(`config-write.js` `writeFileAtomic`); a script that edits it should do the same:
 
 ```json
 { "diskGuard": { "enabled": true, "holdPct": 90, "warnPct": 85, "override": false, "paths": ["/"] } }
@@ -1526,7 +1528,7 @@ blocking for dev, test and deployment." The design, the conflict matrix, the que
 Equivalent resources (owner 2026-10-31, [design](tasks/LEASE-EQUIVALENTS.md)): `claim` takes `any: <group>` (groups from
 `<LEASE_DIR>/inventory.json`, [LEASE-INVENTORY](LEASE-INVENTORY.md)) or `alternatives`; one ticket waits on all options. Ticket
 views carry `equivalents_free` and, for a host claim blocked only by device leases, `hint`. `GET /inventory?env=` lists the groups.
-Per-target deploy queues (TASK-276 G1, 2026-11-30): the runner keys running deploys by target, `<env>#server`, `<env>#frontend`, `<env>#host:<name>` (a host deploy naming several hosts takes each key, one naming none takes `<env>#host:*`, `full` takes every key of the env and, queued, is not overtaken by an overlapping later deploy). Deploys with no common key run at the same time; the registry's `deploy start` (`lease-service.js deploysIndependent`) applies the same rule. `manager.json` `perTargetQueues: false` restores the old keys (`<env>` and `<env>#frontend`) and the old registry rule (only frontend beside host), read on every tick. Secondary-server boxes (`manager.json` `serverBoxes`, `{ "<env>": ["<box>", ...] }`, default `node1-vpt`: vpt-pi1, vpt-pi4): `update_core.sh` rsyncs the whole tree with `--delete` into one directory per box for `--server` and `--host` alike, so a server deploy also takes `<env>#host:<box>` for every box, and a host deploy on a box (or on every host) also takes `<env>#server`.
+Per-target deploy queues (TASK-276 G1, 2026-11-30): the runner keys running deploys by target, `<env>#server`, `<env>#frontend`, `<env>#host:<name>` (a host deploy naming several hosts takes each key, one naming none takes `<env>#host:*`, `full` takes every key of the env and, queued, is not overtaken by an overlapping later deploy). Deploys with no common key run at the same time; the registry's `deploy start` (`lease-service.js deploysIndependent`) applies the same rule. `manager.json` `perTargetQueues: false` restores the old keys (`<env>` and `<env>#frontend`) and the old registry rule (only frontend beside host), read on every tick. Secondary-server boxes (`manager.json` `serverBoxes`, `{ "<env>": ["<box>", ...] }`, default `node1-vpt`: vpt-pi1, vpt-pi4): `update_core.sh` rsyncs the whole tree with `--delete` into one directory per box for `--server` and `--host` alike, so a server deploy also takes `<env>#host:<box>` for every box, and a host deploy on a box (or on every host) also takes `<env>#server`. Rolling (TASK-276 G1 gap, 2026-11-30): a RUNNING host deploy gives back the keys of the hosts it reported done (`doneHosts`, `deploy release-hosts`): `<env>#host:*` becomes `<env>#host:*!a,b` (every host but a and b), a named done host's key is dropped, and `<env>#server` is dropped once every box it reaches is done, so a server deploy starts as soon as vpt-pi1 and vpt-pi4 are done instead of after the whole host run (the registry's `deployTargets` and the runner's `deployKeys` apply the same rule; the runner re-keys its own running deploy when the registry accepts a release).
 `POST /deploy/release-hosts` (runner client) drops finished hosts from a running deploy's lease (the rolling release): the deploy runner (`rollingTracker`,
 `GHOSTY_DEPLOY_ROLLING=off` disables it) calls it for each host update_core.sh has finished. `lease-nudge.js` tells a waiter
 about a free equivalent after 30 s (cooldown 10 min; other nudges keep 5 min) with the exact cancel-and-claim command; `systemResolvable` keeps lease/deploy stops with a live ticket or running deploy from
@@ -2220,18 +2222,22 @@ The close is the normal guarded one (`killSession`, `by: tester-worker`, a row i
 open owner ask) writes `close-refused` and hands the reason back to the tester once (a branch waiting in the lane needs nothing; commit
 and integrate an edit that matters, undo a mistaken one, release the lease); each tick tries again. Still refused 2 hours later
 (`HANDBACK_MS`, a lane wait fits inside it), the manager gets one event `tester-close:<tester>:<request>` and a `close-escalated` row.
+A tester idle on a `STATUS: done` line given after its verdict and its latest goal is finished too (`idleDoneAt`, the
+session's `doneAt`): it closes `CLOSE_AFTER_MS` later without waiting for the reflection answer (2026-11-30: most testers never answer it).
 The brief tells the tester it is closed.
 
 **Testers do not test testers, except new code** (owner-approved 2026-11-30). A request whose developer is a `tester-*` session
 gets no tester, unless its task has a goal event of source `suggestions` from that same session: what a tester ships from its own
 approved improvement round is new work, and another tester checks it (`improvementRound`, `notDue`). The ordinary testing round
-(its brief, source `cbsession`) stays excluded. Such a developer is not closed while a tester of its code waits for a restart or is at
+(its brief, source `cbsession`) stays excluded. **Under another task too:** while the tester's current goal is its approved
+suggestions (goal source `suggestions`, `buildingOf`), a request it files under any task gets a tester, and an earlier pass on a
+task that is not its round's never skips it (that pass did not see this code). Such a developer is not closed while a tester of its code waits for a restart or is at
 work (no verdict yet, 6 h at most), nor while that tester's `reopen` is open: the reopen wakes it. Once the reopen is closed it is
 closed after a later `round-done`, or 1 h after the last verdict on its code (the reflection may not be asked again). When the 6 h
 run out, or the tester failed to start, the manager gets one event `tester-unjudged:<request>` before the builder is closed.
 
 A request filed on an earlier task of a developer now on another one (`--follow-up`) is tested against that task's own lines (its
-last tester's; with no earlier tester, the task's recorded goal), never the current task's. A lane retry after a red main and a
+last tester's; with no earlier tester, the "Done when" lines in the task's goal row, else its goal), never the current task's. A lane retry after a red main and a
 request queued by the owner's approval keep the task of the request they replace.
 
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
@@ -3036,7 +3042,7 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Rule:** Never ask the owner, or end a turn waiting on anyone, for a merge or PR decision: run `integrate request`, then keep working on anything independent, and end the turn with `STATUS: waiting: integration <id>` only when nothing else is left (owner, 2026-11-01). A session that stops on a merge or PR decision anyway (`STATUS: waiting/blocked/needs-owner` naming a merge or PR) is classified `merge_wait`: the manager queues the branch with the lane and tells the session the integration id; with no lane repo it runs the merge evaluation. A failure is a manager item of kind `merge`; only a hard-floor word (force-push, secrets) reaches the owner.
 - **Follow-up commit: request at once (2026-11-29).** Never end `STATUS: waiting: integration <id>` in order to request a second commit of the branch afterwards: push it and run `integrate request` again. A `queued` request is updated (coalesced: same id, newest tip); behind a `running` one the new request queues as its own entry and starts after it. `integrate request` prints this, and so does `integrate status <id>` while the request is not final. For an external request (`--mac`, a client token, or an unknown `--for` name; kv field `external`) neither says the lane wakes the reader: the lane wakes no Mac or cloud session by itself, the final result is written to `<state>/integration/external-results/<id>.txt` and relayed by the manager ([CLOUD](CLOUD.md#hand-off-back-to-codebox)); the session reads it with `integrate status <id>`, or runs one `integrate wait <id>` in the background so its own harness wakes it. A live session named by `--for` is still woken. Wording only, no new gate. Test: `test/integration-routes.test.js`.
 
-- **Cloud branch gate (owner 2026-11-28, security review; `isCloudRequest` and `evaluate()` in `integration-lane.js`).** A request queued with `--mac cloud-<label>` (a Claude Code cloud session or a cloud agent host) is returned `needs_approval` before the merge evaluation, with a manager item carrying the diff stat and the approve command: the lane would otherwise run the branch's `npm ci` and tests on codebox. Only a manager approval of that commit lets it run (`--approved-by manager`, SHA-bound). Mac labels are not gated. [CLOUD](CLOUD.md#hand-off-back-to-codebox).
+- **Cloud branch gate (owner 2026-11-28, security review; `isCloudRequest` and `evaluate()` in `integration-lane.js`).** A request queued with `--mac cloud-<label>` (a Claude Code cloud session or a cloud agent host) is returned `needs_approval` before the merge evaluation, with a manager item carrying the diff stat and the approve command: the lane would otherwise run the branch's `npm ci` and tests on codebox. Only a manager approval of that commit lets it run (`--approved-by manager`, SHA-bound). Mac labels are not gated. Once approved, its install and tests run sandboxed (2026-11-30, Fable review of the cloud merge flow, change 1; `sandboxCmd` / `sandboxFor`): bubblewrap with the home dir, `/root`, `/run/user` and `/tmp` hidden, node and the repo's git dir read-only, only the worktree, its temp state and home and the test-slot dir writable, host pids kept (test-run.js tickets), no network for the test, `npm ci --ignore-scripts` with network for the install; no read record and no test-while-queued for it, and no other request's queued test runs while a cloud branch is ahead. A host where the sandbox does not start returns the request (fail closed). [CLOUD](CLOUD.md#hand-off-back-to-codebox).
 - **A return that waits on an approval** (`outcome: needs_approval`, `approvalNext` in `integration-notify.js`, 2026-11-28) does not say "fix it": its
   text names the command (`integrate request <branch> [--repo r] [--mac l] --approved-by manager`), says only a manager session can run it and
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
@@ -3546,6 +3552,16 @@ STATUS table.
 - **Suggestions:** `POST /api/send/<s>` with `by: "<starter>"` and a yes / no is recorded as the starter's. Every other non-owner sender (automatic, a peer,
   `manager-agent`) keeps the 409.
 - **Fallback:** once the starter's pane is gone the next stop takes the route above (`test/starter-route-wire.test.js`).
+- **Never lost** (owner 2026-11-30: "it must surface again"): each stop typed into a starter is recorded in `<state>/starter-pending.json`
+  (`starter-pending.js`: child, starter, the ask's signature, when it was typed). The tick moves it on to today's route (the manager for a chain it
+  started, else the owner), once, when the starter did not answer within 30 min (`manager.json` `starterTimeoutMin`), the delivery to its pane failed
+  (send-keys error) or the starter is gone. The move is the event `starter-fallback` (`session`, `starter`, `why`, `to`); the manager's pending stop is
+  re-escalated without the starter (`manager.js` `starterFallback`), or, with no stop id after a restart, the owner / manager alert carries the
+  question. A child that works again clears its record; a fallen-back child gets the manager / owner route for that ask and is not typed into the
+  starter again. The file survives a dashboard restart: the same ask is not typed twice and its clock keeps running.
+- **Floor** (`STARTER_FLOOR`, in `starterRule` and the typed ask): a starter never answers a person-only confirm (`user_ok`) or a hard-floor item
+  (money, customers, publishing, credentials, data deletion, a physical action) for the session it started; it raises it to the owner from its own
+  session (`scripts/manager-ask.js --source <child>` or its own needs-owner line).
 - **Limits:** `by` is declared by the caller, as for the manager. A live prompt is typed once it settles, not while the session still works.
 
 ### Sessions the manager started (owner, 2026-11-26)
@@ -3612,6 +3628,9 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
   a line. The goal store follows it only while that task has an open reopen, so its requests, tester and verdict land on the old record and a
   tester `pass` closes the reopen (until then its done line is refused, as for the first session). An id only mentioned in a brief, or on a
   line naming a task that is not reopened, gives a new id. A later suggestions round gets a new id, as before.
+- **The reopen notices carry the command (2026-11-30).** The tester's wake, the "merged but not live" wake, the `deploy_failed` and
+  `returned_after_deploy` lane lines (also in the manager's feed) and the refused done line name `cbsession -R <task>` for a session that
+  takes the fix over (`tasks.js` `followUpHint`). A request with no task id adds nothing.
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
   On codebox, leave `--task` out. An earlier task of the same session is refused (E_INVALID, nothing queued) when nothing of it
@@ -4122,6 +4141,27 @@ opening: the checks, `Manager:`, the lane result, the context summary, the go-ah
 the lane hand-off (`Merges are not yours or the owner's:`) and the `cbsession` start brief (`Ship rule (owner <date>):`). The reader,
 the terminal tint, the side panel and `isOwnerTyped` (what counts as the owner replying) all use it. A new text a program types
 needs an opening listed there, or a send through the server.
+
+## No route types as the owner (owner, 2026-11-30, third report)
+
+Cause of the third report: a session typed a note into the manager with raw `tmux send-keys` from its Bash tool. The server never saw
+it, so no sender was recorded; Claude Code records such typing as a human prompt; the reader showed it blue. The earlier fixes only
+covered sends that register themselves and fixed openings. Every route is now covered without the sender's help:
+
+- **Any server send** (`typeKeys` in `server.js`): every text typed for an actor other than the owner is recorded (`by`, or `auto`
+  with none), whatever route asked for it.
+- **Raw tmux from another session** (`raw-typings.js`): the server reads the agents' own session files (Claude Bash calls, Codex shell
+  calls; `defaultRoots()` and `CODEX_SESSIONS_DIR`, changed within 2 days, then only what is appended, every 60 s) for `tmux send-keys` /
+  `set-buffer` + `paste-buffer` and records the text for the target pane, named after the typing session's worktree. Off with
+  `GHOSTY_NO_RAW_TYPINGS=1`. The send-keys guard (`scripts/send-keys-guard.js`) refuses such typing in Claude sessions since the same day.
+- **A sender tag** (`taggedSender`, `public/prompt-sig.js`): a prompt that opens with `[name]`, `[name, ...]` or `[note from name]`
+  is the AI side's and is labelled `AI · name`. Claude Code's `[Image #n]` / `[Pasted text ...]` and a one-letter `[x]` are not tags.
+- **The owner's proof**: only a send from the owner's own dashboard (`fromOwnerUi`, logged with `ownerScreen: true`) is recorded as
+  the owner's (`promptSenders.noteOwner`, served by `/api/senders` as `by: 'owner'`); it keeps a tagged text blue. A `by: owner` alone
+  is not proof. Untagged, unrecorded text (the owner typing in a terminal) stays blue.
+
+`node scripts/blue-audit.js --live http://127.0.0.1:7777 --sig <deployed>/public/prompt-sig.js` counts the prompts of the live sessions
+still shown blue although another session typed them raw (counts only, no text).
 
 The Claude footer's shell count is also read as part of a list (`1 shell, 1 monitor`, `2 shells, 1 local agent`), 2026-11-30
 (`PANE_SHELL_RE`, `api-extras.js`). A monitor with no shell beside it is not read from the pane.

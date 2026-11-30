@@ -17,13 +17,13 @@ async function world({ close, verdict = 'pass' } = {}) {
   const stateDir = tmp('tester-close-');
   const tasks = createTasks({ stateDir });
   let t = Date.parse('2026-11-30T12:00:00Z');
-  const untested = [], closes = [], sent = [], events = [], open = new Set(), goalAt = {}, openSugg = {};
+  const untested = [], closes = [], sent = [], events = [], open = new Set(), goalAt = {}, openSugg = {}, doneAt = {};
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', now: () => t,
     goalOf: async () => ({ goal: 'G', parts: ['the page shows X'] }),
     startSession: async (o) => { open.add(o.name); goalAt[o.name] = new Date(t).toISOString(); },
     closeSession: async (name) => { closes.push(name); if (close) await close(name); open.delete(name); return { ok: true, name }; },
     sessionGone: async (name) => !open.has(name),
-    goalAtOf: (name) => goalAt[name] || null, openSuggestionsOf: (name) => openSugg[name] || 0,
+    goalAtOf: (name) => goalAt[name] || null, idleDoneAt: (name) => doneAt[name] || null, openSuggestionsOf: (name) => openSugg[name] || 0,
     onCloseRefused: async (x) => { events.push(x); },
     onUntested: async (x) => { untested.push(x); }, openReopenOf: (task) => tasks.openReopen(task),
     sendToSession: async (n, text) => { sent.push([n, text]); },
@@ -36,7 +36,7 @@ async function world({ close, verdict = 'pass' } = {}) {
   const r = await w.verdict(body);
   assert.equal(r.status, 200, r.body.error);
   tick(1000);                                                       // the done line comes after the verdict
-  return { w, tasks, untested, closes, sent, events, open, goalAt, openSugg, tick, name, iso: () => new Date(t).toISOString() };
+  return { w, tasks, untested, closes, sent, events, open, goalAt, openSugg, doneAt, now: () => t, tick, name, iso: () => new Date(t).toISOString() };
 }
 
 test('a settled verdict closes its tester through closeSession, once', async () => {
@@ -253,4 +253,30 @@ test('a follow-up on an earlier task is tested against that task\'s lines, not t
   tasks.record('T-261130-eeeeee', 'goal', { session: 'dev-1', goal: 'never tested' });
   const other = await w.onLane(req({ id: 'int-1a2290000000nevert', task: 'T-261130-eeeeee' }), { final: true });
   assert.deepEqual(other.lineTexts, ['never tested']);
+  tasks.record('T-261130-dddddd', 'goal', { session: 'dev-1', goal: 'listed', lines: ['the old page shows Y', 'npm test passes'] });
+  const listed = await w.onLane(req({ id: 'int-1a2290000000listed', task: 'T-261130-dddddd' }), { final: true });
+  assert.deepEqual(listed.lineTexts, ['the old page shows Y', 'npm test passes']);
+});
+
+test('a tester idle on a done line after a later round closes 5 min later without a round-done', async () => {
+  const x = await world();
+  x.goalAt[x.name] = x.iso();                                       // approved suggestions: a later round
+  x.tick(10 * 60e3);
+  x.doneAt[x.name] = x.now();                                       // it ends on STATUS: done and goes idle; the reflection is never answered
+  x.tick(CLOSE_AFTER_MS - 1000);
+  await x.w.onClose();
+  assert.deepEqual(x.closes, []);
+  x.tick(1000);
+  await x.w.onClose();
+  assert.deepEqual(x.closes, [x.name]);
+});
+
+test('a done line older than the later round does not close the tester', async () => {
+  const x = await world();
+  x.doneAt[x.name] = x.now();
+  x.tick(60e3);
+  x.goalAt[x.name] = x.iso();                                       // a new round started after that done
+  x.tick(CLOSE_AFTER_MS * 2);
+  await x.w.onClose();
+  assert.deepEqual(x.closes, []);
 });

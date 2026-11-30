@@ -11,11 +11,24 @@ export function createPromptSenders({ max = 300 } = {}) {
     const sig = promptSig(text);
     if (sig.length < 8) return;
     const l = by.get(session) || [];
+    if (l.at(-1)?.sig === sig && l.at(-1)?.by === actor) return;   // the same send seen twice (typeKeys and logSend)
     l.push({ sig, by: actor });
     if (l.length > max) l.splice(0, l.length - max);
     by.set(session, l);
   }
   const of = (session) => by.get(session) || [];
+  // the owner's own dashboard sends (composer, phone, voice): the proof that keeps a tagged prompt theirs (prompt-sig.js aiSenderOf)
+  const owner = new Map();
+  function noteOwner(session, text) {
+    const sig = promptSig(text);
+    if (sig.length < 8) return;
+    const l = owner.get(session) || [];
+    l.push({ sig, by: 'owner' });
+    if (l.length > max) l.splice(0, l.length - max);
+    owner.set(session, l);
+  }
+  // what the reader matches prompts against: the owner's proofs and the AI side's sends
+  const shown = (session) => [...(owner.get(session) || []), ...of(session)];
   // the last `bytes` of the log: a send line is {"type":"send","session":..,"by":..,"text":..}
   async function seed(file, bytes = 8 * 1024 * 1024) {
     let fh;
@@ -26,9 +39,9 @@ export function createPromptSenders({ max = 300 } = {}) {
       await fh.read(buf, 0, buf.length, start);
       for (const line of buf.toString('utf8').split('\n')) {
         if (!line.includes('"type":"send"') || !line.includes('"text"')) continue;
-        try { const o = JSON.parse(line); note(o.session, o.by, o.text); } catch { /* a cut first line */ }
+        try { const o = JSON.parse(line); if (o.by === 'owner') { if (o.ownerScreen) noteOwner(o.session, o.text); } else note(o.session, o.by, o.text); } catch { /* a cut first line */ }
       }
     } catch { /* no log yet */ } finally { await fh?.close().catch(() => {}); }
   }
-  return { note, of, seed };
+  return { note, noteOwner, of, shown, seed };
 }
