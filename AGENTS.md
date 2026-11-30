@@ -135,8 +135,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   The guard requires a fresh successful deploy snapshot and refuses unknown or active deployment state.
 - Kill only your own processes: `kill <pid>`, `pkill -P <your pid>`, or a pattern naming your own worktree path. Never
   `killall` or `pkill -f "node --test"`-style patterns: the host is shared, and on 2026-10-20 one killed the
-  integration lane's test run. Claude hooks on codebox (`~/.claude/hooks/kill-guard.py`, and the
-  `kill-search` rule of `scripts/session-guard-hook.js`) refuse them. A kill of pids found by a host-wide search is refused too
+  integration lane's test run. The `kill-search` rule of the codebox
+  guard hook (`scripts/session-guard-hook.js`) refuses them. A kill of pids found by a host-wide search is refused too
   (`for p in $(pgrep ...); do kill $p`, even with a filter in the loop): list, check each pid is yours, then `kill <pid>` by number.
 - Never write work-in-progress into the live checkout (`~/ghosty-sessions`): it blocks deploys and risks committing
   secrets. Work in a worktree.
