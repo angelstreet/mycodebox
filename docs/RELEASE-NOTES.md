@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The daily checks finish inside their time limit** — a check over its time is now stopped at once, even one that catches the stop signal; before, the leak check could run 10 min over and systemd killed the whole run with no report (29 and 30 Nov) · area: daily-checks
+
 - **Published pages keep indented lists indented** — a list inside a list item no longer shows as extra numbered steps; publish a page again to update it · area: pages
 
 - **Only the merge holds a repo's turn: UI reviews step aside and ready requests merge in one batch** — with `uiReviewOffTurn` a visual request whose review is not ready is skipped (keeps its place, reviewed after `uiReviewMaxSkips` skips as before) and the next ready one merges; `batchMax` (default 5, 1 = off) puts up to that many ready requests in one tree, one test and one push, and a red test is bisected so only the faulty request is returned. In plain words: a slow page review no longer makes everyone wait, and five small merges cost one test run · area: integration

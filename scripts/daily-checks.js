@@ -153,8 +153,10 @@ export async function run({ home = homedir(), now = Date.now(), argv = process.a
   for (const check of checks.filter((c) => !only || c.id === only)) {
     const t0 = Date.now();
     const limit = checkTimeoutSec(check, (t0 - runStart) / 1000, cfg.budgetSec || DEFAULT_CONFIG.budgetSec);
+    // SIGKILL: leak-check catches SIGTERM, but its handler cannot run while it waits on a 10-min inner spawnSync, so a
+    // TERM-on-timeout check overran the budget and systemd killed the whole run at 45 min (29 and 30 Nov 2026).
     const res = limit
-      ? spawnSync(check.command[0], check.command.slice(1), { encoding: 'utf8', timeout: limit * 1000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, HOME: home } })
+      ? spawnSync(check.command[0], check.command.slice(1), { encoding: 'utf8', timeout: limit * 1000, killSignal: 'SIGKILL', maxBuffer: 32 * 1024 * 1024, env: { ...process.env, HOME: home } })
       : { error: { code: 'NOTIME', message: `not started: the run budget of ${Math.round((cfg.budgetSec || DEFAULT_CONFIG.budgetSec) / 60)} min was used by the checks before it` } };
     const r = { check, ...parseCheckResult({ ...check, timeoutSec: limit }, res), secs: Math.round((Date.now() - t0) / 1000) };
     results.push(r);
