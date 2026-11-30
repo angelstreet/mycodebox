@@ -135,7 +135,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
-import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf } from './goal-check.js';
+import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
@@ -1376,7 +1376,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => {   // the whole "Done when" lines, not the goal check's labels
     const g = goals.get(dev), inst = history.instances().filter((i) => i.name === dev).sort((a, b) => (b.start || 0) - (a.start || 0))[0];
-    return { goal: g?.goal || '', parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
+    return { goal: quotedGoalOf(g), parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);

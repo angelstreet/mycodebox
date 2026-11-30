@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
-import { createGoalStore, approvedRound, taskPartsOf, taskLinesOf, fullLinesOf } from '../goal-check.js';
+import { createGoalStore, approvedRound, taskPartsOf, taskLinesOf, fullLinesOf, quotedGoalOf, OLD_GOAL_MAX, OLD_GOAL_UNTIL } from '../goal-check.js';
 import { goalOf, markCut, CUT_MARK } from '../status-honesty.js';
 import { suggestionsIn, createSuggestions, ITEM_MAX } from '../suggestions.js';
 import { testerBrief } from '../tester-worker.js';
@@ -79,4 +79,13 @@ test('an item stored cut at the old 300 limit is marked once; a whole item of 30
   assert.deepEqual(texts(), [`${old}${CUT_MARK}`, 'short'], 'a reload does not mark twice');
   writeFileSync(file, JSON.stringify({ since: 1, cutMarked: 2, s: { 'zz-dev': { items: [{ n: 1, text: old }] } } }));
   assert.deepEqual(texts(), [old]);
+});
+
+test('a goal stored at the old 300 limit says it was cut in the tester brief; others are quoted as stored', () => {
+  const old = `${'build the approved improvement suggestions '.repeat(8)}`.slice(0, OLD_GOAL_MAX), at = '2026-11-29T22:20:29.990Z';
+  assert.equal(quotedGoalOf({ goal: old, at }), `${old}${CUT_MARK}`);
+  assert.ok(testerBrief({ id: 'int-x', task: 'T-x', session: 's' }, { goal: quotedGoalOf({ goal: old, at }) }).includes(`Goal of the task: ${old}${CUT_MARK}\n`));
+  assert.equal(quotedGoalOf({ goal: old, at: OLD_GOAL_UNTIL }), old);   // stored under the longer limit
+  assert.equal(quotedGoalOf({ goal: old.slice(1), at }), old.slice(1));
+  assert.equal(quotedGoalOf(null), '');
 });

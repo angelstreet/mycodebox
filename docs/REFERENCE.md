@@ -2042,7 +2042,9 @@ texts, else the labels), the integration id, branch
 and merge commit. No limit on this wording cuts silently (2026-11-30): a suggestion item is kept up to 1500 characters
 (`ITEM_MAX`, it was 300), and text past that, past the 2000 of a goal or line, past the 300 of a goal taken from a first line, or a
 120-character label standing in for its line, carries `… [cut]` (`markCut`, status-honesty.js). Items saved at the old 300 are
-marked once (`cutMarked` in suggestions.json); lines a round had already captured before this stay as they were.
+marked once (`cutMarked` in suggestions.json); lines a round had already captured before this stay as they were. A goal stored
+at the old 300 (before 2026-11-30 08:00Z) keeps its text in goals.json and is marked when the brief quotes it (`quotedGoalOf`,
+goal-check.js).
 The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
 with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows):
 
