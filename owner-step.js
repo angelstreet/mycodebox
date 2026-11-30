@@ -21,6 +21,9 @@ const PERSON_ONLY = [
   new RegExp(`\\b(?:install|open|download|approve|accept|click|tap|unlock)\\b[^.;?]{0,60}\\bon ${OWN} ${DEVICE}\\b`, 'i'),
   /\b(?:unplug|replug)\b|\b(?:restart|reboot|power[- ]cycle|switch (?:on|off))\b[^.;?]{0,40}\bby hand\b|\b(?:press|hold)\b[^.;?]{0,30}\bpower button\b/i,
   /\b(?:send|give|type|enter|read|tell)\b[^.;?]{0,30}\b(?:sms|one[- ]time|2fa|verification) code\b|\bscan\b[^.;?]{0,30}\bQR\b/i,
+  // money (hard floor): a price, or paying for an account / plan / licence (2026-11-30: "1 paid Apple Developer account (99 USD/year)" read teal
+  // whenever its line did not also name an Apple ID). "$1" is left out: it is a shell argument as often as a price.
+  /\b\d+(?:[.,]\d+)?\s?(?:USD|EUR|CHF|GBP|dollars?|euros?)\b|\d\s?[€£]|[€£]\s?\d|\b(?:paid|pay for|purchase|buy|subscription to|subscribe to)\b[^.;?]{0,40}\b(?:account|plan|licen[cs]e|membership|tier|seats?|program(?:me)?)\b/i,
 ];
 export const personOnlyStep = (text) => PERSON_ONLY.some((re) => re.test(String(text || '')));
 

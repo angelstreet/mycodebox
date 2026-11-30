@@ -194,6 +194,7 @@ import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
+import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
@@ -281,6 +282,7 @@ const TICK_MS = Number(process.env.TICK_MS || 1000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
+const frontendBuild = createFrontendBuild({ dir: PUBLIC_DIR });
 
 // HTTPS support. If both TLS_KEY and TLS_CERT exist, we listen on TLS too.
 // Self-signed is fine on a Tailscale tailnet — the phone accepts the cert once.
@@ -4426,7 +4428,7 @@ server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       statusSubs.add(ws);
       if (leaseSource.peek()?.ok) ws.send(JSON.stringify(leasesPayload(leaseSource.peek())));
-      if (latest) ws.send(JSON.stringify({ type: 'status', status: latest.status }));
+      if (latest) ws.send(JSON.stringify({ type: 'status', status: latest.status, build: frontendBuild.get() }));
       if (health) ws.send(JSON.stringify({ type: 'health', health }));
       ws.send(JSON.stringify({ type: 'deploys', deploys: deployRunner.snapshot() }));
       if (credits.peek()) ws.send(JSON.stringify({ type: 'credits', credits: credits.peek() }));
@@ -4488,7 +4490,7 @@ async function tick() {
     }
     transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.
-    broadcastStatus({ type: 'status', status });
+    broadcastStatus({ type: 'status', status, build: frontendBuild.get() });   // build: an open tab reloads onto a deploy (frontend-build.js)
   } catch (err) {
     console.error('[poll]', err.message);
   }

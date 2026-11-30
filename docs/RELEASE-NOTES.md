@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session that needs you is red everywhere, also in a tab left open** — an open dashboard tab kept the code it loaded until the app shell itself changed, so a fixed needs-you colour still showed teal hours later; a tab now reloads by itself after a deploy. Every surface now takes its colour from one rule, and a stop that asks you to pay for something counts as yours · area: needs-you
+
 - **A message that arrives around a restart still delays the summary reminder** — when a session's report of an incoming message was lost, including in the 30 seconds of quiet after a failed report, it is now retried for just over a minute · area: reporter
 
 - **A finished session no longer reads idle while Claude's command list is open** — with a tall list under the box the dashboard lost the finished turn, its status line and the saved draft flag; the list is now left out when the screen is read · area: dashboard
