@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A search-and-kill loop can no longer end other sessions' processes** — the guard on codebox now refuses a command that searches the whole machine for processes and kills what it finds; list them, check each is yours, then kill by number · area: harness
+
 - **A suggestion that mentions finished work is no longer marked built** — "work that's already done" in an item's text describes other work, so the item stays open for triage; the one item recorded wrongly is open again · area: suggestions
 
 - **A stop made during a dashboard restart is no longer lost** — a session that stopped while the dashboard was restarting now reaches its starter, NEEDS YOU or the fallback like any other stop · area: manager

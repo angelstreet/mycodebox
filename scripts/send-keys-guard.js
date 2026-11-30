@@ -18,7 +18,7 @@ const WRAPPER = {
   sudo: { short: 'ugpCDhrtTRU', long: /^--(?:user|group|prompt|close-from|chdir|host|role|type|command-timeout|chroot|other-user)$/, operands: 0 },
   timeout: { short: 'ks', long: /^--(?:kill-after|signal)$/, operands: 1 },   // the duration
 };
-const SHELL = /^(?:ba|z|da)?sh$/;
+export const SHELL = /^(?:ba|z|da)?sh$/;
 const LOCAL = new Set(['codebox', 'localhost', '127.0.0.1', '::1', hostname().toLowerCase()]);
 const NEW_AGENT = /\b(?:claude|codex|mcode)\b/;
 const ZZ = /^=?zz-/;
@@ -70,7 +70,7 @@ function behindWrapper(words, { short, long, operands }) {
 }
 
 // the command without what stands in front of it: assignments (passed to onAssign), keywords and wrappers
-function unwrap(words, onAssign = () => {}) {
+export function unwrap(words, onAssign = () => {}) {
   for (;;) {
     if (/^(?:\w+=)?\$\(./.test(words[0] || '')) words = [words[0].replace(/^(?:\w+=)?\$\(/, ''), ...words.slice(1)];   // out=$(tmux send-keys ...)
     const a = /^(\w+)=(.*)$/s.exec(words[0] || ''), wrapper = basename(words[0] || '');
@@ -82,14 +82,14 @@ function unwrap(words, onAssign = () => {}) {
 }
 
 // what `ssh <args>` runs on this box -> its words ([] = a shell that reads stdin) | null (another box)
-function sshHere(args) {
+export function sshHere(args) {
   let j = 0;
   for (; j < args.length && args[j].startsWith('-'); j++) if (/^-[bcDEeFIiJLlmOopQRSWw]$/.test(args[j])) j++;
   const host = String(args[j] || '').replace(/^.*@/, '').toLowerCase();
   return LOCAL.has(host) ? args.slice(j + 1) : null;   // another box's tmux holds none of this box's sessions
 }
 
-const noRedirects = (words) => words.filter((w, i) => !/^\d*[<>]|^&>/.test(w) && !/^(?:\d*(?:>>?|<{1,3})|&>>?)$/.test(words[i - 1] || ''));
+export const noRedirects = (words) => words.filter((w, i) => !/^\d*[<>]|^&>/.test(w) && !/^(?:\d*(?:>>?|<{1,3})|&>>?)$/.test(words[i - 1] || ''));
 
 // does this simple command run what arrives on its stdin as a shell script? (`bash`, `sh -s a b`, `ssh codebox`, `sudo -u x bash`)
 function readsScript(words, depth = 0) {
@@ -141,7 +141,7 @@ export function splitHeredocs(cmd) {
 }
 
 // the bodies of `$(...)` and backticks the shell runs, also inside double quotes; not in single quotes, comments or after a backslash
-function substitutions(cmd) {
+export function substitutions(cmd) {
   const out = [];
   let q = '';
   for (let i = 0; i < cmd.length; i++) {
