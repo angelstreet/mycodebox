@@ -2183,7 +2183,11 @@ marked once (`cutMarked` in suggestions.json); lines a round had already capture
 at the old 300 (before 2026-11-30 08:00Z) keeps its text in goals.json and is marked when the brief quotes it (`quotedGoalOf`,
 goal-check.js).
 The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
-with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows):
+with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows). When no reply comes
+back (a dashboard restart) the script waits 5 s, reads those rows and posts again only if a read that worked shows no row of
+that verdict or note (same request, session and text); a recorded one is answered `alreadyRecorded`, without the reply's
+`reopened` / linked-task fields. 12 tries, 3 posts at most, then exit 1; a refusal from the server is never retried
+(`test/tester-verdict-restart.test.js`):
 
 | Verdict | Needs | What happens |
 |---|---|---|
