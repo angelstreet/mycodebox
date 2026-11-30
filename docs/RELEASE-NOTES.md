@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A test now catches scripts that would cut off piped output**: a command-line script that prints and then forces an exit now fails the tests unless it is listed with why its output stays small; `npm test` runs the check for any changed script. · area: host
+
 - **The task-doc buttons stop re-reading every session file** — every 30 s the dashboard read the newest 3 MB of each session's conversation file to find the task docs it wrote (the largest disk reader left: about 140 MB in 3 minutes over 19 sessions); it now reads only what was appended, and an unchanged file not at all, with the same result · area: dashboard
 
 - **A merge waiting in the lane no longer runs out a session's time box**: time queued is not on the clock, up to one box and 2 h at most (2026-11-30: 55 min queued ended a 1 h box before the test started). · area: harness
