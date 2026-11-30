@@ -125,7 +125,7 @@ async function resolve(f) {
   if (!/^Q\d+$/.test(id)) die(2, '--resolve needs an id like Q12');
   const { records } = await readLedger(LEDGER);
   if (!openAsksFromRecords(records).some((a) => a.id === id)) die(1, `${id} is not open in the ledger`);
-  await appendRecord(LEDGER, { at: new Date().toISOString(), id, state: 'answered', answer: String(f.answer || '') });
+  await appendRecord(LEDGER, { at: new Date().toISOString(), id, state: 'answered', answer: String(f.answer || ''), via: 'manager-ask-resolve' });
   const listed = await served().catch(() => null);
   if (listed && listed.some((a) => a.id === id)) die(1, `${id} still listed by GET /api/owner-asks`);
   console.log(id);

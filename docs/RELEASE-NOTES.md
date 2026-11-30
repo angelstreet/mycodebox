@@ -8,6 +8,20 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A failure fixed under a follow-up task no longer leaves the first task reopened** — the follow-up is linked to it, its tester is shown the failure, and only a pass that confirms it is gone closes the old reopen. Before, the old task stayed reopened although fixed · area: harness
 
+- **A follow-up on a reopened task keeps its ID** — a new session taking one over got a new ID, so the tester checked the new task and the old record never updated; `cbsession -R <task>` now keeps it while the task is reopened · area: tasks
+
+- **The saved draft flag sees a draft above a tall command list** — it read only the last 14 lines, so cards and automatic decisions could treat the box as empty while sends were held; it now uses the same reader as the hold · area: sends
+
+- **The Xcode install question is accepted in its real wording** — the first fix passed only a trimmed copy; and asking to be texted, messaged or read a password or PIN is now checked as a request for a secret · area: sessions
+
+- **A dashboard freeze now leaves a clue** — each logged pause of 0.5 s or more also says how long the main thread ran its own code, did system work or waited for a processor (`userMs`, `sysMs`, `cpuWaitMs`, `majorFaults` in `event-loop-lag.jsonl` and `/api/health`); what is left was blocked · area: dashboard
+
+- **Listing filed bugs no longer stalls the dashboard** — each listing stopped every request for about 0.4 s, because each commit title was split into words again for every open bug; once per commit now, about 0.07 s, with the same marks · area: dashboard
+
+- **Each goal of a one-line task list is checked on its own** — a "Done when: 1. … 2. … 3. …" list written on one line was stored as one item, so a tester could not pass or send back one part; it is now stored as separate lines (tasks already stored are unchanged) · area: tester
+
+- **A script can no longer answer a question as you** — a send that only claimed to be yours closed a money question; a tap or typed number now counts only from the dashboard in your browser, and a permission question can no longer be swapped for a plain fact question · area: needs-you
+
 - **A warning before the same work is built twice** — when a suggestion is approved, the session is now told if another session has an approved fix for what looks like the same problem, and the activity log records whether a sent approval carried its complete checklist · area: harness
 
 - **A reopened task can reach the manager again** — a session accepted as final stayed muted when a tester reopened its task, so its urgent request to the manager was lost until an hourly sweep (2026-11-30). A tester reopen, a failed deploy or a not-live merge now drops the acceptance before the session is woken · area: manager

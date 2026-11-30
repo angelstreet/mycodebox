@@ -402,6 +402,8 @@ text or the pane cannot be read.
 half the pane (7 rows on a 15-row pane, 22 on 45, 60 on 120; 2.1.332). A box more than 14 rows up was ignored, so a manager send submitted the
 typed command. Rows are no longer counted for Claude's live box: farther up, it is read when its prompt mark is `❯` or `!` with a no-break
 space and every row under it is indented (output and a shell write in column 0, so a left-behind box stays ignored).
+The saved draft flag (`stall.draft`: cards, send queue, automatic decisions, done check) uses the same reader: `manager.js` hands `typedDraft`
+to `classifyStall` as `readDraft` (`send-journal.js` imports `stall.js`, so it cannot be imported there). Offline callers keep `inputBox`.
 **Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
 box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
 (`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
@@ -533,11 +535,13 @@ sign-in on their own device (2026-11-30, an Xcode install was refused twice): "t
 account ...) password" hands nothing over. The exemption is closed: it applies only when **every** clause of the question, what and
 options is a listed one, namely that sign-in phrase, "on your Mac", opening / downloading / installing / updating Xcode, the installer,
 the app or the device (from Apple's pages or the App Store), "put it in Applications", "accept the terms", selecting a listed button or
-platform (tvOS, Trust, OK ...), waiting, a time estimate, "it needs your ... sign-in; agents must not use either", and done / later
+platform (tvOS, Trust, OK ...), waiting, a time estimate, why that Xcode version ("your Mac cannot run the newest Xcode without a
+macOS update; Xcode 26 runs as is"), "it needs your ... sign-in; agents must not use either", and done / later
 answers ("reply: done, or later"). Any other wording keeps the two lines, so word a person-only step with these (`OWN_STEP_CLAUSE_RE`
 in `owner-asks.js`; add a new local step there with a refusal test). A list of forbidden follow-ups is not enough: "DM it over" and
 "press Send" walked through the first version. Tokens, keys and "your password" with no device or account named are never exempt;
-a phone passcode or PIN counts as a secret.
+a phone passcode or PIN counts as a secret. Asking to be told one ("text me your ...", "DM me your PIN", "read it out") is a
+handover without any of the usual verbs (`TOLD_RE`). The accept test is the real command text unchanged: do not edit its wording.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
@@ -561,7 +565,8 @@ nothing and is reported. A session's older open questions are therefore closed w
 (`scripts/owner-ask.js`, `scripts/manager-ask.js`, the guard's auto-registration), never by a stop. An escalation to the owner or to
 the manager closes nothing: a stop carries no owner question, and a question closed by a stop id is a question the owner never
 answers (E22, 2026-10-24). The NEEDS YOU strip hides an open question only while its replacement is listed: a question whose
-replacement is gone stays visible.
+replacement is gone stays visible. A permission question is replaced only by a permission question: an `owner_fact` replacement
+(which may later close on inference) leaves it open, and the refusal is reported (2026-11-30).
 
 **A closed question is still reported** (`ask-guard.js`, `scripts/manager-ask-scan.sh`). The safety net reads the whole ledger, not
 only the open asks: a closed question is in no open set, so a question dropped with no replacement used to be invisible (E24). Both
@@ -2184,7 +2189,9 @@ event on the fixing task with the reopened line and its wording. **The link alon
   cannot send as the manager); no `--why` (400); no record of the fixing task (404); no open tester reopen, or a reopen saved
   without its wording (409: only a pass of its own task closes that one). As on the other manager routes, `by` and the
   session name are what the caller says.
-- Not linked, nothing changes: a pass never reaches another task. Tests: `test/tester-linked-fix.test.js`.
+- Not linked, nothing changes: a pass never reaches another task. A follow-up started with `cbsession -R` shares the reopened
+  task's id ("A follow-up keeps the id") and needs no link; linking is for a follow-up with its own id, including one already
+  passed. Tests: `test/tester-linked-fix.test.js`.
 
 **The harness closes a tester after its verdict** (owner 2026-11-30, `onClose`, a 60 s server tick). Every verdict posted by a
 `tester-*` session that is 5 minutes old (`CLOSE_AFTER_MS`: time for its done line and a quick `--note`) is closed through the normal
@@ -2606,6 +2613,18 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   `waiting` alerts are folded into it (no push, no event) until the ask is answered or superseded. An unreadable ledger folds nothing.
 - **Scan:** `!! ask-superseded-open` is printed only when the superseded ask is itself still open (fixes the hourly
   "ask-superseded-open Q257 Q258" for a closed Q257).
+- **A tap or a typed number closes an ask only from the owner's screen** (2026-11-30, tester reopen: `curl` with `by:"owner"` closed a
+  money question on live code). `recordOwnerAnswer` and `recordOwnerTyped` need `ownerScreen: true` besides `by: owner`. Only the
+  send routes set it, from `fromOwnerUi` (`by` is the owner and the request carries a browser user agent that is not `HeadlessChrome`
+  plus this dashboard's `Origin`); a queued send keeps the finding made when it was queued, never one read from a request body. Every
+  other send log (voice, manager, quota, harness) leaves it false. There is no login, so this is not authentication: a program that
+  copies both headers still passes.
+- **Every way a question closes** (audit 2026-11-30): (1) tap and (2) typed number: the owner's screen, above; (3) replaced by a newer
+  question: never a permission by an `owner_fact`; (4) the owner's words (`ask-reply.js`) and (5) a session that moves on
+  (`resolveMovedOn`): `owner_fact` only for a question the owner can see; (6) its session is stopped or archived: recorded as not
+  answered, nothing approved (owner 2026-11-30); (7) `manager-ask.js --resolve`: an explicit command, not a send or an inference,
+  closes any floor and is recorded `via: manager-ask-resolve`. It has no caller check: any process on the host can run it. No code
+  reads an `answered` line as an approval.
 - **An owner tap closes its ask** (`owner-asks.js` `recordOwnerAnswer`, called from the server's send log): a send by the owner whose
   text is exactly the popup wording `Owner answer to Q<n> — option <k>: <label>` appends `{state:"answered", via:"owner-tap"}` for
   that ask if it is still open, whatever session it was typed into, and refreshes the alert fold. A manager relay
@@ -3515,6 +3534,11 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
 
 - **Handed out with the goal.** `goal-check.js` `createGoalStore` gives a new goal a new id (`task` in `<state>/goals.json`); the
   same goal text keeps it. A goal captured before ids existed gets one on first use (`taskOf`).
+- **A follow-up keeps the id (2026-11-30).** A new session that fixes a reopened task is started with `cbsession -R T-...` (exit 2 when that
+  task has no open reopen). It writes the line `Reopens task: T-...` near the top of the prompt; a brief may carry the line itself, alone on
+  a line. The goal store follows it only while that task has an open reopen, so its requests, tester and verdict land on the old record and a
+  tester `pass` closes the reopen (until then its done line is refused, as for the first session). An id only mentioned in a brief, or on a
+  line naming a task that is not reopened, gives a new id. A later suggestions round gets a new id, as before.
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
 - **Recorded.** Each step is one line of `<state>/tasks.jsonl`: `goal`, `lane` (every lane state of its requests, with the merge
@@ -3585,6 +3609,9 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   `goal: achieved` and `evidence:` is refused once the goal check has nothing to ask (`doneWithoutGoalOf`). (b) The goal check judges per Done-when
   item: `taskPartsOf` reads a `Done when:` block (numbered or bulleted) as the parts; a reply is accepted when each part has its own line with
   evidence, whatever words it uses (the "5 of 6 goal words" count is gone: 3 words at most, or a `Goal:` line, or one evidenced line per part).
+  A whole list written on one line (`Done when: 1. a. 2. b. 3. c`, also `1)` / `(1)`) is stored as one item per number, so a tester passes or
+  reopens each part (2026-11-30): only the next number in turn, in the first one's style, after punctuation, so `phase 2. Then` stays whole.
+  Goals already stored keep their lines.
   (c) `scripts/cbsession` copies the handover's `Goal:` and `Done when:` block into the prompt, wrapped text included (the Goal's whole paragraph, up to a blank line, heading, list or next `Label:` line; each numbered line with its indented continuation lines), and an explicit Goal is stored uncut up to 2000 characters; a brief with neither (and no `-g`) starts with a
   warning and the session is told to write both first. (d) The Mac hook sends the real first prompt (a content-list prompt counts; `<task-notification>`,
   `<system-reminder>` blocks do not) and its own `hook_sha`; `scripts/installed-copies-check.js` reports a Mac whose hook differs from the repo.

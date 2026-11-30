@@ -106,6 +106,21 @@ export const quotedGoalOf = (entry) => {
   const g = String(entry?.goal || '');
   return g.length === OLD_GOAL_MAX && String(entry?.at || '') < OLD_GOAL_UNTIL ? `${g}${CUT_MARK}` : g;
 };
+// A whole list written on one line ("1. a. 2. b. 3. c") was stored as one item, so a tester could not pass or reopen a part (2026-11-30).
+// Split only at the next number in turn, in the first one's style, after punctuation: "move to phase 2. Then" stays whole.
+function splitInline(text) {
+  const first = /^(\(?)1([.)])\s+/.exec(text);
+  if (!first) return null;
+  const items = [];
+  let rest = text.slice(first[0].length);
+  for (let n = 2; n <= 8; n++) {
+    const m = new RegExp(`(?<=[.;!?,:|/)\\]])\\s+${first[1] ? '\\(' : ''}${n}\\${first[2]}\\s+(?=\\S)`).exec(rest);
+    if (!m) break;
+    items.push([rest.slice(0, m.index).replace(/\s*[|/]$/, '')]);
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return items.length ? [...items, [rest]] : null;
+}
 // the list's items, each as its first line plus the indented lines that wrap it
 function listOf(prompt) {
   const lines = String(prompt || '').split('\n');
@@ -115,10 +130,12 @@ function listOf(prompt) {
     const items = [];
     const inline = lines[dw].replace(/^[^:]*:\s*/, '').trim();
     if (inline) items.push([inline]);
+    let firstRaw = inline;   // the first item with its number, for splitInline
     for (let j = dw + 1; j < lines.length && items.length < 8; j++) {
       const m = /^\s*(?:\(?\d+[.)]|[-*•])\s+(.+)$/.exec(lines[j]);
-      if (m) items.push([m[1].trim()]); else if (!lines[j].trim() && items.length) break; else if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim()); else if (lines[j].trim() && !/^\s{2,}\S/.test(lines[j])) { if (items.length) break; }
+      if (m) { if (!items.length) firstRaw = lines[j].trim().replace(/^[-*•]\s+/, ''); items.push([m[1].trim()]); } else if (!lines[j].trim() && items.length) break; else if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim()); else if (lines[j].trim() && !/^\s{2,}\S/.test(lines[j])) { if (items.length) break; }
     }
+    if (items.length === 1) return splitInline(unmark([firstRaw, ...items[0].slice(1)].join(' ')).trim()) || items;
     if (items.length) return items;
   }
   for (let i = 0; i < lines.length; i++) {
@@ -251,10 +268,15 @@ export function worthAGoal(text) {
   return t.length >= 25 && !/^[/!#]/.test(t) && !MACHINE_TEXT_RE.test(t) && t.split(/\s+/).length >= 5 && !answersOf(t, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 }
 
+// A brief that takes over a reopened task names it on a line of its own (`cbsession -R T-id` writes it): the new session keeps that id.
+export const REOPENS_LINE_RE = /^[ \t]*Reopens task:[ \t]*(T-\d{6}-[0-9a-f]{6})[ \t]*$/m;
+export const reopensOf = (prompt) => String(prompt || '').match(REOPENS_LINE_RE)?.[1] || null;
+
 // ---- the goal store: captured at session start ----
 // <state>/goals.json { "<session>": { goal, source, at } }. The first capture wins unless the later one is explicit (`Goal:` line).
-// onTask(name, entry): a new task id was handed out (Harness v2 step 1, tasks.js). taskIds() false: no new id.
-export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTask = () => {}, taskIds = () => true } = {}) {
+// onTask(name, entry): the session got a task id, new or taken over (Harness v2 step 1, tasks.js). taskIds() false: no new id.
+// isReopened(task): the task has an open reopen; only then is a `Reopens task:` line followed (an id quoted or already closed gets a new one).
+export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTask = () => {}, taskIds = () => true, isReopened = () => false } = {}) {
   const file = join(stateDir, 'goals.json');
   // parsed again only when the file changed (json-file-cache.js; it was ~5 parses a second of ~300 KB); load() is a copy the writers may change
   const cache = createJsonFileCache(file, { clone: false });
@@ -273,7 +295,8 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
       const explicit = /^\s*(?:[*_#>\s]*)goal\s*:/im.test(String(prompt));
       if (prev && !MACHINE_TEXT_RE.test(String(prev.goal || '')) && !(explicit && !prev.explicit)) return prev;   // a stored machine message is replaced by the first real prompt
       // the same goal text replacing a machine message keeps its task; another goal is another task
-      const task = newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined);
+      const named = taskIds() ? reopensOf(prompt) : null, kept = named && isReopened(named) ? named : null;
+      const task = kept || (newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined));
       all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), lines: goalOnly ? [] : taskLinesOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
       const keys = Object.keys(all);
       for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete all[k];   // bounded

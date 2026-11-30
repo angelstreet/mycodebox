@@ -468,6 +468,7 @@ function readDisk() {
 // lane:union-list
 export const TMP_PREFIXES = [
   'ownerwords-',
+  'answer-screen-',
   'mac-hook-src-',
   'pipeout-',
   'dated-',

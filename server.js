@@ -13,7 +13,7 @@
 //   DELETE /api/send-queue/:id[?by=] → cancel one queued message
 //   GET  /api/snapshot/:session → last full pane snapshot (for first paint)
 //                                 each stopped agent also has `lastTurn` {at, elapsedMs, tokens{in,out,cacheRead,cacheWrite,total}, status, info, line, source} (turn-meter.js; null parts = unknown)
-//   GET  /api/health            → {ok, sessions, port, eventLoop: {worst lags with timestamps, stalls}}; every lag >= 500 ms is also a line in <state>/event-loop-lag.jsonl
+//   GET  /api/health            → {ok, sessions, port, eventLoop: {worst lags with timestamps, stalls}}; every lag >= 500 ms is also a line in <state>/event-loop-lag.jsonl, with the main thread's times (event-loop-lag.js)
 //   GET  /api/sessions?full=1   → same, plus `reply` text per session
 //   GET  /api/reply/:session    → {reply, replyHash, summary, status}: agent's last reply block, plain text; the turn's Summary: lines and STATUS {kind, headline}
 //   POST /api/resize/:session   → {cols, rows} resize a detached session's window
@@ -175,7 +175,7 @@ import { basename, dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { sampleHealth } from './health.js';
-import { createLagMonitor } from './event-loop-lag.js';
+import { createLagMonitor, threadTimes } from './event-loop-lag.js';
 import { createDiskGuard, topHomeConsumers, topLine } from './disk-guard.js';
 import { createPush, createAlerts, tierConfig, isQuietHours } from './push.js';
 import { launchConfig, launchWarnings } from './launch-config.js';
@@ -1422,6 +1422,7 @@ const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => 
     onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'code-review-trial'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the code review trial' }).catch(() => {}); } }),
   send: (name, text) => harnessSend(name, text), log: { error: (...a) => console.error(...a) } });
 const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
+  isReopened: (t) => !!tasks.openReopen(t),
   onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), source: e.source }) });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
 function promptTextOf(ref) {
@@ -2156,7 +2157,7 @@ const DISK_ALERT_REPEAT_MS = 6 * 3600 * 1000;   // remind every 6 h while a disk
 const DISK_PUSH_PCT = Number(process.env.GHOSTY_DISK_PUSH_PCT || 90);
 let health = null;
 // Event-loop lag: the worst lags with timestamps in /api/health, a journal line (<state>/event-loop-lag.jsonl) for each of 500 ms or more.
-const lagMonitor = createLagMonitor({ onSpike: (rec) => { appendJsonLine(join(STATE_DIR, 'event-loop-lag.jsonl'), { type: 'event-loop-lag', ...rec }); console.warn(`[event-loop] stalled ${rec.lagMs} ms`); } });
+const lagMonitor = createLagMonitor({ sample: threadTimes, onSpike: (rec) => { appendJsonLine(join(STATE_DIR, 'event-loop-lag.jsonl'), { type: 'event-loop-lag', ...rec }); console.warn(`[event-loop] stalled ${rec.lagMs} ms`); } });
 lagMonitor.start();
 // The disk push names the 5 biggest consumers of $HOME (disk-guard.js topHomeConsumers, one slow du: cached 30 min, one in flight).
 let topCache = { at: 0, line: '' }, topBusy = null;
@@ -3020,7 +3021,8 @@ async function harnessSend(name, text) {
   promptSenders.note(name, 'harness', String(text || ''));
   return r;
 }
-function logSend(session, by, payload) {
+// ownerScreen: this send came from the dashboard in the owner's browser (fromOwnerUi). Only such a send closes an owner ask; a `by` alone never does.
+function logSend(session, by, payload, { ownerScreen = false } = {}) {
   if (payload.key === undefined && draftHold.wasHeld(session, payload.keys || '')) return;   // parked, not sent: the queue delivery records it
   // a later owner / manager task message reopens an accepted final result; the send that records the acceptance does not
   if (payload.key === undefined && payload.accept_final !== true && isTaskMessage(by, payload.keys)) reopenFinal(session, by, String(payload.keys));
@@ -3031,10 +3033,10 @@ function logSend(session, by, payload) {
   // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
   if (payload.key === undefined) {
     const ledger = join(STATE_DIR, 'manager-owner-asks.jsonl'), stop = stallOf(session);
-    recordOwnerAnswer(ledger, { session, by, text: payload.keys })
+    recordOwnerAnswer(ledger, { session, by, ownerScreen, text: payload.keys })
       .then(async (id) => {
         if (id) { logEvent({ type: 'owner-ask-answered', session, id }); askFold.refresh(); return; }
-        const r = await recordOwnerTyped(ledger, { session, by, text: payload.keys, stop });
+        const r = await recordOwnerTyped(ledger, { session, by, ownerScreen, text: payload.keys, stop });
         if (r?.id) {
           logEvent({ type: 'owner-ask-answered', session, id: r.id, via: 'owner-typed' }); askFold.refresh();
           ownerAskClosedEvent(session, { id: r.id, via: 'owner-typed', reason: `the owner typed "${String(payload.keys).trim()}" on the card: option ${r.option}: ${r.label}` });
@@ -3124,7 +3126,7 @@ async function guardedSend(session, payload) {
   const out = payload.key !== undefined
     ? await sendKey(session, String(payload.key), { by: actorOf(payload) })
     : await sendKeys(session, payload.keys || '', payload.enter !== false, { by: actorOf(payload), queueId: payload.queueId });
-  if (actorOf(payload) !== 'harness') logSend(session, actorOf(payload), payload);
+  if (actorOf(payload) !== 'harness') logSend(session, actorOf(payload), payload, { ownerScreen: payload.ownerScreen === true });
   else {   // a held harness check (draft-hold.js): recorded as harnessSend records it
     logEvent({ type: 'send', session, by: 'harness', text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) });
     promptSenders.note(session, 'harness', String(payload.keys || ''));
@@ -3148,7 +3150,7 @@ async function sendMany(sessions, payload, req) {
       const out = mine.key !== undefined
         ? await sendKey(session, String(mine.key), { by })
         : await sendKeys(session, mine.keys, mine.enter !== false, { by });
-      afterSend(session, () => { logSend(session, by, mine); recordChoice(req, session, by, payload); });
+      afterSend(session, () => { logSend(session, by, mine, { ownerScreen: fromOwnerUi(req, by) }); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
     } catch (err) {
       const fail = (await failureOf(err, homedir())).body;
@@ -3669,7 +3671,7 @@ async function handleHttp(req, res) {
       // message instead. The poll loop's tick delivers it at the next idle moment. No `when`: unchanged, typed now.
       if (planSend({ when, ctx: { ...sendCtxOf(session), draft: !!when && await liveDraft(session) } }).mode === 'queue') {
         if (payload.key === undefined && typeof payload.keys !== 'string') throw httpError(400, 'keys (string) or key required');
-        const entry = sendQueue.enqueue({ session, key: payload.key, keys: payload.keys, enter: payload.enter !== false, by });
+        const entry = sendQueue.enqueue({ session, key: payload.key, keys: payload.keys, enter: payload.enter !== false, by, ownerScreen: fromOwnerUi(req, by) });
         answering();
         logEvent({ type: 'send-queued', session, by, id: entry.id, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
         return json(res, 200, { ok: true, queued: true, id: entry.id, session, pending: entry.pending, expiresAt: entry.expiresAt });
@@ -3685,7 +3687,7 @@ async function handleHttp(req, res) {
           : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
-      afterSend(session, () => { logSend(session, by, payload); answering(); });
+      afterSend(session, () => { logSend(session, by, payload, { ownerScreen: fromOwnerUi(req, by) }); answering(); });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(out));
     } catch (err) {
@@ -4510,7 +4512,7 @@ async function sendQueueTick(status) {
       isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
       hasDraft: liveDraft,
-      deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id }),
+      deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
       onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },
       onError: (e, err) => console.error('[send-queue]', e.session, err.message),
     });

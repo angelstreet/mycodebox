@@ -9,12 +9,15 @@ import { isOwnersTurn, buildQueue, unattachedAsks } from '../public/ask-model.js
 import { tmp } from './helpers-tmp.js';
 
 // ---- the filing gate ----
+// The manager's real command of 2026-11-30 13:48:34Z, text unchanged (only the session names are fakes). A trimmed copy stood here
+// first and passed while the real one stayed refused (tester reopen): do not edit this wording to suit the gate.
 const XCODE = {
-  session: 'manager:w1', source: 'w1', floor: 'credentials', recommend: '1',
-  question: 'Please install Xcode 26 on your Mac so we can build the TV app in the free simulator, then reply: done, or later.',
-  what: 'On your Mac, download Xcode 26 from developer.apple.com/download/all with your free Apple ID, put it in Applications, open it once, accept the terms, type your Mac password and select tvOS. About 20 minutes.\nIt needs your Apple ID sign-in and your Mac password; agents must not use either.',
-  options: ['1 - Done', '2 - Later'],
-  why: 'It needs your Apple ID login and your Mac password, which agents must not use.',
+  session: 'manager:w1', source: 'w1', floor: 'credentials',
+  recommend: '1 - you already said yes to the simulator; only this step is left before the first build',
+  question: 'Please install Xcode 26 on your Mac so we can build the Apple TV app in the free simulator, then reply: done, or later.',
+  what: 'On your Mac, download Xcode 26 from developer.apple.com/download/all with your free Apple ID, put it in Applications, open it once, accept the terms, type your Mac password and select tvOS. About 20 minutes. Your Mac cannot run the newest Xcode without a macOS update; Xcode 26 runs as is.',
+  options: ['1 Done, I installed it', '2 Later'],
+  why: 'It needs your Apple ID sign-in and your Mac password; agents must not use either.',
 };
 
 test('the live Xcode question passes the gate with no --searched', () => {
@@ -67,6 +70,19 @@ test('hand-over wordings no list foresaw stay refused: the exemption knows only 
     assert.equal(asksOwnerForValue(t, { secretOnly: true }), true, t);
     const r = checkAsk({ ...XCODE, what: t });
     assert.equal(r.ok, false, t);
+  }
+});
+
+test('telling us a secret is a handover too, without any of the usual verbs (bug-f4395afe)', () => {
+  for (const t of [
+    'Text me your Mac password. About 5 minutes.', 'Message me your password.', 'DM me your PIN.', 'Email me the passcode.', 'Show me your recovery code.',
+    'Dictate your Mac password.', 'Read out your iPhone passcode.', 'Read your PIN out to me.', 'Whisper your password.', 'WhatsApp us the API token.',
+  ]) {
+    assert.equal(asksOwnerForValue(t), true, t);
+    assert.equal(asksOwnerForValue(t, { secretOnly: true }), true, t);
+  }
+  for (const t of ['Show me the token policy.', 'Text me when the install is finished.', 'The page can show the password field.', 'Read the password rules page.']) {
+    assert.equal(asksOwnerForValue(t), false, t);
   }
 });
 
