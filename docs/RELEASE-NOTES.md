@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The nightly manager restart no longer gets stuck on unsent feedback drafts** — it saves a copy of them and closes the question without sending anything; parking also waits when a screen cannot be read or you type during a forced move · area: sessions
+
 - **The manager's timers, parking and restarts leave your half-written text alone too** — the watchdog message and the nightly restart no longer count as you, and a restart, account move or recovery that would send your unfinished text now holds back · area: sessions
 - **A merge request is no longer sent back by a passing git hiccup** — a fetch that met a worktree still being created (the review after a push) failed the request; it is now run again · area: integration
 - **Restart recovery only submits its own pasted block** — it remembers which `[Pasted text #n]` is ours (never seen: line count alone, 1 min, not 10); `scripts/send-drill.mjs` reruns the restart cases on a real Claude Code · area: sessions

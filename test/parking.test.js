@@ -595,3 +595,15 @@ test('busyChildren ignores the Codex app-server daemon, so an idle Codex session
   assert.deepEqual(park.checks({ ...facts, busy: busyChildren(1, tree(...daemon)) }), []);
   assert.match(park.checks({ ...facts, busy: busyChildren(1, tree(...daemon, 'bash -c npm test')) })[0], /^running child process: bash -c npm test/);
 });
+
+test('park: text typed while a forced interrupt ran still stops /exit', async () => {
+  const h = harness();
+  let typed = false;
+  await assert.rejects(h.p.park('S', h.facts, { claudeAlive: h.isAlive, force: true, keepDraft: async () => typed, interrupt: async () => { typed = true; return []; } }), /unsent text/);
+  assert.deepEqual(h.log, []);
+  assert.deepEqual(await h.p.list(), []);
+});
+
+test('server wiring: parking reads the box with the check that treats an unreadable pane as a draft', () => {
+  assert.match(readFileSync(new URL('../server.js', import.meta.url), 'utf8'), /keepDraft: ownerAsked && force \? null : \(\) => liveDraft\(name\)/);
+});

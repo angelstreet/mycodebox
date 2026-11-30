@@ -241,8 +241,9 @@ test('run: a model call from before the last fresh restart (any kind) never fire
 });
 
 // ---- manager-fresh.sh: the parameters the cap uses ----------------------------------------------------------------------
-function freshRun({ env = {}, state = 'done', pane = 'bypass permissions on\n' } = {}) {
+function freshRun({ env = {}, state = 'done', pane = 'bypass permissions on\n', files = {} } = {}) {
   const dir = tmp('cap-fresh-'); const bin = join(dir, 'bin'), home = join(dir, 'home'); mkdirSync(bin); mkdirSync(home);
+  for (const [name, text] of Object.entries(files)) { mkdirSync(dirname(join(home, name)), { recursive: true }); writeFileSync(join(home, name), text); }
   const fake = `#!${process.execPath}
 const fs = require('node:fs'); const path = require('node:path');
 const dir = process.env.FAKE_DIR; const cmd = path.basename(process.argv[1]); const args = process.argv.slice(2);
@@ -255,6 +256,7 @@ if (cmd === 'tmux' && args[0] === 'capture-pane') process.stdout.write(process.e
 if (cmd === 'git' && process.env.FAKE_GIT_FAIL && args.includes('checkout')) { console.error(process.env.FAKE_GIT_FAIL); process.exit(1); }
 if (cmd === 'ps') { console.log('claude'); process.exit(0); }
 if (cmd === 'pgrep') {
+  if (process.env.FAKE_FEEDBACK && !fs.readFileSync(path.join(dir, 'calls'), 'utf8').includes('"Escape"')) { console.log('4243'); process.exit(0); }
   const calls = fs.readFileSync(path.join(dir, 'calls'), 'utf8').split('\\n').filter(Boolean).map(JSON.parse);
   if (calls.some(([c, ...a]) => c === 'tmux' && a.includes('-l'))) { console.log('4243'); process.exit(0); }
   process.exit(1);
@@ -342,4 +344,18 @@ test('manager-watch.sh runs the context cap after its own checks and never nudge
   assert.ok(working > 0 && cap > working && cap < nudge);
   assert.match(src, /manager-context-cap\.js" --dry-run/);
   assert.match(src, /\*"manager-context-cap: restarted "\*\) exit 0/);
+});
+
+test('manager-fresh.sh: the unsent-feedback panel is copied aside and closed with Escape, never Enter; nothing to copy, nothing pressed', () => {
+  const panel = '  You have 2 unsent feedback drafts\n  Enter to review & send · Esc to discard and exit\n';
+  const pressed = (r) => r.calls.filter(([c, ...a]) => c === 'tmux' && a[0] === 'send-keys' && !a.includes('-l')).map((c) => c.at(-1));
+  const r = freshRun({ pane: `${panel}bypass permissions on\n`, env: { MANAGER_FRESH_WAIT_TRIES: '1', FAKE_FEEDBACK: '1' }, files: { '.claude/feedback/drafts/a.json': '{"title":"t"}' } });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(readFileSync(join(r.home, '.local/state/ghosty/feedback-drafts/a.json'), 'utf8'), '{"title":"t"}');
+  assert.equal(pressed(r)[0], 'Escape');
+  assert.match(r.stdout, /1 draft file\(s\) copied/);
+  const none = freshRun({ pane: panel, env: { MANAGER_FRESH_WAIT_TRIES: '1', FAKE_FEEDBACK: '1' } });
+  assert.equal(none.status, 1);
+  assert.match(none.stdout, /claude did not exit/);
+  assert.deepEqual(pressed(none), []);
 });

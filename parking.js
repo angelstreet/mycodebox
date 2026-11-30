@@ -385,7 +385,12 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       let reasons = this.checks(facts);
       if (force) reasons = reasons.filter((x) => /^no (Claude, Codex|resumable)/.test(x));
       if (reasons.length) throw err(409, `not parked: ${reasons.join('; ')}`, reasons);
-      if (!facts.dead && keepDraft && await keepDraft()) { const why = "a person's unsent text is in the input box"; throw err(409, `not parked: ${why}`, [why]); }
+      const guardDraft = async () => {
+        if (facts.dead || !keepDraft || !(await keepDraft())) return;
+        const why = "a person's unsent text is in the input box";
+        throw err(409, `not parked: ${why}`, [why]);
+      };
+      await guardDraft();
       // Dead session: the agent is already gone, so there is nothing to /exit and nothing to wait for. Record the
       // same shape as a Claude park (so resume is unchanged: new tmux + `claude --resume <id>`) with dead:true, then
       // kill the bare-shell pane. sessionId may be null when no conversation was found; resume then refuses.
@@ -397,7 +402,10 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
         return rec;
       }
       let rec;
-      if (force && interrupt) { try { killed = (await interrupt()) || []; } catch { killed = []; } }
+      if (force && interrupt) {
+        try { killed = (await interrupt()) || []; } catch { killed = []; }
+        await guardDraft();   // the interrupt takes seconds: someone may have typed meanwhile
+      }
       if (facts.claude) {
         const { info, args } = facts.claude;
         rec = { session: name, cwd: info.cwd, sessionId: info.sessionId, claudeName: info.name || name, args: args.slice(0, 400), priority: facts.priority || null, ...(facts.declaredProject ? { declaredProject: facts.declaredProject } : {}), rssMb: facts.rssMb ?? null, lastActivity: info.statusUpdatedAt || null, parkedAt: now() };
