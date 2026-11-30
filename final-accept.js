@@ -17,6 +17,13 @@ export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, acc
 export const acceptedLine = (rec) => `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : 'owner'} (the result is not marked passed)`;
 // Who may accept, and whose text reopens: the owner (the dashboard sends no `by`), the owner's relayed words, the manager. Harness actors never do.
 export const isTaskActor = (by) => by === 'owner' || by === 'manager-agent' || /^owner-/.test(String(by || ''));
+// A harness reopen of a task (tester, failed deploy, not live) is new work for its developer: its record goes before the wake is typed, else the stop on
+// that work is muted too (2026-11-30: a reopened, accepted session ended needs-manager and no event reached the manager). Null = nothing newly reopened.
+export const unmuteOnReopen = (reopen, drop) => (task, o) => {
+  const ev = reopen(task, o);
+  if (ev && o?.session) drop(o.session, o.cause === 'tester' ? 'tester' : 'harness', `task ${task} reopened (${o.cause})`);
+  return ev;
+};
 // TUI housekeeping typed into a pane is not a task.
 const HOUSEKEEPING = /^\/(?:exit|quit|clear|compact|status|cost|usage|context|model|rename|remote-control)\b/i;
 export const isTaskMessage = (by, text) => isTaskActor(by) && !!String(text || '').trim() && !HOUSEKEEPING.test(String(text).trim());
