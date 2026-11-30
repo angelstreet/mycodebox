@@ -2,7 +2,7 @@
 // conversation, its current item ("● …") was the newest reply, so "last reply only" showed the bar and nothing else (owner 2026-11-30).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { todoPanelStart } from '../stall.js';
+import { todoPanelStart, mcodeToolsStart } from '../stall.js';
 
 const REPLY = ['  ● The example fix is merged.', '', '    STATUS: waiting: bg_example — the check', ''];
 const TOOLS = ['  ├ • Thought for 0.1s', '  └ • Ran  List the example commits · 20 output lines', ''];
@@ -32,4 +32,15 @@ test('a reply that only talks about tasks, or ends in a check list, is left alon
 test('a footer far above the end is history, not the live panel', () => {
   const lines = ['  ◐ Tasks · 3 background active · /tasks details', ...Array(8).fill('  later text of a reply')];
   assert.equal(todoPanelStart(lines, lines.length), lines.length);
+});
+
+// With the panel gone, a working mcode screen ends on its tool rows: the reply above them is still the last reply.
+test('MiniMax tool rows under a reply are stepped over to reach it', () => {
+  const lines = [...REPLY, '  ● Now the example doc.', '', '  ├ • Ran  Make the example branch · 2 output lines', '  ├ • Thought for 0.2s', '  └ • Edited (/tmp/example.md)', ''];
+  assert.equal(lines[mcodeToolsStart(lines, lines.length) - 1], '');
+  assert.equal(lines[mcodeToolsStart(lines, lines.length) - 2], '  ● Now the example doc.');
+});
+
+test('other tool and tree rows are not MiniMax tool rows', () => {
+  for (const tail of [['  ⎿  Read 3 lines'], ['  └ plain tree leaf'], ['● Done.']]) assert.equal(mcodeToolsStart(tail, tail.length), tail.length);
 });

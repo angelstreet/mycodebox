@@ -161,7 +161,7 @@ import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
-import { statusLine, endsHandedOver, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart } from './stall.js';
+import { statusLine, endsHandedOver, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createLastSend } from './last-send.js';
@@ -691,7 +691,7 @@ function replyOf(lines, end) {
     if (!/^\s*(?:⎿\s*)?Tip:/.test(lines[i])) continue;
     for (let j = i + 1; j < Math.min(end, i + 3) && /^\s{3,}\S/.test(lines[j]) && !BULLET_RE.test(lines[j]); j++) lines[j] = '';
   }
-  let hi = end - 1;
+  let hi = mcodeToolsStart(lines, end) - 1;   // a working MiniMax screen ends on tool rows: its last text is above them
   while (hi >= 0) {
     const l = lines[hi];
     const bare = l.replace(/[│┃]/g, ' ');

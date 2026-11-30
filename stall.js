@@ -134,6 +134,13 @@ export function todoPanelStart(lines, end = lines.length) {
   return start;
 }
 
+// MiniMax's tool rows ("├ • Ran …", "└ • Edited …") under its last text. -> where that trailing run (blank rows included) starts, else end.
+export function mcodeToolsStart(lines, end = lines.length) {
+  let start = end;
+  for (let i = end - 1; i >= 0 && (!String(lines[i]).trim() || /^\s*[├└]\s*•\s/.test(lines[i])); i--) if (String(lines[i]).trim()) start = i;
+  return start;
+}
+
 // End index (exclusive) of `lines[0, end)` with trailing notice paragraphs (blank-line separated) removed.
 export function noticeEnd(lines, end = lines.length) {
   for (;;) {
