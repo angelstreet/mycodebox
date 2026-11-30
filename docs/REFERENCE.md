@@ -3230,6 +3230,10 @@ repository, run by the server in its own clone, one request at a time per repo (
   text names the command (`integrate request <branch> [--repo r] [--mac l] --approved-by manager`), says only a manager session can run it and
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
+- **Said at queue time** (suggestion 4, 2026-11-30, `approval-ahead.js`): `POST /requests` without `--approved-by` reads the branch diff in the
+  request's worktree (`git diff --name-only <remote>/<target>...<branch>`, loopback requests only) and, when a changed path is one a manager approval
+  clears (`sensitivePath` / `laneControlPath`, `APPROVABLE` kinds), answers `approvalAhead` ("Needs manager approval: it touches <paths> ..."). `integrate request`
+  prints it and its closing line tells the session to end `needs-manager`, not `waiting: integration <id>`. A hint only: the lane's floor still decides.
 - **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` / `checkMainRed` in `integration-lane.js`).** When a
   run is red, the lane runs a check on a worktree of the target alone. Failing test files are read from node's failing block (`test at <file>`
   lines) or from the `FAILED` / `ERROR` lines under pytest's `short test summary info` header (`pytestFailures`; one line there that names no
