@@ -2257,7 +2257,9 @@ session's `doneAt`): it closes `CLOSE_AFTER_MS` later without waiting for the re
 **A builder needs an accepted done** (its goal is its approved suggestions, `buildingOf`; 2026-11-30): a `STATUS: done` line is not
 enough, no path above closes it until a done given after that goal was accepted: the goal check recorded it (`acceptedAfter`: the
 reply it accepted, or the reflection that follows only an accepted done), a `round-done` after the goal, or its result was recorded
-as final (`accept_final`). Held 2 hours (`HANDBACK_MS`) when it would otherwise have closed, the manager gets one event
+as final (`accept_final`). An earlier acceptance is not enough while the `STATUS: done` on screen is one the checks refuse (leftovers, a
+failing or missing Verification, a proof claim without evidence: `refused`): after the reflection question the goal check judges no later
+done. A result recorded as final overrides that. Held 2 hours (`HANDBACK_MS`) when it would otherwise have closed, the manager gets one event
 `tester-unaccepted:<tester>:<request>` (rows `close-unaccepted`, `close-unaccepted-told`). With the done check not `live`, or the
 goal check or reflection `off`, no acceptance is recorded and the done line counts as before.
 The brief tells the tester it is closed.

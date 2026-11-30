@@ -1410,6 +1410,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   openReopenOf: (task) => tasks.openReopen(task),
+  doneRefusedOf: async (name) => !finalAccepted(name) && doneCheckMode() === 'live' && goalCheckMode() !== 'off' && reflectionMode() !== 'off' && goalGate.refused(name, closingTextOf(latest?.status?.[name]?.stall) || ''),
   // nothing records an acceptance while the done check, goal check or reflection is off: the done line alone then counts, as before
   doneAcceptedOf: async (name, since) => finalAccepted(name) || doneCheckMode() !== 'live' || goalCheckMode() === 'off' || reflectionMode() === 'off' || goalGate.acceptedAfter(name, since),
   onUnaccepted: (x) => managerEvents.record({ key: `tester-unaccepted:${x.tester}:${x.request}`, title: `${x.tester} not closed: its approved work has no accepted done`, priority: 'default', url: `/?s=${encodeURIComponent(x.tester)}`,

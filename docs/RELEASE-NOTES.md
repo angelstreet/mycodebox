@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An earlier accepted done no longer releases a later refused one** — a session building approved suggestions stays open while the done it shows lists unfinished work or fails its checks (suggestion 1) · area: harness
+
 - **No more "held" badge on a session card** — a session the manager holds for quota shows only its Resume button; the hold itself works as before. · area: sessions
 - **A session can no longer close another as the owner** — a close sent from a session's own terminal is recorded and judged as that session, whatever name it gives, like a send already is · area: sessions
 
