@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A new question is announced even right after the last one** — a session's different question within a minute of its previous one was silently dropped; only an exact repeat is held back now (suggestion 2) · area: needs-you
+
 - **The test copy of the dashboard shows typed text in its input box** — its stand-in session used to show it below the box, so a test of "do not type over a draft" read the box as empty · area: tests
 
 - **A merge result delivered late says whether the dashboard runs it now** — a result kept until the session stops is checked again just before it is typed, so it no longer says the new code is not loaded when the dashboard already restarted on it · area: integration
