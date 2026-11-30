@@ -1485,9 +1485,9 @@ hidden and the others share its room; with nothing anywhere the row is gone. Nee
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
 while the page is visible (the lane is not on the status websocket). Testing (owner 2026-11-30) is polled with it, from `GET /api/tester/open`
 (`testerWorker.underway()`): `testers`, each started with no verdict on its latest run and not closed, and `waiting`, the merges whose tester
-waits for the dashboard restart that loads their code. A tester whose session is gone is left out, except for the first 10 min of its start. A row
+has not started yet. A tester whose session is gone is left out, except for the first 10 min of its start. A row
 leads with the session whose work is tested, then its repo and `testing` (its session works), `starting`, `no verdict yet` (stopped without one)
-or `waits for restart`, and the tester's name; a tap opens the tester's card. The lane's own test run after a mycodebox deploy is not in it. Each row of the Integration and Leases dropdowns carries one time (owner 2026-11-29),
+or `waiting to start` (the dashboard has not loaded the code yet, or the tester's start is still in the queue), and the tester's name; a tap opens the tester's card. The lane's own test run after a mycodebox deploy is not in it. Each row of the Integration and Leases dropdowns carries one time (owner 2026-11-29),
 `12m processing` or `4m queued` (`waitText`; a waiting Integration row shows the bare `4m`, its place `#2` and, on its own line, its integration id): a request since it started or was queued, a lease since it was granted; the Leases dropdown also lists the queued claims
 (`queue` in `GET /api/leases` and the websocket payload) with the time since their ticket. The time left on a lease is in the row's tooltip. The counts still count held leases only. One chevron at the right end of the filter row (`#rowsToggle` in `#rowsBar`) folds both
 rows, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`); folded, a thin line keeps the chevron and the tile counts (`#rowsSum`, a click opens). Phones hide both rows (2026-11-20). Builders:
