@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A warning before the same work is built twice** — when a suggestion is approved, the session is now told if another session has an approved fix for what looks like the same problem, and the activity log records whether a sent approval carried its complete checklist · area: harness
+
 - **A reopened task can reach the manager again** — a session accepted as final stayed muted when a tester reopened its task, so its urgent request to the manager was lost until an hourly sweep (2026-11-30). A tester reopen, a failed deploy or a not-live merge now drops the acceptance before the session is woken · area: manager
 
 - **A lighter status line** — every open Claude session redraws it, and each redraw started `jq` up to five times; it now starts it once, with the same text and saved files (a redraw measured about 140 ms before and 40 ms after) · area: harness
