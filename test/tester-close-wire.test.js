@@ -84,25 +84,27 @@ test('server: a builder is released only on an accepted done or a final record, 
     'tester-refused': { pane: OPEN, accepted: true },       // accepted once, the done on screen now is not
     'tester-unaccepted': { pane: CLEAN, accepted: false },  // a done line that no check accepted
     'tester-final': { pane: OPEN, accepted: true },         // as refused, then recorded as final
+    'tester-final-only': { pane: CLEAN, accepted: false },  // as unaccepted, then recorded as final: only the record releases it
   };
   const { ready, judge, who, until, finalize } = await boot(sessions, { closeAfterMs: 1000 });
   // no verdict yet, so nothing is judged until the server has read the done on every pane (no race with the close pass on a busy host)
   await ready();
   assert.equal(await finalize('tester-final'), 200);
+  assert.equal(await finalize('tester-final-only'), 200);
   // the release first: the sessions after it are judged right after a close, when the idle route and the refused check have no current
   // poll. The verdicts are old enough for the 1 h fallback, so only the acceptance can hold them
   judge();
-  await until(() => who('closed').length >= 2 && who('close-unaccepted').length >= 2, 'the first close pass');
-  assert.deepEqual(who('closed'), ['tester-final', 'tester-released']);
+  await until(() => who('closed').length >= 3 && who('close-unaccepted').length >= 2, 'the first close pass');
+  assert.deepEqual(who('closed'), ['tester-final', 'tester-final-only', 'tester-released']);
   assert.deepEqual(who('close-unaccepted'), ['tester-refused', 'tester-unaccepted']);
 
   // later passes keep holding them
   await sleep(10_000);
-  assert.deepEqual(who('closed'), ['tester-final', 'tester-released']);
+  assert.deepEqual(who('closed'), ['tester-final', 'tester-final-only', 'tester-released']);
 
   assert.equal(await finalize('tester-refused'), 200);
-  await until(() => who('closed').length === 3, 'recorded as final: released');
-  assert.deepEqual(who('closed'), ['tester-final', 'tester-refused', 'tester-released']);
+  await until(() => who('closed').length === 4, 'recorded as final: released');
+  assert.deepEqual(who('closed'), ['tester-final', 'tester-final-only', 'tester-refused', 'tester-released']);
 });
 
 test('server: right after a close, the next session still gets its idle wait', { timeout: 150_000, skip: !hasTmux && 'no tmux' }, async () => {
