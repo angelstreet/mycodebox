@@ -85,7 +85,7 @@ async function ask(f) {
   const filed = await fileAsk(LEDGER, {
     session, source, question, what: f.what, options,
     recommend: f.recommend || f.recommendation, recommendation: f.recommendation || f.recommend,
-    floor: f.floor, why: f.why, jev: f.jev, supersedes: f.supersedes,
+    floor: f.floor, why: f.why, ifNothing: f['if-nothing'], jev: f.jev, supersedes: f.supersedes,
     searched: f.searched, whyNotReuse: f['why-not-reuse'],
   });
   if (!filed.ok) die(2, filed.why);
@@ -143,5 +143,5 @@ async function stale(f) {
 }
 
 const f = flags(process.argv.slice(2));
-if (f.help) { console.log('usage: manager-ask --session S --question Q --what W --options "1 ..|2 .." --recommendation "1 - why" --floor F --why "why you" [--source <session you started>] [--jev J] [--searched "names + places" --why-not-reuse "why"] [--supersedes Q1,Q2] | --resolve Q<n> --answer A | --stale [hours]'); process.exit(0); }
+if (f.help) { console.log('usage: manager-ask --session S --question Q --what W --options "1 ..|2 .." --recommendation "1 - why" --floor F --why "why you" --if-nothing "what happens with no answer" [--source <session you started>] [--jev J] [--searched "names + places" --why-not-reuse "why"] [--supersedes Q1,Q2] | --resolve Q<n> --answer A | --stale [hours]'); process.exit(0); }
 await (f.stale ? stale(f) : f.resolve ? resolve(f) : ask(f));

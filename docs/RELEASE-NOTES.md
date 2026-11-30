@@ -8,7 +8,20 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Old Opus approvals that never arrived are checked again** — an undelivered approval made before the 30 Nov rule is judged under it; one that is the owner's is withdrawn, comes back for a yes / no and the manager is told not to pass it on (suggestion 20) · area: suggestions
 - **The manager is reminded of an approval that has not arrived** — after 3 hours, once per item, so they no longer pile up unseen (suggestion 21) · area: suggestions
-- **The routing test no longer fails on a dropped connection** — it reused an idle connection that a busy test server closed before reading the request, which returned shipped work as failed; each request now opens its own (suggestion 22) · area: test
+- **Closing a session now removes its worktree when that loses nothing** (merged, nothing unsaved, nothing else using it), and the daily cleanup removes old temporary files, trash older than 14 days and MiniMax task logs older than 30 days, so the coding machine stops filling with leftovers · area: harness
+
+- **Automatic done-check reminders no longer arrive on top of another message** — every reminder and question now waits 2 minutes after the session last received anything, not only the summary reminder, then goes out by itself · area: sessions
+
+- **No tester stays open silently** — a tester that goes quiet with no verdict is nudged after 1 h and closed after 6 h, and a daily check lists every open tester with why it is open · area: testers
+- **When an agent needs you, it says it in plain words** — your screen and phone show what happened, what to decide, each choice, the recommended one and what happens if you do nothing; technical text is sent back to the agent first, an answered suggestion question stops asking for you, and lines meant for the manager say they are not for you · area: needs-you
+
+- **A busy dashboard no longer sends a starter's question to you** — while you or a session changed something (a priority, a new session), the dashboard briefly thought a live starter was gone and could send its child's question to you instead · area: sessions
+
+- **A late "reply finished" report sends the waiting message at once** — when that report reached the dashboard late, a message held for the session waited for the next retry or the time limit; it now goes out as soon as the report is accepted, and not for a report that was ignored · area: sessions
+
+- **A failed deploy no longer costs repeat testers** — one deploy that failed on a git race voided every earlier tester pass of its task; the next deploy is now skipped when both its merge and the failed one change nothing tested, and any doubt still starts a tester · area: testers
+
+- **Cloud branches get an agent review** — a second model reads each cloud branch and passes or returns it, failing closed to the manager; a branch the cloud log names is gated whoever queues it; shadow mode by default · area: integration
 
 - **Testers wait for a free slot instead of being killed** — on a full host a tester start waited for a session slot past its 3 min limit and was killed with no retry; the start now outlives the slot wait · area: testers
 

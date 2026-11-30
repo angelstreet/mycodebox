@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createReporter } from '../reporter.js';
-import { createDoneCheck, summaryGapOf, summaryMessage, summaryModeOf, SUMMARY_HOLD_MS } from '../done-check.js';
+import { createDoneCheck, summaryGapOf, summaryMessage, summaryModeOf, MESSAGE_HOLD_MS } from '../done-check.js';
 
 const WITH = 'answer\n\nSummary:\n- It works now.\n\nVerification:\n1. pass\n\nSTATUS: done — fixed';
 const done = (x) => `answer\n\nSTATUS: done — ${x}`;
@@ -128,7 +128,7 @@ test('tick (R): a reminder waits after another message, and is sent later', asyn
   heard = clock - 1000;
   await h.w.tick();
   assert.equal(h.sent.length, 0, 'one second after another message: held');
-  clock += SUMMARY_HOLD_MS - 2000;
+  clock += MESSAGE_HOLD_MS - 2000;
   await h.w.tick();
   assert.equal(h.sent.length, 0);
   clock += 2000;
@@ -162,7 +162,7 @@ test('tick (R): a job notice or a peer message holds the reminder too, also afte
     clock += 98_000;
     await h.w.tick();
     assert.equal(h.sent.length, 0, `${what}: 98 s later is still held`);
-    clock += SUMMARY_HOLD_MS - 98_000;
+    clock += MESSAGE_HOLD_MS - 98_000;
     await h.w.tick();
     assert.equal(h.sent.length, 1, `${what}: held, not dropped`);
     clock += 60_000;

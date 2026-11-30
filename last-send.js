@@ -1,4 +1,4 @@
-// When the dashboard last sent each session anything, kept across restarts: the summary reminder's hold (done-check.js SUMMARY_HOLD_MS)
+// When the dashboard last sent each session anything, kept across restarts: the done-check's message hold (done-check.js MESSAGE_HOLD_MS)
 // read it from memory only, so a deploy restart let a reminder out 81 s after a message (2026-11-30). Only that hold reads it.
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';

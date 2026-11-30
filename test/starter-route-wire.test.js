@@ -17,17 +17,32 @@ import { waitServer } from './helpers/wait-server.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
-// one connection per request: the dashboard under test can stall past its idle limit on a loaded box, and then closes a kept-alive socket before reading
-// the request already on it ("fetch failed", read ECONNRESET; the lane returned shipped work on it, 2026-11-30)
-const fetch = (url, o = {}) => globalThis.fetch(url, { ...o, headers: { ...o.headers, connection: 'close' } });
 const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
+// A new connection for every request: this file sleeps 3-4 s between calls, close to the server's 5 s idle limit, and a busy server then closes
+// a kept connection just as the next request arrives on it ("fetch failed", read ECONNRESET: red after the deploy of 2026-11-30).
+const CLOSE = { connection: 'close' };
+const get = (u) => fetch(u, { headers: CLOSE });
 const cleanups = [];
 after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 
-test('server: a spawned session asks its live spawner, never the owner or the manager; the spawner answers its suggestions; spawner gone: today\'s route', { timeout: 280_000, skip: !hasTmux && 'no tmux' }, async () => {
+// The digest leaves on a once-a-minute timer and never in the owner's quiet hours: with the default hours a night run could not hear it at all.
+const ALWAYS_AWAKE = { pushAwakeFrom: '00:00', pushAwakeTo: '24:00', pushDigestMinutes: 0.05 };
+const DIGEST_SENT_MS = 65_000;   // one tick of that timer, plus a margin
+
+// A run that is cut off (a time out's SIGKILL, a dashboard restart stopping the lane's run) never reaches after(), and a tmux server is its own
+// daemon: it stayed (2026-11-30). So a watcher outside this process group ends it once this process is gone. No TMPDIR and cwd /: test-run's
+// leftover sweep must not end the watcher before it has acted.
+function reapTmuxWhenGone(socket) {
+  const tmuxDir = process.env.TMUX_TMPDIR || '/tmp';
+  spawn('sh', ['-c', 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; tmux -L "$2" kill-server 2>/dev/null; rm -f "$3"', 'reap-tmux',
+    String(process.pid), socket, join(tmuxDir, `tmux-${process.getuid()}`, socket)],
+  { cwd: '/', env: { PATH: process.env.PATH, TMUX_TMPDIR: tmuxDir }, detached: true, stdio: 'ignore' }).unref();
+}
+
+test('server: a spawned session asks its live spawner, never the owner or the manager; the spawner answers its suggestions; spawner gone: today\'s route', { timeout: 360_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
-  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false }));
+  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, ...ALWAYS_AWAKE }));
   writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now() } }));
   writeFileSync(join(state, 'suggestions.json'), JSON.stringify({ since: 1, s: { kid: { asked: { at: 1, sig: 'earlier-done' }, items: [] } } }));
   const socket = `starterwire${process.pid}`, tmuxBin = join(bin, 'tmux');
@@ -54,6 +69,7 @@ while read -r line; do
 done
 `);
   chmodSync(join(bin, 'claude'), 0o755);
+  reapTmuxWhenGone(socket);
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'lead', '-x', '200', '-y', '50', `${join(bin, 'claude')} ${leadLog} listen`]);
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'kid', '-x', '200', '-y', '50', `${join(bin, 'claude')} ${kidLog}`]);
   cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
@@ -66,14 +82,17 @@ done
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   await waitServer(`${url}`, () => log);
   await sleep(4000);
-  const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-  const record = async () => (await (await fetch(`${url}/api/suggestions`)).json()).sessions.kid;
-  const feed = async () => (await (await fetch(`${url}/api/push/feed?since=0`)).json()).items;
-  const row = async () => (await (await fetch(`${url}/api/sessions`)).json()).status.kid;
+  const post = async (path, body, headers = {}) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...CLOSE, ...headers }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  const record = async () => (await (await get(`${url}/api/suggestions`)).json()).sessions.kid;
+  const feed = async () => (await (await get(`${url}/api/push/feed?since=0`)).json()).items;
+  const row = async () => (await (await get(`${url}/api/sessions`)).json()).status.kid;
   const jsonl = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');
-  const until = async (ok, what) => { for (let i = 0; i < 80; i++) { if (await ok()) return; await sleep(500); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
-  const ownerHeard = async () => (await feed()).filter((x) => /^kid (needs you|asks you)/.test(x.title));
+  const until = async (ok, what, tries = 80) => { for (let i = 0; i < tries; i++) { if (await ok()) return; await sleep(500); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
+  // anything that names the child, in any field: a grouped digest is titled "1 item for you" and names it only further in
+  const namesKid = (x) => /\bkid\b/.test(JSON.stringify(x));
+  const ownerHeard = async () => (await feed()).filter(namesKid);
+  const digestWaiting = () => (existsSync(join(state, 'push-digest.json')) ? JSON.parse(readFileSync(join(state, 'push-digest.json'), 'utf8')).pending.filter(namesKid) : []);
   const managerHeard = () => jsonl('manager-events.jsonl').filter((e) => /^kid:/.test(e.key));
   const dashboard = { origin: url };
   await until(async () => (await row())?.starter === 'lead', 'kid answers to lead');
@@ -94,6 +113,7 @@ done
   assert.equal((await post('/api/send/kid', { keys: 'list your ideas' }, dashboard)).status, 200);
   await until(async () => (await record())?.items.length === 2, 'the list is recorded');
   await until(() => /kid \(you started it\) needs you: 2 improvement suggestion\(s\).*"keys":"yes 1, no 2","by":"lead"/.test(typed()), 'lead is asked, with how to answer');
+  const askedAt = Date.now();
   await sleep(3000);
   assert.deepEqual(await ownerHeard(), []);
   assert.equal(isOwnersTurn(await row()), false);
@@ -105,13 +125,18 @@ done
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   await until(async () => (await record()).items.every((i) => i.answer), 'recorded');
   assert.deepEqual((await record()).items.map((i) => [i.answer, i.by]), [['yes', 'lead'], ['no', 'lead']]);
+  // a digest tier notice reaches the feed only when the digest leaves: look again after that, for both stops; nothing may still be queued either
+  await sleep(Math.max(0, askedAt + DIGEST_SENT_MS - Date.now()));
+  assert.deepEqual(await ownerHeard(), []);
+  assert.deepEqual(digestWaiting(), []);
+  assert.deepEqual(managerHeard(), []);
 
   // 3. lead is gone: kid's next needs-owner stop takes today's route (an owner-started chain: the owner)
   execFileSync(tmuxBin, ['kill-session', '-t', 'lead']);
   await until(async () => !(await row()).starter, 'no live spawner any more');
   assert.equal((await post('/api/send/kid', { keys: 'go on' }, dashboard)).status, 200);
   const before = (await feed()).length;
-  await until(async () => (await feed()).slice(before).some((x) => /\bkid\b.*which of the two layouts/.test(`${x.title} ${x.body}`)), 'the owner hears of it (a push or the digest)');
+  await until(async () => (await feed()).slice(before).some((x) => /\bkid\b.*which of the two layouts/.test(`${x.title} ${x.body}`)), 'the owner hears of it (a push or the digest)', 200);
   card = await row();
   assert.equal(card.stall.escalatedTo, 'owner');
   assert.equal(isOwnersTurn(card), true);
@@ -123,7 +148,7 @@ done
 test('server: a starter that does not answer, a restart and a failed delivery: the stop takes today\'s route once', { timeout: 280_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-fallback-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
-  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, starterTimeoutMin: 20 / 60, pushDigestMinutes: 0.05 }));
+  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, starterTimeoutMin: 20 / 60, ...ALWAYS_AWAKE }));
   writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now() } }));
   const socket = `starterfb${process.pid}`, tmuxBin = join(bin, 'tmux'), failFlag = join(base, 'fail-lead');
   // send-keys into lead fails while the flag file exists (a lost delivery); everything else is the real tmux
@@ -147,6 +172,7 @@ while read -r line; do
 done
 `);
   chmodSync(join(bin, 'claude'), 0o755);
+  reapTmuxWhenGone(socket);
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'lead', '-x', '200', '-y', '50', `${join(bin, 'claude')} ${leadLog} listen`]);
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'kid', '-x', '200', '-y', '50', `${join(bin, 'claude')} ${kidLog}`]);
   cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
@@ -162,9 +188,9 @@ done
     await waitServer(`${url}`, () => log); await sleep(3000);
   };
   await start();
-  const post = async (path, body) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: url }, body: JSON.stringify(body) }); return r.status; };
-  const feed = async () => (await (await fetch(`${url}/api/push/feed?since=0`)).json()).items;
-  const row = async () => (await (await fetch(`${url}/api/sessions`)).json()).status.kid;
+  const post = async (path, body) => { const r = await fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: url, ...CLOSE }, body: JSON.stringify(body) }); return r.status; };
+  const feed = async () => (await (await get(`${url}/api/push/feed?since=0`)).json()).items;
+  const row = async () => (await (await get(`${url}/api/sessions`)).json()).status.kid;
   const events = () => (existsSync(join(state, 'stalls.jsonl')) ? readFileSync(join(state, 'stalls.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const fallbacks = () => events().filter((e) => e.type === 'starter-fallback');
   const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');

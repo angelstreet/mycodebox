@@ -536,7 +536,8 @@ migration, customer data"), a `--why` of more than one line, a bare internal id 
 changes nothing** ("keep it as it is", "change nothing", "leave as is", "no change", "do nothing"): there is nothing for the
 owner to decide, so the manager decides it and journals it with `owner-ask.js decide`. Every route into the ledger runs it:
 `scripts/owner-ask.js ask`, `scripts/manager-ask.js ask` (the same flags: `--what`, `--options`, `--recommend` or
-`--recommendation`, `--floor`, `--why`), and the guard's auto-registration. A refused ask writes nothing and exits 2.
+`--recommendation`, `--floor`, `--why`, `--if-nothing`), and the guard's auto-registration. Since 2026-11-30 the gate also needs a
+`--if-nothing` line, options that say what they do and no code words ([READER-SUMMARY](READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)). A refused ask writes nothing and exits 2.
 
 **A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
 GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
@@ -812,6 +813,10 @@ key via `daily-checks-state.json` (same text inside the window is not repeated; 
 argument or `--only` without an id exits 2 and runs nothing (2026-11-30: a `--help` call started a real run). Keep repository names, term lists and customer names in the
 private config and check scripts, never in this repo.
 
+**Open testers (`scripts/open-testers-check.js`, 2026-11-30).** Built into the runner. Lists every open `tester-*` session with why it is
+still open and since when (still testing, suggestions unanswered, a later round, close due); a tester overdue for its close, or one nothing
+would close (no run, no verdict, no goal), is a finding `open-tester:<name>`. A run row only begun (`starting`) counts as still testing.
+
 **Dated tasks (`scripts/dated-tasks-check.js`, 2026-11-30).** Built into the runner. The private
 `<state>/dated-tasks.json` is `{tasks: [{id, due: "YYYY-MM-DD", title, body, command?}]}`. From `due` (the Zurich date) a task is
 the finding `daily:dated:<id>`, so the manager is woken without having to remember it; it stays a finding, debounced as above,
@@ -1078,6 +1083,8 @@ would auto-answer (all safety gates above already passed), the policy decides `a
 A hold is stored in `sessions.json` as `held:{by:'manager',reason,at}`, separate from the owner's `paused`,
 
 ### Needs-owner stops are checked first (owner / manager 2026-11-28)
+
+A stop that is the owner's must also be in plain words, or it is sent back first ([READER-SUMMARY](READER-SUMMARY.md#plain-words-for-the-owner-2026-11-30)).
 
 Owner: "sometimes when technical i should not be asked to make decision"; "if sonnet hesitate he should ask opus, if opus hesitate should ask
 fable, only then it comes to me if technical". A session the owner started that ends `STATUS: needs-owner: <ask>` is checked by the server
@@ -1444,7 +1451,7 @@ event) plus the Claude session id and cwd; a session outside tmux is ignored.
 | `heard` (retry of a `prompt` or `peer.recv` that was skipped or failed) | `ago`: ms since the message arrived | only when the session last [received a message](READER-SUMMARY.md); nothing else of the session changes. Sent 2, 7, 17, 37 and 77 s after the loss, until one answers, also during the 30 s quiet period; never for a headless run |
 | `turn.end` (`turn.complete`) | the final answer (exact), reason, usage; subagent turns carry `agentId` and are ignored as the session's turn | closing text of the stall classifier |
 | `stop` (`classic.Stop`) | `last_assistant_message`, `backgroundWork` = background tasks in flight | `background_wait` when > 0 and the turn does not end on a hand-over STATUS line (below); artifact live-update monitors are not counted |
-| `late` (retry of the session's own `turn.end` or `stop` that was skipped or failed; `of` names which) | that event's payload plus `ago`: ms since the turn ended | applied as of when the turn ended, and the two join into one turn. **Ignored** once anything newer is known: a later prompt, message, turn or permission prompt, the session's end, another conversation, or that report already there. Same retry times as `heard`; the plugin gives up as soon as a message reaches the session or it ends; never for a subagent or a headless run. Each one that reaches ghosty adds a `{type:"late-report", session, of, ago, applied, why}` row to `stalls.jsonl` (`why`: the reason it was ignored, else null; no reply text): `grep late-report` there shows whether replies lost in a restart are recovered. A report the plugin never got through, or gave up, leaves no row |
+| `late` (retry of the session's own `turn.end` or `stop` that was skipped or failed; `of` names which) | that event's payload plus `ago`: ms since the turn ended | applied as of when the turn ended, and the two join into one turn. **Ignored** once anything newer is known: a later prompt, message, turn or permission prompt, the session's end, another conversation, or that report already there. Same retry times as `heard`; the plugin gives up as soon as a message reaches the session or it ends; never for a subagent or a headless run. A `late` `turn.end` that is taken (not ignored) also delivers the wakes kept for the session 3 s later, as an on-time `turn.end` does (`GHOSTY_PENDING_WAKE_SWEEP_MS`, test only, moves the 20 s sweep that would otherwise cover it). Each one that reaches ghosty adds a `{type:"late-report", session, of, ago, applied, why}` row to `stalls.jsonl` (`why`: the reason it was ignored, else null; no reply text): `grep late-report` there shows whether replies lost in a restart are recovered. A report the plugin never got through, or gave up, leaves no row |
 | `notes.take` / `notes.ack` (`prompt.submit`, `classic.PostToolUse(Failure)`) | the ids delivered | answers the parked [session notes](#session-notes-owner-2026-11-26); this is the one place the plugin is not a pure observer (it adds `context` to the prompt or tool result) |
 | `waiting` (`classic.PermissionRequest`, `classic.Notification` except idle / auth) | message | marks the session `waiting` even when the pane regex missed it, while the pane stays still |
 | `agents` (`agent.spawn`, `classic.SubagentStart/Stop`, `classic.TeammateIdle`, after `turn.complete`) | `$.agent.list()`: id, type, status, description, sent only when it changed | subagent count + statuses in the ⚡ tooltip |
@@ -2240,6 +2247,9 @@ and integrate an edit that matters, undo a mistaken one, release the lease); eac
 A tester idle on a `STATUS: done` line given after its verdict and its latest goal is finished too (`idleDoneAt`, the
 session's `doneAt`): it closes `CLOSE_AFTER_MS` later without waiting for the reflection answer (2026-11-30: most testers never answer it).
 The brief tells the tester it is closed.
+A tester that goes quiet with no verdict (`closeSilent`, 2026-11-30): idle `SETTLE_MAX_MS` (1 h) on its latest run, it gets one nudge and the manager one
+event `tester-silent:<tester>:<request>` (a `silent` row); still idle with no verdict 6 h after the run (`TESTER_RUNS_MS`), it is closed
+(`closed` how `silent`) and the manager is told its code is unjudged. A working tester is left alone.
 
 **Testers do not test testers, except new code** (owner-approved 2026-11-30). A request whose developer is a `tester-*` session
 gets no tester, unless its task has a goal event of source `suggestions` from that same session: what a tester ships from its own
@@ -2261,7 +2271,8 @@ request queued by the owner's approval keep the task of the request they replace
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
 
 - Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
-  deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass.
+  deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass
+  (a failed deploy excepted, below).
 - No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
 - git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
   nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
@@ -2270,6 +2281,12 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 
 The rule is asked before the wait for a self deploy's restart (a skipped merge waits for nothing) and, for a merge that had to
 wait, again when its tester is due, leaving out its own wait row: a pass posted during the wait counts then.
+
+**A failed deploy does not void a pass by itself** (suggestion 1 of tester-6704601e8c, 2026-11-30: a git ref-lock race in one deploy
+cost two repeat testers). Its `deploy_failed` reopen says nothing about a line. But its merge got no tester and ships with the next
+deploy, so the skip needs all of: the later request is `deployed`, in the same repo, with the same deploy scope or `full`, and the
+failed merge passes the same two git checks as the later one. Otherwise a tester starts. A pass given after the failure voids the
+passes before it, as before; `returned_after_deploy`, `not_live` and every other reopen still void all of them.
 
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
@@ -2520,6 +2537,12 @@ merge when the merge evaluation passes, push, deploy) or say in one line why it 
 check, and none while the session works or the host is busy (load above 1.5 per core, under 20% RAM available).
 `manager.json` `doneCheck`: `"dry"` (journal `done-check.jsonl` only) or `"off"`; default live. `GET /api/done-check`
 shows the last check and its findings.
+
+**Message hold (2026-11-30).** No done-check message goes to a session within 2 minutes (`MESSAGE_HOLD_MS`) of the last
+message it received (which records count: [READER-SUMMARY](READER-SUMMARY.md)): the two compete for the agent's attention.
+This covers every reminder and question the done check types, the goal check and open-suggestions messages included. A held
+message is not recorded as sent (the log shows `held: another message just reached the session`); the check runs again when
+the hold ends, never closer than 60 s to the last run, and sends it if the other checks (idle, no draft, quiet host) still allow.
 
 **Another session's work is not counted (2026-11-30).** A name in the closing text is only a candidate: the screen also shows
 command output (a tester was told to merge the developer's branch it had listed). A named path or branch is skipped when there
@@ -3106,6 +3129,7 @@ repository, run by the server in its own clone, one request at a time per repo (
   review is not waived. Who is refused and the limit of a login-free server: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md#infra-paths-and-manager-approval).
 - **Fingerprint algorithm floor (owner 2026-11-22, `fingerprintGate` in `merge-policy.js`, evaluated in `integration-lane.js`).** In the `virtualpytest` lane (config `fingerprintGate: true|false` overrides), a request that changes a non-doc file matching `scripts/review/fingerprint_algorithm_paths.txt` (one path or glob per line, `#` comments; read from the target ref at merge time, a placeholder list until it exists there) is returned `needs_approval` unless a manager client passed `--approved-by` (a worker's claim is ignored, as everywhere); with approval it is returned `needs_report` unless the diff adds a file under `docs/agent/navigation/retest-reports/` or `--note` names such a path, and its verdict is `**PASS**`: the verdict is the first line within the first 15 lines that contains `**PASS**` or `**FAIL**` (`reportVerdict`; a title or YAML frontmatter may come first; `**FAIL**` first or no verdict never unlocks the gate; `fingerprint_retest.py check --md` writes it). Both reasons cite the retest modop `docs/agent/navigation/FINGERPRINT_RETEST.md` (no-regression retest, all platforms, all fingerprints). Docs inside the folders are not gated. To approve: `integrate request <branch> --repo virtualpytest --approved-by manager --note docs/agent/navigation/retest-reports/<report>.md`. Test: `test/fingerprint-gate.test.js`.
 - **Worktree cleanup after a merge (2026-11-10, `worktree-cleanup.js`).** Disk on codebox kept returning to 85% because merged request worktrees stayed. When a request reaches `merged` or `deployed` (pushed, with `--worktree`/the session cwd recorded), the lane removes that worktree with `git worktree remove` (never `--force`) and deletes the local branch, **only if all hold**: the worktree is a linked one (not the primary checkout, the lane clone or the live checkout, which are `liveCheckouts`); it has the request's branch checked out; `git status --porcelain --ignored` is clean (ignored `node_modules`, `.cache`, `coverage`, `__pycache__`, `.pytest_cache`, `.ruff_cache`, `.mypy_cache` at any depth are allowed, as are any `*.tsbuildinfo` and the generated `frontend/public/docs/api/specs/server-all.yaml` (2026-11-30, the same list as the daily disk cleanup); any other ignored file, such as a keystore, keeps the tree); its HEAD is an ancestor of `<remote>/<target>` (so nothing is unpushed or unmerged); no live tmux pane has it (or a subdirectory) as cwd (`liveCwds`); and the requesting session holds no lease (`leaseHeld`; an unknown session leaves the tree). Anything else, or any error, leaves the tree and records why in `r.worktreeCleanup` and `<state>/integration/worktree-cleanup.jsonl` (`removed`, `reason`). It runs once per request, never after `returned`/`merged_ci_*`/`deploy_failed`, and the remote branch is never touched. Switch: `worktreeCleanup` in `manager.json` (`POST /api/manager/config { worktreeCleanup: false }`; default **on**).
+- **Worktree cleanup when a session is closed (2026-11-30, `close-cleanup.js`).** The merge cleanup keeps a worktree while the requesting session still sits in it, and nothing tried again later. Now every close through `DELETE /api/sessions/<s>` (and the tester worker's close) looks again in the background, about 8 s after the pane is gone, with one retry after 60 s if a process had not left. Parking is not a close: the worktree stays for the resume. It looks at the worktree the pane sat in, and at those the session sent to the lane since it started (unless another session sent the same one later). One is removed, with its local branch, only when every guard of the merge cleanup passes (HEAD in `origin/main`, the others above) **and** no process works in it, no open integration request names it or its branch, no systemd user unit names it, and it is not a protected or parked path (`scripts/disk-cleanup-policy.json`). Never `--force`; a close is never delayed or failed by it. Each result, with the reason when kept, is a line with `"on":"close"` in `<state>/integration/worktree-cleanup.jsonl`; `worktreeCleanup: false` turns it off too. A server restart during the wait drops that attempt (the daily [disk cleanup](DISK-CLEANUP.md) still covers it).
 - **Pokemon run retention** (owner, 2026-11-10, revised after the wrong apply): retention works on games (the segments of one save, grouped like the page), never on single run files. Per Pokemon game (Blue, Yellow, Gold) keep every in-progress game and the latest played game (a playthrough beats a "recorded from mid-game" fragment; finished beats unfinished; newest finished wins). `scripts/pokemon-retention.js` is a dry run that writes a plan file and its sha; `--apply --plan <file> --sha <sha>` runs only that reviewed plan and moves to `.trash-<date>`; `--purge` is its own call and deletes trash older than 7 days. Never `rm -rf` a trash folder by hand. See [POKEMON-RETENTION.md](POKEMON-RETENTION.md).
 - **Daily disk cleanup** (owner, 2026-11-11): `scripts/disk-cleanup.js` + `scripts/disk-cleanup-policy.json` + user timer `systemd/ghosty-disk-cleanup.timer` (04:30 Zurich). Dry run unless `$GHOSTY_STATE_DIR/disk-cleanup.json` has `{"live": true}` (the owner's switch). Steps, never-list, install and rollback: [DISK-CLEANUP](DISK-CLEANUP.md). The disk push (`server.js` `healthTick`) fires from `GHOSTY_DISK_PUSH_PCT` (default 90) and names the top 5 of `$HOME`. Tests: `test/disk-cleanup.test.js`, `test/disk-guard.test.js`.
 - **Worktree prune** (manager, 2026-11-10, idea bug-37d626f1): `scripts/worktree-prune.js` is a dry run by default over the worktrees of `~/virtualpytest` and `~/ghosty-sessions` (`--repo DIR` repeats, `--no-fetch` skips the `git fetch` of origin refs, `--min-age-h` default 12). REMOVE = clean (untracked caches count as dirty-safe only when gitignored; a non-ignored `node_modules` is KEEP because git would refuse removal) + nothing ahead of `origin/main` (patch-equivalent squash/cherry-picked commits count as merged) + no pane/process cwd (tmux + `/proc/*/cwd`) + no live session name match + no open integration request or lease naming the branch + last change older than 12 h. Everything else is KEEP with the reason; shared checkouts and customer/`demo`/`promo` worktrees are always KEEP. The dry run writes `$GHOSTY_STATE_DIR/worktree-prune/plan-<time>.json` and prints its sha256; `--apply --plan <file> --sha <sha>` refuses a wrong sha, a plan over 24 h old, or any item that changed (head sha, no longer REMOVE), then runs `git worktree remove` WITHOUT `--force`, `git branch -d` (merged only) and `git worktree prune`, logging path, branch and tip sha per removal to `$GHOSTY_STATE_DIR/worktree-prune.jsonl` (recreate a branch with `git branch <name> <sha>`). The manager reads the dry-run list before any apply. Test: `test/worktree-prune.test.js`.

@@ -125,7 +125,7 @@ done
   assert.equal(displayState(await row()), 'manager');
   // 2026-11-30: while an owner question filed for this stop is open the card reads needs you (still no NEEDS YOU of its own); once answered, manager again
   const ledger = join(state, 'manager-owner-asks.jsonl');
-  const filed = await fileAsk(ledger, { session: 'manager:worker-session', source: 'worker-session', floor: 'credentials', recommend: '1', options: ['1 - Done', '2 - Later'],
+  const filed = await fileAsk(ledger, { session: 'manager:worker-session', source: 'worker-session', floor: 'credentials', recommend: '1', options: ['1 - I have done it', '2 - Do it later on'], ifNothing: 'Nothing changes until you answer.',
     question: 'Please sign in to the TV app on your phone, then reply: done, or later.', what: 'Open the TV app on your phone and sign in with your own account. About 5 minutes.',
     why: 'It needs your login, which agents must not use.' });
   assert.equal(filed.ok, true, filed.why);

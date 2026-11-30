@@ -6,7 +6,9 @@ const key = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 // Pure: the task's events in order -> the request of the latest pass when every wanted line stands passed, else null. A pass is voided
 // for a line by a later hold, deferral or tester reopen of it; any other reopen after the latest pass voids all of them.
-export function standingPass({ lineTexts = [], deferred = [], events = [], runs = [] } = {}) {
+// A failed deploy is the exception when the caller passes `failed`: it says nothing about a line, so the passes stand and its request is
+// listed there (those after the latest pass), for the caller to check its never-judged code. A later pass voids the older ones, as before.
+export function standingPass({ lineTexts = [], deferred = [], events = [], runs = [], failed = null } = {}) {
   const wanted = lineTexts.map((text, i) => ({ text: key(text), n: String(i + 1) })).filter((l) => !deferred.some((d) => d.line === l.n));
   const passed = new Set();
   let last = null;
@@ -14,12 +16,14 @@ export function standingPass({ lineTexts = [], deferred = [], events = [], runs 
     if (e.kind === 'tested') {
       const all = e.verdict === 'pass' ? e.covered || (runs.find((x) => x.kind === 'run' && x.request === e.request)?.lineTexts || []).map((text) => ({ text })) : [];
       const now = [...all, ...(e.passed || [])];
+      if (now.length && failed?.size) { passed.clear(); failed.clear(); }
       for (const l of now) passed.add(key(l.text));
       if (now.length) last = e.request;
     } else if (e.kind === 'held') for (const l of e.lines || []) passed.delete(key(l.text));
     else if (e.kind === 'deferred' && e.until) passed.delete(key(e.lineText));
     else if (e.kind === 'reopened') {
       if (e.cause === 'tester' && e.lineText) passed.delete(key(e.lineText));
+      else if (failed && e.cause === 'deploy_failed' && e.request) failed.add(e.request);
       else passed.clear();
     }
   }

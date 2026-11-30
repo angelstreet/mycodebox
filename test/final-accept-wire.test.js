@@ -20,7 +20,7 @@ after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 test('server: accept_final on the manager send keeps the session quiet, a later task message reopens it', { timeout: 340_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('final-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
-  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', routerShadow: false, wakeShadow: false }));
+  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', routerShadow: false, wakeShadow: false, ownerStopTriage: 'off' }));
   // a lane repo with an empty origin: a request for a branch that is not on it comes back `returned`, before any deploy
   const origin = join(base, 'origin.git'), clone = join(base, 'clone');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);

@@ -30,3 +30,16 @@ export function handoffOf(c, requests = []) {
   const r = (requests || []).find((x) => x && x.externalLabel && want.has(x.externalLabel));
   return r ? { id: r.id, state: r.state, branch: r.branch, repo: r.repo, sha: r.sha || null } : null;
 }
+
+// The label cloud-start logged for a pushed branch (the lane gates it as a cloud branch, integration-lane.js isCloudRequest), or null.
+export function cloudBranchLabel(stateDir, branch) {
+  const b = String(branch || '').trim();
+  if (!b) return null;
+  let text = '';
+  try { text = readFileSync(join(stateDir, CLOUD_LOG), 'utf8'); } catch { return null; }
+  for (const line of text.split('\n')) {
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (o && String(o.branch || '') === b) return String(o.label || o.id || 'unknown');
+  }
+  return null;
+}
