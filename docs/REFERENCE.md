@@ -398,6 +398,14 @@ functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `own
 The `continue` that Resume types is the dashboard's word, not the owner's, so it waits too (`by:"resume"`).
 Owner sends (what the owner types or taps in the dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
 
+**The checks wait themselves, and leave `zz-` sessions alone (2026-11-30, `check-guard.js`).** The done check (with its goal question) and the
+own-job, parked and stale-job wakes read the whole box right before they type. With a draft, or a pane that cannot be read, they send nothing,
+queue nothing and record nothing as sent, so a later tick tries again. This adds the unreadable pane to the hold above, and keeps a check from
+being counted before it is typed. A `mac:` / cloud session has no pane and is not read. The checks also skip every session named `zz-*`
+(throwaway test sessions): the done check does not list them, the job wakes do not target them, and `harnessSend`, which the other dashboard
+checks use, refuses them with an error. `GHOSTY_ZZ_CHECKS=1` in the server's environment turns this off, to test the checks on a temp server.
+API sends, the send queue, pending-wake notes and integration results are not covered by the skip.
+
 **Non-owner sends are gated on a live agent.** Any sender other than `owner` (`POST /api/send/:session`,
 `/api/send-many`, `/api/session-meta/:session`) gets a 409 when the pane has no claude / codex / minimax process —
 the guard looks at the live process tree, never at the pane text, so a `sleep` shell with old MiniMax JSON in its

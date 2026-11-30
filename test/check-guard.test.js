@@ -1,0 +1,90 @@
+// The automatic checks never type over a live draft, and leave throwaway zz- test sessions alone.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createDoneCheck } from '../done-check.js';
+import { createOwnJobs } from '../own-jobs.js';
+import { checksSkip, heldByDraft } from '../check-guard.js';
+import { tmp } from './helpers-tmp.js';
+
+const NO_BUGS = 'STATUS: done — example work merged · closing review: docs none needed · leftovers none · unverified none';
+const doneCheck = (over) => {
+  const sent = [];
+  const w = createDoneCheck({ stateDir: tmp('check-guard-'), git: async () => '', log: { error() {} }, mode: () => 'live',
+    pressure: () => ({ loadPerCore: 0.1, ramAvailPct: 80 }), send: async (n, text) => { sent.push([n, text]); }, ...over });
+  return { w, sent };
+};
+
+test('zz- sessions are skipped by checks unless GHOSTY_ZZ_CHECKS=1; other names never are', () => {
+  assert.equal(checksSkip('zz-drill', {}), true);
+  assert.equal(checksSkip('zz-drill', { GHOSTY_ZZ_CHECKS: '1' }), false);
+  for (const name of ['example', 'fuzz-test', 'mac:zz']) assert.equal(checksSkip(name, {}), false);
+});
+
+test('a draft read that fails counts as a draft', async () => {
+  assert.equal(await heldByDraft(async () => { throw new Error('no pane'); }, 's'), true);
+  assert.equal(await heldByDraft(async () => false, 's'), false);
+});
+
+test('done check: held while the pane shows a draft or cannot be read, then sent once', async () => {
+  let box = 'draft';
+  const h = doneCheck({ listDone: async () => [{ name: 's', cwd: '/w', text: NO_BUGS.replace(/ · closing review.*/, ''), draft: false }],
+    draftNow: async () => { if (box === 'unreadable') throw new Error('no pane'); return box === 'draft'; } });
+  await h.w.tick(); box = 'unreadable'; await h.w.tick();
+  assert.equal(h.sent.length, 0);
+  box = 'empty'; await h.w.tick();
+  assert.equal(h.sent.length, 1);
+  await h.w.tick();
+  assert.equal(h.sent.filter((x) => x[1] === h.sent[0][1]).length, 1);
+});
+
+test('done check and goal check: the goal question is held over a draft and not counted until it is sent', async () => {
+  let typed = true; const counted = [];
+  const h = doneCheck({ listDone: async () => [{ name: 's', cwd: '/w', text: `${NO_BUGS} · bugs: none` }], draftNow: async () => typed,
+    goalGate: { forget: async () => {}, evaluate: async () => ({ kind: 'ask', message: 'example goal question' }), sent: async (n, d) => { counted.push(d.kind); } } });
+  await h.w.tick();
+  assert.deepEqual([h.sent.length, counted.length], [0, 0]);
+  typed = false; await h.w.tick();
+  assert.deepEqual([h.sent, counted], [[['s', 'example goal question']], ['ask']]);
+});
+
+test('done check: a skipped session gets no check, an ordinary one still does', async () => {
+  const h = doneCheck({ skipSession: (n) => checksSkip(n, {}),
+    listDone: async () => ['zz-drill', 's'].map((name) => ({ name, cwd: '/w', text: 'STATUS: done — example' })) });
+  await h.w.tick(); await h.w.tick();
+  assert.deepEqual([...new Set(h.sent.map((x) => x[0]))], ['s']);
+});
+
+test('own-job wake: held over a live draft canSend does not see, sent once when it is gone', async () => {
+  let typed = true, t = 1_700_000_000_000; const sent = [], proc = tmp('check-guard-proc-');
+  const stat = (state) => { mkdirSync(join(proc, '4242'), { recursive: true }); writeFileSync(join(proc, '4242', 'stat'), `4242 (python3) ${state} 1 1 1`); };
+  stat('S');
+  const jobs = createOwnJobs({ now: () => t, canSend: () => true, stillWaiting: () => true, hasDraft: async () => typed,
+    procRoot: proc, send: async (s) => { sent.push(s); } });
+  assert.equal((await jobs.watch('s', { text: 'example run (pid 4242)', stopAt: 'stop1' })).kind, 'pid');
+  await jobs.tick(); stat('Z'); await jobs.tick(); await jobs.tick();
+  assert.equal(sent.length, 0);
+  typed = false; await jobs.tick(); await jobs.tick();
+  assert.deepEqual(sent, ['s']);
+});
+
+test('parked wake: held over a live draft, sent once when it is gone', async () => {
+  let typed = true, t = Date.UTC(2026, 10, 10, 22, 0); const sent = [];
+  const jobs = createOwnJobs({ now: () => t, canSend: () => true, stillWaiting: () => true, hasDraft: async () => typed,
+    parkMode: () => 'live', integrationState: async () => ({ id: 'int-1a1c36daf99e2939c', state: 'merged', endedAt: new Date(t).toISOString() }),
+    sendParked: async (s) => { sent.push(s); } });
+  await jobs.park('s', { text: 'integration int-1a1c36daf99e2939c', stopAt: 'stop1', status: 'waiting' });
+  const run = async (min) => { for (let i = 0; i < min; i++) { t += 60e3; await jobs.tick(); } };
+  await run(200);
+  assert.equal(sent.length, 0);
+  typed = false; await run(5);
+  assert.deepEqual(sent, ['s']);
+});
+
+test('server.js wires both rules to the checks, and leaves ordinary sends alone', () => {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(src, /draftNow: checkDraft, skipSession: checksSkip,/);
+  assert.match(src, /canSend: \(n\) => !checksSkip\(n\) && canType\(n\), hasDraft: checkDraft,/);
+  assert.equal(src.match(/checksSkip\(/g).length, 2);   // harnessSend and the own-job canSend: not the API send, queue or lane notes
+});

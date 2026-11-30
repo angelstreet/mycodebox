@@ -6,6 +6,7 @@
 //   (b) a pid in the line, or the child processes of the pane's agent (other than the agent itself) -> /proc/<pid>
 //   (c) a log file in the line -> its mtime stops changing for `stableMin` minutes (sooner when a completion marker is in its tail)
 // A job started detached (nohup, setsid, disown, a trailing &) cannot be seen by the harness: the session is flagged in the feed.
+import { heldByDraft } from './check-guard.js';
 import { stat, open } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, sep, isAbsolute } from 'node:path';
@@ -117,7 +118,7 @@ export const grantText = (ticket, g, hhmmOf) => `harness: your claim ${ticket} w
 // Queue-backed kinds: watched by API state (lane request / deploy queue), never by pid or log, so "detached" is meaningless for them.
 const QUEUE_KINDS = new Set(['integration', 'deploy', 'script', 'lease']);
 
-export function createOwnJobs({ now = () => Date.now(), procRoot = '/proc', table = async () => ({ children: new Map(), args: new Map() }), agentPid = async () => null,
+export function createOwnJobs({ hasDraft = async () => false, now = () => Date.now(), procRoot = '/proc', table = async () => ({ children: new Map(), args: new Map() }), agentPid = async () => null,
   liveTruth = async () => null, deployState = () => null, integrationState = async () => null, startedAt = async () => new Map(), stillWaiting = () => true, canSend = () => true, scriptRun = async () => null, leaseState = async () => null, idleMs = () => null, staleMin = 20, nudgeGapMin = 30, maxRunMin = 120, send = async () => {}, record = async () => {}, log = () => {}, stableMin = 5, maxAgeH = 12, roots = () => [],
   // parked-session wake: leaseView: async () => lease view, bugState: async (id) => 'open'|'fixed'|...|null, busy: (session) => live background work,
   // sendParked: (session, text) => Promise (by: harness), parkMode: () => 'off'|'dry'|'live'
@@ -340,6 +341,8 @@ export function createOwnJobs({ now = () => Date.now(), procRoot = '/proc', tabl
       if (!stillWaiting(session, p.stopAt)) { parked.delete(session); continue; }
       const rec = { session, stopAt: p.stopAt, why: reason.kind, dep: reason.dep ? `${reason.dep.kind}:${reason.dep.id}` : null, parkedMin: Math.round(ageMin), text, ...(reason.grant ? { lease: reason.grant.leaseId } : {}) };
       if (mode === 'dry') { parked.delete(session); parkedSent.set(session, [...hour, t]); log({ type: 'parked_wake_dry', ...rec }); out.push({ ...rec, dry: true }); continue; }
+      if (await heldByDraft(hasDraft, session)) continue;   // still parked: asked again on a later check
+      if (!stillWaiting(session, p.stopAt)) { parked.delete(session); continue; }
       try { await (sendParked || send)(session, text); } catch (e) { log({ type: 'parked_wake_failed', session, error: e.message }); continue; }
       parked.delete(session); parkedSent.set(session, [...hour, t]);
       log({ type: 'parked_wake', ...rec });
@@ -365,6 +368,8 @@ export function createOwnJobs({ now = () => Date.now(), procRoot = '/proc', tabl
       // the session may have moved on, been paused or started a draft while the state was read: check again right before typing
       if (!stillWaiting(session, w.stopAt)) { watched.delete(session); continue; }
       if (!canSend(session)) continue;
+      if (await heldByDraft(hasDraft, session)) continue;   // the live pane, read last: canSend sees a cached draft only
+      if (!stillWaiting(session, w.stopAt)) { watched.delete(session); continue; }
       try { await send(session, text); } catch (e) { log({ type: 'own_job_wake_failed', session, job: w.job.label, error: e.message }); continue; }
       watched.delete(session);
       log({ type: 'own_job_wake', session, job: w.job.label, kind: w.job.kind, finishedAt: new Date(s.at || now()).toISOString(), text });
@@ -388,6 +393,7 @@ export function createOwnJobs({ now = () => Date.now(), procRoot = '/proc', tabl
       if (await hasLiveChild(session, { text: w.job.text, turnStart: w.stopAt })) return null;
       if (!stillWaiting(session, w.stopAt) || !canSend(session)) return null;
       const text = 'nothing you wait on is still running: check the result and continue';
+      if (await heldByDraft(hasDraft, session) || !stillWaiting(session, w.stopAt)) return null;
       await send(session, text);
       nudged.set(session, t);
       log({ type: 'own_job_stale_nudge', session, job: w.job.label || 'unknown', idleMin: Math.round(idle / 60000), text });

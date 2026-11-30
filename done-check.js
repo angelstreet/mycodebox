@@ -4,6 +4,7 @@
 // stamps ignored) and uncommitted tracked files. A mismatch gets one feed line and one message to the session (while it
 // is idle and the host is not busy), once per finding. Switch: manager.json `doneCheck` "live" (default) | "dry" | "off".
 // Journal: done-check.jsonl.
+import { heldByDraft } from './check-guard.js';
 import { claimsLive, claimMessage } from './deploy-live.js';
 import { proofGapOf, ofThisRound, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
@@ -284,6 +285,7 @@ export function createDoneCheck({
   goalGate = null,   // goal-check.js createGoalGate: (H) below
   testerDoneOf = () => null,   // a tester's done is judged by its recorded verdict, not the tested task's lines (tester-worker.js)
   goalEntryOf = () => null, listSessions: listSessionsAll = async () => [], liveNames = async () => (await listSessionsAll()).map((s) => s.name), timeBoxMode = () => 'dry', draftNow = async () => false,   // (K) Verification block per stored Done-when line; (L) time box wake (dry first)
+  skipSession = () => false,   // (check-guard.js) sessions no check reads or types into
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
   finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
   proofMode = () => 'live', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
@@ -294,7 +296,7 @@ export function createDoneCheck({
   lastMessageAt = () => null,   // (R) when the dashboard last sent this session anything (ms), null when it has not
 } = {}) {
   const failedDone = (s, goal) => (testerDoneOf(s.name, s.text)?.ok ? null : doneButFailedOf(s.text, goal));   // a tester reporting what failed did its job
-  const unaccepted = (list) => async () => (await list()).filter((s) => !finalAccepted(s.name));
+  const unaccepted = (list) => async () => (await list()).filter((s) => !skipSession(s.name) && !finalAccepted(s.name));
   const listDone = unaccepted(listDoneAll), listBlocked = unaccepted(listBlockedAll), listSessions = unaccepted(listSessionsAll);
   const stFile = join(stateDir, 'done-check.json');
   const journal = join(stateDir, 'done-check.jsonl');
@@ -396,7 +398,13 @@ export function createDoneCheck({
       const m = mode();
       if (m === 'off') return (last = { at: now(), mode: m, checked: 0, findings: [] });
       const touched = new Set();   // sessions pushed in this tick: (F)/(G) wait for the next tick rather than type a second message
-      const send = async (n, x) => { touched.add(n); return sendRaw(n, x); };
+      // draftNow is the live pane read, last before typing (s.draft is cached and lags). A held send throws, so nothing is recorded as told
+      // and a later tick sends it.
+      const send = async (n, x) => {
+        touched.add(n);
+        if (await heldByDraft(draftNow, n)) throw new Error('held: something is typed in the input box, or the pane cannot be read');
+        return sendRaw(n, x);
+      };
       let sessions = await listDone();
       const st = await load();
       // (S) open improvement suggestions first: such a session is not done whatever else its line says, so it is told to end on the question
