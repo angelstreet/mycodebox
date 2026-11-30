@@ -231,6 +231,10 @@ test('passing one reopened line leaves another line\'s tester reopen open; a goo
   assert.equal(t.openReopen(TASK), null);
 });
 
+test('the brief tells the tester how to add a note', () => {
+  assert.match(testerBrief({ id: 'int-n', task: 'T-261130-aaaaaa', session: 'dev' }), /tester-verdict --request int-n --note /);
+});
+
 test('a note: from the verdict\'s sender only, dated, and it changes nothing', async () => {
   const dir = tmp('tester-note-');
   const events = [];

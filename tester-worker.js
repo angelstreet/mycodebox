@@ -73,6 +73,7 @@ Do this:
    reopen = a "Done when" line is not met (the developer gets the task back); found-bug = something else broke (file it first).
    With found-bug, --passed lists the numbers of the lines above you checked and saw pass, only those: it closes an earlier reopen of
    such a line. Leave out any line you did not see pass.
+   A check you finish after the verdict: scripts/tester-verdict --request ${r.id} --note "<what you saw>" (adds a dated note, changes nothing).
 3. The "Done when" lines above are what you test, not your own: once your verdict is recorded you end done, also on reopen.
    Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
 }
