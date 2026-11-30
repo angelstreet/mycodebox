@@ -145,17 +145,20 @@ import { createTasks, newTaskId, followUpHint } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
 import { liveFromLog, readCommit } from './live-version.js';
-import { createDashboardLoad, refreshDashboardSentence } from './dashboard-load.js';
+import { createDashboardLoad, createFreshDashboardText } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
 const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
 const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
+// a lane text's "Running dashboard: ..." sentence read again now (kept wakes, the send queue; dashboard-load.js)
+const freshDashboardText = createFreshDashboardText({ request: (id) => integrationLane.get(id), dashboardLoad: (r) => dashboardLoad(r) });
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
 import { PLAIN_SYSTEM } from './suggestion-plain.js';
 import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
+import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
@@ -1304,7 +1307,7 @@ const pendingWakes = createPendingWakes({
   canSoon: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
   whyNot: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
   // an integration result kept for a later stop: its "Running dashboard" sentence is read again when it is typed (suggestion 5)
-  refresh: async (e) => { const id = /^integration:([^:]+):/.exec(e.key)?.[1], r = id && integrationLane.get(id), d = r && await dashboardLoad(r); return refreshDashboardSentence(e.text, d?.text); },
+  refresh: (e) => freshDashboardText(e.text, /^integration:([^:]+):/.exec(e.key)?.[1]),
   exists: (session) => sessionExists(session),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
@@ -1726,13 +1729,13 @@ async function suggestionBacklog() {
 }
 async function tellBacklog() {
   const fresh = (await suggestionBacklog()).filter((b) => !b.told);
-  if (!fresh.length) return;
+  if (!listOk || !fresh.length) return;   // a failed tmux list would call every session gone
   for (const b of fresh.slice(0, 10)) {
     await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (${String(b.session).startsWith('tester-') ? 'a tester only tests: start a Sonnet builder' : 'the session is gone'})`,
       body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
       url: '/', priority: 'low' }).catch(() => {});
+    suggestions.backlogTold([b]);   // saved item by item: a restart mid-list repeats none
   }
-  suggestions.backlogTold(fresh.slice(0, 10));
 }
 // A Mac approval nobody passed on piles up unseen after its one first event (nine had, 2026-11-30): after a few hours the manager is reminded,
 // once per item, one event per session.
@@ -4375,6 +4378,10 @@ async function handleHttp(req, res) {
     }
     return json(res, 405, { ok: false, error: 'GET /api/tester/runs or POST /api/tester/verdict' });
   }
+  if (req.method === 'GET' && p === '/api/tester/open') {   // the Testing tile: only testers whose session lives (one just starting may not show yet)
+    const status = (latest || lastPolled || await poll().catch(() => null))?.status || {}, { testers, waiting } = testerWorker.underway();
+    return json(res, 200, { ok: true, waiting, testers: testers.map((t) => ({ ...t, state: status[t.tester]?.state || (Date.now() - Date.parse(t.since) < 600000 ? 'starting' : null) })).filter((t) => t.state) });
+  }
   if (req.method === 'GET' && p === '/api/goal-check') return json(res, 200, await goalGate.snapshot());   // bounced dones per session today (goal-check.js)
   if (req.method === 'GET' && p === '/api/done-check') return json(res, 200, doneCheck.snapshot());   // sessions whose STATUS done disagrees with git
   if (p === '/api/bugs' || p.startsWith('/api/bugs/')) {   // found-bug channel: loopback only (scripts/found-bug)
@@ -4816,7 +4823,8 @@ async function sendQueueTick(status) {
       isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
       hasDraft: async (s) => (await liveDraft(s)) || !!permissionPrompt(await capturePane(s, 60).catch(() => '')),   // a queued note waits for the prompt to go too
-      deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
+      // a lane notice parked here (draft, permission prompt) reads the running dashboard again when it is typed (suggestion 5, tester-47aedd67a4)
+      deliver: async (s, e) => guardedSend(s, { key: e.key, keys: e.keys == null ? e.keys : await freshDashboardText(e.keys).catch(() => e.keys), enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
       onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },
       onError: (e, err) => console.error('[send-queue]', e.session, err.message),
     });
@@ -5059,9 +5067,14 @@ server.listen(PORT, HOST, async () => {
   startWakesLogger({ stateDir: STATE_DIR });   // keeps manager-wakes.jsonl current (it silently stopped 2026-10-04)
   setInterval(() => stopAnswerTick().catch((e) => console.error('[stop-answer]', e.message)), 60000).unref?.();   // a stop the manager left unanswered is sent back once (stop-answer.js)
   setInterval(() => wakeOutcomeTick().catch((e) => console.error('[wake-outcome]', e.message)), 60000).unref?.();
-  setInterval(() => { try { suggestionTriage.sweep(); } catch (e) { console.error('[triage] sweep', e.message); } }, 5 * 60000).unref?.();
-  // parked items from before the Fable step get one Fable read, three sessions per sweep; approved items whose session is gone go to the manager once each
-  setInterval(() => { suggestionTriage.reconsider().then(() => suggestionTriage.recheck()).then(() => suggestionTriage.plain()).catch((e) => console.error('[triage] reconsider', e.message)).then(remindUndelivered).catch((e) => console.error('[suggestions] remind', e.message)); tellBacklog().catch((e) => console.error('[suggestions] backlog', e.message)); }, 5 * 60000).unref?.();   // a triage that errored is retried, not left unanswered
+  // errored or untriaged lists are retried, parked items from before the Fable step get one Fable read (three sessions per sweep), and approved
+  // items whose session is gone go to the manager once each. Also runs shortly after a start when due (suggestion-sweep.js, bug-b1fc499a).
+  createSuggestionSweep({ stateDir: STATE_DIR, startDelayMs: Number(process.env.GHOSTY_SUGGESTION_SWEEP_START_MS) || SWEEP_START_MS, steps: [
+    () => suggestionTriage.sweep(),
+    () => suggestionTriage.reconsider().then(() => suggestionTriage.recheck()).then(() => suggestionTriage.plain()),
+    remindUndelivered,   // skips an approval still to be rechecked, so it need not wait for the model calls
+    tellBacklog,
+  ] }).start();
   setInterval(quotaTick, 60000);
   setInterval(() => {   // tell the owner before the window is gone: one session past sharePct of the window's calls
     try {

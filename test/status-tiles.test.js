@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, waitText, leaseRows, leaseRowsHtml, inProject, projectBarHtml, suggestionsModel as sgModel } from '../public/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, testingModel, testingRowsHtml, leaseModel, waitText, leaseRows, leaseRowsHtml, inProject, projectBarHtml, suggestionsModel as sgModel } from '../public/status-tiles.js';
 
 const pub = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
-test('index.html holds the five tiles in order, app.js imports the builders, the service worker caches them', () => {
+test('index.html holds the six tiles in order, app.js imports the builders, the service worker caches them', () => {
   const html = readFileSync(join(pub, 'index.html'), 'utf8');
   const ids = [...html.matchAll(/class="tile [a-z]+ idle" id="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ['attention', 'suggBar', 'deployBanner', 'integBar', 'leaseBar']);
+  assert.deepEqual(ids, ['attention', 'suggBar', 'deployBanner', 'integBar', 'testBar', 'leaseBar']);
   assert.match(readFileSync(join(pub, 'app.js'), 'utf8'), /from '\/status-tiles\.js'/);
   assert.match(readFileSync(join(pub, 'sw.js'), 'utf8'), /'\/status-tiles\.js'/);
 });
@@ -144,4 +144,28 @@ test('suggestions: the project choice covers approvals not delivered too', () =>
   assert.deepEqual([at('mycodebox').shown.length, at('mycodebox').lost.length, at('mycodebox').meta], [1, 0, '']);
   assert.deepEqual([at('virtualpytest').shown.length, at('virtualpytest').lost.length, at('virtualpytest').count], [0, 1, 1]);
   assert.match(at('virtualpytest').line, /mac:demo-b/);
+});
+
+test('Testing: a tester at work leads with the session it tests; stopped and waiting ones are listed after, per project', () => {
+  const now = Date.parse('2026-11-30T12:30:00Z');
+  const data = {
+    testers: [{ tester: 'tester-aa', developer: 'dev-<one>', repo: 'mycodebox', request: 'int-1', since: '2026-11-30T12:00:00Z', state: 'done' },
+      { tester: 'tester-bb', developer: 'dev-two', repo: 'virtualpytest', request: 'int-2', since: '2026-11-30T12:18:00Z', state: 'working' }],
+    waiting: [{ developer: 'dev-three', repo: 'mycodebox', request: 'int-3', since: '2026-11-30T12:29:00Z' }],
+  };
+  const m = testingModel(data, { now });
+  assert.equal(m.count, 3);
+  assert.equal(m.line, '<b>dev-two</b> · testing');
+  assert.equal(m.meta, '1 testing now');
+  assert.deepEqual(m.rows.map((r) => r.phase), ['testing', 'no verdict yet', 'waits for restart']);
+  assert.equal(m.rows[0].wait, '12m testing');
+  const html = testingRowsHtml(m.rows);
+  assert.match(html, /data-ts="tester-bb"/);
+  assert.match(html, /dev-&lt;one&gt;/);
+  assert.equal((html.match(/data-ts=/g) || []).length, 2);   // nothing to open for a tester not started yet
+  const one = testingModel(data, { now, project: 'virtualpytest' });
+  assert.deepEqual([one.count, one.title], [1, 'Testing · virtualpytest']);
+  assert.notEqual(testingModel({ ...data, testers: [{ ...data.testers[0], state: 'working' }] }, { now }).key, m.key);
+  assert.equal(testingModel({ testers: [], waiting: [] }).idle, true);
+  assert.equal(testingModel({}, { error: 'HTTP 500' }).line, 'Testers unavailable');
 });

@@ -1477,13 +1477,17 @@ a ghosty-sessions restart, or after a keypress that started no turn (`stall.js` 
 (`public/ask-model.js` `isOwnersTurn`, the dashboard, the phone app and the desktop app) without waiting for the AI reviewer, unless it is a merge or system wait.
 The NEEDS YOU strip, the top counts, the filters and the tab title use that same predicate as the red rows and the answer popup.
 
-**The status tiles (owner 2026-11-29).** The row under the filters is up to five tiles: Needs you (red), Suggestions (amber), Deploying
-(violet, amber while only queued or waiting for approval), Integration (blue) and Leases (amber). Each shows a count, its name with the extra facts
+**The status tiles (owner 2026-11-29).** The row under the filters is up to six tiles: Needs you (red), Suggestions (amber), Deploying
+(violet, amber while only queued or waiting for approval), Integration (blue), Testing (green) and Leases (amber). Each shows a count, its name with the extra facts
 (time, `N queued`, `+N more`, `N sessions`) and one line on the most urgent item; a tap opens a dropdown with every item (a row opens what the old
 chip opened: the questions, the card, Platforms, the integration view; the Suggestions tile opens the yes / no list, where the button Opus proposes has the green border and no header or proposal line is shown). The Needs you tile opens the questions themselves (`showNeedsList`, owner 2026-11-29): one header per session (the manager first), each question with its answer buttons, a session stopped without a question as its one line, Open per session and the needs-you filter at the foot. A tile with nothing in it is
 hidden and the others share its room; with nothing anywhere the row is gone. Needs you counts sessions and the manager's questions; the parked
 suggestions are only in their own tile, never in that count. Integration reads `GET /api/integration/requests?state=running|queued` every 15 s
-while the page is visible (the lane is not on the status websocket). Each row of the Integration and Leases dropdowns carries one time (owner 2026-11-29),
+while the page is visible (the lane is not on the status websocket). Testing (owner 2026-11-30) is polled with it, from `GET /api/tester/open`
+(`testerWorker.underway()`): `testers`, each started with no verdict on its latest run and not closed, and `waiting`, the merges whose tester
+waits for the dashboard restart that loads their code. A tester whose session is gone is left out, except for the first 10 min of its start. A row
+leads with the session whose work is tested, then its repo and `testing` (its session works), `starting`, `no verdict yet` (stopped without one)
+or `waits for restart`, and the tester's name; a tap opens the tester's card. The lane's own test run after a mycodebox deploy is not in it. Each row of the Integration and Leases dropdowns carries one time (owner 2026-11-29),
 `12m processing` or `4m queued` (`waitText`; a waiting Integration row shows the bare `4m`, its place `#2` and, on its own line, its integration id): a request since it started or was queued, a lease since it was granted; the Leases dropdown also lists the queued claims
 (`queue` in `GET /api/leases` and the websocket payload) with the time since their ticket. The time left on a lease is in the row's tooltip. The counts still count held leases only. One chevron at the right end of the filter row (`#rowsToggle` in `#rowsBar`) folds both
 rows, the filter chips and the tiles, remembered per browser (`ghosty.rowsFolded`); folded, a thin line keeps the chevron and the tile counts (`#rowsSum`, a click opens). Phones hide both rows (2026-11-20). Builders:
@@ -3269,8 +3273,9 @@ repository, run by the server in its own clone, one request at a time per repo (
   (`dashboard-load.js`): `Running dashboard: has loaded the merged code (runs <sha>, started HH:MM:SS UTC).`, `... has NOT loaded the merged code <sha> (runs <sha>, ...; restart
   pending, do not check it live yet). Read again: integrate status <id>.`, or `unknown`. It is read each time from the commit the process started on (does it contain the merge?),
   not from the restart plan or `times.liveAt`, which only a passing `restart-check.js` sets. JSON / kv: `dashboardLoaded=yes|no|unknown`. The message sent before the restart
-  says NOT loaded: read the status again before a live check. A result kept for a later stop (pending wakes) has this sentence read again right before it
-  is typed (`refresh`, `refreshDashboardSentence`; suggestion 5, 2026-11-30), so a wake delivered after the restart says loaded. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
+  says NOT loaded: read the status again before a live check. A result typed later than it was written (a wake kept for a later stop, or a notice parked in
+  the send queue behind a draft or a permission prompt) has this sentence read again right before it is typed (`createFreshDashboardText`; suggestion 5,
+  2026-11-30), so one delivered after the restart says loaded. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
 - **Self-deploy keeps the installed `integrate` current (2026-11-30; `refreshCopy` in `integration-lane.js`, lane option `cliCopy`, set by
   `server.js` to `~/.local/bin/integrate` or `$MYCODEBOX_BIN_DIR/integrate`).** After every pull of the live checkout (docs-only too) a plain-file
   copy that differs from `scripts/integrate` is replaced (`sh -n` first, `.bak` kept, installed by rename). A missing copy or a link is left
@@ -3531,6 +3536,12 @@ doing" and "smaller", a recommendation, "should I do them?", none built.
   and was asked the goal question again (49 repeated asks in the journal). It now keeps every pane that exists.
 
 #### Opus triages the suggestions (owner, 2026-11-27, `suggestion-triage.js`)
+
+**The 5-min sweep** (`suggestion-sweep.js`, bug-b1fc499a): retries errored or untriaged lists, then `reconsider` -> `recheck` -> `plain`;
+beside them, so a slow model call holds neither, the undelivered reminder and the backlog messages. A run is due 5 min after the last one
+began (`<state>/suggestion-sweep.json`): an overdue one starts about 30 s after a dashboard start (`GHOSTY_SUGGESTION_SWEEP_START_MS`), so
+frequent deploys cannot starve it and restarts never make it run more often. One run at a time. What was sent is saved with the item
+(`remindedAt`, `backlogTold`, saved one by one), and no backlog message goes out when the tmux list failed.
 
 **Owner rule 2026-11-30 (supersedes the doubt, floor and manager paths below):** "if technical opus does, if it is a new feature or impacts the
 frontend in terms of adding or removing i am asked". Verdicts are `<n>: YES | NO | OWNER feature|frontend|floor [proposed yes|no] - why`; Opus

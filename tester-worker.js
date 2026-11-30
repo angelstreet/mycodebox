@@ -914,5 +914,22 @@ export function createTesterWorker({
   // suggestions: those turned testers into builders that got testers of their own and stayed open.
   const judged = (name) => String(name || '').startsWith(TESTER_PREFIX) && read().some((x) => x.kind === 'verdict' && x.by === name);
 
-  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, roundDone, verdict, defer, link, runOf, doneOf, judged };
+  // What is being tested now, for the top bar's Testing tile (owner 2026-11-30): each tester started with no verdict on its latest
+  // run and not closed, and each merge whose tester waits for the dashboard restart that loads its code. A `starting` row counts like
+  // closeSilent's. Whether the tester's session still lives is the caller's to say: this file does not know it
+  function underway() {
+    const rows = read(), latestRun = new Map();
+    for (const x of rows) {
+      if (!(x.kind === 'run' && x.mode === 'live' && (x.started || x.starting) && String(x.tester || '').startsWith(TESTER_PREFIX))) continue;
+      const prev = latestRun.get(x.tester);
+      latestRun.set(x.tester, !x.starting && prev?.starting && prev.request === x.request ? { ...x, at: prev.at } : x);
+    }
+    const testers = [...latestRun.values()].filter((run) => !rows.some((x) => (x.kind === 'verdict' && x.by === run.tester && Date.parse(x.at) >= Date.parse(run.at))
+        || (x.kind === 'closed' && x.tester === run.tester && x.request === run.request)))
+      .map((r) => ({ tester: r.tester, developer: r.developer || null, repo: r.repo || '', request: r.request, since: r.at }));
+    const waiting = pendingLoads(rows).map((w) => ({ developer: w.lane?.forSession || w.lane?.session || null, repo: w.repo || '', request: w.request, since: w.at }));
+    return { testers, waiting };
+  }
+
+  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, roundDone, verdict, defer, link, runOf, doneOf, judged, underway };
 }

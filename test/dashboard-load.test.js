@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createIntegrationLane } from '../integration-lane.js';
 import { createIntegrationRoutes } from '../integration-routes.js';
@@ -93,4 +94,31 @@ test('a main-red return restated as stopped is told again; the same notice twice
   await notify({ ...r, outcome: 'main_red_stopped', reason: 'main stayed red for 24 h' }, {});
   assert.equal(sent.length, 2);
   assert.match(sent[1], /stayed red/);
+});
+
+// tester-47aedd67a4: a lane notice parked in the send queue (draft, permission prompt) was typed later with its old "has NOT loaded" sentence
+test('a lane notice parked in the send queue is typed with the dashboard sentence read at delivery', async () => {
+  const { createSendQueue } = await import('../send-queue.js');
+  const { createFreshDashboardText } = await import('../dashboard-load.js');
+  const { tmp } = await import('./helpers-tmp.js');
+  let loaded = false;
+  const fresh = createFreshDashboardText({ request: (id) => (id === 'int-1a22e0a78a9de' ? { id } : null),
+    dashboardLoad: async (r) => ({ text: dashboardText({ id: r.id, loaded, running: loaded ? 'b'.repeat(40) : 'c'.repeat(40), sha: 'a'.repeat(40), restart: 'scheduled' }) }) });
+  const old = `Integration int-1a22e0a78a9de: merged. ${dashboardText({ id: 'int-1a22e0a78a9de', loaded: false, running: 'c'.repeat(40), sha: 'a'.repeat(40), restart: 'scheduled' })} Rollback: x.`;
+  const q = createSendQueue({ file: join(tmp('dash-queue-'), 'q.json') });
+  q.enqueue({ session: 's', keys: old, by: 'integration' });
+  let held = true; const sent = [];
+  const tick = () => q.tick({ status: () => ({ state: 'idle', stall: null }), hasDraft: async () => held, deliver: async (s, e) => sent.push(await fresh(e.keys)) });
+  await tick(); assert.equal(sent.length, 0, 'parked while the prompt is open');
+  loaded = true; held = false; await tick();   // the restart ran meanwhile, then the prompt went
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /^Integration int-1a22e0a78a9de: merged\. Running dashboard: has loaded the merged code \(runs bbbbbbbbbbbb\)\. Rollback: x\.$/);
+  assert.equal(await fresh('plain note'), 'plain note');
+  assert.equal(await fresh('Running dashboard: has loaded the merged code (runs x). int-ffffffff'), 'Running dashboard: has loaded the merged code (runs x). int-ffffffff', 'unknown request: as is');
+});
+
+test('server.js reads the dashboard sentence again on both late paths', () => {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(src, /refresh: \(e\) => freshDashboardText\(e\.text/);
+  assert.match(src, /deliver: async \(s, e\) => guardedSend\(s, \{[^\n]*await freshDashboardText\(e\.keys\)/);
 });

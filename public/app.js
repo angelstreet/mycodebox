@@ -36,7 +36,7 @@ import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml, parkedNoteHtml, undeliveredRowsHtml } from '/parked-view.js';
-import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
+import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, testingModel, testingRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { buildStep } from '/build-reload.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
@@ -1818,10 +1818,35 @@ function renderIntegBar() {
   });
   syncAlertRowVisibility();
 }
-renderIntegBar(); renderDeployBanner(); renderLeaseBar();   // the idle tiles are drawn before the first data
-fetchIntegration();
-setInterval(fetchIntegration, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) fetchIntegration(); });
+// ---------- Testing tile (owner 2026-11-30): the testers at work, beside Integration and polled like it ----------
+async function fetchTesting() {
+  if (document.hidden || isPhone()) return;
+  try {
+    const r = await fetch('/api/tester/open'); if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    state.testing = { data: await r.json(), error: null };
+  } catch (err) { state.testing = { data: {}, error: err.message }; }
+  renderTestBar();
+}
+function renderTestBar() {
+  const el = $('#testBar');
+  if (!el) return;
+  const project = tileProject('ts');
+  const m = testingModel(state.testing?.data || {}, { error: state.testing?.error || null, project, projectFor: laneProject, name: displayName });
+  if (el.dataset.key === m.key) return;
+  el.dataset.key = m.key;
+  el.className = `tile ts${m.idle ? ' idle' : ''}`;
+  el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle });
+  setTilePop(el, m.idle ? null : () => projectBarHtml(m.projects, project) + (m.rows.length ? '' : noneForHtml(project)) + testingRowsHtml(m.rows), (pop) => {
+    wireProjectBar(pop, 'ts', renderTestBar);
+    for (const b of pop.querySelectorAll('[data-ts]')) b.onclick = () => { closeTilePop(); openCard(b.dataset.ts); };
+  });
+  syncAlertRowVisibility();
+}
+
+renderIntegBar(); renderTestBar(); renderDeployBanner(); renderLeaseBar();   // the idle tiles are drawn before the first data
+fetchIntegration(); fetchTesting();
+setInterval(() => { fetchIntegration(); fetchTesting(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { fetchIntegration(); fetchTesting(); } });
 
 // a small panel with the manager's open questions for one session: the text, what it recommends, the options to tap.
 // Its own id (not #attnPop): the strip redraws after each answer and must not close it before the next one.
