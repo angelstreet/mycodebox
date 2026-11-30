@@ -54,3 +54,17 @@ test('an owner item gets its everyday text in the ledger and in the list; its ow
 test('a list still being sorted does not promise that nothing is built', () => {
   assert.equal(parkedNoteHtml([{ session: 's', n: 1, text: 't', open: true }]), '');
 });
+
+test('after the last failed try the row says it was not simplified; before that it says nothing', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ledger = createSuggestions({ stateDir: dir });
+  ledger.observe('zz-hard', `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
+  ledger.triaged('zz-hard', [{ n: 1, decision: 'owner', why: 'new', proposed: 'yes' }]);
+  for (let i = 0; i < 2; i++) ledger.setPlain('zz-hard', [1], {});
+  assert.equal(ledger.ownerItems()[0].unsimplified, undefined);
+  assert.doesNotMatch(parkedRowsHtml(ledger.ownerItems()), /Not simplified/);
+  ledger.setPlain('zz-hard', [1], {});
+  assert.equal(ledger.ownerItems()[0].unsimplified, true);
+  assert.match(parkedRowsHtml(ledger.ownerItems()), /Not simplified: it could not be put in everyday words/);
+});
