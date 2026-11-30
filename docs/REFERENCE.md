@@ -4076,6 +4076,8 @@ stand-in Claude per session, a free loopback port and one Claude login (the acti
 triage jobs off. It sets `TEST_DASHBOARD_URL`, `_STATE`, `_TMUX` for the command (without one it prints them and stays) and removes
 everything on exit, Ctrl-C, SIGTERM or when its parent goes; a run killed outright is removed by the next start. Model calls cost money
 on that account. Tests import `start()` from it (`test/test-dashboard.test.js`).
+The stand-in shows typed text inside its input box, wrapped text too (2026-11-30), so a typed-draft hold can be tested as is:
+`$TEST_DASHBOARD_TMUX send-keys -t box -l 'text'`. Enter or Ctrl-U empties the box.
 The done check sends nothing while the host is loaded (load per core above 1.5; short asks above 3, or under 20% RAM available). `--idle-host`
 (`start({ idleHost: true })`, off by default) sets `GHOSTY_TEST_IDLE_HOST=1`, and that test server then reads the host as idle, so acceptance can be
 tested on a busy host. It changes only what the server reads: never set it on the live service.

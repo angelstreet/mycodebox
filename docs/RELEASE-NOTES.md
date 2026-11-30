@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The test copy of the dashboard shows typed text in its input box** — its stand-in session used to show it below the box, so a test of "do not type over a draft" read the box as empty · area: tests
+
 - **Changes to the kill and send-keys guards now wait for the manager's approval** — like the other session guard files; a test fails if a new guard module is left off that list · area: integration lane
 
 - **The kill guard also stops `killall` and `pkill` run through `xargs`** — `pgrep ... | xargs killall` used to slip past the check that blocks killing every session's processes · area: session guard

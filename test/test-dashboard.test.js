@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlin
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { loginOf, reap, parseArgs, checkSeed, start, PREFIX } from '../scripts/test-dashboard.js';
+import { typedDraft } from '../send-journal.js';
 
 const cfg = { active: 'default', accounts: [{ id: 'default' }, { id: 'a', configDir: '/x/a' }, { id: 'b', configDir: '/x/b' }] };
 
@@ -94,4 +95,36 @@ test('--idle-host is passed to the test server, and only when asked', async () =
     try { assert.equal(readFileSync(`/proc/${d.server.pid}/environ`, 'utf8').split('\0').includes('GHOSTY_TEST_IDLE_HOST=1'), idleHost); }
     finally { d.stop(); }
   }
+});
+
+test('the stand-in shows typed text inside its input box, where the draft checks read it, and a sent message leaves it empty', async () => {
+  const d = await start({ model: false });
+  try {
+    const tmux = (...a) => execFileSync(d.tmux, a, { encoding: 'utf8' });
+    const pane = () => tmux('capture-pane', '-p', '-e', '-t', 'box', '-S', '-60');
+    const bare = () => typedDraft(pane())?.replace(/\s+/g, '') ?? null;   // where a long draft wraps depends on the pane width
+    const reads = async (want, what) => {
+      for (let i = 0; i < 100 && bare() !== want; i++) await new Promise((r) => setTimeout(r, 100));
+      assert.equal(bare(), want, `${what}:\n${pane()}`);
+    };
+    await reads(null, 'empty at the start');
+    tmux('send-keys', '-t', 'box', '-l', 'owner is typing');
+    await reads('owneristyping', 'typed text');
+    tmux('send-keys', '-t', 'box', 'BSpace', 'BSpace', 'BSpace', 'Left');
+    await reads('owneristyp', 'backspace; an arrow key is not text');
+    tmux('send-keys', '-t', 'box', 'C-u');
+    await reads(null, 'Ctrl-U');
+    const long = 'word '.repeat(120);   // wraps over several rows of the 200 column pane
+    tmux('send-keys', '-t', 'box', '-l', long);
+    await reads(long.replace(/ /g, ''), 'wrapped text');
+    tmux('send-keys', '-t', 'box', 'Enter');
+    await reads(null, 'Enter');
+    for (const keys of ['a short message', long, 'first line\nsecond line']) {
+      const r = await fetch(`${d.url}/api/send/box`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ keys }) });
+      const body = await r.text();
+      assert.equal(r.status, 200, body);
+      assert.doesNotMatch(body, /stuck|mixed|queued|unsent/, body);
+      await reads(null, `sent: ${keys.slice(0, 20)}`);
+    }
+  } finally { d.stop(); }
 });
