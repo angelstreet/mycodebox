@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A script can no longer answer a question as you** — a send that only claimed to be yours closed a money question; a tap or typed number now counts only from the dashboard in your browser, and a permission question can no longer be swapped for a plain fact question · area: needs-you
+
 - **A warning before the same work is built twice** — when a suggestion is approved, the session is now told if another session has an approved fix for what looks like the same problem, and the activity log records whether a sent approval carried its complete checklist · area: harness
 
 - **A reopened task can reach the manager again** — a session accepted as final stayed muted when a tester reopened its task, so its urgent request to the manager was lost until an hourly sweep (2026-11-30). A tester reopen, a failed deploy or a not-live merge now drops the acceptance before the session is woken · area: manager

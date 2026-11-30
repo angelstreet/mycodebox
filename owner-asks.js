@@ -256,7 +256,13 @@ export async function supersedeOlder(file, session, newId, { now = new Date(), b
   if (!showable(replacement)) return refuse(report, `${newId} never passed the ask gate: nothing superseded`);
   if (String(replacement.session || '').trim() !== String(session).trim()) return refuse(report, `${newId} is a question of another session: nothing superseded`);
   // `before` (ms): only asks written before that moment; an ask with no readable time is left alone
-  const older = openAsksFromRecords(records).filter((a) => a.session === session && a.id !== newId && (before == null || Date.parse(a.at) < before) && (!match || match(a)));
+  let older = openAsksFromRecords(records).filter((a) => a.session === session && a.id !== newId && (before == null || Date.parse(a.at) < before) && (!match || match(a)));
+  // an owner_fact may be closed on inference: replacing a permission by one would open that door, so both stay
+  if (floorOf(replacement) === 'owner_fact') {
+    const kept = older.filter((a) => APPROVAL_FLOORS.has(floorOf(a)));
+    if (kept.length) refuse(report, `${newId} is an owner_fact question: ${kept.map((a) => a.id).join(', ')} (a permission) stays open`);
+    older = older.filter((a) => !kept.includes(a));
+  }
   if (!older.length) return [];
   // one appendFile per record: a single write of N lines can be chunked by the kernel, and a chunk boundary inside
   // one write is how a line ends up half-written. One record per write keeps the damage to one record.
@@ -270,6 +276,8 @@ export async function supersedeOlder(file, session, newId, { now = new Date(), b
 // floors a routine change may be filed under by mistake (a unit install, a migration made re-runnable, a permission fix)
 const ROUTINE_FLOORS = ['host_units', 'production_migration', 'credentials', 'deleting_data'];
 export const FLOORS = ['money', 'credentials', 'customers', 'deleting_data', 'host_units', 'production_migration', 'history_rewrite', 'owner_fact'];
+// every floor but owner_fact is a permission: never closed by inference
+const APPROVAL_FLOORS = new Set(FLOORS.filter((f) => f !== 'owner_fact'));
 
 // A bare internal identifier in the owner's wording: a session/integration id (int-a1b2c3d4), a commit sha
 // (7-40 hex, word-bounded so "added" is not a sha) or an ask reference (Q12). These mean nothing to the owner, so the
@@ -592,6 +600,8 @@ export async function fileDecision(file, { session = '', decision, why, undo, at
 // nothing closed the ledger line: Q245 (answered 10-29) and Q262 (answered 10-31) stayed open until the manager noticed by
 // hand, and an open ask folds that session's alerts (ask-fold.js). The send itself now records the answer. Only the exact
 // popup wording counts; a relayed "Owner answer to Q21 (relayed by the manager)" is the manager's text, not a tap.
+// `by` is whatever the request says: curl with by "owner" closed a money ask (tester, 2026-11-30). Tapped and typed answers close only with
+// ownerScreen, the server's own finding that the send came from the dashboard in the owner's browser (server.js fromOwnerUi). Default: no.
 const OWNER_ANSWER = /^Owner answer to (Q\d+) [—-] option (\S+?): ([\s\S]*)$/;
 export function ownerAnswerOf(text) {
   const m = OWNER_ANSWER.exec(String(text ?? '').trim());
@@ -599,8 +609,8 @@ export function ownerAnswerOf(text) {
 }
 
 // -> the id it closed, or null (not an owner tap, not the popup wording, or the ask is no longer open).
-export async function recordOwnerAnswer(file, { session = '', by = 'owner', text, now = new Date() } = {}) {
-  if (by !== 'owner') return null;
+export async function recordOwnerAnswer(file, { session = '', by = 'owner', ownerScreen = false, text, now = new Date() } = {}) {
+  if (by !== 'owner' || ownerScreen !== true) return null;
   const a = ownerAnswerOf(text);
   if (!a) return null;
   return withFileLock(file, async () => {
@@ -619,8 +629,8 @@ export async function recordOwnerAnswer(file, { session = '', by = 'owner', text
 // filed during; a needs-manager stop shows the session's own options, which may differ from the ask's, so it must name the id). Anything else closes nothing and returns `unmatched` for the manager. -> null | { id, option, label }
 // | { unmatched, ids }. `stop`: { status, excerpt, at } of the session at the send (manager.js stallOf), or null.
 const BARE_OPTION = /^\s*(?:option\s*)?(\d{1,2})\s*[.)]?\s*$/i;
-export async function recordOwnerTyped(file, { session = '', by = 'owner', text, stop = null, now = new Date() } = {}) {
-  if (by !== 'owner' || !session) return null;
+export async function recordOwnerTyped(file, { session = '', by = 'owner', ownerScreen = false, text, stop = null, now = new Date() } = {}) {
+  if (by !== 'owner' || ownerScreen !== true || !session) return null;
   const m = BARE_OPTION.exec(String(text ?? ''));
   if (!m) return null;
   const k = Number(m[1]);
@@ -683,7 +693,6 @@ const MOVED_ON = /^(?:done|ok|complete|completed|finished|running|waiting|merged
 // A permission (every floor but owner_fact: money, credentials, publishing, deletion, host units, ...) is given in words, never
 // inferred: Q335 (a driver restart on the owner's PC, 2026-11-29) was closed because the Mac session's next turn said
 // `running`. Such an ask stays open, gets one `moved-on-unconfirmed` line, and onHeld tells the manager to check it.
-const APPROVAL_FLOORS = new Set(FLOORS.filter((f) => f !== 'owner_fact'));
 export async function resolveMovedOn(file, session, { status = '', text = '', now = new Date(), minAgeMs = 30_000, onHeld = () => {} } = {}) {
   if (!session || !MOVED_ON.test(String(status).trim())) return [];
   const t = now instanceof Date ? now.getTime() : Number(now);

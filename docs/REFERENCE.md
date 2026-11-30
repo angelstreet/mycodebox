@@ -561,7 +561,8 @@ nothing and is reported. A session's older open questions are therefore closed w
 (`scripts/owner-ask.js`, `scripts/manager-ask.js`, the guard's auto-registration), never by a stop. An escalation to the owner or to
 the manager closes nothing: a stop carries no owner question, and a question closed by a stop id is a question the owner never
 answers (E22, 2026-10-24). The NEEDS YOU strip hides an open question only while its replacement is listed: a question whose
-replacement is gone stays visible.
+replacement is gone stays visible. A permission question is replaced only by a permission question: an `owner_fact` replacement
+(which may later close on inference) leaves it open, and the refusal is reported (2026-11-30).
 
 **A closed question is still reported** (`ask-guard.js`, `scripts/manager-ask-scan.sh`). The safety net reads the whole ledger, not
 only the open asks: a closed question is in no open set, so a question dropped with no replacement used to be invisible (E24). Both
@@ -2584,6 +2585,18 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   `waiting` alerts are folded into it (no push, no event) until the ask is answered or superseded. An unreadable ledger folds nothing.
 - **Scan:** `!! ask-superseded-open` is printed only when the superseded ask is itself still open (fixes the hourly
   "ask-superseded-open Q257 Q258" for a closed Q257).
+- **A tap or a typed number closes an ask only from the owner's screen** (2026-11-30, tester reopen: `curl` with `by:"owner"` closed a
+  money question on live code). `recordOwnerAnswer` and `recordOwnerTyped` need `ownerScreen: true` besides `by: owner`. Only the
+  send routes set it, from `fromOwnerUi` (`by` is the owner and the request carries a browser user agent that is not `HeadlessChrome`
+  plus this dashboard's `Origin`); a queued send keeps the finding made when it was queued, never one read from a request body. Every
+  other send log (voice, manager, quota, harness) leaves it false. There is no login, so this is not authentication: a program that
+  copies both headers still passes.
+- **Every way a question closes** (audit 2026-11-30): (1) tap and (2) typed number: the owner's screen, above; (3) replaced by a newer
+  question: never a permission by an `owner_fact`; (4) the owner's words (`ask-reply.js`) and (5) a session that moves on
+  (`resolveMovedOn`): `owner_fact` only for a question the owner can see; (6) its session is stopped or archived: recorded as not
+  answered, nothing approved (owner 2026-11-30); (7) `manager-ask.js --resolve`: an explicit command, not a send or an inference,
+  closes any floor and is recorded `via: manager-ask-resolve`. It has no caller check: any process on the host can run it. No code
+  reads an `answered` line as an approval.
 - **An owner tap closes its ask** (`owner-asks.js` `recordOwnerAnswer`, called from the server's send log): a send by the owner whose
   text is exactly the popup wording `Owner answer to Q<n> — option <k>: <label>` appends `{state:"answered", via:"owner-tap"}` for
   that ask if it is still open, whatever session it was typed into, and refreshes the alert fold. A manager relay
