@@ -9,7 +9,7 @@ import { createLeaseClientSync, readClientConfig, remoteInstallScript, sha256 } 
 import { tmp } from './helpers-tmp.js';
 
 const GOOD = '#!/usr/bin/env python3\nprint("new client")\n';
-function setup({ branch = 'main', dirty = false, local = 'old', remote = 'old', cfg = 'VPT_LEASE_MODE=central-through-ssh\nVPT_LEASE_SSH_TARGET=<registry-host>\n', client = GOOD } = {}) {
+function setup({ branch = 'main', dirty = false, local = 'old', remote = 'old', cfg = 'VPT_LEASE_MODE=central-through-ssh\nVPT_LEASE_SSH_TARGET=<registry-host>\n', client = GOOD, live = () => true } = {}) {
   const root = tmp('lcs-root-'), home = tmp('lcs-home-'), rhome = tmp('lcs-rhome-'), state = tmp('lcs-state-');
   fs.mkdirSync(path.join(root, 'scripts')); fs.writeFileSync(path.join(root, 'scripts', 'vpt-lease'), client);
   fs.mkdirSync(path.join(home, 'bin')); fs.mkdirSync(path.join(home, '.config', 'vpt-lease'), { recursive: true });
@@ -24,7 +24,7 @@ function setup({ branch = 'main', dirty = false, local = 'old', remote = 'old', 
     const r = spawnSync(cmd, args, { input }); return { code: r.status, stdout: String(r.stdout), stderr: String(r.stderr) };
   };
   const events = [];
-  const s = createLeaseClientSync({ root, stateDir: state, home, exec, record: async (e) => { events.push(e); }, log: { log() {}, error() {} }, now: () => new Date('2026-11-11T08:00:00Z'), enabled: () => true });
+  const s = createLeaseClientSync({ root, stateDir: state, home, exec, record: async (e) => { events.push(e); }, log: { log() {}, error() {} }, now: () => new Date('2026-11-11T08:00:00Z'), enabled: () => true, ...(live ? { live } : {}) });
   return { s, root, home, rhome, state, calls, events };
 }
 const read = (f) => fs.readFileSync(f, 'utf8');
@@ -53,6 +53,21 @@ test('never from a worktree branch or a modified client; off switch; no ssh targ
   const r = await h.s.sync();
   assert.deepEqual(r.results.map((x) => x.target), ['local']);
   assert.ok(!h.calls.some((c) => c[0] === 'ssh'));
+});
+
+// tester-f405823324 #1, tester-267f498889 #1: a copy on an unmodified main checkout passed the branch check and reached the lease host.
+test('a test copy on an unmodified main checkout installs nothing and opens no ssh: only the live dashboard does', async () => {
+  const saved = process.env.GHOSTY_STATE_DIR;
+  try {
+    process.env.GHOSTY_STATE_DIR = tmp('lcs-copy-state-');
+    for (const live of [() => false, null]) {   // null = the real default check: this test process is not the service
+      const h = setup({ live });
+      assert.deepEqual(await h.s.sync(), { skipped: 'not the live dashboard' });
+      assert.deepEqual(h.calls, [], 'no git, no ssh, nothing');
+      assert.equal(read(path.join(h.home, 'bin', 'vpt-lease')), 'old');
+      assert.equal(read(path.join(h.rhome, 'bin', 'vpt-lease')), 'old');
+    }
+  } finally { if (saved === undefined) delete process.env.GHOSTY_STATE_DIR; else process.env.GHOSTY_STATE_DIR = saved; }
 });
 
 test('a client that does not parse is never installed anywhere; the failure is a manager event', async () => {

@@ -1,6 +1,6 @@
 // Lease registry reader for ghosty: `vpt-lease list --json` (leases with ttlLeftMin, active deploys, waiters), cached 15 s.
 // `run(args)` is injected (default: DEPLOY_REGISTRY, else ssh proxmox); returns {code, stdout, stderr}.
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { join, resolve as resolvePath } from 'node:path';
 import { userInfo } from 'node:os';
 
@@ -10,15 +10,33 @@ const accountHome = () => { try { return userInfo().homedir; } catch { return nu
 export const LIVE_STATE_DIR = join(accountHome() || '/nonexistent', '.local', 'state', 'ghosty');
 // A server or script on any other state dir (a test's temp GHOSTY_STATE_DIR, a branch's tests) and no DEPLOY_REGISTRY gets a
 // registry that refuses every call: 2026-11-29 test servers (temp state, DEFAULT_ENVS, agent manager:deploy) ssh'd to proxmox and
-// finished live VPT deploys as "orphaned" after 10 min. GHOSTY_REAL_REGISTRY=1 is the explicit way for another real instance.
-export function registryRefused(env = process.env) {
-  if (env.DEPLOY_REGISTRY || env.GHOSTY_REAL_REGISTRY === '1') return null;
+// finished live VPT deploys as "orphaned". No switch lifts this (owner 2026-11-30: only the live dashboard reaches the lab lease host).
+// GHOSTY_NOT_LIVE=1 is set by markCopy for a server that is not the service, also on the live state dir.
+const onLiveStateDir = (env) => {
   // the server's own default: GHOSTY_STATE_DIR, else $HOME/.local/state/ghosty (server.js uses homedir(), i.e. $HOME)
   const dir = env.GHOSTY_STATE_DIR || (env.HOME ? join(env.HOME, '.local', 'state', 'ghosty') : LIVE_STATE_DIR);
-  if (resolvePath(dir) === LIVE_STATE_DIR) return null;
-  return `no deploy registry for state dir ${dir}: only ${LIVE_STATE_DIR} reaches proxmox (set DEPLOY_REGISTRY, or GHOSTY_REAL_REGISTRY=1)`;
+  return { dir, live: resolvePath(dir) === LIVE_STATE_DIR };
+};
+export function registryRefused(env = process.env) {
+  if (env.DEPLOY_REGISTRY) return null;
+  if (env.GHOSTY_NOT_LIVE === '1') return 'no deploy registry: this server is a copy, the running ghosty-sessions service is another process (set DEPLOY_REGISTRY to a fake)';
+  const { dir, live } = onLiveStateDir(env);
+  return live ? null : `no deploy registry for state dir ${dir}: only ${LIVE_STATE_DIR} reaches proxmox (set DEPLOY_REGISTRY)`;
 }
 
+// The pid of the running dashboard service, or null when systemd cannot say (no unit, not running).
+export function serviceMainPid(exec = execFileSync) {
+  try { const n = Number(String(exec('systemctl', ['show', '-p', 'MainPID', '--value', 'ghosty-sessions'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] })).trim()); return n > 0 ? n : null; } catch { return null; }
+}
+// server.js calls this at start. Only a positive answer marks a copy: when systemd cannot say, the state dir rule stands, so a
+// failed systemctl never cuts the live dashboard off. The mark is an env var so the scripts a copy spawns are refused too.
+export function markCopy({ env = process.env, pid = process.pid, mainPid = serviceMainPid() } = {}) {
+  if (mainPid && mainPid !== pid) env.GHOSTY_NOT_LIVE = '1'; else delete env.GHOSTY_NOT_LIVE;
+}
+// Installing or replacing the lease client needs proof, not the benefit of the doubt: this process IS the service, on the live state dir.
+export function isLiveDashboard({ env = process.env, pid = process.pid, mainPid = serviceMainPid() } = {}) {
+  return !env.DEPLOY_REGISTRY && env.GHOSTY_NOT_LIVE !== '1' && onLiveStateDir(env).live && mainPid === pid;
+}
 
 // DEPLOY_REGISTRY is the registry whenever it is set: it lifts the refusal above, so a reader that still ran ssh would reach the
 // real one from a test. null = not set. A value that is no command throws: never fall back to ssh.

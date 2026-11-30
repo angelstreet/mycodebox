@@ -9,6 +9,19 @@ export const checksSkip = (name, env = process.env) => /^zz-/.test(String(name))
 // shows them again, to test notifications on a temp server.
 export const noticeSkip = (session, env = process.env) => /^zz-/.test(String(session || '')) && env.GHOSTY_ZZ_NOTIFY !== '1';
 
+// A throwaway session never costs the manager anything (2026-11-30: test stops reached its feed, it spent turns answering "nothing to
+// answer", and they ran model calls). No feed event (so no wake, no wake annotation, no unanswered-stop reminder) and no model call on its
+// stop (Jev, router shadow, triage, owner-stop check). The stall log, the card and the dashboard are unchanged.
+// GHOSTY_ZZ_MANAGER=1 turns all of it back on, to test the manager path on a temp server.
+export const managerSkip = (session, env = process.env) => /^zz-/.test(String(session || '')) && env.GHOSTY_ZZ_MANAGER !== '1';
+
+// A feed event is dropped only when every session it is about is a throwaway one. A filed bug stays: it is about the code, not the test session.
+export function managerSkipEvent(event, env = process.env) {
+  if (/:bug$/.test(String(event?.key || ''))) return false;
+  const sessions = eventSessions(event);
+  return sessions.length > 0 && sessions.every((s) => managerSkip(s, env));
+}
+
 // Keys that name the check first and the session after it ("done-but-failed:<session>"); every other key is "<session>:<kind>".
 const CHECK_FIRST = /^(?:(?:suggestions?|goal-check|done-check|worker-auto-close[d]?)(?:-[\w-]+)?|done-but-failed|time-box|proof-risk|reflection-relay|job:unseen|health:session-closed)$/;
 

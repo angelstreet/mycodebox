@@ -8,6 +8,18 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **An open session card no longer misses a screen update** — when a request (not the 1 s refresh) was first to read a changed screen, an open card kept the old text until the screen changed again; every read now sends what it finds, once, and without waiting for the other 1 s jobs · area: dashboard
 
+- **`page rm <slug>` removes one page, and nothing else** — `rm` joins `page remove`; a second argument now removes nothing (it was silently ignored) and a slug whose folder is a link or a file is refused · area: pages
+
+- **An approved suggestion only counts as built when there is proof** — an accepted "done" used to mark every approved suggestion as built, including one that never reached its session. Now it must be a checked line of the finished work; otherwise it stays open and the manager is told once. · area: suggestions
+
+- **A "needs manager" card says why** — the card header only said "needs manager" and the pane had to be read for the reason (the board row already showed it); the reason now sits under the header of the grid and full card · area: dashboard
+
+- **Test sessions no longer reach the manager** — a throwaway test session now adds nothing to the manager's event feed, so the manager is not woken or reminded about it, and its stops make no model call; a bug it files is still sent · area: manager
+
+- **An open bug can get a note** — `found-bug --note <id> "text"` adds what was learned (manual steps, a new clue) without resolving the bug; `found-bug list` and the bug-drain worker show it (installed copies: `found-bug --self-update`) · area: bugs
+
+- **A test copy of the dashboard cannot reach the lab lease host** — only the running service reads the lab lease registry or installs the lease client there; a copy started from the main code, by hand or with the old override switch is refused · area: lease
+
 - **A script that leaves out its name is no longer taken for you** — a send with no sender name counts as yours only when the dashboard itself made it (a real browser on this dashboard's page; the origin header alone, a copied browser name alone and a headless browser do not count). Anything else is logged as `unnamed`: it waits while your unsent text is in the box, closes no question of yours, answers no suggestion and accepts no result. The voice answer route follows the same rule · area: dashboard
 
 - **The load check and a live deploy say what they mean** — `codebox-spawns` states that its counts are minimums (`at least N`, `--json` field `note`), and once a self-deploy is live the first line of `integrate status` shows "live since HH:MM:SS UTC" in place of "restart pending" / "restart scheduled". · area: host

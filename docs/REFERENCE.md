@@ -441,8 +441,16 @@ API sends, the send queue, pending-wake notes and integration results are not co
 
 **Notices about `zz-` sessions never reach the owner (2026-11-30).** A push, summary-digest item or notification-list entry about a `zz-*`
 session is hidden: not sent, not queued, not listed, and an item already queued is dropped at
-the next digest. The session is the one the notice names (its `session`, its owner question, its `?s=` link, else its alert key). Manager
-events are unchanged. `GHOSTY_ZZ_NOTIFY=1` in the server's environment shows them again, to test notifications on a temp server.
+the next digest. The session is the one the notice names (its `session`, its owner question, its `?s=` link, else its alert key).
+`GHOSTY_ZZ_NOTIFY=1` in the server's environment shows them again, to test notifications on a temp server.
+
+**`zz-` sessions never reach the manager (2026-11-30, `managerSkip` in `check-guard.js`).** Before this, a test session's stops were lines in
+the manager's event feed (each with a wake annotation), the manager answered them with "nothing to answer" decisions, an unanswered one was
+typed back to it as a reminder, and the stop itself could call Jev (or its MiniMax fallback) and the AI triage. Now an event whose sessions are all `zz-*`
+is not written to `manager-events.jsonl` (so no wake, no annotation, no reminder), and a `zz-*` stop makes no model call: Jev, router shadow,
+AI triage, the merge / push / deploy evaluation and the owner-stop check. A filed bug (`<session>:bug`) is still sent: it is about the code.
+The stall log (`stalls.jsonl`, `escalated` rows included), the card and the dashboard are unchanged. `GHOSTY_ZZ_MANAGER=1` in the server's
+environment turns the manager path back on, to test it on a temp server.
 
 **Non-owner sends are gated on a live agent.** Any sender other than `owner` (`POST /api/send/:session`,
 `/api/send-many`, `/api/session-meta/:session`) gets a 409 when the pane has no claude / codex / minimax process —
@@ -2501,7 +2509,13 @@ holders: the holders that are neither a session nor a platform agent).
   `lease-actions.jsonl` (`type: unused-grant`). Tests: `test/lease-abandoned-waiter.test.js`, `test/lease-holder-reaper.test.js`.
   Idle release (`idleHolders`, `type: idle-release`, `manager.json` `leaseIdleRelease` dry|live|off, code default dry, live on codebox since 2026-11-12; `GHOSTY_IDLE_RELEASE_MIN`) and the immediate
   free-equivalent answer to a stop (`leaseNudge.answerStop`): idle Mac holder release (`idleMacHolders`, `leaseMacIdleRelease`) and the `chat-cannot-take-note` journal line: see docs/LEASE-RULES.md. Replay: `scripts/lease-idle-replay.js`, test `test/lease-idle-replay.test.js`.
-- **The installed client follows main (bug-fb46a741).** `lease-client-sync.js` runs 30 s after the dashboard starts from the live checkout on `main`
+- **Only the live dashboard reaches the lab lease host (owner 2026-11-30).** The lease reads, the deploy runner and the client install refuse on any
+  state dir but the account's `~/.local/state/ghosty` (`registryRefused`, leases.js; a test sets `DEPLOY_REGISTRY` to a fake). No switch lifts
+  this (`GHOSTY_REAL_REGISTRY` is gone). A server whose pid is not the `ghosty-sessions` systemd `MainPID` while the service runs is a copy, also on
+  the live state dir: `markCopy` sets `GHOSTY_NOT_LIVE=1` for it and the scripts it spawns. When systemd cannot say, reads keep the state dir rule;
+  the client install needs proof (`isLiveDashboard`: this process is the `MainPID`, live state dir, no `DEPLOY_REGISTRY`), else it is skipped
+  before any git or ssh call. Tests: `test/registry-guard.test.js`, `test/lease-client-sync.test.js`.
+- **The installed client follows main (bug-fb46a741).** `lease-client-sync.js` runs 30 s after the live dashboard starts from its checkout on `main`
   with `scripts/vpt-lease` unmodified (so after every self-deploy): a `~/bin/vpt-lease` or registry-host copy whose sha256 differs is replaced (backup
   `<target>.bak-<UTC stamp>`, `python3` syntax check, `chmod 755`, atomic rename). Journal `lease-client-sync.jsonl`; a failed install is a
   `lease:client-sync` manager event and leaves the old copy. Rollback: `mv <target>.bak-<stamp> <target>`. `GHOSTY_LEASE_CLIENT_SYNC=off` disables it.
@@ -2598,7 +2612,9 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   `settings.json`). `page publish <file.html|file.md|folder> [--slug s] [--title t] [--asset f ...]` copies the page into
   `<state>/pages/<slug>/site/` (Markdown rendered to a phone-width HTML page; files the page names by a relative path are copied beside it; a folder
   is copied whole, dot files and symlinks skipped; 200 files / 50 MB at most) with `meta.json` (`title`, `session`, `account`, `version`, times), and
-  prints `<PUBLIC_URL>/p/<slug>/`. `page remove <slug>` takes a page down (its URL then answers 404). The slug defaults to the file name, or the folder name for a folder or a lone `index.html` / `index.md`
+  prints `<PUBLIC_URL>/p/<slug>/`. `page rm <slug>` (or `page remove`) takes one page down (its URL then answers 404). It takes
+  exactly one argument, the exact slug of a published page: no path, URL, pattern or prefix, a second argument removes nothing, and a slug whose
+  folder is a link or a file is refused, so nothing outside `<state>/pages/` is ever deleted. The slug defaults to the file name, or the folder name for a folder or a lone `index.html` / `index.md`
   (2026-11-28: every `index.md` had shared the slug `index`, so a second one replaced the first). The same slug again replaces the files atomically: the URL stays. `page list`, `page url <slug>`.
   Routes: `GET /p/` (the list, server-made, no script; More menu > Pages), `GET /p/<slug>/<path>`, `GET /api/pages` (`{ base, pages }`).
   HTML and SVG there and under `/files/` carry `PAGE_CSP`: `sandbox` without `allow-same-origin` (opaque origin) plus `connect-src 'none'`,
@@ -2931,6 +2947,9 @@ Goal first, verification last (owner 2026-11-11; `docs/GOAL-RULE.md`, kept equal
 - **Done only with nothing open** (owner 2026-11-12): `done` needs `leftovers none` and `unverified none` in its closing review, bare (or `none (checked: <what>)`): anything else after none, like "none for me (...)" or "none beyond ...", counts as open (2026-11-28). A filed bug is not a finished task and an unverified item is a check not made: finish it, verify it, or end on the word that is true (`running`, `waiting`, `needs-manager`, `blocked`, `failed` with cause and plan). A bug outside the task, or one whose found-bug claim another live session holds (that work is theirs: do not claim or fix it), goes in `bugs: reported <id>` and does not hold the line. A `done` line with anything open is sent back. **The manager or the owner already moved or accepted an open item** (2026-11-29): do not take it back, redo it or reword the line; end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`. Only the record ends the pushes (REFERENCE "Accepted final result"), never a typed "accepted".
 
 - **`waiting`** on the dashboard (`public/state.js` `isSystemWait`, owner 2026-11-28): a finished turn whose closing line is `STATUS: waiting` reads as working (green), never the blue done, whatever it waits for outside itself; a queued deploy stays violet, and a line that asks the owner for something is not covered.
+- **Why a session needs the manager** (dashboard): `manager.js` `stallOf` sends `stall.managerAsk` in the status frame (needs-manager only, cut to
+  600 characters); `public/state.js` `managerReasonOf` shows it on the board row, in the sidebar dot's hover text and, since 2026-11-30, as a
+  line under the "needs manager" header of the grid and full card (2 lines, 4 in the full card; hover for the whole text).
 - **`failed`** (`stall.js`): case `needs_manager` with `failed: true` and `managerAsk: goal not achieved: ...`: a manager event and the manager
   LED, never a finished turn, never parked as one (`status-honesty.js` `failedOf` parses why / tried). The Mac Stop hook posts the text and the
   server parses it the same way. `scripts/manager-status-scan.sh` lists `failed` lines.
@@ -3044,6 +3063,12 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
   `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
   manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
+- **Built needs evidence (owner, 2026-11-30):** an accepted done alone marks nothing built. When the reflection question follows it,
+  an approved item becomes `built` (with `proof: {at, line, done}`) only if it is a Done-when line of the accepted goal and that line's
+  `Verification:` row is `pass` (`suggestions.js` `provenItems`). Any other item approved before that done (never sent, beyond a round's
+  8 lines, a replaced goal, a `dropped` row) is marked `missed`: it stays unbuilt and joins `backlog` (`missed: true`) while its session
+  still runs, with the same single manager event. A later round that takes the item as a line clears the mark. A session's own
+  "built and merged" listing still records an unanswered or parked item as built, as before. Items marked built earlier are not rechecked.
 
 #### No done while a suggestion has no yes / no (owner, 2026-11-26, `suggestions.js`)
 
@@ -3395,6 +3420,13 @@ bug-e1c49ec8 was fixed twice in parallel (a Mac session and a worker, same test 
 ("claimed by X until T: do not fix it in parallel"); a resolved bug cannot be claimed; a resolve ends the claim. `found-bug list` and
 `GET /api/bugs` show `claim: { by, at, until }`. Workers, the manager and Mac sessions claim before they start (the STATUS vocabulary sentence
 carries it; the send-back text asks the filer to claim). `CLIENT_SCRIPTS_VERSION` 3: Mac copies update with `found-bug --self-update`.
+
+**Notes on open bugs (owner 2026-11-30, `CLIENT_SCRIPTS_VERSION=15`).** `found-bug --note <id> "text" [--session NAME]` (`POST
+/api/bugs/<id>/note`, loopback or an integrate client, which signs as `mac-<client>`) adds what was learned to a bug without resolving
+it, such as manual steps. Open bugs only (a resolved one is refused; its resolve takes `--note`). Line breaks are kept, secrets are
+redacted, over 1500 characters or 20 notes is refused, never cut, and the same text is stored once. Not queued when the manager is
+unreachable (exit 5, run it again). `found-bug list` prints the notes under the bug, `GET /api/bugs` returns `notes: [{ by, at, text }]`,
+and the bug-drain worker's brief and floor check read them.
 
 ### Found bugs: enforcement and reach (owner, 2026-10-28)
 
