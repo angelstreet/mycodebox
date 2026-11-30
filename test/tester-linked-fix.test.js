@@ -56,7 +56,7 @@ test('linked: the tester is shown the failure, and only its pass with --confirms
   assert.deepEqual(taskLinesOf(brief), ['a draft is held while the command list is open'], 'the other task adds no Done-when line');
   const r = await w.verdict({ request: fixReq.id, by: testerName(fixReq), verdict: 'pass', confirms: OLD, proof: 'line 1 held; the old failure is gone' });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.closedLinked, [{ task: OLD, line: '1' }]);
+  assert.deepEqual(r.body.closedLinked, [{ task: OLD, line: '1', failures: ['int-1a2290000000aaaaa'] }]);
   assert.equal(tasks.openReopen(OLD), null);
   const row = tasks.history(OLD).at(-1);
   assert.deepEqual([row.kind, row.from, row.session, row.request], ['linked-pass', FIX, testerName(fixReq), fixReq.id]);
@@ -75,7 +75,7 @@ test('linked: no merge of the fixing task is skipped as unrelated', async () => 
   await w.onLane(first, FINAL);
   await w.verdict({ request: first.id, by: testerName(first), verdict: 'pass', proof: 'what was run and seen' });
   assert.match((await w.onLane(req('int-1a2290000000ddddd', FIX, 'dev-fix'), FINAL)).skipped, /^unrelated merge/);
-  linked = [{ link: { fixes: OLD, line: '1', lineText: 'x' }, reopen: { request: 'int-old' } }];
+  linked = [{ link: { fixes: OLD, line: '1', lineText: 'x' }, reopens: [{ request: 'int-old' }] }];
   const run = await w.onLane(req('int-1a2290000000eeeee', FIX, 'dev-fix'), FINAL);
   assert.ok(!run.skipped, run.skipped);
 });
@@ -141,3 +141,63 @@ test('who may link, and to what', async () => {
   assert.equal(link({ fixes: 'T-261130-cccccc' }).status, 409);
   assert.equal(link({ task: 'T-261130-cccccc' }).status, 404);
 });
+
+test('a line reopened several times: the tester and the link reply get every failure, and a close takes them all', async () => {
+  const { tasks, fixReq, link, w, briefs, test1 } = await world();
+  const second = 'the same draft is submitted after a slash command';
+  await test1(req('int-1a2290000000aaaab', OLD, 'dev-old'), { verdict: 'reopen', line: '1', proof: second });
+  const l = link();
+  assert.equal(l.body.count, 2);
+  assert.deepEqual(l.body.closes.map((f) => [f.request, f.proof]), [['int-1a2290000000aaaaa', FAILURE], ['int-1a2290000000aaaab', second]]);
+  await w.onLane(fixReq, FINAL);
+  const brief = briefs[testerName(fixReq)];
+  assert.ok(brief.includes('failure 1 of 2') && brief.includes('failure 2 of 2') && brief.includes(FAILURE) && brief.includes(second));
+  assert.deepEqual(taskLinesOf(brief), ['a draft is held while the command list is open']);
+  // seen after the briefing: the confirmation does not cover it
+  await test1(req('int-1a2290000000aaaac', OLD, 'dev-old'), { verdict: 'reopen', line: '1', proof: 'a third failure, after the briefing' });
+  const r = await w.verdict({ request: fixReq.id, by: testerName(fixReq), verdict: 'pass', confirms: OLD, proof: 'both listed failures are gone' });
+  assert.deepEqual(r.body.closedLinked, [{ task: OLD, line: '1', failures: ['int-1a2290000000aaaaa', 'int-1a2290000000aaaab'] }]);
+  assert.deepEqual(r.body.linkedStillOpen, [OLD]);
+  assert.deepEqual(tasks.openReopens(OLD).map((o) => o.request), ['int-1a2290000000aaaac']);
+});
+
+test('the manager closing after the pass is told every failure that went with it', async () => {
+  const { tasks, fixReq, link, test1 } = await world();
+  await test1(req('int-1a2290000000aaaab', OLD, 'dev-old'), { verdict: 'reopen', line: '1', proof: 'a second way it is submitted' });
+  await test1(fixReq, { verdict: 'pass' });
+  const l = link({ session: '', by: 'manager-agent' }, { manager: true });
+  assert.deepEqual([l.body.closed, l.body.count], [true, 2]);
+  assert.equal(tasks.openReopen(OLD), null);
+});
+
+test('preview: the same checks and list, nothing recorded or closed', async () => {
+  const { tasks, fixReq, link, test1 } = await world();
+  await test1(fixReq, { verdict: 'pass' });
+  const rows = () => [OLD, FIX].map((id) => tasks.history(id).length);
+  const before = rows();
+  const mine = link({ session: '', by: 'manager-agent', preview: true }, { manager: true });
+  assert.deepEqual([mine.status, mine.body.preview, mine.body.closed, mine.body.wouldClose, mine.body.count], [200, true, false, true, 1]);
+  assert.equal(mine.body.closes[0].proof, FAILURE);
+  assert.equal(link({ preview: true }).body.wouldClose, false, 'the developer\'s link only records');
+  assert.equal(link({ session: 'tester-1', preview: true }).status, 403);
+  assert.deepEqual(rows(), before);
+  assert.ok(tasks.openReopen(OLD));
+  assert.equal(link({ session: '', by: 'manager-agent' }, { manager: true }).body.closed, true);
+});
+
+test('task-link: --preview is sent whatever its place; an unknown argument sends nothing', async () => {
+  const { createServer } = await import('node:http');
+  const { execFile } = await import('node:child_process');
+  const got = [];
+  const server = createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { got.push(JSON.parse(b)); res.end('{"ok":true}'); }); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const run = (...args) => new Promise((r) => execFile(process.execPath, ['scripts/task-link', ...args],
+    { env: { PATH: process.env.PATH, GHOSTY_URL: `http://127.0.0.1:${server.address().port}` } }, (err) => r(err ? err.code : 0)));
+  try {
+    assert.equal(await run('--fixes', OLD, '--preview', '--by', 'manager-agent', '--why', WHY), 0);
+    assert.deepEqual([got[0].preview, got[0].by, got[0].why], [true, 'manager-agent', WHY]);
+    for (const bad of ['--dry-run', '--preveiw', 'preview']) assert.equal(await run('--fixes', OLD, '--why', WHY, bad), 2, bad);
+    assert.equal(got.length, 1);
+  } finally { server.close(); }
+});
+

@@ -107,10 +107,20 @@ test('no workers by default: prompt rule, -K opt-in, refusal from a session with
   r = run('-x', '-n', 'cb-w', '-d', work, '-K', '-t', 'x');
   assert.match(fs.readFileSync(path.join(home, 'handovers', 'cb-w.prompt.md'), 'utf8'), /\*\*Workers\*\*/);
   assert.match(launch('cb-w'), /export CBSESSION_WORKERS_OK=1\ncd /);
-  const env = (extra) => ({ PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state'), ...extra });
+  // TMUX_TMPDIR: if the refusal ever broke, the real start below could not reach the host's tmux server
+  const env = (extra) => ({ PATH: process.env.PATH, HOME: home, TMUX_TMPDIR: home, GHOSTY_STATE_DIR: path.join(home, 'state'), ...extra });
   const go = (extra, ...a) => spawnSync('bash', [SCRIPT, ...a], { encoding: 'utf8', env: env(extra) });
-  r = go({ CBSESSION_PARENT: 'boss' }, '-x', '-n', 'cb-c1', '-d', work, '-t', 'x');
+  r = go({ CBSESSION_PARENT: 'boss', CBSESSION_CAP: 'off' }, '-n', 'cb-c0', '-d', work, '-t', 'x');
   assert.equal(r.status, 2); assert.match(r.stderr, /was not started with workers allowed/);
+  assert.ok(!fs.existsSync(path.join(home, 'handovers', 'cb-c0.prompt.md')));
+  // its dry run works and leaves the files of a real session of that name alone
+  const kept = path.join(home, 'handovers', 'cb-c1.prompt.md');
+  fs.writeFileSync(kept, 'Goal: the real one.\n');
+  r = go({ CBSESSION_PARENT: 'boss', TMPDIR: home }, '-x', '-n', 'cb-c1', '-d', work, '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, new RegExp(`^launch: ${home}/cbsession-dry\\.\\w+/cb-c1\\.launch\\.sh$`, 'm'));
+  assert.equal(fs.readFileSync(kept, 'utf8'), 'Goal: the real one.\n');
+  assert.ok(!fs.existsSync(path.join(home, 'handovers', 'cb-c1.launch.sh')));
   assert.equal(go({ CBSESSION_PARENT: 'boss', CBSESSION_WORKERS_OK: '1' }, '-x', '-n', 'cb-c2', '-d', work, '-t', 'x').status, 0);
   assert.equal(go({ CBSESSION_PARENT: 'boss' }, '-x', '-A', '-n', 'cb-c3', '-d', work, '-t', 'x').status, 0);
 });

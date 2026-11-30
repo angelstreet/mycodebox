@@ -34,7 +34,8 @@
 #   -N  no worktree: start in DIR itself
 #   -R  T-id: this session fixes that reopened task and keeps its id (writes `Reopens task: T-id` into the prompt; a brief may carry the
 #       line itself). The tester's verdict then lands on the old record and can close its reopen. Refused (exit 2) when it has no open reopen
-#   -x  dry run: print the launch command (and the worktree step), start nothing
+#   -x  dry run: print the launch command (and the worktree step), start nothing; also allowed from a session without -K (its files
+#       then go to a temp dir, not ~/handovers)
 #   -F  allow Fable: without it `-m fable` starts on Opus (token audit 2026-11-28: Fable by exception, manager-approved;
 #       CBSESSION_ALLOW_FABLE=1 does the same). Claude sessions also get CLAUDE_CODE_SUBAGENT_MODEL=sonnet (subagents on
 #       Sonnet) unless the model is Haiku or CBSESSION_SUBAGENT_MODEL says otherwise (empty or "inherit" = leave unset).
@@ -110,7 +111,11 @@ if [ "$PROV" = claude ] && command -v node >/dev/null 2>&1; then
 $C1H"
 fi
 # No workers by default (owner 2026-11-13): a session started by cbsession exports CBSESSION_PARENT (and CBSESSION_WORKERS_OK=1 with -K).
-if [ -n "${CBSESSION_PARENT:-}" ] && [ "${CBSESSION_WORKERS_OK:-}" != 1 ] && [ "$AUTOMATION" = 0 ]; then
+# A dry run (-x) starts nothing, so it is allowed; its files go to a throwaway dir: ~/handovers/<name>.* belong to real sessions
+# (the server reads a session's goal from the prompt file).
+NOWORKERS=0
+if [ -n "${CBSESSION_PARENT:-}" ] && [ "${CBSESSION_WORKERS_OK:-}" != 1 ] && [ "$AUTOMATION" = 0 ]; then NOWORKERS=1; fi
+if [ "$NOWORKERS" = 1 ] && [ "$DRY" != 1 ]; then
   echo "cbsession: refused: session '$CBSESSION_PARENT' was not started with workers allowed (owner 2026-11-13: a session does all the work itself). Do the work yourself; the owner or the brief must say 'workers: allowed' (cbsession -K) first." >&2; exit 2
 fi
 tmux has-session -t "=$NAME" 2>/dev/null && { echo "cbsession: tmux session '$NAME' already exists" >&2; exit 1; }
@@ -147,7 +152,7 @@ if [ "$NOWT" != 1 ] && [ -n "$TOP" ] \
   case $NAME in *-daily-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) [ "$DRY" = 1 ] || node "$(dirname "$(readlink -f "$0")")/prune-daily-worktrees.js" "$TOP" "$NAME" >&2 || true;; esac
 fi
 
-H="$HOME/handovers"; mkdir -p "$H"; P="$H/$NAME.prompt.md"; L="$H/$NAME.launch.sh"
+H="$HOME/handovers"; [ "$NOWORKERS" = 1 ] && H=$(mktemp -d "${TMPDIR:-/tmp}/cbsession-dry.XXXXXX"); mkdir -p "$H"; P="$H/$NAME.prompt.md"; L="$H/$NAME.launch.sh"
 # Rules once (TASK-239 audit 2026-11-15): when the repo's AGENTS.md already carries the harness rules (STATUS table, goal rule,
 # fix-first / found-bug, closing review) the brief points to it instead of repeating them: 734 of the 832 words of the two rule
 # blocks were verbatim in the AGENTS.md the brief tells the session to read. A repo whose AGENTS.md lacks one of the four

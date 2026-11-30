@@ -8,6 +8,30 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **When an agent needs you, it says it in plain words** — your screen and phone show what happened, what to decide, each choice, the recommended one and what happens if you do nothing; technical text is sent back to the agent first, an answered suggestion question stops asking for you, and lines meant for the manager say they are not for you · area: needs-you
 
+- A device that connects to the dashboard directly counts as the owner only when it is on the approved device list (`owner-devices.json` in the state dir); viewing and sending still work from any device, and the Serve address is unchanged · area: needs-you
+
+- **A fix link can be previewed** — the manager or owner can see which earlier failures it would clear before anything is recorded or cleared; a mistyped option now stops the command · area: harness
+
+- **The sender check covers every address of this machine** — a local session could still use another name by calling the dashboard on a different address; those calls and the "Decided for you" undo are now checked too, except through the Tailscale web address · area: send
+
+- **mycodebox ships first and tests after** — the merge lane no longer runs the test suite before a mycodebox merge, so a fix is live about a minute after its turn; the tests run right after the deploy instead, and a red run sends the change back to its session to fix forward · area: integration
+
+- **A mycodebox deploy no longer fails when two git fetches collide** — the live checkout's fetch is tried again after a ref-lock race instead of refusing the deploy · area: integration
+
+- **Approved suggestions say who approved them, and you can say yes or no** — rows read only "Not delivered", so it looked like they waited for you with no buttons; each now names the approver, and any approval that is not yours has Yes (keep) and No (drop) until it reaches its session · area: dashboard
+
+- **The `cbsession -x` dry run works in sessions that may not start workers** — a tester can now check the launch command; real starts are still refused, and such a dry run writes to a temp folder, not over a session's own prompt files · area: harness
+
+- **Linking a fix shows every earlier failure it will clear** — the follow-up's tester and the link reply now list them all, and a tester's pass no longer clears a failure that arrived after it was briefed · area: harness
+
+- **A builder stays open while its code is unchecked** — it was still closed after six hours when its tester said nothing or never started; it now stays until the code gets a verdict, and the manager is told at once about a failed start · area: testing
+
+- **A later change that adds a code file is tested again** — after an earlier pass, a merge that only added new code got no tester, though a new file can change how things behave; new docs and tests are still skipped · area: testing
+
+- **A session waiting on its integration hears the result within a minute** — a result kept back because the session read as busy now goes in once the session has sat idle at its prompt for a minute, instead of after 5; a held one is logged with the reason · area: integration
+
+- **No "needs you" pop-up for a question its starter answers** — the dashboard's toast and browser notification now follow the NEEDS YOU list, so a session asking its starter (or the manager) no longer pops "needs you" on your screen · area: dashboard
+
 - **Copied browser details no longer make a script count as you** — a script on the dashboard's own machine that faked them closed a money question; an answer or approval now counts only from another device, directly or through Tailscale's proxy (a browser on that machine itself needs `GHOSTY_OWNER_LOCAL=allow`) · area: needs-you
 
 - **Testers get a ready-made test dashboard** — one command starts a separate copy with a model login and a stand-in session and removes it afterwards, so testers no longer build their own · area: testing

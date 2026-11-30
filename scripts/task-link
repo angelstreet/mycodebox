@@ -1,23 +1,31 @@
 #!/usr/bin/env node
 // Link a follow-up task to the task whose tester reopen it fixes (tester-worker.js link). The link alone closes nothing: the follow-up's
-// tester is shown the failure, and its pass with --confirms <task> closes that reopen.
+// tester is shown the failure, and its pass with --confirms <task> closes that reopen. The reply's `count` and `closes` list every
+// failure of that line, all closed together.
 //   scripts/task-link --fixes T-yymmdd-xxxxxx [--line <n>] --why "<how it fixes it>"      from the fixing task's session, before integrate request
 //   scripts/task-link --task T-followup --fixes T-original [--line <n>] --why "..." --by manager-agent
 // --task defaults to the task of the tmux session it runs in. The manager or the owner linking after the follow-up passed closes the
-// reopen at once. Loopback: GHOSTY_URL or 127.0.0.1:$PORT|7777.
+// reopen at once: run it with --preview first, which makes the same checks, lists what that link would close (`wouldClose`, `closes`)
+// and records nothing. Any other unknown argument is refused: a mistyped preview must not link. Loopback: GHOSTY_URL or 127.0.0.1:$PORT|7777.
 import { execFileSync } from 'node:child_process';
 
 const a = process.argv.slice(2), o = {};
-for (let i = 0; i < a.length; i++) { const m = /^--([a-z-]+)$/.exec(a[i]); if (!m) continue; o[m[1]] = a[++i]; }
-if (!o.fixes || !o.why || a.includes('--help')) {
-  console.error('usage: task-link --fixes <T-id> [--line <n>] --why "<how it fixes it>" [--task <fixing T-id>] [--by manager-agent]');
+let unknown = '';
+for (let i = 0; i < a.length; i++) {
+  if (a[i] === '--preview') o.preview = true;
+  else if (/^--(task|fixes|line|why|by)$/.test(a[i])) o[a[i].slice(2)] = a[++i];
+  else unknown ||= a[i];
+}
+if (!o.fixes || !o.why || unknown) {
+  if (unknown && unknown !== '--help') console.error(`unknown argument ${unknown}: nothing sent`);
+  console.error('usage: task-link --fixes <T-id> [--line <n>] --why "<how it fixes it>" [--task <fixing T-id>] [--by manager-agent] [--preview]');
   process.exitCode = 2;
 } else {
   let session = '';
   if (process.env.TMUX) { try { session = execFileSync('tmux', ['display-message', '-p', '#S'], { encoding: 'utf8' }).trim(); } catch { /* none */ } }
   const url = `${(process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '')}/api/tasks/link`;
   const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ task: o.task, fixes: o.fixes, line: o.line, why: o.why, by: o.by, session }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+    body: JSON.stringify({ task: o.task, fixes: o.fixes, line: o.line, why: o.why, by: o.by, preview: o.preview, session }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
   console.log(await res.text());
   process.exitCode = res.ok ? 0 : 1;
 }

@@ -551,6 +551,18 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     return Object.entries(st.s).filter(([session]) => isMacSession(session)).flatMap(([session, r]) => (r.items || []).filter((i) => unbuiltYes(i) && wait(i)).map((i) => row(session, i)))
       .concat((st.backlog || []).filter((b) => isMacSession(b.session) && !b.closed && wait(b)).map((b) => row(b.session, b)));
   }
+  // The owner's yes / no on an approval that is not theirs and has not arrived (owner 2026-11-30). yes: it is now the owner's; no: dropped.
+  // -> the item, or null (delivered, closed, already the owner's)
+  function ownerReview(session, n, a) {
+    const i = rec(session)?.items?.find((y) => y.n === Number(n) && unbuiltYes(y))
+      || (st.backlog || []).find((y) => y.session === session && y.n === Number(n) && !y.closed);
+    if (!isMacSession(session) || !i || i.delivered || i.by === 'owner' || (a !== 'yes' && a !== 'no')) return null;
+    const approvedBy = i.by;
+    if (a === 'no') return closeItem(session, n, { outcome: 'dropped', why: `the owner said no on the dashboard (approved by ${approvedBy})`, by: 'owner' });
+    Object.assign(i, { by: 'owner', approvedBy, answeredAt: now() });
+    note({ session, n: i.n, ownerKept: true, approvedBy, by: 'owner' }); save();
+    return i;
+  }
   // The recorded confirmation that the approval reached that session. how: what shows it (required). -> the item, or null (nothing undelivered there)
   function markDelivered(session, n, { how = '', by = 'manager' } = {}) {
     if (!isMacSession(session) || !String(how).trim() || String(how).length > CLOSE_WHY_MAX) return null;
@@ -596,7 +608,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, undelivered, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, allAnswered, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, undelivered, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

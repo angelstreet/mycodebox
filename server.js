@@ -230,7 +230,7 @@ import { cachedScorecard } from './scorecard.js';
 import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './deploy-runner.js';
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
 import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
-import { ownerPeer, localRule } from './owner-peer.js';
+import { ownerPeer, localRule, approvedDevices } from './owner-peer.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -1270,6 +1270,9 @@ const pendingWakes = createPendingWakes({
   timeoutMs: (Number(process.env.GHOSTY_PENDING_WAKE_SEC) || 300) * 1000,
   canSend: (session) => canNote(session),
   canForce: async (session) => { const s = latest?.status?.[session]?.stall; return !s?.draft && !(s?.options?.length) && !(await liveDraft(session)); },   // the timeout path types even into a working session, never over a draft or a menu
+  // a kept wake older than a minute goes to a session idle at its prompt (done or idle, no wait reason, nothing typed, no menu): the stop it waited for already happened
+  canSoon: async (session) => { const st = latest?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
+  whyNot: async (session) => { const st = latest?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
   exists: (session) => sessionExists(session),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
@@ -1395,8 +1398,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   openReopenOf: (task) => tasks.openReopen(task),
-  onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} was never judged (${x.developer} is closing)`, priority: 'default', url: '/?integration=1',
-    body: `Task ${x.task}: ${x.why} (${x.tester}). The merge stands untested: start another session to check it if it matters.` }),
+  onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} is not judged (${x.developer} stays open)`, priority: 'default', url: '/?integration=1',
+    body: `Task ${x.task}: ${x.why} (${x.tester}). ${x.developer} stays open until this code has a verdict: have a session check it and post the verdict for ${x.request}${x.promptFile ? ` (brief: ${x.promptFile})` : ''}. If it needs no test, close ${x.developer} yourself.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
   loadedOf: (r) => dashboardLoad(r),   // a self deploy's tester waits for the restart that loads its code
   onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
@@ -1681,7 +1684,7 @@ function confirmDelivery(req, body = {}) {
 function linkTasks(res, req, body = {}) {
   const by = actorOf(body), session = String(body.session || ''), manager = by === 'manager-agent' || fromOwnerUi(req, by);
   const r = testerWorker.link({ ...body, task: body.task || (session ? goals.get(session)?.task : '') || '', by: manager ? by : session }, { manager });
-  if (r.body.ok) logEvent({ type: 'task-linked', task: r.body.task, fixes: r.body.fixes, line: r.body.line, closed: r.body.closed, by: manager ? by : session });
+  if (r.body.ok && !r.body.preview) logEvent({ type: 'task-linked', task: r.body.task, fixes: r.body.fixes, line: r.body.line, closed: r.body.closed, by: manager ? by : session });
   return json(res, r.status, r.body);
 }
 function deferLine(res, req, body = {}) {
@@ -1699,10 +1702,21 @@ async function answerParked(req, body = {}) {
   if (!fromOwnerUi(req, by)) throw httpError(403, 'only the owner answers a suggestion parked with the owner (dashboard)');
   if (!session || !Number.isInteger(n) || (a !== 'yes' && a !== 'no')) throw httpError(400, 'body: { session, n, answer: "yes" | "no" }');
   const row = suggestions.chipItems().find((i) => i.session === session && i.n === n);
+  if (!row && suggestions.undelivered().some((i) => i.session === session && i.n === n)) return reviewUndelivered(session, n, a);
   if (!row) throw httpError(404, `no parked suggestion ${n} for ${session}`);
   // a merged row (the same action asked by two sessions): one answer answers each twin, and each session hears of it
   for (const t of row.also || []) await answerParkedItem(t.session, t.n, a, 'owner', 'dashboard');
   return { ...(await answerParkedItem(session, n, a, 'owner', 'dashboard')), ...(row.also?.length ? { also: row.also.map((t) => ({ session: t.session, n: t.n })) } : {}) };
+}
+// The owner's yes / no on an approval that has not reached its Mac session; the manager carries those, so it hears either answer.
+async function reviewUndelivered(session, n, a) {
+  const it = suggestions.ownerReview(session, n, a);
+  if (!it) throw httpError(404, `no approval ${n} for ${session} left to review`);
+  logEvent({ type: 'suggestions-answered', session, via: 'owner-review', by: 'owner', answered: [`${n}:${a}`] });
+  const say = a === 'yes' ? `the owner confirmed approved suggestion ${n}` : `the owner said NO to suggestion ${n}: dropped, do not pass it on`;
+  const text = `${session}: ${say}. ${it.text.slice(0, 200)}`;
+  await managerEvents.record({ key: `suggestions-owner-review:${session}:${n}`, title: `${session}: ${say}`, body: a === 'yes' ? relayBody(session, text) : text.slice(0, 300), url: '/', priority: 'default' }).catch(() => {});
+  return { ok: true, session, n, answer: a, parked: suggestions.ownerItems().length };
 }
 // The manager's yes / no to a technical suggestion parked with it (technicalDoubt, owner / manager 2026-11-29). The owner's dashboard may answer it too.
 async function answerManagerParked(req, body = {}) {
@@ -1789,7 +1803,7 @@ function fromOwnerScreen(req) {
   if (!ownerScreens.has(req)) {
     let r = { ok: false };
     if (fromDashboard(req.headers)) {
-      r = ownerPeer({ remoteAddress: req.socket.remoteAddress, remotePort: req.socket.remotePort, localPort: req.socket.localPort, headers: req.headers }, { rule: OWNER_LOCAL, loopbackOnly: isLoopback(HOST) || HOST === 'localhost' });
+      r = ownerPeer({ remoteAddress: req.socket.remoteAddress, remotePort: req.socket.remotePort, localPort: req.socket.localPort, headers: req.headers }, { rule: OWNER_LOCAL, loopbackOnly: isLoopback(HOST) || HOST === 'localhost', approved: approvedDevices(join(STATE_DIR, 'owner-devices.json')) });
       if (Date.now() - (ownerPeerLogged.get(r.why) || 0) > 60_000) { ownerPeerLogged.set(r.why, Date.now()); console.log(`[owner-screen] ${r.ok ? 'counted' : 'NOT counted'} as the owner's dashboard: ${r.why}`); }
     }
     ownerScreens.set(req, r.ok);
@@ -4151,7 +4165,7 @@ async function handleHttp(req, res) {
     try {
       const id = decodeURIComponent(rv[1]);
       const b = await readJsonBody(req);
-      const by = senderOf(req.headers, b);
+      const { by, sender } = await whoSends(req, b);
       const item = await decidedItem(id);
       const exists = item ? await sessionExists(item.session) : false;
       const st = exists && ['merge', 'push', 'deploy'].includes(item.kind) ? (await poll()).status?.[item.session] : null;
@@ -4165,7 +4179,7 @@ async function handleHttp(req, res) {
       }
       await assertAgentPane(item.session, by);   // the same guarded send path as every other owner send
       const out = await sendKeys(item.session, plan.send, true, { by });
-      logSend(item.session, by, { keys: plan.send });
+      logSend(item.session, by, { keys: plan.send }, { sender });
       await logRevert({ id, session: item.session, by });
       return json(res, 200, { ok: true, sent: !out?.queued, ...(out?.queued ? { queued: true, held: out.held } : {}), session: item.session, text: plan.send });
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }

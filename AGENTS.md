@@ -111,7 +111,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
 - Node 20+, ES modules, one runtime dependency (`ws`). No build step: `server.js` serves `public/` as is.
 - Before `integrate request`, run only the tests you touched, by file: `npm test -- test/a.test.js test/b.test.js` (the test
   files you added or changed and those that cover the behaviour you changed); they must pass. The wider changed-only run is
-  the integration lane's: it runs it on every merge, so do not run plain `npm test` first, also not after merging main into
+  the integration lane's: for mycodebox it runs right after the deploy (ship first, test after, owner 2026-11-30: a red run
+  returns your request to fix forward), for other repos before the merge, so do not run plain `npm test` first, also not after merging main into
   your branch (owner-triaged 2026-11-30: a 54 min fix spent about 45 min waiting on such runs). A branch the lane returns on a
   failing test: run that file, fix, request again. The full suite (`npm run test:full`) runs once a day on main as a daily
   check; do not run it yourself. In a fresh worktree run `npm ci` first: without `node_modules` the

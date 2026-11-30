@@ -436,25 +436,27 @@ functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `own
   and Ctrl-C pass. A send with `accept_final: true` is refused too (409; record it with `POST /api/manager/accept-final/:session`).
 The `continue` that Resume types is the dashboard's word, not the owner's, so it waits too (`by:"resume"`).
 Owner sends (what the owner types or taps in the dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
-**The sender of a note is checked** (2026-11-30, `sender-verify.js`, `test/sender-verify.test.js`; send, send-many and mockup objection only).
-For a loopback request the server finds the connecting process (`ss`) and walks up to the `tmux` pane it runs in. A caller found in a session
+**The sender of a note is checked** (2026-11-30, `sender-verify.js`, `test/sender-verify.test.js`; send, send-many, mockup objection and "Decided for you" revert).
+For a request from this machine (any 127/8 address, `::1` or one of its own interface addresses; the revert route too) the server finds the connecting process (`ss`) and walks up to the `tmux` pane it runs in. A caller found in a session
 cannot be recorded as `owner`, `unnamed`, a `mac:` session or another live session, and only a configured manager session can be
 `manager-agent`: it is recorded under its own session name (the reply carries `by` and `claimed`), so copied browser headers no longer count
 as the owner's screen. Its own name and script labels (`manager-watch`) stay. The journal's `send` / `send-queued` line has `from` (the found
 session) and `claimed` (when replaced). **Not verified, the claim is kept:** the browser through the tailnet proxy, services, a detached job
-(no pane above it), another box, a local process that goes through the proxy address, a client that hangs up before the answer, the name of a
+(no pane above it), another box, a local process that goes through the tailnet serve URL or another proxy, a client that hangs up before the answer, the name of a
 session that is no longer live, and any failure of `ss` / `tmux`. It is attribution, not authentication.
 
 **Who a request is from** (`api-extras.js` `senderOf`, every route that types for a request: send, send-many, "Decided for you" revert, mockup
 objection, park and account swap): its `by`; with none, `owner` only for the dashboard itself (`fromDashboard`: a browser user agent that is not
 headless **and** an `Origin` equal to the `Host`; neither alone, since the manager scripts sent the `Origin` header from `curl`). Anything else is
 **Owner proof (2026-11-30, `owner-peer.js`).** Those headers can be copied (a copied pair closed a money question), so recording an owner
-answer or approval (`fromOwnerUi`, and the owner's voice) also needs a connection a script on this host cannot have: another machine, or a
+answer or approval (`fromOwnerUi`, and the owner's voice) also needs a connection a script on this host cannot have: an **approved device**
+connecting directly (`<state>/owner-devices.json`, `{"<address>": "<name>"}`, re-read on use; without the file no direct device counts;
+direct access itself stays open for viewing and sending), or a
 root-run proxy (Tailscale Serve, uid read from `/proc/net/tcp`) forwarding an address that is not this host's. A browser **on the dashboard's
 own host**, or one coming in through an SSH port forward or a non-root reverse proxy, is therefore not counted once the server listens beyond
 loopback or sits behind a proxy; a plain loopback install is unchanged. `GHOSTY_OWNER_LOCAL=allow` turns the check off, `refuse` forces it.
-The journal says why, at most once a minute per reason (`[owner-screen] ...`). Not stopped: root, another machine that may reach the
-dashboard, a program editing the state files, and typing straight into a terminal. A refused request is still sent; it just is not the owner's answer.
+The journal says why, at most once a minute per reason (`[owner-screen] ...`). Not stopped: root, another machine coming through Serve, anything running on an
+approved device (it is recognised by its address alone), a program editing the state files, and typing straight into a terminal. A refused request is still sent; it just is not the owner's answer.
 `unnamed`, which is an automatic sender everywhere, not only for the hold: it needs a live agent pane, is logged and queued (`when:"idle"`) as
 `unnamed`, closes no owner ask, answers no suggestion and cannot `accept_final`. `POST /api/voice/answer` takes no `by`: from the dashboard (voice
 view, notification button) it is `owner-voice` and types as the owner; from anything else it is `unnamed`, is not recorded as the owner's choice,
@@ -2204,16 +2206,22 @@ task's session and before its integrate request (the reopen message to the devel
 `scripts/task-link --fixes <reopened task> [--line <n>] --why "<how it fixes it>"` (`POST /api/tasks/link`, loopback;
 `--task <fixing task>` defaults to the sender's own; `--line` is needed when two lines are reopened). It writes a `linked`
 event on the fixing task with the reopened line and its wording. **The link alone closes nothing.**
-- The fixing task's tester gets a `LINKED FIX` block: the other task, its line and the reopening tester's whole proof (quoted
-  with `>`). Having seen that failure gone, it adds `--confirms <task id[,task id]>` to a `pass`. That writes `linked-pass`
+- A line reopened several times is closed all at once, so every open failure of it is shown: the link reply has `count` and
+  `closes` (each failure's request, time and proof), and the tester is shown them all.
+- The fixing task's tester gets a `LINKED FIX` block: the other task, its line and each reopening tester's whole proof (quoted
+  with `>`). Having seen them all gone, it adds `--confirms <task id[,task id]>` to a `pass`. That writes `linked-pass`
   on the reopened task (the fixing task, request and tester), which closes the reopens of that line and wording only; a later
-  reopen opens it again. A pass without `--confirms` leaves it open and the reply lists it (`linkedStillOpen`). While a link
+  reopen opens it again. A tester's close also leaves open a failure recorded after it was briefed (`upTo` on the row; the
+  reply's `closedLinked` names the requests it closed). A pass without `--confirms` leaves it open and the reply lists it (`linkedStillOpen`). While a link
   is open, no merge of the fixing task is skipped as unrelated.
 - `--confirms` is refused with `reopen` or `found-bug`, with a held or deferred line (400), and for a task with no open linked
   reopen (409); nothing is recorded then.
 - Linked after the fixing task already passed: that tester was never shown the failure, so the developer's link records only.
   The manager's or the owner's link (`--by manager-agent`) closes the reopen with that pass, if it is later than the reopen,
   held and deferred nothing, and the fixing task has no open reopen of its own.
+- `--preview` (`preview` in the request) runs the same checks and returns the same `count` and `closes` without recording
+  anything; `wouldClose` says whether this sender's real link would close them now. Run it first when linking after a pass.
+  `task-link` refuses any argument it does not know (exit 2, nothing sent), so a mistyped preview cannot link.
 - Refused: a tester (unless the task is its own approved improvement round), or any session that is not the fixing task's
   developer and not the manager or owner (403; that developer cannot send as the manager); no `--why` (400); no record of the fixing task (404); no open tester reopen, or a reopen saved
   without its wording (409: only a pass of its own task closes that one). As on the other manager routes, `by` and the
@@ -2241,10 +2249,12 @@ gets no tester, unless its task has a goal event of source `suggestions` from th
 approved improvement round is new work, and another tester checks it (`improvementRound`, `notDue`). The ordinary testing round
 (its brief, source `cbsession`) stays excluded. **Under another task too:** while the tester's current goal is its approved
 suggestions (goal source `suggestions`, `buildingOf`), a request it files under any task gets a tester, and an earlier pass on a
-task that is not its round's never skips it (that pass did not see this code). Such a developer is not closed while a tester of its code waits for a restart or is at
-work (no verdict yet, 6 h at most), nor while that tester's `reopen` is open: the reopen wakes it. Once the reopen is closed it is
-closed after a later `round-done`, or 1 h after the last verdict on its code (the reflection may not be asked again). When the 6 h
-run out, or the tester failed to start, the manager gets one event `tester-unjudged:<request>` before the builder is closed.
+task that is not its round's never skips it (that pass did not see this code). Such a developer is not closed while a tester of its code waits for a restart or while that
+code is unjudged (no time limit), nor while that tester's `reopen` is open: the reopen wakes it. Once the reopen is closed it is
+closed after a later `round-done`, or 1 h after the last verdict on its code (the reflection may not be asked again). Unjudged: no
+verdict on the request, none from a tester started later for this developer's work on the task. The manager gets one event
+`tester-unjudged:<request>`: at once when the tester failed to start, after 6 h when it says nothing. Any session but the developer
+can post that verdict; the manager closes the developer itself if the code needs no test.
 
 A request filed on an earlier task of a developer now on another one (`--follow-up`) is tested against that task's own lines (its
 last tester's; with no earlier tester, the "Done when" lines in the task's goal row, else its goal), never the current task's. A lane retry after a red main and a
@@ -2258,6 +2268,8 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 - No live tester started, or failed to start, after the passing one and left no verdict, and no other waits for a restart.
 - git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
   nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
+- The merge adds no code file (owner-approved 2026-11-30): a new file, empty or renamed included, outside those three starts a
+  tester, because it can change behaviour while editing no tested line.
 
 The rule is asked before the wait for a self deploy's restart (a skipped merge waits for nothing) and, for a merge that had to
 wait, again when its tester is due, leaving out its own wait row: a pass posted during the wait counts then.
@@ -2392,6 +2404,8 @@ the final request into `returned_after_deploy` (`lateCause: ui_review_late`, the
 developer (`tasks.reopen`, server notify); a late `cannot` is a `liveUnchecked` notice. A restart leaves `uiLate: 'pending'`
 and start() runs it again within 2 h of the push. In this mode the turn stops no queued review of another request and nothing
 of it holds `restart-hold.json` (no review runs in the turn).
+
+**Ship first, test after** (owner 2026-11-30: "for mycodebox we ship and test afterwards"; repo switch `testAfter: "<cmd>"` with `test: null`, set for mycodebox): the lane merges and deploys with no test of its own. Once a request is `deployed`, `testAfterDeploy()` tests the new target in the background (a fresh worktree, `npm ci` when there is a lockfile, then the command, `V2_BASE_SHA` = the target before the oldest covered merge, the lane's ticket). One run covers every pending request of the repo, after a 60 s settle; a self-deploy restart cuts it and `start()` runs it again (within 2 h, else a manager notice). Green: `testAfterResult.ok`, nothing else. Red: each covered request goes `returned_after_deploy` (outcome `test_after`, reason `tests after the deploy red ... fix forward`), which reopens its task and wakes its session; nothing is reverted. Put the before-merge test back only on the owner's word.
 
 **Tested while queued** (2026-11-29, repo switch `testWhileQueued: true`, set for virtualpytest): a busy lane (19 requests/h)
 made each request wait for every test ahead of it. A queued request is merged in `<state>/integration/wt/<id>-t` on the
@@ -3536,8 +3550,10 @@ reflection reply.
   "by":"manager-agent"}` (manager or the owner's dashboard; `how` required, at most the close `why` length; use it after `SendMessage` to that
   session reported it sent, or the session answered); the owner's yes typed in the Mac session itself (recorded by its Stop hook); or the
   item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them in `.undelivered` of `GET /api/suggestions`
-  and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), its list marks each **Not delivered**
-  (no button), and the phone chip counts them. The manager event for such an approval ends with how to record the delivery. Items approved
+  and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), each row of its list says **Approved by**
+  you / the manager / Opus / Fable and "Not delivered to the Mac session yet", and the phone chip counts them. A row that is not the owner's
+  approval has **Yes / No** (owner 2026-11-30), `POST /api/suggestions/owner` from the dashboard: yes makes the approval the owner's (it stays
+  undelivered), no closes it as dropped; either way the manager gets an event, and a no says not to pass it on. The manager event for such an approval ends with how to record the delivery. Items approved
   before this rule have no confirmation and show as undelivered too.
 
 ### Sessions an agent session started (owner, 2026-11-30)
@@ -4098,7 +4114,7 @@ Two sessions changing the same file cost hours on 2026-10-28 (script-naming, mig
 
 ## No workers by default (owner, 2026-11-13)
 
-A session started by the owner or the dashboard does all the work itself; it starts no workers (cbsession, other sessions, V2 tasks) and hands nothing to peers unless its brief or the owner says `workers: allowed`. The manager and the workers it starts for the owner are exempt. `scripts/cbsession` writes the rule into every prompt (`**No workers**`, or `**Workers**` with `-K`), exports `CBSESSION_PARENT=<name>` (and `CBSESSION_WORKERS_OK=1` with `-K`) in the launch file, and refuses (exit 2) a start whose caller has `CBSESSION_PARENT` without `CBSESSION_WORKERS_OK`; `-A` automation (lane, bug-drain, ci-watch) and callers outside cbsession sessions are not checked. Light enforcement: a session can still bypass it by editing its env, the rule text is the primary control.
+A session started by the owner or the dashboard does all the work itself; it starts no workers (cbsession, other sessions, V2 tasks) and hands nothing to peers unless its brief or the owner says `workers: allowed`. The manager and the workers it starts for the owner are exempt. `scripts/cbsession` writes the rule into every prompt (`**No workers**`, or `**Workers**` with `-K`), exports `CBSESSION_PARENT=<name>` (and `CBSESSION_WORKERS_OK=1` with `-K`) in the launch file, and refuses (exit 2) a start whose caller has `CBSESSION_PARENT` without `CBSESSION_WORKERS_OK` (a dry run `-x` starts nothing and is allowed, 2026-11-30; its prompt and launch files go to a temp dir, never over `~/handovers/<name>.*`); `-A` automation (lane, bug-drain, ci-watch) and callers outside cbsession sessions are not checked. Light enforcement: a session can still bypass it by editing its env, the rule text is the primary control.
 
 ## Live truth of a deploy (owner, 2026-11-25)
 

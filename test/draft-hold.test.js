@@ -119,8 +119,9 @@ test('server wiring: every route that types for a request names its sender with 
     ['send', /p\.startsWith\('\/api\/send\/'\)\) \{[\s\S]{0,500}?const \{ by, sender \} = await whoSends\(req, payload\);/],
     ['send-many', /async function sendMany\([^\n]*\n\s*const \{ by, sender \} = await whoSends\(req, payload\);/],
     ['mockup objection', /mockups\.object\(mo\[1\], \{ by: \(await whoSends\(req, b\)\)\.by \}\)/],
-    ['revert', /const by = senderOf\(req\.headers, b\);\n\s*const item = await decidedItem/],
+    ['revert', /const \{ by, sender \} = await whoSends\(req, b\);\n\s*const item = await decidedItem/],
     ['voice', /voice\.route\([^\n]*owner: fromOwnerScreen\(req\)/],
+    ['direct connections need an approved device', /ownerPeer\([^\n]*approved: approvedDevices\(join\(STATE_DIR, 'owner-devices\.json'\)\)/],
     ['voice proof starts from the dashboard headers', /function fromOwnerScreen\(req\) \{[\s\S]{0,200}?if \(fromDashboard\(req\.headers\)\)/],
   ]) assert.match(src, re, route);
   assert.match(src, /if \(!owner && await liveDraft\(session\)\) throw httpError\(409/, 'a script answering by voice never types onto unsent text');
