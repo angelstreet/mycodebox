@@ -6,7 +6,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { createSuggestions } from '../suggestions.js';
-import { createSuggestionTriage, parseVerdicts, decide, floorOf, floorMatchOf, sessionMessage, ownerRow, promptOf } from '../suggestion-triage.js';
+import { createSuggestionTriage, parseVerdicts, decide, floorOf, floorMatchOf, sessionMessage, reconsideredMessage, ownerRow, promptOf } from '../suggestion-triage.js';
+import { createGoalStore, approvedRound, roundListText } from '../goal-check.js';
 import { createGoalGate } from '../goal-check.js';
 import { ASK_WORDS } from '../reflection.js';
 
@@ -479,4 +480,19 @@ test('a plain yes still answers the open items the session is asking about', () 
   ledger.triaged('s1', [{ n: 1, decision: 'owner', proposed: 'yes', why: 'x' }]);
   assert.deepEqual(ledger.ownerMessage('s1', 'yes').answered.map((i) => i.n), [2, 3, 4, 5, 6]);
   assert.deepEqual(ledger.ownerItems().map((i) => i.n), [1]);
+});
+
+// 2026-11-30: the harness recorded a round's "Done when" list the session was never shown; it wrote another one and was sent back.
+test('the approval message carries the round\'s recorded "Done when" list: every line, same numbers as the status check reads', async () => {
+  const goals = createGoalStore({ stateDir: tmp('round-list-') });
+  const items = [{ n: 2, text: 'Count only own commits:\nit flagged another one' }, { n: 3, text: 'Flag abandoned requests; 10 tasks have one' }, { n: 4, text: 'Keep all the "Done when" lines' }];
+  const entry = await approvedRound({ goals, gate: { drop: async () => {}, closedAt: async () => null }, ledger: { newRound() {} }, name: 's', approved: items });
+  assert.equal(entry.lines.length, 3);
+  const round = roundListText(entry);
+  entry.lines.forEach((l, i) => assert.ok(round.includes(`${i + 1}. suggestion ${items[i].n} - `), l));
+  assert.match(round, /already recorded \(3 line\(s\)\).*one Verification row per line/);
+  assert.ok(sessionMessage([{ n: 2, text: 'a', decision: 'yes', why: '' }], { round }).includes(round));
+  assert.ok(reconsideredMessage([{ n: 2, why: 'w' }], { round }).includes(round));
+  assert.doesNotMatch(sessionMessage([{ n: 1, text: 'a', decision: 'no', why: '' }], { round }), /already recorded/);
+  assert.equal(roundListText(null), '');
 });

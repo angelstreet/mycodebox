@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createTesterWorker, notDue, testerBrief, testerName, testerDoneMessage, NOTE_MAX } from '../tester-worker.js';
-import { reflectionEligible } from '../goal-check.js';
+import { createTesterWorker, notDue, testerBrief, testerName, testerDoneMessage, NOTE_MAX, earlierVerdicts, EARLIER_MAX } from '../tester-worker.js';
+import { reflectionEligible, taskPartsOf } from '../goal-check.js';
 import { createDoneCheck } from '../done-check.js';
 import { createTasks } from '../tasks.js';
 import { tmp } from './helpers-tmp.js';
@@ -40,6 +40,42 @@ test('brief: names the tester role, every Done-when line and the three verdict c
   assert.match(b, /TESTER of task T-261129-abc123, not its developer \(dev-1\)/);
   assert.match(b, /1\. one\n2\. two/);
   for (const v of ['pass', 'reopen', 'found-bug']) assert.match(b, new RegExp(`--verdict ${v}`));
+});
+
+test('brief: a later tester gets the earlier verdicts and notes of the same task, quoted, never those of another task', async () => {
+  let parts = ['the page shows X on live dev', 'npm test passes'];
+  const { w, started } = world('live', { goalOf: async () => ({ goal: 'the page shows X', parts }) });
+  await w.onLane(req(), FINAL);
+  assert.doesNotMatch(readFileSync(started[0].promptFile, 'utf8'), /EARLIER TESTERS/);   // the first tester: nothing earlier
+  const by = started[0].name;
+  await w.verdict({ request: req().id, verdict: 'reopen', line: '1', by, proof: '1. the page shows Y\n2. not run' });
+  await w.verdict({ request: req().id, note: 'seen again after a reload', by });
+  const other = req({ id: 'int-1a2290000000other', task: 'T-261129-ffffff' });
+  await w.onLane(other, FINAL);
+  await w.verdict({ request: other.id, verdict: 'pass', by: started[1].name, proof: 'another task entirely, all lines hold' });
+
+  await w.onLane(req({ id: 'int-1a2290000000second' }), FINAL);
+  const brief = readFileSync(started[2].promptFile, 'utf8');
+  assert.match(brief, new RegExp(`^> \\S+ ${by} on ${req().id} \\(merged a{12}\\): reopen, line 1 not met$`, 'm'));
+  assert.match(brief, /^> {3}proof: 1\. the page shows Y 2\. not run$/m);   // one line: it cannot start a list item
+  assert.match(brief, /^> {3}note \S+: seen again after a reload$/m);
+  assert.match(brief, /It is not your proof/);
+  assert.doesNotMatch(brief, /another task entirely|its line numbers meant/);
+  assert.deepEqual(taskPartsOf(brief), parts);   // the tester's own lines are unchanged
+
+  parts = ['a new line'];   // a later round numbers other lines: the old wording is given
+  await w.onLane(req({ id: 'int-1a2290000000third' }), FINAL);
+  assert.match(readFileSync(started[3].promptFile, 'utf8'), /its line numbers meant: \(1\) the page shows X on live dev \(2\) npm test passes/);
+});
+
+test('brief: only the newest earlier verdicts are quoted, long proof is marked cut, and no quoted line becomes a "Done when" item', () => {
+  const rows = Array.from({ length: EARLIER_MAX + 2 }, (_, i) => ({ kind: 'verdict', task: TASK, request: `int-${i}`, by: `tester-${i}`, verdict: 'pass', proof: 'x'.repeat(1990) }));
+  const brief = testerBrief(req(), { goal: '', parts: [], earlier: earlierVerdicts(rows, TASK, { except: 'int-0' }) });
+  assert.match(brief, /1 older not shown/);
+  assert.doesNotMatch(brief, /tester-1 on/);
+  assert.match(brief, new RegExp(`tester-${EARLIER_MAX + 1} on int-${EARLIER_MAX + 1}`));
+  assert.ok(brief.length < 14000, String(brief.length));
+  assert.ok(taskPartsOf(brief).every((p) => !p.startsWith('>') && !p.includes('xxx')));
 });
 
 test('dry: one row per request, nothing started; a repo without a dir is skipped with a reason', async () => {

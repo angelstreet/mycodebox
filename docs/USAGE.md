@@ -67,6 +67,16 @@ An image or file that will not attach: open `/upload-debug.html` on the device t
 - **Notifications**: turns the phone / browser alert on; the bell shows the feed.
 - **Legacy & rarely used**: V2 tasks, Install app, and the older pages a new page replaced.
 
+## One project at a time (Needs you, Suggestions, Integration)
+
+On a computer, each of these three lists opens with **All**, **virtualpytest** and **mycodebox** (plus any other project that has an item),
+each with its count. Pick one and the tile shows only that project: its name is in the tile title and the count follows it. Each list keeps
+its own choice, so filtering Integration never hides a question under Needs you. The choice is remembered on that device. "Nothing for
+virtualpytest · 3 elsewhere" means other projects still have items. The full integration view uses the Integration choice (picked at its top);
+its timing tables always show every project. An item whose project is unknown is shown under every choice.
+
+An Integration row shows the **session name** first in bold, the branch under it.
+
 ## The session panel (one card, on a computer)
 
 With one card on screen (the card view, or a grid that holds one card) on a computer at least 960 px wide, a panel on the right

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { tmp } from './helpers-tmp.js';
 import { createReporter } from '../reporter.js';
-import { endsHandedOver } from '../stall.js';
+import { endsHandedOver, endsOnLiveWork } from '../stall.js';
 import { verdictOf } from '../turn-meter.js';
 import { displayState } from '../public/state.js';
 import { isOwnersTurn, buildQueue } from '../public/ask-model.js';
@@ -104,6 +104,14 @@ test('endsHandedOver: a newer prompt, a running line or no STATUS line does not 
   assert.equal(endsHandedOver(pane(closing('STATUS: running: job 4 — rest'))), false);
   assert.equal(endsHandedOver(pane('Plain words, no verdict.')), false);
   assert.equal(endsHandedOver(pane(`${closing('STATUS: needs-owner: which one?')}\n❯ the second one`)), false);
+});
+
+test('endsOnLiveWork: a running or waiting line holds the row as finished only while its own work is alive', () => {
+  assert.equal(endsOnLiveWork(pane(closing('STATUS: running: job 4 — rest')), true), true);
+  assert.equal(endsOnLiveWork(pane(closing('STATUS: waiting: my test run')), true), true);
+  assert.equal(endsOnLiveWork(pane(closing('STATUS: running: job 4 — rest')), false), false);
+  assert.equal(endsOnLiveWork(pane('Plain words, no verdict.'), true), false);
+  assert.equal(endsOnLiveWork(pane(`${closing('STATUS: running: job 4 — rest')}\n❯ stop that`), true), false);
 });
 
 test('a needs-owner line that is a merge or system wait is not shown without the reviewer', () => {
