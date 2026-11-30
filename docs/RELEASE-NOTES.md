@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A merge result delivered late says whether the dashboard runs it now** — a result kept until the session stops is checked again just before it is typed, so it no longer says the new code is not loaded when the dashboard already restarted on it · area: integration
+
 - **Only the owner answers a permission prompt or a person-only confirm, whatever the path** — the plan approval prompt now counts, a confirm asked in a finished reply is protected too, scripts on the voice answer are refused, and the server's own automatic messages wait until a permission prompt is gone instead of typing into it · area: sessions
 
 - **A passed line is not tested again when only other files' tests went red** — a red test run after a deploy no longer cancels a pass whose own code and tests are unchanged, and a tester started for a separate bug fix is told to reuse that proof and test only the fix · area: tester

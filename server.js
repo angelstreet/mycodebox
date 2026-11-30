@@ -145,7 +145,7 @@ import { createTasks, newTaskId, followUpHint } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
 import { liveFromLog, readCommit } from './live-version.js';
-import { createDashboardLoad } from './dashboard-load.js';
+import { createDashboardLoad, refreshDashboardSentence } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
 const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
@@ -1283,6 +1283,8 @@ const pendingWakes = createPendingWakes({
   // a kept wake older than a minute goes to a session idle at its prompt (done or idle, no wait reason, nothing typed, no menu): the stop it waited for already happened
   canSoon: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
   whyNot: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
+  // an integration result kept for a later stop: its "Running dashboard" sentence is read again when it is typed (suggestion 5)
+  refresh: async (e) => { const id = /^integration:([^:]+):/.exec(e.key)?.[1], r = id && integrationLane.get(id), d = r && await dashboardLoad(r); return refreshDashboardSentence(e.text, d?.text); },
   exists: (session) => sessionExists(session),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
