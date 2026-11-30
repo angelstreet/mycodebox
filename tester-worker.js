@@ -250,16 +250,27 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!skipUnrelated() || !r.mergeSha || linkedOf(r.task).length) return null;
     try {
       const rows = read().filter((x) => x.task === r.task);
-      const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
+      const failed = new Set();
+      const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows, failed });
       const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
       if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
       if (pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)) return null;   // another tester waits for a restart
       // a tester started (or that failed to start) since the passing one and gave no verdict: what it was to look at is still open
       const since = rows.slice(rows.indexOf(passRun) + 1);
       if (since.some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request))) return null;
-      const testedShas = requestsOf(r.task).filter((q) => q.repo === r.repo && q.id !== r.id && q.mergeSha).map((q) => q.mergeSha);
-      const a = await relate({ cwd, mergeSha: r.mergeSha, passSha: passRun.mergeSha, testedShas });
-      return a?.related === false ? `unrelated merge: every line that is not deferred passed (${passRequest}) and ${a.why}` : null;
+      const requests = requestsOf(r.task);
+      // a deploy that failed since the pass: its merge got no tester and ships with this deploy, so it must be unrelated too. Only a
+      // deploy of the same repo that covers its scope carries it; anything else cannot be told
+      const carried = [...failed].map((id) => requests.find((q) => q.id === id));
+      if (carried.some((q) => !(q?.mergeSha && q.repo === r.repo && r.state === 'deployed' && (r.deployScope === 'full' || (r.deployScope || null) === (q.deployScope || null))))) return null;
+      const testedShas = requests.filter((q) => q.repo === r.repo && q.id !== r.id && q.mergeSha).map((q) => q.mergeSha);
+      let a = null;
+      for (const mergeSha of [...carried.map((q) => q.mergeSha), r.mergeSha]) {
+        a = await relate({ cwd, mergeSha, passSha: passRun.mergeSha, testedShas });
+        if (a?.related !== false) return null;
+      }
+      const also = carried.length ? ` (so does the failed deploy it carries: ${[...failed].join(', ')})` : '';
+      return `unrelated merge: every line that is not deferred passed (${passRequest}) and ${a.why}${also}`;
     } catch (e) { log.error?.('[tester] related', e.message); return null; }
   }
 

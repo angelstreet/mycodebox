@@ -209,3 +209,54 @@ test('worker: another task\'s earlier pass never skips the tester of a builder\'
   const row = await x.land(2, 'tester-builder');
   assert.deepEqual([x.started.length, row.started, row.unrelated, x.asked.length], [2, true, undefined, 0]);
 });
+
+test('standing pass: with `failed`, a failed deploy is listed instead of voiding; a later pass and other reopens still void', () => {
+  const dead = (request) => ({ kind: 'reopened', cause: 'deploy_failed', request });
+  const at = (events, lineTexts = LINES) => { const failed = new Set(); return [standingPass({ lineTexts, events, runs: RUNS, failed }), [...failed]]; };
+  assert.deepEqual(at([pass(), dead('f1'), dead('f2')]), ['r1', ['f1', 'f2']]);
+  assert.equal(standingPass({ lineTexts: LINES, events: [pass(), dead('f1')], runs: RUNS }), null);   // not asked for: voids
+  assert.equal(at([pass(), dead(null)])[0], null);
+  for (const cause of ['returned_after_deploy', 'not_live']) assert.equal(at([pass(), dead('f1'), { kind: 'reopened', cause, request: 'f1' }])[0], null, cause);
+  // line 1 passed before the failure, only line 2 after it: line 1 was not seen since
+  const one = (n) => pass({ request: `r${n}`, covered: [{ line: String(n), text: LINES[n - 1] }] });
+  assert.deepEqual(at([one(1), dead('f1'), one(2)]), [null, []]);
+  assert.deepEqual(at([pass(), dead('f1'), pass({ request: 'r2', covered: [...LINES.map((text, i) => ({ line: String(i + 1), text }))] })]), ['r2', []]);
+});
+
+// pass on 1, then 2's deploy fails, then 3 deploys (and carries 2's merge)
+async function afterFailedDeploy({ relate, failedReq = {}, next = {} } = {}) {
+  const stateDir = tmp('related-f-'), tasks = createTasks({ stateDir }), started = [], reqs = [], asked = [];
+  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
+    startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), requestsOf: () => reqs,
+    relate: async (o) => { asked.push(o.mergeSha[0]); return relate ? relate(o) : { related: false, why: 'it changes no tested line' }; }, log: { error() {} } });
+  const req = (n, x = {}) => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40), ...x }; reqs.push(r); return r; };
+  const land = (r) => w.onLane(r, { final: true, state: r.state });
+  const first = await land(req(1));
+  await w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: '1. seen on live dev' });
+  const dead = req(2, { state: 'deploy_failed', ...failedReq });
+  await land(dead);
+  tasks.reopen(dead.task, { request: dead.id, cause: 'deploy_failed' });
+  return { row: await land(req(3, next)), started, asked };
+}
+
+test('worker: a failed deploy since the pass still skips when its merge and the later one are both unrelated', async () => {
+  const x = await afterFailedDeploy();
+  assert.deepEqual([x.row.unrelated, x.started.length, x.asked], [true, 1, ['2', '3']]);
+  assert.match(x.row.skipped, /passed \(int-000000000001\).*the failed deploy it carries: int-000000000002/);
+  assert.equal((await afterFailedDeploy({ next: { deployScope: 'full' } })).row.unrelated, true);
+});
+
+test('worker: after a failed deploy a tester starts on any doubt about its code or whether the later deploy carries it', async () => {
+  for (const [name, o] of Object.entries({
+    'failed merge touches tested code': { relate: (a) => ({ related: a.mergeSha[0] === '2', why: 'x' }) },
+    'later merge touches tested code': { relate: (a) => ({ related: a.mergeSha[0] === '3', why: 'x' }) },
+    'git cannot tell about the failed merge': { relate: (a) => { if (a.mergeSha[0] === '2') throw new Error('git'); return { related: false, why: 'x' }; } },
+    'failed request has no merge': { failedReq: { mergeSha: null } },
+    'failed in another repo': { failedReq: { repo: 'virtualpytest' } },
+    'another deploy scope': { failedReq: { deployScope: 'host' } },
+    'later request only merged': { next: { state: 'merged', deployScope: null } },
+  })) {
+    const x = await afterFailedDeploy(o);
+    assert.deepEqual([x.row.unrelated, x.started.length], [undefined, 2], name);
+  }
+});
