@@ -100,6 +100,11 @@ export function pasteLabel(box, text) {
   return m && Number(m[1] || 0) === String(text).replace(/\n+$/, '').split('\n').length - 1 ? label : null;
 }
 
+// For the immediate Enter retry (send-verify.js): the box holds a paste placeholder that is not this send's, by the same rule as recovery.
+export function otherPaste(box, text, paste = null) {
+  return String(box || '').includes('[Pasted text') && matchDraft(box, text, { paste }) !== 'ours';
+}
+
 // 'paste' is the placeholder seen for this delivery before its Enter, null when none was seen.
 export function matchDraft(box, text, { ageMs = 0, paste = null } = {}) {
   const have = squash(box), want = squash(text);
@@ -187,6 +192,8 @@ export function createSendJournal({ file = null, now = Date.now, capture, pressE
       const paste = pasteLabel(box, r.text);
       if (paste !== (r.paste ?? null)) mark(id, { paste });
     },
+    // the placeholder shown() recorded for this delivery, null when none
+    pasteOf(id) { return find(id)?.paste ?? null; },
     entered(id) { mark(id, { phase: 'entered' }); },
     // this process saw the text leave the box
     done(id) { drop(id); },
