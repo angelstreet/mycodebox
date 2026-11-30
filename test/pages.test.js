@@ -31,6 +31,12 @@ test('slugify and markdownToHtml', () => {
   assert.match(h, /<a href="#">bad<\/a>/);
 });
 
+test('markdownToHtml keeps nested lists inside their parent item', () => {
+  assert.equal(markdownToHtml('1. a\n2. b\n   - sub one\n     wrapped\n   - sub two\n     1. deep $&\n3. c'),
+    '<ol><li>a</li><li>b<ul><li>sub one wrapped</li><li>sub two<ol><li>deep $&amp;</li></ol></li></ul></li><li>c</li></ol>');
+  assert.equal(markdownToHtml('  - a\n  - b'), '<ul><li>a</li><li>b</li></ul>');
+});
+
 test('publishPage: a lone index.md / index.html is named by its folder, not "index"', () => {
   const state = tmp('pages-state-'), parent = tmp('pages-src-');
   const a = path.join(parent, 'Cloud Review'); fs.mkdirSync(a);
