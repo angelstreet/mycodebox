@@ -103,6 +103,7 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
+import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
 import http from 'node:http';
 import https from 'node:https';
@@ -3078,56 +3079,13 @@ async function sendMany(sessions, payload, req) {
 let dirsCache = { at: 0, value: null };
 let dirsInflight = null;
 const DIRS_FILE = join(STATE_DIR, 'dirs.json');
-const SKIP_DIRS = new Set(['node_modules', 'snap', 'venv', '.venv', '__pycache__', 'dist', 'build', 'target']);
-async function walkRepos(dir, depth, out) {
-  let ents;
-  try { ents = await readdir(dir, { withFileTypes: true }); } catch { return; }
-  if (ents.some((e) => e.name === '.git')) { out.push(dir); return; }
-  if (depth >= 3) return;
-  for (const e of ents) {
-    if (!e.isDirectory() || e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
-    await walkRepos(join(dir, e.name), depth + 1, out);
-  }
-}
-
-async function scanDirs() {
-  const repos = [];
-  // depth counted from $HOME: ~/a (1), ~/a/b (2), ~/a/b/c (3)
-  let top = [];
-  try { top = await readdir(HOME, { withFileTypes: true }); } catch {}
-  await pool(top.filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)), 6, (e) => walkRepos(join(HOME, e.name), 1, repos));
-  const paths = new Set(repos);
-  await pool(repos, 6, async (repo) => {
-    try {
-      const { stdout } = await exec('git', ['-C', repo, 'worktree', 'list', '--porcelain'], { timeout: 4000 });
-      for (const l of stdout.split('\n')) {
-        // Skip Claude's ephemeral agent worktrees; they only show up if a pane is actually in one.
-        if (l.startsWith('worktree ') && !l.includes('/.claude/worktrees/')) paths.add(l.slice(9));
-      }
-    } catch {}
-  });
-  for (const p of (await listPanes()).values()) if (p.cwd) paths.add(p.cwd);
-  for (const p of [...paths]) if (!pickableProject(p, HOME)) paths.delete(p);   // no tmp, scratchpad, lane or hidden-folder repos
-  const list = [];
-  await pool([...paths], 8, async (path) => {
-    let mtime = 0;
-    for (const f of ['.git/index', '.git/HEAD', '.git', '']) {
-      try { mtime = Math.max(mtime, (await stat(join(path, f))).mtimeMs); } catch {}
-      if (mtime) break;
-    }
-    if (!mtime) return;   // vanished
-    const g = await gitInfo(path);
-    let wt = false;   // a linked worktree has a .git file, a main checkout a .git folder
-    try { wt = (await stat(join(path, '.git'))).isFile(); } catch { /* no .git */ }
-    list.push({ path, name: basename(path), branch: g.branch, mtime, git: existsSync(join(path, '.git')), worktree: wt });
-  });
-  list.sort((a, b) => b.mtime - a.mtime);
-  const value = list.map(({ path, name, branch, git, worktree }) => ({ path, name, branch, git, worktree }));
-  return value;
-}
 function refreshDirs() {
   if (!dirsInflight) {
-    dirsInflight = scanDirs().then(async (value) => {
+    dirsInflight = scanDirs({
+      home: HOME, pool,
+      paneCwds: async () => [...(await listPanes()).values()].map((p) => p.cwd),
+      git: async (args) => (await exec('git', args, { timeout: 4000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' } })).stdout,
+    }).then(async (value) => {
       dirsCache = { at: Date.now(), value };
       try { await writeFile(DIRS_FILE, JSON.stringify(value)); } catch { /* cache only */ }
       return value;

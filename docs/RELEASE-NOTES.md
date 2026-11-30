@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Less dashboard CPU for the project list, and tests no longer leave processes behind** — the folder scan starts about 1/5 of the git processes it did (257 instead of 1319 on codebox, about 2 s of CPU instead of 12-14 s per scan) with the same list and refresh time; the test runner now ends whatever a run's tests left running (private tmux servers and stand-in agents had stayed for up to 37 h) · area: performance
+
 - **Older working copies can no longer take the lane's test place** — working copies made before the lane got its own big-test place could still use it, and the lane waited again. After its first test run the lane now leaves the place marked as reserved; until then, or after a reboot, an older copy can still take it · area: integration
 
 - **A busy lane no longer keeps merged changes from loading** — the dashboard restart waited for every lane test, and on 2026-11-30 one test followed another so closely that merged changes stayed unloaded for over an hour. A test that started less than a minute ago is no longer waited for and simply starts over; a restart still never happens during a deploy · area: integration
