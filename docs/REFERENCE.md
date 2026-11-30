@@ -2944,7 +2944,7 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Early conflict return (2026-11-28).** A request that cannot merge no longer waits for its turn to say so. When a request is queued, after each push
   to the repo's target and at lane start, every **queued** request of that repo is merged on paper: `git merge-tree --write-tree` of the remote's
   target and branch tips (`ls-remote`; missing objects are fetched into the lane clone without moving any ref). The conflicting files are sorted by the
-  real merge's own rules; only a file outside `conventions`, `unionFiles` and `regenerate` returns the request, as
+  real merge's own rules; only a file outside `conventions`, `unionFiles` and `regenerate` that is no mergeable marked name list (below) returns the request, as
   `merge conflict outside convention files: <files>` (only the files the session has to resolve, not those the lane resolves itself) with `conflicts`, `early: {targetSha, branchSha, at}` and no `startedAt`. It stays queued for the
   real merge on any doubt: a git error or timeout, an unknown or already merged branch, a tip that moved during the check, a `merge=` / `binary`
   `.gitattributes` on either side, a renamed-aside path, a revert (or one of this repo not yet pushed), a V2 `task/` branch, or an approval of another
@@ -3017,6 +3017,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   **mycodebox** (`unionFiles: ["docs/RELEASE-NOTES.md"]`, owner 2026-11-26): the same file is one flat list. The branch's new whole entries go on top
   of the target's, matched by full text only (never by id), each once; a branch that edits, removes or moves a line, adds anything but whole `- ` entries
   (with indented continuations), or changes the text above `## Unreleased` is returned with `release note conflict with main: ...`.
+  **Marked name lists** (`union-list-merge.js`; no lane setting): a file whose target version holds one array of quoted names, one per line,
+  between `// lane:union-list` and `// lane:union-list-end` (`TMP_PREFIXES` in `scripts/health-watch.js`) merges that block as a set: both sides'
+  additions are kept, a removal stays removed and each name appears once, also after a clean merge. It applies only when every line in the block is a
+  plain entry (no comment, no code) in the base, the target and the branch, and the rest of the file merges cleanly; any other conflict returns the
+  request. The check while queued, the merge floor and the merge step use the same rule; the merge commit says `resolved <file> (union list)`. The file
+  is still scanned like any changed file. Tests: `test/union-list-merge.test.js`.
   Other union files keep the plain line union; generated indexes (`docs/bugs/README.md` via `scripts/docs/build_bug_index.py`) belong in `regenerate`.
 - **Telling the session** (`integration-notify.js`, `notify(request, event)`): on a final state a feed notice (`kind: integration`) and a manager event;
   a codebox session that is stopped (done, no draft, no menu) also gets one line through the guarded send (`by: 'integration'`):

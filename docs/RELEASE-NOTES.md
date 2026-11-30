@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Two changes adding to the temporary-folder list no longer block each other** — when both add names at the same place, the merge keeps both and drops repeats; any other clash in that file still goes back to its author. Six repeated names are gone and a test stops them coming back. · area: harness
+
 - **The secret-question check knows more wordings** — asking you to reply with a password, write down a token, drop it into a file, or say what your password is for a device now also needs the search for a copy we already hold. · area: owner questions
 
 - **The installed `integrate` command now stays current by itself** — each dashboard deploy refreshes the outdated copy on the server, which had kept giving the old advice after a new rule shipped · area: integration lane
