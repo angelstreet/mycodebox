@@ -35,3 +35,12 @@ export function countWorking(status, { managers = [], working = () => false } = 
   }
   return n;
 }
+
+// How long a server-side `cbsession` start may run (manager 2026-11-30): cbsession waits for a slot up to CBSESSION_CAP_WAIT s
+// (default 3600) before it starts, so a fixed 180 s exec timeout killed testers on a full host. The start's own 180 s come on top.
+export function cbsessionStartTimeoutMs(env = process.env) {
+  const base = 180_000;
+  if (String(env.CBSESSION_CAP || '').toLowerCase() === 'off') return base;
+  const w = Number(env.CBSESSION_CAP_WAIT);
+  return base + (Number.isFinite(w) && w >= 0 ? w : 3600) * 1000;
+}

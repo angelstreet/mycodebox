@@ -153,7 +153,7 @@ const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integration
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
 import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
-import { sessionCapConfig, capState, countWorking } from './session-cap.js';
+import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
@@ -1335,7 +1335,7 @@ const ciWatch = createCiWatch({
   },
   startSession: async ({ name, cwd, provider, model, promptFile }) => {
     if (await sessionExists(name)) await exec(TMUX, ['kill-session', '-t', `=${name}`]);   // only reached with no live agent in it
-    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', provider, '-A', ...(model ? ['-m', model] : []), '-f', promptFile], { timeout: 180000 });
+    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', provider, '-A', ...(model ? ['-m', model] : []), '-f', promptFile], { timeout: cbsessionStartTimeoutMs() });
   },
   sendToSession: (name, text) => harnessSend(name, text),
   record: (e) => managerEvents.record(e),
@@ -1386,7 +1386,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
-    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: 180000 });
+    await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', name, '-d', cwd, '-p', 'claude', '-m', testerCfg().model || 'sonnet', '-A', '-f', promptFile], { timeout: cbsessionStartTimeoutMs() });
   },
   sendToSession: (name, text) => harnessSend(name, text),
   // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
