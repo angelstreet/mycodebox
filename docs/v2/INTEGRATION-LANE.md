@@ -221,6 +221,20 @@ identified carries no approval. An approval covers the commit that was returned 
 item as "covers commit <sha>"): when the branch tip is a different commit at processing time the approval is dropped
 (`approvalStale`), the request is evaluated without it and returned again with the new diff.
 
+**A plain repeat keeps a manager approval** (2026-11-30; it used to drop it and the request came back for approval). While the
+request is queued, a repeat with no `--approved-by` and no `--migration-applied`, from any session, keeps `approvedBy`,
+`approvedSha` and the migration attestation when all of these hold: the origin tip the repeat read is `approvedSha` (a repeat
+that read none drops it), the deploy scope is unchanged, and the note names no retest report it did not name before (the
+fingerprint floor takes an approval plus a passing report named in the note). Any other repeat drops it; a claim from a session
+that is not a manager drops it too and is stored as `approvalRefused`. A repeat while the approved request is already running
+is a new request and carries no approval.
+
+The dashboard's own **merge handoff** (a session's closing line asks for a merge and names no integration id) queues nothing when
+the branch already has a queued request: the session is told that id (`merge_handoff_skipped`, `already queued`). Both times on
+2026-11-30 it was this handoff, not the session, whose repeat removed the approval. The lane also keeps a manager approval on a
+handoff request (`handoff: true`, which reports no tip): the approval stays bound to `approvedSha` and is dropped as stale if
+the tip has moved.
+
 **Owner approval on the dashboard** (owner 2026-11-28: "i owner should be able to approve"). The latest request of a branch that was
 returned as `needs_approval` (`ownerApprovable` in the API) is listed under "waiting for approval" in the Integration view with its
 commit, reason and diff summary, and a two-tap **approve** button. `POST /api/integration/requests/:id/owner-approve { sha }`
