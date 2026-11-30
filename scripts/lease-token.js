@@ -27,6 +27,9 @@ const integrate = args.includes('--integrate');
 if (integrate) args.splice(args.indexOf('--integrate'), 1);
 const readOnly = args.includes('--read-only');
 if (readOnly) args.splice(args.indexOf('--read-only'), 1);
+// unknown flags and extra words are refused: an older copy of this tool silently ignored --read-only and issued a full-write token (TASK-276)
+const unknown = args.filter((a, i) => a.startsWith('-') || i > 1);
+if (unknown.length) { console.error(`lease-token.js: unknown argument(s): ${unknown.join(' ')}`); process.exit(1); }
 const [cmd, name] = args;
 const file = path.join(dir, 'clients.json');
 const save = (clients) => {

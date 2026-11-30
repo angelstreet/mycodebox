@@ -99,3 +99,20 @@ test('readClients keeps scope "read" only for that exact value; lease-token.js a
   assert.equal(readClients(path.join(d2, 'clients.json'))[0].scope, 'read');
   assert.ok(spawnSync('node', [path.join(ROOT, 'scripts/lease-token.js'), 'list', '--dir', d2], { encoding: 'utf8' }).stdout.includes('read-only'));
 });
+
+test('lease-token.js refuses an unknown flag or extra word instead of issuing a token', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lt-unknown-'));
+  for (const extra of [['--read-0nly'], ['--readonly'], ['extra']]) {
+    const r = spawnSync('node', [path.join(ROOT, 'scripts/lease-token.js'), 'add', 'looker', ...extra, '--dir', d], { encoding: 'utf8' });
+    assert.equal(r.status, 1, extra.join(' '));
+    assert.match(r.stderr, /unknown argument/);
+    assert.equal(r.stdout, '');
+  }
+  assert.ok(!fs.existsSync(path.join(d, 'clients.json')) || !fs.readFileSync(path.join(d, 'clients.json'), 'utf8').includes('looker'));
+});
+
+test('registry-install.sh installs the token tool too (the registry host issues tokens with it)', () => {
+  const sh = fs.readFileSync(path.join(ROOT, 'scripts/registry-install.sh'), 'utf8');
+  const files = sh.match(/^FILES="([^"]*)"/m)[1].split(/\s+/);
+  assert.ok(files.includes('scripts/lease-token.js'));
+});
