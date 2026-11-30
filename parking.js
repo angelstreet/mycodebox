@@ -11,8 +11,8 @@
 // `mcode -c` to continue the most recent session in that cwd.
 //
 // Codex (`codex`) has no per-pane file either: the pane is found through the process tree (codexPidsUnder) and the
-// conversation through its rollout file under ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl — the newest one whose session
-// meta (first line) records the pane's cwd. `sessionsDir` is injected so tests point it at a temp tree. It quits on
+// conversation through its rollout file under ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl — among those whose session meta
+// (first line) records the pane's cwd, the one whose text is on the pane (codex-log.js; `logOf` is injected). It quits on
 // `/quit` and resumes with `codex resume <sessionId>`.
 
 import { readdir, readFile, writeFile, rename, mkdir, open, stat } from 'node:fs/promises';
@@ -166,27 +166,15 @@ export async function codexRolloutsOf(sessionsDir, cwd, maxFiles = 40) {
   return out;
 }
 
-// The Codex conversation id of a pane: the newest rollout under `sessionsDir` whose session meta records `cwd`.
-// Returns { sessionId, cwd } (the rollout's own cwd, so a pane that moved still resumes where it ran) or null.
-export async function findCodexSessionId({ sessionsDir, cwd, maxFiles = 40 }) {
-  if (!sessionsDir) return null;
-  const want = cwd ? stripDeleted(cwd) : null;
-  for (const f of (await rolloutFilesNewestFirst(sessionsDir)).slice(0, maxFiles)) {
-    const meta = codexMetaOf(await firstLine(f.p));
-    if (!meta) continue;
-    if (want && (!meta.cwd || stripDeleted(meta.cwd) !== want)) continue;   // another pane's conversation
-    return { ...meta, file: f.p };
-  }
-  return null;
-}
-
-// The Codex of a pane: the first codex pid in its tree plus the conversation that ran in the pane's cwd.
-// sessionId null = a codex process with no rollout we can resume (park then refuses, like a Claude without an id).
-export async function codexOfPane(panePid, table, cwd, sessionsDir) {
+// The Codex of a pane: the first codex pid in its tree plus its conversation. `logOf({ pid, cwd })` names the rollout proven to be this
+// pane's (codex-log.js createCodexLogFinder); the folder alone is never enough, two sessions can share it.
+// sessionId null = no rollout proven for this codex process (park then refuses, like a Claude without an id).
+export async function codexOfPane(panePid, table, cwd, logOf) {
   const pid = codexPidsUnder(panePid, table)[0];
   if (!pid) return null;
-  const hit = await findCodexSessionId({ sessionsDir, cwd }).catch(() => null);
-  return { pid, cwd: hit?.cwd || cwd || null, args: table.args.get(pid) || '', sessionId: hit?.sessionId || null, file: hit?.file || null };
+  const file = await logOf({ pid, cwd: cwd || null }).catch(() => null);
+  const meta = file ? codexMetaOf(await firstLine(file)) : null;
+  return { pid, cwd: meta?.cwd || cwd || null, args: table.args.get(pid) || '', sessionId: meta?.sessionId || null, file: meta ? file : null };
 }
 
 // mcode keeps its own helper as a child of every MiniMax session: `node --input-type=module --eval` with an inline

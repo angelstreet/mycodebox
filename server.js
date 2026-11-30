@@ -204,7 +204,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
-import { createCodexLogFinder, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
+import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
@@ -640,10 +640,14 @@ async function codexLogOf(session) {
   if ((latest || lastPolled)?.status?.[session]?.agent !== 'codex') return null;
   const lines = plainLines(await capturePaneShared(session));
   const pane = (await listPanes()).get(session);
-  const codex = await codexOfPane(pane?.pid || 0, await processTable(), pane?.cwd || HOME, codexSessionsDir).catch(() => null);
-  if (!codex) return null;
-  const file = await findCodexLog({ key: `${session}|${codex.pid}`, cwd: pane?.cwd || HOME, screen: lines.join('\n') }).catch(() => null);
-  return file ? { file, lines } : null;
+  const codex = await codexIn(session, pane, await processTable(), lines);
+  return codex?.file ? { file: codex.file, lines } : null;
+}
+
+// The Codex of a session with the log proven to be its own: the one lookup of the reader, the usage line and resume.
+async function codexIn(session, pane, table, lines = null) {
+  const logOf = async ({ pid, cwd }) => findCodexLog({ key: `${session}|${pid}|${await processStart(pid)}`, cwd, screen: (lines || plainLines(await capturePaneShared(session))).join('\n') });
+  return codexOfPane(pane?.pid || 0, table, pane?.cwd || HOME, logOf).catch(() => null);
 }
 
 function lastMessageOf(lines, end) {
@@ -2970,7 +2974,7 @@ async function dropAsksOfStopped(name, how) {
 const claudeIndex = createClaudeIndex({ dir: process.env.CLAUDE_SESSIONS_DIR || join(homedir(), '.claude', 'sessions') });
 // Codex keeps one rollout per session under ~/.codex/sessions/YYYY/MM/DD (no per-pane file); CODEX_SESSIONS_DIR overrides the root.
 const codexSessionsDir = process.env.CODEX_SESSIONS_DIR || join(homedir(), '.codex', 'sessions');
-const findCodexLog = createCodexLogFinder({ list: (cwd) => codexRolloutsOf(codexSessionsDir, cwd) });
+const findCodexLog = createCodexLogFinder({ list: (cwd) => codexRolloutsOf(codexSessionsDir, cwd), store: join(STATE_DIR, 'codex-logs.json') });
 const parking = createParking({
   file: join(STATE_DIR, 'parked-sessions.json'),
   tmux: {
@@ -2992,9 +2996,8 @@ async function parkFacts(name) {
   const pane = panes.get(name);
   const claude = claudeOfPane(pane?.pid || 0, table, idx);
   // MiniMax (minimax-code / mcode) and Codex (`codex`) have no per-pane session file: cwd comes from the pane, and Codex's
-  // conversation id from its newest rollout whose session meta names that cwd (both async lookups, so a file read cannot
-  // fail the poll loop).
-  const codex = claude ? null : await codexOfPane(pane?.pid || 0, table, pane?.cwd || HOME, codexSessionsDir).catch(() => null);
+  // conversation id from the rollout proven to be this pane's (codexIn; a failed lookup never fails the poll loop).
+  const codex = claude ? null : await codexIn(name, pane, table);
   const minimax = (claude || codex) ? null : minimaxOfPane(pane?.pid || 0, table, pane?.cwd || HOME);
   // Dead session: the agent exited or crashed and the pane is a bare shell (bash/zsh/sh). Still parkable — its last
   // conversation id comes from the resolver (Claude's own project transcripts) and there is nothing to /exit.
@@ -3731,7 +3734,7 @@ async function handleHttp(req, res) {
     if (st?.agent === 'claude' && st.claudeSessionId) usage = await sessionUsage.claude(st.claudeSessionId).catch(() => null);
     else if (st?.agent === 'codex') {
       const pane = (await listPanes().catch(() => new Map())).get(session);
-      const codex = await codexOfPane(pane?.pid || 0, await processTable(), pane?.cwd || HOME, codexSessionsDir).catch(() => null);
+      const codex = await codexIn(session, pane, await processTable());
       if (codex?.file) usage = await sessionUsage.codex(codex.file).catch(() => null);
     }
     return json(res, 200, { session, usage });   // null: nothing to show (MiniMax, a shell, no reply yet)

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Codex sessions in one folder are no longer mixed up** — resuming a Codex session and its usage line now use only the conversation whose text is on that session's screen, and the reader remembers it through dashboard restarts · area: sessions
+
 - **A tester run says why the earlier proof was not reused** — when lines that had passed get a tester again, its run entry names the check that stopped the reuse, so nobody has to replay old records to find out · area: tester
 
 - **A folder variable set after moving into a folder no longer counts on later lines** — if the move had failed, the process search could have reached other sessions; stop the command on a failed move first, or keep everything on one chain (suggestion 3) · area: session guard

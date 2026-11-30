@@ -4222,7 +4222,10 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
 - A Codex session is read from Codex's own log (`codex-log.js`; transcript source `codex-log`, also behind `/api/reply`): typed prompts,
   replies as written (tables stay tables, owner 2026-11-30), one line per command and the turn's error such as a usage limit. A shared Codex
   daemon holds the log files and two sessions can share a folder, so a log of the pane's folder is used only once its text is on that
-  pane's screen (best match; kept while that Codex process runs). An open menu still comes from the terminal. No proven log: the terminal.
+  pane's screen (best match; two logs that match equally prove nothing). The match is kept while that Codex process runs, also through
+  dashboard restarts (`<state>/codex-logs.json`, keyed by session, pid and process start time). The usage line and park / resume ask the
+  same lookup (`server.js` `codexIn`): no proven log means no usage line, and park refuses ("no resumable codex session id").
+  An open menu still comes from the terminal. No proven log: the reader reads the terminal.
 - Without that log, a Codex conversation is cut from the terminal, where `›` also marks the empty input box and a menu's cursor (`codex-pane.js`): the box and
   footer end the conversation, and an open menu is shown as on screen, never as a **You:** prompt.
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the

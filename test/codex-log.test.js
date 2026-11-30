@@ -1,10 +1,10 @@
 // The reader of a Codex session reads Codex's own log, so a table stays a table (owner 2026-11-30: "codex reader display is still broken").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, appendFile, mkdir, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, appendFile, mkdir, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { renderCodexRecord, CODEX_RECORDS, lastCodexReply, screenScore, createCodexLogFinder } from '../codex-log.js';
+import { renderCodexRecord, CODEX_RECORDS, lastCodexReply, screenScore, createCodexLogFinder, processStart } from '../codex-log.js';
 import { createConversationReader } from '../conversation.js';
 import { codexRolloutsOf } from '../parking.js';
 import { renderMd } from '../public/md.js';
@@ -72,4 +72,43 @@ test('a screen scrolled into the middle of a table still proves its log; short l
   ].join('\n');
   assert.ok(screenScore(`${ANSWER}\n\na much later reply that is not on the screen`, screen) >= 2);
   assert.equal(screenScore('continue\n\ndone', 'continue\ndone'), 0);
+});
+
+test('a proven match is kept through a dashboard restart', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'codex-log-'));
+  try {
+    const day = join(dir, '2026', '01', '01'), store = join(dir, 'codex-logs.json');
+    await mkdir(day, { recursive: true });
+    const a = join(day, 'rollout-a.jsonl'), b = join(day, 'rollout-b.jsonl');
+    await writeFile(a, lines(meta('/tmp/zz-shared'), msg('assistant', ANSWER)));
+    await writeFile(b, lines(meta('/tmp/zz-shared'), msg('assistant', 'The second made-up session talks about something else entirely.')));
+    const dashboard = (max) => createCodexLogFinder({ list: (cwd) => codexRolloutsOf(dir, cwd), store, max });
+    const ask = (find, key, screen) => find({ key, cwd: '/tmp/zz-shared', screen });
+    assert.equal(await ask(dashboard(), 'zz-a|1|100', 'At the made-up count, two checkers were open for the'), a);
+    assert.equal(await ask(dashboard(), 'zz-a|1|100', 'only command output now'), a, 'after the restart');
+    assert.equal(await ask(dashboard(), 'zz-a|1|200', 'only command output now'), null, 'another process with the same number');
+    const small = dashboard(1);
+    await ask(small, 'zz-b|2|100', 'The second made-up session talks about something else');
+    assert.deepEqual(JSON.parse(await readFile(store, 'utf8')), { 'zz-b|2|100': b }, 'the oldest match is dropped');
+    await writeFile(store, '{broken');
+    assert.equal(await ask(dashboard(), 'zz-a|1|100', 'only command output now'), null, 'an unreadable store is only an empty one');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('two logs that match the screen equally prove nothing, unless one was proven before', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'codex-log-'));
+  try {
+    const a = join(dir, 'a.jsonl'), b = join(dir, 'b.jsonl');
+    await writeFile(a, lines(msg('assistant', ANSWER)));
+    let logs = [a];
+    const find = createCodexLogFinder({ list: async () => logs });
+    const screen = 'At the made-up count, two checkers were open for the';
+    assert.equal(await find({ key: 'zz-a|1|1', cwd: '/w', screen }), a);
+    await writeFile(b, lines(msg('assistant', ANSWER)));
+    logs = [b, a];
+    assert.equal(await find({ key: 'zz-new|2|1', cwd: '/w', screen }), null);
+    assert.equal(await find({ key: 'zz-a|1|1', cwd: '/w', screen }), a);
+    assert.match(await processStart(process.pid), /^\d+$/);
+    assert.equal(await processStart(2 ** 30), '');
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

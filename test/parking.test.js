@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, existsSync, mkdirSync, utimesSync } from 'node:fs';
 
 import { join } from 'node:path';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, minimaxPidsUnder, codexOfPane, codexPidsUnder, codexMetaOf, findCodexSessionId, codexResumeCommand, busyChildren, lastActivityOf, resumeCommand, leasesOfSession, capView, createParking, fmtIdle, readManualNotes, isWatcher, rcArchivedInTail, transcriptFile, autoParkArchived, ownChildTree, isDescendant } from '../parking.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, minimaxPidsUnder, codexOfPane, codexPidsUnder, codexMetaOf, codexRolloutsOf, codexResumeCommand, busyChildren, lastActivityOf, resumeCommand, leasesOfSession, capView, createParking, fmtIdle, readManualNotes, isWatcher, rcArchivedInTail, transcriptFile, autoParkArchived, ownChildTree, isDescendant } from '../parking.js';
 import { spawn, execFileSync } from 'node:child_process';
 import { tmp } from './helpers-tmp.js';
 
@@ -426,35 +426,41 @@ test('codexPidsUnder finds the codex binary, skips a `bash -c codex` wrapper, an
   assert.deepEqual(codexPidsUnder(10, table([[10, 1, 'bash'], [11, 10, 'claude --dangerously-skip-permissions']])), []);
 });
 
-test('findCodexSessionId picks the newest rollout of the pane cwd; another cwd is ignored', async () => {
+test('codexRolloutsOf lists the logs of the pane cwd, newest first; another cwd is left out', async () => {
   const dir = tmp('cx-sessions-');
   rollout(dir, { id: 'other-newer', cwd: '/w/other', at: 9000 });
   rollout(dir, { id: 'ours-old', cwd: '/w', at: 1000 });
   rollout(dir, { id: 'ours-new', cwd: '/w', at: 5000 });
-  assert.equal((await findCodexSessionId({ sessionsDir: dir, cwd: '/w' })).sessionId, 'ours-new');
-  assert.equal((await findCodexSessionId({ sessionsDir: dir, cwd: '/w/other' })).sessionId, 'other-newer');
-  assert.equal(await findCodexSessionId({ sessionsDir: dir, cwd: '/w/unknown' }), null);       // nothing for this pane
-  assert.equal(await findCodexSessionId({ sessionsDir: join(dir, 'nope'), cwd: '/w' }), null);  // missing tree
+  const ids = async (cwd) => (await codexRolloutsOf(dir, cwd)).map((f) => codexMetaOf(readFileSync(f, 'utf8').split('\n')[0]).sessionId);
+  assert.deepEqual(await ids('/w'), ['ours-new', 'ours-old']);
+  assert.deepEqual(await ids('/w (deleted)'), ['ours-new', 'ours-old']);
+  assert.deepEqual(await ids('/w/unknown'), []);
+  assert.deepEqual(await codexRolloutsOf(join(dir, 'nope'), '/w'), []);   // missing tree
   // Only the first line is read: a huge conversation body does not matter, and a cwd later in the file cannot win over the meta.
   rollout(dir, { id: 'ours-big', cwd: '/w', at: 7000, tail: ('{"type":"event_msg","payload":{"cwd":"/elsewhere"}}\n').repeat(5000) });
-  assert.equal((await findCodexSessionId({ sessionsDir: dir, cwd: '/w' })).sessionId, 'ours-big');
-  assert.equal(await findCodexSessionId({ sessionsDir: dir, cwd: '/elsewhere' }), null);        // the body cwd never counts
+  assert.deepEqual(await ids('/w'), ['ours-big', 'ours-new', 'ours-old']);
+  assert.deepEqual(await ids('/elsewhere'), []);                          // the body cwd never counts
 });
 
-test('codexOfPane: a codex pid in the tree + the id from the sessions tree; no codex or no id', async () => {
+test('codexOfPane: the id comes only from the log proven to be this pane, never from the folder alone', async () => {
   const dir = tmp('cx-pane-');
-  rollout(dir, { id: 'sid-1', cwd: '/w' });
+  rollout(dir, { id: 'sid-older-proven', cwd: '/w', at: 1000 });
+  rollout(dir, { id: 'sid-newer-other', cwd: '/w', at: 5000 });
+  const [newer, older] = await codexRolloutsOf(dir, '/w');
   const t = table([[10, 1, 'tmux pane shell'], [11, 10, 'bash -c codex; exec bash -l'], [12, 11, '/usr/local/bin/codex --dangerously-bypass-approvals-and-sandbox']]);
-  const found = await codexOfPane(10, t, '/w', dir);
-  assert.equal(found.pid, 12);
-  assert.equal(found.sessionId, 'sid-1');
+  const asked = [];
+  const found = await codexOfPane(10, t, '/w', async (q) => { asked.push(q); return older; });
+  assert.deepEqual(asked, [{ pid: 12, cwd: '/w' }]);
+  assert.equal(found.sessionId, 'sid-older-proven');
+  assert.equal(found.file, older);
+  assert.notEqual(found.file, newer);
   assert.equal(found.cwd, '/w');
   assert.equal(found.args, '/usr/local/bin/codex --dangerously-bypass-approvals-and-sandbox');
-  assert.equal(await codexOfPane(10, table([[10, 1, 'bash']]), '/w', dir), null);            // no codex process
-  assert.equal((await codexOfPane(10, t, '/w/elsewhere', dir)).sessionId, null);            // codex, but no rollout for this cwd
-  const missing = await codexOfPane(10, t, '/w', join(dir, 'missing'));                     // no sessions tree: process found, nothing to resume
-  assert.equal(missing.pid, 12);
-  assert.equal(missing.sessionId, null);
+  assert.equal(await codexOfPane(10, table([[10, 1, 'bash']]), '/w', async () => older), null);   // no codex process
+  for (const logOf of [async () => null, async () => { throw new Error('no screen'); }, async () => join(dir, 'gone.jsonl')]) {
+    const unproven = await codexOfPane(10, t, '/w', logOf);   // process found, nothing to resume and no usage to report
+    assert.deepEqual([unproven.pid, unproven.sessionId, unproven.file], [12, null, null]);
+  }
 });
 
 // Codex harness: same shape as mmHarness(), the pane's agent is `codex` and the conversation id is known.
