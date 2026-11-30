@@ -107,7 +107,8 @@ export function findClaude(env) {
 }
 export const PLUGIN_TIMEOUT_MS = 180000;
 // -> exit code. Without Claude Code (a cloud VM, another machine) the tests are skipped and said so; in the lane that is a failure.
-export async function runPlugins(root, dirs, { env, lane = false, out = process.stdout, timeoutMs = PLUGIN_TIMEOUT_MS, signal: cut } = {}) {
+export const PLUGIN_DRAIN_MS = 5000;
+export async function runPlugins(root, dirs, { env, lane = false, out = process.stdout, timeoutMs = PLUGIN_TIMEOUT_MS, drainMs = PLUGIN_DRAIN_MS, signal: cut } = {}) {
   const bin = findClaude(env);
   let code = 0;
   for (const dir of dirs) {
@@ -122,10 +123,16 @@ export async function runPlugins(root, dirs, { env, lane = false, out = process.
     // handled while it runs: the node phase's handlers are still on, so a signal would otherwise be swallowed
     const stops = ['SIGINT', 'SIGTERM', 'SIGHUP'].map((sig) => [sig, () => child.kill(sig)]);
     for (const [sig, stop] of stops) process.on(sig, stop);
-    const stopCut = () => child.kill('SIGTERM');
+    let force, drain;
+    const stopCut = () => { child.kill('SIGTERM'); force = setTimeout(() => child.kill('SIGKILL'), drainMs); };
     cut?.addEventListener('abort', stopCut, { once: true });
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => out.write(d));
+    // 'close' waits for the pipes, and a process the tests left behind can hold them for good, so the sweep after this run would never
+    // start: what has not arrived drainMs after the exit is dropped, and the sweep ends the holder
+    child.on('exit', () => { drain = setTimeout(() => { for (const stream of [child.stdout, child.stderr]) stream.destroy(); }, drainMs); });
     const [c, signal] = await new Promise((r) => { child.on('error', (e) => { out.write(`${e.message}\n`); r([1, null]); }); child.on('close', (...a) => r(a)); });
+    clearTimeout(force);
+    clearTimeout(drain);
     for (const [sig, stop] of stops) process.off(sig, stop);
     cut?.removeEventListener('abort', stopCut);
     if (c !== 0) { out.write(`test-run: plugin tests of ${dir} FAILED (${signal ? `ended by ${signal}` : `exit ${c}`})\n`); code = 1; }

@@ -300,6 +300,39 @@ const fakeClaude = (dir) => {
   return bin;
 };
 
+test('plugins: a left process that holds the output pipe, or a child deaf to the cut, delays the runner only briefly', { timeout: 30000 }, async () => {
+  for (const cutIt of [false, true]) {
+    const dir = tmp('slow-pipe-'), swept = tmp('slow-pipe-'), bin = path.join(dir, 'claude'), pid = path.join(dir, 'pid');
+    // the left process never ends by itself in the life of this test; with a cut, the fake claude also ignores SIGTERM
+    writeFileSync(bin, `#!/usr/bin/env node
+const { spawn } = require('node:child_process');
+const left = spawn('sleep', ['300'], { detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
+require('node:fs').writeFileSync(${JSON.stringify(pid)}, String(left.pid));
+left.unref();
+console.log('last words');
+${cutIt ? "process.on('SIGTERM', () => {}); console.log('deaf'); setInterval(() => {}, 1000);" : ''}
+`, { mode: 0o755 });
+    let said = '';
+    const stop = new AbortController();
+    const out = { write: (s) => { said += s; if (cutIt && said.includes('deaf')) stop.abort(); } };
+    const at = Date.now();
+    try {
+      const code = await runPlugins(dir, ['claude-plugin/one'], { env: { ...process.env, CLAUDE_BIN: bin, TMPDIR: swept }, out, drainMs: 500, signal: stop.signal });
+      assert.equal(code, cutIt ? 1 : 0, said);
+      assert.ok(Date.now() - at < 15000, `waited ${Date.now() - at} ms`);
+      assert.match(said, /last words/);
+      if (cutIt) assert.match(said, /ended by SIGKILL/);
+      // the runner goes on to its sweep, which finds the holder by its TMPDIR
+      const holder = Number(readFileSync(pid, 'utf8'));
+      assert.ok(leftoversOf(swept).includes(holder), 'the sweep sees the holder');
+      await endLeftovers(swept, { graceMs: 200 });
+      assert.ok(!leftoversOf(swept).includes(holder), 'the sweep ends the holder');
+    } finally {
+      try { process.kill(Number(readFileSync(pid, 'utf8')), 'SIGKILL'); } catch {}
+    }
+  }
+});
+
 test('plugins: only a changed plugin folder with tests of its own is picked, once', () => {
   const d = tmp('slow-pipe-');
   for (const f of ['claude-plugin/one/hooks/a.ts', 'claude-plugin/one/one.test.ts', 'claude-plugin/bare/x.ts']) { mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); writeFileSync(path.join(d, f), ''); }
