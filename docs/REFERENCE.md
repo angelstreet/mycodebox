@@ -371,11 +371,12 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
   send-queue entry is removed, so the message is not typed twice; the kept wake is removed too, except on `stuck`. A removed queue entry is
   logged `send-queued-delivered`, or `send-queued-unsent` when the text is still in the box (`edited`, `stuck`). While a record is unsettled (max 2 min after the send) the queue
   does not type into that session;
-- **the sender is told** when such an entry is dropped as `edited`, because it will never be sent (`tellUnsent`). The dashboard feed always
+- **the sender is told** when such an entry is removed as `edited` or `stuck`, because it will not be retried (`tellUnsent`). Each notice says why;
+  for `stuck` it says to check the box before sending again, as a later Enter may still submit that text. The dashboard feed always
   records it (target, sender, message cut to 160 characters, why). A manager sender (`manager-agent` or a name in `managerSessions`) also gets the
   event `<target>:send-unsent`, which wakes it; a live session named in `by` gets a kept wake (typed directly, never queued). The owner, automatic
   senders, `mac:` senders, a gone session and a send to itself have the feed only. A kept wake is dropped after its two timed attempts, like any
-  other. No notice for `stuck`, nor for a send that was not queued. Logged `send-unsent-notice` (`told`: the routes that took it).
+  other. No notice for the other outcomes, nor for a send that was not queued. Logged `send-unsent-notice` (`told`: the routes that took it).
 - `node scripts/send-drill.mjs` reruns the restart cases against a **real** Claude Code (own server, temp state, private tmux socket; PASS or
   FAIL per case, exit 1 on a failure). Run it after a Claude Code upgrade or a change to the send path; it makes small model calls, so it is
   not part of `npm test`. `--only case,case`, `--cols N`, `--root <checkout>`.
