@@ -8,6 +8,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **The kill guard trusts a folder variable only when it surely still holds your folder** — a variable that was emptied again, or set where the setting does not carry over (a subshell, a skipped branch, another shell), no longer lets a search-and-kill through · area: session guard
 
+- **The kill guard also stops a broad `pkill` or `killall` run through `find -exec`** — `find . -exec pkill node \;` used to slip past and could end other sessions' processes (suggestion 1) · area: session guard
+
+- **More ways of saying "waiting for another session's merge" are understood** — saying whose merge it is after the word merge could still queue your own unfinished work; it is now a plain wait · area: integration lane
+
 - **Changes to the kill and send-keys guards now wait for the manager's approval** — like the other session guard files; a test fails if a new guard module is left off that list · area: integration lane
 
 - **The kill guard also stops `killall` and `pkill` run through `xargs`** — `pgrep ... | xargs killall` used to slip past the check that blocks killing every session's processes · area: session guard
