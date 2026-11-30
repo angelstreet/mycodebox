@@ -40,6 +40,13 @@ test('findOverlaps: the release notes alone are not an overlap; another shared f
   assert.deepEqual(findOverlaps([S('a', 1, { [N]: 'M', 'x.js': 'M' }), S('b', 2, { [N]: 'M', 'x.js': 'M' })])[0].paths.map((p) => p.path), ['x.js']);
 });
 
+test('findOverlaps: the VirtualPyTest release note alone is not an overlap; another README and another shared file still are', () => {
+  const N = 'docs/release_note/README.md';
+  assert.deepEqual(findOverlaps([S('a', 1, { [N]: 'M' }), S('b', 2, { [N]: 'M' })]), []);
+  const both = { [N]: 'M', 'docs/README.md': 'M', 'x.py': 'M' };
+  assert.deepEqual(findOverlaps([S('a', 1, both), S('b', 2, both)])[0].paths.map((p) => p.path), ['docs/README.md', 'x.py']);
+});
+
 test('message names the other session and paths, and the later one waits', () => {
   const paths = [{ path: F, destructive: true }];
   assert.match(message({ other: 'script-naming', paths, newer: true }), /script-naming also changes scripts\/agent\/vod_radio_offline_check\.py.*one message.*started later.*wait/s);
