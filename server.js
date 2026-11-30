@@ -246,6 +246,7 @@ import { appendRegret, readRegrets, effectiveRegrets, regretKey } from './regret
 import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
+import { createOwnerStep } from './owner-step.js';
 import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
 import { createAskReply, ownerRepliedEvent, SYSTEM as ASK_REPLY_SYSTEM } from './ask-reply.js';
 import { createAskFold } from './ask-fold.js';
@@ -2053,6 +2054,7 @@ const askReview = createAskReview({ stateDir: STATE_DIR, run: uiReviewRun,
   journal: (e) => appendJsonLine(join(STATE_DIR, 'ui-review-ask.jsonl'), { at: new Date().toISOString(), ...e }),
   log: (...a) => console.error('[ui-review]', ...a) });
 const askFold = createAskFold({ file: join(STATE_DIR, 'manager-owner-asks.jsonl') });
+const ownerStep = createOwnerStep({ file: join(STATE_DIR, 'manager-owner-asks.jsonl') });
 askFold.refresh();
 // The owner's words in a session close its open question, or mark it replied and wake the manager (ask-reply.js, owner 2026-11-30).
 const askReply = createAskReply({
@@ -2336,7 +2338,8 @@ async function pollOnce() {
 
     status[s.name] = {
       state, agent, agentCmd, waitReason,
-      ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // never the owner's turn (public/ask-model.js)
+      ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
+      ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
       ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
       ...(() => { const f = standbyFlagsOf(s.name); return { managerSession: loadManagerSessions().includes(s.name) || f.standby, standby: f.standby, hidden: f.hidden }; })(),   // operational manager stops are not NEEDS YOU; a standby in shadow is hidden entirely
       stall: stallOf(s.name),

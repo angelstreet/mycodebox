@@ -392,8 +392,31 @@ function valueWords(secretOnly) {
 const DROP_PLACE_RE = /^\s+(?:in|into|here|to (?:me|us))\b/i;
 const ANY_VALUE = valueWords(false), SECRET_VALUE = valueWords(true);
 const NOT_THE_OWNER_RE = /(?:\b(?:may|can|should|shall)\s+(?:i|we|a session|an agent|the (?:session|manager))\b[^,;:]{0,40}|\bwe(?:\s+will)?\s+|\b(?:a|the) session(?:\s+(?:would|will|then))?\s+|\byes,\s+(?:and\s+)?|\b(?:controller|dongle|blaster|emitter)\s+(?:(?:now|still)\s+)?|\b(?:do not|don't|never|no need to)\s+)$/i;
+// The owner typing their OWN device or account password where their device asks for it hands nothing over: there is no value to
+// search for or reuse (2026-11-30: an Xcode install was refused twice for "type your Mac password"). Narrow on purpose, and it
+// fails toward a refusal: only "type / enter your <own device or account> password", ending the clause or going on with a local
+// step; never when the text names a place a value is kept, its sentence names us or a file, or a later phrase passes it on.
+const OWN_THING = '(?:mac(?:book)?|pc|computer|windows|iphone|ipad|phone|tablet|apple id|apple account|google account|microsoft account)';
+const OWN_SIGN_IN_RE = new RegExp(`\\b(?:type|enter)s?\\s+your\\s+(?:own\\s+)?${OWN_THING}(?:\\s+(?:account|admin|login|user))?(?:\\s+and)?\\s+(?:password|passcode|pin)(?:\\s+yourself)?`
+  + '(?:\\s+when\\s+(?:asked|prompted)|\\s+when\\s+(?:(?!you\\b)[\\w-]+\\s+){1,3}?(?:asks|prompts)(?:\\s+(?:you|for it))?)?'
+  + `(?:\\s+on\\s+your\\s+(?:own\\s+)?${OWN_THING})?`
+  + '(?=\\s*(?:$|[.,;|)\\n]|(?:and|then)\\s+(?:select|tick|click|tap|open|accept|approve|continue|wait|press|choose)\\b))', 'gi');
+const KEPT_PLACE_RE = /\.env\b|\b(?:github|gitlab|secrets?|vault|keychain|password manager|chat|dashboard|settings (?:page|file))\b/i;
+const OUR_SIDE_RE = /\b(?:files?|forms?|fields?|config\w*|terminal|ticket|message|session|agent|manager|script|server|repl(?:y|ies)|(?:to|for) (?:me|us)|(?:send|tell|give|show) (?:me|us)|so (?:i|we|it)\b)/i;
+// anything later that points back at the password, or has us in it ("I installed it" as an option stays fine)
+const PASSED_ON_RE = /\b(?:send|paste|give|share|copy|add|put|save|store|write|tell|reply|respond|answer|upload|type|enter|forward|message|post|drop|set|provide|include|note|text|e-?mail|hand|show|report|use|need|want|record|keep)\w*\b[^.;|\n]{0,30}?\b(?:it|them|that|this|these|both|the same|one|the (?:password|passcode|pin))\b|\b(?:we|us|me|our|my|here|below|above|I(?:'ll| will| need| want| can))\b/i;
+const SENTENCE_END_RE = /[.?!](?=\s|$)|[|\n]/;
+function withoutOwnSignIn(text) {
+  if (KEPT_PLACE_RE.test(text)) return text;
+  return text.replace(OWN_SIGN_IN_RE, (hit, at) => {
+    const after = text.slice(at + hit.length);
+    const rest = after.split(SENTENCE_END_RE)[0], sentence = `${text.slice(0, at).split(SENTENCE_END_RE).pop()} ${rest}`;
+    // a second secret in the same sentence would lose the verb it hangs on ("type your Mac password, then the API key")
+    return OUR_SIDE_RE.test(sentence) || ANY_VALUE.word.test(rest) || ANY_VALUE.name.test(rest) || PASSED_ON_RE.test(after) ? hit : 'sign in yourself';
+  });
+}
 export function asksOwnerForValue(text, { secretOnly = false } = {}) {
-  const s = String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code');
+  const s = withoutOwnSignIn(String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code'));
   const re = secretOnly ? SECRET_VALUE : ANY_VALUE;
   if (re.fromOwner.test(s)) return true;
   for (const m of s.matchAll(re.direct)) {

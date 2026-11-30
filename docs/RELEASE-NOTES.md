@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **"Needs manager" now means the manager has something left to do** — a step only you can do (your own sign-in or install, or an open owner question) reads "needs you" and is in your needs-you list, also for a session the manager started; a question for such a step is no longer refused as a request for a stored value · area: sessions
+
 - **A working MiniMax session keeps its last reply** — with tool rows under it, the reader said "no reply yet" · area: reader
 
 - **A switch for the tester skip** — skipping a repeat tester after an unrelated later merge can now be turned off with a live setting (`testerWorker.skipUnrelated: "off"`), with no code change or restart · area: harness
