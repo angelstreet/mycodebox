@@ -240,7 +240,7 @@ import { appendRegret, readRegrets, effectiveRegrets, regretKey } from './regret
 import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
-import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision } from './owner-asks.js';
+import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
 import { createAskReply, SYSTEM as ASK_REPLY_SYSTEM } from './ask-reply.js';
 import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
@@ -2647,7 +2647,17 @@ async function killSession(name, confirm, { by = 'unknown', guard = true, meta =
   managerForget(name);
   sessionMeta.reset(name);
   latest = null;
+  if (by !== 'parking') await dropAsksOfStopped(name, 'stopped');   // a park says so itself: an account swap parks too and must keep its asks
   return { ok: true, name };
+}
+// A stopped or archived session leaves NEEDS YOU (owner 2026-11-30). The manager is told, so a question that still matters is asked again from its own session.
+async function dropAsksOfStopped(name, how) {
+  try {
+    for (const a of await closeAsksOfStopped(join(STATE_DIR, 'manager-owner-asks.jsonl'), name, { how })) {
+      await managerEvents.record({ key: `${name}:owner-ask-dropped:${a.id}`, title: `${name} ${how}: owner ask ${a.id} removed unanswered`,
+        body: `${a.id}${a.floor ? ` (${a.floor})` : ''} left NEEDS YOU because ${name} was ${how}. Nothing was approved. If the owner still has to answer it, file it again from your own session.`, url: '/', priority: 'default' });
+    }
+  } catch (e) { console.error('[owner-asks] drop on stop', name, e.message); }
 }
 
 // ---------------------------------------------------------------------------
@@ -2776,7 +2786,7 @@ async function autoParkTick() {
   const managers = new Set(loadManagerSessions());
   await autoParkArchived({
     panes: rows, tailOf: readTail, factsOf: parkFacts, checks: (f) => parking.checks(f), seen: autoParkSeen, skip: (n) => managers.has(n),
-    park: (n) => parkSession(n), cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
+    park: async (n) => { const out = await parkSession(n); await dropAsksOfStopped(n, 'archived'); return out; }, cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
     notice: async ({ session, parked, reasons }) => push.record({ title: parked ? `Archived in Claude, parked: ${session}` : `Archived in Claude, not parked yet: ${session}`, body: parked ? 'Done and no lease: parked (Resume brings it back).' : reasons.join('; ').slice(0, 300), url: `/?s=${encodeURIComponent(session)}`, tag: 'auto-park' }),
   });
 }
@@ -3767,10 +3777,13 @@ async function handleHttp(req, res) {
       try {
         // A resume starts a new agent and writes more to the disk: it is refused while the disk is low. Parking frees space.
         if (m[2] === 'resume') await diskGuard.assertStart('Resuming a session');
-        if (m[2] === 'park' && name.startsWith('mac:')) { const had = remote.drop(name); return json(res, 200, { ok: true, removed: true, remote: true, existed: had }); }   // a Mac session has no tmux pane: Park removes its row
+        if (m[2] === 'park' && name.startsWith('mac:')) { const had = remote.drop(name); await dropAsksOfStopped(name, 'archived'); return json(res, 200, { ok: true, removed: true, remote: true, existed: had }); }   // a Mac session has no tmux pane: Park removes its row
         let force = false, ownerAsked = false;
         if (m[2] === 'park') { const b = await readJsonBody(req).catch(() => ({})); force = b?.force === true; ownerAsked = holdActor(req, b || {}) === 'owner'; }   // the dashboard button sends force (owner-initiated)
-        return json(res, 200, m[2] === 'park' ? await parkSession(name, { force, ownerAsked }) : await resumeSession(name));
+        if (m[2] !== 'park') return json(res, 200, await resumeSession(name));
+        const out = await parkSession(name, { force, ownerAsked });
+        await dropAsksOfStopped(name, 'archived');
+        return json(res, 200, out);
       }
       catch (err) { return json(res, err.status || 500, { ok: false, error: err.message, reasons: err.reasons, ...(err.reason ? { reason: err.reason } : {}) }); }
     }
