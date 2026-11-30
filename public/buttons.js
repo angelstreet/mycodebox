@@ -350,7 +350,7 @@ export function questionKind({ state, stall }) {
 // Does the stop need the owner (so answer buttons make sense)? Plain done / background work / a pending auto answer: no.
 export function needsOwner(st) {
   const s = st?.stall;
-  if (!s || st.auto || st.outOfFocus) return false;
+  if (!s || st.auto) return false;
   if (st.suggestions?.state === 'triaging' && st.state !== 'waiting') return false;   // Opus is answering its suggestions (suggestion-triage.js)
   if (st.suggestions?.state === 'open' && st.state !== 'working') return true;   // only the owner says yes / no
   if (s.case === 'background_wait' || s.case === 'own_job_wait' || s.case === 'needs_manager') return false;   // needs_manager waits on the AI manager, not on the owner

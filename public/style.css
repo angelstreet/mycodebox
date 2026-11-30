@@ -115,7 +115,6 @@ button{ font-family:inherit; cursor:pointer; }
 .summary .chip.deploy{ color:var(--deploy); border-color:rgba(160,112,255,0.4); background:rgba(160,112,255,0.08); }
 .summary .chip.manager{ color:var(--manager); border-color:rgba(79,214,200,0.4); background:rgba(79,214,200,0.08); }
 .summary .chip.on{ border-color:var(--ink-2); }
-.summary .chip.focus{ white-space:nowrap; }   /* "Focus on · N hidden" (focus-view.js) */
 
 .modes, .gridsizes{
   display:flex; gap:2px; background:var(--bg-2);
@@ -875,17 +874,6 @@ body{ display:flex; flex-direction:column; }
     background:var(--bg-2); border:1px solid var(--line-2); border-radius:8px; padding:3px;
     box-shadow:0 4px 12px rgba(0,0,0,.5);
   }
-}
-/* 360-480px: six or seven count chips, the focus one last, must all fit beside the buttons. When they still do not, the focus chip
-   stays at the right edge of the scrolling strip so its hidden count is never off screen. */
-@media (max-width: 720px){
-  .topbar .summary .chip.focus{ position:sticky; right:0; z-index:1; background:var(--bg-2); }
-}
-@media (max-width: 480px){
-  .topbar .summary{ gap:2px; }
-  .topbar .summary .chip{ padding:5px 3px; gap:2px; }
-  .topbar .summary .chip .sticon{ width:11px; height:11px; margin:0; }
-  .topbar .summary .chip .dot{ margin:0; }
 }
 
 /* ------------ Dock collapse: hide quick prompts + keys ------------ */
@@ -2577,8 +2565,6 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .qpop .qrow-audio .copy-prompt{ flex:0 0 auto; }
 .qpop .qrow1{ font-size:12px; line-height:1.45; color:var(--ink); }
 .qpop .qrow1 b{ color:var(--accent); margin-right:4px; }
-.qpop .fhid .fproj{ color:var(--ink-2); }
-.qpop .fhid > div{ padding-left:14px; overflow-wrap:anywhere; }
 .qpop .qopts{ display:flex; flex-direction:column; gap:5px; padding:5px 0 0 14px; }
 .qpop .qopts button{ background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:6px 10px; min-height:32px; font-size:12px; font-weight:500; white-space:normal; cursor:pointer; }
 .qpop .qopts button.rec{ border-color:var(--working); }

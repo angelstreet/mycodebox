@@ -5,9 +5,8 @@ import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDoneCheck } from '../done-check.js';
 import { createOwnJobs } from '../own-jobs.js';
-import { checksSkip, heldByDraft, noticeSkip } from '../check-guard.js';
+import { checksSkip, heldByDraft, noticeSkip, itemSession } from '../check-guard.js';
 import { createPush, createAlerts, tierConfig } from '../push.js';
-import { itemSession } from '../focus-projects.js';
 import { tmp } from './helpers-tmp.js';
 
 const NO_BUGS = 'STATUS: done — example work merged · closing review: docs none needed · leftovers none · unverified none';

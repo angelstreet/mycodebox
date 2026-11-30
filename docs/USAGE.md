@@ -19,7 +19,7 @@ The new-session button can also launch an installed agent; configure `AGENT_CMD_
 
 `scripts/cbsession` starts a tmux agent session (Claude with Remote Control, Codex, MiniMax, OpenCode) with a handover or
 prompt. Keep `~/.local/bin/cbsession` as a symlink to it (`ln -sf <checkout>/scripts/cbsession ~/.local/bin/cbsession`);
-see [docs/skills/codebox-sessions.md](skills/codebox-sessions.md). `-P <project>` names the project of a session started outside its repo (used by [Focus projects](REFERENCE.md#focus-projects-owner-2026-11-29)). Past sessions: `GET /api/history` ([REFERENCE](REFERENCE.md)).
+see [docs/skills/codebox-sessions.md](skills/codebox-sessions.md). Past sessions: `GET /api/history` ([REFERENCE](REFERENCE.md)).
 
 ## Read and reply
 

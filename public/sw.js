@@ -24,7 +24,6 @@ const SHELL_FILES = [
   '/fit-policy.js',
   '/manager-ask.js',
   '/parked-view.js',
-  '/focus-view.js',
   '/fit-font.js',
   '/term-links.js',
   '/policy.js',

@@ -164,7 +164,7 @@ import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudge
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
-import { checksSkip, noticeSkip } from './check-guard.js';
+import { checksSkip, noticeSkip, itemSession } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -184,7 +184,6 @@ import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
 import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
-import { createFocus, createFocusBackfill, focusConfig, reportedProject, hiddenItems, itemSession, switchFocus, validProject, FOCUS_OFF } from './focus-projects.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, taskDocsWritten, findSessionFile, readConversation, tailChars, lastReplyText } from './conversation.js';
@@ -813,18 +812,13 @@ const digestCache = new Map();  // since -> { at, body } for GET /api/manager/sc
 async function gitInfo(cwd) {
   const gone = goneCwd(cwd);
   if (!gone) return gitInfoAt(cwd);
-  let failed = false;
   for (const c of projectCandidates(gone, HOME)) {
     if (!existsSync(c)) continue;
     const g = await gitInfoAt(c);
-    failed ||= !!g.failed;
     if (g.project) return { ...g, repo: basename(gone), worktree: basename(gone), branch: null, dirty: null, gone: true };
   }
-  return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null, gone: true, failed };
+  return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null, gone: true };
 }
-
-// Git's own answer that there is nothing to read. Any other error (timeout, spawn failure, a broken read) says nothing about the project.
-const gitSaidNo = (e) => typeof e?.code === 'number' && /not a git repository|ambiguous argument 'HEAD'|no such remote/i.test(e.stderr || '');
 
 async function gitInfoAt(cwd) {
   try {
@@ -844,9 +838,9 @@ async function gitInfoAt(cwd) {
     // linked worktree: its git dir lives under the main repo's .git/worktrees/
     const worktree = gitDir && commonDir && gitDir !== commonDir ? basename(top) : null;
     if (!project) project = basename(worktree ? dirname(commonDir) : top);
-    return { repo: basename(top), project, github, worktree, branch: branch === 'HEAD' ? null : branch, dirty, failed: false };
-  } catch (e) {
-    return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null, failed: !gitSaidNo(e) };
+    return { repo: basename(top), project, github, worktree, branch: branch === 'HEAD' ? null : branch, dirty };
+  } catch {
+    return { repo: null, project: null, github: false, worktree: null, branch: null, dirty: null };
   }
 }
 
@@ -916,9 +910,8 @@ const sendJournal = createSendJournal({
   log: (r) => logEvent(r),
 });
 const sessionUsage = createSessionUsage({ stateDir: STATE_DIR });
-let focus = null;   // focus projects (focus-projects.js), set up below with the manager config it reads
-// what the owner is never told: outside the focus projects, or about a throwaway zz- session
-const noticeHidden = (item) => noticeSkip(itemSession(item, { askSession: askSessionOf })) || !!focus?.hidesItem(item);
+// what the owner is never told: anything about a throwaway zz- session
+const noticeHidden = (item) => noticeSkip(itemSession(item, { askSession: askSessionOf }));
 const push = createPush({ stateDir: STATE_DIR, hidden: noticeHidden });
 const LINKS = publicLinks();   // langfuse / https PUBLIC_URL for the UI, from env only
 let assetlinks = null;         // /.well-known/assetlinks.json body from ANDROID_APP_* env or $STATE_DIR/assetlinks.json
@@ -951,15 +944,6 @@ const loadStandbyNames = () => { try { return standbyNames(JSON.parse(readFileSy
 const standbyFlagsOf = (name) => standbyFlags(name, loadStandbyNames(), failoverState());
 // manager sessions plus the standby ones that are hidden right now: what the push and voice guards exclude.
 const loadOwnerHiddenSessions = () => [...loadManagerSessions(), ...loadStandbyNames().filter((n) => standbyFlagsOf(n).hidden)];
-// Focus projects (owner 2026-11-29): manager.json `focusProjects`, read live, default off. It only filters what is shown, pushed or wakes the manager.
-const focusCache = { key: '', config: FOCUS_OFF };
-const loadFocusConfig = () => {   // asked for every session of every poll: parsed again only when the file changed
-  try {
-    const st = statSync(managerConfigFile), key = `${st.mtimeMs}:${st.size}`;
-    if (key !== focusCache.key) { focusCache.config = focusConfig(JSON.parse(readFileSync(managerConfigFile, 'utf8'))); focusCache.key = key; }
-    return focusCache.config;
-  } catch { return FOCUS_OFF; }
-};
 // Switches read live (dry -> live without a restart; the manager's own config is read once at start): parsed again when the file changed.
 const liveCfgCache = { key: '', json: {} };
 const liveManagerKey = (k) => {
@@ -980,8 +964,6 @@ const askSessionOf = (id) => {   // sync: a push is judged where it is recorded
   } catch { /* no ledger */ }
   return askSessions.by.get(id) || null;
 };
-focus = createFocus({ config: loadFocusConfig, managers: loadManagerSessions, file: join(STATE_DIR, 'session-projects.json'), declaredFile: join(STATE_DIR, 'session-declared-projects.json'), askSession: askSessionOf });
-const BAD_PROJECT = 'project: letters, digits, dot, dash and underscore, 64 at most';
 // Jev's wake opinion on each event line (TASK-47 G10, shadow): the facts ghosty knows at that moment.
 const wakeAnnotateEvent = (event, cls) => {
   const snap = deployRunner.snapshot();
@@ -998,7 +980,7 @@ const wakeAnnotateEvent = (event, cls) => {
   }));
 };
 const wakesView = createWakesView({ stateDir: STATE_DIR });
-const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent, parks: (e) => focus.hidesEvent(e),
+const managerEvents = createManagerEvents({ stateDir: STATE_DIR, managerSessions: loadManagerSessions, annotate: wakeAnnotateEvent,
   // a Mac session: the turn its hook posted. No reporter (Codex, MiniMax): the last send to the session
   turnOf: (name) => (name.startsWith('mac:') ? remote.turnAt(name) : reporter.detail(name)?.lastTurn?.at || lastSendAt.get(name) || null) });
 const crashResumeStates = new Map();
@@ -1179,24 +1161,6 @@ const askGuardSeen = new Map();   // manager session -> reply hash already check
 const sessionMeta = createSessionMeta({ file: join(STATE_DIR, 'sessions.json') });
 const history = createSessionHistory({ file: join(STATE_DIR, 'session-history.jsonl'), missMs: 2 * Number(process.env.TICK_MS || 1000) });   // start/end log of sessions; open instances are rebuilt from the file at boot
 const historyView = createHistoryView({ history, ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl') });
-const focusBackfill = createFocusBackfill({
-  focus,
-  cwdOf: (name) => history.instances().filter((i) => i.name === name && i.cwd).sort((a, b) => b.start - a.start)[0]?.cwd || null,
-  // a start record keeps the plain path of a worktree that was removed since: marked as gone, its main checkout still names it
-  repoOf: async (cwd) => (await gitInfo(existsSync(cwd) ? cwd : `${cwd}${DELETED_SUFFIX}`))?.project || null,
-  macProjects: async (names) => {   // a Mac session no longer in memory: the project its last recorded stop reported
-    const out = new Map();
-    try {
-      for await (const line of createInterface({ input: createReadStream(LOG_FILE), crlfDelay: Infinity })) {
-        if (!line.includes('"session":"mac:') || !line.includes('"project"')) continue;
-        try { const r = JSON.parse(line); if (names.has(r.session) && reportedProject(r.project)) out.set(r.session, r.project); } catch { /* damaged line */ }
-      }
-    } catch (e) { if (e.code !== 'ENOENT') throw e; /* no log yet */ }
-    return out;
-  },
-});
-let focusLearnedAt = 0;
-let focusReleasedAt = 0;
 const historyStarting = new Set();   // names being created right now: the tick must not record them as 'unknown'
 const historyLog = (rec) => history.append(rec).catch((e) => console.error('[history]', e.message));   // history never breaks a session action
 const layoutStore = createLayoutStore({ file: join(STATE_DIR, 'layout.json') });   // order / pins / groups of the session list
@@ -1306,8 +1270,7 @@ const pendingWakes = createPendingWakes({
     // an integration outcome the lane marked handled (the wake was kept for the session) never reached it: now it is the manager's
     if ((r.type === 'pending_wake_gave_up' || r.type === 'pending_wake_session_gone') && /^integration:/.test(String(r.key || ''))) {
       managerEvents.record({ key: `${r.key}:undelivered`, title: `${r.session}: integration result never delivered (${r.type === 'pending_wake_session_gone' ? 'session gone' : 'never stopped'})`,
-        body: `${r.key}: the kept wake was dropped after ${r.attempts ?? MAX_PENDING_ATTEMPTS} attempts; relay the lane result to the session or close the item`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default', session: r.session,
-        resultRepo: integrationLane.get(String(r.key).split(':')[1])?.repo })
+        body: `${r.key}: the kept wake was dropped after ${r.attempts ?? MAX_PENDING_ATTEMPTS} attempts; relay the lane result to the session or close the item`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default', session: r.session })
         .catch((e) => console.error('[pending-wake] undelivered event', e.message));
     }
   },
@@ -2326,7 +2289,7 @@ async function pollOnce() {
       lastTurn: held && lastTurn?.line ? { ...lastTurn, line: heldLine(held) } : acceptedRec && lastTurn ? { ...lastTurn, line: acceptedLine(acceptedRec) } : lastTurn,   // the card must not say "STATUS: done" (held) or still ask for the acceptance
       replyHash: t.replyHash,
       cwd: meta.cwd, repo: meta.repo, branch: meta.branch, dirty: meta.dirty,
-      project: meta.project ?? null, projectUnread: meta.failed || undefined, github: !!meta.github, worktree: meta.worktree ?? null,
+      project: meta.project ?? null, github: !!meta.github, worktree: meta.worktree ?? null,
       contextLeft: t.contextLeft, model: t.model,
       lease: leaseFor(s.name, sessionNames),
       deployWait: deployWaitFor(s.name, sessionNames, stallOf(s.name)),
@@ -2371,25 +2334,6 @@ async function pollOnce() {
     v.rssMb = c && table.rss.get(c.pid) ? Math.round(table.rss.get(c.pid) / 1024) : null;
   }
   Object.assign(status, remote.statusRows());   // round 9: sessions of other machines, posted by the Mac Stop hook (remote-stops.js)
-  if (listOk) for (const s of sessions) focus.seen(s.name, s.created);   // a reused name does not keep a declared project
-  for (const [k, v] of Object.entries(status)) {
-    if (k.startsWith('mac:')) focus.observe(k, reportedProject(v.project, v.cwd));
-    else if (v.state !== 'offline' && !v.projectUnread) focus.observe(k, v.project);   // offline or a failed lookup names no project: keep what was seen
-    if (focus.outOfFocus(k)) v.outOfFocus = true;   // not the owner's turn, not in the voice queue (public/ask-model.js, voice.js)
-  }
-  // sessions that are gone but still have something open: learn their project before a push or a wake about them is judged
-  if (focus.on() && now - focusLearnedAt > 30000) {
-    focusLearnedAt = now;
-    readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'))
-      .then((asks) => focusBackfill([...asks.map((a) => a.session), ...suggestions.chipItems().map((i) => i.session), ...suggestions.managerItems().map((i) => i.session)].filter(Boolean)))
-      .catch((e) => console.error('[focus] backfill', e.message));
-  }
-  focus.flush();
-  // wakes held for another project reach the manager once focus no longer holds them (switched off, or the session was assigned back)
-  if (now - focusReleasedAt > 30000) {
-    focusReleasedAt = now;
-    managerEvents.release().catch((e) => console.error('[focus] release', e.message));
-  }
   for (const [k, v] of Object.entries(status)) { const rw = readyStore.chipFor(k, `${v.stall?.question || ''}\n${v.stall?.excerpt || ''}`); v.ready = rw && (rw.scope === 'session' || v.stall) ? rw : null; }   // round 9 item 8: the window covering this session, for the chip
   for (const [k, v] of Object.entries(status)) { v.priority = sessionMeta.priority(k); v.paused = sessionMeta.isPaused(k); v.held = heldOf(k); v.usage = usage.forSession(k); v.minimax = v.agent === 'minimax' ? minimaxMeter.forSession(k) : null; v.reporter = v.agent === 'claude' ? reporter.summary(k) : null; }
   return { sessions, status, changedSessions };
@@ -2594,8 +2538,7 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
   try { const { stdout } = await exec(TMUX, ['display-message', '-p', '-t', `=${name}:`, '#{session_created}']); return Number(stdout.trim()) || null; } catch { return null; }
 }
 
-async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, project = null }) {
-  if (project !== null && !validProject(project)) throw httpError(400, BAD_PROJECT);
+async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount }) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
   if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|bash');
@@ -2636,7 +2579,6 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
   const createdAt = await tmuxCreated(real);
-  focus.declare(real, project, createdAt);
   await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
   goalGate.drop(real).catch(() => {}); suggestions.drop(real); goals.forget(real); if (prompt || handover) captureGoal(real, prompt || handover, 'dashboard');   // goal check: the goal as given at start
@@ -2751,8 +2693,6 @@ async function killOwnChildren(name, claudePid, { killGraceMs = 4000 } = {}) {
 async function parkSession(name, { limitStop = false, force = false, killGraceMs, ownerAsked = false } = {}) {
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid session name');
   const facts = await parkFacts(name);
-  focus.seen(name, await tmuxCreated(name));   // a reused name nobody reported must not hand its predecessor's project to the parked record
-  facts.declaredProject = focus.declaredOf(name);
   if (limitStop) { facts.state = 'idle'; facts.reporterWaiting = false; }
   const leasesHeld = (facts.leases || []).map((l) => l.id);
   const forceClaude = force && !!facts.claude;
@@ -2824,8 +2764,6 @@ async function resumeSession(name, { claudeAccount, model } = {}) {
     base, model,
     validate: async (r) => { r.cwd = await sessionDirectory(r.cwd, HOME); },
     start: async (n, r, cmd) => {
-      // the same conversation in a new tmux session: its declared project comes back with it (no other new session gets one)
-      focus.declare(n, validProject(r.declaredProject) ? r.declaredProject : null, await tmuxCreated(n));
       try { await trustFolder(trustAgent, r.cwd); } catch { /* best effort */ }
       const acctJson = acct ? claudeAccounts.claudeJsonFor(acct) : null;
       if (acctJson) { try { await trustClaude(r.cwd, acctJson); } catch { /* best effort */ } }
@@ -3339,14 +3277,12 @@ async function handleHttp(req, res) {
     if (['x-forwarded-for', 'forwarded', 'tailscale-user-login'].some((h) => req.headers[h] !== undefined)) return json(res, 403, { ok: false, error: 'proxied requests refused' });
     if (!reporter.tokenOk(req.headers[TOKEN_HEADER])) return json(res, 401, { ok: false, error: 'bad token' });
     try {
-      const { ts: _ts, tmux_created: _tc, parent: _parent, project = null, ...b } = await readJsonBody(req);   // server time and tmux facts only, never the client's
-      if (project !== null && !validProject(project)) return json(res, 400, { ok: false, error: BAD_PROJECT });
+      const { ts: _ts, tmux_created: _tc, parent: _parent, ...b } = await readJsonBody(req);   // server time and tmux facts only, never the client's
       // cbsession reports who started it (CBSESSION_BY env or its calling tmux session). The dashboard create path
       // records 'owner' itself; cbsession is the default when the caller forgot both (legacy cbsession, manual run).
       const sb = typeof b.started_by === 'string' && b.started_by ? b.started_by : 'cbsession';
       // a starter that is a session name is kept as `parent` (manager-owned.js follows it: what a manager's session starts is the manager's too)
       const r = await history.append({ ...b, kind: 'session.started', ...(STARTED_BY.includes(sb) ? { started_by: sb } : { started_by: 'cbsession', parent: sb }), tmux_created: typeof b.name === 'string' ? await tmuxCreated(b.name) : null });
-      if (typeof b.name === 'string' && b.name) focus.declare(b.name, project, r?.tmux_created ?? await tmuxCreated(b.name));   // -P; without it nothing of an earlier session of the name stays
       if (typeof b.name === 'string' && b.name) { reopenFinal(b.name, sb, 'a new session took the name'); goalGate.drop(b.name).catch(() => {}); suggestions.drop(b.name); goals.forget(b.name); captureGoal(b.name, b.prompt_ref || b.handover_ref, 'cbsession'); }   // goal check: the goal as given at start
       if (typeof b.name === 'string' && b.name) {
         try { sessionMeta.setStartedBy(b.name, sb); } catch (e) { console.error('[history] setStartedBy', e.message); }
@@ -3415,9 +3351,7 @@ async function handleHttp(req, res) {
     // only the asks that passed the gate are listed here; the defects (a record with no valid floor) are reported
     // to the manager through the event feed, never to the owner (owner, 2026-10-25)
     const rep = await readOpenAsksReport(join(STATE_DIR, 'manager-owner-asks.jsonl'));
-    await focusBackfill(rep.asks.map((a) => a.session));
-    // focusHidden: ids only, so manager-ask knows its ask was filed and is only kept off the owner's list
-    return json(res, 200, { asks: rep.asks.filter((a) => focus.visible(a.session)), defects: rep.defects, focusHidden: rep.asks.filter((a) => focus.outOfFocus(a.session)).map((a) => a.id) });
+    return json(res, 200, { asks: rep.asks, defects: rep.defects });
   }
   if (req.method === 'GET' && (p.startsWith('/api/taskdocs/') || p.startsWith('/api/taskdoc/'))) {
     const one = p.startsWith('/api/taskdoc/');
@@ -4016,25 +3950,8 @@ async function handleHttp(req, res) {
     const limit = Math.min(2000, Math.max(1, Number(q.get('limit')) || 50));
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
-  if (p === '/api/focus' && (req.method === 'GET' || req.method === 'POST')) {   // the dashboard's "Focus on · N hidden" chip and its switch
-    try {
-      if (req.method === 'POST') {
-        const body = await readJsonBody(req);
-        if (!fromOwnerUi(req, actorOf(body))) throw httpError(403, 'only the owner switches focus (dashboard)');
-        if (typeof body?.on !== 'boolean') throw httpError(400, 'body: { on: true | false }');
-        if (switchFocus(managerConfigFile, body.on)) { focusCache.key = ''; latest = null; logEvent({ type: body.on ? 'focus-on' : 'focus-off', by: 'owner', via: 'dashboard' }); }
-      }
-      // off: `projects` is what turning it on would keep (empty = focus was never set up, the dashboard shows nothing)
-      if (!focus.on()) return json(res, 200, { ok: true, on: false, items: [], projects: loadFocusConfig().projects });
-      const asks = await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'));
-      await focusBackfill([...asks.map((a) => a.session), ...suggestions.chipItems().flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)])].filter(Boolean));
-      const { status } = latest || await poll();
-      return json(res, 200, { ok: true, on: true, items: hiddenItems({ focus, status, asks, suggestions: suggestions.chipItems() }) });
-    } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
-  }
   if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
-    await focusBackfill(suggestions.chipItems().flatMap((i) => [i.session, ...(i.also || []).map((t) => t.session)]));
-    return json(res, 200, { items: suggestions.chipItems(focus.visible) });
+    return json(res, 200, { items: suggestions.chipItems() });
   }
   if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems() });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {
@@ -4204,11 +4121,7 @@ async function readTailLines(file, bytes = 2_000_000) {
 const readyStore = createReadyStore({ file: join(STATE_DIR, 'ready-windows.json') });   // round 9 item 8: "ready for N minutes" windows
 const voice = createVoice({
   status: async () => ((latest && Date.now() - latest.at < 1500) ? latest : await poll()).status,
-  ownerAsks: async () => {
-    const asks = await readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl'));
-    await focusBackfill(asks.map((a) => a.session));
-    return asks.filter((a) => focus.visible(a.session));
-  },
+  ownerAsks: () => readOpenAsks(join(STATE_DIR, 'manager-owner-asks.jsonl')),
   managerSessions: loadOwnerHiddenSessions,
   isPaused: (n) => sessionMeta.isPaused(n),
   priority: (n) => sessionMeta.priority(n),

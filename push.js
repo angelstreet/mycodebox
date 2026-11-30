@@ -9,7 +9,7 @@
 import { generateKeyPairSync, createPrivateKey, createSign, createPublicKey, verify } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync } from 'node:fs';
 import { join } from 'node:path';
-import { eventSessions } from './focus-projects.js';
+import { eventSessions } from './check-guard.js';
 
 const b64u = (buf) => Buffer.from(buf).toString('base64url');
 const FEED_MAX = 50;
@@ -57,7 +57,7 @@ export function verifyVapidJwt(jwt, publicKeyB64u) {
 
 // --- push hub: subscriptions + feed + send ---------------------------------
 
-// hidden(item) -> true for a notice that must not reach the owner now (focus-projects.js). It is judged at every read: a hidden
+// hidden(item) -> true for a notice that must not reach the owner (check-guard.js noticeSkip). It is judged at every read: a hidden
 // notice stays in the feed, is never sent, and is served again once it is no longer hidden.
 export function createPush({ stateDir, fetchImpl = fetch, log = console, hidden = () => false } = {}) {
   mkdirSync(stateDir, { recursive: true });

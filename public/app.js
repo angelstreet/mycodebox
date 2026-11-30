@@ -36,7 +36,6 @@ import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml } from '/parked-view.js';
-import { focusChipHtml, focusListHtml } from '/focus-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
@@ -1616,14 +1615,11 @@ function renderSummary() {
     .map(([k, n, t]) => `<button class="chip ${k}${state.filter.includes(k) ? ' on' : ''}" data-filter="${k}" title="${t}" aria-label="${n} ${t}">${k === 'deploy' ? icon('timer', 13, 'sticon') : `<i class="dot ${k}"></i>`}${n}</button>`)
     .join('')
     // suggestions the Opus triage parked with the owner: the phone hides the NEEDS YOU strip, so they get a chip here too (parked-view.js)
-    + ((state.parked || []).length ? `<button class="chip parked" data-parked-chip="1" title="${state.parked.length} suggestion(s) for you" aria-label="${state.parked.length} suggestions for you">${icon('note', 13, 'sticon')}${state.parked.length}</button>` : '')
-    // focus projects: what is kept out of Needs you, one tap away (focus-view.js)
-    + focusChipHtml(state.focus, icon('eye-off', 13, 'sticon'), icon('eye', 13, 'sticon'));
+    + ((state.parked || []).length ? `<button class="chip parked" data-parked-chip="1" title="${state.parked.length} suggestion(s) for you" aria-label="${state.parked.length} suggestions for you">${icon('note', 13, 'sticon')}${state.parked.length}</button>` : '');
   if (els.summary.innerHTML !== html) {
     els.summary.innerHTML = html;
     for (const b of els.summary.querySelectorAll('.chip')) {
       b.onclick = b.dataset.parkedChip ? (e) => { e.stopPropagation(); showParked(b); }
-        : b.dataset.focusChip ? (e) => { e.stopPropagation(); const open = document.getElementById('focusPop'); if (open) open.remove(); else showFocus(b); }
         : () => setFilter(toggleIn(state.filter, b.dataset.filter));
     }
   }
@@ -1694,32 +1690,6 @@ function renderSuggBar() {
   head.dataset.parked = '1';   // the global pointerdown keeps #parkPop open for a [data-parked] target, so this click toggles it
   head.onclick = (e) => { e.stopPropagation(); closeTilePop(); const open = document.getElementById('parkPop'); if (open) { open.remove(); head.setAttribute('aria-expanded', 'false'); } else { showParked(head); head.setAttribute('aria-expanded', 'true'); } };
   syncAlertRowVisibility();
-}
-// Focus projects: what the chip's number stands for, and the switch (two taps: one stray tap must not hide or unhide Needs you)
-function showFocus(anchor) {
-  document.getElementById('attnPop')?.remove(); document.getElementById('parkPop')?.remove(); document.getElementById('askListPop')?.remove();
-  const pop = document.createElement('div');
-  pop.id = 'focusPop'; pop.className = 'attnpop qpop';
-  pop.innerHTML = focusListHtml(state.focus, { name: displayName });
-  const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
-  document.body.appendChild(pop);
-  const sw = pop.querySelector('[data-focus-switch]');
-  const word = sw.dataset.focusSwitch, on = word === 'on';
-  sw.onclick = async (e) => {
-    e.stopPropagation();
-    if (!sw.dataset.armed) { sw.dataset.armed = '1'; sw.textContent = `Tap again to turn ${word}`; return; }
-    sw.disabled = true;
-    try {
-      const res = await fetch('/api/focus', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }) });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
-      pop.remove();
-      toast(on ? 'Focus is on: other projects are hidden' : 'Focus is off: everything shows again', 2500);
-      state.focus = j; state.focusKey = JSON.stringify(j); renderSummary();
-      pollOwnerAsks(); pollParked();
-    } catch (err) { sw.disabled = false; toast(`Focus not switched ${word}: ${err.message}`, 4000); }
-  };
 }
 // Suggestions the Opus triage parked with the owner (suggestion-triage.js): a yes / no each, sent to POST /api/suggestions/owner
 function showParked(anchor) {
@@ -5780,21 +5750,6 @@ async function pollParked() {
 }
 setInterval(pollParked, 15000);
 setTimeout(pollParked, 1500);
-// focus projects (focus-view.js): the chip's state and what it hides
-state.focus = null;
-async function pollFocus() {
-  try {
-    const r = await fetch('/api/focus');
-    if (!r.ok) return;
-    const j = await r.json();
-    const key = JSON.stringify(j);
-    if (key === state.focusKey) return;
-    state.focusKey = key; state.focus = j;
-    renderSummary();
-  } catch { /* offline: keep what we had */ }
-}
-setInterval(pollFocus, 15000);
-setTimeout(pollFocus, 1500);
 function alertTransitions() {
   const fresh = [];
   const finished = [];
