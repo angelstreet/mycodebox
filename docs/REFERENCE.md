@@ -351,7 +351,8 @@ Enter right after the last chunk could land while the TUI was still flushing it,
 `sendKeys` waits until the pane has stopped changing (250 ms quiet, bounded at `400 + 300 ms x chunks`, max 8 s), presses Enter, then
 checks the composer and presses Enter once more if our text is still there (`send-verify.js`). The reply waits for that check and says
 so: `{ok, sent:<lines>, submitted:true}`, or `{ok, sent:true, submitted:false}` when the text never left the composer (event
-`send-unsubmitted`). Short text keeps the old 80 ms path with a background check and no `submitted` field. A draft that is not ours is never
+`send-unsubmitted`). An empty composer counts as submitted only when it was seen holding our text before the Enter; else the reply has no
+`submitted` field and the send journal keeps the record for its next check. Short text keeps the old 80 ms path with a background check and no `submitted` field. A draft that is not ours is never
 touched; Esc/Ctrl-C (`key`) sends are unchanged.
 
 **A delivery is never left typed and unsent (2026-11-30, `send-journal.js`).** A send is paste, wait, Enter; two messages stayed in the input
@@ -1966,6 +1967,13 @@ repos only and the others stay `dry`. Read live (no restart: the file is parsed 
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
+
+**A tester's own done** (bug-ff51720d, 2026-11-30): its brief quotes the tested task's "Done when" lines, so they are stored as
+its parts, but they are what it tests. For a tester this worker started live, the done checks (done-check and goal gate,
+`testerWorker.doneOf`) use the recorded verdict instead: the done line is accepted when it names it (`tester verdict <verdict>`),
+also on `reopen` with a failed line or "failed" wording. With no verdict, or another one named, the tester is told once. The
+closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
+lines, and every other session as before. Tests: `test/tester-worker.test.js`.
 
 ## Code review trial (owner 2026-11-29)
 

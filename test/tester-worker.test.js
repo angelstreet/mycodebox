@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createTesterWorker, notDue, testerBrief, testerName } from '../tester-worker.js';
+import { createTesterWorker, notDue, testerBrief, testerName, testerDoneMessage } from '../tester-worker.js';
+import { reflectionEligible } from '../goal-check.js';
+import { createDoneCheck } from '../done-check.js';
 import { createTasks } from '../tasks.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -119,4 +121,50 @@ test('restart while the tester starts: the run row is already written; a row los
   // a dry repo never rebuilds a row
   const dry = world('dry', { requestOf: () => req() });
   assert.equal((await dry.w.verdict({ request: req().id, verdict: 'pass', by: testerName(req()), proof })).status, 404);
+});
+
+// bug-ff51720d: the tester's done is judged by its recorded verdict, never by the tested task's "Done when" lines it quotes.
+const REOPEN_DONE = (name) => `Line 2 fails on narrow phones.\nVerification:\n1. pass — ran it\n2. fail — the count is cut off\n${name}`;
+
+test('done: a tester with a recorded reopen ends done; without a verdict, or naming another one, it is pushed; other sessions as before', async () => {
+  const { w } = world('live');
+  await w.onLane(req(), FINAL);
+  const name = testerName(req()), text = REOPEN_DONE(`STATUS: done — tester verdict reopen for ${req().id}`);
+  const before = w.doneOf(name, text, {});
+  assert.equal(before.ok, false);
+  assert.match(testerDoneMessage(before), /no tester verdict is recorded.*scripts\/tester-verdict/);
+  await w.verdict({ request: req().id, verdict: 'reopen', line: 2, proof: 'the count is cut off at 360 px', by: name });
+  assert.equal(w.doneOf(name, text, {}).ok, true);
+  const wrong = w.doneOf(name, 'STATUS: done — tester verdict pass for it', {});
+  assert.equal(wrong.ok, false);
+  assert.match(testerDoneMessage(wrong), /does not name the recorded verdict \(reopen\)/);
+  assert.equal(w.doneOf(name, 'STATUS: blocked: line 2', {}), null);
+  assert.equal(w.doneOf('dev-1', text, {}), null);
+  assert.equal(w.doneOf('tester-unknown', text, {}), null);
+  assert.equal(w.doneOf(name, text, { since: '2026-11-30T00:00:00Z' }), null, 'an approved-suggestions round is judged by its own lines');
+
+  const parts = ['it works on live dev', 'phones show the count'];
+  const failed = 'Verification:\n1. pass — ran it\n2. fail — cut off\nSTATUS: done — tester verdict reopen: the goal was not achieved on phones';
+  assert.equal(reflectionEligible(failed, { parts }), false, 'any other session');
+  assert.equal(reflectionEligible(failed, { parts, tester: w.doneOf(name, failed, {}) }), true);
+  assert.equal(reflectionEligible(failed, { parts, tester: { ok: false } }), false);
+});
+
+test('done check: the tester\'s reopen done is sent nothing about the task lines; with no verdict it is told to post one', async () => {
+  const { w, stateDir } = world('live');
+  await w.onLane(req(), FINAL);
+  const name = testerName(req()), entry = { goal: 'g', parts: ['it works on live dev', 'phones show the count'] };
+  const text = REOPEN_DONE(`STATUS: done — tester verdict reopen for ${req().id} · closing review: docs none needed · leftovers none · unverified none · bugs: none`);
+  const run = async (dir, tester) => {
+    const sent = [], list = async () => [{ name, cwd: '/w/t', text }];
+    const d = createDoneCheck({ stateDir: dir, git: async () => '', listDone: list, listSessions: list, mode: () => 'live', log: { error() {} },
+      pressure: () => ({ loadPerCore: 0.2, ramAvailPct: 60 }), goalEntryOf: () => entry, goalOf: async () => 'g', send: async (n, t) => { sent.push(t); }, record: async () => {},
+      ...(tester ? { testerDoneOf: (n, t) => w.doneOf(n, t, entry) } : {}) });
+    await d.tick();
+    return sent.join('\n');
+  };
+  assert.match(await run(tmp('dc-'), false), /Verification/, 'the old behaviour: the task lines are taken as the tester\'s own');
+  assert.match(await run(tmp('dc-'), true), /you are the tester of .* no tester verdict is recorded/);
+  await w.verdict({ request: req().id, verdict: 'reopen', line: 2, proof: 'the count is cut off at 360 px', by: name });
+  assert.doesNotMatch(await run(tmp('dc-'), true), /Verification|tester of|goal was not/);
 });

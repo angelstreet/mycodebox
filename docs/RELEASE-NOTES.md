@@ -7,6 +7,8 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A queued or automatic message no longer sends what you were typing** — in a new or busy session, your half-written text is now seen and the message waits until the box is empty · area: sessions
+- **A tester can end done after a reopen verdict** — the status check read the tested task's lines as the tester's own, so a correct reopen could never close; it now goes by the recorded verdict · area: sessions
+
 - **An unsent queued message is no longer recorded as delivered** — when an interrupted send stays in the input box (a person added to it, or Enter did not take), the log now says unsent · area: sessions
 
 - **Merge results for focus projects always reach the manager** — with Focus projects on, a VirtualPyTest or codebox result asked for by a session started in another project's folder was held back · area: needs-you
@@ -15,6 +17,7 @@ what changed and why it matters, ending with `· area: <area>`.
 - **Focus can be turned back on from the dashboard** — a "Focus off" chip names the listed projects and turns it on (two taps), changing only that setting · area: needs-you
 
 - **A long send that worked now says so** — the reply lacked its "submitted" confirmation because an empty input box was read as unreadable · area: sessions
+- **"Submitted" is claimed only after the message was seen in the box** — a screen that had not caught up looked as empty as a delivered send, and the send was dropped from the later check · area: sessions
 - **A message sent to a session is no longer left typed and unsent** — a dashboard restart between typing and Enter left it in the input box, and a queued one could then arrive twice. Restarts now wait for sends in progress, and an interrupted send is submitted once, never when a person added text · area: sessions
 
 - **The Focus chip stays on screen on narrow phones** — at 360 to 390 px it and its hidden count were pushed out of the top bar by the other chips · area: needs-you

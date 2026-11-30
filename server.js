@@ -159,7 +159,7 @@ import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
 import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
-import { verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
+import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createSendJournal, promptDraft, typedDraft, queueEventOf } from './send-journal.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -519,11 +519,12 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
     // A long paste arrives in chunks: wait until the pane stops changing (bounded by the chunk count) before the Enter. Short text: as before.
     if (long) { await sleep(400); await waitSettled({ capture: () => capturePane(session, 30), sleep, budgetMs: settleBudgetMs(text) }); }
     else await sleep(80);
+    const seen = long && isOurDraft(await draftNow(), text);   // an empty box after the Enter only counts if our text was in it before
     await pressEnter();
     sendJournal.entered(entry);
     if (long) {
       // Awaited and honest: the Enter may still have been swallowed; press it once more, and report submitted:false if the text stays.
-      const r = await confirmDelivered({ text, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) });
+      const r = await confirmDelivered({ text, seen, draftNow, pressEnter, sleep, onRetry: (n) => logEvent({ type: 'send-enter-retry', session, attempt: n }) });
       submitted = r.submitted;
     } else {
       // The agent may swallow that Enter while it is still processing the paste (an image path becomes an attachment): the text then sits in the
@@ -1690,6 +1691,7 @@ function answerRemote(req, session, by, payload) {
 const handedOff = (name) => claimedElsewhere(foundBugs.claimsNow(), Object.entries(latest?.status || {}).filter(([, st]) => st?.state !== 'dead').map(([n]) => n), name);
 const goalGate = createGoalGate({
   stateDir: STATE_DIR,
+  testerDoneOf: (name, text) => testerWorker.doneOf(name, text, goals.get(name)),
   reopenedOf: (name) => { const t = goals.get(name)?.task; return t ? tasks.openReopen(t) : null; },
   onDone: (name, ls) => { const t = goals.get(name)?.task; if (t) tasks.done(t, { session: name, line: ls.line, kind: ls.kind }); },
   suggestions,
@@ -1722,6 +1724,7 @@ const doneCheck = createDoneCheck({
   liveNames: async () => [...(await listPanes()).keys()],   // the goal gate keeps the state of every pane that exists, busy ones too
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode,
   draftNow: async (n) => { try { return !!inputBox((await capturePane(n, 30)).split('\n')).draft; } catch { return true; } },
+  testerDoneOf: (n, text) => testerWorker.doneOf(n, text, goals.get(n)),
   goalEntryOf: (n) => goals.get(n), timeBoxMode: () => { try { const m = JSON.parse(readFileSync(managerConfigFile, 'utf8')).timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   listSessions: async () => { const out = []; for (const [name, st] of Object.entries(latest?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
   stateDir: STATE_DIR,

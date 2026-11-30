@@ -10,6 +10,7 @@ import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
 import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
+import { testerDoneMessage } from './tester-worker.js';
 import { summaryOf } from './public/reader-summary.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -281,6 +282,7 @@ export function createDoneCheck({
   pendingLiveOf = async () => [],   // (P) the session's deployed integrations that are not live yet: [{ id, deployId, truth }] (deploy-live.js)
   integrationsOf = async () => [],   // (O) the session's merged lane requests: [{ id, repo, branch, files, subjects }]
   goalGate = null,   // goal-check.js createGoalGate: (H) below
+  testerDoneOf = () => null,   // a tester's done is judged by its recorded verdict, not the tested task's lines (tester-worker.js)
   goalEntryOf = () => null, listSessions: listSessionsAll = async () => [], liveNames = async () => (await listSessionsAll()).map((s) => s.name), timeBoxMode = () => 'dry', draftNow = async () => false,   // (K) Verification block per stored Done-when line; (L) time box wake (dry first)
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
   finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
@@ -291,6 +293,7 @@ export function createDoneCheck({
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
   lastMessageAt = () => null,   // (R) when the dashboard last sent this session anything (ms), null when it has not
 } = {}) {
+  const failedDone = (s, goal) => (testerDoneOf(s.name, s.text)?.ok ? null : doneButFailedOf(s.text, goal));   // a tester reporting what failed did its job
   const unaccepted = (list) => async () => (await list()).filter((s) => !finalAccepted(s.name));
   const listDone = unaccepted(listDoneAll), listBlocked = unaccepted(listBlockedAll), listSessions = unaccepted(listSessionsAll);
   const stFile = join(stateDir, 'done-check.json');
@@ -453,7 +456,7 @@ export function createDoneCheck({
         const cr = closingReviewOf(s.text);
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;   // a done turn from before the rule: not reopened
         if (!cr?.missing || s.working || s.draft || findings.some((f) => f.name === s.name) || leftoverItemsOf(s.text).length) continue;
-        if (doneButFailedOf(s.text)) continue;   // (F) asks it to restate the line as failed / blocked first: a closing review of a failed goal is noise
+        if (failedDone(s)) continue;   // (F) asks it to restate the line as failed / blocked first: a closing review of a failed goal is noise
         missingReview.push(s.name);
         const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
         const t = st.toldReview[s.name];
@@ -535,7 +538,7 @@ export function createDoneCheck({
       for (const s of sessions) {
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
         let goal = ''; try { goal = String(await goalOf(s.name) || ''); } catch { goal = ''; }
-        const fail = doneButFailedOf(s.text, goal), proof = fail ? null : proofWithoutEvidenceOf(s.text);
+        const fail = failedDone(s, goal), proof = fail ? null : proofWithoutEvidenceOf(s.text);
         if (!fail && !proof) continue;
         (fail ? doneButFailed : noEvidence).push(s.name);
         if (s.working || s.draft || touched.has(s.name)) continue;   // one push per session per tick: the next tick sends this one
@@ -622,7 +625,8 @@ export function createDoneCheck({
         if (s.working || s.draft || touched.has(s.name) || stateWait.has(s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
         let entry = null; try { entry = await goalEntryOf(s.name); } catch { entry = null; }
-        const v = verificationOf(s.text, entry?.parts || []);
+        const td = testerDoneOf(s.name, s.text);
+        const v = td ? { ok: td.ok, passed: td.ok ? 1 : 0, total: 1, problems: td.ok ? [] : [td.problem] } : verificationOf(s.text, entry?.parts || []);
         if (!v) continue;
         const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
         if (v.ok) { verified.add(s.name); if (st.toldVerify[s.name]?.sig !== sig) { st.toldVerify[s.name] = { sig, ok: true }; await note({ session: s.name, verification: { passed: v.passed, total: v.total } }); } continue; }
@@ -630,7 +634,7 @@ export function createDoneCheck({
         if (st.toldVerify[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, verification: { passed: v.passed, total: v.total }, problems: v.problems }); st.toldVerify[s.name] = { sig, dry: true }; continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
-        try { await send(s.name, verificationMessage(v, entry.parts)); st.toldVerify[s.name] = { sig }; nudged++; await note({ session: s.name, verification: { passed: v.passed, total: v.total }, problems: v.problems }); }
+        try { await send(s.name, td ? testerDoneMessage(td) : verificationMessage(v, entry.parts)); st.toldVerify[s.name] = { sig }; nudged++; await note({ session: s.name, verification: { passed: v.passed, total: v.total }, problems: v.problems }); }
         catch (e) { log.error?.('[done-check] send verification', s.name, e.message); }
       }
       // (L) time box (owner 2026-11-11): at 100% of the stored box ONE wake ("write Verification as it stands and end failed / needs-manager"); 30 min later, when the
@@ -678,7 +682,7 @@ export function createDoneCheck({
         openDone.add(s.name);
         if (s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || findings.some((f) => f.name === s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
-        if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || doneButFailedOf(s.text) || proofWithoutEvidenceOf(s.text)) continue;   // they spoke about this line
+        if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;   // they spoke about this line
         if (st.toldOpen[s.name]?.sig === sig) continue;
         if (m === 'dry') { await note({ dry: true, session: s.name, doneWithOpen: od.open }); st.toldOpen[s.name] = { sig, dry: true }; continue; }
         if (!quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
@@ -692,7 +696,7 @@ export function createDoneCheck({
       for (const s of sessions) {
         if (!closingReviewOf(s.text) || closingReviewOf(s.text).missing || s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || openDone.has(s.name) || findings.some((f) => f.name === s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
-        if (leftoverItemsOf(s.text).length || doneButFailedOf(s.text) || proofWithoutEvidenceOf(s.text)) continue;
+        if (leftoverItemsOf(s.text).length || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;
         let g = null;
         try { g = evidenceGapOf(s.text, await integrationsOf(s.name), await goalOf(s.name).catch(() => ''), { since: (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since }); } catch (e) { log.error?.('[done-check] evidence', s.name, e.message); }
         if (!g) continue;
@@ -729,7 +733,7 @@ export function createDoneCheck({
       if (pm !== 'off') for (const s of sessions) {
         if (!closingReviewOf(s.text) || closingReviewOf(s.text).missing || s.working || s.draft || touched.has(s.name) || stateWait.has(s.name) || verifyBounced.has(s.name) || openDone.has(s.name) || evidenceOpen.has(s.name) || findings.some((f) => f.name === s.name)) continue;
         if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;
-        if (leftoverItemsOf(s.text).length || doneButFailedOf(s.text) || proofWithoutEvidenceOf(s.text)) continue;
+        if (leftoverItemsOf(s.text).length || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;
         let g = null;
         try { g = proofGapOf(s.text, ofThisRound(await integrationsOf(s.name), (await Promise.resolve(goalEntryOf(s.name)).catch(() => null))?.since), { goal: await goalOf(s.name).catch(() => ''), home, ...(proofStat ? { statMtime: proofStat } : {}) }); } catch (e) { log.error?.('[done-check] proof risk', s.name, e.message); }
         if (!g) continue;
@@ -793,7 +797,7 @@ export function createDoneCheck({
           const rowsPass = verified.has(s.name);   // every Done-when row passes with its evidence: the Verification block is the owner's question answered
           if (rowsPass) goalCheck.accepted.push(s.name);
           if (s.doneAt && now() - s.doneAt > REVIEW_MAX_AGE_MS) continue;   // an old done turn is not reopened by the rollout
-          if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || doneButFailedOf(s.text) || proofWithoutEvidenceOf(s.text)) continue;   // (B)/(C)/(F)/(G) first
+          if (leftoverItemsOf(s.text).length || closingReviewOf(s.text)?.missing || failedDone(s) || proofWithoutEvidenceOf(s.text)) continue;   // (B)/(C)/(F)/(G) first
           if (rowsPass) await closeBox(s.name);
           if (m === 'dry') continue;
           const room = quiet && nudged < MAX_NUDGES_PER_TICK, askRoom = askQuiet && asks < MAX_ASKS_PER_TICK;

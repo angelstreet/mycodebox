@@ -165,11 +165,12 @@ export function goalReplyOf(text, goal = '', parts = []) {
 
 // Pure. Goal met, nothing in the line says otherwise: the only dones the reflection question follows. (The callers also hold back a done that
 // any of their own checks bounced.)
-export function reflectionEligible(text, { goal = '', parts = [], elsewhere = null } = {}) {
+export function reflectionEligible(text, { goal = '', parts = [], elsewhere = null, tester = null } = {}) {
   const st = lastStatus(text);
   if (!st || !DONE_KINDS.has(st.kind)) return false;
-  if (doneButFailedOf(text, goal) || doneWithOpenOf(text, { elsewhere }) || leftoverItemsOf(text).length || proofWithoutEvidenceOf(text)) return false;
-  const v = verificationOf(text, parts);
+  if (tester && !tester.ok) return false;
+  if ((!tester && doneButFailedOf(text, goal)) || doneWithOpenOf(text, { elsewhere }) || leftoverItemsOf(text).length || proofWithoutEvidenceOf(text)) return false;
+  const v = tester ? null : verificationOf(text, parts);
   return !v || v.ok;
 }
 
@@ -266,7 +267,7 @@ export function reopenedMessage(ro) {
     + 'and end on the true word (running / waiting / failed with cause and plan) meanwhile.';
 }
 
-export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, now = Date.now, mode = () => 'live', log = console } = {}) {
+export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', partsOf = async () => [], bugsOf = async () => [], touchedOf = async () => [], record = async () => {}, suggestions: ledgerGiven = null, reflectMode = () => 'live', managerStarted = () => false, triaging = () => false, elsewhereOf = () => new Set(), onDone = () => {}, reopenedOf = () => null, testerDoneOf = () => null, now = Date.now, mode = () => 'live', log = console } = {}) {
   const stFile = join(stateDir, 'goal-check.json');
   const journal = join(stateDir, 'goal-check.jsonl');
   let st = null;
@@ -283,7 +284,7 @@ export function createGoalGate({ stateDir, goalOf: goalFor = async () => '', par
   // The reflection decision for a done accepted with the goal met, or null (asked already, line not eligible, a turn from before the rollout).
   async function reflection(s, e, { goal, parts, sig }) {
     if (reflectMode() === 'off' || e.reflect || (s.doneAt && s.doneAt < st.reflectSince)) return null;
-    if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name) })) return null;
+    if (!reflectionEligible(s.text, { goal, parts, elsewhere: elsewhereOf(s.name), tester: testerDoneOf(s.name, s.text) })) return null;
     return { kind: 'reflect', reflect: true, doneAt: s.doneAt || null, message: reflectionQuestion({ manager: managerStarted(s.name) }), goal, sig, textSig: textSigOf(s.text), turn: s.text };
   }
   const markReflected = (name, e, d) => { e.reflect = { at: now(), goal: d.goal || '', text: d.textSig, ...(d.doneAt ? { doneAt: d.doneAt } : {}) }; delete e.reflectDue; ledger.asked(name, d.turn); };
