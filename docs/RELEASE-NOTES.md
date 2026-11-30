@@ -6,7 +6,50 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The question check also refuses a secret asked for in another word order** — "text your password to me", "your password: text it to me" and "dictate to me your password" are now treated as secret requests, like the wordings fixed earlier the same day; typing your own password on your own device stays allowed · area: owner questions
+
 - **A branch's own fault is no longer called "main is red" when main is broken at another step** — for a check made of several steps, the lane now compares which step failed on the branch and on main. The notice for a single failing test also reads correctly · area: integration lane
+
+- **Code built by a tester now gets its own test** — when a testing session builds an approved improvement, a different session checks it, and the builder stays open until that check is in; ordinary testing is still not tested again · area: testing
+
+- **The single card's header keeps the session name on a narrower window** — it drops the model, then the project, then the age when short of room, and the side panel now needs a window of 1200 px, so no header button is pushed off the card · area: dashboard
+
+- **No more overlap warning for VirtualPyTest's release note** — the lane keeps both sessions' entries in that file too, so sharing it alone no longer counts · area: overlap-guard
+
+- **A single card says how long its session has been open** — on a computer, the header of the one open card shows the age from the session's first open, and a reopen under the same name (fresh context, account move, crash resume) does not reset it · area: dashboard
+
+- **No more repeat tests from misfiled or already-checked work** — an old task id typed again by mistake is now refused (a real follow-up fix says so), and a test that waited for a restart checks first whether it is still needed · area: testing
+
+- **No more overlap warning for the release notes** — sessions that each added a release note were told to coordinate or wait for one another; the lane keeps both entries, so this file alone no longer counts · area: overlap-guard
+
+- **Four more ways of typing into another session are refused** — the block let the command through behind `timeout` with options or `sudo -u`, inside `$(...)` in quotes, and in a script fed to `bash`; it now refuses these too · area: session-guard
+
+- **Less load from the dashboard and its tests** — the file of a session's conversation is remembered instead of searched for in every project folder each time, bug titles are processed once when matched to merged fixes (same answers; a small extra saving of about 6% on top of the larger fix made the same day), and the restart-safety test uses lightweight shell stand-ins (about 40 CPU seconds a run instead of about 90) · area: performance
+- **Sessions can no longer type notes into each other as if they were you** — a note typed straight into another session's terminal showed up there as your own typing. Claude sessions are now refused that command and told to send the note through the dashboard, which records who sent it. Scripts and other kinds of agent are not covered.
+
+- **A tester is closed only once it is finished** — the first version closed a tester 5 minutes after its verdict, which cut short testers building approved suggestions and told six of them to discard edits; it now waits until the done is accepted and no suggestion is open, and a later round closes after its own done · area: tester
+
+- **A follow-up on a reopened task keeps its ID** — a new session taking one over got a new ID, so the tester checked the new task and the old record never updated; `cbsession -R <task>` now keeps it while the task is reopened · area: tasks
+
+- **The saved draft flag sees a draft above a tall command list** — it read only the last 14 lines, so cards and automatic decisions could treat the box as empty while sends were held; it now uses the same reader as the hold · area: sends
+
+- **The Xcode install question is accepted in its real wording** — the first fix passed only a trimmed copy; and asking to be texted, messaged or read a password or PIN is now checked as a request for a secret · area: sessions
+
+- **A dashboard freeze now leaves a clue** — each logged pause of 0.5 s or more also says how long the main thread ran its own code, did system work or waited for a processor (`userMs`, `sysMs`, `cpuWaitMs`, `majorFaults` in `event-loop-lag.jsonl` and `/api/health`); what is left was blocked · area: dashboard
+
+- **Listing filed bugs no longer stalls the dashboard** — each listing stopped every request for about 0.4 s, because each commit title was split into words again for every open bug; once per commit now, about 0.07 s, with the same marks · area: dashboard
+
+- **Each goal of a one-line task list is checked on its own** — a "Done when: 1. … 2. … 3. …" list written on one line was stored as one item, so a tester could not pass or send back one part; it is now stored as separate lines (tasks already stored are unchanged) · area: tester
+
+- **A script can no longer answer a question as you** — a send that only claimed to be yours closed a money question; a tap or typed number now counts only from the dashboard in your browser, and a permission question can no longer be swapped for a plain fact question · area: needs-you
+
+- **A warning before the same work is built twice** — when a suggestion is approved, the session is now told if another session has an approved fix for what looks like the same problem, and the activity log records whether a sent approval carried its complete checklist · area: harness
+
+- **A reopened task can reach the manager again** — a session accepted as final stayed muted when a tester reopened its task, so its urgent request to the manager was lost until an hourly sweep (2026-11-30). A tester reopen, a failed deploy or a not-live merge now drops the acceptance before the session is woken · area: manager
+
+- **A lighter status line** — every open Claude session redraws it, and each redraw started `jq` up to five times; it now starts it once, with the same text and saved files (a redraw measured about 140 ms before and 40 ms after) · area: harness
+
+- **The summary reminder also waits after messages the dashboard did not send** — a background-job notice, another session's message or a line typed in the terminal now starts the same 2-minute hold (Claude sessions, which report them), so the reminder no longer lands on top of them · area: done check
 
 - **"Nothing is built" no longer marks a suggestion as built** — a negated or conditional wording (nothing, not, never, until, if, once) earlier in the same clause is not a build report, so the item stays open for its yes or no. The one record this hid from the manager is put back · area: manager
 
@@ -852,7 +895,6 @@ what changed and why it matters, ending with `· area: <area>`.
 - **A UI fix or feature is no longer accepted as done without a headless browser check on the deployed site; cosmetic changes need none** — the done-check classifies the merged diff (`proof-risk.js`): wording, JSX text, styles, CSS and docs are cosmetic; any logic line or a backend route change under a UI change is a fix / feature and needs a headless run, a screenshot file newer than the deploy and a deployed-host URL in the closing text, asked once, then the manager hears the second miss. Switch: manager.json `proofRisk` live | dry | off · area: done-check
 - **Mockups are checked for readability before the owner sees them** — `POST /api/mockups` reads the page (`/files/<path>` or a loopback url) and refuses it (422, nothing in the feed) when a sentence has over 12 words, a text block over 140 characters, a string repeats, helper text sits on the page (hint / help / note / caption / description classes, "Note:", "This page"...), a table header has over 2 words or 18 characters, or the page has over 250 words; the posting session is sent up to 8 defect lines and re-posts. Tooltips are not counted. Switch `manager.json` `mockupLint` live (default) | dry | off (`mockup-lint.js`) · area: mockups
 
-
 - **The scorecard no longer inflates the server on every refresh (cause of the slow reader opens, owner 2026-11-25)** — one scorecard load is ~2 s of CPU and adds 230 MB (7 days) to 660 MB (30 days) of heap on the server's one thread, and the Usage sheet and cards asked again every minute; the server grew to 2.6 GB resident over a few hours, and then every child process it starts (tmux, git) blocks the thread ~40 ms instead of ~6 ms. The result is now kept 5 min and served stale for up to 30 min while one background load refreshes it (`cachedScorecard`, `scorecard.js`); the first load of a window still waits · area: server
 - **A resumed session no longer shows under Parked (owner 2026-11-25: cockpit)** — the "over the limit" part of Parked lists LIVE sessions to park, and it listed up to 3 more than the number over the limit, including the pinned manager and a session resumed a minute ago; it now shows only the idlest ones (as many as are over the limit), none idle under 10 min and none pinned · area: dashboard
 
@@ -1054,7 +1096,6 @@ what changed and why it matters, ending with `· area: <area>`.
 - `cbsession` waits for the project's MCP servers before it starts Claude (bug-dfa9f42a): Claude Code connects an MCP server once, at start, so a worker started inside the 15 s of a VirtualPyTest server deploy had no `virtualpytest` tool for its whole life and spent 20 more turns reading code. `scripts/mcp-ready.js` asks each HTTP MCP server of the project until it answers (60 s at most, `CBSESSION_MCP_WAIT`); one still down is named in a warning and in the prompt, with the command-line fallback · area: platform
 - Done-but-failed check: a done line with `goal: achieved`, an all-pass `Verification:` block and a reported bug id is no longer sent back for mentioning the filed out-of-scope failure; "goal not achieved / met" still fires (bug-6b6e6440) · area: platform
 - Manager wakes: a wake that wrote a decision line about a session to manager-actions.jsonl (how a stop that needs no message is answered) is no longer counted as an empty wake; on 2026-11-16 this takes the harness-caused empty share from 26 of 31 to 8 of 32 (bug-2279681a) · area: platform
-
 
 - **Scheduled (P3) leases end 2 min after a dev claim or deploy starts waiting** — a stream-wall run held `vpt-nipogi/device50` for 4.3 min against a waiting claim because the guard only stopped renewing and the 10 min TTL ran out. A P3 lease now also yields to a queued deploy and the lease service ends it 2 min after the first `yield` (`yield-grace`); a missed scheduled run is acceptable, a waiting dev claim is not; the rtsp-nightly repair claim is now P3 ttl 10 (was P1 ttl 20) · area: lease-service
 - **`found-bug` sends back "needs live tuning on a device"** (bug-171d2ca9) — seven bugs were filed as large/host-or-device with only "needs live tuning on device50" as the reason and the intake accepted them. `POST /api/bugs` now answers 400 with the rule (claim the device with `vpt-lease claim <env> --any <group> --wait`, fix it, `integrate request`) when `why` is large, host-or-device or other-area and the reason is only live tuning or runs on a device; a reason that names a real blocker (host unreachable, device absent, busy, credentials) still files · area: found-bug

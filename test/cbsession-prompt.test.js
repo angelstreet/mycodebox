@@ -175,3 +175,33 @@ test('a brief for a session the manager started says needs-manager; an owner-sta
   assert.match(brief('cbp-mgr', 'manager'), /The manager started your session.*never end `STATUS: needs-owner`/);
   assert.doesNotMatch(brief('cbp-own', 'dashboard'), /The manager started your session/);
 });
+
+test('cbsession -R keeps a reopened task id: the new session gets it and its tester pass closes the reopen', async () => {
+  const { createGoalStore } = await import('../goal-check.js');
+  const { createTasks, newTaskId } = await import('../tasks.js');
+  const tasks = createTasks({ stateDir: env.GHOSTY_STATE_DIR });
+  const id = 'T-261130-aaaaaa';
+  const brief = path.join(home, 'reopen.md');
+  fs.writeFileSync(brief, `Goal: fix the thing.\nIt takes over ${id}.\nDone when:\n1. the check passes with a run id\n`);
+
+  const refused = run('-x', '-n', 'cbp-r0', '-d', work, '-R', id, '-f', brief);
+  assert.equal(refused.status, 2, 'no open reopen: refused, never a quiet new task');
+  assert.match(refused.stderr, /no open reopen/);
+  assert.equal(run('-x', '-n', 'cbp-r1', '-d', work, '-R', 'nonsense', '-f', brief).status, 2);
+
+  tasks.reopen(id, { session: 'old', request: 'int-1', cause: 'tester', line: '1', lineText: 'the old wording', detail: 'not met' });
+  const long = path.join(home, 'reopen-long.md');
+  fs.writeFileSync(long, `${fs.readFileSync(brief, 'utf8')}\n${'background text. '.repeat(2000)}\n`);
+  const r = run('-x', '-n', 'cbp-r2', '-d', work, '-R', id, '-f', long);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(promptOf('cbp-r2').indexOf(`Reopens task: ${id}`) < 2000, 'near the top: the server reads the first 20000 characters');
+  const goals = createGoalStore({ stateDir: tmp('goals-r-'), newTask: newTaskId, isReopened: (t) => !!tasks.openReopen(t) });
+  assert.equal(goals.capture('cbp-r2', promptOf('cbp-r2'), 'cbsession').task, id);
+
+  // without -R a brief that only mentions the id is a new task
+  assert.equal(run('-x', '-n', 'cbp-r3', '-d', work, '-f', brief).status, 0);
+  assert.notEqual(goals.capture('cbp-r3', promptOf('cbp-r3'), 'cbsession').task, id);
+
+  tasks.record(id, 'tested', { verdict: 'pass', request: 'int-2' });
+  assert.equal(tasks.openReopen(id), null);
+});

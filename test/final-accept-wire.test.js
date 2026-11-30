@@ -88,6 +88,21 @@ done
   assert.equal((await fetch(`${url}/api/manager/accept-final/partial-session?by=manager-agent`, { method: 'DELETE' })).status, 200);
   assert.deepEqual(await accepted(), {});
 
+  // 2026-11-30: a tester reopens the task of an accepted session. The record goes, so the stop on the new work reaches the manager.
+  await sleep(3000);
+  const quietBefore = quietStops();
+  assert.equal((await post('/api/send/partial-session', { keys: 'Final, stop here.', by: 'manager-agent', accept_final: true })).status, 200);
+  await until(() => quietStops() === quietBefore + 1, 'the accepted stop is quiet');
+  const asked = asks().length;
+  await sleep(3000);
+  assert.equal(asks().length, asked, 'the unchanged accepted stop raises nothing');
+  mkdirSync(join(state, 'tester'), { recursive: true });
+  writeFileSync(join(state, 'tester', 'runs.jsonl'), JSON.stringify({ kind: 'run', request: 'int-wire', task: 'T-261130-abc123', repo: 'mycodebox', developer: 'partial-session', tester: 'tester-wire', mode: 'live', lineTexts: ['x is live'] }) + '\n');
+  const verdict = await post('/api/tester/verdict', { request: 'int-wire', verdict: 'reopen', line: 1, by: 'tester-wire', proof: 'line 1 is not met on live dev' });
+  assert.equal(verdict.body.reopened, true, JSON.stringify(verdict.body));
+  assert.deepEqual(await accepted(), {});
+  await until(() => asks().length === asked + 1, 'the stop after the tester reopen is a new ask');
+
   // 2026-11-29: a done line with open items. The manager's event names the call, and its typed answer must say whether it accepts.
   await sleep(6000);
   assert.equal((await post('/api/send/partial-session', { keys: 'open-done' })).status, 200);

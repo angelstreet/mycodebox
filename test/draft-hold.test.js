@@ -139,7 +139,8 @@ test('every script that posts to the send API names itself, and the one that typ
   const senders = readdirSync(dir, { withFileTypes: true }).filter((f) => f.isFile())
     .map((f) => [f.name, readFileSync(new URL(f.name, dir), 'utf8')])
     .filter(([, t]) => /curl[^\n]*-X POST[^\n]*\/api\/send|api\(f'\/api\/send/.test(t));
-  assert.deepEqual(senders.map(([n]) => n).sort(), ['manager-fresh.sh', 'manager-watch.sh', 'mm-manager-wake.py']);
+  // session-guard-hook.js sends nothing: its refusal prints the command to use, which has to name the sender too
+  assert.deepEqual(senders.map(([n]) => n).sort(), ['manager-fresh.sh', 'manager-watch.sh', 'mm-manager-wake.py', 'session-guard-hook.js']);
   for (const [name, text] of senders) {
     const posts = text.split('\n').filter((l) => /-X POST[^\n]*\/api\/send|api\(f'\/api\/send/.test(l));
     for (const l of posts) assert.match(l, /['"]by['"]\s*:/, `${name}: ${l.slice(0, 120)}`);
