@@ -99,6 +99,14 @@ export function fullLinesOf(entry, texts = [], items = []) {
     return found.size === 1 ? markCut([...found][0], 2000) : asLine(p);
   });
 }
+// A goal stored while the limit was 300 was cut there without a word (tester briefs stopped at "live check's first run skip sel"). The lost
+// words are gone and the stored text is the goal check's key, so it is not rewritten: the tester brief gets it marked.
+export const OLD_GOAL_MAX = 300;
+export const OLD_GOAL_UNTIL = '2026-11-30T08:00:00Z';   // the longer limit was live before this
+export const quotedGoalOf = (entry) => {
+  const g = String(entry?.goal || '');
+  return g.length === OLD_GOAL_MAX && String(entry?.at || '') < OLD_GOAL_UNTIL ? `${g}${CUT_MARK}` : g;
+};
 // the list's items, each as its first line plus the indented lines that wrap it
 function listOf(prompt) {
   const lines = String(prompt || '').split('\n');

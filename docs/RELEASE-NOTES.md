@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Old cut goals now say so in the tester brief** — goals saved before 2026-11-30 were cut at 300 characters without a mark, and testers were still handed them as whole; the brief now ends such a goal with `… [cut]` (the lost words are gone, the stored goal is unchanged) · area: tester
+
 - **The load check and a live deploy say what they mean** — `codebox-spawns` states that its counts are minimums (`at least N`, `--json` field `note`), and once a self-deploy is live the first line of `integrate status` shows "live since HH:MM:SS UTC" in place of "restart pending" / "restart scheduled". · area: host
 
 - **The sender is also told when Enter does not submit a queued message** — recovery gives it one Enter and then drops it from the queue; until now only the log said so · area: sessions
