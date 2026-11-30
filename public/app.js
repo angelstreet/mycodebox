@@ -29,7 +29,7 @@ import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName } from '/platforms.js';
-import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
+import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
@@ -2498,6 +2498,7 @@ function buildCell(s) {
       <span class="mv" title="Move card">
         <button data-dir="left" aria-label="Move left">${icon('chevron-left', 13)}</button><button data-dir="up" aria-label="Move up">${icon('chevron-up', 13)}</button><button data-dir="down" aria-label="Move down">${icon('chevron-down', 13)}</button><button data-dir="right" aria-label="Move right">${icon('chevron-right', 13)}</button>
       </span>
+      <span class="age"></span>
       <span class="stw"></span>
       <span class="pp hidden">paused</span>
       <button class="pz" aria-label="Pause session" title="Pause (Esc, then hold)">${icon('pause', 14)}</button>
@@ -2786,6 +2787,7 @@ function syncCell(cell) {
   const sk = s + '|' + deployWaitTip(n);
   if (stw.dataset.s !== sk) { stw.dataset.s = sk; stw.innerHTML = stateBadgeHtml(n); }
   else stw.querySelector('.st').textContent = badgeText(n);
+  paintAge(cell.querySelector('.age'), n);
   syncAsk(cell, n);
   syncManagerWhy(cell.querySelector('.mwhy'), n);
   syncAutoPill(cell.querySelector('.apill'), n);
@@ -2857,12 +2859,24 @@ function headMetaHtml(n) {
 function fitProj(cell) {
   const multi = cell.parentElement === els.gridPane && !els.gridPane.classList.contains('size-1');
   const name = cell.querySelector('.h .name'), pj = cell.querySelector('.h .proj');
-  cell.classList.remove('proj-off');
+  cell.classList.remove('proj-off', ...HEAD_STEPS);
+  fitHead(cell);
   if (!multi || !name || !pj || !pj.innerHTML) return;
   const cut = (e) => e.scrollWidth > e.clientWidth + 1;
   if (cut(name) || cut(pj) || [...pj.children].some(cut)) cell.classList.add('proj-off');
 }
 window.addEventListener('resize', () => { for (const c of els.gridPane.children) fitProj(c); });
+// The single card on a computer: when its header runs short, drop the model, then the project chip, then the age, so the
+// session name stays readable and no button leaves the card.
+const HEAD_STEPS = ['hd-1', 'hd-2', 'hd-3'];
+function fitHead(cell) {
+  const h = cell.querySelector('.h'), name = h?.querySelector('.name');
+  if (!name || cell.parentElement !== els.cardPane || window.innerWidth <= 720) return;
+  const short = () => name.scrollWidth > name.clientWidth + 1
+    || [...h.querySelectorAll('button')].some((b) => b.offsetWidth && b.getBoundingClientRect().right > h.getBoundingClientRect().right + 1);
+  for (const step of HEAD_STEPS) { if (!short()) return; cell.classList.add(step); }
+}
+new ResizeObserver(() => { for (const c of els.cardPane.querySelectorAll('.cell')) fitProj(c); }).observe(els.cardPane);   // the side panel changes the width without a window resize
 // Centre label of a card header: project · branch · worktree.
 function projHtml(n) {
   const st = state.status[n] || {};
@@ -3551,8 +3565,19 @@ function syncAll() {
   syncDock();
 }
 
+// The single card's header: how long the session has been open, from its first open (shown on a computer only, style.css).
+function paintAge(el, n) {
+  if (!el) return;
+  const at = (state.status[n] || {}).openedAt;
+  const text = at ? fmtAge((Date.now() - at) / 1000) : '';
+  if (el.textContent === text) return;
+  el.textContent = text;
+  el.title = at ? `open since ${new Date(at).toLocaleString()} (reopens included)` : '';
+}
+
 // Elapsed timers tick locally between server updates.
 function tickClock() {
+  for (const el of document.querySelectorAll('#cardPane .cell[data-session] .age')) paintAge(el, el.closest('.cell').dataset.session);
   for (const el of document.querySelectorAll('#deployBanner [data-since]')) el.textContent = fmtDur((Date.now() - Number(el.dataset.since)) / 1000);
   for (const el of document.querySelectorAll('.apill [data-at]')) el.textContent = autoLeft(Number(el.dataset.at));
   for (const el of document.querySelectorAll('.stw[data-s] .st')) {

@@ -7,6 +7,33 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A session that needs you is red everywhere, also in a tab left open** — an open dashboard tab kept the code it loaded until the app shell itself changed, so a fixed needs-you colour still showed teal hours later; a tab now reloads by itself after a deploy. Every surface now takes its colour from one rule, and a stop that asks you to pay for something counts as yours · area: needs-you
+- **Code built by a tester now gets its own test** — when a testing session builds an approved improvement, a different session checks it, and the builder stays open until that check is in; ordinary testing is still not tested again · area: testing
+- **The single card's header keeps the session name on a narrower window** — it drops the model, then the project, then the age when short of room, and the side panel now needs a window of 1200 px, so no header button is pushed off the card · area: dashboard
+
+- **No more overlap warning for VirtualPyTest's release note** — the lane keeps both sessions' entries in that file too, so sharing it alone no longer counts · area: overlap-guard
+
+- **A single card says how long its session has been open** — on a computer, the header of the one open card shows the age from the session's first open, and a reopen under the same name (fresh context, account move, crash resume) does not reset it · area: dashboard
+
+- **No more repeat tests from misfiled or already-checked work** — an old task id typed again by mistake is now refused (a real follow-up fix says so), and a test that waited for a restart checks first whether it is still needed · area: testing
+
+- **No more overlap warning for the release notes** — sessions that each added a release note were told to coordinate or wait for one another; the lane keeps both entries, so this file alone no longer counts · area: overlap-guard
+
+- **Four more ways of typing into another session are refused** — the block let the command through behind `timeout` with options or `sudo -u`, inside `$(...)` in quotes, and in a script fed to `bash`; it now refuses these too · area: session-guard
+
+- **Less load from the dashboard and its tests** — the file of a session's conversation is remembered instead of searched for in every project folder each time, bug titles are processed once when matched to merged fixes (same answers; a small extra saving of about 6% on top of the larger fix made the same day), and the restart-safety test uses lightweight shell stand-ins (about 40 CPU seconds a run instead of about 90) · area: performance
+- **Sessions can no longer type notes into each other as if they were you** — a note typed straight into another session's terminal showed up there as your own typing. Claude sessions are now refused that command and told to send the note through the dashboard, which records who sent it. Scripts and other kinds of agent are not covered.
+
+- **A tester is closed only once it is finished** — the first version closed a tester 5 minutes after its verdict, which cut short testers building approved suggestions and told six of them to discard edits; it now waits until the done is accepted and no suggestion is open, and a later round closes after its own done · area: tester
+
+- **A follow-up on a reopened task keeps its ID** — a new session taking one over got a new ID, so the tester checked the new task and the old record never updated; `cbsession -R <task>` now keeps it while the task is reopened · area: tasks
+
+- **The saved draft flag sees a draft above a tall command list** — it read only the last 14 lines, so cards and automatic decisions could treat the box as empty while sends were held; it now uses the same reader as the hold · area: sends
+
+- **The Xcode install question is accepted in its real wording** — the first fix passed only a trimmed copy; and asking to be texted, messaged or read a password or PIN is now checked as a request for a secret · area: sessions
+
+- **A dashboard freeze now leaves a clue** — each logged pause of 0.5 s or more also says how long the main thread ran its own code, did system work or waited for a processor (`userMs`, `sysMs`, `cpuWaitMs`, `majorFaults` in `event-loop-lag.jsonl` and `/api/health`); what is left was blocked · area: dashboard
+
+- **Listing filed bugs no longer stalls the dashboard** — each listing stopped every request for about 0.4 s, because each commit title was split into words again for every open bug; once per commit now, about 0.07 s, with the same marks · area: dashboard
 
 - **Each goal of a one-line task list is checked on its own** — a "Done when: 1. … 2. … 3. …" list written on one line was stored as one item, so a tester could not pass or send back one part; it is now stored as separate lines (tasks already stored are unchanged) · area: tester
 

@@ -231,3 +231,19 @@ test('a goal that is only an uploaded screenshot is restated by any reply with e
   const mixed = goalReplyOf('Done. Evidence: /tmp/x.png', '@/home/u/up/a.png reduce height of key mute and key zero');
   assert.equal(mixed.restated, false, 'a goal with words beside the screenshot still needs them restated');
 });
+
+test('a `Reopens task:` line is followed only while that task is reopened', () => {
+  const asked = [];
+  const open = new Set(['T-261130-aaaaaa']);
+  const events = [];
+  const store = createGoalStore({ stateDir: tmp('goals-reopen-'), newTask: () => 'T-261130-bbbbbb', isReopened: (t) => (asked.push(t), open.has(t)), onTask: (name, e) => events.push([name, e.task]) });
+  const brief = (id) => `Goal: fix the reopened thing.\nReopens task: ${id}\nDone when:\n1. it works`;
+  assert.equal(store.capture('a', brief('T-261130-aaaaaa')).task, 'T-261130-aaaaaa');
+  assert.equal(store.taskOf('a'), 'T-261130-aaaaaa', 'what the lane stamps on its requests');
+  assert.equal(store.capture('b', brief('T-261130-cccccc')).task, 'T-261130-bbbbbb', 'closed or unknown: a new task');
+  assert.equal(store.capture('c', 'Goal: fix it.\nThe line `Reopens task: T-261130-aaaaaa` is how a follow-up names it.').task, 'T-261130-bbbbbb', 'quoted in prose: not followed');
+  assert.deepEqual(asked, ['T-261130-aaaaaa', 'T-261130-cccccc']);
+  assert.deepEqual(events[0], ['a', 'T-261130-aaaaaa']);
+  const off = createGoalStore({ stateDir: tmp('goals-reopen-off-'), newTask: () => 'T-261130-bbbbbb', taskIds: () => false, isReopened: () => true });
+  assert.equal(off.capture('a', brief('T-261130-aaaaaa')).task, undefined, 'taskIds off: no id at all');
+});

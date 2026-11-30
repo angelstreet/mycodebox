@@ -81,13 +81,31 @@ export function equivalentFreeOf(b, inventoryText, listText = '') {
 // commits: [{ sha, at (ISO), subject }]. Pure. -> { sha, subject } | null
 const STOP = new Set(['with', 'from', 'that', 'this', 'when', 'after', 'before', 'fix', 'fixes', 'bug', 'error', 'returns', 'merge', 'into', 'main', 'integration', 'test', 'tests', 'feat', 'idea']);
 const words = (s) => new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w)));
+// What a commit contributes, worked out once per commit object: redone for every open bug it blocked the server for 0.4 s a list (538 open
+// bugs x 400 commits, bug-1c1220ef).
+const commitFacts = new WeakMap();
+function factsOfCommit(c) {
+  let f = commitFacts.get(c);
+  if (!f || f.subject !== c.subject || f.when !== c.at) commitFacts.set(c, f = { subject: c.subject, when: c.at, at: Date.parse(c.at), low: String(c.subject).toLowerCase(), words: words(c.subject) });
+  return f;
+}
+// The same for a bug's title: each open one is compared again on every list. The words depend on the text alone and are only read.
+// Emptied when full, so titles no longer listed go.
+const TITLES_MAX = 20000;
+const titles = new Map();
+function titleWords(title) {
+  let w = titles.get(title);
+  if (!w) { if (titles.size >= TITLES_MAX) titles.clear(); titles.set(title, w = words(title)); }
+  return w;
+}
 export function possiblyFixedOf(b, commits) {
   if (IDEA.test(b.title)) return null;
-  const since = Date.parse(b.at), tw = words(b.title);
+  const since = Date.parse(b.at), tw = titleWords(b.title);
   for (const c of commits || []) {
-    if (!(Date.parse(c.at) > since)) continue;
-    if (String(c.subject).toLowerCase().includes(b.id)) return { sha: c.sha, subject: c.subject };
-    if (tw.size >= 3) { const cw = words(c.subject); let n = 0; for (const w of tw) if (cw.has(w)) n++; if (n >= 4 || (n >= 3 && n >= tw.size / 2)) return { sha: c.sha, subject: c.subject }; }
+    const f = factsOfCommit(c);
+    if (!(f.at > since)) continue;
+    if (f.low.includes(b.id)) return { sha: c.sha, subject: c.subject };
+    if (tw.size >= 3) { const cw = f.words; let n = 0; for (const w of tw) if (cw.has(w)) n++; if (n >= 4 || (n >= 3 && n >= tw.size / 2)) return { sha: c.sha, subject: c.subject }; }
   }
   return null;
 }

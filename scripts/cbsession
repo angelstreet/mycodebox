@@ -32,6 +32,8 @@
 #       callers outside cbsession sessions, i.e. the manager and the dashboard, are exempt)
 #   -w  worktree branch (default <type>/<name>: fix/ for BUG*, docs/ for docs*, else feat/; name lowercased)
 #   -N  no worktree: start in DIR itself
+#   -R  T-id: this session fixes that reopened task and keeps its id (writes `Reopens task: T-id` into the prompt; a brief may carry the
+#       line itself). The tester's verdict then lands on the old record and can close its reopen. Refused (exit 2) when it has no open reopen
 #   -x  dry run: print the launch command (and the worktree step), start nothing
 #   -F  allow Fable: without it `-m fable` starts on Opus (token audit 2026-11-28: Fable by exception, manager-approved;
 #       CBSESSION_ALLOW_FABLE=1 does the same). Claude sessions also get CLAUDE_CODE_SUBAGENT_MODEL=sonnet (subagents on
@@ -45,13 +47,20 @@
 # Env: MCODE_NODE_DIR (node bin dir for mcode), GHOSTY_STATE_DIR, GHOSTY_PORT (default $PORT or 7777) (to report the start to the dashboard history).
 set -euo pipefail
 q() { printf '%q' "$1"; }
-NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} DONEWHEN=()
-while getopts "n:d:p:m:b:H:f:t:w:g:D:T:ANKOFxWh" o; do case $o in
-  n) NAME=$OPTARG;; d) DIR=$OPTARG;; p) PROV=$OPTARG;; m) MODEL=$OPTARG;; b) BILL=$OPTARG;; H) HANDOVER=$OPTARG;;
+NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=()
+while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:ANKOFxWh" o; do case $o in
+  R) REOPENS=$OPTARG;; n) NAME=$OPTARG;; d) DIR=$OPTARG;; p) PROV=$OPTARG;; m) MODEL=$OPTARG;; b) BILL=$OPTARG;; H) HANDOVER=$OPTARG;;
   f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; F) FABLE_OK=1;; *) sed -n 2,45p "$0"; exit 2;; esac; done
 [[ $NAME =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "cbsession: -n NAME required (A-Z a-z 0-9 _ -, max 40)" >&2; exit 2; }
 [ -d "$DIR" ] || { echo "cbsession: -d DIR must be an existing directory" >&2; exit 2; }
 DIR=$(cd "$DIR" && pwd)
+if [ -n "$REOPENS" ]; then   # checked before the worktree: a wrong id must not quietly become a new task
+  node --input-type=module -e '
+    const { createTasks } = await import(process.argv[1]);
+    process.exit(createTasks({ stateDir: process.argv[3] }).openReopen(process.argv[2]) ? 0 : 1);' \
+    "$(dirname "$(readlink -f "$0")")/../tasks.js" "$REOPENS" "${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}" \
+    || { echo "cbsession: -R $REOPENS: no open reopen on that task (node scripts/task.js $REOPENS); drop -R to start a new task" >&2; exit 2; }
+fi
 if [ "$PROV" = claude ] && [ "$FABLE_OK" != 1 ] && [[ ${MODEL,,} == *fable* ]]; then
   echo "cbsession: -m $MODEL -> opus (Fable by exception, token audit 2026-11-28); pass -F to really use Fable" >&2; MODEL=opus
 fi
@@ -340,6 +349,10 @@ export STARTED_BY
 # Started by the manager (or by a session the manager started): the brief says who answers its questions (owner 2026-11-26, manager-owned.js).
 if command -v node >/dev/null; then
   MRULE=$(node "$(dirname "$(readlink -f "$0")")/../manager-owned.js" "$STARTED_BY" 2>/dev/null) && printf '\n%s\n' "$MRULE" >> "$P" || true
+fi
+if [ -n "$REOPENS" ]; then
+  # right under the first line: the server reads only the first 20000 characters of the prompt
+  { head -n 1 "$P"; printf '\nThis session fixes a reopened task and keeps its id: your integration requests and their tester verdict are recorded on it.\nReopens task: %s\n' "$REOPENS"; tail -n +2 "$P"; } > "$P.tmp" && mv "$P.tmp" "$P"
 fi
 # -g GOAL: the explicit goal right under the first line (the done-check reads it: status-honesty.js goalOf)
 if [ -n "$GOAL" ]; then { head -n 1 "$P"; printf '\nGoal: %s\n' "$(printf '%s' "$GOAL" | tr '\n' ' ')"; tail -n +2 "$P"; } > "$P.tmp" && mv "$P.tmp" "$P"; fi

@@ -13,7 +13,7 @@
 //   DELETE /api/send-queue/:id[?by=] → cancel one queued message
 //   GET  /api/snapshot/:session → last full pane snapshot (for first paint)
 //                                 each stopped agent also has `lastTurn` {at, elapsedMs, tokens{in,out,cacheRead,cacheWrite,total}, status, info, line, source} (turn-meter.js; null parts = unknown)
-//   GET  /api/health            → {ok, sessions, port, eventLoop: {worst lags with timestamps, stalls}}; every lag >= 500 ms is also a line in <state>/event-loop-lag.jsonl
+//   GET  /api/health            → {ok, sessions, port, eventLoop: {worst lags with timestamps, stalls}}; every lag >= 500 ms is also a line in <state>/event-loop-lag.jsonl, with the main thread's times (event-loop-lag.js)
 //   GET  /api/sessions?full=1   → same, plus `reply` text per session
 //   GET  /api/reply/:session    → {reply, replyHash, summary, status}: agent's last reply block, plain text; the turn's Summary: lines and STATUS {kind, headline}
 //   POST /api/resize/:session   → {cols, rows} resize a detached session's window
@@ -175,7 +175,7 @@ import { basename, dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { sampleHealth } from './health.js';
-import { createLagMonitor } from './event-loop-lag.js';
+import { createLagMonitor, threadTimes } from './event-loop-lag.js';
 import { createDiskGuard, topHomeConsumers, topLine } from './disk-guard.js';
 import { createPush, createAlerts, tierConfig, isQuietHours } from './push.js';
 import { launchConfig, launchWarnings } from './launch-config.js';
@@ -1384,6 +1384,8 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   sendToSession: (name, text) => harnessSend(name, text),
   // a tester with a recorded verdict is closed through the normal guarded path (a refusal is a 409 the worker hands back)
   closeSession: (name) => killSession(name, name, { by: 'tester-worker', meta: { why: 'tester verdict recorded' } }),
+  goalAtOf: (name) => goals.get(name)?.at || null,   // a goal captured after the verdict = a later round at work
+  openSuggestionsOf: (name) => suggestions.openOf(name).length,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
   requestOf: (id) => integrationLane.get(id),
@@ -1422,6 +1424,7 @@ const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => 
     onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'code-review-trial'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the code review trial' }).catch(() => {}); } }),
   send: (name, text) => harnessSend(name, text), log: { error: (...a) => console.error(...a) } });
 const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
+  isReopened: (t) => !!tasks.openReopen(t),
   onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), source: e.source }) });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
 function promptTextOf(ref) {
@@ -1459,7 +1462,7 @@ const reflectionMode = () => { try { const m = readManagerConfig().reflection; r
 const goalCheckMode = () => { try { const m = readManagerConfig().goalCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => reflectionMode() === 'live' && goalCheckMode() === 'live',
   // the held "is done" push goes out once nothing is left to answer
-  onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) noteReadyToClose(name); if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
+  onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) { noteReadyToClose(name); testerWorker.roundDone(name); } if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
 // Sessions the manager started (manager-owned.js, owner 2026-11-26): their questions and suggestions are the manager's, never the owner's.
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
 const managerOwned = (name) => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions }))(name);
@@ -2149,7 +2152,7 @@ const DISK_ALERT_REPEAT_MS = 6 * 3600 * 1000;   // remind every 6 h while a disk
 const DISK_PUSH_PCT = Number(process.env.GHOSTY_DISK_PUSH_PCT || 90);
 let health = null;
 // Event-loop lag: the worst lags with timestamps in /api/health, a journal line (<state>/event-loop-lag.jsonl) for each of 500 ms or more.
-const lagMonitor = createLagMonitor({ onSpike: (rec) => { appendJsonLine(join(STATE_DIR, 'event-loop-lag.jsonl'), { type: 'event-loop-lag', ...rec }); console.warn(`[event-loop] stalled ${rec.lagMs} ms`); } });
+const lagMonitor = createLagMonitor({ sample: threadTimes, onSpike: (rec) => { appendJsonLine(join(STATE_DIR, 'event-loop-lag.jsonl'), { type: 'event-loop-lag', ...rec }); console.warn(`[event-loop] stalled ${rec.lagMs} ms`); } });
 lagMonitor.start();
 // The disk push names the 5 biggest consumers of $HOME (disk-guard.js topHomeConsumers, one slow du: cached 30 min, one in flight).
 let topCache = { at: 0, line: '' }, topBusy = null;
@@ -2215,6 +2218,7 @@ async function pollOnce() {
   const now = Date.now();
   const sessionNames = sessions.map((x) => x.name);
   const status = {};
+  const firstStart = history.firstStarts();
   const changedSessions = [];
   await turnMeter.refresh();
   await pool(sessions, CONCURRENCY, async (s) => {
@@ -2362,8 +2366,10 @@ async function pollOnce() {
     // a finished turn that waits for its question: the done check runs early instead of at its next 5-minute tick
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
 
+    const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));
     status[s.name] = {
       state, agent, agentCmd, waitReason,
+      ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
       ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
@@ -4303,7 +4309,7 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
     }
     return integrationHooks.notify(r, e);
-  }, taskOf: (s) => (s ? goals.taskOf(s) : null), log: (...a) => console.error('[integration]', ...a),
+  }, taskOf: (s) => (s ? goals.taskOf(s) : null), staleTask: (t, s) => (s ? tasks.staleFor(t, s, goals.taskOf(s)) : null), log: (...a) => console.error('[integration]', ...a),
   // deploy.kind 'self': safe-restart.sh is launched via the tmux server (outside this unit) as the last step, after the request is done
   restart: createTmuxRestart({ tmux: TMUX }),
   // a merge item (infra paths, no owner push) is mapped to a manager event; other items (self-deploy refusals, restart errors) arrive as ready events
