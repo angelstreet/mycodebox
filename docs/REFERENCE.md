@@ -2169,13 +2169,17 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
-**The harness closes a tester after its verdict** (owner 2026-11-30, `onClose`, a 60 s server tick). Every verdict posted by a
-`tester-*` session that is 5 minutes old (`CLOSE_AFTER_MS`: time for its done line and a quick `--note`) is closed through the normal
-guarded path (`killSession`, `by: tester-worker`, a row in `session-deletes.jsonl`), and `runs.jsonl` gets `kind: closed`
-(`how: closed`, or `gone` when it had already ended). A refused close (409: uncommitted or unmerged work, a lease, an open owner ask)
-writes `close-refused` and hands the refusal back to the tester once (commit and integrate what matters, discard the rest, release
-the lease); each tick tries again. Still refused 15 minutes later (`HANDBACK_MS`), the manager gets one event
-`tester-close:<tester>:<request>` and a `close-escalated` row; the tick keeps trying. The brief tells the tester it is closed.
+**The harness closes a tester once it is finished** (owner 2026-11-30, `onClose`, a 60 s server tick). A `tester-*` session that posted
+a verdict is finished when its done has settled: the server's "done accepted, no suggestion open" (the signal behind `ready-to-close`)
+writes a `round-done` row, and 5 minutes later (`CLOSE_AFTER_MS`) it is closed. Without one (reflection off, a stuck goal check) it is
+closed an hour after its verdict (`SETTLE_MAX_MS`) when no suggestion is open and it took no later goal. A goal captured after the
+verdict (approved suggestions: a later round) makes it a working session again; it closes after that round's own `round-done`.
+The close is the normal guarded one (`killSession`, `by: tester-worker`, a row in `session-deletes.jsonl`), and `runs.jsonl` gets
+`kind: closed` (`how: closed`, or `gone` when it had already ended). A refused close (409: uncommitted or unmerged work, a lease, an
+open owner ask) writes `close-refused` and hands the reason back to the tester once (a branch waiting in the lane needs nothing; commit
+and integrate an edit that matters, undo a mistaken one, release the lease); each tick tries again. Still refused 2 hours later
+(`HANDBACK_MS`, a lane wait fits inside it), the manager gets one event `tester-close:<tester>:<request>` and a `close-escalated` row.
+The brief tells the tester it is closed.
 
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
