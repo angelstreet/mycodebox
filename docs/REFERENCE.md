@@ -1587,6 +1587,18 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   which a 15 s poll missed; the 10 min of `--wait` went on deploy-busy polls before the lane limit (40 min) ran out; and
   each retry waiter started the limits again. After 3 retries nothing waits any more: the manager item is raised and the code
   stays unloaded until a later mycodebox merge starts a new waiter (3 retries again) or someone runs the script.
+  **One unanswered poll does not end a wait** (2026-11-30): once the deploy API has answered in this run, a failed call under
+  `--wait` is retried every 15 s, 3 times in a row at most (then exit 2), and is never read as idle. An API that never answered,
+  or no `--wait`, still refuses at once. A single 5 s timeout had ended a waiter after 8.5 min and used up one of the 3 retries.
+  **"Up to N min" is not a bound on the total** (2026-11-30): each kind of lane wait has its own limit, none of them counts
+  against `--wait` (mycodebox: `restartWaitMin` 10), and each retry waiter starts them again. Every wait line carries its UTC
+  time and the log ends with `waited N min in all before the restart`. Case int-1a22bf13a2829e69f (deployed 10:51:30Z, live
+  11:45:46Z, 54 min): waiter 1 ended on one API timeout (11:00:03Z); waiter 2 waited for lane work, then ran out of its
+  `--wait` minutes on running deploys (11:35:20Z); all 36 polls of waiter 3 were deploy-busy (11:36:16Z to the restart). From
+  the lane's step times and the deploy runner's start and end files, some lane test (either repo) ran 3091 s of those 3256 s,
+  some deploy 1437 s, one of the two 3220 s (an upper bound on what the guard waits for). So the main cause was nearly
+  unbroken work on the host; the guard does not restart over a running deploy, so no limit here bounds the total. The
+  young-test starvation above was fixed that day while this chain ran, and only waiter 3 started after the fix entered main.
   **An in-turn lane UI review and a queued self deploy are waited for too** (2026-11-29; five self-deploy restarts in 23 min had
   each cut one VirtualPyTest turn's review). The lane writes `integration/restart-hold.json` `{pid, at, turnReviews, selfAhead}`:
   the requests whose `ui-review` step runs now (for the whole step, its wait for its own queued verdict and for the machine
@@ -1599,6 +1611,18 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   says `CUT A TURN` and `integration/restart-cuts.jsonl` gets `{at, kind: 'turn-review-cut', ids, waitedMin}`. While it
   waits the log says `restart pending, not live yet`, and the lane's notice says the merged code is not loaded yet.
   `GHOSTY_REVIEW_WAIT_MIN=0` turns every lane wait off (restart at once); the deploy guard applies to every restart.
+
+## Disk-read measurement (2026-11-30)
+
+`node scripts/disk-reads.js --limit <MB/min>` is the one way to measure how much the dashboard reads, for a change's developer
+and its tester alike: quote its last line and keep the traces (`--out <dir>`; `--replay <traces>` re-reads them). It counts
+every regular file read by the `ghosty-sessions` process (all threads; `--pid` / `--unit` for another), chosen in the kernel by
+file type: no sockets, pipes, `/proc`, `/sys` or cgroup files, and no top-N cut. Default 5 windows of 180 s (15 min). A window
+in which the process restarted is flagged, discarded and measured again (at most twice the wanted tries). `PASS` needs every
+wanted window counted and each at or under the limit; one over = `FAIL` (exit 1); too few = `INCONCLUSIVE` (exit 2); without
+`--limit` it only reports `MEASURED`. All conversation files show as one line. These are bytes through `vfs_read`, page cache
+hits included, not device I/O; child processes, mmap, readv and sendfile are not counted. Needs bpftrace and `sudo -n` (codebox).
+Compare two versions only under similar load (each window prints it). Numbers from before this script are not comparable.
 
 ## Platforms page, lease ownership, waiting for a deploy (TASK-44)
 

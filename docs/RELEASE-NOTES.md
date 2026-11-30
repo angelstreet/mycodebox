@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **One way to measure the dashboard's disk reading, and a restart wait no longer ends on one slow answer** — `node scripts/disk-reads.js` counts all real files over several windows, drops windows with a restart and says pass or fail against a limit. A waiting restart retries an unanswered check up to 3 times, and its log shows each wait's time and the total. · area: harn
+
 - **Two changes adding to the temporary-folder list no longer block each other** — when both add names at the same place, the merge keeps both and drops repeats; any other clash in that file still goes back to its author. Six repeated names are gone and a test stops them coming back. · area: harness
 
 - **The secret-question check knows more wordings** — asking you to reply with a password, write down a token, drop it into a file, or say what your password is for a device now also needs the search for a copy we already hold. · area: owner questions
