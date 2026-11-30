@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The task-doc buttons stop re-reading every session file** — every 30 s the dashboard read the newest 3 MB of each session's conversation file to find the task docs it wrote (the largest disk reader left: about 140 MB in 3 minutes over 19 sessions); it now reads only what was appended, and an unchanged file not at all, with the same result · area: dashboard
+
 - **A merge waiting in the lane no longer runs out a session's time box**: time queued is not on the clock, up to one box and 2 h at most (2026-11-30: 55 min queued ended a 1 h box before the test started). · area: harness
 
 - **The tester waits for the rest of a task** — while another merge request of the same task is queued, running or returned, the tester judges only what has landed and holds the lines that need the rest; a reopen then needs a reason that the landed change itself is wrong, the developer is told what is held, and held lines are tested once everything is in (the manager can release a request that will never come) · area: tester

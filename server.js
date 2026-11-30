@@ -188,7 +188,7 @@ import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
-import { timelineOf, effortOf, taskDocsWritten, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
+import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
@@ -751,12 +751,13 @@ async function taskDocFiles(session) {
   return out;
 }
 const writtenDocsCache = new Map();   // session id -> { at, files }
+const readTaskDocs = createTaskDocsReader();   // only the appended bytes of each session file (conversation.js)
 async function writtenTaskDocs(sid) {
   if (!sid) return [];
   const hit = writtenDocsCache.get(sid), now = Date.now();
   if (hit && now - hit.at < 30000) return hit.files;
   const file = await findSessionFile(sid).catch(() => null);
-  const files = file ? await taskDocsWritten(file) : [];
+  const files = file ? await readTaskDocs(file) : [];
   writtenDocsCache.set(sid, { at: now, files });
   return files;
 }
