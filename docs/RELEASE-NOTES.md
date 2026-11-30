@@ -8,11 +8,13 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Stopping processes by group is allowed only for a session's own group** — the guard accepted any group number, so one command could end another session's processes (suggestion 2) · area: session guard
 
+- **The test copy of the dashboard shows typed text in its input box** — its stand-in session used to show it below the box, so a test of "do not type over a draft" read the box as empty · area: tests
+
 - **A merge result delivered late says whether the dashboard runs it now** — a result kept until the session stops is checked again just before it is typed, so it no longer says the new code is not loaded when the dashboard already restarted on it · area: integration
 
 - **The kill guard trusts a folder variable only when it surely still holds your folder** — a variable that was emptied again, or set where the setting does not carry over (a subshell, a skipped branch, another shell), no longer lets a search-and-kill through · area: session guard
 
-- **The backup kill guard no longer blocks plain text** — a script being written or a message that only mentions `pkill` or `killall` passes, while commands a shell really runs are still checked; the backup is now version-controlled and tested (suggestion 1) · area: session guard
+- **A less noisy backup kill guard is in the repo, not installed** — the new version lets plain text that only mentions `pkill` or `killall` pass and is now tested, but codebox still runs the old, stricter one, which can still block such text (suggestion 1) · area: session guard
 
 - **A left process no longer stalls a test run after its plugin tests** — the runner waits 5 s for plugin-test output after an exit, then goes on to its cleanup, and ends plugin tests that ignore a cut. · area: tests
 

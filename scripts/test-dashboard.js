@@ -70,11 +70,25 @@ function cleanup(dir, serverPid) {
 
 const freePort = () => new Promise((res, rej) => { const s = createServer(); s.once('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
-// Stands in for Claude Code in a pane: draws an idle input box and redraws it after every line typed.
-const STAND_IN = `#!/bin/bash
-box() { clear; printf '\\033[38;5;244m──────────────────────────────\\033[39m\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
+// Stands in for Claude Code in a pane: typed text shows inside its input box, so the draft checks read it as they read a real
+// one (2026-11-30: the terminal echoed it below the box, which read as empty). Enter empties the box. It keeps the text itself
+// and redraws the box around it: a terminal echo that wraps overwrites the lower rule.
+export const STAND_IN = `#!/bin/bash
+stty -echo -icanon
+buf=
+rule() { printf '\\033[38;5;244m──────────────────────────────\\033[39m\\n'; }
+box() { printf '\\033[H\\033[2J\\033[3J'; rule; printf '❯\\302\\240%s\\n' "$buf"; rule; printf '  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
 box
-while IFS= read -r line; do box; done
+while IFS= read -r -s -n1 -d '' c; do
+  case "$c" in
+    $'\\n'|$'\\r'|$'\\025') buf= ;;
+    $'\\177'|$'\\b') buf=\${buf%?} ;;
+    $'\\033') while IFS= read -r -s -n1 -t 0.05 c; do [[ $c == [a-zA-Z~] ]] && break; done ;;   # arrows and the like are not text
+    [[:cntrl:]]) ;;
+    *) buf+=$c ;;
+  esac
+  read -t 0 || box   # a paste is drawn once, when it has all arrived
+done
 `;
 
 export async function start({ sessions = ['box'], account = null, model = true, seed = null, idleHost = false, env: extra = {} } = {}) {
