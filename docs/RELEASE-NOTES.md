@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A folder variable set after moving into a folder no longer counts on later lines** — if the move had failed, the process search could have reached other sessions; stop the command on a failed move first, or keep everything on one chain (suggestion 3) · area: session guard
+
 - **A Codex table reads as one table** — the reader now shows a Codex session from Codex's own conversation log, with the text as written and the earlier conversation; before, it was rebuilt from the terminal, which broke tables into separate boxes · area: reader
 
 - **The reused pass survives a cleared red run** — a pass is also kept after the lane has marked an unrelated red test run as cleared; before, the clearing made every later merge test the unchanged line again · area: tester

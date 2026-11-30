@@ -100,16 +100,22 @@ function blocks(words) {
 }
 
 // how often each name is set by a statement that surely ran in this shell: nothing but `NAME=value`, outside every block, subshell,
-// function and `$(..)`, not after `||` or a pipe, not piped or in the background. After `&&` only behind setup steps (`cd x && W=$PWD`)
+// function and `$(..)`, not after `||` or a pipe, not piped or in the background. After `&&` only behind setup steps (`cd x && W=$PWD`), and
+// if one of those can fail, only when the rest of the command stays on that `&&` chain, so the failure skips every use too (suggestion 3).
+// `cd x || exit 1` on its own first needs no chain. `set -e` does not: it ignores a failure in front of `&&`
 function plainAssigns(cmd) {
-  const count = new Map();
-  let before = ';', setup = true, block = 0, paren = 0, cases = 0;
-  for (const { words, op, bg } of shellSegments(splitHeredocs(cmd).outer)) {
+  const count = new Map(), chained = [];   // chained: set only if the steps before it worked, and the chain is not left yet
+  let before = ';', setup = true, fails = false, left = false, block = 0, paren = 0, cases = 0;
+  const add = (name) => count.set(name, (count.get(name) || 0) + 1);
+  const segments = shellSegments(splitHeredocs(cmd).outer);
+  for (const [i, { words, op, bg }] of segments.entries()) {
     const sets = words[0] === 'export' ? words.slice(1) : words, assignsOnly = sets.every((w) => /^\w+=/.test(w));
-    const sure = before === ';' || (before === '&&' && setup);
-    if (!block && !paren && sure && (op === ';' || op === '&&') && !bg && assignsOnly && !sets.some((w) => /\$\(|`/.test(w))) {   // a value a command prints is unknown (`$(pwd)` is read before)
-      for (const w of sets) { const name = w.slice(0, w.indexOf('=')); count.set(name, (count.get(name) || 0) + 1); }
+    const sure = before === ';' || (before === '&&' && setup), plain = assignsOnly && !sets.some((w) => /\$\(|`/.test(w));
+    fails = before === '&&' && fails;
+    if (!block && !paren && sure && (op === ';' || op === '&&') && !bg && plain) {   // a value a command prints is unknown (`$(pwd)` is read before)
+      for (const w of sets) { const name = w.slice(0, w.indexOf('=')); if (fails) chained.push(name); else add(name); }
     }
+    fails ||= !plain;
     setup = sure && (assignsOnly || /^(?:cd|mkdir|set)$/.test(words[0]));
     before = op;
     block = Math.max(0, block + blocks(words));
@@ -117,7 +123,10 @@ function plainAssigns(cmd) {
     const text = words.join(' ');
     cases = Math.max(0, cases + (words.includes('case') ? 1 : words[0] === 'esac' ? -1 : 0));   // a pattern's `)` closes nothing
     paren = Math.max(0, paren + (text === ')' ? (cases ? 0 : -1) : Math.max(0, text.split('(').length - text.split(')').length)));
+    // `;`, a new line, `||` or `&` outside every block ends the chain (the splitter's own last `;` does not)
+    if (chained.length && !block && !paren && op !== '&&' && op !== '|' && i < segments.length - 1) left = true;
   }
+  if (!left && !block && !paren) chained.forEach(add);   // a block or `(` the count could not close hides where the chain ends
   return count;
 }
 
