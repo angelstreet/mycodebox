@@ -1,5 +1,4 @@
 // The project list's scan (GET /api/dirs): repos and their worktrees under $HOME, plus live pane cwds. It runs about once a
-// minute while a dashboard is in use, over hundreds of folders, so it starts as few git processes as it can (2026-11-30: it
 // minute while a dashboard is in use, over hundreds of folders, so it starts as few git processes as it can (2026-11-30: 1319
 // per scan, 12-14 s of CPU; now 257 and about 2 s): `worktree list` once per repository that has linked worktrees, and one
 // rev-parse per listed folder for the branch, the only git fact the list shows.
