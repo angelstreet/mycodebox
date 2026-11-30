@@ -221,6 +221,7 @@ export function validateConfig(raw) {
     if (!/^[A-Za-z0-9._-]{1,64}$/.test(remote)) { bad('invalid remote'); continue; }
     if (!BRANCH_RE.test(target)) { bad('invalid target'); continue; }
     if (c.test != null && (typeof c.test !== 'string' || !c.test.trim())) { bad('test must be a command string or null'); continue; }
+    if (c.testAfter != null && (typeof c.testAfter !== 'string' || !c.testAfter.trim())) { bad('testAfter must be a command string or null'); continue; }
     if (c.ci != null && c.ci !== 'github') { bad("ci must be 'github' or null"); continue; }
     const conventionResolver = c.conventionResolver ?? 'take-target';
     if (!['take-target', 'max-plus-one'].includes(conventionResolver)) { bad('invalid conventionResolver'); continue; }
@@ -265,7 +266,7 @@ export function validateConfig(raw) {
       settle = parseSettleMs(c.settleMs);
       if (settle == null) { bad(`settleMs must be an integer from 0 to ${MAX_SETTLE_MS} ms`); continue; }
     }
-    repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, ...(typeof c.baseTest === 'string' && c.baseTest.trim() ? { baseTest: c.baseTest.trim() } : c.baseTest === false ? { baseTest: false } : {}), testTimeoutMin: mins(c.testTimeoutMin, 30),
+    repos[key] = { key, clone: c.clone, remote, target, test: c.test ? c.test.trim() : null, ...(c.testAfter ? { testAfter: c.testAfter.trim() } : {}), ...(typeof c.baseTest === 'string' && c.baseTest.trim() ? { baseTest: c.baseTest.trim() } : c.baseTest === false ? { baseTest: false } : {}), testTimeoutMin: mins(c.testTimeoutMin, 30),
       ci: c.ci ?? null, ciTimeoutMin: mins(c.ciTimeoutMin, 60), deploy, conventions, conventionResolver, unionFiles, regenerate,
       ...(settle == null ? {} : { settleMs: settle }),
       ...(c.fastLane === false ? { fastLane: false } : {}),
@@ -561,7 +562,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
   managerSessions = null,
-  sandboxBin = 'bwrap',   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
+  sandboxBin = 'bwrap',
+  testAfterDelayMs = 60_000,   // a deploy burst settles before the test after the deploy starts (testAfterDeploy)   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
   uiReviewer = null,   // ui-review-lane.js; null: built from this lane's own git / run
   // (2026-11-28) async ({ repo, branch, sha, target, reason, diffStat, diff, truncated }) -> { ok, text }: one model read of a diff held
   // for approval, sent to the manager as advice. It never approves: the gate is the manager's (or the owner's) approval only.
@@ -1867,8 +1869,65 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     let due = false;
     try { due = await liveReviewDue(r, c); } catch (e) { log('live ui review', r.id, e.message); }
     if (due) r.uiLive = 'pending';
+    if (c.testAfter && r.sha) r.testAfter = 'pending';   // ship first, test after (owner 2026-11-30): testAfterDeploy()
     transition(r, 'deployed', { reason: null });
     if (due) await reviewLive(r, c);
+    if (r.testAfter === 'pending') testAfterSoon(r.repo);
+  }
+  // Ship first, test after (owner 2026-11-30, mycodebox: "we ship and test afterwards"). A repo with `testAfter` and no `test`
+  // merges and deploys untested; once deployed, its new target is tested here in the background. Deploys come in bursts and a
+  // self-deploy restarts this process, so one run covers every pending request of the repo: the newest merge is tested against
+  // the target before the oldest one. Red: each covered request is returned after its deploy (its task reopens, its session is
+  // woken to fix forward); nothing is reverted. Cut by a restart: run again by start(), within 2 h.
+  const afterTimers = new Map();
+  function testAfterSoon(repo, ms = testAfterDelayMs) {
+    if (stopped || afterTimers.has(repo)) return;
+    afterTimers.set(repo, setTimeout(() => { afterTimers.delete(repo); const job = testAfterDeploy(repo).catch((e) => log('test after deploy', repo, e?.message)).finally(() => tailJobs.delete(job)); tailJobs.add(job); }, ms));
+  }
+  const afterRunning = new Set();
+  function afterUnchecked(r, why) {
+    try {
+      Promise.resolve(managerItem({ key: `integration:${r.id}:test-after-unchecked`, title: `${r.repo}: ${r.branch} is deployed but its test after the deploy did not run`,
+        priority: 'default', session: r.session || undefined, url: '/?integration=1',
+        body: `Integration ${r.id} (${r.branch}, ${String(r.sha || '').slice(0, 12)}) is deployed untested (ship first, test after): ${redact(String(why || '')).slice(0, 600)}` })).catch((e) => log('manager item failed', e?.message));
+    } catch (e) { log('manager item failed', e?.message); }
+  }
+  async function testAfterDeploy(repo) {
+    const c = repoCfg(repo);
+    const due = [...reqs.values()].filter((x) => x.repo === repo && x.testAfter === 'pending').sort((a, b) => a.seq - b.seq);
+    if (!due.length || afterRunning.has(repo)) return;
+    if (!c?.testAfter) { for (const x of due) { delete x.testAfter; persist(x); } return; }
+    const fresh = due.filter((x) => now() - (Date.parse(x.endedAt) || 0) <= 2 * 3600e3);
+    for (const x of due) if (!fresh.includes(x)) { delete x.testAfter; persist(x); afterUnchecked(x, 'its test after the deploy was cut by restarts for more than 2 h and was not run again'); }
+    if (!fresh.length) return;
+    afterRunning.add(repo);
+    const head = fresh.at(-1), wt = path.join(dir, 'wt', `${head.id}-a`), tmpd = path.join(dir, 'tmp', `${head.id}-a`);
+    try {
+      fs.rmSync(wt, { recursive: true, force: true }); await git(['worktree', 'prune'], { cwd: c.clone });
+      const base = await rev(head, c, `${fresh[0].sha}^1`);
+      const add = await G(head, c, ['worktree', 'add', '--detach', wt, head.sha]);
+      if (add.code !== 0 || !base) { for (const x of fresh) { delete x.testAfter; persist(x); afterUnchecked(x, `its test after the deploy could not start: ${add.code !== 0 ? add.err : 'no base commit'}`); } return; }
+      fs.mkdirSync(tmpd, { recursive: true });
+      const res = await loggedRun(head, `${head.id}-after.log`, `${fs.existsSync(path.join(wt, 'package-lock.json')) ? `${INSTALL_CMD} && ` : ''}${c.testAfter}`,
+        { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: tmpd, CI: '1', V2_BASE_SHA: base, TEST_LANE: '1' } });
+      if (stopped) return;   // cut by a restart: still pending, start() runs it again
+      const ok = res.code === 0 && !res.timedOut;
+      const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
+      const covers = fresh.map((x) => x.id);
+      for (const x of fresh) {
+        delete x.testAfter;
+        x.testAfterResult = { ok, at: iso(), sha: head.sha, base, covers, failing: f.failing.slice(0, 20), log: head.testLog || null };
+        if (!ok && x.state === 'deployed') {
+          const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
+          transition(x, 'returned_after_deploy', { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${head.sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${head.testLog ? ` · full output: ${head.testLog}` : ''}`, tail: f.tail, outcome: 'test_after' });
+        } else persist(x);
+      }
+    } finally {
+      afterRunning.delete(repo);
+      fs.rmSync(tmpd, { recursive: true, force: true });
+      if (!stopped) { fs.rmSync(wt, { recursive: true, force: true }); git(['worktree', 'prune'], { cwd: c.clone }).catch(() => {}); }
+      if (!stopped && [...reqs.values()].some((x) => x.repo === repo && x.testAfter === 'pending')) testAfterSoon(repo);
+    }
   }
   // A deployed change left with no live verdict is told to the manager (manager 2026-11-29: never unchecked in silence). Notice
   // only: nothing is retried, and the request keeps its state. pass, fail, partial and skip are answers; anything else is not.
@@ -2042,7 +2101,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     sd.phase = 'done'; sd.outcome = 'deployed';
     r.deployed = { id: null, version: short(sd.newSha), env: 'live', scope: 'self', previous: sd.prevSha };
     journalDeploy(r, repoCfg(r.repo), { env: 'live', scope: 'self', rollback: sd.prevSha !== sd.newSha ? sd.rollback : null });
+    if (repoCfg(r.repo)?.testAfter && r.sha) r.testAfter = 'pending';   // run by start() once the restart is done (testAfterDeploy)
     transition(r, 'deployed', { reason: null, rollback: sd.prevSha !== sd.newSha ? sd.rollback : null });
+    if (r.testAfter === 'pending') testAfterSoon(r.repo);   // no restart came (nothing changed): it runs here; a restart cuts it and start() runs it again
     return lastTold;
   }
 
@@ -3061,6 +3122,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const job = reviewLive(r, c).catch((e) => log('live ui review', r.id, e?.message)).finally(() => tailJobs.delete(job));
         tailJobs.add(job);
       }
+      // a test after the deploy cut by a restart (every self-deploy restarts this process): run it again, one run per repo
+      for (const repo of new Set([...reqs.values()].filter((x) => x.testAfter === 'pending').map((x) => x.repo))) testAfterSoon(repo);
       // a review after the merge cut by a restart: run it again (within two hours of the push)
       for (const r of reqs.values()) {
         if (r.uiLate !== 'pending' || !r.pushed) continue;
@@ -3072,7 +3135,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
-    stop() { stopped = true; if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); },
+    stop() { stopped = true; if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
     // The approval reminders, once (the timer calls it every minute; tests call it directly).
     realertApprovals,
     // The outside-push check for main_red returns, once (the timer calls it every mainRedPollMs).
