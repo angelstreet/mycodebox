@@ -204,6 +204,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
+import { createCodexLogFinder, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
@@ -240,7 +241,7 @@ import { createAskReview, createAskRunner } from './ui-review-ask.js';   // roun
 import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integration-routes.js';
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse, starterAgentFromArgs } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
@@ -489,6 +490,7 @@ const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${ses
 const transcriptShared = createFileCache({ stat });
 const panelReader = createPanelReader();   // the single card's right panel: prompts, files, links (session-panel.js)
 const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
+const codexReader = createConversationReader(CODEX_RECORDS);
 
 const lastSendAt = new Map();    // session -> ms epoch
 let lastSend;                    // the same, kept across restarts for the summary reminder's hold (last-send.js)
@@ -630,6 +632,17 @@ function bodyEnd(lines) {
     if (RULE_LINE.test(lines[i]) && ++seen === 2) return noticeEnd(lines, todoPanelStart(lines, i));
   }
   return noticeEnd(lines, todoPanelStart(lines, lines.length));
+}
+
+// A Codex session's own log, when its text is on that pane (codex-log.js): { file, lines } else null (the reader then reads the terminal).
+async function codexLogOf(session) {
+  if ((latest || lastPolled)?.status?.[session]?.agent !== 'codex') return null;
+  const lines = plainLines(await capturePaneShared(session));
+  const pane = (await listPanes()).get(session);
+  const codex = await codexOfPane(pane?.pid || 0, await processTable(), pane?.cwd || HOME, codexSessionsDir).catch(() => null);
+  if (!codex) return null;
+  const file = await findCodexLog({ key: `${session}|${codex.pid}`, cwd: pane?.cwd || HOME, screen: lines.join('\n') }).catch(() => null);
+  return file ? { file, lines } : null;
 }
 
 function lastMessageOf(lines, end) {
@@ -779,6 +792,8 @@ async function writtenTaskDocs(sid) {
   return files;
 }
 
+const menuBlock = (lines, menu, end) => ['', '', '```', ...lines.slice(menu, end).map((l) => l.replace(/```/g, "'''")), '```'].join('\n');
+
 // The whole captured conversation as readable text: prompts, replies, and tool names only.
 function transcriptOf(lines, end) {
   const out = [];
@@ -796,7 +811,7 @@ function transcriptOf(lines, end) {
     out.push(l.replace(/\s+$/, ''));
   }
   // an open menu is a question on screen, not something the owner typed: shown as on the terminal
-  if (menu >= 0) out.push('', '```', ...lines.slice(menu, end).map((l) => l.replace(/```/g, "'''")), '```');
+  if (menu >= 0) out.push(menuBlock(lines, menu, end));
   let text = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (text.length > 60000) { text = text.slice(-60000); text = '…' + text.slice(text.indexOf('\n') + 1 || 0); }
   return text;
@@ -2948,6 +2963,7 @@ async function dropAsksOfStopped(name, how) {
 const claudeIndex = createClaudeIndex({ dir: process.env.CLAUDE_SESSIONS_DIR || join(homedir(), '.claude', 'sessions') });
 // Codex keeps one rollout per session under ~/.codex/sessions/YYYY/MM/DD (no per-pane file); CODEX_SESSIONS_DIR overrides the root.
 const codexSessionsDir = process.env.CODEX_SESSIONS_DIR || join(homedir(), '.codex', 'sessions');
+const findCodexLog = createCodexLogFinder({ list: (cwd) => codexRolloutsOf(codexSessionsDir, cwd) });
 const parking = createParking({
   file: join(STATE_DIR, 'parked-sessions.json'),
   tmux: {
@@ -3726,6 +3742,14 @@ async function handleHttp(req, res) {
       // ?since=<hash>: the reader already holds that text, so the answer is only "unchanged"
       const send = (text, source, extra = {}) => { const hash = shortHash(text); return json(res, 200, url.searchParams.get('since') === hash ? { session, unchanged: true, hash, source } : { session, text, hash, source, ...extra }); };
       if (file) { const text = await transcriptShared.get(`${session}|${max || 0}`, file, () => conversationReader.read(file, max ? { maxChars: max } : {})); if (text) return send(text, 'session-file', max ? { partial: text.length >= max } : {}); }
+      const log = await codexLogOf(session);
+      if (log) {
+        let text = await codexReader.read(log.file, max ? { maxChars: max } : {});
+        const partial = !!max && text.length >= max;
+        const end = bodyEnd(log.lines), menu = codexMenuStart(log.lines.slice(0, end));
+        if (menu >= 0) text += menuBlock(log.lines, menu, end);   // an open question is only on the terminal
+        if (text) return send(text, 'codex-log', max ? { partial } : {});
+      }
       const lines = plainLines(await capturePaneShared(session));
       return send(transcriptOf(lines, bodyEnd(lines)), 'pane');
     } catch {
@@ -3804,7 +3828,10 @@ async function handleHttp(req, res) {
     const session = decodeURIComponent(p.slice('/api/reply/'.length));
     const t = track.get(session);
     let reply = t ? t.reply : null;
+    const log = remote.owns(session) ? null : await codexLogOf(session).catch(() => null);
+    const logged = log ? await lastCodexReply(log.file).catch(() => '') : '';
     if (remote.owns(session)) reply = remote.lastText(session);   // a Mac session: its last stop is the reply
+    else if (logged) reply = logged;
     else if (!t) {
       try {
         const lines = plainLines(await capturePaneShared(session));

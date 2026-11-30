@@ -155,6 +155,17 @@ async function rolloutFilesNewestFirst(dir, depth = 0) {
   return out.sort((a, b) => b.at - a.at);
 }
 
+// The newest logs that ran in `cwd` (codex-log.js picks the pane's own among them).
+export async function codexRolloutsOf(sessionsDir, cwd, maxFiles = 40) {
+  const want = cwd ? stripDeleted(cwd) : null;
+  const out = [];
+  for (const f of (await rolloutFilesNewestFirst(sessionsDir)).slice(0, maxFiles)) {
+    const meta = codexMetaOf(await firstLine(f.p));
+    if (meta?.cwd && stripDeleted(meta.cwd) === want) out.push(f.p);
+  }
+  return out;
+}
+
 // The Codex conversation id of a pane: the newest rollout under `sessionsDir` whose session meta records `cwd`.
 // Returns { sessionId, cwd } (the rollout's own cwd, so a pane that moved still resumes where it ran) or null.
 export async function findCodexSessionId({ sessionsDir, cwd, maxFiles = 40 }) {

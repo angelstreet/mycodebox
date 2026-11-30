@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A Codex table reads as one table** — the reader now shows a Codex session from Codex's own conversation log, with the text as written and the earlier conversation; before, it was rebuilt from the terminal, which broke tables into separate boxes · area: reader
+
 - **A new question is announced even right after the last one** — a session's different question within a minute of its previous one was silently dropped; only an exact repeat is held back now (suggestion 2) · area: needs-you
 
 - **The test copy of the dashboard shows typed text in its input box** — its stand-in session used to show it below the box, so a test of "do not type over a draft" read the box as empty · area: tests
