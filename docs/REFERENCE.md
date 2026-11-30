@@ -1539,6 +1539,13 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   **A running lane merge or test is waited for the same way** (2026-11-29, same limit and variable): a process whose cwd is a
   request's own tree `integration/wt/int-<hex>` (the `-q` and `-live` review trees are the UI review's; a deleted tree is not
   counted). A self-deploy restart had killed a VirtualPyTest test, which started over (~3 min lost).
+  **Except one just started** (2026-11-30): a tree whose oldest process is younger than `GHOSTY_LANE_YOUNG_S` seconds (default
+  60, 0-600, 0 = wait for every one) is not waited for and starts over after the restart; the log names it (`not waiting for a
+  lane test just started`). A `git` process in the tree is waited for at any age, an older test in any tree still is, and the
+  deploy guard is unchanged. Before this the wait could starve: mycodebox tests ran back to back with seconds between them,
+  which a 15 s poll missed; the 10 min of `--wait` went on deploy-busy polls before the lane limit (40 min) ran out; and
+  each retry waiter started the limits again. After 3 retries nothing waits any more: the manager item is raised and the code
+  stays unloaded until a later mycodebox merge starts a new waiter (3 retries again) or someone runs the script.
   **An in-turn lane UI review and a queued self deploy are waited for too** (2026-11-29; five self-deploy restarts in 23 min had
   each cut one VirtualPyTest turn's review). The lane writes `integration/restart-hold.json` `{pid, at, turnReviews, selfAhead}`:
   the requests whose `ui-review` step runs now (for the whole step, its wait for its own queued verdict and for the machine
@@ -2181,9 +2188,12 @@ sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on
 it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
 state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
 queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
-`TEST_SLOTS=1` nothing is reserved. A checkout made before this change still takes either slot until it has merged main; the
-lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
-`waiting for a ticket: ...` and then `got a ticket after N s`. Measured on 2026-11-30 before the change (68 green mycodebox lane
+`TEST_SLOTS=1` nothing is reserved. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
+`slot-1` is free) instead of an empty place: a checkout made before the reservation reads no pid there, so it neither opens the slot nor takes it over, and only a lane run does. Without the mark (before
+the first lane run, after a reboot, after a lane run that was killed) such a checkout can still take either slot until it has
+merged main; the lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
+`waiting for a ticket: ...` and then `got a ticket after N s`. Going back to a `test-run.js` without the mark: delete
+`<tmp>/mycodebox-test-slots/slot-1` if it reads `lane-reserved`, or the lane keeps only the shared slot. Measured on 2026-11-30 before the change (68 green mycodebox lane
 test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
 of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
 
