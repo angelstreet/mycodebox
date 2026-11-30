@@ -2511,7 +2511,10 @@ A session that ends `STATUS: done` but lists work it can do itself ("Left to do"
 used to sit idle until the owner typed "continue". `done-leftovers.js` parses the closing text (`leftoversOf`, pure); items
 that name the owner, an account, a purchase, money, credentials or a physical action (replug, press) are owner-only and
 do not count. A combined "Leftovers and unverified items: none" line, followed only by more "no ..." sentences, lists
-nothing; real work on such a line still counts (bug-f2f6f40b). When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
+nothing; real work on such a line still counts (bug-f2f6f40b). When the STATUS line's closing review says bare `leftovers none`
+(or `none (checked: ...)`), nothing above that line is read as open work (2026-11-30: a finished tester's "Leftovers: I have none. ..."
+explanation was sent back and cost a turn). So a list above such a line no longer counts, even a real one: the fields decide. `open:` on
+the line, any other `leftovers` or `unverified` value, "not fully confirmed" and a failed `Verification:` row are checked as before. When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
 event `<session>:leftovers` (kind `leftovers`, `items`: up to 8) per session turn. Gates: no draft, not working, not paused or
 held, not a manager session, at most 4 events per session per hour. Nothing is typed: the manager decides and sends the push.
 `scripts/manager-status-scan.sh` prints `<session>: done-with-leftovers: <first item>` for the same sessions.
