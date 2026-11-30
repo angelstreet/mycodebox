@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Waiting for another session's merge no longer merges your own work** — a session saying it waits on another session's merge could have its own uploaded, unfinished work queued for merging; it is now treated as a plain wait · area: integration lane
 - **All the stop-command safety rules now live in one tested place** — safe commands aimed at your own folder are no longer refused when the folder is stored in a variable, and a few broad stop commands that slipped through are now refused · area: harness
 
 - **An unpushed branch is no longer sent for merging** — a session waiting on someone else's merge could have its own unpushed branch queued, returned and queued again, waking it each time · area: integration lane
