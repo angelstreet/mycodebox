@@ -39,6 +39,8 @@ if shots:
 
 def shot(c, name):
     if shots:
+        # a popup counts as visible while it still fades in, and the page behind shows through it: wait for every animation that ends
+        c.page.evaluate('() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => {})))')
         c.page.screenshot(path=str(shots / f'{name}.png'))
 
 def wait_for(c, check):
