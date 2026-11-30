@@ -2164,13 +2164,26 @@ of it holds `restart-hold.json` (no review runs in the turn).
 made each request wait for every test ahead of it. A queued request is merged in `<state>/integration/wt/<id>-t` on the
 target plus every request ahead of it (the running one not pushed yet, then the queue order), each with the real merge's rules
 (`mergeOnto`: conventions, union, regenerate), and the repo's `test` runs there under `nice -n 15` with `TEST_SLOTS=1` (a big
-`test-run.js` run starts only when no other big run holds a ticket, so the served request keeps one) and `V2_BASE_SHA` = the
+`test-run.js` run may take only the shared ticket, never the lane's, so the served request keeps one) and `V2_BASE_SHA` = the
 predicted target. One at a time per repo, beside the worker. A green result is stored as `preTest` { base, head, ahead,
 baseTree, tree }; a red one is never stored. At the turn (step `test`, `info.reused`) it is reused only when the target the
 real merge was made on and the merged tree have exactly the stored tree hashes; otherwise the turn tests as before. The turn
 never waits for its own run still going: it is stopped. A request that ends without a push (returned, cancelled) drops every
 `preTest` built on it and stops those runs. A revert or a `v2/task/*` branch ahead: nothing predicted. Replay of 2026-11-29
 07-12 UTC: 62% of the test runs reusable, median created->done 6.8 -> 2.6 min, p90 14.7 -> 9.5 min (`docs/v2/tasks/test-while-queued.md`).
+
+<a id="test-tickets-the-lanes-own"></a>
+**Test tickets: the lane's own** (2026-11-30). A `test-run.js` run of 40 files or more (`BIG_RUN`) holds a ticket, a file `slot-N` in `<tmp>/mycodebox-test-slots`; there are
+2 (`TEST_SLOTS`), the owner's cap on big runs (2026-10-20, unchanged). Since 2026-11-30 the last one is the lane's. The lane
+sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on a run while queued; `test-run.js` does not hand
+it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
+state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
+queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
+`TEST_SLOTS=1` nothing is reserved. A checkout made before this change still takes either slot until it has merged main; the
+lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
+`waiting for a ticket: ...` and then `got a ticket after N s`. Measured on 2026-11-30 before the change (68 green mycodebox lane
+test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
+of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
 
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
@@ -2401,6 +2414,17 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   the ask was filed during; `stallOf` carries the stop's start `at`). A `needs-manager` stop counts only when it names the id: it shows
   the session's own options, which may differ from those of an ask the manager filed during it. Otherwise nothing closes and the manager gets
   `<s>:owner-typed-unmatched` with the reason: a floor answer is never guessed.
+- **The owner's words in the session** (`ask-reply.js`, owner 2026-11-30: a question stayed on screen an hour after the thing was done).
+  A message of the owner that is not the popup wording or a bare number is judged by one Opus call against every open ask of that
+  session (`session`, `manager:<session>` or `source`) and any ask it names by id. `ANSWERED` closes only an `owner_fact` ask
+  (`via: owner-reply`, event `<s>:owner-ask-closed:<id>`). `UNSURE`, a model error, an unreadable reply, and `ANSWERED` on any other
+  floor or no floor (a permission is never closed by inference) keep it open: ledger line `owner-replied`, the card shows
+  "You replied ...", and the manager is woken at once (`<s>:owner-replied:<id>`). `NO` changes nothing (`owner-reply-unrelated`).
+  Messages from up to 60 min before the filing are checked too (15 s sweep, `<state>/owner-said.jsonl`). Owner messages are: a
+  dashboard send of the owner (`fromDashboard`: never a script or `HeadlessChrome`; never a menu key), the owner's own voice send, and a prompt the session received that this
+  server did not type (`isOwnerTyped`: terminal typing; Mac sessions the same way). A send by any other actor never counts.
+  A direct `tmux send-keys` that bypasses the server looks typed; that is why only `owner_fact` can close and the manager is told.
+  Switch: `askReply: off` in `manager.json`.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
   than `GHOSTY_ASK_STALE_H` (default 48 h) prints `!! ask-stale <id> <session> <age>h "<question>"`. The sweep re-verifies it today:
   gone -> `manager-ask --resolve <id> --answer "<evidence>"`, still true -> keep it, or narrow it with `--supersedes` (Q245 and Q246
@@ -3011,6 +3035,8 @@ stays with the owner as a floor. No item goes to the manager any more. `reconsid
 parked with the owner or the manager before the rule once (`ledger.toRejudge` / `rejudged`, marked `rule: '2026-11-30'`; records `via:
 rejudge-20261130`); its yes items start a round and the session is told. The owner row's third column names why: `new feature: ...`,
 `adds or removes on screen: ...` or `floor: ...`.
+An internal publish is not the publishing floor (`INTERNAL_PUBLISH_RE`, 2026-11-30): a userinterface / tree / variant dev -> prod publish
+(owner 2026-11-28) and a dashboard `page publish` are masked before the FLOORS and `ownerOnly` checks; YouTube, blog, stores, npm stay floor.
 
 Owner: agents got stuck for ages waiting on suggestion answers. When a finished turn leaves open items in the ledger, the server starts ONE
 Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time per session) with the items and the session's goal.
