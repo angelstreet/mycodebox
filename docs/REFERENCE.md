@@ -2148,6 +2148,14 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
+**The harness closes a tester after its verdict** (owner 2026-11-30, `onClose`, a 60 s server tick). Every verdict posted by a
+`tester-*` session that is 5 minutes old (`CLOSE_AFTER_MS`: time for its done line and a quick `--note`) is closed through the normal
+guarded path (`killSession`, `by: tester-worker`, a row in `session-deletes.jsonl`), and `runs.jsonl` gets `kind: closed`
+(`how: closed`, or `gone` when it had already ended). A refused close (409: uncommitted or unmerged work, a lease, an open owner ask)
+writes `close-refused` and hands the refusal back to the tester once (commit and integrate what matters, discard the rest, release
+the lease); each tick tries again. Still refused 15 minutes later (`HANDBACK_MS`), the manager gets one event
+`tester-close:<tester>:<request>` and a `close-escalated` row; the tick keeps trying. The brief tells the tester it is closed.
+
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
 

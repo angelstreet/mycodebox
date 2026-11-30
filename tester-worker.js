@@ -33,6 +33,11 @@ export const NOTE_MAX = 2000;
 // a tester with no verdict after this long no longer counts as the one that will judge held lines (its time box)
 const TESTER_RUNS_MS = 6 * 3600e3;
 export const LOAD_LATE_MS = 3600e3;
+// Close (owner 2026-11-30): a tester whose verdict is recorded is closed by the harness after CLOSE_AFTER_MS (time for its done line and
+// a quick --note), through the normal guarded close path. A refused close (unsaved work, a lease, an open ask) is handed back to the
+// tester once; still refused HANDBACK_MS later, the manager gets one event. Every step is a row in runs.jsonl: no silent leftover.
+export const CLOSE_AFTER_MS = 5 * 60e3;
+export const HANDBACK_MS = 15 * 60e3;
 const OPEN_STATES = new Set(['queued', 'running', 'returned', 'returned_after_deploy', 'deploy_failed']);
 
 // Pure: the task's lane requests, newest first -> the parts that have not landed. A branch counts by its newest request that was not
@@ -170,11 +175,12 @@ Do this:
    Never claim, fix or resolve a bug you file, however small: it is sent to another session (this replaces the fix-it-yourself rule).
    A check you finish after the verdict: scripts/tester-verdict --request ${r.id} --note "<what you saw>" (adds a dated note, changes nothing).
 3. The "Done when" lines above are what you test, not your own: once your verdict is recorded you end done, also on reopen.
+   The harness closes this session ${CLOSE_AFTER_MS / 60e3} minutes after your verdict: leave nothing uncommitted in your worktree.
    Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -466,5 +472,44 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
   }
 
-  return { file, read, onLane, onLoaded, onDue, onHeld, verdict, defer, runOf, doneOf };
+  // Each verdict posted by a tester session -> close it once CLOSE_AFTER_MS old. closeSession(name) is the server's guarded killSession:
+  // it throws { status: 409 } when the guard refuses and 404 when the session is gone. Rows: `closed` (how: closed | gone),
+  // `close-refused` (once, with the hand-back), `close-escalated` (once, the manager event). A server tick runs it.
+  let closing = false;
+  async function onClose() {
+    if (closing || typeof closeSession !== 'function') return [];
+    closing = true;
+    const out = [];
+    try {
+      const rows = read();
+      const done = new Set(rows.filter((x) => x.kind === 'closed').map((x) => `${x.tester}|${x.request}`));
+      for (const v of rows.filter((x) => x.kind === 'verdict' && String(x.by || '').startsWith(TESTER_PREFIX))) {
+        const name = v.by, key = `${name}|${v.request}`;
+        if (done.has(key) || now() - Date.parse(v.at) < CLOSE_AFTER_MS) continue;
+        // a newer run of the same tester name (a later round reusing it) is not this verdict's session: leave it
+        if (rows.some((x) => x.kind === 'run' && x.tester === name && x.request !== v.request && Date.parse(x.at) > Date.parse(v.at))) { done.add(key); continue; }
+        let how = null, err = null;
+        try {
+          if (await sessionGone(name)) how = 'gone';
+          else { await closeSession(name); how = 'closed'; }
+        } catch (e) { if (e?.status === 404) how = 'gone'; else err = e; }
+        if (how) { out.push(write({ kind: 'closed', tester: name, request: v.request, task: v.task, how })); done.add(key); continue; }
+        if (err?.status !== 409) { log.error?.('[tester] close', name, err?.message); continue; }   // a tmux hiccup: next tick
+        const reason = String(err.message || '').slice(0, 400);
+        const refused = rows.find((x) => x.kind === 'close-refused' && x.tester === name && x.request === v.request);
+        if (!refused) {
+          out.push(write({ kind: 'close-refused', tester: name, request: v.request, task: v.task, reason }));
+          try {
+            await sendToSession(name, `Your tester verdict for ${v.request} is recorded and the harness tried to close this session: ${reason}\nA tester changes nothing: if an edit in your worktree matters, commit it on your branch and integrate request it, else discard it (git checkout -- . ; git clean only what you made); release any lease you hold. Then stop: the harness closes this session at its next try. Still refused in ${HANDBACK_MS / 60e3} minutes, the manager is told.`);
+          } catch (e) { log.error?.('[tester] hand-back', e.message); }
+        } else if (now() - Date.parse(refused.at) >= HANDBACK_MS && !rows.some((x) => x.kind === 'close-escalated' && x.tester === name && x.request === v.request)) {
+          try { await onCloseRefused({ tester: name, request: v.request, task: v.task, reason, since: refused.at }); out.push(write({ kind: 'close-escalated', tester: name, request: v.request, task: v.task, reason })); }
+          catch (e) { log.error?.('[tester] escalate', e.message); }
+        }
+      }
+    } finally { closing = false; }
+    return out;
+  }
+
+  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, verdict, defer, runOf, doneOf };
 }
