@@ -106,6 +106,21 @@ export const quotedGoalOf = (entry) => {
   const g = String(entry?.goal || '');
   return g.length === OLD_GOAL_MAX && String(entry?.at || '') < OLD_GOAL_UNTIL ? `${g}${CUT_MARK}` : g;
 };
+// A whole list written on one line ("1. a. 2. b. 3. c") was stored as one item, so a tester could not pass or reopen a part (2026-11-30).
+// Split only at the next number in turn, in the first one's style, after punctuation: "move to phase 2. Then" stays whole.
+function splitInline(text) {
+  const first = /^(\(?)1([.)])\s+/.exec(text);
+  if (!first) return null;
+  const items = [];
+  let rest = text.slice(first[0].length);
+  for (let n = 2; n <= 8; n++) {
+    const m = new RegExp(`(?<=[.;!?,:|/)\\]])\\s+${first[1] ? '\\(' : ''}${n}\\${first[2]}\\s+(?=\\S)`).exec(rest);
+    if (!m) break;
+    items.push([rest.slice(0, m.index).replace(/\s*[|/]$/, '')]);
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return items.length ? [...items, [rest]] : null;
+}
 // the list's items, each as its first line plus the indented lines that wrap it
 function listOf(prompt) {
   const lines = String(prompt || '').split('\n');
@@ -115,10 +130,12 @@ function listOf(prompt) {
     const items = [];
     const inline = lines[dw].replace(/^[^:]*:\s*/, '').trim();
     if (inline) items.push([inline]);
+    let firstRaw = inline;   // the first item with its number, for splitInline
     for (let j = dw + 1; j < lines.length && items.length < 8; j++) {
       const m = /^\s*(?:\(?\d+[.)]|[-*•])\s+(.+)$/.exec(lines[j]);
-      if (m) items.push([m[1].trim()]); else if (!lines[j].trim() && items.length) break; else if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim()); else if (lines[j].trim() && !/^\s{2,}\S/.test(lines[j])) { if (items.length) break; }
+      if (m) { if (!items.length) firstRaw = lines[j].trim().replace(/^[-*•]\s+/, ''); items.push([m[1].trim()]); } else if (!lines[j].trim() && items.length) break; else if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim()); else if (lines[j].trim() && !/^\s{2,}\S/.test(lines[j])) { if (items.length) break; }
     }
+    if (items.length === 1) return splitInline(unmark([firstRaw, ...items[0].slice(1)].join(' ')).trim()) || items;
     if (items.length) return items;
   }
   for (let i = 0; i < lines.length; i++) {
