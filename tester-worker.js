@@ -11,6 +11,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isTaskId as isTask } from './tasks.js';
+import { lastStatus } from './status-honesty.js';
 
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
 export const TESTER_PREFIX = 'tester-';
@@ -28,6 +29,23 @@ export function notDue(r, e) {
 }
 
 export const testerName = (r) => `${TESTER_PREFIX}${String(r.id).replace(/^int-/, '').slice(-10)}`;
+
+// Pure. What replaces the task-line checks on a tester's done line (bug-ff51720d: the brief quotes the tested task's "Done when" lines, so the
+// done check took them for the tester's own and a correct `reopen` could never end done). The recorded verdict is the fact:
+// { ok } when the line names the verdict this tester recorded, else { ok: false, problem }.
+export function testerDone(text, { request, verdict = null }) {
+  const st = lastStatus(text);
+  if (st?.kind !== 'done') return null;
+  if (!verdict) return { ok: false, request, verdict, problem: `no tester verdict is recorded for ${request}` };
+  if (!new RegExp(`\\btester verdict\\W+${verdict}(?![\\w-])`, 'i').test(st.text)) return { ok: false, request, verdict, problem: `the done line does not name the recorded verdict (${verdict})` };
+  return { ok: true, request, verdict };
+}
+export function testerDoneMessage(t) {
+  const end = `end with \`STATUS: done — tester verdict ${t.verdict || '<pass|reopen|found-bug>'} for ${t.request}\``;
+  return `Status check: you are the tester of ${t.request} and your done line is not accepted: ${t.problem}. `
+    + (t.verdict ? `Then ${end}.` : `Post it once with scripts/tester-verdict --request ${t.request} --verdict pass|reopen|found-bug --proof "...", then ${end}.`)
+    + ' The tested task\'s "Done when" lines need not pass for your done. One push only.';
+}
 
 // Pure: the tester's brief
 export function testerBrief(r, { goal = '', parts = [], url = '' } = {}) {
@@ -50,7 +68,8 @@ Do this:
    scripts/tester-verdict --request ${r.id} --verdict reopen --line <n> --proof "<what failed, with the evidence>"
    scripts/tester-verdict --request ${r.id} --verdict found-bug --bug <found-bug id> --proof "<evidence>"
    reopen = a "Done when" line is not met (the developer gets the task back); found-bug = something else broke (file it first).
-3. Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
+3. The "Done when" lines above are what you test, not your own: once your verdict is recorded you end done, also on reopen.
+   Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
@@ -120,5 +139,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return { status: 200, body: { ok: true, verdict: row, reopened: !!reopened } };
   }
 
-  return { file, read, onLane, verdict, runOf };
+  // a done line of a tester this worker started -> testerDone(); null for any other session. `entry` is the session's stored goal: one with
+  // `since` is a later round of its own (approved suggestions), judged by its own lines like any session.
+  function doneOf(name, text, entry = null) {
+    if (!String(name || '').startsWith(TESTER_PREFIX) || entry?.since) return null;
+    const rows = read(), run = rows.filter((x) => x.kind === 'run' && x.tester === name && x.mode === 'live').at(-1);
+    if (!run) return null;
+    return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
+  }
+
+  return { file, read, onLane, verdict, runOf, doneOf };
 }
