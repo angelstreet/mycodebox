@@ -241,6 +241,7 @@ import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
 import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
+import { createAskReply, SYSTEM as ASK_REPLY_SYSTEM } from './ask-reply.js';
 import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
@@ -1686,6 +1687,7 @@ function managerChoice(session, open, payload) {
 }
 // What a delivered send says about the open suggestions: the owner's dashboard, or the manager for a session it started. Nobody else.
 function recordChoice(req, session, by, payload) {
+  ownerSpoke(req, session, by, payload);
   if (by === MANAGER_ACTOR && !NAMED_KEYS.has(String(payload.keys ?? payload.key ?? ''))) ownerStopTriage.managerAnswered(session, payload.keys ?? payload.key);   // a routed stop: its answer joins "Decided for you"
   if (payload.key !== undefined) return;
   if (fromOwnerUi(req, by)) ownerAnswered(session, String(payload.keys || ''), 'dashboard');
@@ -2023,6 +2025,28 @@ const askReview = createAskReview({ stateDir: STATE_DIR, run: uiReviewRun,
   log: (...a) => console.error('[ui-review]', ...a) });
 const askFold = createAskFold({ file: join(STATE_DIR, 'manager-owner-asks.jsonl') });
 askFold.refresh();
+// The owner's words in a session close its open question, or mark it replied and wake the manager (ask-reply.js, owner 2026-11-30).
+const askReply = createAskReply({
+  file: join(STATE_DIR, 'manager-owner-asks.jsonl'), saidFile: join(STATE_DIR, 'owner-said.jsonl'),
+  mode: () => { try { return readManagerConfig().askReply === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
+  ask: (prompt) => askOpusOnAccounts(prompt, { system: ASK_REPLY_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'ask-reply'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the owner-reply check' }).catch(() => {}); } }),
+  onClosed: (r) => {
+    logEvent({ type: 'owner-ask-answered', session: r.session, id: r.id, via: 'owner-reply' }); askFold.refresh();
+    ownerAskClosedEvent(r.session, { id: r.id, via: 'owner-reply', reason: `the owner's words${r.before ? ', written before it was filed,' : ''} answer it (${r.why}): "${r.text.slice(0, 160)}"` });
+  },
+  onReplied: (r) => {
+    logEvent({ type: 'owner-ask-replied', session: r.session, id: r.id, via: r.via });
+    managerEvents.record({ key: `${r.session}:owner-replied:${r.id}`, title: `${r.session}: the owner replied on ${r.id}, check it now`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default',
+      body: `${r.id} (${r.floor}) stays open. Owner${r.before ? ', before it was filed' : ''}: "${r.text.slice(0, 120)}". Check the words and the session; if answered or done, manager-ask --resolve ${r.id} with the evidence.` })
+      .catch((e) => console.error('[ask-reply] event', e.message));
+  },
+});
+setInterval(() => askReply.sweep(), 15000).unref();
+// A send of the owner from the dashboard (fromOwnerUi: never another actor, a script or a headless browser; never a menu key).
+function ownerSpoke(req, session, by, payload) {
+  if (payload.key !== undefined || !fromOwnerUi(req, by)) return;
+  askReply.heard(session, String(payload.keys || ''), 'dashboard');
+}
 // Asked of the record, not of the last status row: right after the owner's answer the row is still marked held, and the held push must go out.
 const heldDone = (session) => {
   if (suggestions.openOf(session).length) return true;
@@ -3192,6 +3216,7 @@ async function handleHttp(req, res) {
       if (r?.ok !== false && body?.event === 'prompt' && body.synthetic !== true && typeof body.text === 'string'
         && isOwnerTyped(body.text, [...typedByServer.of(body.session), ...promptSenders.of(body.session)])) {
         if (suggestions.openOf(body.session).length) ownerAnswered(body.session, body.text, 'typed');
+        askReply.heard(body.session, body.text, 'typed');   // typed in the terminal: this server did not type it
         goalFromOwner(body.session, body.text).catch((e) => console.error('[goals] owner prompt', e.message));
       }
       if (r && r.peer) logEvent(r.peer);
@@ -4162,7 +4187,7 @@ const voice = createVoice({
     const typedBy = owner ? 'owner' : by;
     const out = answer.key != null ? await sendKey(session, String(answer.key), { by: typedBy }) : await sendKeys(session, answer.text || '', true, { by: typedBy });
     logSend(session, by, answer.key != null ? { key: answer.key } : { keys: answer.text });
-    if (owner && answer.key == null) ownerAnswered(session, answer.text || '', 'voice');   // a spoken answer is the owner's
+    if (owner && answer.key == null) { ownerAnswered(session, answer.text || '', 'voice'); askReply.heard(session, answer.text || '', 'voice'); }   // a spoken answer is the owner's
     return out;
   },
   logChoice: logOwnerChoice,
@@ -4248,7 +4273,7 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, l
 // ===== END INTEGRATION BLOCK =====
 
 const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
-  suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed) => { if (suggestions.openOf(n).length && isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) ownerAnswered(n, text, 'mac'); } },
+  suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed) => { if (!isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) return; if (suggestions.openOf(n).length) ownerAnswered(n, text, 'mac'); askReply.heard(n, text, 'mac'); } },
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // POST /api/remote/v1/stops from the Mac Stop hook (token of a `remote` client)

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A needs-you question now hears what you write in its session** — before, only an option tap or a bare number closed it, so a thing already done stayed on screen. Now any message you write there (dashboard, voice or terminal), also up to an hour before the question was filed, is judged by Opus: clearly answered closes it; unsure keeps it, shows "You replied" on its card and wakes the manager at once. A permission question (money, credentials, publishing, deletion, host units and the other floors) is never closed this way, and other agents' sends never count. Switch: `askReply: off` in manager.json · area: owner questions
+
 - **A wrapped STATUS line is read whole, and the card reason clamps cleanly** — a STATUS line over two or three closing rows was read as its first row only, so a needs-manager reason stopped mid-sentence; the card also showed the top of a hidden third line · area: dashboard
 
 - **Piped script output is no longer cut off** — `codebox-spawns --json` lost everything past the first 64–128 KB when another program read it, so the JSON did not parse; the same early exit cut long output from the leak scan, the docs check, the task record, the page list and four replay / score scripts · area: host
