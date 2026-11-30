@@ -371,8 +371,13 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
   send-queue entry is removed, so the message is not typed twice; the kept wake is removed too, except on `stuck`. A removed queue entry is
   logged `send-queued-delivered`, or `send-queued-unsent` when the text is still in the box (`edited`, `stuck`). While a record is unsettled (max 2 min after the send) the queue
   does not type into that session;
+- **a queued message is called sent only once it was submitted** (`Queued message sent` in the feed, `send-queued-delivered`). When the send
+  itself confirmed it, at once; else the journal record is held (`awaiting`, saved, so a restart keeps it) and its end reports: the text left the
+  box (or no box can be read after the Enter, as on another agent's screen) -> sent; `stuck` / `edited` -> the unsent notice below, never "sent"; given up on (older than the limits above, session gone, box never
+  readable) -> only `send-queued-unconfirmed` in the log. The queue entry is dropped when typed either way, so it is not typed twice. "Left the
+  box" keeps the recovery rules: text added after an Enter that did not take still counts as taken.
 - **the sender is told** when recovery ends a queued message as `edited` or `stuck`, because it will not be retried (`tellUnsent`). This holds with
-  or without a restart: without one the queue already removed the entry when it typed it (and logged `send-queued-delivered`). Each notice says why;
+  or without a restart: without one the queue already removed the entry when it typed it. Each notice says why;
   for `stuck` it says to check the box before sending again, as a later Enter may still submit that text. The dashboard feed always
   records it (target, sender, message cut to 160 characters, why). A manager sender (`manager-agent` or a name in `managerSessions`) also gets the
   event `<target>:send-unsent`, which wakes it; a live session named in `by` gets a kept wake (typed directly, never queued). The owner, automatic
@@ -505,11 +510,17 @@ owner to decide, so the manager decides it and journals it with `owner-ask.js de
 
 **A value we may already hold is never asked for blind (2026-11-30, Q340).** Q340 asked the owner to type two CI secrets into
 GitHub because "GitHub never shows them"; our own server settings held them, and the session waited about 8 h. `checkAsk` now
-refuses a `credentials` ask whose question, `--what` or options have the owner add, enter, paste, provide or give a value
-(`asksOwnerForValue`) unless it carries both:
+refuses an ask whose question, `--what` or options have the owner add, enter, paste, copy, upload, save, update, store, provide
+or give a value, or tell us a password (`asksOwnerForValue`). So does an ask to reply with, write down or drop into a place
+a secret named right after the verb, and "what is the / your password for ...?". Under the `credentials` floor any value counts (keys, certificates,
+`*_URL` settings); under every other floor what names a secret does: secrets, passwords, tokens, certificates, logins, every kind of
+"key" except plainly harmless ones (remote, keyboard, primary key, "key findings"), and database, webhook or connection URLs (in
+words or as a setting name), so naming another floor is no way around it. "May I
+copy ..." and "I copy ..." stay free. Such an ask is refused unless it carries both:
 `--searched` (the setting names, UPPER_CASE or in backticks, and the places looked in: `.env`, a file path, service settings, a
 secret store) and `--why-not-reuse` (at least four words: why no existing copy can be used). Names and places only: a
-`NAME=value`, a URL with a password or a long random string in either line is refused and not echoed. A usable copy means no
+`NAME=value`, a short value written after a setting name (`NAME is <letters and digits>`), a URL with a password or a long random
+string in either line is refused under every floor and not echoed (a value that is a plain word cannot be told from prose). A usable copy means no
 question: use it. Both lines are kept in the ledger record (`searched`, `whyNotReuse`). The gate checks that the search is
 stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
 asking permission to do something itself ("may I ...", "the session would ...") do not need them.
@@ -2112,6 +2123,22 @@ started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
 
+**No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
+with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
+
+- Every "Done when" line of the task's current wording that is not deferred has passed, and no later tester reopen, hold or
+  deferral of it (a deferred line that came due is open until judged again), and no other reopen after the latest pass.
+- No live tester started, or failed to start, after the passing one and left no verdict, and none waits for a restart. A skip
+  is decided before the wait for a self deploy's restart.
+- git shows the merge changes or removes no line written by the task's requests that were in the passing merge, and inserts
+  nothing between two such lines (at a file's end: after one). `docs/`, `test/` and `*.md` are left out.
+
+Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
+tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
+reads lines, not meaning. A change elsewhere that alters the tested behaviour (called code the task did not write, a line added
+just before or after the tested ones) starts no tester. No switch: `relate: null` in `createTesterWorker` turns it off. Tests:
+`test/tester-related.test.js`.
+
 **A note on a posted verdict** (2026-11-30): a check made after the verdict goes in with
 `scripts/tester-verdict --request <int-id> --note "..."` (same POST, `note` alone). It adds a `kind: note` row with its date to
 `runs.jsonl`, listed by `GET /api/tester/runs`. It changes nothing else: not the verdict, the task events, a reopen or the
@@ -2160,6 +2187,9 @@ what has landed. Unlanded: the newest request of a branch (cancelled ones aside)
 - A returned request cannot be cancelled. One that will never come is released by the manager or the owner:
   `scripts/tester-defer --request <tester run id> --release <its id> --why "..." --by manager-agent`. A newer request of that branch
   counts again. The daily dated-tasks check reports lines still held after 24 h.
+- When a tester starts and an unlanded request looks abandoned (not queued or running, and its developer session is gone or it
+  ended 6 h ago or more), the manager gets one event `tester-abandoned:<its id>` with the release command, once per request.
+  Nothing is released by itself; a request that still comes is left as it is.
 
 **A line that waits on a date (2026-11-30).** A "Done when" line that cannot pass before a date (a week of live data) is deferred, so it
 stops starting reopens that no one can fix. Only the manager agent or the owner (dashboard origin; there is no button for it) may do it: `POST /api/tester/defer`,
@@ -2255,6 +2285,12 @@ merged main; the lane then polls every 250 ms (others every 2 s) and gets the ne
 test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
 of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
 
+**A run ends what its tests left** (2026-11-30). A killed or force-exited test file never runs its `after()`, so its private tmux
+servers and stand-in agents stayed alive for hours. When the test runner ends, `test-run.js` sends SIGTERM, then SIGKILL, to every
+process whose `TMPDIR` or working folder is the run's own temp folder or inside it, and prints `ended N process(es) the tests left
+running`. A command line that only names the folder is not matched, so other runs' and sessions' processes are left alone. Not
+covered: `test-run.js` itself killed with SIGKILL, and processes left by runs before this change.
+
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
 coverage flag, no gate or report reads coverage. Each `node --test` child still shows `--test-coverage-{lines,functions,branches}=0`
 in its command line: Node forwards its zero default thresholds. Coverage is on only with `--experimental-test-coverage` (the child
@@ -2324,6 +2360,13 @@ merge when the merge evaluation passes, push, deploy) or say in one line why it 
 check, and none while the session works or the host is busy (load above 1.5 per core, under 20% RAM available).
 `manager.json` `doneCheck`: `"dry"` (journal `done-check.jsonl` only) or `"off"`; default live. `GET /api/done-check`
 shows the last check and its findings.
+
+**Another session's work is not counted (2026-11-30).** A name in the closing text is only a candidate: the screen also shows
+command output (a tester was told to merge the developer's branch it had listed). A named path or branch is skipped when there
+is evidence it is another session's: the path, or the worktree the branch is checked out in, is the folder another live session
+sits in; or every lane request for the branch was sent by, and for, other sessions. The session's own folder, a branch it sent to
+the lane or that was sent for it, and a named branch with no such evidence are counted as before, so work of a stopped session
+that never went to the lane can still be named.
 
 Right before it sends a git finding, the check re-reads main (a fresh fetch when the last one is over 1 min old) and drops
 the finding when main now has the commits; a branch with a `queued` or `running` integration lane request counts as on its
@@ -2493,6 +2536,14 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   Messages from up to 60 min before the filing are checked too (15 s sweep, `<state>/owner-said.jsonl`). Owner messages are: a
   dashboard send of the owner (`fromDashboard`: never a script or `HeadlessChrome`; never a menu key), the owner's own voice send, and a prompt the session received that this
   server did not type (`isOwnerTyped`: terminal typing; Mac sessions the same way). A send by any other actor never counts.
+  Only a person's own prompt counts, for this check, suggestion answers and the first-prompt goal alike (`suggestions.js` `fromPerson`):
+  never a headless run (`claude -p`: ask-opus, a script), and Claude Code's `origin` must be `composer` (keyboard) or `bridge`
+  (Remote Control), so a scheduled trigger, a peer or a task notice never counts. A plugin older than 2026-11-30 sends neither field.
+  A headless run inside a pane reports under that session's name: the plugin marks all its events `headless`, and the server drops
+  them while the pane's own session is live (its turn, meter, life and kept wakes stay); a headless-only pane still reports.
+  A Mac prompt counts only when the hook says `prompt_interactive`: an interactive entrypoint (never `sdk-*`), not `isMeta` or a
+  system prompt, no non-human origin. An older hook copy sends none, so until it is updated a Mac's words answer nothing.
+  The `owner-replied` event is priority high: its kind carries the ask id, so no wake policy names it, and only that wakes at once.
   A direct `tmux send-keys` that bypasses the server looks typed; that is why only `owner_fact` can close and the manager is told.
   Switch: `askReply: off` in `manager.json`.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
@@ -2870,6 +2921,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   pending, do not check it live yet). Read again: integrate status <id>.`, or `unknown`. It is read each time from the commit the process started on (does it contain the merge?),
   not from the restart plan or `times.liveAt`, which only a passing `restart-check.js` sets. JSON / kv: `dashboardLoaded=yes|no|unknown`. The message sent before the restart
   says NOT loaded: read the status again before a live check. It speaks for the dashboard only, not for other units (the usage tailer). Tests: `test/dashboard-load.test.js`.
+- **Self-deploy keeps the installed `integrate` current (2026-11-30; `refreshCopy` in `integration-lane.js`, lane option `cliCopy`, set by
+  `server.js` to `~/.local/bin/integrate` or `$MYCODEBOX_BIN_DIR/integrate`).** After every pull of the live checkout (docs-only too) a plain-file
+  copy that differs from `scripts/integrate` is replaced (`sh -n` first, `.bak` kept, installed by rename). A missing copy or a link is left
+  alone. Best effort: a failure is recorded (`selfDeploy.cliCopy: 'failed'`, server log) and never blocks the deploy; the `installed-copies`
+  daily check still reports drift. The running server does the deploy, so a change to this logic acts from the deploy after its own restart.
+  Tests: `test/integration-self-deploy.test.js`.
 - **Self-deploy restart (one waiter).** For `deploy.kind: 'self'` the lane launches one `safe-restart` waiter (files `<state>/integration/restart/<id>.{log,exit,pid}`). While it is alive (no `.exit`, pid file names a live safe-restart shell; a dead or recycled pid does not count) a later self-deploy pulls and checks as usual but launches no second waiter: `selfDeploy.restart: 'coalesced'`, `restartWaiter: <id>`, notice "restart pending (coalesced with <id>)". The pending waiter restarts into whatever the live checkout holds then, so the latest pulled sha goes live. Read from the persisted requests, so it survives a lane restart. **A waiter that gives up is retried (2026-11-29).** When it exits non-zero with a unit still on old code, `restart-check.js` (every 2 min) calls the lane's `retryRestart` before raising anything: a new guarded waiter, 3 per chain at most. The high manager item `integration:<id>:not-live` is raised when a retry is refused or all are used up. Detail: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md).
 
 - **Config** `<state>/integration.json`: `{ repos: { <key>: { clone, remote: 'origin', target: 'main', test: '<cmd>'|null, testTimeoutMin: 30,
@@ -2911,7 +2968,7 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Early conflict return (2026-11-28).** A request that cannot merge no longer waits for its turn to say so. When a request is queued, after each push
   to the repo's target and at lane start, every **queued** request of that repo is merged on paper: `git merge-tree --write-tree` of the remote's
   target and branch tips (`ls-remote`; missing objects are fetched into the lane clone without moving any ref). The conflicting files are sorted by the
-  real merge's own rules; only a file outside `conventions`, `unionFiles` and `regenerate` returns the request, as
+  real merge's own rules; only a file outside `conventions`, `unionFiles` and `regenerate` that is no mergeable marked name list (below) returns the request, as
   `merge conflict outside convention files: <files>` (only the files the session has to resolve, not those the lane resolves itself) with `conflicts`, `early: {targetSha, branchSha, at}` and no `startedAt`. It stays queued for the
   real merge on any doubt: a git error or timeout, an unknown or already merged branch, a tip that moved during the check, a `merge=` / `binary`
   `.gitattributes` on either side, a renamed-aside path, a revert (or one of this repo not yet pushed), a V2 `task/` branch, or an approval of another
@@ -2984,6 +3041,12 @@ repository, run by the server in its own clone, one request at a time per repo (
   **mycodebox** (`unionFiles: ["docs/RELEASE-NOTES.md"]`, owner 2026-11-26): the same file is one flat list. The branch's new whole entries go on top
   of the target's, matched by full text only (never by id), each once; a branch that edits, removes or moves a line, adds anything but whole `- ` entries
   (with indented continuations), or changes the text above `## Unreleased` is returned with `release note conflict with main: ...`.
+  **Marked name lists** (`union-list-merge.js`; no lane setting): a file whose target version holds one array of quoted names, one per line,
+  between `// lane:union-list` and `// lane:union-list-end` (`TMP_PREFIXES` in `scripts/health-watch.js`) merges that block as a set: both sides'
+  additions are kept, a removal stays removed and each name appears once, also after a clean merge. It applies only when every line in the block is a
+  plain entry (no comment, no code) in the base, the target and the branch, and the rest of the file merges cleanly; any other conflict returns the
+  request. The check while queued, the merge floor and the merge step use the same rule; the merge commit says `resolved <file> (union list)`. The file
+  is still scanned like any changed file. Tests: `test/union-list-merge.test.js`.
   Other union files keep the plain line union; generated indexes (`docs/bugs/README.md` via `scripts/docs/build_bug_index.py`) belong in `regenerate`.
 - **Telling the session** (`integration-notify.js`, `notify(request, event)`): on a final state a feed notice (`kind: integration`) and a manager event;
   a codebox session that is stopped (done, no draft, no menu) also gets one line through the guarded send (`by: 'integration'`):
@@ -3153,6 +3216,11 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   (Mac row, closed session) the manager gets `suggestions-owner-yes:<s>` to pass it on.
 - **Triaging state:** while the Opus call runs, the status row's `suggestions.state` is `triaging`: the session shows as working, is not
   the owner's turn and gets no answer buttons (a live prompt in the pane still wins). An Opus failure turns it back to `open`.
+- **The round's list is sent with the approval (2026-11-30):** an approval records the next round's "Done when" lines, one per
+  approved item (at most 8), and the status check holds the done line to them. The message that announces an approval (triage,
+  re-judging, a parked item's answer) ends with that numbered list; after an answer the owner or manager typed, it is sent as a
+  message of its own, to a session with a pane (a Mac session does not get that one). A line break in an item's text no longer
+  cuts the list. The list is still recorded from the approved items, not from what the session writes.
 - **Context:** Opus reads the closing text the items came from (`context` in the ledger record, the last 2,000 characters, as data), with
   the session's goal.
 - **Account:** the Opus call runs on the first Claude account with headroom (`usableAccounts`: active first; used-up, over-limit or login-less accounts skipped; `CLAUDE_CONFIG_DIR` set for the child) and retries once on the next after a limit error, marking the first used up. `scripts/ask-opus.js` does the same. A 5-minute `sweep()` retries lists whose triage errored after the cool-down. Each switch is one `manager-asks.jsonl` row (`point: claude-account-switch`, from, to, source); `/api/health` has `claudeAccounts: { total, usable, allUsedUp }`.
@@ -3536,6 +3604,12 @@ are blocked; `c.fake(path, data)` answers a GET; `mute_ws=True` or `status={...}
 sends on them). Do not add a `page.route()` of your own (it runs before the gate), and `page.request` bypasses it. The default URL is
 `$GHOSTY_URL`, else the local dashboard. Tests: `test/live-check.test.js` (what reaches a fixture server is the proof) and
 `test/needs-you-visibility.test.js` (the Needs you tile per state and width). Both skip only where Python Playwright or its browser is missing.
+
+That gate is the script's own choice, so the server also refuses `PUT /api/layout` from a headless Chrome / Chromium user agent
+with 403 `headless`, even when `allow` lists it (2026-11-30: a verify run saved a favorite into the owner's real layout). A temp-state test server
+sets `GHOSTY_HEADLESS_LAYOUT=1` to allow it. Like the resize guard it reads the user agent, so a spoofed one, Firefox or WebKit is not caught
+(`api-extras.js` `headlessLayoutRefused`, `test/headless-layout-wire.test.js`).
+
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
 each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.

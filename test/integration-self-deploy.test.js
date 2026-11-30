@@ -3,10 +3,10 @@
 import { readRequests } from '../integration-log.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, symlinkSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createIntegrationLane, createDefaultRun, validateConfig, restartCommand } from '../integration-lane.js';
+import { createIntegrationLane, createDefaultRun, validateConfig, restartCommand, refreshCopy } from '../integration-lane.js';
 import { integrationText, timeline } from '../integration-notify.js';
 import { makeWorld } from './helpers-lane.js';
 import { git, commit } from './helpers-git.js';
@@ -261,4 +261,30 @@ test('the restart command records the waiter pid', () => {
   const pid = join(root, 'w.pid'), exit = join(root, 'w.exit');
   execFileSync('sh', ['-c', restartCommand({ cwd: live, waitMin: 1, log: join(root, 'w.log'), exit, pid })]);
   assert.match(readFileSync(pid, 'utf8'), /^\d+\n$/); assert.equal(readFileSync(exit, 'utf8'), '0\n');
+});
+
+test('self deploy refreshes an outdated installed integrate copy (previous kept); a broken script is not installed and blocks nothing', async () => {
+  const w = world(), bin = tmp('lane-bin-'), dest = join(bin, 'integrate');
+  writeFileSync(dest, '#!/bin/sh\necho old\n'); chmodSync(dest, 0o755);
+  const a = mk(w, { lane: { cliCopy: dest } });
+  const go = async (branch, files) => { git(w.dev, 'fetch', '-q', 'origin'); w.branch(branch, files); return a.lane.wait(a.lane.enqueue({ repo: 'me', branch, session: 's1' }).id, 120000); };
+  const r = await go('feat', { 'scripts/integrate': '#!/bin/sh\necho new\n' });
+  assert.equal(r.state, 'deployed', JSON.stringify(r.reason));
+  assert.equal(r.selfDeploy.cliCopy, 'updated');
+  assert.equal(readFileSync(dest, 'utf8'), '#!/bin/sh\necho new\n');
+  assert.equal(readFileSync(`${dest}.bak`, 'utf8'), '#!/bin/sh\necho old\n');
+  assert.equal(execFileSync(dest, { encoding: 'utf8' }), 'new\n', 'executable');
+  const bad = await go('bad', { 'scripts/integrate': '#!/bin/sh\nif then\n' });
+  assert.equal(bad.state, 'deployed', JSON.stringify(bad.reason));
+  assert.equal(bad.selfDeploy.cliCopy, 'failed');
+  assert.equal(readFileSync(dest, 'utf8'), '#!/bin/sh\necho new\n');
+  await a.lane.idle(); a.lane.stop();
+});
+
+test('refreshCopy: a missing copy is not installed, a link and a current copy are left alone', () => {
+  const d = tmp('lane-copy-'), src = join(d, 'src'), other = join(d, 'other'), link = join(d, 'link'), same = join(d, 'same');
+  writeFileSync(src, 'echo new\n'); writeFileSync(other, 'echo other\n'); writeFileSync(same, 'echo new\n'); symlinkSync(other, link);
+  assert.equal(refreshCopy(src, join(d, 'missing')), null); assert.equal(existsSync(join(d, 'missing')), false);
+  assert.equal(refreshCopy(src, link), null); assert.ok(lstatSync(link).isSymbolicLink()); assert.equal(readFileSync(other, 'utf8'), 'echo other\n');
+  assert.equal(refreshCopy(src, same), null); assert.equal(existsSync(`${same}.bak`), false);
 });

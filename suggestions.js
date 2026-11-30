@@ -146,6 +146,10 @@ export const isOwnerTyped = (text, typed = []) => {
   // a short typed line matches only exactly: by prefix, a typed "no" would swallow the owner's "no all"
   return !!t && !NOT_TYPED.test(t) && !typed.some((x) => x.sig === sig) && !aiSenderOf(t, typed.filter((x) => String(x.sig).length >= 8));
 };
+// Pure. A reporter prompt event: may its text count as the owner's words? Not from a headless run, and Claude Code's own `origin` must be
+// the keyboard (composer) or Remote Control (bridge): never sdk, a scheduled trigger, a peer, a task notice or a plugin. An older plugin
+// sends neither field and counts as before.
+export const fromPerson = (ev) => ev?.headless !== true && (ev?.origin === undefined || ev.origin === 'composer' || ev.origin === 'bridge');
 const unpasted = (text) => String(text || '').replace(/<\/?pasted_content\b[^>]*>/g, ' ').trim();
 // What this server typed into each session, however short (prompt-senders.js skips lines under 8 characters: a two-letter "no" must count here).
 export function createTypedLog({ max = 200 } = {}) {
@@ -194,7 +198,8 @@ const unbuiltYes = (i) => i.answer === 'yes' && !i.built && !i.dropped;
 // confirmed (approved suggestion, 2026-11-30: one was passed to a peer session and held, and nothing showed it never arrived).
 const isMacSession = (session) => String(session).startsWith('mac:');
 // the Done-when line an approved item gets in its round (goal-check.js approvedRound)
-export const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/:/g, ' -')}`;
+// one line: a line break in an item's text cut a three-item list to one (2026-11-30)
+export const roundLineOf = (i) => `suggestion ${i.n} - ${String(i.text || '').replace(/\s+/g, ' ').replace(/:/g, ' -')}`;
 const bare = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 // Pure. The evidence that approved work is done: the item was a line of the accepted done's goal (parts) and that line's Verification row passes.
 // -> Map item n -> line number. An accepted done alone says nothing: app-269-mac item 8, approved mid-round and never a line, was marked built (2026-11-29).

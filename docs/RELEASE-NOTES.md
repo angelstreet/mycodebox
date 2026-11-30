@@ -6,7 +6,28 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- `integrate wait` stops when it is killed (it kept polling after SIGTERM), and a request the lane stopped retrying because main stayed red for 24 h now says there is nothing to fix on the branch: request it again once main is green. Client scripts version 18. · area: integration
+- `integrate wait` stops when it is killed (it kept polling after SIGTERM), and a request the lane stopped retrying because main stayed red for 24 h now says there is nothing to fix on the branch: request it again once main is green. Client scripts version 19. · area: integration
+- An automatic prompt is never read as your answer: a script's `claude -p` run, a scheduled trigger or another session's message no longer answers suggestions, sets a goal or closes a needs-you question, a script run no longer replaces its session's status or closing text, and the "owner replied" event wakes the manager at once instead of after up to 5 minutes. On a Mac your typed answers count once its Stop hook copy is updated; until then use the dashboard. · area: owner questions
+
+- **A headless browser can no longer save the dashboard layout** — a verify run saved a favorite project into the owner's real settings; the server now refuses layout saves from headless Chrome (403 `headless`) except on a test server that sets `GHOSTY_HEADLESS_LAYOUT=1` · area: dashboard
+
+- **Fewer false or incomplete prompts about a session's work** — the unfinished-work check leaves out branches and folders known to be another session's; a tester that starts while an unlanded merge request looks abandoned tells the manager how to release it; and an approval now carries the new round's "Done when" list, which a line break in an item no longer cuts short · area: harness
+
+- **Two changes adding to the temporary-folder list no longer block each other** — when both add names at the same place, the merge keeps both and drops repeats; any other clash in that file still goes back to its author. Six repeated names are gone and a test stops them coming back. · area: harness
+
+- **The secret-question check knows more wordings** — asking you to reply with a password, write down a token, drop it into a file, or say what your password is for a device now also needs the search for a copy we already hold. · area: owner questions
+
+- **The installed `integrate` command now stays current by itself** — each dashboard deploy refreshes the outdated copy on the server, which had kept giving the old advice after a new rule shipped · area: integration lane
+
+- **"Queued message sent" waits for the real submit** — the feed and the log no longer say sent while Enter is unconfirmed, or when it did not submit the message · area: sessions
+
+- **No repeat tester for an unrelated later merge** — once every "Done when" line that is not deferred has passed, a later merge of the task that changes none of the tested lines starts no tester, and the tester run log says why. It compares lines, not meaning, and starts a tester whenever it cannot tell · area: harness
+
+- **Naming another question category no longer lets a secret request through** — under every category the check now catches any kind of key (payment, AI service, signing, encryption) and database, webhook or connection addresses; only clearly harmless keys, such as remote-control or keyboard keys, are left alone. · area: owner questions
+
+- **The project list no longer closes by itself** — opened while the projects were still loading (a browser's first visit), it shut when the default project was preselected · area: dashboard
+
+- **The secret-question check has fewer ways around it** — it now also catches asks worded as copy, upload, save, update or store, or asking the owner to tell a password, applies whatever category the question names, and refuses a short value written into the search lines. The list of temporary-folder names is one per line, so two changes no longer conflict on it. · area: owner questions
 
 - **The tester waits for the running code** — for a change to the dashboard itself, the independent tester now starts only once the running dashboard has loaded it, not while the restart is still pending; the manager is told if that takes over an hour · area: harness
 

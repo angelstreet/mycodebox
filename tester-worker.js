@@ -22,6 +22,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path';
 import { isTaskId as isTask, deferDay, dueDeferrals, pendingHolds, DEFER_MAX_DAYS } from './tasks.js';
 import { lastStatus, markCut } from './status-honesty.js';
+import { standingPass, touchesTested } from './tester-related.js';
 
 // A repo the dashboard deploys itself is `deployed` BEFORE its restart runs: the tester waits (a `wait-load` row, which outlives that
 // restart) until the running dashboard has loaded the merged code, and `onLoaded` (a server tick) starts it then. A wait is never
@@ -48,6 +49,15 @@ export function openParts(requests = [], { except = null, released = [] } = {}) 
   });
 }
 const partText = (p) => `${p.id} (${p.repo} ${p.branch || ''}): ${p.state}${p.reason ? `, ${p.reason}` : ''}`;
+
+export const ABANDONED_AFTER_MS = 6 * 3600e3;
+// Pure: an unlanded part's lane request -> why it looks abandoned, '' when it does not. A queued or running one is on its way.
+export function abandonedWhy(x, { now, gone = false }) {
+  if (!x || x.state === 'queued' || x.state === 'running') return '';
+  if (gone) return `its session ${x.forSession || x.session} is gone`;
+  const age = now - Date.parse(x.endedAt || '');
+  return age >= ABANDONED_AFTER_MS ? `${x.state} ${Math.floor(age / 3600e3)} h ago and not requested again` : '';
+}
 
 // Pure: the final lane notice -> why no tester is due ('' = due)
 export function notDue(r, e) {
@@ -135,13 +145,33 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], now = Date.now, log = console } = {}) {
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
   const read = () => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
   const write = (row) => { try { mkdirSync(dir, { recursive: true }); appendFileSync(file, JSON.stringify({ at: iso(), ...row }) + '\n'); } catch (e) { log.error?.('[tester]', e.message); } return row; };
   const runOf = (request) => read().filter((x) => x.request === request && x.kind === 'run').at(-1) || null;
+
+  const linesOf = (g) => ((g.parts || []).length ? g.parts : [g.goal].filter(Boolean));   // the numbering the verdict speaks of
+
+  // why this merge needs no tester, or null: any open question starts one
+  async function unrelatedWhy(r, cwd, lineTexts, deferred) {
+    if (!relate || !r.mergeSha) return null;
+    try {
+      const rows = read().filter((x) => x.task === r.task);
+      const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
+      const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
+      if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
+      if (pendingLoads(read()).some((w) => w.task === r.task)) return null;   // a tester waits for a restart
+      // a tester started (or that failed to start) since the passing one and gave no verdict: what it was to look at is still open
+      const since = rows.slice(rows.indexOf(passRun) + 1);
+      if (since.some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request))) return null;
+      const testedShas = requestsOf(r.task).filter((q) => q.repo === r.repo && q.id !== r.id && q.mergeSha).map((q) => q.mergeSha);
+      const a = await relate({ cwd, mergeSha: r.mergeSha, passSha: passRun.mergeSha, testedShas });
+      return a?.related === false ? `unrelated merge: every line that is not deferred passed (${passRequest}) and ${a.why}` : null;
+    } catch (e) { log.error?.('[tester] related', e.message); return null; }
+  }
 
   const releasedOf = (task) => eventsOf(task).filter((e) => e.kind === 'part-released').map((e) => e.part);
   const unlandedOf = (task, request) => openParts(requestsOf(task), { except: baseId(request), released: releasedOf(task) });
@@ -160,6 +190,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
     let g = given || { goal: '', parts: [] };
     if (!given) try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
+    // before any wait for a restart: a skipped merge has nothing to wait for. Not for a run that was given its goal (a due or held
+    // line, a wait already open)
+    if (!given) {
+      const lineTexts = linesOf(g), deferred = heldLines(lineTexts, deferredOf(r.task));
+      const why2 = await unrelatedWhy(r, cwd, lineTexts, deferred);
+      if (runOf(r.id)) return null;
+      if (why2) return write({ ...base, mode: m, started: false, unrelated: true, skipped: why2, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) });
+    }
     if (restarts(r)) {
       const d = await loadState(r);
       if (d && d.loaded !== true) {
@@ -171,7 +209,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       }
     }
     if (runOf(r.id)) return null;   // asked again: a second notice or the tick may have started it during the waits above
-    const lineTexts = (g.parts || []).length ? g.parts : [g.goal].filter(Boolean);   // the numbering the verdict speaks of
+    const lineTexts = linesOf(g);
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const unlanded = unlandedOf(r.task, r.id);
     const brief = testerBrief(r, { ...g, deferred, unlanded });   // g.waited: a later run for held lines
@@ -186,7 +224,27 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       writeFileSync(promptFile, brief);
       await startSession({ name, cwd, promptFile });
     } catch (err) { return write({ ...base, mode: 'live', started: false, error: String(err?.message || err).slice(0, 300) }); }
-    return write({ ...base, mode: 'live', started: true, parts: (g.parts || []).length, promptFile });
+    const row = write({ ...base, mode: 'live', started: true, parts: (g.parts || []).length, promptFile });
+    await flagAbandoned(r.id, r.task, unlanded);
+    return row;
+  }
+
+  // The tester just started may hold lines on a request nobody will send again: the manager hears now, once per request, with the release
+  // command. Nothing is released by itself.
+  async function flagAbandoned(request, task, unlanded) {
+    if (!unlanded.length) return;
+    const all = requestsOf(task);
+    for (const p of unlanded) {
+      try {
+        const x = all.find((q) => q.id === p.id), dev = x?.forSession || x?.session;
+        if (!x || read().some((e) => e.kind === 'abandoned-flag' && e.part === p.id)) continue;
+        const why = abandonedWhy(x, { now: now(), gone: !!dev && await sessionGone(dev) });
+        if (!why) continue;
+        await onAbandoned({ task, request, part: p, developer: dev || null, why,
+          command: `scripts/tester-defer --request ${request} --release ${p.id} --why "<why it will not come>" --by manager-agent` });
+        write({ kind: 'abandoned-flag', request, task, part: p.id, why });
+      } catch (e) { log.error?.('[tester] abandoned', e.message); }
+    }
   }
 
   // null = not the dashboard's repo; a check that fails counts as not loaded (asked again on the next tick)
@@ -218,7 +276,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const out = [];
     for (const d of dueDeferrals(events, deferDay(now()))) {
       const rows = read().filter((x) => x.kind === 'run' && x.task === d.task);
-      if (rows.some((x) => deferDay(Date.parse(x.at)) >= d.until) || pendingLoads(read()).some((w) => w.task === d.task)) continue;
+      if (rows.some((x) => !x.unrelated && deferDay(Date.parse(x.at)) >= d.until) || pendingLoads(read()).some((w) => w.task === d.task)) continue;
       const from = rows.filter((x) => x.request === d.request).at(-1);
       if (!from?.lineTexts?.length) continue;
       const row = await laterRun(from, `${baseId(d.request)}-due-${d.until}`);
