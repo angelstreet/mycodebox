@@ -112,3 +112,15 @@ test('run: a check with no budget left is reported broken, and the report is sti
   assert.match(results[0].summary, /run budget of 0 min/);
   assert.ok(existsSync(reportPath));
 });
+
+test('run: a check that catches SIGTERM while blocked in an inner spawnSync is still stopped at its limit', async () => {
+  const home = tmp('daily-sigterm-'); const st = join(home, '.local/state/ghosty'); mkdirSync(st, { recursive: true });
+  const child = join(home, 'child.mjs');
+  // like leak-check.mjs: a SIGTERM handler that cannot run while the inner spawnSync waits
+  writeFileSync(child, "import { spawnSync } from 'node:child_process'; process.on('SIGTERM', () => process.exit(1)); spawnSync('sleep', ['20']);");
+  writeFileSync(join(st, 'daily-checks.json'), JSON.stringify({ budgetSec: 60, managerCost: false, checks: [{ id: 'stuck', title: 'Stuck', command: [process.execPath, child], timeoutSec: 2 }] }));
+  const t0 = Date.now();
+  const { results } = await run({ home, argv: ['--dry-run', '--only', 'stuck'], out: () => {} });
+  assert.ok(Date.now() - t0 < 10000, `took ${Date.now() - t0} ms`);
+  assert.equal(results[0].broken, true);
+});

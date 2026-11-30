@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The daily checks finish inside their time limit** — a check over its time is now stopped at once, even one that catches the stop signal; before, the leak check could run 10 min over and systemd killed the whole run with no report (29 and 30 Nov) · area: daily-checks
+
 - **Delete is the far-right button on a session row** — it no longer sits between park and rename · area: ui
 
 - **Published pages keep indented lists indented** — a list inside a list item no longer shows as extra numbered steps; publish a page again to update it · area: pages
