@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Saving settings no longer drops them for a moment** — while the dashboard rewrote its settings file, a check reading it at that instant used the built-in defaults, so a disk limit or a switch you had set could be ignored once; this also made a disk test fail now and then. The file is now replaced in one step. One earlier suggestion that was wrongly shown as built is open again · area: settings
+
 - **Fixes from the independent check of the test rules** — a testing session that built something could stay open for good or close before fixing a failed check; a follow-up fix could be tested against the wrong task's list; a retried or owner-approved request could lose its task · area: testing
 
 - **The question check also refuses a secret asked for in another word order** — "text your password to me", "your password: text it to me" and "dictate to me your password" are now treated as secret requests, like the wordings fixed earlier the same day; typing your own password on your own device stays allowed · area: owner questions

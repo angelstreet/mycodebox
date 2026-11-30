@@ -225,7 +225,9 @@ manager, parking a session (that frees space) and every read-only endpoint. An u
 and no decision: a failed reading never stops work.
 
 **The switch** — the policy is ON by default. The owner's setting in `$GHOSTY_STATE_DIR/manager.json` wins over the
-environment, and both are read fresh, so a change applies without a restart:
+environment, and both are read fresh, so a change applies without a restart. A reading of a missing or half-written file
+falls back to the environment and the defaults, so the server saves `manager.json` through a temp file and a rename
+(`config-write.js` `writeFileAtomic`); a script that edits it should do the same:
 
 ```json
 { "diskGuard": { "enabled": true, "holdPct": 90, "warnPct": 85, "override": false, "paths": ["/"] } }
