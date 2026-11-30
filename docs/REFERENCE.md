@@ -3026,7 +3026,10 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   prints `<PUBLIC_URL>/p/<slug>/`. `page rm <slug>` (or `page remove`) takes one page down (its URL then answers 404). It takes
   exactly one argument, the exact slug of a published page: no path, URL, pattern or prefix, a second argument removes nothing, and a slug whose
   folder is a link or a file is refused, so nothing outside `<state>/pages/` is ever deleted. The slug defaults to the file name, or the folder name for a folder or a lone `index.html` / `index.md`
-  (2026-11-28: every `index.md` had shared the slug `index`, so a second one replaced the first). The same slug again replaces the files atomically: the URL stays. `page list`, `page url <slug>`.
+  (2026-11-28: every `index.md` had shared the slug `index`, so a second one replaced the first). The same slug again replaces the files atomically: the URL stays. A default slug that names another session's page is refused (nothing replaced;
+  the error proposes `--slug <slug>-<session>`): another session's page is replaced only with an explicit `--slug` (bug-c8de3643, 2026-11-30: a folder
+  named `page` replaced another session's report). Each replaced version is kept in `<state>/pages/.versions/<slug>/v<N>-<time>/` (the last 5, not
+  served or listed) so it can be put back by hand. `page list`, `page url <slug>`.
   Routes: `GET /p/` (the list, server-made, no script; More menu > Pages), `GET /p/<slug>/<path>`, `GET /api/pages` (`{ base, pages }`).
   HTML and SVG there and under `/files/` carry `PAGE_CSP`: `sandbox` without `allow-same-origin` (opaque origin) plus `connect-src 'none'`,
   `form-action 'none'`, `worker-src 'none'`: scripts run, images / CSS / fonts / CDN scripts load, but no fetch, XHR, WebSocket, beacon or form

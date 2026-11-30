@@ -212,3 +212,20 @@ test('server: /p/ list, /p/<slug>/ sandboxed with no API access, /api/pages', as
   const plain = await fetch(`${base}/api/send/zz-none`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{"keys":"x"}' });
   assert.equal(plain.status, 415);
 });
+
+test('publishPage: another session\'s page is not replaced by a clashing file name; --slug replaces it on purpose; old versions are kept (bug-c8de3643)', () => {
+  const st = tmp('pages-clash-'), src = tmp('pages-clash-src-');
+  const a = path.join(src, 'a', 'page'), b = path.join(src, 'b', 'page');
+  fs.mkdirSync(a, { recursive: true }); fs.mkdirSync(b, { recursive: true });
+  fs.writeFileSync(path.join(a, 'index.html'), '<title>A report</title>A'); fs.writeFileSync(path.join(b, 'index.html'), '<title>B page</title>B');
+  publishPage(st, a, { session: 'android-fresh-install' });
+  assert.throws(() => publishPage(st, b, { session: 'appletv-testflight' }), /android-fresh-install's page: nothing replaced.*--slug page-appletv-testflight/);
+  assert.match(fs.readFileSync(path.join(st, 'pages', 'page', 'site', 'index.html'), 'utf8'), /A report/, 'the first page is untouched');
+  publishPage(st, a, { session: 'android-fresh-install' });   // its own session updates it as before
+  const r = publishPage(st, b, { session: 'appletv-testflight', slug: 'page' });
+  assert.equal(r.meta.version, 3);
+  const kept = fs.readdirSync(path.join(st, 'pages', '.versions', 'page'));
+  assert.equal(kept.length, 2, 'both replaced versions are kept');
+  assert.ok(kept.every((k) => /A report/.test(fs.readFileSync(path.join(st, 'pages', '.versions', 'page', k, 'site', 'index.html'), 'utf8'))));
+  assert.deepEqual(listPages(st).map((m) => m.slug), ['page'], 'kept versions are not listed');
+});
