@@ -13,13 +13,21 @@ export function isOurDraft(draft, text) {
   return sig.length > 0 && d.includes(sig);
 }
 
+// Does the box hold all of our text AND more? Then somebody added to it: no further Enter, it would submit their words.
+export function addedTo(draft, text) {
+  const squash = (s) => String(s || '').replace(/\s+/g, '');
+  const d = squash(draft), t = squash(text);
+  return t.length > 0 && d.length > t.length && d.includes(t);
+}
+
 // deps: draftNow() -> the prompt's current draft (string|null), pressEnter() -> Promise, sleep(ms) -> Promise, onRetry(n)
 // -> the number of extra Enters pressed.
 export async function verifyDelivered({ text, draftNow, pressEnter, sleep, onRetry = () => {}, retries = 3, waitMs = 650 }) {
   let pressed = 0;
   for (let i = 0; i < retries; i++) {
     await sleep(waitMs);
-    if (!isOurDraft(await draftNow(), text)) return pressed;
+    const d = await draftNow();
+    if (!isOurDraft(d, text) || addedTo(d, text)) return pressed;
     pressed++; onRetry(pressed);
     await pressEnter();
   }
@@ -54,7 +62,7 @@ export async function confirmDelivered({ text, draftNow, pressEnter, sleep, onRe
     const d = await draftNow();
     if (d === null) return { pressed, submitted: null };
     if (!isOurDraft(d, text)) return { pressed, submitted: true };
-    if (i === retries) break;
+    if (i === retries || addedTo(d, text)) break;
     pressed++; onRetry(pressed);
     await pressEnter();
   }

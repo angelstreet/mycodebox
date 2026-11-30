@@ -1,0 +1,201 @@
+// A delivery interrupted between its paste and its Enter (a restart, 2026-11-30) or left in the box by a swallowed Enter is submitted ONCE,
+// and a box holding anything a person typed is never submitted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createSendJournal, boxContent, matchDraft } from '../send-journal.js';
+import { createPendingWakes } from '../pending-wakes.js';
+import { confirmDelivered, verifyDelivered } from '../send-verify.js';
+
+// pane shapes as captured from Claude Code 2.1.332 on a 90-column tmux pane
+const RULE = '─'.repeat(90);
+const pane = (rows, below = ['  Haiku 5.5', '  ⏵⏵ auto mode on (shift+tab to cycle)']) =>
+  ['⏺ Done.', '', '✻ Cooked for 3s', '', RULE, ...rows.map((r, i) => (i ? `  ${r}` : `❯ ${r}`)), RULE, ...below].join('\n');
+const wrap = (text, w = 80) => text.match(new RegExp(`.{1,${w}}`, 'g'));
+const MSG = 'Example notice: the shared sample checkout has an uncommitted edit to docs/example.md (a note section). It blocks a clean checkout, so move it to a worktree first. superlongtoken_abcdefghijklmnopqrstuvwxyz_abcdefghijklmnopqrstuvwxyz end.';
+const EMPTY = pane(['\x1b[2mTry "create a util logging.py"\x1b[0m']);
+
+test('boxContent: every wrapped row of the box, also when it is taller than 14 lines; dim text and no box', () => {
+  assert.equal(boxContent(pane(wrap(MSG)).split('\n')).replace(/\s+/g, ''), MSG.replace(/\s+/g, ''));
+  const tall = Array.from({ length: 22 }, (_, i) => `row ${i}`);
+  assert.equal(boxContent(pane(tall).split('\n')).split('\n').length, 22);
+  assert.equal(boxContent(EMPTY.split('\n')), '');
+  assert.equal(boxContent(['$ ls', 'a b c', '$ ']), null);
+});
+
+test('matchDraft: only the whole box counts as ours', () => {
+  assert.equal(matchDraft(wrap(MSG).join('\n'), MSG), 'ours');
+  assert.equal(matchDraft(`${MSG} and also this`, MSG), 'mixed', 'a person added words after our text');
+  assert.equal(matchDraft(`wait, ${MSG}`, MSG), 'mixed');
+  assert.equal(matchDraft('half a sentence the owner is typing', MSG), 'other');
+  assert.notEqual(matchDraft(MSG.slice(0, 60), MSG), 'ours', 'part of our text is not proof');
+  assert.equal(matchDraft('', MSG), 'other');
+  const four = 'one\ntwo\n\nfour\nfive';
+  assert.equal(matchDraft('[Pasted text #1 +4 lines]', four), 'ours');
+  assert.equal(matchDraft('[Pasted text #3 +9 lines]', four), 'other', 'another paste');
+  assert.equal(matchDraft('[Pasted text #1 +4 lines] my own words', four), 'mixed');
+  assert.equal(matchDraft('[Pasted text #1 +4 lines]', four, { ageMs: 3600_000 }), 'other', 'an old placeholder could be anybody\'s');
+  assert.equal(matchDraft('[Pasted text #1]', 'word '.repeat(240)), 'ours');
+  assert.equal(matchDraft('look at [Image #2] please', 'look at /home/u/.ghosty/uploads/1-a.png please'), 'ours');
+});
+
+// A fake pane: Enter empties the box (unless `swallow`); `box` is what the capture shows.
+function rig({ screen = EMPTY, swallow = false, file, exists = true } = {}) {
+  const r = { screen, enters: 0, t: 1_000_000, outcomes: [], logs: [] };
+  r.journal = createSendJournal({ file, now: () => r.t, capture: async () => r.screen, exists: async () => exists, sleep: async (ms) => { r.t += ms; },
+    pressEnter: async () => { r.enters++; if (!swallow) r.screen = EMPTY; }, onResolved: (rec, outcome) => r.outcomes.push([outcome, rec.queueId, rec.by]), log: (l) => r.logs.push(l) });
+  return r;
+}
+const tmpFile = () => join(mkdtempSync(join(tmpdir(), 'send-journal-')), 'send-journal.json');
+// the first process types and dies before its Enter; the second one reads the journal back
+function interrupted(opts, { pasted = true, text = MSG, queueId = 'q1' } = {}) {
+  const file = tmpFile();
+  const first = rig({ file });
+  const id = first.journal.begin({ session: 's', text, by: 'manager-agent', queueId });
+  if (pasted) first.journal.pasted(id);
+  const next = rig({ ...opts, file });
+  next.t = first.t + 3000;
+  return next;
+}
+
+test('restart between paste and Enter: the next process presses Enter once and settles the queue entry', async () => {
+  const r = interrupted({ screen: pane(wrap(MSG)) });
+  assert.equal(r.journal.blocks('s'), true, 'the queue must not type on top of it');
+  await r.journal.sweep();
+  assert.equal(r.enters, 1);
+  r.t += 3000; await r.journal.sweep(); await r.journal.sweep();
+  assert.equal(r.enters, 1);
+  assert.deepEqual(r.outcomes, [['resubmitted', 'q1', 'manager-agent']]);
+  assert.equal(r.journal.blocks('s'), false);
+  assert.deepEqual(r.journal.list(), []);
+});
+
+test('a multi-line notice collapsed to a paste placeholder is recovered too', async () => {
+  const text = 'Integration int-1 returned: merge conflict in docs/x.md. Fix it.\nfound while queued\n\nCONFLICT docs/x.md\nlast';
+  const r = interrupted({ screen: pane(['[Pasted text #1 +4 lines]']) }, { text });
+  await r.journal.sweep();
+  assert.equal(r.enters, 1);
+});
+
+test('one Enter only: a box that keeps the text is reported stuck, never pressed again', async () => {
+  const r = interrupted({ screen: pane(wrap(MSG)), swallow: true });
+  for (let i = 0; i < 5; i++) { await r.journal.sweep(); r.t += 3000; }
+  assert.equal(r.enters, 1);
+  assert.deepEqual(r.outcomes.map((o) => o[0]), ['stuck']);
+});
+
+test('never submits a draft a person typed', async () => {
+  for (const [screen, outcome] of [
+    [pane(['half a sentence the owner is typing']), 'gone'],
+    [pane(wrap(`${MSG} plus what the owner added`)), 'edited'],
+    [pane(['[Pasted text #7 +30 lines]']), 'gone'],
+    [EMPTY, 'gone'],
+  ]) {
+    const r = interrupted({ screen });
+    await r.journal.sweep();
+    assert.equal(r.enters, 0, screen);
+    assert.deepEqual(r.outcomes.map((o) => o[0]), [outcome]);
+  }
+});
+
+test('a person typing while we look: the box changed between the two reads, no Enter', async () => {
+  const file = tmpFile();
+  const a = rig({ file }); a.journal.pasted(a.journal.begin({ session: 's', text: MSG }));
+  let reads = 0, enters = 0, t = a.t + 3000;
+  const j = createSendJournal({ file, now: () => t, sleep: async () => {}, pressEnter: async () => { enters++; },
+    capture: async () => pane(wrap(reads++ ? `${MSG} x` : MSG)) });
+  await j.sweep();
+  assert.equal(enters, 0);
+});
+
+test('died before the paste: nothing to press, and the queue may deliver it again', async () => {
+  const r = interrupted({ screen: EMPTY }, { pasted: false });
+  await r.journal.sweep();
+  assert.equal(r.enters, 0);
+  assert.deepEqual(r.outcomes.map((o) => o[0]), ['not_typed']);
+});
+
+test('a short text, or one already given its Enter, is only ours for a moment', async () => {
+  const short = interrupted({ screen: pane(['continue']) }, { text: 'continue' });
+  short.t += 5 * 60_000; await short.journal.sweep();
+  assert.equal(short.enters, 0);
+  const r = rig({ screen: pane(wrap(MSG)) });
+  const id = r.journal.begin({ session: 's', text: MSG }); r.journal.pasted(id); r.journal.entered(id); r.journal.release(id);
+  r.t += 5 * 60_000; await r.journal.sweep();
+  assert.equal(r.enters, 0, 'the same text minutes after our Enter is a person recalling it');
+});
+
+test('a swallowed Enter of a running process: the sweep leaves a live send alone, then presses once', async () => {
+  const r = rig({ screen: pane(wrap(MSG)) });
+  const id = r.journal.begin({ session: 's', text: MSG }); r.journal.pasted(id); r.journal.entered(id);
+  r.t += 5000; await r.journal.sweep();
+  assert.equal(r.enters, 0);
+  r.journal.release(id); r.t += 2000; await r.journal.sweep(); r.t += 2000; await r.journal.sweep();
+  assert.equal(r.enters, 1);
+});
+
+test('a normal delivery leaves nothing behind and no outcome', async () => {
+  const r = rig();
+  const id = r.journal.begin({ session: 's', text: MSG }); r.journal.pasted(id); r.journal.entered(id); r.journal.release(id);
+  r.t += 2000; await r.journal.sweep();
+  assert.deepEqual([r.enters, r.outcomes.length, r.journal.list().length], [0, 0, 0]);
+});
+
+test('no box to read: kept for a while, then forgotten; a gone session is forgotten at once', async () => {
+  const r = interrupted({ screen: '$ \n' });
+  await r.journal.sweep();
+  assert.equal(r.journal.list().length, 1);
+  r.t += 11 * 60_000; await r.journal.sweep();
+  assert.deepEqual([r.enters, r.journal.list().length], [0, 0]);
+  const gone = interrupted({ screen: pane(wrap(MSG)), exists: false });
+  await gone.journal.sweep();
+  assert.deepEqual([gone.enters, gone.journal.list().length], [0, 0]);
+});
+
+test('idle(): shutdown waits for a send between its paste and its Enter, bounded', async () => {
+  let waited = 0, id;
+  const j = createSendJournal({ capture: async () => EMPTY, pressEnter: async () => {}, sleep: async (ms) => { waited += ms; if (waited >= 500) j.done(id); } });
+  id = j.begin({ session: 's', text: MSG });
+  assert.equal(await j.idle(), true);
+  assert.equal(waited, 500);
+  j.begin({ session: 's', text: MSG });
+  assert.equal(await j.idle({ timeoutMs: 1000 }), false);
+});
+
+test('pending wakes: a wake whose text the journal finished is never typed again', async () => {
+  const sent = [];
+  const w = createPendingWakes({ canSend: () => true, send: async (s, t) => sent.push(t), setTimer: () => null, clearTimer: () => {} });
+  w.add({ session: 's', key: 'k1', text: 'result one' });
+  w.delivered('s', 'result one');
+  await w.onStop('s');
+  assert.deepEqual(sent, []);
+  assert.deepEqual(w.add({ session: 's', key: 'k1', text: 'result one' }), { dup: true });
+});
+
+test('restart just after the Enter: nothing is pressed, and the queue entry is still settled (no second delivery)', async () => {
+  const file = tmpFile();
+  const a = rig({ file });
+  const id = a.journal.begin({ session: 's', text: MSG, queueId: 'q9' }); a.journal.pasted(id); a.journal.entered(id);
+  const b = rig({ file }); b.t = a.t + 3000;
+  await b.journal.sweep();
+  assert.equal(b.enters, 0);
+  assert.deepEqual(b.outcomes.map((o) => [o[0], o[1]]), [['gone', 'q9']]);
+});
+
+test('a screen with no input box does not hold the queue after our own Enter', async () => {
+  const r = rig({ screen: '› some other agent screen\n' });
+  const id = r.journal.begin({ session: 's', text: MSG }); r.journal.pasted(id); r.journal.entered(id); r.journal.release(id);
+  r.t += 2000; await r.journal.sweep();
+  assert.equal(r.journal.blocks('s'), false);
+});
+
+test('the immediate Enter retry also leaves a box a person added to', async () => {
+  for (const run of [confirmDelivered, verifyDelivered]) {
+    let enters = 0;
+    const out = await run({ text: MSG, draftNow: async () => `${MSG} and my own words`, pressEnter: async () => { enters++; }, sleep: async () => {} });
+    assert.equal(enters, 0);
+    if (run === confirmDelivered) assert.equal(out.submitted, false);
+  }
+});

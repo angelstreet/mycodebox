@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A message sent to a session is no longer left typed and unsent** — a dashboard restart between typing and Enter left it in the input box, and a queued one could then arrive twice. Restarts now wait for sends in progress, and an interrupted send is submitted once, never when a person added text · area: sessions
 - **`codebox-spawns` no longer makes test runs look like coverage runs** — every `node --test` child starts with Node's zero coverage thresholds, so the largest test group read as "coverage is on". It is off (only `--experimental-test-coverage` turns it on); the child now shows as `node [node --test file]`. · area: host
 
 - **Older suggestions rounds reach the tester in full too** — rounds saved before full lines were kept are rebuilt from the recorded suggestion texts · area: needs-you
