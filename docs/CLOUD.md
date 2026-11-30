@@ -72,6 +72,23 @@ Known limits (2026-11-28):
 | CPU, RAM, disk of the clone, installs, tests, typecheck (4 vCPU, 16 GB RAM, 30 GB+ disk per session) | Tokens: cloud sessions count toward the same plan usage limits as local ones; there is no separate VM charge |
 | | The lane, deploys, device runs, leases, DB, manager: they stay on codebox |
 
+## How many at once (measured 2026-11-30)
+
+No documented limit, so it was measured on the `default` login: 100 sessions started with `cloud-start -m haiku` in
+steps of 5, 10, 25, 50, 100 (07:47 to 07:52 Paris), each told to wait 3 × 590 s and reply OK.
+
+- **All 100 were accepted**: no refused start, no error text.
+- **Only the first 50 got a VM.** The other 50 stayed `working` with no worker (`WORKER_STATUS_UNSPECIFIED`,
+  `disconnected`) for 47 min, until they were archived: a silent queue, not a refusal. About 13 other cloud sessions
+  of the account were already running, so the cap is about 50 to 60 running VMs per account.
+- **Cost**: weekly plan usage went from 61 % to 63 % for the whole test (cheapest model, idle waits).
+- A long `sleep` in the task is blocked by the cloud agent's own rules: 10 of 50 asked how to wait instead of working.
+  Give a cloud task real work, not a timer.
+
+So plan for **at most about 50 cloud sessions running at once per login**; a start beyond that is accepted and sits
+queued with no sign. Sessions are stopped with `POST https://api.anthropic.com/v1/code/sessions/<cse_id>/archive`
+(OAuth bearer of the login; `session_` ids from `cloud-sessions.jsonl` become `cse_`).
+
 ## Which login owns it
 
 The `default` login (the Max plan in `~/.claude` on codebox). It has the most headroom, it is the login `claude --cloud`
