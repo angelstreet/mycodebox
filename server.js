@@ -4617,7 +4617,7 @@ server.listen(PORT, HOST, async () => {
   leaseWatch.start();
   holderReaper.start();
   // the installed vpt-lease clients (codebox, registry host) follow scripts/vpt-lease of the deployed main (lease-client-sync.js; GHOSTY_LEASE_CLIENT_SYNC=off)
-  setTimeout(() => { createLeaseClientSync({ root: dirname(fileURLToPath(import.meta.url)), stateDir: STATE_DIR, record: (e) => managerEvents.record(e) }).sync().catch((e) => console.error('[lease-client-sync]', e.message)); }, 30000).unref?.();
+  setTimeout(() => { createLeaseClientSync({ root: dirname(fileURLToPath(import.meta.url)), stateDir: STATE_DIR, record: (e) => managerEvents.record(e) }).sync().then((r) => console.log(`[lease-client-sync] ${r.skipped ? `skipped: ${r.skipped}` : r.results.map((x) => `${x.target} ${x.state}`).join(', ')}`)).catch((e) => console.error('[lease-client-sync]', e.message)); }, 30000).unref?.();
   leaseNudge.start();
   ciWatch.start();
   rulesWatch.start();
