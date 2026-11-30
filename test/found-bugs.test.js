@@ -315,3 +315,14 @@ test('repo: explicit > endpoint > cwd repo > mycodebox; proof and possibly-fixed
   assert.equal(l.find((x) => x.repo === 'virtualpytest').possiblyFixed, undefined, 'a dashboard commit does not mark a vpt bug');
   assert.ok(l.find((x) => x.repo === 'mycodebox').possiblyFixed);
 });
+
+test('possiblyFixedOf gives the same answer when its texts were processed before', () => {
+  const c = (subject) => ({ sha: 'abc1234', at: '2026-11-11T00:00:00Z', subject });
+  const bug = (id, title) => ({ id, title, at: '2026-11-10T00:00:00Z' });
+  const commits = [c('Lease: claim keeps HOLDER pid on queue restart, closes BUG-AAAA1111')];
+  for (let i = 0; i < 2; i++) {
+    assert.ok(possiblyFixedOf(bug('bug-aaaa1111', 'x'), commits), 'id match ignores case');
+    assert.ok(possiblyFixedOf(bug('bug-bbbb2222', 'lease claim loses holder after queue restart'), commits));
+    assert.equal(possiblyFixedOf(bug('bug-cccc3333', 'dashboard card shows a stale title'), commits), null);
+  }
+});

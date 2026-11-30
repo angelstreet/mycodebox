@@ -80,14 +80,29 @@ export function equivalentFreeOf(b, inventoryText, listText = '') {
 // A bug filed before a commit on main that names it (bug id) or shares >= 4 (or half, min 3) of its title words was possibly fixed already; no worker takes it until checked.
 // commits: [{ sha, at (ISO), subject }]. Pure. -> { sha, subject } | null
 const STOP = new Set(['with', 'from', 'that', 'this', 'when', 'after', 'before', 'fix', 'fixes', 'bug', 'error', 'returns', 'merge', 'into', 'main', 'integration', 'test', 'tests', 'feat', 'idea']);
-const words = (s) => new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w)));
+// Every list() compares every open bug with every newer commit (~10% of the dashboard's non-spawn JS, 2026-11-30), so each title and
+// subject is processed once. The result depends on the text alone; callers only read it. Emptied when full: texts no longer listed go.
+const TEXTS_MAX = 20000;
+const texts = new Map();
+function textOf(s) {
+  const raw = String(s || '');
+  let t = texts.get(raw);
+  if (!t) {
+    const lower = raw.toLowerCase();
+    t = { lower, words: new Set(lower.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w))) };
+    if (texts.size >= TEXTS_MAX) texts.clear();
+    texts.set(raw, t);
+  }
+  return t;
+}
 export function possiblyFixedOf(b, commits) {
   if (IDEA.test(b.title)) return null;
-  const since = Date.parse(b.at), tw = words(b.title);
+  const since = Date.parse(b.at), tw = textOf(b.title).words;
   for (const c of commits || []) {
     if (!(Date.parse(c.at) > since)) continue;
-    if (String(c.subject).toLowerCase().includes(b.id)) return { sha: c.sha, subject: c.subject };
-    if (tw.size >= 3) { const cw = words(c.subject); let n = 0; for (const w of tw) if (cw.has(w)) n++; if (n >= 4 || (n >= 3 && n >= tw.size / 2)) return { sha: c.sha, subject: c.subject }; }
+    const ct = textOf(String(c.subject));
+    if (ct.lower.includes(b.id)) return { sha: c.sha, subject: c.subject };
+    if (tw.size >= 3) { let n = 0; for (const w of tw) if (ct.words.has(w)) n++; if (n >= 4 || (n >= 3 && n >= tw.size / 2)) return { sha: c.sha, subject: c.subject }; }
   }
   return null;
 }
