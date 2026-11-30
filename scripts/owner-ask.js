@@ -79,6 +79,8 @@ floors (the only reasons a question may reach the owner):
   ${FLOORS.join(' | ')}
 
 the gate refuses (owner, 2026-10-25):
+  - a credentials ask that has the owner add, enter or provide a value, without --searched "<setting names> looked
+    for in <places>" and --why-not-reuse "<why no existing copy can be used>" (names and places, never a value)
   - a --why that is not one plain line naming what could be lost, exposed or restarted
   - a recommended option that changes nothing ("keep it as it is", "change nothing", "do nothing"):
     decide it yourself and journal it with "owner-ask.js decide"
@@ -108,6 +110,7 @@ async function main() {
       session: route.session, source: route.source, question: f.question, what: f.what, options: opts(f),
       recommend: f.recommend || f.recommendation, recommendation: f.recommendation || f.recommend,
       floor: f.floor, why: f.why, supersedes: f.supersedes,
+      searched: f.searched, whyNotReuse: f['why-not-reuse'],
     });
     if (!r.ok) fail(r.why);
     process.stdout.write(r.id + '\n');
