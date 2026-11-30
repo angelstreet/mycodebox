@@ -468,6 +468,7 @@ function readDisk() {
 // lane:union-list
 export const TMP_PREFIXES = [
   'testdash-reap-',
+  'zz-config-write-',
   'raw-typings-',
   'senders-seed-',
   'ownerwords-',
