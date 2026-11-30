@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Unsent text in Codex and MiniMax is now protected** — in Codex, a message you had typed but not sent was not seen at all, so a manager or automatic send could submit it with its own text; in MiniMax, one starting like its example text ("Message ...") or below an empty first line was missed. Both are held now · area: dashboard
+
 - **A right panel on the single card** — on a computer with one card on screen, a panel that closes to a thin strip shows the session's summary, every manager decision (this session or all), your prompts (a click moves the conversation there), its files and its links · area: dashboard
 
 - **A waiting session is woken when what it waits on is done, even with background shells open** — a session sat all morning on "waiting" for an integration that was already live: shells of two stuck subagents made it look busy and every wake was skipped silently. A busy pane now delays a wake 10 min at most, a wait that was already over when the session stopped is told once, and a wake held 15 min goes to the manager and to the daily health check · area: manager

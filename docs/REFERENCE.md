@@ -398,6 +398,12 @@ box: a nameless Enter ran a person's unsent shell command and later texts were a
 (Backspace). In a colour capture of Claude's own box (`❯` and a no-break space) only dim text is a placeholder, so typed words such as `Try "..."`
 or `Message the team` are a draft; the word list (`PLACEHOLDERS` in `stall.js`) still applies to other agents' boxes and plain captures. `#` and
 `&` keep the `❯` prompt and were already seen.
+**Codex and MiniMax boxes (2026-11-30).** A Codex (0.172.0) draft was never seen: its box has no rules. It is now the bold `›` or `!` that is the
+last thing in column 0, with its indented rows; a blank row and the footer follow, except on a tall draft, which scrolls and hides it. Its dim
+placeholder and a numbered menu's cursor are not drafts. In a MiniMax (0.6.3) box, words on the placeholder list are a placeholder only when drawn
+coloured, as MiniMax draws its own; typed words keep the default colour. A draft below an empty first row is read too. A new agent version that
+draws its box differently needs its shape captured again (type into your own scratch session, never a person's). Only the hold's reading changed:
+send recovery still reads rows of a Codex or MiniMax box as before.
 
 **No manager or automatic send lands on a person's text (2026-11-30, `draft-hold.js`).** This covers sends without `when` too: both typing
 functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `owner`, and a call that names no one, with text in the box:
