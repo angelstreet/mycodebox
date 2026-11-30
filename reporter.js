@@ -32,6 +32,15 @@ const isPassiveTask = (t) => t?.type === 'monitor' && /^live updates for artifac
 
 export const isLoopback = (addr) => /^(?:127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(String(addr || ''));
 
+// The log row for a `late` report that reached ghosty, applied or not (stalls.jsonl): are real restarts' lost replies recovered?
+// No reply text. `r`: what ingest() answered. null for every other event.
+export function lateRecord(ev, r) {
+  if (ev?.event !== 'late') return null;
+  const name = (v, max) => (typeof v === 'string' ? v.slice(0, max) : null);
+  return { type: 'late-report', session: name(ev.session, 200), of: name(ev.of, 20), ago: Number.isFinite(ev.ago) ? ev.ago : null,
+    applied: !r?.ignored, why: r?.ignored || null };
+}
+
 export function createReporter({ stateDir, now = () => Date.now(), saveMs = SAVE_MS } = {}) {
   const tokenFile = join(stateDir, 'reporter.token');
   const sessionsFile = join(stateDir, 'reporter-sessions.json');

@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=20  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=21  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -219,6 +219,7 @@ case "$cmd" in
       printf 'Integration %s queued for %s (position %s).\n' "$ID" "$(val repo)" "$(val position)"
     fi
     [ -n "$(val task)" ] && printf 'Task %s (node scripts/task.js %s on codebox: its request, merge, deploy and done line).\n' "$(val task)" "$(val task)"
+    [ -n "$(val ignoredTask)" ] && printf 'Task %s ignored: the queued request keeps %s. To file it under %s instead: integrate cancel %s, then request again with --task %s.\n' "$(val ignoredTask)" "$(val task)" "$(val ignoredTask)" "$ID" "$(val ignoredTask)"
     EXT=$(val external)
     if [ -n "$(val forSession)" ]; then
       _you=' (and to you)'; [ -n "$EXT" ] && _you=''

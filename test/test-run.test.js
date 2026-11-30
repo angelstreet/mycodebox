@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, readdi
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, findClaude, runPlugins } from '../scripts/test-run.js';
+import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, allPlugins, findClaude, runPlugins } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -306,6 +306,8 @@ test('plugins: only a changed plugin folder with tests of its own is picked, onc
   assert.deepEqual(pluginsOf(['claude-plugin/one/hooks/a.ts', 'claude-plugin/one/gone.ts', 'claude-plugin/bare/x.ts', 'claude-plugin/removed/y.ts', 'server.js', 'claude-plugin/README.md'], d), ['claude-plugin/one']);
   assert.deepEqual(pluginsOf(['reporter.js'], d), []);
   assert.deepEqual(pluginsOf(null, d), []);
+  assert.deepEqual(allPlugins(d), ['claude-plugin/one']);
+  assert.deepEqual(allPlugins(path.join(d, 'claude-plugin/bare')), []);
   assert.deepEqual(pluginsOf(['claude-plugin/ghosty-reporter/hooks/register.ts'], new URL('..', import.meta.url).pathname), ['claude-plugin/ghosty-reporter']);
 });
 
@@ -351,4 +353,11 @@ test('npm test runs the plugin tests when a plugin file changes, also with no no
   const red = run();
   assert.equal(red.status, 1, red.stdout);
   assert.match(red.stdout, /\(fail\) a slow one[\s\S]*plugin tests of claude-plugin\/one FAILED \(exit 1\)/);
+  // the full suite runs them with no plugin file changed
+  git('add', '.'); git('commit', '-q', '-m', 'plugin');
+  env.V2_BASE_SHA = git('rev-parse', 'HEAD'); env.TEST_SCOPE = 'full';
+  const full = run();
+  assert.equal(full.status, 1, full.stdout);
+  assert.match(full.stdout, /1 of 1 test files \(TEST_SCOPE=full\) \+ plugin tests of claude-plugin\/one/);
+  assert.match(full.stdout, /plugin tests of claude-plugin\/one FAILED/);
 });

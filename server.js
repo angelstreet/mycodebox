@@ -105,6 +105,7 @@
 //   GET  /api/v2/ops/status|telemetry|incidents (read-only); POST /api/v2/ops/requests (request only, nothing executes)
 //   GET  /*                     → static files in ./public
 
+import { localSender, recordedSender } from './sender-verify.js';
 import { scanDirs } from './dirs-scan.js';
 import { paneReusable } from './pane-reuse.js';
 import http from 'node:http';
@@ -154,7 +155,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
-import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
+import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
@@ -191,7 +192,7 @@ import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
-import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
+import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
 import { createFrontendBuild } from './frontend-build.js';
@@ -215,6 +216,7 @@ import { createTurnMeter, statusMeterLine } from './turn-meter.js';
 import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
+import { createRawTypingScanner } from './raw-typings.js';
 import { createPanelReader } from './session-panel.js';
 import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
@@ -225,7 +227,7 @@ import { initManager, logEvent, observe, forget as managerForget, prune as prune
 import { cachedScorecard } from './scorecard.js';
 import { createDeployRunner, defaultRegistry as defaultDeployRegistry } from './deploy-runner.js';
 import { quotaLine, leasesLine, deploysLine } from './triage.js';
-import { createReporter, isLoopback, TOKEN_HEADER } from './reporter.js';
+import { createReporter, isLoopback, TOKEN_HEADER, lateRecord } from './reporter.js';
 import { createIntegrationLane, createTmuxRestart, createDefaultGit, createDefaultRun, loadConfig as loadIntegrationConfig } from './integration-lane.js';
 import { createUiReview, createNightlyUiReview } from './ui-review-lane.js';
 import { createAskReview, createAskRunner } from './ui-review-ask.js';   // round 13: the integration lane (INTEGRATION BLOCK below)
@@ -520,6 +522,9 @@ async function typeKeys(session, text, enter, keys, { by = null, queueId = null 
   // one. Bracketed-paste mode (`-p`) keeps it as one chunk so Claude Code's
   // paste-detection still fires on multi-line prompts.
   typedByServer.note(session, text);
+  // every text this server types for someone other than the owner names its sender in the reader, whatever route asked for it
+  // (owner 2026-11-30: only the routes that registered themselves did, the rest read as the owner's); no `by` = automatic
+  if (by !== DEFAULT_ACTOR) { try { promptSenders.note(session, by || 'auto', text); } catch { /* before boot finished */ } }
   if (text.length > 1_000_000) throw httpError(400, 'text too large (max 1MB)');
   const lines = text.split('\n');
   if (lines.length > 5000) throw httpError(400, 'too many lines (max 5000)');
@@ -1375,7 +1380,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   dirOf: (repo) => { const d = testerCfg().dirs?.[repo]; return typeof d === 'string' && d ? d.replace(/^~(?=\/|$)/, homedir()) : null; },
   goalOf: async (dev) => {   // the whole "Done when" lines, not the goal check's labels
     const g = goals.get(dev), inst = history.instances().filter((i) => i.name === dev).sort((a, b) => (b.start || 0) - (a.start || 0))[0];
-    return { goal: quotedGoalOf(g), parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
+    return { task: g?.task || null, goal: quotedGoalOf(g), parts: fullLinesOf(g, [inst?.prompt_ref, inst?.handover_ref].map(promptTextOf), suggestions.get(dev)?.items) };
   },
   startSession: async ({ name, cwd, promptFile }) => {
     if (await sessionExists(name)) throw new Error(`a session ${name} already exists`);
@@ -1388,6 +1393,9 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   openSuggestionsOf: (name) => suggestions.openOf(name).length,
   onCloseRefused: (x) => managerEvents.record({ key: `tester-close:${x.tester}:${x.request}`, title: `${x.tester} not closed: its close is refused after the hand-back`, priority: 'default', url: '/',
     body: `Task ${x.task}: the tester's verdict for ${x.request} is recorded; the harness close is refused since ${x.since}: ${x.reason}. Look at its worktree: once nothing in it is needed (committed or discarded, lease released) the harness closes it at its next try.`.slice(0, 1800) }),
+  openReopenOf: (task) => tasks.openReopen(task),
+  onUntested: (x) => managerEvents.record({ key: `tester-unjudged:${x.request}`, title: `${x.request}: code by ${x.developer} was never judged (${x.developer} is closing)`, priority: 'default', url: '/?integration=1',
+    body: `Task ${x.task}: ${x.why} (${x.tester}). The merge stands untested: start another session to check it if it matters.` }),
   requestOf: (id) => integrationLane.get(id),
   loadedOf: (r) => dashboardLoad(r),   // a self deploy's tester waits for the restart that loads its code
   onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
@@ -1399,6 +1407,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onAbandoned: (a) => managerEvents.record({ key: `tester-abandoned:${a.part.id}`, title: `${a.task}: unlanded request ${a.part.id} looks abandoned (a tester started)`, priority: 'default', url: '/?integration=1',
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
+  buildingOf: (dev) => goals.get(dev)?.source === 'suggestions',   // building approved suggestions: its code gets a tester under any task
   reopen: reopenTask,
   newWork: (session, why) => reopenFinal(session, 'tester', why),
   record: (task, kind, data) => tasks.record(task, kind, data),
@@ -1427,7 +1436,8 @@ const codeReviewTrial = createCodeReviewTrial({ stateDir: STATE_DIR, cfg: () => 
   send: (name, text) => harnessSend(name, text), log: { error: (...a) => console.error(...a) } });
 const goals = createGoalStore({ stateDir: STATE_DIR, newTask: newTaskId, taskIds: () => managerConfig().taskIds !== false,
   isReopened: (t) => !!tasks.openReopen(t),
-  onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), source: e.source }) });
+  // (lines: a follow-up on this task that no tester has seen yet is judged by them)
+  onTask: (name, e) => tasks.record(e.task, 'goal', { session: name, goal: String(e.goal || '').slice(0, 300), ...(e.lines?.length ? { lines: e.lines } : {}), source: e.source }) });
 // a prompt reference (a file path cbsession wrote, or the prompt text itself) -> its text
 function promptTextOf(ref) {
   const r = String(ref || '');
@@ -1467,7 +1477,23 @@ const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => refle
   onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) { noteReadyToClose(name); testerWorker.roundDone(name); } if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
 // Sessions the manager started (manager-owned.js, owner 2026-11-26): their questions and suggestions are the manager's, never the owner's.
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
-const managerOwned = (name) => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions }))(name);
+// A spawner counts while it is a local agent session that runs now (a Mac row has no pane to type into).
+const liveAgentSession = (n) => { const st = latest?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
+const managerOwnedFn = () => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: liveAgentSession }));
+const managerOwned = (name) => managerOwnedFn()(name);
+// Sessions an agent session spawned answer to that spawner (owner 2026-11-30, manager-owned.js routeOf): the live spawner, or null.
+const starterOf = (name) => managerOwnedFn().starterOf(name);
+// Types a stop of `child` into its spawner's pane, once per question (a live prompt and its settled stop are one ask).
+const starterAsked = new Map();   // child -> sig of the last ask sent
+function askStarter(child, starter, text) {
+  const open = suggestions.openOf(child);
+  const what = open.length ? `${open.length} improvement suggestion(s): ${open.map((i) => `${i.n}. ${i.text.slice(0, 60)}`).join(' | ')}` : text;
+  const sig = shortHash(`${starter}\n${what}`);
+  if (starterAsked.get(child) === sig) return;
+  starterAsked.set(child, sig);
+  logEvent({ type: 'starter-ask', session: child, starter, text: String(what || '').slice(0, 200) });
+  harnessSend(starter, starterAskText(child, starter, what, { suggestions: open.length })).catch((e) => console.error('[starter-route]', e.message));
+}
 // Under 300 characters of an event body: what the manager reads and how it answers.
 function managerAskBody(name, text) {
   const open = suggestions.openOf(name);
@@ -1723,10 +1749,18 @@ function ownerAnswered(name, text, via, by = 'owner') {
 // A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.
 const fromOwnerUi = (req, by) => by === DEFAULT_ACTOR && fromDashboard(req.headers);
+// The `by` to record for a request that types or relays a note: a caller found in a local pane cannot take another's name.
+// `sender` goes into the journal: `from` = that pane's session, `claimed` = the name it asked for when that was not kept.
+async function whoSends(req, body) {
+  const claimed = senderOf(req.headers, body), found = await localSender(req.socket, { tmux: TMUX });   // while the caller still waits for its answer
+  const by = recordedSender(claimed, found, { managers: loadManagerSessions() });
+  return { by, sender: { ...(found ? { from: found.session } : {}), ...(by !== claimed ? { claimed } : {}) } };
+}
 function guardOwnerChoice(req, session, by, payload) {
   const open = suggestions.openOf(session);
   if (!open.length || fromOwnerUi(req, by)) return payload;
   if (by === MANAGER_ACTOR && managerOwned(session)) return managerChoice(session, open.map((i) => i.n), payload);
+  if (by && by === starterOf(session)) return managerChoice(session, open.map((i) => i.n), payload);   // its live spawner answers (owner 2026-11-30)
   if (payload.key !== undefined || answersOf(payload.keys, open.map((i) => i.n))) throw httpError(409, `${session} has ${open.length} improvement suggestion(s) only the owner may answer (dashboard, or typed in the session): "${by}" cannot say yes or no for them`);
   if (/^\/(?:exit|quit)$/.test(String(payload.keys || '').trim())) return payload;   // a command with a note appended is no command
   return { ...payload, keys: `${payload.keys || ''}\n[mycodebox: this message is from "${by}", not the owner's answer to your ${open.length} open improvement suggestion(s). Build none of them.]` };
@@ -1747,6 +1781,7 @@ function recordChoice(req, session, by, payload) {
   if (payload.key !== undefined) return;
   if (fromOwnerUi(req, by)) ownerAnswered(session, String(payload.keys || ''), 'dashboard');
   else if (by === MANAGER_ACTOR && managerOwned(session) && suggestions.openOf(session).length) ownerAnswered(session, String(payload.keys || ''), 'send', 'manager');
+  else if (by && by === starterOf(session) && suggestions.openOf(session).length) ownerAnswered(session, String(payload.keys || ''), 'send', by);
 }
 // A Mac row has no pane to type into: the owner's yes / no is recorded here and the manager passes it to the session. Nothing else can be sent.
 function answerRemote(req, session, by, payload) {
@@ -2116,6 +2151,9 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   if ((kind === 'waiting' || kind === 'asks') && finalAccepted(session) && !suggestions.openOf(session).length) return;   // accepted final: no new ask, no push
   if (kind === 'done' && heldDone(session)) return;   // not done while the suggestions question is not answered (suggestions.js)
   if ((kind === 'waiting' || kind === 'asks') && loadOwnerHiddenSessions().includes(session)) return;   // the manager's own session (and the shadow standby) never pushes the owner
+  // a session spawned by a live agent session asks that spawner, never the owner (owner 2026-11-30): a settled stop reaches it through the manager's
+  // escalation (onStarterItem), a suggestion list from here; a live prompt is typed there once it settles
+  if (kind === 'waiting' || kind === 'asks') { const st = starterOf(session); if (st) { if (kind === 'asks') askStarter(session, st, meta?.question || body); return; } }
   // a needs-owner stop on something to look at is reviewed by ghosty before the owner hears of it (ui-review-ask.js)
   if (!reviewed && askReviewOn() && askReview.takeAlert(session, { kind, state: stateHint, status: meta?.status, text: meta?.closing || closingTextOf(latest?.status?.[session]?.stall) },
     (note) => notifySession(session, kind, note ? `${note.split('\n')[0]}\n${body || ''}\n${note.split('\n').slice(1).join('\n')}` : body, meta, stateHint, true))) return;
@@ -2321,14 +2359,14 @@ async function pollOnce() {
     if (heldNow) pendingDone.add(s.name); else pendingDone.delete(s.name);
     // a needs-owner stop of an owner-started session: checked before the owner hears of it (owner-stop-triage.js); a new turn drops the old check
     const stopLine = doneText ? lastStatus(doneText) : null;
-    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
+    if (stopLine?.kind === 'needs-owner' && !managerSkip(s.name) && !managerOwned(s.name) && !starterOf(s.name) && !loadOwnerHiddenSessions().includes(s.name) && !/^improvement suggestions\b/i.test(stopLine.text || '')) ownerStopTriage.check(s.name, { question: stopLine.text, context: doneText });
     else if (state === 'working' || (state === 'done' && doneText)) ownerStopTriage.clear(s.name);
 
     // Notifications: transitions only, never on first sight.
     if (t.prevState !== undefined && t.prevState !== state) {
       if (state === 'waiting') notifySession(s.name, 'waiting', waitReason || 'needs input');
       // a manager-started session that ends asking is not announced to the owner as done either
-      else if (state === 'done' && t.realWork && NTFY_DONE && !(/^needs-/.test(lastStatus(doneText)?.kind || '') && managerOwned(s.name))) notifySession(s.name, 'done', lastMessage || 'turn finished');
+      else if (state === 'done' && t.realWork && NTFY_DONE && !(/^needs-/.test(lastStatus(doneText)?.kind || '') && (managerOwned(s.name) || starterOf(s.name)))) notifySession(s.name, 'done', lastMessage || 'turn finished');
     }
     if (state === 'done') t.realWork = false;
     t.prevState = state;
@@ -2375,6 +2413,7 @@ async function pollOnce() {
       ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
+      ...(() => { const st = starterOf(s.name); return st ? { starter: st } : {}; })(),   // its live spawner answers it (owner 2026-11-30): never the owner's turn
       ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
       ...(() => { const f = standbyFlagsOf(s.name); return { managerSession: loadManagerSessions().includes(s.name) || f.standby, standby: f.standby, hidden: f.hidden }; })(),   // operational manager stops are not NEEDS YOU; a standby in shadow is hidden entirely
       stall: stallOf(s.name),
@@ -3010,12 +3049,21 @@ async function setSessionMeta(session, body) {
 const promptSenders = createPromptSenders();
 const decisionStore = createDecisionStore({ stateDir: STATE_DIR, stallRecs, readJournal });
 promptSenders.seed(LOG_FILE).catch(() => {});
+// what other sessions typed into a pane with raw tmux, read from their own session files (raw-typings.js): never recorded by a send
+const rawTypings = createRawTypingScanner({ roots: [...defaultClaudeRoots(), codexSessionsDir], onTyped: (target, text, by) => promptSenders.note(target, by, text) });
+if (!process.env.GHOSTY_NO_RAW_TYPINGS) {
+  const scanRaw = () => rawTypings.scan().catch((e) => console.error('[raw-typings]', e.message));
+  setTimeout(scanRaw, 20_000).unref();
+  setInterval(scanRaw, 60_000).unref();
+}
 // A check of the dashboard itself (done / goal check, rules watch, overlap and checkout guards, bug drain) types into a session: send it and
 // record it as the AI side's (by 'harness'), so the reader and the terminal do not show it as the owner's. Not through logSend: these are
 // not answers to a stop, and the owner round-trip counters must not count them.
+// A harness note to a session another session started ends needs-starter; one the manager started ends needs-manager.
+function routedText(name, text) { const sp = starterOf(name); return sp ? forStarterSession(text, sp) : managerOwned(name) ? forManagerSession(text) : text; }
 async function harnessSend(name, text) {
   noCheckIn(name);
-  if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
+  text = routedText(name, text);
   const r = await sendKeys(name, text, true, { by: 'harness' });
   if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
   logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200), ...checklistFields(text) });
@@ -3023,13 +3071,17 @@ async function harnessSend(name, text) {
   return r;
 }
 // ownerScreen: this send came from the dashboard in the owner's browser (fromOwnerUi). Only such a send closes an owner ask; a `by` alone never does.
-function logSend(session, by, payload, { ownerScreen = false } = {}) {
+function logSend(session, by, payload, { ownerScreen = false, sender = {} } = {}) {
   if (payload.key === undefined && draftHold.wasHeld(session, payload.keys || '')) return;   // parked, not sent: the queue delivery records it
   // a later owner / manager task message reopens an accepted final result; the send that records the acceptance does not
   if (payload.key === undefined && payload.accept_final !== true && isTaskMessage(by, payload.keys)) reopenFinal(session, by, String(payload.keys));
-  if (payload.key === undefined) promptSenders.note(session, by, String(payload.keys || ''));
+  if (payload.key === undefined) {
+    // the owner's own send from their dashboard is the proof that keeps a tagged prompt theirs (prompt-sig.js); a `by: owner` alone is not
+    if (by === DEFAULT_ACTOR) { if (ownerScreen) promptSenders.noteOwner(session, String(payload.keys || '')); }
+    else promptSenders.note(session, by, String(payload.keys || ''));
+  }
   noteAnswerer(session, by);   // round 9: who answered, for owner-roundtrips.jsonl
-  logEvent({ type: 'send', session, by, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) }) });
+  logEvent({ type: 'send', session, by, ...sender, ...(ownerScreen ? { ownerScreen: true } : {}), ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200), ...checklistFields(payload.keys) }) });
   // an owner tap on a NEEDS YOU option closes its ledger line (Q245/Q262 stayed open after the owner answered)
   // a bare option typed on the card ("1") closes it only when the session's stop still points at that one ask (Q334, 2026-11-29)
   if (payload.key === undefined) {
@@ -3136,7 +3188,7 @@ async function guardedSend(session, payload) {
 }
 
 async function sendMany(sessions, payload, req) {
-  const by = senderOf(req.headers, payload);
+  const { by, sender } = await whoSends(req, payload);
   if (payload.accept_final !== undefined) throw httpError(400, 'accept_final is per session: use POST /api/send/:session or /api/manager/accept-final/:session');
   if (!Array.isArray(sessions) || !sessions.length || sessions.length > 50) throw httpError(400, 'sessions must be a non-empty array (max 50)');
   if (payload.key === undefined && typeof payload.keys !== 'string') throw httpError(400, 'keys (string) or key required');
@@ -3151,7 +3203,7 @@ async function sendMany(sessions, payload, req) {
       const out = mine.key !== undefined
         ? await sendKey(session, String(mine.key), { by })
         : await sendKeys(session, mine.keys, mine.enter !== false, { by });
-      afterSend(session, () => { logSend(session, by, mine, { ownerScreen: fromOwnerUi(req, by) }); recordChoice(req, session, by, payload); });
+      afterSend(session, () => { logSend(session, by, mine, { ownerScreen: fromOwnerUi(req, by), sender }); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
     } catch (err) {
       const fail = (await failureOf(err, homedir())).body;
@@ -3270,6 +3322,8 @@ async function handleHttp(req, res) {
         goalFromOwner(body.session, body.text).catch((e) => console.error('[goals] owner prompt', e.message));
       }
       if (r && r.peer) logEvent(r.peer);
+      const late = lateRecord(body, r);
+      if (late) logEvent(late);
       // the session's turn ended (not a subagent's): deliver the wakes kept for it, once the pane has settled
       // a headless child's end is not this session's: its kept wakes stay
       const child = r?.ignored === 'headless child';
@@ -3418,7 +3472,7 @@ async function handleHttp(req, res) {
   if (mo) {   // the owner's "object" tap on a mockup in the feed: the session is told to wait for the owner's notes
     try {
       const b = await readJsonBody(req);
-      const r = await mockups.object(mo[1], { by: senderOf(req.headers, b) });
+      const r = await mockups.object(mo[1], { by: (await whoSends(req, b)).by });
       return json(res, r.status, r.body);
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
@@ -3561,7 +3615,7 @@ async function handleHttp(req, res) {
     const sid = (latest || lastPolled || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
     const file = sid ? await findSessionFile(sid).catch(() => null) : null;
     if (!file) return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // not a Claude session with a file here
-    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.of(session)) });
+    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.shown(session)) });
   }
   if (req.method === 'GET' && p === '/api/manager/session-decisions') {   // every decision about a session, or all of them (session-decisions.js)
     const q = url.searchParams;
@@ -3578,7 +3632,7 @@ async function handleHttp(req, res) {
     return json(res, 200, { ok: true, ...r });
   }
   if (req.method === 'GET' && p.startsWith('/api/senders/')) {   // the AI side's recent prompts in a session: [{ sig, by }] (prompt-sig.js)
-    return json(res, 200, { session: decodeURIComponent(p.slice('/api/senders/'.length)), ai: promptSenders.of(decodeURIComponent(p.slice('/api/senders/'.length))) });
+    return json(res, 200, { session: decodeURIComponent(p.slice('/api/senders/'.length)), ai: promptSenders.shown(decodeURIComponent(p.slice('/api/senders/'.length))) });
   }
   if (req.method === 'GET' && p.startsWith('/api/reply/')) {
     const session = decodeURIComponent(p.slice('/api/reply/'.length));
@@ -3651,7 +3705,7 @@ async function handleHttp(req, res) {
       return json(res, err.status || 400, { ok: false, error: err.status ? err.message : 'bad json' });
     }
     try {
-      const by = senderOf(req.headers, payload);
+      const { by, sender } = await whoSends(req, payload);
       const when = payload.when === undefined || payload.when === null ? null : String(payload.when);
       if (remote.owns(session)) return json(res, 200, answerRemote(req, session, by, payload));
       if (!(await sessionExists(session))) throw httpError(404, 'no such session');
@@ -3674,8 +3728,8 @@ async function handleHttp(req, res) {
         if (payload.key === undefined && typeof payload.keys !== 'string') throw httpError(400, 'keys (string) or key required');
         const entry = sendQueue.enqueue({ session, key: payload.key, keys: payload.keys, enter: payload.enter !== false, by, ownerScreen: fromOwnerUi(req, by) });
         answering();
-        logEvent({ type: 'send-queued', session, by, id: entry.id, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
-        return json(res, 200, { ok: true, queued: true, id: entry.id, session, pending: entry.pending, expiresAt: entry.expiresAt });
+        logEvent({ type: 'send-queued', session, by, ...sender, id: entry.id, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
+        return json(res, 200, { ok: true, queued: true, id: entry.id, session, ...(sender.claimed ? { by, claimed: sender.claimed } : {}), pending: entry.pending, expiresAt: entry.expiresAt });
       }
       // queued, the acceptance would be reopened by its own delivery: refuse instead, nothing recorded
       if (accepting && by !== 'owner' && await boxHasText(session)) throw httpError(409, "a person's unsent text is in the input box: record it with POST /api/manager/accept-final/:session");
@@ -3688,9 +3742,9 @@ async function handleHttp(req, res) {
           : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
-      afterSend(session, () => { logSend(session, by, payload, { ownerScreen: fromOwnerUi(req, by) }); answering(); });
+      afterSend(session, () => { logSend(session, by, payload, { ownerScreen: fromOwnerUi(req, by), sender }); answering(); });
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(out));
+      res.end(JSON.stringify(sender.claimed ? { ...out, by, claimed: sender.claimed } : out));
     } catch (err) {
       const fail = await failureOf(err, homedir());
       res.writeHead(fail.status, { 'content-type': 'application/json' });
@@ -4589,6 +4643,8 @@ server.listen(PORT, HOST, async () => {
   setInterval(() => ownJobs.tick().catch((e) => console.error('[own-jobs] tick', e.message)), 20000).unref?.();
   await initManager({
     managerStarted: managerOwned,
+    starterOf,
+    onStarterItem: (it) => askStarter(it.session, it.starter, it.question),
     ownerChoice: (n) => suggestions.awaiting(n),   // open suggestions or an unanswered reflection question: nothing is answered automatically
     finalAccepted,
     handedOff,
