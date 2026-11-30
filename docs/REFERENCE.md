@@ -392,6 +392,12 @@ could submit a draft typed in a fresh session, together with the message. `when:
 kept wakes (also on their timeout path) and integration, lease-nudge, lease-watchdog and lease-service notes now read the whole box
 (`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out; a menu's cursor row is not a draft) and wait while it holds
 text or the pane cannot be read.
+**Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
+box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
+(`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
+(Backspace). In a colour capture of Claude's own box (`❯` and a no-break space) only dim text is a placeholder, so typed words such as `Try "..."`
+or `Message the team` are a draft; the word list (`PLACEHOLDERS` in `stall.js`) still applies to other agents' boxes and plain captures. `#` and
+`&` keep the `❯` prompt and were already seen.
 
 **No manager or automatic send lands on a person's text (2026-11-30, `draft-hold.js`).** This covers sends without `when` too: both typing
 functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `owner`, and a call that names no one, with text in the box:
@@ -1539,6 +1545,13 @@ The manager sheet keeps only the "Runs deploys" switch and a link to Platforms.
   **A running lane merge or test is waited for the same way** (2026-11-29, same limit and variable): a process whose cwd is a
   request's own tree `integration/wt/int-<hex>` (the `-q` and `-live` review trees are the UI review's; a deleted tree is not
   counted). A self-deploy restart had killed a VirtualPyTest test, which started over (~3 min lost).
+  **Except one just started** (2026-11-30): a tree whose oldest process is younger than `GHOSTY_LANE_YOUNG_S` seconds (default
+  60, 0-600, 0 = wait for every one) is not waited for and starts over after the restart; the log names it (`not waiting for a
+  lane test just started`). A `git` process in the tree is waited for at any age, an older test in any tree still is, and the
+  deploy guard is unchanged. Before this the wait could starve: mycodebox tests ran back to back with seconds between them,
+  which a 15 s poll missed; the 10 min of `--wait` went on deploy-busy polls before the lane limit (40 min) ran out; and
+  each retry waiter started the limits again. After 3 retries nothing waits any more: the manager item is raised and the code
+  stays unloaded until a later mycodebox merge starts a new waiter (3 retries again) or someone runs the script.
   **An in-turn lane UI review and a queued self deploy are waited for too** (2026-11-29; five self-deploy restarts in 23 min had
   each cut one VirtualPyTest turn's review). The lane writes `integration/restart-hold.json` `{pid, at, turnReviews, selfAhead}`:
   the requests whose `ui-review` step runs now (for the whole step, its wait for its own queued verdict and for the machine
@@ -1973,7 +1986,7 @@ The full scoring report, tool score and proposals are a script: [`scripts/v2-sco
 ```
 
 - `server.js` keeps an in-memory cache of the last pane for every session.
-- WebSocket clients (`/ws/:session`) get the latest snapshot each tick.
+- WebSocket clients (`/ws/:session`) get a snapshot when the screen changed. The poll that finds the change sends it, once, whether the 1 s tick or a request asked for the poll (`sendChanged`).
 - `/ws/status` broadcasts status pills to everyone (drives the UI colours).
 - `POST /api/send/:session` runs `tmux send-keys -l "..."` then `Enter`.
 
@@ -2199,9 +2212,12 @@ sets `TEST_LANE=1` on the test run of a request's turn (single or batch), not on
 it on to the tests. Until the lane's own server has restarted onto that, `test-run.js` also knows a turn by its
 state dir (`<state>/integration/tmp/<id>` or `<id>-b<N>`; a run while queued ends in `-t`). A lane run tries `slot-1`, then `slot-0`; every other run (sessions, the daily full suite, a run while
 queued) shares the first `TEST_SLOTS - 1`, so with 2 slots their big runs go one at a time, also while the lane is idle. With
-`TEST_SLOTS=1` nothing is reserved. A checkout made before this change still takes either slot until it has merged main; the
-lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
-`waiting for a ticket: ...` and then `got a ticket after N s`. Measured on 2026-11-30 before the change (68 green mycodebox lane
+`TEST_SLOTS=1` nothing is reserved. When a lane run ends it leaves `lane-reserved` in `slot-1` (also after using `slot-0`, if
+`slot-1` is free) instead of an empty place: a checkout made before the reservation reads no pid there, so it neither opens the slot nor takes it over, and only a lane run does. Without the mark (before
+the first lane run, after a reboot, after a lane run that was killed) such a checkout can still take either slot until it has
+merged main; the lane then polls every 250 ms (others every 2 s) and gets the next free ticket ahead of the runs waiting. A run that waited prints
+`waiting for a ticket: ...` and then `got a ticket after N s`. Going back to a `test-run.js` without the mark: delete
+`<tmp>/mycodebox-test-slots/slot-1` if it reads `lane-reserved`, or the lane keeps only the shared slot. Measured on 2026-11-30 before the change (68 green mycodebox lane
 test steps up to 09:50 UTC, step time minus node's `duration_ms`): 1546 s of 10622 s beyond the tests; 1481 s of it in 9 runs,
 of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s each); the other 4 had no log left.
 
@@ -2692,6 +2708,11 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   Restarts (2026-11-29): the watches are saved in `<state>/own-jobs-watched.json`; after a restart the manager re-attaches a saved watch on its
   first sight of the same stop (same stop key, logged `own_job_restored`), so the wake still comes. A saved watch whose stop changed is dropped.
 - **Parked-session wake** (`own-jobs.js` `park()`; harness review 2026-11-11 Q5 item 5; `manager.json` `parkedWake`: `"off"` (default) | `"dry"` | `"live"`).
+  An integration, deploy, script run or bug already over when the session stopped gets ONE wake after the grace ("..., already before you stopped
+  (your STATUS still waits on it)"), once per session and id: the session did not know (2026-11-30). A due wake that waits (`busy`, `cannot-type`)
+  or is dropped because the session moved on writes `parked_wake_held` once per stop and reason; still held after `heldAlertMin` (15) it writes
+  `parked_wake_stuck` and a manager event `<session>: wake held N min`. `scripts/harness-health-check.js` counts sent / held / stuck / lost per day
+  and raises `harness-health:parked-wake-held` when any is stuck or lost.
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
   that came free, one P3 session yielded to a P1 CI claim and never retried, and lane results were dropped after `pending-wakes` gave up.
@@ -2704,7 +2725,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   must still hold after `parkGraceMin` (3) so the primary path (lane notify, pending wake, the agent's own background task) goes first. With no
   change, the stop's **maximum age** (`parkMaxAgeMin`, 180) is the backstop. Then ONE wake per stop, `by: harness`, through the same gates as a
   manager reply: still stopped on the same stop id (`stillStopped`), `canType` (finished turn, not paused, no draft, under the hourly cap), no live
-  background work, at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
+  background work for at most `busyHoldMin` (10) minutes (2026-11-30: two stuck subagents' shells kept a pane "busy" from 07:20 and its integration
+  wake was skipped all morning, the age backstop too), at most 2 parked wakes per session per rolling hour, and the wake text itself never matches a forbidden topic. Text:
   "harness: <what changed> at HH:MM UTC while you were parked on STATUS <blocked|waiting>. Re-check and continue; if it still blocks you, end with
   a STATUS that names the id you wait on." (age: "... parked for N h and nothing you named changed ..." plus the `vpt-lease claim <env> --any`
   hint when a device is named). Journal in `stalls.jsonl`: `parked_watch` (deps), `parked_wake` (live) or `parked_wake_dry` (dry: the text it
@@ -3119,6 +3141,10 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
   `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
   manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
+  A `why` over 300 characters (`CLOSE_WHY_MAX`) is refused with 400 and closes nothing: it used to be cut without a word, which lost
+  the test evidence at its end (2026-11-30).
+  Related, integration lane: every approval command it prints (return, reminder, push-after-read refusal of the lane and of
+  `integrate`) repeats the request's `--deploy <scope>`: the approval is a new request and inherits none (`deployFlag`).
 - **Built needs evidence (owner, 2026-11-30):** an accepted done alone marks nothing built. When the reflection question follows it,
   an approved item becomes `built` (with `proof: {at, line, done}`) only if it is a Done-when line of the accepted goal and that line's
   `Verification:` row is `pass` (`suggestions.js` `provenItems`). Any other item approved before that done (never sent, beyond a round's
