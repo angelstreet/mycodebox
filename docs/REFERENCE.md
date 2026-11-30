@@ -2538,7 +2538,7 @@ running`. A command line that only names the folder is not matched, so other run
 covered: `test-run.js` itself killed with SIGKILL, and processes left by runs before this change.
 For that case every test file that starts a private tmux server calls `reapTmuxWhenGone(<name>)` (`tmux -L <name>`) or
 `reapTmuxWhenGone('default', <dir>)` (the real tmux under its own `TMUX_TMPDIR`). The watcher ends a server by socket path: with that dir gone, tmux falls back to `/tmp`.
-(`test/helpers/reap-tmux.js`), before the first `new-session`: a watcher outside the process group ends that server once the test process is gone,
+Call the helper (`test/helpers/reap-tmux.js`) before the first `new-session`: a watcher outside the process group ends that server once the test process is gone,
 however it ended; `test/tmux-reap-guard.test.js` fails on a file that starts one without it (bug-bf40f5b6, 2026-11-30).
 
 **Coverage is off in test runs** (checked 2026-11-30, Node 24.22.1): the lane runs `npm ci && npm test` and `test-run.js` passes no
