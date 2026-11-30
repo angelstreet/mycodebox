@@ -42,6 +42,7 @@ if (!cmd || cmd === '--help' || cmd === '-h') { console.log(USAGE); process.exit
 if (cmd === 'list') {
   const b = await base();
   for (const m of listPages(STATE_DIR)) console.log(`${m.slug}\t${m.title}\t${b}/p/${m.slug}/`);
+  await new Promise((r) => process.stdout.write('', r));   // a long list into a pipe: exit() would cut it (bug-923421c6)
   process.exit(0);
 }
 if (cmd === 'url') {
