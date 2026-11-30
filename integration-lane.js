@@ -83,6 +83,23 @@ const MIGRATION_REASON = /^touches a migration: /;   // the path-based floor lin
 // A request queued for a cloud session (`--mac cloud-<label>`): see evaluate().
 export const isCloudRequest = (r) => r?.origin === 'external' && /^cloud-/i.test(String(r.externalLabel || ''));
 export const INSTALL_CMD = 'npm ci --no-audit --no-fund';
+// A cloud branch's code runs sandboxed on codebox (Fable review of the cloud merge flow, 2026-11-30, change 1): bubblewrap, the
+// home dir and /tmp hidden, node and the repo's git dir read-only, only the worktree, its temp state and the test slots
+// writable, no network for the tests, and the install with --ignore-scripts. Host pids are kept so test-run.js tickets hold.
+export const CLOUD_INSTALL_CMD = `${INSTALL_CMD} --ignore-scripts`;
+export function sandboxCmd(cmd, { bin = 'bwrap', cwd, rw = [], ro = [], home, net = false, nodeDir } = {}) {
+  const a = [bin, '--die-with-parent', '--new-session', '--unshare-user', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', ...(net ? [] : ['--unshare-net']),
+    '--ro-bind', '/', '/', '--tmpfs', '/home', '--tmpfs', '/tmp', '--proc', '/proc', '--dev', '/dev'];
+  for (const p of ['/root', '/run/user']) if (fs.existsSync(p)) a.push('--tmpfs', p);
+  for (const p of [nodeDir, ...ro].filter(Boolean)) a.push('--ro-bind', p, p);
+  for (const p of rw.filter(Boolean)) a.push('--bind', p, p);
+  a.push('--setenv', 'HOME', home, '--setenv', 'PATH', `${nodeDir ? `${nodeDir}/bin:` : ''}/usr/local/bin:/usr/bin:/bin`, '--chdir', cwd, 'sh', '-c', cmd);
+  return a.map((x) => `'${String(x).replace(/'/g, "'\\''")}'`).join(' ');
+}
+// -> true when the sandbox starts here (bwrap present and user namespaces allowed); a cloud branch never runs without it.
+export function sandboxWorks(bin = 'bwrap') {
+  try { return spawnSync(bin, ['--unshare-user', '--ro-bind', '/', '/', 'true'], { timeout: 10_000 }).status === 0; } catch { return false; }
+}
 const coded = (code, message, extra) => Object.assign(new Error(message), { code, ...extra });
 // Remote URLs may carry credentials: never let them into a tail, a reason or a notice.
 const redact = (t) => String(t ?? '').replace(/([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/gi, '$1***@');
@@ -544,6 +561,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
   managerSessions = null,
+  sandboxBin = 'bwrap',   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
   uiReviewer = null,   // ui-review-lane.js; null: built from this lane's own git / run
   // (2026-11-28) async ({ repo, branch, sha, target, reason, diffStat, diff, truncated }) -> { ok, text }: one model read of a diff held
   // for approval, sent to the manager as advice. It never approves: the gate is the manager's (or the owner's) approval only.
@@ -1316,6 +1334,18 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   }
 
   // ---- doc reads (manager 2026-11-29: a doc reader is a test that really opens the file at run time) ----------------------
+  // -> box(cmd, { net }) for a cloud request's worktree, or a Ret when the sandbox does not start on this host (fail closed).
+  let sandboxOk = null;
+  async function sandboxFor(r, wt) {
+    if (sandboxOk === null) sandboxOk = sandboxWorks(sandboxBin);
+    if (!sandboxOk) throw new Ret(`cloud branch (${r.externalLabel}): the sandbox (${sandboxBin}) does not start on this host, so its code is not run`, '');
+    const gc = await git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: wt });
+    const home = path.join(dir, 'tmp', `${r.id}-home`), state = path.join(dir, 'tmp', r.id);
+    const slots = process.env.TEST_SLOT_DIR || path.join(os.tmpdir(), 'mycodebox-test-slots');
+    for (const d of [home, state, slots]) fs.mkdirSync(d, { recursive: true });
+    const nodeDir = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
+    return (cmd, { net = false } = {}) => sandboxCmd(cmd, { bin: sandboxBin, cwd: wt, rw: [wt, state, home, slots], ro: gc.code === 0 ? [gc.out.trim()] : [], home, net, nodeDir });
+  }
   const readsFile = (id) => { if (!readsCmd()) return null; fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true }); return path.join(dir, 'tmp', `${id}.reads.json`); };
   const withReads = (cmd, wt, rec) => (rec ? `${readsCmd()} ${sq(wt)} ${sq(rec)} -- sh -c ${sq(cmd)}` : cmd);
   // -> { files, dirs } when the record is complete, else null; the record file is removed either way
@@ -1389,22 +1419,24 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         // would read the same files, so it is not run again (manager 2026-11-29). Anything else, or no record, tests as before.
         if (c.test && tested) absorbed = await unreadDocs(r, c, wt, tested, sha);
         // a fresh worktree has no node_modules: install from the lockfile so the test command can be plain `npm test`
+        const box = isCloudRequest(r) && c.test && !absorbed ? await sandboxFor(r, wt) : null;   // a cloud branch's code: sandboxed
         if (c.test && !absorbed && fs.existsSync(path.join(wt, 'package-lock.json'))) {
+          const icmd = box ? CLOUD_INSTALL_CMD : INSTALL_CMD;
           const i = await step(r, 'install', async (setLive) => {
-            const res = await run(INSTALL_CMD, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive, env: { CI: '1' } });
-            return { ok: res.code === 0 && !res.timedOut, tail: res.out, info: { code: res.code, timedOut: !!res.timedOut } };
+            const res = await run(box ? box(icmd, { net: true }) : icmd, { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive, env: { CI: '1' } });
+            return { ok: res.code === 0 && !res.timedOut, tail: res.out, info: { code: res.code, timedOut: !!res.timedOut, ...(box ? { sandbox: true } : {}) } };
           });
-          if (!i.ok) throw new Ret(i.info?.timedOut ? `${INSTALL_CMD} timed out` : `${INSTALL_CMD} failed (exit ${i.info?.code})`, r.steps.at(-1).tail);
+          if (!i.ok) throw new Ret(i.info?.timedOut ? `${icmd} timed out` : `${icmd} failed (exit ${i.info?.code})`, r.steps.at(-1).tail);
         }
         if (c.test) {
-          const pre = c.testWhileQueued && !r.revertOf ? await queuedTest(r, c, wt, targetSha, branchSha) : null;
+          const pre = c.testWhileQueued && !r.revertOf && !box ? await queuedTest(r, c, wt, targetSha, branchSha) : null;
           const t = await step(r, 'test', async (setLive) => {
             if (absorbed) return { ok: true, tail: `the target moved by docs no test opens (${absorbed.slice(0, 5).join(', ')}${absorbed.length > 5 ? ', …' : ''}): the test that passed on ${tested.sha.slice(0, 12)} holds, not run again`, info: { code: 0, absorbed } };
             if (pre) { tested = pre.reads ? { sha, reads: pre.reads } : null; return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } }; }
-            const rec = readsFile(r.id);
-            const res = await loggedRun(r, `${r.id}.log`, withReads(testCmd(c), wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
+            const rec = box ? null : readsFile(r.id);   // no read record in the sandbox: its test is never reused
+            const res = await loggedRun(r, `${r.id}.log`, box ? box(testCmd(c)) : withReads(testCmd(c), wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
               env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
-            fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true });
+            fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true }); if (box) fs.rmSync(path.join(dir, 'tmp', `${r.id}-home`), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
             const reads = takeReads(rec);
             tested = ok && reads ? { sha, reads } : null;
@@ -2639,6 +2671,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (!c?.testWhileQueued || !c.test || r.state !== 'queued' || r.revertOf || TASK_BRANCH_RE.test(r.branch)) return;
     const ahead = aheadOf(r);
     if (!ahead) return;
+    if ([r, ...ahead].some(isCloudRequest)) return;   // a cloud branch's code runs only in its own sandboxed turn
     const branches = [...new Set([r.branch, ...ahead.map((x) => x.branch)])];
     const ls = await G(r, c, ['ls-remote', c.remote, `refs/heads/${c.target}`, ...branches.map((b) => `refs/heads/${b}`)], { timeoutMs: 60_000 });
     if (ls.code !== 0) return;
