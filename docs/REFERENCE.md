@@ -530,10 +530,14 @@ question: use it. Both lines are kept in the ledger record (`searched`, `whyNotR
 stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
 asking permission to do something itself ("may I ...", "the session would ...") do not need them. Nor does the owner's own
 sign-in on their own device (2026-11-30, an Xcode install was refused twice): "type / enter your Mac (iPhone, Apple ID, Google
-account ...) password" hands nothing over. The exemption is narrow and fails toward the two lines: the phrase ends its clause or
-goes on with a local step ("and select ..."), nothing names a place a value is kept (`.env`, secrets, a vault, a chat, a dashboard),
-its sentence names no file, field, message or us, asks for no second value, and nothing later passes the password on or has "we /
-me / I need" in it. Tokens, keys and "your password" with no device or account named are never exempt.
+account ...) password" hands nothing over. The exemption is closed: it applies only when **every** clause of the question, what and
+options is a listed one, namely that sign-in phrase, "on your Mac", opening / downloading / installing / updating Xcode, the installer,
+the app or the device (from Apple's pages or the App Store), "put it in Applications", "accept the terms", selecting a listed button or
+platform (tvOS, Trust, OK ...), waiting, a time estimate, "it needs your ... sign-in; agents must not use either", and done / later
+answers ("reply: done, or later"). Any other wording keeps the two lines, so word a person-only step with these (`OWN_STEP_CLAUSE_RE`
+in `owner-asks.js`; add a new local step there with a refusal test). A list of forbidden follow-ups is not enough: "DM it over" and
+"press Send" walked through the first version. Tokens, keys and "your password" with no device or account named are never exempt;
+a phone passcode or PIN counts as a secret.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
