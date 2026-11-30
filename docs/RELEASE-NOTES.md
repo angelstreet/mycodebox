@@ -22,7 +22,6 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **An approval for a Mac session now shows as not delivered until someone confirms it arrived**: nothing can be typed into a Mac session, and one approval was passed to another session and held with nothing showing it never arrived. The Suggestions tile and its list mark these; passing the message on is recorded as delivery only once confirmed for that session, or when the item is closed as built or dropped. Older approvals with no confirmation show too. · area: dashboard
 
-
 - **Favorite projects in New session** — a star on each project row keeps that project at the top of the list, on every device · area: dashboard
 
 - **A branch that is red only because main is red is retried by the lane** — the lane re-runs the failing test files on main alone; when they fail there too, the request comes back as "main is red, nothing to fix on the branch" and is queued again by itself once the next merge moves main, so its author no longer rebases and force-pushes to retry · area: integration lane
