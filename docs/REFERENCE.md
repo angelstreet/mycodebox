@@ -2161,6 +2161,12 @@ also on `reopen` with a failed line or "failed" wording. With no verdict, or ano
 closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
 lines, and every other session as before. Tests: `test/tester-worker.test.js`.
 
+**Earlier verdicts in the brief (owner-approved 2026-11-30).** A later tester of a task gets what the earlier ones posted
+(`earlierVerdicts`, from `runs.jsonl`), oldest first: tester, request and merged commit, verdict, failed / passed / held lines,
+proof and later notes (the newest 6 verdicts and 3 notes each; long text is cut and marked). When that run numbered other lines, its
+wording is given. It is information, not proof: the brief tells the tester to check every line itself. Each quoted line starts
+with `>`, so the goal parser never takes one for a "Done when" item. Tests: `test/tester-worker.test.js`.
+
 **Not before the code runs (2026-11-30).** A self-deploy of the dashboard is `deployed` before its restart runs (restarts coalesce
 and the lane holds them while self-deploys are queued), so a tester started on that notice read the old code. When the running
 dashboard has not loaded the merged code (`dashboard-load.js`, also when it cannot tell) and a restart is due (`selfDeploy.restart`
@@ -2897,6 +2903,11 @@ repository, run by the server in its own clone, one request at a time per repo (
   or the owner's, still bound to its commit). Never when the author requested the branch again. A chain is retried for 24 h after its first
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
   no rebase. A run with one failure of the branch's own is returned as before. Tests: `test/integration-lane-main-red.test.js`.
+- **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
+  command as `test`: keep the two the same when `test` changes. In that whole-command form the lane cannot tell failures apart: a
+  branch's own failure on an already red main is returned `main_red`, and shows as the branch's own once main is green. VirtualPyTest's
+  `lane_guards.py` already lets a test that also fails on the target through, so main red there means an earlier step or a broken run.
+  A compound `baseTest` takes no file names: nothing may append any to it.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view
   (`POST /api/integration/requests/:id/owner-approve { sha }`): that commit only, the owner's browser only, recorded `approved by owner`; the UI
   review is not waived. Who is refused and the limit of a login-free server: [INTEGRATION-LANE](v2/INTEGRATION-LANE.md#infra-paths-and-manager-approval).
