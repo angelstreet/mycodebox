@@ -26,9 +26,13 @@ const get = (u) => fetch(u, { headers: CLOSE });
 const cleanups = [];
 after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 
-// The digest leaves on a once-a-minute timer and never in the owner's quiet hours: with the default hours a night run could not hear it at all.
+// The digest never leaves in the owner's quiet hours: with the default hours a night run could not hear it at all. Its timer is a minute on the
+// live server and DIGEST_TICK_MS here, so a queued item leaves within about 5 s (3 s between digests plus a tick).
 const ALWAYS_AWAKE = { pushAwakeFrom: '00:00', pushAwakeTo: '24:00', pushDigestMinutes: 0.05 };
-const DIGEST_SENT_MS = 65_000;   // one tick of that timer, plus a margin
+const DIGEST_TICK_MS = '2000';
+// How long the owner must hear nothing after the last ask. Far longer than the digest needs: it also lets the server's 15 s and 30 s timers run,
+// so a notice one of them sends late is still heard.
+const QUIET_MS = 35_000;
 
 test('server: a spawned session asks its live spawner, never the owner or the manager; the spawner answers its suggestions; spawner gone: today\'s route', { timeout: 360_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
@@ -67,7 +71,7 @@ done
   cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
   const port = await freePort(), url = `http://127.0.0.1:${port}`;
   const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: tmuxBin, GHOSTY_NO_UI_REVIEW_NIGHTLY: '1',
-    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000' };
+    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000', DIGEST_TICK_MS, GHOSTY_ALERT_DEBOUNCE_MS: '1000' };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
   cleanups.push(() => child.kill('SIGKILL'));
   let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
@@ -117,29 +121,32 @@ done
   await until(async () => (await record()).items.every((i) => i.answer), 'recorded');
   assert.deepEqual((await record()).items.map((i) => [i.answer, i.by]), [['yes', 'lead'], ['no', 'lead']]);
   // a digest tier notice reaches the feed only when the digest leaves: look again after that, for both stops; nothing may still be queued either
-  await sleep(Math.max(0, askedAt + DIGEST_SENT_MS - Date.now()));
+  await sleep(Math.max(0, askedAt + QUIET_MS - Date.now()));
   assert.deepEqual(await ownerHeard(), []);
   assert.deepEqual(digestWaiting(), []);
   assert.deepEqual(managerHeard(), []);
 
   // 3. lead is gone: kid's next needs-owner stop takes today's route (an owner-started chain: the owner)
+  // The owner must hear of the NEW stop, by its turn number: the one lead never answered also goes to the owner when lead dies, and must not count.
+  // The short repeat-alert limit above (60 s live) lets the second notice through that close behind the first.
+  const nextTurn = Math.max(...[...typed().matchAll(/turn (\d+)\?/g)].map((m) => Number(m[1]))) + 1;
   execFileSync(tmuxBin, ['kill-session', '-t', 'lead']);
   await until(async () => !(await row()).starter, 'no live spawner any more');
   assert.equal((await post('/api/send/kid', { keys: 'go on' }, dashboard)).status, 200);
   const before = (await feed()).length;
-  await until(async () => (await feed()).slice(before).some((x) => /\bkid\b.*which of the two layouts/.test(`${x.title} ${x.body}`)), 'the owner hears of it (a push or the digest)', 200);
+  await until(async () => (await feed()).slice(before).some((x) => new RegExp(`\\bkid\\b.*which of the two layouts should I keep for turn ${nextTurn}\\?`).test(`${x.title} ${x.body}`)), 'the owner hears of it (a push or the digest)', 200);
   card = await row();
   assert.equal(card.stall.escalatedTo, 'owner');
   assert.equal(isOwnersTurn(card), true);
   assert.notEqual(displayState(card), 'starter');
 });
 
-// Follow-up (owner 2026-11-30): a stop typed into the starter's pane is never lost. Not answered within the time out (here 20 s), it takes today's route
+// Follow-up (owner 2026-11-30): a stop typed into the starter's pane is never lost. Not answered within the time out (here 30 s), it takes today's route
 // once; a dashboard restart in between neither types it again nor restarts its clock; a failed delivery takes today's route at once.
 test('server: a starter that does not answer, a restart and a failed delivery: the stop takes today\'s route once', { timeout: 280_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-fallback-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
-  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, starterTimeoutMin: 20 / 60, ...ALWAYS_AWAKE }));
+  writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, starterTimeoutMin: 30 / 60, ...ALWAYS_AWAKE }));
   writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now() } }));
   const socket = `starterfb${process.pid}`, tmuxBin = join(bin, 'tmux'), failFlag = join(base, 'fail-lead');
   // send-keys into lead fails while the flag file exists (a lost delivery); everything else is the real tmux
@@ -170,7 +177,7 @@ done
   cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
   const port = await freePort(), url = `http://127.0.0.1:${port}`;
   const env = { PATH: process.env.PATH, TMUX_TMPDIR: process.env.TMUX_TMPDIR || '/tmp', HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: tmuxBin, GHOSTY_NO_UI_REVIEW_NIGHTLY: '1',
-    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000' };
+    TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem'), TICK_MS: '500', STALL_SETTLE_MS: '1000', DIGEST_TICK_MS };
   let log = '', child = null;
   const start = async () => {
     child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -200,9 +207,9 @@ done
   assert.equal((typed().match(/turn 1\?/g) || []).length, 1, 'a restart does not type it again');
   assert.deepEqual(await ownerHeard(1), [], 'not the owner yet');
   assert.ok(existsSync(join(state, 'starter-pending.json')));
-  // 2. lead does not answer: about 20 s after the first typing (not after the restart) the stop takes today's route, once
-  await until(async () => (await ownerHeard(1)).length > 0, 'the owner hears of turn 1 after the time out', 200);   // the digest is flushed once a minute
-  assert.ok(Date.now() - typedAt >= 18_000, `not before the time out (${Date.now() - typedAt} ms)`);
+  // 2. lead does not answer: about 30 s after the first typing (not after the restart) the stop takes today's route, once
+  await until(async () => (await ownerHeard(1)).length > 0, 'the owner hears of turn 1 after the time out', 200);
+  assert.ok(Date.now() - typedAt >= 28_000, `not before the time out (${Date.now() - typedAt} ms)`);
   assert.deepEqual(fallbacks().map((e) => [e.session, e.starter, e.to]), [['kid', 'lead', 'owner']]);
   assert.match(fallbacks()[0].why, /did not answer within/);
   let card = await row();
@@ -211,7 +218,7 @@ done
   assert.equal(fallbacks().length, 1, 'recorded once');
   assert.equal((typed().match(/turn 1\?/g) || []).length, 1, 'never typed again');
 
-  // 3. kid works on (its record is cleared), then its turn-2 stop cannot be delivered to lead: today's route at once, not after 20 s
+  // 3. kid works on (its record is cleared), then its turn-2 stop cannot be delivered to lead: today's route at once, not after 30 s
   writeFileSync(failFlag, '1');
   assert.equal(await post('/api/send/kid', { keys: 'go on' }), 200);
   const t2 = Date.now();
