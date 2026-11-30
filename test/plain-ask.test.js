@@ -1,11 +1,12 @@
 // What reaches the owner is in plain words (owner 2026-11-30). The first text is the owner's own example of what could not be answered.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkPlainAsk, jargonIn, plainAskText, rewriteMessage } from '../public/plain-ask.js';
 import { checkAsk } from '../owner-asks.js';
+import { askSummary, askLine } from '../public/manager-ask.js';
 import { createOwnerStopTriage } from '../owner-stop-triage.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 
@@ -131,4 +132,37 @@ test('a session that must not be messaged (accepted final) is never sent back to
   await tick();
   assert.deepEqual(sent, []);
   assert.equal(t.stateOf('zz-closed'), null);
+});
+
+// The independent tester's proof that line 2 was not met (2026-11-30): each of these passed.
+test('the harness words, machine names, codes and setting names in a labelled block are refused', () => {
+  for (const [line, word] of [
+    ['the done-check and the harness sent it back to the lane', 'harness'],
+    ['the PR failed CI on the e2e step', 'CI'],
+    ['ownerStopTriage is off so the tmux pane shows HTTP 502 from the API', 'ownerStopTriage'],
+    ['vpt-kpi on vpt-lenovo5 fails the G6 soak (D-023)', 'vpt-lenovo5'],
+  ]) {
+    const r = checkPlainAsk(PLAIN.replace(/What happened: .*/, `What happened: ${line}.`));
+    assert.ok(!r.ok && r.gaps.join(' ').includes(word), `${line} -> ${r.gaps.join('; ') || 'passed'}`);
+  }
+  for (const fine of ['Your iPhone and the Apple TV on macOS or tvOS show it on YouTube', 'The API key for your own account ran out']) {
+    assert.deepEqual(checkPlainAsk(PLAIN.replace(/What happened: .*/, `What happened: ${fine}.`)).gaps, [], fine);
+  }
+});
+
+test('a manager question: no code in a choice or in why you, and "if you do nothing" reaches the screen, the push and the voice', () => {
+  const ask = { question: 'Should we pay the open invoice?', what: 'The hosting invoice is unpaid.\nPaying keeps the site online.',
+    options: ['1 pay the invoice now', '2 let the account lapse'], recommend: '1', floor: 'money', why: 'it spends your money', ifNothing: 'the site goes offline next week' };
+  const tester = { ...ask, options: ['1 pay invoice int-1a22d48077b382e21 for bug-1c1220ef now', '2 let TASK-276 and T-261130-0cdab9 lapse'] };
+  const bad = checkAsk(tester);
+  assert.equal(bad.ok, false);
+  for (const id of ['int-1a22d48077b382e21', 'bug-1c1220ef', 'TASK-276', 'T-261130-0cdab9']) assert.ok(bad.why.includes(id), `${id}: ${bad.why}`);
+  assert.match(checkAsk({ ...ask, why: 'it spends your money for bug-1c1220ef' }).why, /bug-1c1220ef/);
+  // the stored record keeps it on the second line of `what`, which the card does not show
+  for (const rec of [{ ...ask, id: 'Q1', ifNothing: ask.ifNothing }, { ...ask, id: 'Q1', ifNothing: undefined, what: `${ask.what}\nIf you do nothing: ${ask.ifNothing}` }]) {
+    assert.equal(askSummary(rec).nothing, 'the site goes offline next week');
+    assert.match(askLine(rec), /you decide: Should we pay the open invoice\? .*if you do nothing: the site goes offline next week/);
+  }
+  assert.equal(askSummary({ question: 'Pay it?' }).decide, '', 'a record with no "what" shows its question once');
+  for (const f of ['app.js', 'ask-popup.js']) for (const re of [/If you do nothing: \$\{(?:escapeHtml\(|esc\()?s\.nothing/, /You decide: \$\{(?:escapeHtml\(|esc\()?s\.decide/]) assert.match(readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8'), re, f);
 });

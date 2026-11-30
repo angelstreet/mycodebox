@@ -128,6 +128,35 @@ with live_check(base, status=STATUS, mode='grid') as c:
         shot(c, 'manager-fail')
         failed.append('manager card')
         print('FAIL manager card', re.sub(r'\s+', ' ', str(e))[:400])
+# the manager's own question, in the shape the server stores it: "what happens if you do nothing" is on the card and in the Needs you list
+ASK = {'id': 'zz-ask', 'state': 'open', 'source': 'manager', 'question': 'Should we pay the open hosting invoice?', 'what': 'The hosting invoice is unpaid.\nIf you do nothing: the site goes offline next week',
+       'ifNothing': 'the site goes offline next week', 'why': 'It spends your money', 'options': ['1 pay the invoice now', '2 let the account lapse'], 'recommend': 1, 'floor': 'money', 'at': '2026-11-30T14:47:32.275Z'}
+for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
+    with live_check(base, viewport=size, status={}) as c:
+        c.fake('/api/sessions', {'sessions': [], 'status': {}})
+        c.fake('/api/owner-asks', {'ok': True, 'asks': [ASK]})
+        try:
+            c.goto()
+            popup, pill = c.page.locator('#askPopup'), c.page.locator('#askPopupPill')
+            wait_for(c, lambda: popup.is_visible() or pill.is_visible())
+            if not popup.is_visible():
+                pill.click()
+            line = 'If you do nothing: the site goes offline next week'
+            assert wait_for(c, lambda: popup.is_visible() and line in popup.inner_text()), f'popup: {popup.inner_text()[:300]}'
+            assert 'You decide: Should we pay the open hosting invoice?' in popup.inner_text(), popup.inner_text()[:300]
+            shot(c, f'{label}-manager-question')
+            if label == 'desktop':   # the phone has no Needs you tile
+                popup.evaluate('(e) => e.classList.add("hidden")')
+                c.page.locator('#attention .th').click()
+                needs = c.page.locator('#askListPop')
+                assert wait_for(c, lambda: needs.count() == 1 and line in needs.inner_text()), 'not in the Needs you list'
+                shot(c, 'desktop-manager-question-list')
+            assert not c.errors, c.errors
+            print('pass manager question', label)
+        except Exception as e:
+            shot(c, f'manager-question-{label}-fail')
+            failed.append(f'manager question {label}')
+            print('FAIL manager question', label, re.sub(r'\s+', ' ', str(e))[:400])
 if server:
     server.shutdown()
 sys.exit(1 if failed else 0)

@@ -94,14 +94,21 @@ export function askOrigin(ask) {
   return s === 'manager' ? '' : s;
 }
 
-// -> { id, from, what, why, rec, note }. `rec` is for what is only heard or pushed; on screen the recommended option is already
+// What happens with no answer: the record's own field, else the line the gate wrote into `what` (owner-asks.js fileAsk).
+export function ifNothingText(ask) {
+  return String(ask?.ifNothing || '').trim() || (/^\s*If you do nothing:\s*(.+)$/im.exec(String(ask?.what || ''))?.[1] || '').trim();
+}
+
+// -> { id, from, what, decide, why, nothing, rec, note }. `decide` is the question, left out when `what` already is it. `rec` is for what is only heard or pushed; on screen the recommended option is already
 // outlined, so only `note` (a recommendation that points at no option) is written (owner 2026-11-29: "don't repeat the choice").
 export function askSummary(ask) {
   return {
     id: String(ask?.id || ''),
     from: askOrigin(ask),
     what: oneLine(ask?.what) || oneLine(ask?.question),
+    decide: oneLine(ask?.what) && oneLine(ask?.question) !== oneLine(ask?.what) ? oneLine(ask?.question) : '',
     why: oneLine(ask?.why),
+    nothing: oneLine(ifNothingText(ask)),
     rec: recommendationText(ask),
     note: looseRecommendation(ask),
     replied: repliedText(ask),
@@ -117,8 +124,8 @@ export function repliedText(ask) {
   return `You replied${when}: \u201c${words}\u201d \u00b7 the manager is checking`;
 }
 
-// One line for a push, a title or a tooltip: id · what · why you · my view.
+// One line for a push, a title or a tooltip: id · what · you decide · why you · if you do nothing · my view.
 export function askLine(ask) {
   const s = askSummary(ask);
-  return [s.from, s.id, s.what, s.why ? `why you: ${s.why}` : '', s.rec ? `my view: ${s.rec}` : ''].filter(Boolean).join(' · ');
+  return [s.from, s.id, s.what, s.decide ? `you decide: ${s.decide}` : '', s.why ? `why you: ${s.why}` : '', s.nothing ? `if you do nothing: ${s.nothing}` : '', s.rec ? `my view: ${s.rec}` : ''].filter(Boolean).join(' · ');
 }

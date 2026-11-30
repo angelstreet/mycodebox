@@ -3094,7 +3094,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   Nothing in this repository wrote the file before (its writer was out of tree and stopped on 2026-10-09).
 - **Session delete guard** (`session-delete-guard.js`, `killSession` in `server.js`; harness review 2026-11-11 item 1): every `DELETE /api/sessions/<s>?confirm=<s>`
   is recorded in `<state>/session-deletes.jsonl` (`at, name, by, allowed, reasons, ip, ua`); `by` comes from `?by=` or `X-Ghosty-By` (`unknown` when absent;
-  the dashboard sends `by=owner`). A session with an open owner ask, a held `codebox:<s>` lease or uncommitted / unmerged work is refused (409) unless
+  the dashboard sends `by=owner`). A caller in a local tmux pane is recorded and judged as its own session whatever `by` it gives, the owner's
+  included, as for a send (`closeCaller`, 2026-11-30; the row adds `from` and `claimed`). A session with an open owner ask, a held `codebox:<s>` lease or uncommitted / unmerged work is refused (409) unless
   `by=owner` or `by` equals the session's `startedBy` (the agent that spawned it). Park uses `by=parking` and skips the guard. The nightly manager kick no
   longer orders "close finished children" (owner withdrew it 2026-11-01).
 - **Honest ledgers** (review item 7): a roundtrip nobody was seen answering is `by: unknown`, never `owner`; manager wake triggers `kick` (nightly kick) and

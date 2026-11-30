@@ -7,7 +7,7 @@ import { summaryOf, SUMMARY_MAX_CHARS, SUMMARY_MAX_LINES } from './reader-summar
 // Internal ids. A name the owner cannot look up is not a word.
 const IDS = [
   /\b(?:int|bug|dep|run|wf|ask)-(?=[a-z-]*\d)[0-9a-z]{6,}\b/gi,
-  /\bT-\d{6}-[0-9a-f]+\b/gi, /\bTASK-?\d+\b/gi, /\bQ\d+\b/g,
+  /\bT-\d{6}-[0-9a-f]+\b/gi, /\bTASK-?\d+\b/gi, /\bQ\d+\b/g, /\bD-\d{2,}\b/g,
   /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/gi,
 ];
 // Code and harness words: commands, switches, setting and field names, files, paths, and the words only the agents use.
@@ -17,6 +17,11 @@ const CODE = [
   /\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g,
   /(?<![\w/])[\w.-]*\/(?:[\w.-]+\/)+[\w.-]*/g, /(?<![\w])~\/[\w./-]+/g,
   /\b[\w-]+\.(?:js|mjs|ts|tsx|py|md|jsonl?|sh|ya?ml|service)\b/gi,
+  // the harness's and the developers' words, machine and service names, and setting names written as one word (the tester's four sentences, 2026-11-30)
+  /\b(?:done[- ]check|harness|lanes?|e2e|tmux|panes?|soak|endpoints?|repos?|stderr|regex)\b/gi,
+  /\b(?:PRs?|CI|HTTP(?: \d{3})?|JSON)\b|\bAPI\b(?![ -](?:key|token)s?\b)/g,
+  /\b(?:vpt|labox|host)-[a-z0-9@-]*[a-z0-9]\b/gi,
+  /\b(?!(?:macOS|tvOS|webOS|watchOS)\b)[a-z]{2,}[A-Z][A-Za-z0-9]*\b/g,
   /\b(?:needs-(?:manager|owner)|accept[- ]final|claim released|closing review|leftovers?|done when|work ?tree|integrate request|integration lane|lease[ds]?|found-bug|time box|rebased?|commit(?:s|ted)?|merg(?:e[ds]?|ing)|branch(?:es)?|deploy(?:s|ed|ing|ment)?)\b/gi,
 ];
 // a web address, with or without https, is how the owner looks at something

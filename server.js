@@ -241,7 +241,7 @@ import { createHostAllow } from './host-allow.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
-import { callerOf, deleteVerdict } from './session-delete-guard.js';
+import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
 import { appendJsonLine } from './jsonl-append.js';
 import { createSendQueue, planSend, MAX_PER_SESSION as SEND_QUEUE_MAX } from './send-queue.js';
@@ -4037,7 +4037,13 @@ async function handleHttp(req, res) {
     }
   }
   if (req.method === 'DELETE' && p.startsWith('/api/sessions/')) {
-    try { return json(res, 200, await killSession(decodeURIComponent(p.slice('/api/sessions/'.length)), url.searchParams.get('confirm'), { by: callerOf(url.searchParams.get('by'), req.headers['x-ghosty-by']), meta: { ip: req.socket?.remoteAddress || null, ua: String(req.headers['user-agent'] || '').slice(0, 80) } })); }
+    try {
+      // a local pane caller is recorded (and judged) as itself, never as the owner it may claim to be (codebox-storage's test closes, 2026-11-30)
+      const who = closeCaller(callerOf(url.searchParams.get('by'), req.headers['x-ghosty-by']), await localSender(req.socket, { tmux: TMUX }),
+        (c, f) => recordedSender(c, f, { managers: loadManagerSessions() }));
+      return json(res, 200, await killSession(decodeURIComponent(p.slice('/api/sessions/'.length)), url.searchParams.get('confirm'), { by: who.by,
+        meta: { ip: req.socket?.remoteAddress || null, ua: String(req.headers['user-agent'] || '').slice(0, 80), ...(who.from ? { from: who.from } : {}), ...(who.claimed ? { claimed: who.claimed } : {}) } }));
+    }
     catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
   if (p === '/api/layout' && (req.method === 'GET' || req.method === 'PUT')) {
