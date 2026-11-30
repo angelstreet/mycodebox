@@ -17,6 +17,9 @@ import { waitServer } from './helpers/wait-server.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+// one connection per request: the dashboard under test can stall past its idle limit on a loaded box, and then closes a kept-alive socket before reading
+// the request already on it ("fetch failed", read ECONNRESET; the lane returned shipped work on it, 2026-11-30)
+const fetch = (url, o = {}) => globalThis.fetch(url, { ...o, headers: { ...o.headers, connection: 'close' } });
 const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 const cleanups = [];
 after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
