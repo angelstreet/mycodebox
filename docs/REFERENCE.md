@@ -2145,7 +2145,8 @@ with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/t
 | `reopen` | `--line <n>`, proof | `tasks.reopen(task, cause: tester)`, the developer is woken once with the line and the proof; its done line is refused while the reopen is open (goal gate `reopenedOf`) |
 | `found-bug` | `--bug <id>` (filed first), proof; optional `--passed <n,n>`: the brief's lines the tester saw pass | task event `tested` (found-bug, with the passed lines); the task is not reopened; an earlier tester reopen of a passed line closes |
 
-Refused: a verdict from the developer session (403), without proof (400), a second verdict for the same request (409). One tester
+Refused: a verdict from the developer session (403), without proof (400), with a proof over 2000 characters (400, nothing is
+recorded: until 2026-11-30 it was cut without a word; an accepted proof is kept and sent to the developer whole), a second verdict for the same request (409). One tester
 per request (`runs.jsonl` row `kind: run`). The developer's own done no longer closes the task: the task's summary carries
 `tested` (the last verdict), and a task is closed only by a `pass` after its last reopen; the developer is free after its done
 (nobody waits on the tester), and a later `reopen` brings it back. The run row is written before the tester starts (a self deploy restarts the server while cbsession runs);
