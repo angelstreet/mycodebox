@@ -3083,7 +3083,7 @@ function paintReader(cell, n, opts = {}) {
     const pane = stripAnsi(state.paneText.get(n) || '');
     const tail = promptBoxOf(pane) || (full ? '' : pane.split('\n')
       .map((l) => l.replace(/\s+$/, '')).filter((l) => l.trim() && !RULE_RE.test(l)).slice(-24).join('\n'));
-    if (tail) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
+    if (tail && !text.includes(tail)) text = `${text}\n\n\`\`\`\n${tail.replace(/```/g, "'''")}\n\`\`\``;
   }
   // The reply on screen that the session file does not hold yet (reader-live.js; working only, the box above is waiting only): the reader shows it with the terminal, not 1-3 s later.
   if (text && stateOf(n) === 'working') { const live = liveTailOf(stripAnsi(state.paneText.get(n) || ''), text); if (live) text = `${text}\n\n${live}`; }

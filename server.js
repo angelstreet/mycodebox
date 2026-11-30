@@ -201,6 +201,7 @@ import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
+import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
@@ -621,6 +622,8 @@ const oneLine = (s, n) => s.replace(/[│┃]/g, ' ').replace(/\s{2,}/g, ' ').tr
 // (the second rule from the bottom, within the last 14 lines), else lines.length; Claude Code's notices under the turn and
 // MiniMax's task panel excluded.
 function bodyEnd(lines) {
+  const codex = codexBoxStart(lines);
+  if (codex >= 0) return codex;
   for (let i = lines.length - 1, seen = 0; i >= 0 && i >= lines.length - 14; i--) {
     if (RULE_LINE.test(lines[i]) && ++seen === 2) return noticeEnd(lines, todoPanelStart(lines, i));
   }
@@ -778,7 +781,9 @@ async function writtenTaskDocs(sid) {
 function transcriptOf(lines, end) {
   const out = [];
   let inTool = false;
-  for (let i = 0; i < end; i++) {
+  const menu = codexMenuStart(lines.slice(0, end));
+  const stop = menu < 0 ? end : menu;
+  for (let i = 0; i < stop; i++) {
     const l = lines[i];
     if (!l.trim()) { if (!inTool) out.push(''); continue; }
     if (RULE_LINE.test(l) || CHROME_LINE.test(l.replace(/[│┃]/g, ' ')) || NOISE_LINE.test(l)) continue;
@@ -788,6 +793,8 @@ function transcriptOf(lines, end) {
     if (inTool) continue;
     out.push(l.replace(/\s+$/, ''));
   }
+  // an open menu is a question on screen, not something the owner typed: shown as on the terminal
+  if (menu >= 0) out.push('', '```', ...lines.slice(menu, end).map((l) => l.replace(/```/g, "'''")), '```');
   let text = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (text.length > 60000) { text = text.slice(-60000); text = '…' + text.slice(text.indexOf('\n') + 1 || 0); }
   return text;

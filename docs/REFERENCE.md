@@ -4082,6 +4082,8 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   `Tasks · N background active` above that box; `stall.js` `todoPanelStart` cuts them, found by the footer within the last 6 rows. The
   list's current item starts with `●`, so uncut it was read as the newest reply (owner 2026-11-30). Its last reply is read
   from above the trailing `├ •` / `└ •` tool rows (`mcodeToolsStart`), so a working session still shows it.
+- A Codex conversation is cut from the terminal, where `›` also marks the empty input box and a menu's cursor (`codex-pane.js`): the box and
+  footer end the conversation, and an open menu is shown as on screen, never as a **You:** prompt.
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
   end of the screen) is shown under the reply or the whole conversation and follows the terminal (owner 2026-11-29: the
   whole-conversation view dropped it and ended on the tool's name). With no box found, only the last-reply view adds the screen's last lines.

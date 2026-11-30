@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The reader shows a Codex session correctly** — the empty input box, its footer and a menu on screen no longer appear as something you typed, and the last reply is the reply, not the footer. · area: reader
 - **A dashboard restart no longer breaks an archive in progress** — the restart now waits for it. Before, it could leave the exit command typed but not
   sent, with the session half archived. · area: sessions
 - **No repeat tester when a passed check's own files have not changed** — for a check on an approved suggestion, the earlier pass is reused while the code and test files behind it are unchanged, even if the task shipped other code or another tester is still out; any doubt still starts a tester, and the existing off switch covers it · area: harness
