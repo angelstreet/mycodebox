@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { waitServer } from './helpers/wait-server.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -49,6 +50,7 @@ while read -r line; do
 done
 `);
   chmodSync(join(bin, 'claude'), 0o755);
+  reapTmuxWhenGone(socket);
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'lead', '-x', '200', '-y', '50', `${join(bin, 'claude')} ${leadLog} listen`]);
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'kid', '-x', '200', '-y', '50', `${join(bin, 'claude')} ${kidLog}`]);
   cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));

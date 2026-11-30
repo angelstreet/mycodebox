@@ -13,6 +13,7 @@ import { tmp } from './helpers-tmp.js';
 import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { waitServer } from './helpers/wait-server.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -28,16 +29,6 @@ after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 // The digest leaves on a once-a-minute timer and never in the owner's quiet hours: with the default hours a night run could not hear it at all.
 const ALWAYS_AWAKE = { pushAwakeFrom: '00:00', pushAwakeTo: '24:00', pushDigestMinutes: 0.05 };
 const DIGEST_SENT_MS = 65_000;   // one tick of that timer, plus a margin
-
-// A run that is cut off (a time out's SIGKILL, a dashboard restart stopping the lane's run) never reaches after(), and a tmux server is its own
-// daemon: it stayed (2026-11-30). So a watcher outside this process group ends it once this process is gone. No TMPDIR and cwd /: test-run's
-// leftover sweep must not end the watcher before it has acted.
-function reapTmuxWhenGone(socket) {
-  const tmuxDir = process.env.TMUX_TMPDIR || '/tmp';
-  spawn('sh', ['-c', 'while kill -0 "$1" 2>/dev/null; do sleep 1; done; tmux -L "$2" kill-server 2>/dev/null; rm -f "$3"', 'reap-tmux',
-    String(process.pid), socket, join(tmuxDir, `tmux-${process.getuid()}`, socket)],
-  { cwd: '/', env: { PATH: process.env.PATH, TMUX_TMPDIR: tmuxDir }, detached: true, stdio: 'ignore' }).unref();
-}
 
 test('server: a spawned session asks its live spawner, never the owner or the manager; the spawner answers its suggestions; spawner gone: today\'s route', { timeout: 360_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
