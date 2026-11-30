@@ -241,6 +241,7 @@ import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, busyChildr
 import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, deleteVerdict } from './session-delete-guard.js';
+import { afterClose } from './close-cleanup.js';
 import { appendJsonLine } from './jsonl-append.js';
 import { createSendQueue, planSend, MAX_PER_SESSION as SEND_QUEUE_MAX } from './send-queue.js';
 import { createManagerEvents, classifyKey, readActions } from './manager-events.js';
@@ -2818,7 +2819,14 @@ async function killSession(name, confirm, { by = 'unknown', guard = true, meta =
   }
   try { appendJsonLine(join(STATE_DIR, 'session-deletes.jsonl'), { at: new Date().toISOString(), name, by, allowed: verdict.allow, reasons: verdict.reasons, ...meta }); } catch (e) { console.error('[killSession] ledger', e.message); }
   if (!verdict.allow) throw httpError(409, `refused: ${verdict.reasons.join('; ')}. Only the owner (by=owner) or the agent that spawned ${name} may delete it now.`);
+  // What the close leaves behind is read before the pane is gone. A park is not a close: it resumes in its worktree.
+  let left = null;
+  if (by !== 'parking' && managerConfig().worktreeCleanup !== false) {
+    try { left = { cwd: (await listPanes()).get(name)?.cwd || null, startedAt: Number((await exec(TMUX, ['display-message', '-p', '-t', `=${name}:`, '#{session_created}'])).stdout.trim()) * 1000 || null }; } catch { /* unknown: nothing to clean */ }
+  }
   await exec(TMUX, ['kill-session', '-t', `=${name}`]);
+  if (left) afterClose({ session: name, ...left, stateDir: STATE_DIR, git: createDefaultGit(), liveCheckouts: LIVE_CHECKOUTS,
+    liveCwds: async () => [...(await listPanes()).values()].map((p) => p.cwd), leaseHeld: sessionLeaseHeld }).catch((e) => console.error('[close-cleanup]', name, e.message));
   crashResumer.recordClose(name, `dashboard kill by ${by}`);
   if (history.openOf(name)) await historyLog({ kind: 'session.ended', name, reason: 'killed', by });
   lastSendAt.delete(name); lastSend.drop(name);
@@ -4395,6 +4403,13 @@ const leaseRoutes = createLeaseRoutes({ service: leaseService, dir: join(STATE_D
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // same proxy test as requestIdentity: only a Serve-proxied request may name a tailnet login
 
 // ===== INTEGRATION BLOCK (round 13, docs/v2/INTEGRATION-LANE.md; integration-lane.js, integration-routes.js) =====
+// Shared by the two worktree cleanups (after a merge, and when a session is closed).
+const LIVE_CHECKOUTS = [dirname(fileURLToPath(import.meta.url)), join(homedir(), 'ghosty-sessions')];
+async function sessionLeaseHeld(session, wt) {
+  const names = Object.keys(latest?.status || {}); const v = await leaseSource.view(false);
+  return (v?.leases || []).some((l) => l.session === session || l.agent === `codebox:${session}` || agentSession(l.agent, names, MACHINES) === session || String(l.purpose || '').includes(wt));
+}
+
 // Sessions hand a pushed branch to the lane (scripts/integrate); it merges, tests, pushes, waits for CI and deploys.
 // `integrationHooks` is the seam for the rest of the wiring: notify(request, event) fires on every transition (event.final is true on a
 // final state: merged, deployed, returned, merged_ci_red, merged_ci_superseded, deploy_failed, cancelled); deploys is { request(opts) -> { id }, wait(id) -> { ok, version?, reason? } }.
@@ -4407,10 +4422,9 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
   cliCopy: join(process.env.MYCODEBOX_BIN_DIR || join(homedir(), '.local/bin'), 'integrate'),   // a self deploy keeps this copy current
   // worktree cleanup after a merge (2026-11-10): switch lane.worktreeCleanup in manager.json (default on); never the live checkout, a live tmux cwd or a session with a lease
   worktreeCleanup: () => managerConfig().worktreeCleanup !== false,
-  liveCheckouts: [dirname(fileURLToPath(import.meta.url)), join(homedir(), 'ghosty-sessions')],
+  liveCheckouts: LIVE_CHECKOUTS,
   liveCwds: async () => [...(await listPanes()).values()].map((p) => p.cwd),
-  leaseHeld: async (session, wt) => { const names = Object.keys(latest?.status || {}); const v = await leaseSource.view(false);
-    return (v?.leases || []).some((l) => l.session === session || agentSession(l.agent, names, MACHINES) === session || String(l.purpose || '').includes(wt)); },
+  leaseHeld: sessionLeaseHeld,
   // only a manager session may pass --approved-by / --migration-applied; any other session's claim is ignored (2026-10-20)
   managerSessions: loadManagerSessions,
   // a v2/task/<id> branch merges only at a SHA the owner granted an `integration:merge:*:<sha>` key for in the V2 store
