@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A wrapped STATUS line is read whole, and the card reason clamps cleanly** — a STATUS line over two or three closing rows was read as its first row only, so a needs-manager reason stopped mid-sentence; the card also showed the top of a hidden third line · area: dashboard
+
 - **A "needs manager" card says why** — the card header only said "needs manager" and the pane had to be read for the reason (the board row already showed it); the reason now sits under the header of the grid and full card · area: dashboard
 
 - **Test sessions no longer reach the manager** — a throwaway test session now adds nothing to the manager's event feed, so the manager is not woken or reminded about it, and its stops make no model call; a bug it files is still sent · area: manager

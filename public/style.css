@@ -389,7 +389,8 @@ body{ display:flex; flex-direction:column; }
   font-size:11px; color:#ffb3b3;
 }
 /* the manager reason under a "needs manager" header: two lines in a grid card, more in the full card */
-.cell .mwhy{ flex-shrink:0; padding:3px 10px 4px; color:var(--manager); font-size:12px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
+/* no bottom padding: the line below the clamp is painted into it (bug-7714284a) */
+.cell .mwhy{ flex-shrink:0; padding:3px 10px 0; margin-bottom:4px; color:var(--manager); font-size:12px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
 .card-pane .cell .mwhy{ -webkit-line-clamp:4; }
 .cell .mwhy.hidden{ display:none; }
 .cell .ask .q{ flex:1 1 100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
