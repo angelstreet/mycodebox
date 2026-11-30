@@ -13,7 +13,7 @@ const FINAL = { final: true };
 const req = (n, x = {}) => ({ id: `int-1a2290000000abcd${n}`, repo: 'mycodebox', branch: `feat/part-${n}`, state: 'deployed', deployScope: 'server', task: TASK, session: 'dev-1', mergeSha: 'a'.repeat(40), ...x });
 const DOCS = (n, x = {}) => req(n, { state: 'returned', deployScope: null, mergeSha: null, reason: 'merge conflict in docs/MAP.md', ...x });
 
-const world = () => {
+const world = (extra = {}) => {
   const stateDir = tmp('tester-');
   let t = Date.parse('2026-11-30T10:00:00Z');
   const clock = { now: () => t, tick: (ms) => { t += ms; } };
@@ -25,7 +25,7 @@ const world = () => {
     startSession: async (o) => { started.push(o); }, sendToSession: async (n, text) => { sent.push([n, text]); },
     reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data),
     deferredOf: (task) => tasks.deferred(task), everDeferred: (task) => tasks.everDeferred(task),
-    requestsOf: () => lane, eventsOf: (task) => tasks.history(task) });
+    requestsOf: () => lane, eventsOf: (task) => tasks.history(task), ...extra });
   const land = async (r) => { lane.unshift(r); const row = await w.onLane(r, FINAL); await w.onHeld(tasks.read()); return row; };
   const say = (r, b) => w.verdict({ request: r.id, by: testerName(r), proof: '1. screenshot /tmp/x.png 2. ok', ...b });
   return { w, tasks, lane, started, sent, clock, land, say };
@@ -114,6 +114,26 @@ test('held lines: recorded, the developer is told (returned part and reason), no
   assert.deepEqual(tasks.summary(TASK).tested.covered.map((c) => c.line), ['1']);
   assert.deepEqual(pendingHolds(tasks.read())[0].lines.map((l) => l.line), ['2', '3']);
   assert.equal(tasks.openReopen(TASK).line, '3');
+});
+
+// the notice is new work for an accepted developer only when a part is theirs to redo (final-accept.js laneAsksWork)
+test('held lines: new work is raised before the wake for a returned or failed part, never for parts on their way', async () => {
+  const tell = async (part) => {
+    const order = [];
+    const a = world({ newWork: (n, why) => order.push(['newWork', n, why]), sendToSession: async (n) => { order.push(['send', n]); } });
+    a.lane.push(part);
+    await a.land(req(1));
+    assert.equal((await a.say(req(1), { verdict: 'pass', waiting: '3' })).status, 200);
+    return order;
+  };
+  for (const part of [DOCS(2), req(2, { state: 'deploy_failed' }), req(2, { state: 'returned_after_deploy' })]) {
+    const order = await tell(part);
+    assert.deepEqual(order.map((o) => o.slice(0, 2)), [['newWork', 'dev-1'], ['send', 'dev-1']], part.state);
+    assert.match(order[0][2], new RegExp(part.id));
+  }
+  for (const part of [req(2, { state: 'queued' }), req(2, { state: 'running' }), DOCS(2, { outcome: 'main_red' }), req(2, { state: 'merged_ci_red' })]) {
+    assert.deepEqual((await tell(part)).map((o) => o[0]), ['send'], `${part.state} ${part.outcome || ''}`);
+  }
 });
 
 test('judged later by the deploy of the last part: its tester gets every line, no second tester is started', async () => {

@@ -7,7 +7,7 @@ import http from 'node:http';
 import { hashToken } from '../lease-routes.js';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createFinalAccept, isTaskMessage, acceptedLine, unmuteOnReopen } from '../final-accept.js';
+import { createFinalAccept, isTaskMessage, acceptedLine, unmuteOnReopen, laneAsksWork } from '../final-accept.js';
 import { createTasks } from '../tasks.js';
 import { createTesterWorker, testerName } from '../tester-worker.js';
 import { displayState } from '../public/state.js';
@@ -187,6 +187,20 @@ test('a tester reopen drops the record before the wake; only a stop after it rea
   store.accept('redo', { by: 'manager-agent' });
   assert.equal(reopen('T-261130-abc123', { session: 'redo', request: merged.id, cause: 'tester' }), null);
   assert.equal(store.has('redo'), true);
+});
+
+test('which lane results ask the developer for new work', () => {
+  for (const r of [{ state: 'returned' }, { state: 'returned', outcome: 'ui_review' }, { state: 'returned', outcome: 'needs_approval' }, { state: 'returned', outcome: 'main_red_stopped' },
+    { state: 'deploy_failed' }, { state: 'returned_after_deploy' }]) assert.equal(laneAsksWork(r), true, `${r.state} ${r.outcome || ''}`);
+  for (const r of [{ state: 'returned', outcome: 'main_red' }, { state: 'merged' }, { state: 'deployed' }, { state: 'queued' }, { state: 'running' }, { state: 'cancelled' },
+    { state: 'merged_ci_red' }, { state: 'merged_ci_superseded' }, null]) assert.equal(laneAsksWork(r), false, `${r?.state} ${r?.outcome || ''}`);
+});
+
+test('server.js: a returned merge and an on-hold notice drop the record before the session is told', () => {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const drop = src.indexOf("if (e?.final && r.state === 'returned' && laneAsksWork(r)) reopenFinal(r.forSession || r.session");
+  assert.ok(drop > 0 && drop < src.indexOf('return integrationHooks.notify(r, e);'), 'before the lane notice goes out');
+  assert.match(src, /newWork: \(session, why\) => reopenFinal\(session, 'tester', why\)/);
 });
 
 test('server.js: every harness reopen of a task goes through unmuteOnReopen', () => {
