@@ -204,10 +204,13 @@ test('wiring: delivery pushes only the task-owned branch; the merge waits for an
     assert.equal(remote('main'), w.main, 'origin main untouched');
     const bad = await s.api('POST', `/api/v2/tasks/${id}/approve`, { action_id: p.action_id, sha: w.main });
     assert.deepEqual([bad.status, bad.body.code], [409, 'E_SHA_MISMATCH']);
-    assert.equal((await s.api('POST', `/api/v2/tasks/${id}/approve`, { action_id: p.action_id, sha: p.sha })).status, 200);
+    const approved = await s.api('POST', `/api/v2/tasks/${id}/approve`, { action_id: p.action_id, sha: p.sha });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
     const after = await inState(s, id, ['waiting', 'accepted'], 30_000);
-    assert.equal(after.state, 'waiting', 'approved, but this server has no integration lane: it never merges');
-    assert.equal(after.wait.reason, 'integration');
+    // failed once in a loaded run (2026-11-30) and the cause was not caught: the next failure shows what the task did
+    const seen = () => JSON.stringify([after.history?.map((h) => `${h.to}: ${h.reason}`), after.wait, after.pending_approval]);
+    assert.equal(after.state, 'waiting', `approved, but this server has no integration lane: it never merges ${seen()}`);
+    assert.equal(after.wait.reason, 'integration', seen());
     assert.equal(remote('main'), w.main);
     assert.equal(sh(w.repo, 'rev-parse', 'main'), w.main);
   } finally { await term(s); }

@@ -122,3 +122,17 @@ test('readOnly mode follows appends and rewrites made by another process; it ref
   assert.deepEqual(r.instances().map((i) => i.name), ['c']);
   assert.throws(() => r.append(start('x', 1)), /read-only/);
 });
+
+// 2026-11-30: the tick lists tmux, then reads panes for a while; a kill in between left the list stale, and the sync added a
+// second, dead 'unknown' session (v2-server-wiring failed on it under load)
+test('a listing taken before a kill does not bring the killed session back as unknown', async () => {
+  const h = createSessionHistory({ file: tmp() });
+  const listed = new Map([['gone', { provider: 'bash', model: null, cwd: '/x', created: 100 }]]);
+  await h.append({ kind: 'session.started', name: 'gone', provider: 'bash', cwd: '/x', started_by: 'dashboard', tmux_created: 100 });
+  await h.append({ kind: 'session.ended', name: 'gone', reason: 'killed' });
+  await h.sync(listed);
+  assert.deepEqual(h.instances().map((i) => [i.started_by, i.end_reason]), [['dashboard', 'killed']]);
+  // a later tmux session under the same name is still picked up
+  await h.sync(new Map([['gone', { ...listed.get('gone'), created: 200 }]]));
+  assert.equal(h.openOf('gone')?.tmux_created, 200);
+});

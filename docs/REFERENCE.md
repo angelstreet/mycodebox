@@ -1911,7 +1911,8 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
   `prompt_ref` is a file path or at most 200 sanitized characters of prompt text. A session instance is a start plus the
   next end for the same name (names are reused). Writers: dashboard create/kill, the tick (a live tmux session with no
   open instance becomes `unknown`, ts = first seen; one gone for 2 consecutive ticks ends as `vanished`; rebuilt from the
-  file at boot), V2 developer/reviewer runs (name = run id, `v2`, ended `exited`), and `scripts/cbsession`
+  file at boot; a tmux session (same name and creation time) already ended as `killed` is not added again: the tick's
+  listing is older than a kill made while it ran, 2026-11-30), V2 developer/reviewer runs (name = run id, `v2`, ended `exited`), and `scripts/cbsession`
   via `POST /api/history/started` (loopback + `x-ghosty-reporter-token`; an `unknown` instance is enriched in place).
   `GET /api/history?offset=&limit=&provider=&model=&started_by=&from=&to=&status=running|ended` (newest first, limit
   default 50, max 200; from/to filter the start time, ms or ISO) returns `{ok,total,offset,limit,sessions:[{name, provider,

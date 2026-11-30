@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A closed session no longer comes back as a second, unknown one in the history** — a status check that started before the close could add it again; two tests that failed now and then are fixed, one because of this bug and one that relied on a three second timer (suggestion 4) · area: sessions
+
 - **An earlier accepted done no longer releases a later refused one** — a session building approved suggestions stays open while the done it shows lists unfinished work or fails its checks (suggestion 1) · area: harness
 
 - **The duplicate-work warning names every matching session** — it named only one, so a session could check the wrong one and build a fix that another was about to ship · area: harness

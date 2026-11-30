@@ -166,6 +166,11 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
     running = doSync(live, opts).finally(() => { running = null; });
     return running;
   }
+  // Is the last instance of `name` this very tmux session, killed? (the caller's listing can be older than the kill)
+  function killedAs(name, created) {
+    const last = folder.instances.findLast((i) => i.name === name);
+    return last?.end_reason === 'killed' && last.tmux_created === created;
+  }
   async function doSync(live, { skip = new Set() } = {}) {
     const t = now();
     for (const [name, meta] of live) {
@@ -176,6 +181,7 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
       if (cur && cur.tmux_created != null && meta?.created != null && cur.tmux_created !== meta.created) {
         await append({ kind: 'session.ended', name, reason: 'vanished' });   // same name, different tmux session
       } else if (cur) continue;
+      else if (meta?.created != null && killedAs(name, meta.created)) continue;   // listed before the kill, synced after it
       await append({ kind: 'session.started', name, provider: meta?.provider ?? null, model: meta?.model ?? null, cwd: meta?.cwd ?? null, started_by: 'unknown',
         prompt_ref: null, handover_ref: null, tmux_created: meta?.created ?? null });
     }
