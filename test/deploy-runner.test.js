@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp as mkTmp } from './helpers-tmp.js';
-import { CATCHUP_CAP, backoffMs, createDeployRunner, flagsFor, covers, parseSkipped, extraFlagsFor, mergeable, remoteLeaseCmd, RUNNER_AGENT, DEFAULT_ORPHAN_IDLE_MS, isCatchUp, coveringCatchUps, catchUpPlan } from '../deploy-runner.js';
+import { deploysIndependent } from '../lease-service.js';
+import { deployKeys, keysOverlap, CATCHUP_CAP, backoffMs, createDeployRunner, flagsFor, covers, parseSkipped, extraFlagsFor, mergeable, remoteLeaseCmd, RUNNER_AGENT, DEFAULT_ORPHAN_IDLE_MS, isCatchUp, coveringCatchUps, catchUpPlan } from '../deploy-runner.js';
 
 // In-memory registry that mimics `vpt-lease deploy ...` (start = atomic check against leases + one running per env).
 // `armCatchUp` models the central registry: it arms the re-arm itself when a deploy finishes with skipped hosts
 // (strict when the finished deploy was a catch-up: that one waits for the lease to be released).
-function fakeRegistry({ leases = [], deploys = [], armCatchUp = false } = {}) {
+function fakeRegistry({ leases = [], deploys = [], armCatchUp = false, perTarget = true } = {}) {
   const st = { leases, deploys, calls: [] };
   const touches = (scope, r) => r === '*' || scope === 'server' || scope === 'full' || (scope === 'frontend' ? r === 'frontend' : r !== 'frontend');
   st.fn = async (args, { stdin } = {}) => {
@@ -23,7 +24,7 @@ function fakeRegistry({ leases = [], deploys = [], armCatchUp = false } = {}) {
     }
     if (sub === 'start') {
       if (!d || d.state !== 'queued') return { code: 1, stdout: '', stderr: 'not queued' };
-      if (st.deploys.some((x) => x.env === d.env && x.state === 'running' && !((x.scope === 'frontend' && d.scope === 'host') || (x.scope === 'host' && d.scope === 'frontend')))) return { code: 3, stdout: '', stderr: 'running' };
+      if (st.deploys.some((x) => x.env === d.env && x.state === 'running' && !deploysIndependent(x, d, perTarget))) return { code: 3, stdout: '', stderr: 'running' };
       if (st.leases.some((l) => l.env === d.env && l.agent !== 'manager:deploy' && !l.heartbeat_s && (touches(d.scope, l.resource) || (d.strict && d.hosts?.includes(l.resource))))) return { code: 3, stdout: '', stderr: 'leases' };
       d.state = 'running'; if (st.grantLease) st.leases.push({ id: `L${d.id}`, env: d.env, resource: 'server', agent: 'manager:deploy', deploy_id: d.id }); return { code: 0, stdout: 'running', stderr: '' };
     }
@@ -55,11 +56,11 @@ const catchUp = (id, o = {}) => dep(id, { scope: 'host', ref: 'main', agent: RUN
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(pred, ms = 3000) { const end = Date.now() + ms; while (Date.now() < end) { if (pred()) return; await sleep(10); } throw new Error('timeout'); }
 
-function make(reg, { enabled = true, run, envs, managerItem, approveClients, backoffBaseMs, isAncestor } = {}) {
+function make(reg, { enabled = true, perTargetQueues, run, envs, managerItem, approveClients, backoffBaseMs, isAncestor } = {}) {
   const stateDir = mkTmp('ghosty-dep-');
   const alerts = [], ran = [];
   const runner = createDeployRunner({
-    stateDir, registry: reg.fn, isEnabled: () => enabled, managerItem, ...(approveClients ? { approveClients } : {}), ...(backoffBaseMs ? { backoffBaseMs } : {}), ...(isAncestor ? { isAncestor } : {}), alert: (k, p) => alerts.push([k, p.title]), log: { error() {} },
+    stateDir, registry: reg.fn, isEnabled: () => enabled, ...(perTargetQueues === undefined ? {} : { perTargetQueues }), managerItem, ...(approveClients ? { approveClients } : {}), ...(backoffBaseMs ? { backoffBaseMs } : {}), ...(isAncestor ? { isAncestor } : {}), alert: (k, p) => alerts.push([k, p.title]), log: { error() {} },
     run: run || (async (env, o) => { ran.push(o); o.onLine('deploying'); o.onLine('VERSION 1.2.3'); return { code: 0 }; }),
   });
   return { runner, alerts, ran, stateDir };
@@ -1020,3 +1021,87 @@ test('the pre-restart wait is capped below the hold ceiling and renews the deplo
   await runner.tick(); await until(() => reg.deploys[0].state === 'done');
   assert.ok(waited < 2000, `waited ${waited} ms: the wait must stop at holdCeilingMs - margin, not restartWaitMs`);
 }) ;
+
+// ---- TASK-276 G1: one queue per target ----------------------------------------------------------------------------
+const gated = () => { let release; const gate = new Promise((r) => { release = r; }); return { gate, release: () => release() }; };
+
+test('queue keys: server / frontend / one per host; unnamed hosts and full overlap as expected; off = the old keys', () => {
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'server' }), ['e#server']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'frontend' }), ['e#frontend']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'host', hosts: ['A', 'b'] }), ['e#host:a', 'e#host:b']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'host' }), ['e#host:*']);
+  assert.ok(keysOverlap(deployKeys({ env: 'e', scope: 'host' }), deployKeys({ env: 'e', scope: 'host', hosts: ['x'] })));
+  assert.ok(!keysOverlap(deployKeys({ env: 'e', scope: 'host', hosts: ['x'] }), deployKeys({ env: 'e', scope: 'host', hosts: ['y'] })));
+  assert.ok(!keysOverlap(deployKeys({ env: 'e', scope: 'server' }), deployKeys({ env: 'e', scope: 'host', hosts: ['x'] })));
+  for (const s of ['server', 'frontend', 'host']) assert.ok(keysOverlap(deployKeys({ env: 'e', scope: 'full' }), deployKeys({ env: 'e', scope: s, hosts: s === 'host' ? ['x'] : undefined })));
+  assert.ok(!keysOverlap(deployKeys({ env: 'e', scope: 'server' }), deployKeys({ env: 'f', scope: 'server' })));
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'host', hosts: ['x'] }, false), ['e']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'full' }, false), ['e']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'frontend' }, false), ['e#frontend']);
+});
+
+test('per target: a server deploy runs while a host deploy of the same env is running; a second server waits; full waits for all', async () => {
+  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'host', hosts: ['h1'], ref: 'h' }), dep('2', { scope: 'server', ref: 's1' }), dep('3', { scope: 'server', ref: 's2' }), dep('4', { scope: 'full', ref: 'F' })] });
+  const g = gated(); const started = [];
+  const { runner } = make(reg, { run: async (env, o) => { started.push(o.ref); o.onLine('x'); if (o.ref !== 'F') await g.gate; return { code: 0 }; } });
+  await runner.tick(); await until(() => started.length === 2);
+  assert.deepEqual(started.sort(), ['h', 's1'], 'host and server of one env run together');
+  await runner.tick(); await sleep(30);
+  assert.equal(reg.deploys[2].state, 'queued', 'same target waits');
+  assert.equal(reg.deploys[3].state, 'queued', 'full waits while any target runs');
+  g.release();
+  await until(() => reg.deploys[3].state === 'done');
+  assert.ok(started.includes('F'));
+});
+
+test('per target: a queued full is not overtaken by a later deploy that overlaps it; a disjoint host deploy still starts', async () => {
+  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'host', hosts: ['h1'], ref: 'h' }), dep('2', { scope: 'full', ref: 'F' }), dep('3', { scope: 'server', ref: 's' }), dep('4', { scope: 'host', hosts: ['h1'], ref: 'h2' })] });
+  const g = gated(); const started = [];
+  const { runner } = make(reg, { run: async (env, o) => { started.push(o.ref); o.onLine('x'); if (o.ref === 'h') await g.gate; return { code: 0 }; } });
+  await runner.tick(); await until(() => started.length === 1); await sleep(30);
+  assert.deepEqual(started, ['h'], 'the later server and host deploys do not jump the queued full');
+  g.release();
+  await until(() => reg.deploys.every((d) => d.state === 'done'));
+  assert.equal(started[1], 'F');
+});
+
+test('per target: two host deploys on different hosts run together, on a shared host they do not; other env is independent', async () => {
+  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'host', hosts: ['a'], ref: 'r1' }), dep('2', { scope: 'host', hosts: ['b'], ref: 'r2' }), dep('3', { scope: 'host', hosts: ['a', 'c'], ref: 'r3' })] });
+  const g = gated(); const started = [];
+  const { runner } = make(reg, { run: async (env, o) => { started.push(o.ref); o.onLine('x'); await g.gate; return { code: 0 }; } });
+  await runner.tick(); await until(() => started.length === 2);
+  assert.deepEqual(started.sort(), ['r1', 'r2']);
+  await sleep(30); assert.equal(reg.deploys[2].state, 'queued');
+  g.release(); await until(() => reg.deploys[2].state === 'done');
+});
+
+test('per target: same-scope deploys still coalesce (the older one ends with the newer one result)', async () => {
+  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'server', ref: 'main' }), dep('2', { scope: 'server', ref: 'main' })] });
+  const started = [];
+  const { runner } = make(reg, { run: async (env, o) => { started.push(o.ref); o.onLine('VERSION 1.2.3'); return { code: 0 }; } });
+  await runner.tick(); await until(() => reg.deploys.every((d) => d.state === 'done'));
+  assert.equal(started.length, 1);
+  assert.ok(reg.deploys.some((d) => d.coalescedInto));
+});
+
+test('perTargetQueues off: the old keys, a host deploy blocks the server deploy of its env, frontend stays on its own lane', async () => {
+  const reg = fakeRegistry({ perTarget: false, deploys: [dep('1', { scope: 'host', hosts: ['h1'], ref: 'h' }), dep('2', { scope: 'server', ref: 's' }), dep('3', { scope: 'frontend', ref: 'f' })] });
+  const g = gated(); const started = [];
+  const { runner } = make(reg, { perTargetQueues: false, run: async (env, o) => { started.push(o.ref); o.onLine('x'); await g.gate; return { code: 0 }; } });
+  await runner.tick(); await until(() => started.length === 2);
+  assert.deepEqual(started.sort(), ['f', 'h']);
+  await sleep(30); assert.equal(reg.deploys[1].state, 'queued', 'server waits behind the host deploy');
+  assert.deepEqual(Object.keys(runner.snapshot().running).sort(), ['node1-vpt', 'node1-vpt#frontend']);
+  g.release(); await until(() => reg.deploys[1].state === 'done');
+});
+
+test('perTargetQueues can be a function read on every tick', async () => {
+  let on = false;
+  const reg = fakeRegistry({ perTarget: true, deploys: [dep('1', { scope: 'host', hosts: ['h1'], ref: 'h' }), dep('2', { scope: 'server', ref: 's' })] });
+  const g = gated(); const started = [];
+  const { runner } = make(reg, { perTargetQueues: () => on, run: async (env, o) => { started.push(o.ref); o.onLine('x'); await g.gate; return { code: 0 }; } });
+  await runner.tick(); await until(() => started.length === 1); await sleep(30);
+  assert.deepEqual(started, ['h']);
+  on = true; await runner.tick(); await until(() => started.length === 2);
+  g.release(); await until(() => reg.deploys.every((d) => d.state === 'done'));
+});

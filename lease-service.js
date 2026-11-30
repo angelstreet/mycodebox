@@ -111,6 +111,14 @@ const prioRank = (p) => PRIOS.indexOf(p);
 const defaultKind = (parsed) => (parsed.length && parsed.every((r) => r.type === 'device' || r.type === 'host') ? 'host' : 'server');
 // Deploys of these two scopes touch disjoint resources (the frontend vs the hosts) and may run side by side; every other pair is exclusive.
 const independentScopes = (a, b) => (a === 'frontend' && b === 'host') || (a === 'host' && b === 'frontend');
+// Per-target deploy queues (TASK-276 G1): two running deploys of one env may overlap in time when they share no target. Targets: `server`,
+// `frontend`, one `host` per name (a host deploy naming none = every host); `full` is all of them. `perTarget` false = the old rule above.
+const deployTargets = (d) => (d.scope === 'full' ? ['server', 'frontend', 'host:*'] : d.scope === 'host' ? (d.hosts?.length ? d.hosts.map((h) => `host:${String(h).toLowerCase()}`) : ['host:*']) : [d.scope]);
+export const deploysIndependent = (a, b, perTarget = true) => {
+  if (!perTarget) return independentScopes(a.scope, b.scope);
+  const hit = (x, y) => x === y || (x.startsWith('host:') && y.startsWith('host:') && (x === 'host:*' || y === 'host:*'));
+  return !deployTargets(a).some((x) => deployTargets(b).some((y) => hit(x, y)));
+};
 // Scopes whose queued requests of one env collapse into the newest (host requests carry host lists and catch-up semantics: never merged here).
 // A host deploy coalesces only when it is an unrestricted, non-catch-up one: a request limited to `hosts` (a catch-up) may cover hosts
 // the newer one does not. A skipped host of the newer deploy still gets its own catch-up at the newer ref (owner 2026-11-02).
@@ -153,6 +161,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
   const mono = config.mono || (() => performance.now());       // heartbeat-miss, idle and ticket-poll clocks never follow the wall clock
   const cfg = {
     envs: [], ttlDefaultMin: 120, ttlMaxMin: 480, ttlCapMin: 24 * 60, reserveMs: 60 * 1000, passMax: 3, strictAgeMs: 15 * MIN, catchUpYieldMs: 10 * MIN, catchUpBlockMs: 30 * MIN, deployGateMaxMs: 10 * MIN, deployStarveMs: 30 * MIN,catchUpCooldownMs: 10 * MIN, requestKeepMs: 24 * 60 * MIN, missFactor: 3, holderCheckMs: 30 * 1000, holderDeadChecks: 2, ticketIdleMs: 90 * 1000, goneGraceMs: 2 * MIN,
+    perTargetDeploys: true,      // false = the old rule: only a frontend and a host deploy run side by side (config.perTargetDeploys may be a function)
     snapshotEvery: 200, runningMaxMin: 90, deployLeaseMin: 12, deployCeilingMin: 45,
     // Priority (owner 2026-10-20): every lease and ticket carries its holder's P0..P2 (P0 highest). A lease of priority `lowPriority` or lower is capped at
     // `lowPriorityMaxTtlMin` per claim/renew and cannot be renewed while a ticket of strictly higher priority waits on a resource it blocks (`yield`).
@@ -171,6 +180,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     idleMs: { env: 20 * MIN, server: 20 * MIN, frontend: 20 * MIN, host: 20 * MIN, device: 20 * MIN, ...(config.idleMs || {}) },
   };
   const io = cfg.io;
+  const independent = (x, d) => deploysIndependent(x, d, (typeof cfg.perTargetDeploys === 'function' ? cfg.perTargetDeploys() : cfg.perTargetDeploys) !== false);
   const journalPath = join(dir, 'journal.jsonl');
   const snapshotPath = join(dir, 'snapshot.json');
   const auditPath = join(dir, 'audit.jsonl');
@@ -515,7 +525,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
     // became startable is protected for one window, not for ever); blocked: the window is the deploy's age since ready-to-run.
     if (free) {
       // only the deploy that is NEXT to run holds the gate: not while another host deploy runs (it gates itself) or an older queued one overlaps
-      if (S.deploys.some((x) => x.id !== d.id && x.env === d.env && (x.state === 'running' ? !independentScopes(x.scope, d.scope) : x.state === 'queued' && x.scope === 'host' && x.created < d.created && (!isCatchUp(x) || x.strict) && deployTouches(x, req)))) return null;
+      if (S.deploys.some((x) => x.id !== d.id && x.env === d.env && (x.state === 'running' ? !independent(x, d) : x.state === 'queued' && x.scope === 'host' && x.created < d.created && (!isCatchUp(x) || x.strict) && deployTouches(x, req)))) return null;
       const k = `${d.id}|${touched ? touched.join(',') : '*'}`;
       if (!readySeen.has(k)) { readySeen.set(k, t); if (readySeen.size > 2000) readySeen.delete(readySeen.keys().next().value); }
       return t < readySeen.get(k) + cfg.deployGateMaxMs ? 'ready' : null;
@@ -1304,7 +1314,7 @@ export function createLeaseService({ dir, now: nowIn = Date.now, sessions, onEve
         if (d.state !== 'queued') return fail('E_INVALID', `deploy ${d.id} is ${d.state}, not queued`);
         // One deploy per scope-resource at a time. Only a frontend deploy and a host deploy are independent (frontend vs hosts,
         // disjoint lease sets); server and full stay exclusive against everything (owner 2026-11-01).
-        const other = S.deploys.find((x) => x.env === d.env && x.state === 'running' && !independentScopes(x.scope, d.scope));
+        const other = S.deploys.find((x) => x.env === d.env && x.state === 'running' && !independent(x, d));
         if (other) return fail('E_HELD', `deploy ${other.id} is already running on ${d.env}`, { running: deployView(other), holders: [] });
         // Same-scope coalescing: a newer queued deploy of the same env and scope will run instead; this one is covered when it finishes.
         const newer = coalescible(d) && S.deploys.find((x) => sameCoal(d, x) && x.state === 'queued' && x.created > d.created);

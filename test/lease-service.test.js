@@ -1173,8 +1173,8 @@ test('bug-0506a120: an uncollected reservation is released within a minute and a
 // ---- deploy queue: parallel independent scopes + same-scope coalescing (owner 2026-11-01) ------------------------------
 const qd = (h, scope, ref, o = {}) => h.svc.deploy.request({ env: 'env-a', scope, ref, agent: 'a', approved: true, ...o });
 
-test('deploy queue: a frontend deploy starts while a host deploy runs (and back); server/full/same scope stay exclusive', async () => {
-  const h = harness();
+test('deploy queue (perTargetDeploys off = old rule): a frontend deploy starts while a host deploy runs (and back); server/full/same scope stay exclusive', async () => {
+  const h = harness({ perTargetDeploys: false });
   const host = await qd(h, 'host', 'r1', { hosts: ['host-1'] });
   assert.equal((await h.svc.deploy.start({ id: host.id })).state, 'running');
   const fe = await qd(h, 'frontend', 'r2');
@@ -1187,10 +1187,32 @@ test('deploy queue: a frontend deploy starts while a host deploy runs (and back)
   assert.equal((await h.svc.deploy.start({ id: sv.id })).code, 'E_HELD', 'server waits for both');
   await h.svc.deploy.finish({ id: fe.id, status: 'done' });
   assert.equal((await h.svc.deploy.start({ id: sv.id })).code, 'E_HELD', 'still blocked by the host deploy');
-  const h2 = harness();
+  const h2 = harness({ perTargetDeploys: false });
   const s1 = await qd(h2, 'server', 'r1'); await h2.svc.deploy.start({ id: s1.id });
   const f1 = await qd(h2, 'frontend', 'r2');
   assert.equal((await h2.svc.deploy.start({ id: f1.id })).code, 'E_HELD', 'frontend does not run beside a server deploy');
+});
+
+test('deploy queue (per target, default): server runs beside a host deploy; disjoint hosts run together; overlap, same target and full stay exclusive', async () => {
+  const h = harness();
+  const host = await qd(h, 'host', 'r1', { hosts: ['host-1'] });
+  assert.equal((await h.svc.deploy.start({ id: host.id })).state, 'running');
+  const sv = await qd(h, 'server', 'r2');
+  assert.equal((await h.svc.deploy.start({ id: sv.id })).state, 'running', 'server beside a host deploy');
+  const fe = await qd(h, 'frontend', 'r3');
+  assert.equal((await h.svc.deploy.start({ id: fe.id })).state, 'running', 'frontend beside both');
+  const host2 = await qd(h, 'host', 'r4', { hosts: ['host-2'] });
+  assert.equal((await h.svc.deploy.start({ id: host2.id })).state, 'running', 'a different host is its own target');
+  const host1b = await qd(h, 'host', 'r5', { hosts: ['host-1', 'host-3'] });
+  assert.equal((await h.svc.deploy.start({ id: host1b.id })).code, 'E_HELD', 'shares host-1 with the running host deploy');
+  const sv2 = await qd(h, 'server', 'r6');
+  assert.equal((await h.svc.deploy.start({ id: sv2.id })).code, 'E_HELD', 'one server deploy at a time');
+  const full = await qd(h, 'full', 'r7');
+  assert.equal((await h.svc.deploy.start({ id: full.id })).code, 'E_HELD', 'full waits for every target');
+  for (const d of [host, sv, fe, host2]) await h.svc.deploy.finish({ id: d.id, status: 'done' });
+  assert.equal((await h.svc.deploy.start({ id: full.id })).state, 'running');
+  const sv3 = await qd(h, 'server', 'r8');
+  assert.equal((await h.svc.deploy.start({ id: sv3.id })).code, 'E_HELD', 'nothing starts beside a full deploy');
 });
 
 test('deploy queue: a leased frontend still blocks a frontend deploy even while a host deploy runs', async () => {
