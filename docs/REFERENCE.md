@@ -710,14 +710,16 @@ healthy. A check that crashes, times out or prints garbage becomes the finding `
 the full report to `~/.local/state/ghosty/daily-reports/<date>.md` (kept `keepDays`) and appends ONE line per finding to
 `manager-events.jsonl` (kind `daily`, key `daily:<key>`, title <= 80, body <= 300 ending in the report path), debounced per
 key via `daily-checks-state.json` (same text inside the window is not repeated; a key that clears is forgotten). Flags:
-`--dry-run` (report only, no event, no state), `--only <id>`. Keep repository names, term lists and customer names in the
+`--dry-run` (report only, no event, no state), `--only <id>`, `--help`. `--help` prints the usage and runs nothing; an unknown
+argument or `--only` without an id exits 2 and runs nothing (2026-11-30: a `--help` call started a real run). Keep repository names, term lists and customer names in the
 private config and check scripts, never in this repo.
 
 **Dated tasks (`scripts/dated-tasks-check.js`, 2026-11-30).** Built into the runner. The private
 `<state>/dated-tasks.json` is `{tasks: [{id, due: "YYYY-MM-DD", title, body, command?}]}`. From `due` (the Zurich date) a task is
 the finding `daily:dated:<id>`, so the manager is woken without having to remember it; it stays a finding, debounced as above,
 until its row is removed. `command` runs only on a due task, and its output goes in the daily report. A row that cannot be read
-is a finding too. List the rows with `node scripts/dated-tasks-check.js` (`--today <date>` previews another day; it runs the
+is a finding too. A task line deferred to a date ("A line that waits on a date" below) that has come is the finding
+`daily:dated:deferred:<task>:<line>`, until a tester has passed or reopened it. List the rows with `node scripts/dated-tasks-check.js` (`--today <date>` previews another day; it runs the
 commands due then). Missing summaries are counted by `scripts/summary-gap-count.js` (`--since`), which leaves out only the
 testers' drill folders in `/tmp` and prints the numbers before and after.
 
@@ -2035,7 +2037,7 @@ a verdict for a request with no row is taken from its own tester (`tester-<id ta
 a passed line next to another bug left the reopen open), never by a deploy or a live match alone. The line must have the same number
 and the same wording as in the reopening run (a later round has its own "line 1"); a plain `found-bug` closes nothing, and neither
 does a reopen recorded before this change, or one from a rebuilt row (no wording kept: only a `pass`). With two lines reopened,
-each closes on its own. `--passed` is refused on `pass` and `reopen`, and for a number that is not a line of the brief. `reopen --line` takes one line number of the brief the same way (2026-11-30: a typo saved
+each closes on its own. A pass leaves the reopen of a line that was deferred when it was given. `--passed` is refused on `pass` and `reopen`, and for a number that is not a line of the brief. `reopen --line` takes one line number of the brief the same way (2026-11-30: a typo saved
 no wording, so `--passed` could not close it); a run with no recorded lines checks the number's form only. manager.json `testerWorker`: `{ "mode": "dry" | "live" | "off",
 "dirs": { "<repo>": "<main checkout>" }, "model": "sonnet", "liveRepos": ["<repo>"] }`; with `liveRepos`, `live` applies to those
 repos only and the others stay `dry`. Read live (no restart: the file is parsed again when it changes). Default `dry`: one row per due request with `wouldStart`, nothing
@@ -2056,6 +2058,19 @@ its parts, but they are what it tests. For a tester this worker started live, th
 also on `reopen` with a failed line or "failed" wording. With no verdict, or another one named, the tester is told once. The
 closing review and the other done rules still apply. A later round of that session (approved suggestions) is judged by its own
 lines, and every other session as before. Tests: `test/tester-worker.test.js`.
+
+**A line that waits on a date (2026-11-30).** A "Done when" line that cannot pass before a date (a week of live data) is deferred, so it
+stops starting reopens that no one can fix. Only the manager agent or the owner (dashboard origin; there is no button for it) may do it: `POST /api/tester/defer`,
+from a terminal `scripts/tester-defer --request <int id of a tester run> --line <n> --until <YYYY-MM-DD> --why "<what it
+waits for>" --by manager-agent`, or `--clear` instead of `--until` / `--why`. A command run in the developer's or a tester's tmux
+session is refused (`by` and the session name are what the caller says, as on the other manager routes: the server has no login).
+The date is after today and at most 90 days away, in Europe/Zurich. A deferral belongs to the line's number and
+wording. It is a `deferred` row on the task (tasks.jsonl).
+- Before the date: the brief marks the line `DEFERRED`, a reopen for it is refused (also by a tester already working), an open tester
+  reopen of it does not hold the developer's done, and a pass does not close it. A run with every line deferred starts no tester.
+- From the date: the line counts again and an earlier reopen of it that nothing closed is open again. The next deploy's tester tests
+  it. If no tester of the task has started since the date, an hourly server tick starts one (request `<int id>-due-<date>`, same mode
+  rules, the original lines). The daily dated-tasks check reports the line to the manager until a tester has passed or reopened it.
 
 ## Code review trial (owner 2026-11-29)
 

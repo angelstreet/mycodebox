@@ -19,6 +19,7 @@
 //
 // Flags: --dry-run  run the checks, write the report, but append no event and keep no state
 //        --only <id>  run a single check (state is not updated)
+//        --help, -h   print the usage and stop. Any other argument stops with exit 2: nothing runs on a mistyped call.
 // No dependencies, no AI calls.
 
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, rmSync } from 'node:fs';
@@ -107,9 +108,27 @@ export function shouldWake(ev, prev, now, debounceHours) {
 
 function loadState(p) { try { const s = JSON.parse(readFileSync(p, 'utf8')); return { events: s.events || {} }; } catch { return { events: {} }; } }
 
+export const USAGE = `usage: node scripts/daily-checks.js [--dry-run] [--only <check id>] [--help]
+  (no option)   run every check, write the report, wake the manager for findings, keep the state
+  --dry-run     run the checks and write the report; no event, no state
+  --only <id>   run one check; the state is not updated (it can still wake the manager: add --dry-run to avoid that)
+  --help, -h    print this and run nothing`;
+
+// Pure -> { dryRun, only, help } | { error }. Every argument must be known: "--help" once started a real run (2026-11-30).
+export function parseArgs(argv) {
+  const o = { dryRun: false, only: null, help: false };
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--dry-run') o.dryRun = true;
+    else if (argv[i] === '--help' || argv[i] === '-h') o.help = true;
+    else if (argv[i] === '--only') { const id = argv[++i]; if (!id || id.startsWith('-')) return { error: '--only needs a check id' }; o.only = id; }
+    else return { error: `unknown option ${argv[i]}` };
+  }
+  return o;
+}
+
 export async function run({ home = homedir(), now = Date.now(), argv = process.argv.slice(2), out = console.log } = {}) {
-  const dryRun = argv.includes('--dry-run');
-  const only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null;
+  const { dryRun, only, help, error } = parseArgs(argv);
+  if (error || help) throw new Error(error || 'help asked: nothing to run');
   const stateDir = join(home, '.local/state/ghosty');
   const reportsDir = join(stateDir, 'daily-reports');
   const statePath = join(stateDir, 'daily-checks-state.json');
@@ -195,5 +214,8 @@ export async function run({ home = homedir(), now = Date.now(), argv = process.a
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  run().catch((e) => { console.error('daily-checks failed:', e); process.exit(1); });
+  const args = parseArgs(process.argv.slice(2));
+  if (args.error) { console.error(`daily-checks: ${args.error}\n${USAGE}`); process.exitCode = 2; }
+  else if (args.help) console.log(USAGE);
+  else run().catch((e) => { console.error('daily-checks failed:', e); process.exit(1); });
 }

@@ -35,6 +35,26 @@ export function summarize(task, events) {
 
 const sameLine = (a, b) => !!a && String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
 
+// A "Done when" line that only waits on a date (2026-11-30): the manager or the owner defers it. A row is `deferred` { line, lineText,
+// until }, the latest one per line number and wording counts, `until: null` removes it. Before that day (Europe/Zurich) the line is not
+// tested and cannot reopen; from that day it is a line like any other, and an earlier reopen of it that nothing closed is open again.
+export const DEFER_MAX_DAYS = 90;
+export const deferDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(ms);
+const has = (list, line, text) => (list || []).some((p) => p.line === String(line) && sameLine(p.text, text));
+
+export function deferralsOf(events) {
+  const latest = new Map();
+  for (const e of events) if (e.kind === 'deferred' && e.line && e.lineText) latest.set(`${e.task}|${e.line}|${e.lineText.replace(/\s+/g, ' ').trim()}`, e);
+  return [...latest.values()].filter((e) => e.until);
+}
+
+// Pure: deferrals whose day has come and that no tester has looked at since (passed it, or reopened it again)
+export function dueDeferrals(events, today) {
+  return deferralsOf(events).filter((d) => today >= d.until && !events.slice(events.indexOf(d) + 1).some((e) => e.task === d.task
+    && ((e.kind === 'tested' && (has(e.passed, d.line, d.lineText) || has(e.covered, d.line, d.lineText)))
+      || (e.kind === 'reopened' && e.cause === 'tester' && e.line === d.line && sameLine(e.lineText, d.lineText)))));
+}
+
 export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
   const file = join(stateDir, FILE_NAME);
   const seen = new Set();   // done lines already recorded (same task + line): the done check sees one turn many times
@@ -49,6 +69,9 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
     file, record, read,
     history: (task) => read().filter((e) => e.task === task),
     summary: (task) => summarize(task, read()),
+    // the lines of a task that are deferred today
+    deferred: (task) => deferralsOf(read().filter((e) => e.task === task)).filter((d) => deferDay(now()) < d.until),
+    everDeferred: (task) => read().some((e) => e.task === task && e.kind === 'deferred'),
     // the done line of a session's task, once per distinct line
     done(task, { session, line, kind }) {
       if (!isTaskId(task)) return null;
@@ -72,14 +95,16 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
       for (const e of read()) {
         if (e.task !== task) continue;
         if (e.kind === 'reopened') open.push(e);
-        else if (e.kind === 'tested' && e.verdict === 'pass') open = [];
+        // (a pass says nothing about the lines it was told were deferred: their reopen stays)
+        else if (e.kind === 'tested' && e.verdict === 'pass') open = open.filter((o) => o.cause === 'tester' && o.lineText && has(e.deferred, o.line, o.lineText));
         // a tester's reopen is closed by a tester pass (the next deploy starts a new tester), or by a tester that records that same line
         // as passed next to another verdict (found-bug): same number and wording, since a later round has a "line 1" of its own
         else if (e.kind === 'tested') open = open.filter((o) => !(o.cause === 'tester' && o.lineText && (e.passed || []).some((p) => p.line === o.line && sameLine(p.text, o.lineText))));
         // the others also by a good deploy
         else if ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed')) open = open.filter((o) => o.cause === 'tester' || (e.kind === 'lane' && e.request === o.request));
       }
-      return open.at(-1) || null;
+      const waiting = this.deferred(task);
+      return open.filter((o) => !(o.cause === 'tester' && o.lineText && waiting.some((d) => d.line === o.line && sameLine(d.lineText, o.lineText)))).at(-1) || null;
     },
     // the running version after a deploy (step 2): verdict match | mismatch | unknown | failed (a self-deploy restart that failed)
     live(r, { verdict, running = null, reason = null, hosts = null } = {}) {
