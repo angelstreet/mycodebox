@@ -1,0 +1,77 @@
+// Stage 5 tester: may a later merge of a task go without a tester (2026-11-30)? Only when every line that is not deferred has passed,
+// no tester is still out since that pass, and the merge changes none of the lines the tested merges wrote. Any doubt starts one.
+import { execFile } from 'node:child_process';
+
+const key = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+
+// Pure: the task's events in order -> the request of the latest pass when every wanted line stands passed, else null. A pass is voided
+// for a line by a later hold, deferral or tester reopen of it; any other reopen after the latest pass voids all of them.
+export function standingPass({ lineTexts = [], deferred = [], events = [], runs = [] } = {}) {
+  const wanted = lineTexts.map((text, i) => ({ text: key(text), n: String(i + 1) })).filter((l) => !deferred.some((d) => d.line === l.n));
+  const passed = new Set();
+  let last = null;
+  for (const e of events) {
+    if (e.kind === 'tested') {
+      const all = e.verdict === 'pass' ? e.covered || (runs.find((x) => x.kind === 'run' && x.request === e.request)?.lineTexts || []).map((text) => ({ text })) : [];
+      const now = [...all, ...(e.passed || [])];
+      for (const l of now) passed.add(key(l.text));
+      if (now.length) last = e.request;
+    } else if (e.kind === 'held') for (const l of e.lines || []) passed.delete(key(l.text));
+    else if (e.kind === 'deferred' && e.until) passed.delete(key(e.lineText));
+    else if (e.kind === 'reopened') {
+      if (e.cause === 'tester' && e.lineText) passed.delete(key(e.lineText));
+      else passed.clear();
+    }
+  }
+  return last && wanted.length && wanted.every((l) => passed.has(l.text)) ? last : null;
+}
+
+const run = (cwd, args) => new Promise((resolve, reject) => execFile('git', args, { cwd, timeout: 30000, maxBuffer: 32 * 1024 * 1024 },
+  (err, out) => (err ? reject(err) : resolve(String(out)))));
+
+// docs and tests change no behaviour a tester looks at on live dev (and the release notes are touched by almost every merge)
+const CODE = ['--', '.', ':(exclude)docs', ':(exclude)test', ':(exclude,glob)**/*.md'];
+const MAX_HUNKS = 400;
+
+// -> { related: false, why } | { related: true, why } ; throws when git cannot tell (the caller then starts a tester).
+// "Touches" = changes or removes a line a tested merge wrote, or inserts between two such lines (at a file's end: after one).
+export async function touchesTested({ cwd, mergeSha, passSha, testedShas = [], git = run }) {
+  const has = (a, b) => git(cwd, ['merge-base', '--is-ancestor', a, b]).then(() => true, (e) => { if (e.code === 1) return false; throw e; });
+  const tested = new Set();
+  for (const t of new Set([...testedShas, passSha])) {
+    if (!await has(t, passSha)) continue;   // merged after the pass: not what was tested
+    for (const c of (await git(cwd, ['rev-list', `${t}^1..${t}`])).split('\n').filter(Boolean)) tested.add(c);
+  }
+  if (!tested.size) throw new Error('no tested commits found');
+  if (await has(mergeSha, passSha)) throw new Error('the merge is already part of what was tested');
+  const range = [`${mergeSha}^1`, mergeSha];
+  if ((await git(cwd, ['diff', '--numstat', '--no-renames', ...range, ...CODE])).split('\n').some((l) => l.startsWith('-\t-\t'))) throw new Error('a binary file changed');
+  const diff = await git(cwd, ['-c', 'core.quotepath=off', 'diff', '-U0', '--no-renames', '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', ...range, ...CODE]);
+  const hunks = [];
+  let file = null, header = false;
+  for (const l of diff.split('\n')) {
+    if (l.startsWith('diff --git ')) { header = true; file = null; continue; }
+    if (header && l.startsWith('--- ')) { file = l === '--- /dev/null' ? null : l.slice(6).replace(/\t$/, ''); continue; }
+    const h = /^@@ -(\d+)(?:,(\d+))? /.exec(l);
+    if (h) { header = false; if (file) hunks.push({ file, at: Number(h[1]), n: h[2] === undefined ? 1 : Number(h[2]) }); }
+  }
+  if (hunks.length > MAX_HUNKS) throw new Error(`${hunks.length} changed places, too many to check`);
+  const blames = new Map();   // file -> the commit of each line before the merge
+  for (const h of hunks) {
+    if (!blames.has(h.file)) {
+      const out = await git(cwd, ['blame', '--porcelain', range[0], '--', h.file]);
+      const lines = [];
+      for (const m of out.matchAll(/^([0-9a-f]{40,}) \d+ (\d+)/gm)) lines[Number(m[2]) - 1] = m[1];
+      blames.set(h.file, lines);
+    }
+    const lines = blames.get(h.file), mine = (i) => tested.has(lines[i - 1]);
+    let hit;
+    if (h.n) hit = Array.from({ length: h.n }, (_, i) => h.at + i).some(mine);
+    else {
+      const around = [h.at, h.at + 1].filter((i) => i >= 1 && i <= lines.length);
+      hit = around.length > 0 && around.every(mine);
+    }
+    if (hit) return { related: true, why: `it changes tested code in ${h.file} near line ${h.at}` };
+  }
+  return { related: false, why: `it changes no line the tested merges wrote (${hunks.length} changed places in ${blames.size} existing files)` };
+}
