@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **No 60 s hold for VirtualPyTest integrations, and a way to count what it costs** — the live config has had `settleMs: 0` since 2026-11-29; a test now pins that it removes the hold on a re-send too, and `scripts/hold-extra-runs.js` counts the extra lane runs and extra pushes since then · area: integration lane
+
 - **The "queued message not sent" notice also goes out with no restart** — the queue removes a message as soon as it has typed it, so the notice stayed silent outside restart recovery · area: sessions
 
 - **The integration lane no longer waits to test** — one of the two big-test places is now kept for the lane; on 2026-11-30 it had waited up to 8 minutes for a session's test run before testing a change. The limit of two big runs is unchanged, so sessions' own big runs now go one at a time · area: integration
