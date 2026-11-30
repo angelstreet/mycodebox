@@ -45,6 +45,12 @@ export function isLoopWaiting(status) {
   );
 }
 
+// A manager-started session stopped on a step only the owner can do (status.ownerStep, owner-step.js). A live prompt and open
+// suggestions are the manager's to answer, and so is a line the needs-owner check judged technical (status.ownerStop), unless a
+// question for it was filed.
+const isOwnerStep = (st) => !!(st.managerStarted && st.ownerStep && !st.acceptedFinal && st.state !== 'working' && st.state !== 'waiting' && st.state !== 'offline'
+  && st.suggestions?.state !== 'open' && (st.ownerStep === 'ask' || !st.ownerStop || st.ownerStop === 'owner'));
+
 // Display state of one session given its raw status row.
 export function displayState(status) {
   let s = (status && status.state) || 'offline';
@@ -55,7 +61,9 @@ export function displayState(status) {
   if (s !== 'waiting' && s !== 'offline' && !accepted && status && status.stall && status.stall.case === 'needs_manager') s = 'manager';
   // Opus is answering its suggestions (suggestion-triage.js, owner 2026-11-27): it reads as working, not stuck and not the owner's turn; it is told within minutes.
   if (status?.suggestions?.state === 'triaging' && s !== 'offline' && status.state !== 'waiting') return 'working';
-  // A session the manager started never needs the owner (manager-owned.js): its prompt, needs-owner line or open suggestions read as the manager's turn.
+  // Its stop is a step only the owner can do (owner 2026-11-30): it reads 'needs you'. 'manager' means the manager has something left to do.
+  if (status && isOwnerStep(status)) return 'waiting';
+  // Anything else of a session the manager started is the manager's: its prompt, technical needs-owner line or open suggestions.
   if (status?.managerStarted && s !== 'offline' && (s === 'waiting' || (s !== 'working' && (status.suggestions?.state === 'open' || (!accepted && status.stall?.status === 'needs-owner'))))) return 'manager';
   // A finished turn that still waits on a scheduled wakeup (/loop, ScheduleWakeup) or on background tasks is not "done": it shows as working (green)
   if (s === 'done' && isLoopWaiting(status)) s = 'working';

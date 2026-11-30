@@ -485,6 +485,7 @@ export const TMP_PREFIXES = [
   'ghosty-sessusage-',
   'diskfull-',
   'dirs-scan-',
+  'git-info-',
   'altscroll-',
   'viewersnap-',
   'side-panel-',
@@ -740,6 +741,7 @@ export const TMP_PREFIXES = [
   'voice-push-',
   'vpt-lease-test-',
   'ghosty-tbr-',
+  'test-run-queue-',
 ];
 // lane:union-list-end
 export const TMP_MAX_AGE_MS = 2 * 3600e3, TMP_MAX_REMOVALS = 2000, TMP_BUDGET_MS = 20000;

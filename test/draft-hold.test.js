@@ -152,3 +152,11 @@ test('pane-draft.js: 0 only when the box holds typed text', () => {
   assert.equal(run('❯\u00a0my half written note'), 0);
   assert.equal(run('❯\u00a0'), 1);
 });
+
+test("a manager send is held while Claude's command list is open under the box", async () => {
+  const queue = createSendQueue({ file: join(tmp('draft-hold-'), 'send-queue.json') });
+  const pane = [RULE, '❯ /m', RULE, ...Array.from({ length: 22 }, (_, i) => `    /sample-${i}   Example command`)].join('\n');
+  const hold = createDraftHold({ hasDraft: async () => !!typedDraft(pane), queue });
+  assert.equal((await hold.text('s', { by: 'manager-agent', keys: 'go on' })).held, 'draft');
+  await assert.rejects(hold.key('s', 'Enter', 'manager-agent'), { status: 409, reason: 'draft' });
+});

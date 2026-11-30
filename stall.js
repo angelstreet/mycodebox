@@ -120,6 +120,27 @@ const CLAUDE_TURN_DONE = /^\s*[✻✶✳✢✽]\s+\S+ for \d+\s*[smh]/;
 // A line that means a new turn runs or ran after the marker: the owner's prompt or a menu cursor, a tool call, a spinner.
 const NEW_TURN = /^\s*[❯›>]\s*\S|^\s*[⏺●•]\s+(?:[A-Za-z_][\w.:-]*\(|Calling\b)|^\s*⎿|^\s*[✻✶✳✢✽*·]\s+\S+…|esc to interrupt|^\s*[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s/i;
 const NOTICE_SCAN = 120;   // lines looked back for the marker: notices are a few short paragraphs
+// MiniMax (mcode) draws its task list between the conversation and the input box. The list's current item starts with "●", the reply
+// bullet, so the reader showed the bar as the newest reply (owner 2026-11-30). -> where that panel starts in lines[0, end), else end.
+const PANEL_FOOT_RE = /^\s*[◐◓◑◒]\s*Tasks · [^\n]*(?:\/tasks details|\b(?:background|agents?) active\b)|\b\d+\/\d+ done · \d+ pending · Ctrl\+T\b/;
+const PANEL_ROW_RE = /^\s*(?:[✓✔●○◌◐◓◑◒✗✘☐☒]\s|…\s*\+\d+ more\b)/;
+const PANEL_NEAR = 6;   // the spinner and blank rows may sit under the panel
+export function todoPanelStart(lines, end = lines.length) {
+  let foot = end - 1;
+  while (foot >= 0 && foot >= end - PANEL_NEAR && !PANEL_FOOT_RE.test(lines[foot])) foot--;
+  if (foot < 0 || foot < end - PANEL_NEAR) return end;
+  let start = foot;   // up to the blank row above: the highest list row in that block (an item's wrapped second row lies between)
+  for (let i = foot - 1; i >= 0 && String(lines[i]).trim(); i--) if (PANEL_ROW_RE.test(lines[i]) || PANEL_FOOT_RE.test(lines[i])) start = i;
+  return start;
+}
+
+// MiniMax's tool rows ("├ • Ran …", "└ • Edited …") under its last text. -> where that trailing run (blank rows included) starts, else end.
+export function mcodeToolsStart(lines, end = lines.length) {
+  let start = end;
+  for (let i = end - 1; i >= 0 && (!String(lines[i]).trim() || /^\s*[├└]\s*•\s/.test(lines[i])); i--) if (String(lines[i]).trim()) start = i;
+  return start;
+}
+
 // End index (exclusive) of `lines[0, end)` with trailing notice paragraphs (blank-line separated) removed.
 export function noticeEnd(lines, end = lines.length) {
   for (;;) {

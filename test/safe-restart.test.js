@@ -62,7 +62,7 @@ if (command === 'systemctl') console.log('0');
   }
   const result = spawnSync('/bin/bash', [resolve('scripts/safe-restart.sh'), ...args], {
     env: { PATH: `${dir}:/usr/bin:/bin`, LANG: 'C.UTF-8', GHOSTY_STATE_DIR: dir, UI_REVIEW_STATE_DIR: dir, FAKE_DIR: dir,
-      GHOSTY_URL: 'http://localhost:7777', GHOSTY_LANE_YOUNG_S: '0', ...env }, encoding: 'utf8', timeout: 60000,   // several fake commands start per wait loop; 5 s was too tight under a loaded run
+      GHOSTY_URL: 'http://localhost:7777', GHOSTY_LANE_YOUNG_S: '0', ...env }, encoding: 'utf8', timeout: 240000,   // several fake commands start per wait loop; a hold test of ~100 polls passed 60 s at load 28-32 (2026-11-30)
   });
   assert.ifError(result.error);
   let calls = [];
@@ -215,6 +215,34 @@ test('T21: unreachable API refuses with a visible reason and runs nothing, even 
     assert.equal(r.calls.filter(([c]) => c !== 'curl' && c !== 'date').length, 0, 'no sleep, sudo or systemctl');
   }
 });
+test('one unanswered poll after a good one does not end a --wait: it is retried, then rechecked', (t) => {
+  const busy = response(snapshot({ running: { test: 'test-deploy' } }));
+  const r = invoke(t, [busy, { code: 28, body: '' }, response()], ['--wait', '5']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /did not answer, trying again \(1 of 3\)/);
+  assert.match(r.stderr, /waited \d+ min in all before the restart/);
+  assert.equal(restarts(r).length, 1);
+});
+
+test('an API that stops answering is given up after 3 retries, never read as idle; without --wait there is no retry', (t) => {
+  const busy = response(snapshot({ running: { test: 'test-deploy' } }));
+  const r = invoke(t, [busy, { code: 28, body: '' }], ['--wait', '5']);
+  assert.equal(r.status, 2, r.stderr);
+  assert.equal(r.calls.filter(([c]) => c === 'curl').length, 5);
+  assert.equal(restarts(r).length, 0);
+  const once = invoke(t, [response(), { code: 28, body: '' }]);
+  assert.equal(once.status, 2, once.stderr);
+  assert.equal(once.calls.filter(([c]) => c === 'sleep').length, 0);
+  assert.equal(restarts(once).length, 0);
+});
+
+test('the 3 retries are in a row: an answer in between starts the count again', (t) => {
+  const busy = response(snapshot({ running: { test: 'test-deploy' } })), miss = { code: 28, body: '' };
+  const r = invoke(t, [busy, miss, miss, miss, busy, miss, miss, miss, response()], ['--wait', '10'], 0, { env: { FAKE_FRESH: '1' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(restarts(r).length, 1);
+});
+
 test('T21: a stale or malformed snapshot while waiting is unknown, not busy: no retry, exit 2', (t) => {
   for (const body of [snapshot({ at: NOW - 60001 }), snapshot({ at: '1791201600000' }), snapshot({ at: 1e400 }), '', snapshot({ ok: 'true' })]) {
     const r = invoke(t, [response(body)], ['--wait', '1']);

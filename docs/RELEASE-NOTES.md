@@ -7,6 +7,26 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A session waiting on something is no longer left unwoken after a short last turn** — a pane ending on `STATUS: waiting` read as idle, which silently dropped its wake; it now counts as a finished turn, and any wake dropped before it was sent leaves a `parked_wake_dropped` record the daily health check counts · area: manager
+- **A half-typed Claude command is no longer submitted by a manager or automatic send** — with the command list open under the box (after `/` or `/m`), the dashboard saw no unsent text and sent its own message on top of it. The text is now held whatever the list's height · area: dashboard
+
+- **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing tests from pytest runs, re-runs them on main alone and, when they fail there as well, returns the branch as "main is red" and queues it again after the next merge; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
+
+- **The session that started a session for you can close it again** — a session started at your request could be closed only by you, even when its starter had opened it by mistake (2026-11-30: a review started on the wrong model). Its own starter may now close it too; any other agent is still refused · area: sessions
+
+- **"Needs manager" now means the manager has something left to do** — a step only you can do (your own sign-in or install, or an open owner question) reads "needs you" and is in your needs-you list, also for a session the manager started; a question for such a step is no longer refused as a request for a stored value · area: sessions
+
+- **A working MiniMax session keeps its last reply** — with tool rows under it, the reader said "no reply yet" · area: reader
+
+- **A switch for the tester skip** — skipping a repeat tester after an unrelated later merge can now be turned off with a live setting (`testerWorker.skipUnrelated: "off"`), with no code change or restart · area: harness
+
+- **The MiniMax task bar is no longer shown as a reply** — the reader showed MiniMax's task list and "Tasks · N background active" as the newest reply, hiding the conversation under "last reply only" · area: reader
+
+- **Waiting test runs take turns** — a freed test slot went to whoever checked first, so one run waited 2 hours while later ones got in; waiting runs now get it in the order they came · area: tests
+
+- **Less CPU for session Git details and the done check** — the session list re-reads a folder's repo, branch and changed-files mark every 30 s instead of every 10 s (a new folder is still read at once) and reads each repository's remote address once, again only when its Git config changes; these values are for display, and deploy, merge and cleanup guards still run their own Git reads. The done check lists a repository's branches with one Git call instead of up to two per word. Also fixed: a repository with no remote showed no project or branch, and a failed Git read wiped what was already known. · area: dashboard
+
+- **One way to measure the dashboard's disk reading, and a restart wait no longer ends on one slow answer** — `node scripts/disk-reads.js` counts all real files over several windows, drops windows with a restart and says pass or fail against a limit. A waiting restart retries an unanswered check up to 3 times, and its log shows each wait's time and the total. · area: harn
+
 - **A running session with a shell and a monitor stays green** — the footer "1 shell, 1 monitor" was not read as running work, so such a session turned grey while its tests ran · area: status
 
 - **An automatic message is no longer shown as yours** — the go-ahead on a minor choice ("The owner's rule …"), the lane hand-off line and the new-session brief showed in the owner's blue when no send was on record, and the go-ahead was kept as something the owner said, which can count as a reply to an open question; their fixed openings now mark them in the reader, terminal and side panel, whatever typed them · area: reader

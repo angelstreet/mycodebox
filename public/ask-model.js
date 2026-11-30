@@ -14,6 +14,7 @@
 
 // ---------- queue ----------
 import { needsOwner, parseQuestionForm, parseMultiReply, formatMultiAnswer, clip } from './buttons.js';
+import { displayState } from './state.js';
 
 // Same predicate renderAttention() (NEEDS YOU strip) uses: a waiting session, or a finished one whose
 // closing question the AI reviewer sent to the owner (triage done / skipped / error, not pending).
@@ -27,9 +28,11 @@ export function isManagerOperationalStop(st) {
 }
 export function isOwnersTurn(st) {
   if (!st || st.hidden) return false;   // a standby manager in shadow (failover state claude) is invisible
-  if (st.managerStarted) return false;
+  // The manager started it, so the manager answers it, except a step only the owner can do (owner 2026-11-30: "if it needs me should see
+  // needs-owner and need you"). With a question already filed ('ask') the list holds that question (unattachedAsks), not a second row.
+  if (st.managerStarted) return st.ownerStep === 'line' && st.state === 'done' && displayState(st) === 'waiting';
   if (st.ownerStop === 'pending' || st.ownerStop === 'manager' || st.ownerStop === 'proceed') return false;   // a needs-owner stop Opus is checking, a technical one the manager answers, or a minor one the session goes on with (owner-stop-triage.js)
-  if (st.suggestions?.state === 'triaging' && st.state !== 'waiting') return false;   // Opus is answering its suggestions (suggestion-triage.js)   // the manager started it, so the manager answers it; what only the owner may decide comes as the manager's own ask (manager-owned.js)
+  if (st.suggestions?.state === 'triaging' && st.state !== 'waiting') return false;   // Opus is answering its suggestions (suggestion-triage.js)
   // open suggestions never open a popup or fill NEEDS YOU (owner 2026-11-27): they are a quiet chip (parked-view.js), a yes / no each
   if (isManagerOperationalStop(st)) return false;
   if (st.stall?.escalatedTo === 'manager') return false;   // a lease or deploy stop is the manager's, never the owner's (ops-ask.js)
