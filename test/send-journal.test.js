@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createSendJournal, boxContent, matchDraft, promptDraft, queueEventOf, tellUnsent } from '../send-journal.js';
+import { createSendJournal, boxContent, matchDraft, promptDraft, typedDraft, queueEventOf, tellUnsent } from '../send-journal.js';
 import { createPendingWakes } from '../pending-wakes.js';
 import { confirmDelivered, verifyDelivered } from '../send-verify.js';
 import { createManagerEvents } from '../manager-events.js';
@@ -287,4 +287,15 @@ test('unsent notice: the kept wake reaches an idle sender once, and the server s
       assert.equal(told.length, outcome === 'edited' && queued ? 1 : 0, `${outcome} ${queueId} ${queued}`);
     }
   }
+});
+
+test('a draft is seen on the live pane, whatever the session status knows (bug-959ac0b2)', () => {
+  const rule = '─'.repeat(40);
+  const pane = (...box) => ['Welcome', rule, ...box, rule, '  ? for shortcuts'].join('\n');
+  assert.equal(typedDraft(pane('❯\u00a0words a person typed')), 'words a person typed');
+  assert.equal(typedDraft(pane('❯\u00a0', '  second row only')), 'second row only');
+  assert.ok(typedDraft(pane('❯\u00a0first row', ...Array(20).fill('  more'))));   // taller than stall.js looks
+  assert.equal(typedDraft(pane('❯\u00a0')), null);
+  assert.equal(typedDraft(pane('❯\u00a0\x1b[2mTry "fix the tests"\x1b[0m')), null);
+  assert.equal(typedDraft(pane('❯\u00a0Try "fix the tests"')), null);
 });

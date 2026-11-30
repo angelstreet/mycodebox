@@ -8,6 +8,11 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **The sender is told when a queued message is dropped** — if someone adds to a half-delivered queued message it is never sent; the manager or the sending session now gets a notice naming the target and the message, and the dashboard feed records it · area: sessions
 
+- **A queued or automatic message no longer sends what you were typing** — in a new or busy session, your half-written text is now seen and the message waits until the box is empty · area: sessions
+
+- **A test copy of the dashboard no longer reaches the real lab reservation list** — with a fake list configured, the lease reads and releases, the bug intake, the bug drain a blocking bug starts and the lease statistics now use the fake or nothing · area: leases
+- **A tester now gets the task's whole Goal and "Done when" lines** — lines wrapped over several lines in a brief were cut at the first one, so a tester could pass a check it had only half read. A rule line that ran a command while the brief was written, and lost a word, is fixed too · area: sessions
+
 - **A tester can end done after a reopen verdict** — the status check read the tested task's lines as the tester's own, so a correct reopen could never close; it now goes by the recorded verdict · area: sessions
 
 - **An unsent queued message is no longer recorded as delivered** — when an interrupted send stays in the input box (a person added to it, or Enter did not take), the log now says unsent · area: sessions

@@ -152,7 +152,7 @@ export function createLeaseNudge({ stateDir, getInputs, sessionOf = () => null, 
         const rec = { at: new Date(t).toISOString(), by: n.waiter ? 'lease-watchdog' : 'lease-nudge', leaseId: n.leaseId, ...(n.ticketId ? { ticketId: n.ticketId } : {}), agent: n.agent, session: n.session, env: n.env, reasons: n.reasons, waitedMin: n.waitedMin, via: n.session ? 'session' : 'event', dryRun: m !== 'live' };
         if (m === 'live') {
           if (n.session) {
-            if (!canSend(n.session)) {   // working, a draft, a menu: try again on the next tick
+            if (!(await canSend(n.session))) {   // working, a draft, a menu: try again on the next tick
               // bug-988c4f48: say why a waiter's line was late: the chat could not take it (journaled once per cooldown, audit only)
               const dk = `${n.key}|deferred`;
               if (t - (last.get(dk) || 0) >= COOLDOWN_MS) {

@@ -1,5 +1,5 @@
 // Lease registry reader for ghosty: `vpt-lease list --json` (leases with ttlLeftMin, active deploys, waiters), cached 15 s.
-// `run(args)` is injected (default: ssh proxmox); returns {code, stdout, stderr}.
+// `run(args)` is injected (default: DEPLOY_REGISTRY, else ssh proxmox); returns {code, stdout, stderr}.
 import { execFile } from 'node:child_process';
 import { join, resolve as resolvePath } from 'node:path';
 import { userInfo } from 'node:os';
@@ -20,12 +20,35 @@ export function registryRefused(env = process.env) {
 }
 
 
+// DEPLOY_REGISTRY is the registry whenever it is set: it lifts the refusal above, so a reader that still ran ssh would reach the
+// real one from a test. null = not set. A value that is no command throws: never fall back to ssh.
+export function customRegistry(env = process.env) {
+  if (!env.DEPLOY_REGISTRY) return null;
+  let a = null;
+  try { a = JSON.parse(env.DEPLOY_REGISTRY); } catch {}
+  if (!Array.isArray(a) || !a[0] || !a.every((s) => typeof s === 'string')) throw new Error('DEPLOY_REGISTRY is not a JSON command array');
+  return a;
+}
+
+// The command in place of the installed `vpt-lease` client, which reaches the real registry: the fake one when set, the client only
+// where the real registry is allowed. Throws otherwise. Every script that would run the client for the dashboard goes through this.
+export function leaseClientArgv(env = process.env) {
+  const custom = customRegistry(env);
+  if (custom) return custom;
+  const refused = registryRefused(env);
+  if (refused) throw new Error(refused);
+  return ['vpt-lease'];
+}
+
 const SAFE = /^[A-Za-z0-9_.\/:@=+-]+$/;
 export function sshRun(args) {
   const refused = registryRefused();
   if (refused) return Promise.resolve({ code: 1, stdout: '', stderr: refused });
+  let custom;
+  try { custom = customRegistry(); } catch (e) { return Promise.resolve({ code: 1, stdout: '', stderr: e.message }); }
   const cmd = `~/bin/vpt-lease ${args.map((s) => (SAFE.test(s) ? s : `'${String(s).replace(/'/g, `'\\''`)}'`)).join(' ')}`;
-  return new Promise((resolve) => execFile('ssh', ['-o', 'ConnectTimeout=3', '-o', 'BatchMode=yes', 'proxmox', cmd], { timeout: 8000, maxBuffer: 4 << 20 },
+  const [bin, ...argv] = custom ? [...custom, ...args.map(String)] : ['ssh', '-o', 'ConnectTimeout=3', '-o', 'BatchMode=yes', 'proxmox', cmd];
+  return new Promise((resolve) => execFile(bin, argv, { timeout: 8000, maxBuffer: 4 << 20 },
     (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : 255) : 0, stdout: String(stdout || ''), stderr: String(stderr || '') })));
 }
 

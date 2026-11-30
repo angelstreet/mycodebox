@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
 
 const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'cbsession');
+const { goalOf } = await import('../status-honesty.js');
+const { taskPartsOf, taskLinesOf, fullLinesOf } = await import('../goal-check.js');
+const { testerBrief } = await import('../tester-worker.js');
 const home = tmp('cbp-');
 const work = path.join(home, 'work'); fs.mkdirSync(work);
 const handover = path.join(home, 'handover.md'); fs.writeFileSync(handover, '# handover\nGoal: do it.\nDone when:\n1. the check passes with a run id\n');
@@ -107,6 +110,26 @@ test('cbsession: the handover Goal / Done when / Time box lines reach the prompt
   assert.match(promptOf('bug-cbg-fix'), /\nTime box: 2 h\n/); assert.match(promptOf('cbg-feat'), /\nTime box: 6 h\n/);
   for (const n of ['bug-cbg-fix', 'cbg-feat']) { const p = promptOf(n); assert.match(p, /\n2\. deployed, live sha\n/); assert.match(p, /\*\*Goal first, verification last/); }
   const r = run('-x', '-n', 'cbg-h3', '-d', work, '-H', h, '-T', '3 h'); assert.match(promptOf('cbg-h3'), /\nTime box: 3 h\n/);
+});
+test('cbsession: a hand-wrapped Goal and Done-when lines reach the prompt, the stored goal and the tester brief whole', () => {
+  const goal = `a widget goes from request to shelf in one minute, however many are ${'queued '.repeat(40)}because only one step is serial, and a failed check reopens it.`;
+  const h = path.join(home, 'hwrap.md');
+  fs.writeFileSync(h, `# h\n\nGoal: ${goal.replace(' because', '\nbecause').replace(' and a failed', '\nand a failed')}\n\n## Why\nbackground text\n\nDone when:\n1. one line, run id\n2. a request merges without a review in the turn, and main\n   moving never restarts it: shown\n\t  on a real request.\n3. last one\n\nTime box: 1 h\n`);
+  const r = run('-x', '-n', 'cbg-wrap', '-d', work, '-H', h);
+  assert.equal(r.status, 0, r.stderr);
+  const p = promptOf('cbg-wrap'), second = 'a request merges without a review in the turn, and main moving never restarts it: shown on a real request.';
+  assert.ok(p.includes(`\nGoal: ${goal}\n`), 'the whole goal paragraph, nothing after it');
+  assert.ok(p.includes(`\n2. ${second}\n3. last one\n`));
+  assert.equal(goalOf(p), goal);
+  assert.deepEqual(taskLinesOf(p), ['one line, run id', second, 'last one']);
+  const brief = testerBrief({ id: 'int-fake' }, { goal: goalOf(p), parts: fullLinesOf({ parts: taskPartsOf(p) }, [p]), url: 'http://example.invalid' });
+  assert.ok(brief.includes(goal) && brief.includes(second));
+  assert.ok(p.includes('file with `found-bug` only'), 'a rule text in an unquoted heredoc must not run its backticked word');
+  assert.doesNotMatch(r.stderr, /found-bug/);
+  // a following label ends the paragraph
+  fs.writeFileSync(h, 'Goal: do the thing\nacross two lines\nOwner: someone\nDone when:\n1. merged\n');
+  run('-x', '-n', 'cbg-label', '-d', work, '-H', h);
+  assert.ok(promptOf('cbg-label').includes('\nGoal: do the thing across two lines\n'));
 });
 test('cbsession: a docs* task gets a 30 min box and the no-lease / no-deploy line; a brief Time box still wins (owner 2026-11-14)', () => {
   const h = path.join(home, 'hdocs.md'); fs.writeFileSync(h, 'Goal: fix the docs.\nDone when:\n1. merged, integration id\n');
