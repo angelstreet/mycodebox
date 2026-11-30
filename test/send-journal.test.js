@@ -340,6 +340,30 @@ test('a draft is seen on the live pane, whatever the session status knows (bug-9
   assert.equal(typedDraft(pane('❯\u00a0Try "fix the tests"')), null);
 });
 
+test('Claude shell mode: the box is read and held, also when empty; our own !command still reads as ours', () => {
+  // the row as Claude 2.1.332 draws it: '!' and a no-break space between pink rules
+  const rule = `\x1b[38;5;211m${'─'.repeat(40)}`;
+  const shell = (row, older = []) => [...older, rule, `!\u00a0\x1b[39m${row}`, rule, '\x1b[39m  \x1b[38;5;211m! for shell mode'].join('\n');
+  assert.equal(typedDraft(shell('echo PERSON-UNSENT')), '!echo PERSON-UNSENT');
+  // an older prompt row above the box is not read in its place
+  assert.equal(typedDraft(shell('rm -r build', ['─'.repeat(40), '❯\u00a0'])), '!rm -r build');
+  // empty: whatever is typed there runs as a shell command
+  assert.equal(typedDraft(shell('\x1b[2m\x1b[39mTry\x1b[0m \x1b[2m"create a util"\x1b[0m')), '!');
+  assert.equal(promptDraft(shell('echo hi')), '!echo hi');
+  assert.equal(matchDraft(boxContent(shell('echo hi').split('\n')), '!echo hi'), 'ours');
+  // output starting with '!' that is no box
+  assert.equal(typedDraft(['! warning: low disk', '$ '].join('\n')), null);
+});
+
+test('words typed in a Claude box are a draft even when they look like a placeholder; the dim placeholder is not', () => {
+  const rule = `\x1b[38;5;244m${'─'.repeat(40)}`;
+  const box = (row, glyph = '❯\u00a0') => [rule, `\x1b[39m${glyph}${row}`, rule].join('\n');
+  for (const words of ['Try "fix the tests"', 'Message the team that the build is red', 'Implement {feature}']) assert.equal(typedDraft(box(words)), words, words);
+  assert.equal(typedDraft(box('\x1b[2mTry "create a util logging.py"\x1b[0m')), null);
+  // other agents' placeholders are not drawn dim by every version: still read as placeholders
+  assert.equal(typedDraft(box('Ask Mcode anything', '> ')), null);
+});
+
 test('the immediate retry presses Enter only for this send\'s own pasted block', async () => {
   const text = 'one\ntwo\nthree\nfour\nfive', ours = '[Pasted text #2 +4 lines]';
   for (const [draft, paste, press] of [

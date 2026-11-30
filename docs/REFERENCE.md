@@ -390,6 +390,12 @@ could submit a draft typed in a fresh session, together with the message. `when:
 kept wakes (also on their timeout path) and integration, lease-nudge, lease-watchdog and lease-service notes now read the whole box
 (`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out; a menu's cursor row is not a draft) and wait while it holds
 text or the pane cannot be read.
+**Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
+box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
+(`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
+(Backspace). In a colour capture of Claude's own box (`❯` and a no-break space) only dim text is a placeholder, so typed words such as `Try "..."`
+or `Message the team` are a draft; the word list (`PLACEHOLDERS` in `stall.js`) still applies to other agents' boxes and plain captures. `#` and
+`&` keep the `❯` prompt and were already seen.
 
 **No manager or automatic send lands on a person's text (2026-11-30, `draft-hold.js`).** This covers sends without `when` too: both typing
 functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `owner`, and a call that names no one, with text in the box:

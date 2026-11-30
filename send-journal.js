@@ -23,10 +23,15 @@ export const ENTERED_MS = 2 * 60 * 1000;
 
 const BOX_RULE = /^[─━]{4,}/;                  // column 0: rule-like lines inside a pasted text are indented by the box
 const GLYPH = /^[❯›>]\s?/;
+// Claude's shell mode swaps the prompt for '!' and a no-break space (2.1.332). It is kept in what is read: the box runs whatever is typed
+// there as a shell command, so it is not an ordinary box even when empty, and our own '!cmd' still reads as ours.
+const SHELL_GLYPH = /^!(?:\s|$)/;
 
 // The WHOLE content of the input box (every wrapped row, dim suggestion text left out): '' when empty, null when no box can be read.
 // stall.js inputBox() reads the first row only, within the last 14 lines: too little to say a box is ours and nothing else.
-export function boxContent(rawLines) {
+export const boxContent = (rawLines) => liveBox(rawLines)?.text ?? null;
+// -> { text, prompt: the box's first row as drawn (colour codes removed), shell } or null
+function liveBox(rawLines) {
   const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
   while (plain.length && !plain[plain.length - 1]) plain.pop();
   const rules = [];
@@ -34,10 +39,12 @@ export function boxContent(rawLines) {
   for (let k = rules.length - 1; k > 0; k--) {
     const top = rules[k - 1], bottom = rules[k];
     if (plain.length - bottom > 14) break;     // too far above the bottom to be the live box
-    if (!GLYPH.test(plain[top + 1] || '') || top + 1 >= bottom) continue;
-    return rawLines.slice(top + 1, bottom)
-      .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return n ? t : t.replace(GLYPH, ''); })
+    const shell = SHELL_GLYPH.test(plain[top + 1] || '');
+    if (!(shell || GLYPH.test(plain[top + 1] || '')) || top + 1 >= bottom) continue;
+    const text = rawLines.slice(top + 1, bottom)
+      .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return n ? t : t.replace(shell ? SHELL_GLYPH : GLYPH, ''); })
       .map((l) => l.trim()).filter(Boolean).join('\n');
+    return { text: shell ? `!${text}` : text, prompt: stripAnsi(rawLines[top + 1]), shell };
   }
   return null;
 }
@@ -89,7 +96,13 @@ export function promptDraft(pane) {
 // turn, so a draft in a fresh or working session was invisible and got submitted with the delivery (bug-959ac0b2, 2026-11-30).
 export function typedDraft(pane) {
   const rows = String(pane).split('\n');
-  const row = inputBox(rows).draft, box = boxContent(rows);
+  const live = liveBox(rows), box = live?.text ?? null;
+  // shell mode first: inputBox() does not know its prompt and would read an older row
+  if (live?.shell) return box;
+  // Claude draws its own placeholder dim, so in a colour capture of its box ('❯' and a no-break space) what is left was typed, even
+  // words that look like a placeholder (a draft starting 'Message' or 'Try "' was submitted, 2026-11-30)
+  if (box && live.prompt.startsWith('❯\u00a0') && rows.some((l) => l.includes('\x1b['))) return box;
+  const row = inputBox(rows).draft;
   // without a box of its own (two rules), a numbered row among other numbered rows is a menu's cursor
   if (row) return box === null && /^\d{1,2}[.)]\s/.test(row) && menuOptions(rows.map(stripAnsi)).length > 1 ? null : row;
   return box && !PLACEHOLDERS.test(box) ? box : null;   // a tall draft, or one that starts on its second row
