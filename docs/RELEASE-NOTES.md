@@ -94,7 +94,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **Published pages are no longer replaced by accident** — publishing a file whose name matches another session's page is refused unless the name is chosen on purpose, and the last 5 versions of each page are kept · area: pages
 
-- **The merge status now says whether the test after a deploy passed or failed** — before, a pass left no trace there and a session had to read the lane's raw records; the list also marks pending, passed or failed (suggestion 2) · area: testing
+- **The merge status now says whether the test after a deploy passed or failed** — before, a pass left no trace there and a session had to read the lane's raw records; the list also marks pending, passed or failed, and says when a failed one was later marked landed (suggestion 2) · area: testing
 
 - **A manager question shows in full** — "You decide", "Why you" and "If you do nothing" are no longer hidden in a small scroll box above the answer buttons; on a short screen the whole popup scrolls. · area: needs-you
 

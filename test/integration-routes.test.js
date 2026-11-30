@@ -475,7 +475,12 @@ for (const [name, command, result, state] of [['passed', 'true', 'passed', 'depl
       const one = (await cli(['status', id], c)).stdout;
       assert.match(one, new RegExp(`Test after the deploy: ${result} at \\d{4}-.*tested [0-9a-f]{12}, in a run covering 1 merge`));
       assert.equal(/; output: \S+\.log/.test(one), result === 'failed');
-      assert.match((await cli(['status'], c)).stdout, new RegExp(`${id} ${state} .*· test after the deploy: ${result}`));
+      assert.match((await cli(['status'], c)).stdout, new RegExp(`${id} ${state} .*· test after the deploy: ${result}\n`));
+      if (result === 'failed') {   // a later green run clears it: the stored result stays failed, the line says it landed
+        const list = b.lane.list.bind(b.lane);
+        b.lane.list = (q) => list(q).map((r) => ({ ...r, clearedBy: { headId: 'int-later' } }));
+        assert.match((await cli(['status'], c)).stdout, /· test after the deploy: failed, later marked landed\n/);
+      }
     } finally { writeFileSync(gate, ''); b.lane.stop(); await b.lane.idle(); b.close(); }
   });
 }

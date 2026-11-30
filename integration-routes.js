@@ -55,6 +55,8 @@ export const describeAfter = (a) => {
 };
 // A finished run left no line on a green request (2026-11-30): passed or failed is read from testAfterResult
 export const afterState = (r) => (r?.testAfterResult ? (r.testAfterResult.ok ? 'passed' : 'failed') : r?.testAfter === 'pending' ? 'pending' : null);
+// the list line: a red run that a later one cleared must not read as still failed
+const afterMark = (r) => { const s = afterState(r); return s ? ` · test after the deploy: ${s}${s === 'failed' && r.clearedBy ? ', later marked landed' : ''}` : ''; };
 export const describeAfterResult = (r) => {
   const x = r.testAfterResult;
   return `Test after the deploy: ${afterState(r)} at ${x.at}, tested ${String(x.sha).slice(0, 12)}, in a run covering ${x.covers.length} merge${x.covers.length === 1 ? '' : 's'}${!x.ok && x.log ? `; output: ${x.log}` : ''}.${r.clearedBy ? ` A later run passed its failed file(s) (started at ${r.clearedBy.headId}): marked landed.` : ''}`;
@@ -231,7 +233,7 @@ export function createIntegrationRoutes({ deployLive = null, dashboardLoad = asy
         const q = url.searchParams;
         const requests = lane.list({ repo: q.get('repo') || undefined, state: q.get('state') || undefined, limit: q.get('limit') || 50 });
         const testAfter = lane.afterRuns?.(q.get('repo') || undefined) || [];
-        send(res, 200, { ok: true, requests, testAfter, flat: { count: requests.length }, tail: [...requests.map((r) => `${r.id} ${r.state} ${r.repo} ${r.branch}${r.session ? ` (${r.session})` : ''}${r.state === 'queued' ? ` position ${r.position}` : ''}${afterState(r) ? ` · test after the deploy: ${afterState(r)}` : ''}`), ...testAfter.map(describeAfter)].join('\n') }, fmt);
+        send(res, 200, { ok: true, requests, testAfter, flat: { count: requests.length }, tail: [...requests.map((r) => `${r.id} ${r.state} ${r.repo} ${r.branch}${r.session ? ` (${r.session})` : ''}${r.state === 'queued' ? ` position ${r.position}` : ''}${afterMark(r)}`), ...testAfter.map(describeAfter)].join('\n') }, fmt);
       } else if (req.method === 'GET' && (m = /^\/requests\/([\w-]{1,64})(\/wait)?$/.exec(sub))) {
         let r;
         if (m[2]) {
