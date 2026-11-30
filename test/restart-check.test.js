@@ -102,14 +102,15 @@ test('tick: a coalesced restart reads the waiter request exit; skipped/launch_fa
 test('tick: a waiter that exited before this process started is recorded unwatched: no item, not judged live', async () => {
   const reqs = [
     { id: 'int-old', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-old.exit' }) },
-    { id: 'int-new', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-new.exit' }) },
+    { id: 'int-new', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-new.exit', restartAt: new Date(T0 + 10e3).toISOString() }) },
   ];
   const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
   const items = [], logged = [];
   const startedAt = T0 + 60e3;
   const exits = { '/r/int-old.exit': { code: 0, at: T0 + 30e3 }, '/r/int-new.exit': { code: 0, at: T0 + 90e3 } };
   const rc = createRestartCheck({ stateDir: dir, startedAt, listDeployed: async () => reqs, changedPaths: async () => ['usage/loops.js'],
-    unitStartMs: async () => T0 - 7200e3,                                 // both units look stale
+    // int-old's units are newer than its restart; int-new (merged later) finds both stale
+    unitStartMs: async () => T0 + 5e3,
     readExit: async (f) => exits[f] ?? null, managerItem: (e) => items.push(e), now: () => T0 + 600e3,
     log: { log: (...a) => logged.push(a.join(' ')), error() {} } });
   try {
@@ -184,4 +185,29 @@ test('tick: LIVE_CHECK_DRILL added by the merged commit fails this one check on 
       assert.deepEqual(seen, [ok]);
     } finally { h.cleanup(); }
   }
+});
+
+test('tick: an unwatched restart with a unit still on old code is one not-live item: no retry, never logged live', async () => {
+  const reqs = [{ id: 'int-u', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-u.exit' }) }];
+  const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
+  const items = [], logged = [], results = [];
+  let retries = 0;
+  const rc = createRestartCheck({ stateDir: dir, startedAt: T0 + 60e3, listDeployed: async () => reqs, changedPaths: async () => ['usage/loops.js'],
+    unitStartMs: async (u) => (u === 'ghosty-sessions' ? T0 + 60e3 : T0 - 7200e3),
+    readExit: async () => ({ code: 1, at: T0 + 30e3 }), retry: async () => { retries++; return { retried: true, attempt: 1 }; },
+    managerItem: (e) => items.push(e), onResult: (r, v) => results.push([r.id, v.ok]), now: () => T0 + 600e3,
+    log: { log: (...a) => logged.push(a.join(' ')), error() {} } });
+  try {
+    const [o] = await rc.tick();
+    assert.equal(o.ok, false);
+    assert.equal(o.unwatched, true);
+    assert.match(o.reason, /^still on old code: ghosty-usage .*not watched/);
+    assert.deepEqual(items.map((i) => i.key), ['integration:int-u:not-live']);
+    assert.deepEqual(results, [['int-u', false]]);
+    assert.equal(retries, 0);
+    assert.ok(!logged.some((l) => l.includes('] live ')));
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'integration', FILE_NAME), 'utf8'))['int-u'], { at: T0 + 600e3, ok: false, unwatched: true });
+    assert.deepEqual(await rc.tick(), []);
+    assert.equal(items.length, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

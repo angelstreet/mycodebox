@@ -40,7 +40,8 @@ export function verdict({ exitCode, starts, restartAt, live = null, drill = fals
 // listDeployed() -> lane.list({ state: 'deployed' }) ; getReq(id) -> lane.get(id) ; changedPaths(live, from, to) -> [paths] ;
 // unitStartMs(unit) -> ms | null ; readExit(file) -> { code, at } | number | null (null = waiter still running / no file; at = the
 // exit file's mtime). startedAt = this process start (ms): a waiter that exited before it ran its restart unwatched, so the
-// request is recorded `ok: null, unwatched: true` (no item, never logged live) instead of being judged after the fact.
+// request is never logged live: `ok: null, unwatched: true` and no item, unless a required unit is still older than the
+// scheduled restart (`ok: false, unwatched: true`, the usual item, no retry).
 export function createRestartCheck({ stateDir, listDeployed, getReq = () => null, changedPaths, unitStartMs, readExit, managerItem = () => {},
   startedAt = null, retry = null, runningCommit = () => null, contains = async () => null, hasFile = async () => false, onResult = () => {}, now = Date.now, fs = fsp, log = console } = {}) {
   const file = join(stateDir, 'integration', FILE_NAME);
@@ -61,11 +62,6 @@ export function createRestartCheck({ stateDir, listDeployed, getReq = () => null
         const ex = exitFile ? await readExit(exitFile) : null;
         const exitCode = ex !== null && typeof ex === 'object' ? ex.code : ex, exitAt = ex !== null && typeof ex === 'object' ? ex.at : null;
         if (!Number.isInteger(exitCode)) continue;                         // the waiter has not finished: look again next tick
-        if (Number.isFinite(startedAt) && Number.isFinite(exitAt) && exitAt < startedAt) {
-          done[r.id] = { at: t, ok: null, unwatched: true };               // finished before this process: not watched, not judged
-          out.push({ id: r.id, ok: null, unwatched: true, units: [], reason: 'restart finished before this check started' });
-          continue;
-        }
         let changed = [];
         try { changed = await changedPaths(sd.live, sd.prevSha, sd.expectedSha || sd.newSha); } catch { /* unknown: the base units only */ }
         const starts = {};
@@ -76,9 +72,21 @@ export function createRestartCheck({ stateDir, listDeployed, getReq = () => null
         // the drill: only a deploy whose own diff touches the file, and only while the merged tree holds it (its removal is the fix)
         let drill = false;
         if (expected && changed.includes(DRILL_FILE)) { try { drill = !!(await hasFile(sd.live, expected, DRILL_FILE)); } catch { drill = false; } }
-        const v = verdict({ exitCode, starts, restartAt: at, live, drill });
+        // finished before this process: not watched, never judged live. A unit still on old code is a fact now, though (a later
+        // dashboard restart does not restart ghosty-usage), so that alone is a failure; the exit code, commit and drill are not judged.
+        const unwatched = Number.isFinite(startedAt) && Number.isFinite(exitAt) && exitAt < startedAt;
+        let v = verdict({ exitCode, starts, restartAt: at, live, drill });
+        if (unwatched) {
+          const stale = v.units.filter((u) => u.ok === false).map((u) => u.unit);
+          if (!stale.length) {
+            done[r.id] = { at: t, ok: null, unwatched: true };
+            out.push({ id: r.id, ok: null, unwatched: true, units: v.units, reason: 'restart finished before this check started' });
+            continue;
+          }
+          v = { ok: false, unwatched: true, units: v.units, reason: `still on old code: ${stale.join(', ')} (started before the restart was scheduled; restart not watched)` };
+        }
         // a waiter that gave up and left a unit on old code is launched again (lane retryRestart: guarded, capped); judged again when it exits
-        if (retry && exitCode !== 0 && v.units.some((u) => u.ok === false)) {
+        if (retry && !unwatched && exitCode !== 0 && v.units.some((u) => u.ok === false)) {
           let again; try { again = await retry(r.id); } catch (e) { again = { retried: false, reason: `retry failed: ${e.message}` }; }
           if (again?.wait) continue;
           if (again?.retried) {
@@ -88,7 +96,7 @@ export function createRestartCheck({ stateDir, listDeployed, getReq = () => null
           }
           if (again?.reason) v.reason = `${v.reason}; not retried: ${again.reason}`;
         }
-        done[r.id] = { at: t, ok: v.ok };
+        done[r.id] = { at: t, ok: v.ok, ...(unwatched ? { unwatched: true } : {}) };
         out.push({ id: r.id, ...v });
         try { onResult(r, v); } catch (e) { log.error?.('[restart-check] onResult', e.message); }
         if (!v.ok) {
