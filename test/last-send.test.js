@@ -30,6 +30,6 @@ test('server.js records every send there and the reminder hold reads it', () => 
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.equal(src.match(/lastSendAt\.set\(session, Date\.now\(\)\); lastSend\.note\(session\);/g)?.length, 2);
   assert.equal(src.match(/lastSendAt\.set\(/g).length, 2);
-  assert.match(src, /lastMessageAt: \(n\) => lastSend\.at\(n\)/);
+  assert.match(src, /lastMessageAt: \(n\) => Math\.max\(lastSend\.at\(n\) \?\? 0, reporter\.messageAt\(n\) \?\? 0\) \|\| null/);
   assert.match(src, /lastSendAt\.delete\(name\); lastSend\.drop\(name\);/);
 });
