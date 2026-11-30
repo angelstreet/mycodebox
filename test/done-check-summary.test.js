@@ -169,6 +169,32 @@ test('tick (R): a job notice or a peer message holds the reminder too, also afte
   }
 });
 
+test('a message told late as `heard` counts from when it arrived, changes nothing else and survives a restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'done-check-heard-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let clock = Date.parse('2026-01-10T12:00:00Z');
+  const r = createReporter({ stateDir: dir, now: () => clock }); await r.init();
+  const ev = (event, extra = {}) => r.ingest({ v: 1, session: 'a', sessionId: 'sid', event, ...extra });
+  ev('turn.end', { text: 'finished' });
+  ev('session.end');
+  const before = { ...r.detail('a') };
+  clock += 17_000;
+  ev('heard', { ago: 7000, sessionId: 'older' });
+  assert.equal(r.messageAt('a'), clock - 7000);
+  assert.equal(r.detail('a').live, false, 'a late report does not revive an ended session');
+  assert.deepEqual(r.detail('a').lastTurn, before.lastTurn, 'nor drop its turn');
+  ev('heard', { ago: 60_000 });
+  assert.equal(r.messageAt('a'), clock - 7000, 'an older arrival never moves it back');
+  ev('heard', { ago: 0, headless: true });
+  assert.equal(r.messageAt('a'), clock - 7000, 'a headless child is not this session');
+  r.ingest({ v: 1, session: 'new', sessionId: 's', event: 'heard', ago: 'junk' });
+  assert.equal(r.messageAt('new'), clock);
+  await r.flush();
+  const again = createReporter({ stateDir: dir, now: () => clock }); await again.init();
+  assert.equal(again.messageAt('a'), clock - 7000);
+  assert.equal(again.messageAt('new'), clock);
+});
+
 test('the reporter counts no headless child prompt and nothing for a session it never heard from', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'done-check-heard-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

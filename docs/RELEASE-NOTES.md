@@ -8,6 +8,21 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **The dashboard checks which session sent a note** — a session on this machine can no longer have its note recorded as yours, the manager's or another session's: it is recorded under its own name. Senders the dashboard cannot place in a session, such as background services, are recorded as before. · area: send
 
+- **The daily full check now tests the message reporter too** — its own tests run every day even when nothing in it changed, so a break caused from outside (such as a Claude Code upgrade) is reported by name; a run that skips them no longer counts as green · area: tests
+
+- **A broken reporter test can no longer slip in** — when the message reporter's files change, its own tests now run with the usual test run and before the change is merged, and a failure stops it · area: tests
+
+- **A reply that ends around a restart still reaches the dashboard** — a lost end-of-turn report, with its note on background work still running, is retried for just over a minute and ignored if anything newer has arrived · area: reporter
+
+- **Returned work reaches the manager too** — a merge returned for a fix, or a tester waiting on a returned or failed one, also lifts "accepted as final", so the session's next request for help is not lost. The "main stayed red, request it again" message is no longer dropped as a repeat · area: manager
+
+- **Fixes wait less on tests** — sessions now run only the test files they touched and leave the wider run to the integration lane; running tests while a merge of main is still uncommitted no longer counts everything new on main as the branch's change · area: tests
+
+- **A session that needs you is red everywhere, also in a tab left open** — an open dashboard tab kept the code it loaded until the app shell itself changed, so a fixed needs-you colour still showed teal hours later; a tab now reloads by itself after a deploy. Every surface now takes its colour from one rule, and a stop that asks you to pay for something counts as yours · area: needs-you
+
+- **A message that arrives around a restart still delays the summary reminder** — when a session's report of an incoming message was lost, including in the 30 seconds of quiet after a failed report, it is now retried for just over a minute · area: reporter
+
+- **A finished session no longer reads idle while Claude's command list is open** — with a tall list under the box the dashboard lost the finished turn, its status line and the saved draft flag; the list is now left out when the screen is read · area: dashboard
 - **A branch's own fault is no longer called "main is red" when main is broken at another step** — for a check made of several steps, the lane now compares which step failed on the branch and on main. The notice for a single failing test also reads correctly · area: integration lane
 
 - **Code built by a tester now gets its own test** — when a testing session builds an approved improvement, a different session checks it, and the builder stays open until that check is in; ordinary testing is still not tested again · area: testing
