@@ -92,9 +92,11 @@ export function promptDraft(pane) {
   return boxContent(rows) ?? inputBox(rows).draft;
 }
 
+// In a Codex or MiniMax input box the prompt mark's style ENDS right after it and the typed words are plain; a menu's cursor row keeps one
+// style over mark and words. That tells them apart: counting numbered rows took a draft like '1. ..' / '2. ..' for a menu (2026-11-30).
 // Codex (0.172.0) draws no rules around its box: a bold '›' ('!' in shell mode) in column 0 that is the LAST thing in column 0 (output starts
 // there too, the draft's other rows and the footer are indented). The footer follows a blank row; a tall draft scrolls and hides it.
-const CODEX_GLYPH = /^(?:\x1b\[[0-9;]*m)*\x1b\[1m(?:\x1b\[(?:3\d|9\d|38;[0-9;]+)m)*[›!]/;
+const CODEX_GLYPH = /^(?:\x1b\[[0-9;]*m)*\x1b\[1m(?:\x1b\[(?:3\d|9\d|38;[0-9;]+)m)*[›!](?=\x1b\[0?m|\s*$)/;
 const joined = (rawRows, glyph) => rawRows
   .map((l, n) => { const t = stripAnsi(l.replace(/\x1b\[2m[\s\S]*?(?:\x1b\[(?:0|22)?m|$)/g, '')); return (n ? t : t.replace(glyph, '')).trim(); })
   .filter(Boolean).join('\n');
@@ -108,15 +110,19 @@ function codexBox(rawLines) {
   return plain[i].startsWith('!') ? `!${text}` : text;
 }
 
-// MiniMax's box has indented rules: every row of it, for a draft whose first row is empty.
-function indentedBox(rawLines) {
+// MiniMax's box: indented rules, the mark right under the top one, every row of it read. A rule typed or pasted INTO the draft is passed over.
+// '' = the box is there and holds nothing a person typed; null = no such box (a plain capture, a menu, another agent).
+function mcodeBox(rawLines) {
   const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
   while (plain.length && !plain[plain.length - 1]) plain.pop();
-  const rules = plain.flatMap((l, n) => (/^\s+[─━]{4,}/.test(l) ? [n] : []));
-  const [top, bottom] = rules.slice(-2);
-  if (bottom === undefined || plain.length - bottom > 14 || !/^\s+›(?:\s|$)/.test(plain[top + 1])) return null;
+  const rules = plain.flatMap((l, n) => (/^\s+[─━]{3}/.test(l) ? [n] : []));   // a scrolled box's top: '─── ↑ 12 more ───'
+  const bottom = rules.pop();
+  if (bottom === undefined || plain.length - bottom > 14) return null;
+  const top = rules.findLast((n) => n + 1 < bottom && /^\s+›(?:\s|$)/.test(plain[n + 1]));
+  if (top === undefined || !/›\s?\x1b\[0?m/.test(rawLines[top + 1])) return null;
   const text = joined(rawLines.slice(top + 1, bottom), /^\s*›/);
-  return text && !PLACEHOLDERS.test(text) ? text : null;
+  const own = PLACEHOLDERS.test(text) && !typedLookalike(rawLines.slice(0, top + 2));   // its placeholder: on the list AND coloured
+  return own ? '' : text;
 }
 
 // MiniMax (0.6.3) colours its own placeholder; typed words keep the default colour, also with the cursor on the first one. A row the word
@@ -139,17 +145,14 @@ function typedLookalike(rawLines) {
 export function typedDraft(pane) {
   const rows = String(pane).split('\n');
   const live = liveBox(rows), box = live?.text ?? null;
-  const codex = live ? null : codexBox(rows);
-  if (codex !== null) {
-    if (/^\d{1,2}[.)]\s/.test(codex) && menuOptions(rows.map(stripAnsi)).length > 1) return null;   // an approval menu's cursor
-    return codex || null;
-  }
+  const own = live ? null : codexBox(rows) ?? mcodeBox(rows);
+  if (own !== null) return own || null;
   // shell mode first: inputBox() does not know its prompt and would read an older row
   if (live?.shell) return box;
   // Claude draws its own placeholder dim, so in a colour capture of its box ('❯' and a no-break space) what is left was typed, even
   // words that look like a placeholder (a draft starting 'Message' or 'Try "' was submitted, 2026-11-30)
   if (box && live.prompt.startsWith('❯\u00a0') && rows.some((l) => l.includes('\x1b['))) return box;
-  const row = inputBox(rows).draft ?? (box === null ? typedLookalike(rows) ?? indentedBox(rows) : null);
+  const row = inputBox(rows).draft ?? (box === null ? typedLookalike(rows) : null);
   // without a box of its own (two rules), a numbered row among other numbered rows is a menu's cursor
   if (row) return box === null && /^\d{1,2}[.)]\s/.test(row) && menuOptions(rows.map(stripAnsi)).length > 1 ? null : row;
   return box && !PLACEHOLDERS.test(box) ? box : null;   // a tall draft, or one that starts on its second row
