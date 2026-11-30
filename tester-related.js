@@ -38,6 +38,17 @@ export function standingPass({ lineTexts = [], deferred = [], events = [], runs 
   return last && wanted.length && wanted.every((l) => passed.has(l.text)) ? last : null;
 }
 
+// Pure: the event that last took a standing pass away (for the run row that says why nothing was reused), else null
+export function voidedBy({ lineTexts = [], deferred = [], events = [], runs = [] } = {}) {
+  let stood = null, by = null;
+  for (let i = 0; i < events.length; i++) {
+    const now = standingPass({ lineTexts, deferred, events: events.slice(0, i + 1), runs, failed: new Set(), red: new Set() });
+    if (now) by = null; else if (stood) by = events[i];
+    stood = now;
+  }
+  return by;
+}
+
 // Pure: is this return, still open or cleared since, only a red test run after the deploy, every failure in a named test file and none of them one of `files`?
 // failingFiles is absent when any failure has no file (lane-red-run.js provableFailures); a failed UI review is about what is on screen.
 export const redElsewhere = (r, files) => (redReturn(r) || clearedRed(r)) && r.uiReviewLive?.verdict !== 'fail' && !r.uiLateFail
@@ -109,31 +120,34 @@ const SHOWN = 6;
 // The second way to reuse a pass: the passed lines' own code and test files are as they were tested, whatever else the merge changed
 // and whoever else is still out (the files are compared whole, passing merge against this one, so every merge between them counts).
 // A line's files are known only for a "suggestion <n> - " line: those of the commits that name it. `landed` as landedFor gives it,
-// `proof` the passing verdict's. -> { files, work: [what the proof cited, per line] } when reusable, else null; throws when git cannot tell.
-export async function lineFilesUnchanged({ cwd, mergeSha, passSha, lines = [], landed = [], proof = '', git = run }) {
+// `proof` the passing verdict's. -> { files, work: [what the proof cited, per line] } when reusable, else null (`no` is told which
+// check said so); throws when git cannot tell.
+export async function lineFilesUnchanged({ cwd, mergeSha, passSha, lines = [], landed = [], proof = '', git = run, no = () => {} }) {
+  const refuse = (why) => { no(why); return null; };
   const has = (a, b) => git(cwd, ['merge-base', '--is-ancestor', a, b]).then(() => true, (e) => { if (e.code === 1) return false; throw e; });
   const cited = new Set(String(proof).toLowerCase().match(/\b[0-9a-f]{8,40}\b/g) || []);
   const files = new Set(), seen = [];
   for (const text of lines) {
     const n = /^suggestion (\d+) - /.exec(key(text))?.[1];
-    if (!n) return null;
+    if (!n) return refuse('a line is not a suggestion line, so its files are not known');
     const work = landed.flatMap((m) => m.commits.filter((c) => namingRow(c.message, n)).map((c) => ({ ...c, request: m.id })));
     // the tester must have seen this work: its proof names one of the commits or the request that landed it
     const shown = work.find((c) => String(proof).includes(c.request) || [...cited].some((h) => c.sha.startsWith(h)));
-    if (!shown) return null;
+    if (!shown) return refuse(`the passing proof cites no landed work of suggestion ${n}`);
     seen.push({ suggestion: n, sha: shown.sha.slice(0, 12), request: shown.request });
     const mine = [];
     for (const c of work) {
-      if (!await has(c.sha, passSha)) return null;   // newer work on this line: never tested
+      if (!await has(c.sha, passSha)) return refuse(`suggestion ${n} has work newer than the pass: ${c.sha.slice(0, 12)}`);   // never tested
       const out = await git(cwd, ['-c', 'core.quotepath=off', 'diff-tree', '--no-commit-id', '--name-only', '--no-renames', '--root', '-r', c.sha]);
       mine.push(...out.split('\n').filter((f) => f && !NOT_CODE.test(f)));
     }
-    if (!mine.some((f) => !IS_TEST.test(f))) return null;   // only tests or docs name it: the code behind the line is unknown
+    if (!mine.some((f) => !IS_TEST.test(f))) return refuse(`only tests or docs name suggestion ${n}, so the code behind it is not known`);
     for (const f of mine) files.add(f);
   }
-  if (!files.size) return null;
+  if (!files.size) return refuse('no line to compare');
   const changed = await git(cwd, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', passSha, mergeSha, '--', ...files]);
-  return changed.trim() ? null : { files: [...files].sort(), work: seen };
+  if (changed.trim()) return refuse(`the lines' own files changed since the pass: ${filesText(changed.trim().split('\n'))}`);
+  return { files: [...files].sort(), work: seen };
 }
 // A separate bug fix the passes never saw (suggestion 2 of tester-6704601e8c): a commit of this merge that says it fixes something,
 // changes code and names none of the task's "suggestion <n>" lines (work for a line names it). It gets its own tester, whatever lines

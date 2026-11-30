@@ -2389,6 +2389,8 @@ tester's done check, and nobody is woken. The tester's brief names the command. 
 posted the verdict (403), no verdict for the request (404), an empty note or one over 2000 characters, or a note sent with a
 verdict field (400).
 
+**Why the pass was not reused** (suggestion 1 of tester-16d0f30dc4, 2026-11-30): when every line that is not deferred had passed at some time and a tester row is still written, the row's `notReused` (500 characters at most) names the check that stopped it: the switch, a linked fix, what voided the pass (the task event's kind, cause and request), the passing run (none, or another repo), a return that is not only red tests in named files, or, joined, `own files: ...` (the first way) and `changed lines: ...` (the second), another tester still out, a failed deploy not carried, a builder's code under another task, or the error of a check that failed. With a separate fix it is set only when the proof was not reused either. A tester that waited for a restart carries the answer of the second ask. It records only: no skip decision depends on it.
+
 **A tester does not fix what it files** (owner-approved 2026-11-30). For a bug filed by a `tester-` session this replaces
 fix-first. No send-back, sweep or `fixing-now` follow-up goes to it (`testerFiled`, `found-bugs.js`), the done-with-open push and
 the goal check's fix-first never tell it to claim or fix, its brief says so, and `found-bug` answers "sent to another session".
