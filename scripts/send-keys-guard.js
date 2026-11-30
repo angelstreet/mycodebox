@@ -64,6 +64,7 @@ export function rawTyping(cmd, { env = {}, depth = 0 } = {}) {
   for (let { words } of shellSegments(cmd)) {
     let privateEnv = false;
     for (;;) {
+      if (/^(?:\w+=)?\$\(./.test(words[0] || '')) words = [words[0].replace(/^(?:\w+=)?\$\(/, ''), ...words.slice(1)];   // out=$(tmux send-keys ...)
       const a = /^(\w+)=(.*)$/s.exec(words[0] || '');
       if (a) { if (a[1] === 'TMUX_TMPDIR') privateEnv = true; vars[a[1]] = expand(a[2]) ?? (ZZ.test(a[2]) ? a[2] : null); words = words.slice(1); }
       else if (LEAD.test(words[0] || '') || words[0] === 'export') words = words.slice(1);

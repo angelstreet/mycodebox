@@ -32,6 +32,7 @@ test('typing into another agent session is refused in every form the command lin
     'S=other-work; tmux send-keys -t "=$S:" Enter',
     'T=tmux; $T send-keys -t other hi',
     'timeout 5 tmux send-keys -t other hi',
+    'out=$(tmux send-keys -t other hi 2>&1)',
     "bash -c 'tmux send-keys -t other hi'",
     "sh -lc \"tmux send-keys -t other hi\"",
     "eval 'tmux send-keys -t other hi'",
