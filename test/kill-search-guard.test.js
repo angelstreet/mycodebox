@@ -183,3 +183,17 @@ test('a killall or an unscoped pkill run by xargs is refused: the piped words ar
   assert.deepEqual(killFromSearch('pgrep -f x | xargs -r killall', { cwd }), { killall: 'xargs killall' });
   for (const c of ['echo x | xargs pkill -P 123', 'ls | xargs grep killall', 'ls | xargs echo']) assert.equal(killFromSearch(c, { cwd }), null, c);
 });
+
+test('xargs with clustered options or a wrapper such as ionice in front of killall / pkill is refused too (bug-7ee43d1c)', () => {
+  for (const c of ['pgrep x | xargs -rn 1 killall', 'pgrep x | xargs -rn1 killall', 'pgrep x | xargs -0rI {} killall {}', 'pgrep x | xargs -r -P 4 -n 1 killall',
+    'pgrep x | xargs ionice -c3 killall', 'pgrep x | xargs ionice -c 3 -n 7 killall', 'pgrep x | xargs chrt 10 killall', 'pgrep x | xargs taskset 0x3 killall',
+    'pgrep x | xargs -rn 1 sudo -u root killall', 'pgrep x | xargs timeout -k 5 10s pkill node', 'pgrep x | xargs nice -n 5 ionice -c3 pkill node',
+    'pgrep x | xargs --max-args 1 killall', 'pgrep x | xargs -rn 1 /usr/bin/killall']) assert.ok(killFromSearch(c, { cwd }), c);
+  for (const c of ['ls | xargs -rn 1 grep killall', 'ls | xargs ionice -c3 grep killall', 'ls | xargs -rn 1 echo', 'echo 1 | xargs -rn 1 pkill -P 123']) assert.equal(killFromSearch(c, { cwd }), null, c);
+});
+
+test('a broad pkill behind stdbuf with any buffer mode (-o0, -i0, -e0, -o1M, --output=0) is refused (bug-0dfb42e0)', () => {
+  for (const c of ['stdbuf -o0 pkill node', 'stdbuf -i0 -o0 -e0 pkill node', 'stdbuf -oL pkill node', 'stdbuf -o1M killall node', 'stdbuf --output=0 pkill node'])
+    assert.ok(killFromSearch(c, { cwd }), c);
+  assert.equal(killFromSearch('stdbuf -o0 pkill -P 123', { cwd }), null);
+});

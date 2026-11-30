@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The kill guard sees through more command forms** — `xargs -rn 1 killall`, `xargs ionice -c3 killall` and `stdbuf -o0 pkill node` used to slip past the check that blocks killing every session's processes · area: session guard
+
 - **A Codex table reads as one table** — the reader now shows a Codex session from Codex's own conversation log, with the text as written and the earlier conversation; before, it was rebuilt from the terminal, which broke tables into separate boxes · area: reader
 
 - **The reused pass survives a cleared red run** — a pass is also kept after the lane has marked an unrelated red test run as cleared; before, the clearing made every later merge test the unchanged line again · area: tester

@@ -202,13 +202,18 @@ function unnamedKill(list) {
   return null;
 }
 
-// the index of the command xargs runs: after xargs' own options (-I {}, -n 1, -P 4 ... take a value) and a wrapper (sudo, env, timeout, nice)
+// the index of the command xargs runs: after xargs' own options and any wrapper in front of it (bug-7ee43d1c: `xargs -rn 1 killall`,
+// `xargs ionice -c3 killall`). A short option cluster ending in a value letter (`-rn 1`, `-0I {}`) takes the next word; a joined value
+// (`-n1`, `-I{}`) does not. A wrapper's options, numbers (`chrt 10`, `taskset 0x3`, `timeout 5s`) and VAR=x are skipped too
+const XARGS_VALUE = /^-[a-zA-Z0]*[IinPLsdEa]$|^--(?:max-args|max-procs|max-lines|delimiter|arg-file|eof|replace|max-chars|process-slot-var)$/;
+const WRAPPER = /^(?:sudo|doas|env|nice|ionice|chrt|taskset|timeout|command|exec|setsid|nohup|stdbuf|time|unbuffer|flock|caffeinate)$/;
+const WRAPPER_VALUE = /^-[a-zA-Z]*[nugCocpkswE]$/;   // sudo -u x, ionice -c 3, nice -n 5, timeout -k 5 -s KILL, flock -w 5 ...
 function xargsRuns(args) {
   let i = 0;
-  while (i < args.length && args[i].startsWith('-')) i += /^-[IinPLsdEa]$|^--(?:max-args|max-procs|max-lines|delimiter|arg-file|eof|replace|max-chars)$/.test(args[i]) ? 2 : 1;
-  while (/^(?:sudo|env|nice|timeout|command|exec|setsid|nohup|stdbuf)$/.test(basename(args[i] || ''))) {
-    const w = basename(args[i]); i++;
-    while (i < args.length && (args[i].startsWith('-') || /^\w+=/.test(args[i]) || (w === 'timeout' && /^\d/.test(args[i])))) i += /^-[nugCo]$/.test(args[i]) ? 2 : 1;
+  while (i < args.length && args[i].startsWith('-')) i += XARGS_VALUE.test(args[i]) ? 2 : 1;
+  while (WRAPPER.test(basename(args[i] || ''))) {
+    i++;
+    while (i < args.length && !/^(?:killall|pkill)$/.test(basename(args[i])) && (args[i].startsWith('-') || /^\w+=/.test(args[i]) || /^(?:\d[\w.,-]*|0x[\da-f]+)$/i.test(args[i]))) i += WRAPPER_VALUE.test(args[i]) && !/^(?:killall|pkill)$/.test(basename(args[i + 1] || '')) ? 2 : 1;
   }
   return i < args.length ? i : -1;
 }
