@@ -2161,7 +2161,8 @@ with `unrelated: true` and its reason in `skipped`, and no tester, only when all
 Anything git cannot tell (a missing commit, a binary file, more than 400 changed places, no earlier request in that repo) starts a
 tester. A tester for a due or held line is never skipped, and a skip row does not stand in for a due one. **Limit:** the check
 reads lines, not meaning. A change elsewhere that alters the tested behaviour (called code the task did not write, a line added
-just before or after the tested ones) starts no tester. No switch: `relate: null` in `createTesterWorker` turns it off. Tests:
+just before or after the tested ones) starts no tester. Off switch, read live (no restart): `manager.json`
+`testerWorker: { "mode": "live", "skipUnrelated": "off" }` (keep your `mode` and other keys); every later merge gets a tester again. Tests:
 `test/tester-related.test.js`.
 
 **A note on a posted verdict** (2026-11-30): a check made after the verdict goes in with

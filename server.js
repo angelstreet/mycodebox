@@ -1389,6 +1389,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
+  skipUnrelated: () => testerCfg().skipUnrelated !== 'off',   // manager.json testerWorker.skipUnrelated "off": every later merge gets a tester again
   log: { error: (...a) => console.error(...a) } });
 // a tester waiting for the restart that loads its code (also what starts it in the process that restart brought up)
 setInterval(() => testerWorker.onLoaded().catch((e) => console.error('[tester]', e.message)), 30000).unref();

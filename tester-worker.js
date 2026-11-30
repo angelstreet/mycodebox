@@ -174,7 +174,7 @@ Do this:
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -186,7 +186,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
 
   // why this merge needs no tester, or null: any open question starts one
   async function unrelatedWhy(r, cwd, lineTexts, deferred) {
-    if (!relate || !r.mergeSha) return null;
+    if (!skipUnrelated() || !r.mergeSha) return null;
     try {
       const rows = read().filter((x) => x.task === r.task);
       const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
