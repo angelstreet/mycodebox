@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **mycodebox ships first and tests after** — the merge lane no longer runs the test suite before a mycodebox merge, so a fix is live about a minute after its turn; the tests run right after the deploy instead, and a red run sends the change back to its session to fix forward · area: integration
+
 - **A mycodebox deploy no longer fails when two git fetches collide** — the live checkout's fetch is tried again after a ref-lock race instead of refusing the deploy · area: integration
 
 - **Approved suggestions say who approved them, and you can say yes or no** — rows read only "Not delivered", so it looked like they waited for you with no buttons; each now names the approver, and any approval that is not yours has Yes (keep) and No (drop) until it reaches its session · area: dashboard

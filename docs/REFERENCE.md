@@ -2397,6 +2397,8 @@ developer (`tasks.reopen`, server notify); a late `cannot` is a `liveUnchecked` 
 and start() runs it again within 2 h of the push. In this mode the turn stops no queued review of another request and nothing
 of it holds `restart-hold.json` (no review runs in the turn).
 
+**Ship first, test after** (owner 2026-11-30: "for mycodebox we ship and test afterwards"; repo switch `testAfter: "<cmd>"` with `test: null`, set for mycodebox): the lane merges and deploys with no test of its own. Once a request is `deployed`, `testAfterDeploy()` tests the new target in the background (a fresh worktree, `npm ci` when there is a lockfile, then the command, `V2_BASE_SHA` = the target before the oldest covered merge, the lane's ticket). One run covers every pending request of the repo, after a 60 s settle; a self-deploy restart cuts it and `start()` runs it again (within 2 h, else a manager notice). Green: `testAfterResult.ok`, nothing else. Red: each covered request goes `returned_after_deploy` (outcome `test_after`, reason `tests after the deploy red ... fix forward`), which reopens its task and wakes its session; nothing is reverted. Put the before-merge test back only on the owner's word.
+
 **Tested while queued** (2026-11-29, repo switch `testWhileQueued: true`, set for virtualpytest): a busy lane (19 requests/h)
 made each request wait for every test ahead of it. A queued request is merged in `<state>/integration/wt/<id>-t` on the
 target plus every request ahead of it (the running one not pushed yet, then the queue order), each with the real merge's rules
