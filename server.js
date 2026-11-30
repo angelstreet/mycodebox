@@ -145,11 +145,13 @@ import { createTasks, newTaskId, followUpHint } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
 import { liveFromLog, readCommit } from './live-version.js';
-import { createDashboardLoad, refreshDashboardSentence } from './dashboard-load.js';
+import { createDashboardLoad, createFreshDashboardText } from './dashboard-load.js';
 // Harness v2 step 2: the commit this process started on (read once; /api/health, restart-check.js)
 const RUNNING_COMMIT = readCommit(dirname(fileURLToPath(import.meta.url)));
 const gitContains = async (dir, newer, older) => { try { await exec('git', ['-C', dir, 'merge-base', '--is-ancestor', older, newer], { timeout: 10000 }); return true; } catch (e) { return e?.code === 1 ? false : null; } };
 const dashboardLoad = createDashboardLoad({ liveCheckoutOf: (key) => integrationLane.liveCheckoutOf(key), running: () => RUNNING_COMMIT, startedAt: Date.now() - process.uptime() * 1000, contains: gitContains });
+// a lane text's "Running dashboard: ..." sentence read again now (kept wakes, the send queue; dashboard-load.js)
+const freshDashboardText = createFreshDashboardText({ request: (id) => integrationLane.get(id), dashboardLoad: (r) => dashboardLoad(r) });
 import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.js';
 import { PLAIN_SYSTEM } from './suggestion-plain.js';
 import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
@@ -1305,7 +1307,7 @@ const pendingWakes = createPendingWakes({
   canSoon: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
   whyNot: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
   // an integration result kept for a later stop: its "Running dashboard" sentence is read again when it is typed (suggestion 5)
-  refresh: async (e) => { const id = /^integration:([^:]+):/.exec(e.key)?.[1], r = id && integrationLane.get(id), d = r && await dashboardLoad(r); return refreshDashboardSentence(e.text, d?.text); },
+  refresh: (e) => freshDashboardText(e.text, /^integration:([^:]+):/.exec(e.key)?.[1]),
   exists: (session) => sessionExists(session),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
@@ -4815,7 +4817,8 @@ async function sendQueueTick(status) {
       isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
       hasDraft: async (s) => (await liveDraft(s)) || !!permissionPrompt(await capturePane(s, 60).catch(() => '')),   // a queued note waits for the prompt to go too
-      deliver: (s, e) => guardedSend(s, { key: e.key, keys: e.keys, enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
+      // a lane notice parked here (draft, permission prompt) reads the running dashboard again when it is typed (suggestion 5, tester-47aedd67a4)
+      deliver: async (s, e) => guardedSend(s, { key: e.key, keys: e.keys == null ? e.keys : await freshDashboardText(e.keys).catch(() => e.keys), enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
       onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },
       onError: (e, err) => console.error('[send-queue]', e.session, err.message),
     });
