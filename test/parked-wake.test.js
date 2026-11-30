@@ -249,3 +249,21 @@ test('a wake held 15 min (the pane cannot be typed into) is told to the manager 
   assert.match(events[0].body, /integration:int-ccccc9 changed but s was not told \(cannot-type\)/);
   assert.equal(h.logs.filter((l) => l.type === 'parked_wake_stuck').length, 1);
 });
+
+test('a parked wake dropped before it is sent leaves a parked_wake_dropped record (2026-11-30: lost silently)', async () => {
+  const h = harness();
+  h.st.integrations['int-aaaaaa1'] = { id: 'int-aaaaaa1', state: 'testing' };
+  await h.park('dec', 'integration int-aaaaaa1 (host restart later)', 'waiting');
+  await h.run(4 * MIN);
+  h.jobs.forget('dec', 'moved-on', { state: 'idle' });
+  const d = h.logs.filter((r) => r.type === 'parked_wake_dropped');
+  assert.equal(d.length, 1);
+  assert.equal(d[0].session, 'dec');
+  assert.equal(d[0].why, 'moved-on');
+  assert.equal(d[0].state, 'idle');
+  assert.deepEqual(d[0].deps, ['integration:int-aaaaaa1']);
+  assert.equal(d[0].parkedMin, 4);
+  h.jobs.forget('dec');   // nothing parked any more: no second record
+  h.jobs.forget('never-parked');
+  assert.equal(h.logs.filter((r) => r.type === 'parked_wake_dropped').length, 1);
+});

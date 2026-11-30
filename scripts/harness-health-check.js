@@ -342,6 +342,7 @@ export function parkedWakeStats(lines, { now, hours = HOURS }) {
     if (!r || !inWindow(r.at, now, hours)) continue;
     if (r.type === 'parked_wake') out.woken++;
     else if (r.type === 'parked_wake_held') { if (r.why === 'moved-on') out.lost++; else out.held++; }
+    else if (r.type === 'parked_wake_dropped') { if (r.due) out.lost++; }   // dropped before it was sent although a wake was due
     else if (r.type === 'parked_wake_stuck') { out.stuck++; if (out.stuckSessions.length < 5) out.stuckSessions.push(`${r.session} (${r.dep || '?'}, ${r.heldMin ?? '?'} min)`); }
   }
   return out;

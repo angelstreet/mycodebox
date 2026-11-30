@@ -374,7 +374,8 @@ box because a self-deploy restart landed between the paste and the Enter (one wa
 - **a queued message is called sent only once it was submitted** (`Queued message sent` in the feed, `send-queued-delivered`). When the send
   itself confirmed it, at once; else the journal record is held (`awaiting`, saved, so a restart keeps it) and its end reports: the text left the
   box (or no box can be read after the Enter, as on another agent's screen) -> sent; `stuck` / `edited` -> the unsent notice below, never "sent"; given up on (older than the limits above, session gone, box never
-  readable) -> only `send-queued-unconfirmed` in the log. The queue entry is dropped when typed either way, so it is not typed twice. "Left the
+  readable) -> `send-queued-unconfirmed` in the log and one `Queued message not confirmed: <session>` feed item (check the session before
+  sending it again). The queue entry is dropped when typed either way, so it is not typed twice. "Left the
   box" keeps the recovery rules: text added after an Enter that did not take still counts as taken.
 - **the sender is told** when recovery ends a queued message as `edited` or `stuck`, because it will not be retried (`tellUnsent`). This holds with
   or without a restart: without one the queue already removed the entry when it typed it. Each notice says why;
@@ -397,6 +398,10 @@ could submit a draft typed in a fresh session, together with the message. `when:
 kept wakes (also on their timeout path) and integration, lease-nudge, lease-watchdog and lease-service notes now read the whole box
 (`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out; a menu's cursor row is not a draft) and wait while it holds
 text or the pane cannot be read.
+**Claude's command list under the box (2026-11-30, T-261130-85569a).** Typing `/` or `/m` opens a command list under the box that takes up to
+half the pane (7 rows on a 15-row pane, 22 on 45, 60 on 120; 2.1.332). A box more than 14 rows up was ignored, so a manager send submitted the
+typed command. Rows are no longer counted for Claude's live box: farther up, it is read when its prompt mark is `❯` or `!` with a no-break
+space and every row under it is indented (output and a shell write in column 0, so a left-behind box stays ignored).
 **Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
 box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
 (`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
@@ -929,7 +934,8 @@ row. One stop can show both kinds of doubt and a call is not tied to one, so the
 **Answer popup (TASK-44 phase 11).** One centred popup (owner 2026-11-29: no dialog sits at the bottom) shows every session that needs you
 (the same set the NEEDS YOU strip does, `isOwnersTurn`: `waiting`, a `done` stop on `STATUS: needs-owner`, or another `done` question with a non-pending triage). Each item: the
 question (max 220 chars), the answer buttons from `public/buttons.js` (`yesno` → Yes / No + Reply…,
-`menu` / `either` → one numbered row per option + Reply…, `open` → Reply…), the AI reviewer's pick
+`menu` / `either` → one numbered row per option + Reply…, `open` → Reply…; a question ending in a `[1 a / 2 b / 3 c]` list is `either`,
+each row replying its number, `parseBracketOptions`), the AI reviewer's pick
 pre-highlighted with a ★ (only when the proposal maps to a button that has no `confirm` and the AI
 didn't mark it `owner_needed`), and the bottom line `AI ★ <confidence %>   Jev: continue <p%> · recommended <p%> · ask you <p%>`
 (omitted when Jev didn't run). Cards keep only a one-line "asks you ★" chip; tapping it (or a name on
@@ -2511,7 +2517,10 @@ A session that ends `STATUS: done` but lists work it can do itself ("Left to do"
 used to sit idle until the owner typed "continue". `done-leftovers.js` parses the closing text (`leftoversOf`, pure); items
 that name the owner, an account, a purchase, money, credentials or a physical action (replug, press) are owner-only and
 do not count. A combined "Leftovers and unverified items: none" line, followed only by more "no ..." sentences, lists
-nothing; real work on such a line still counts (bug-f2f6f40b). When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
+nothing; real work on such a line still counts (bug-f2f6f40b). When the STATUS line's closing review says bare `leftovers none`
+(or `none (checked: ...)`), nothing above that line is read as open work (2026-11-30: a finished tester's "Leftovers: I have none. ..."
+explanation was sent back and cost a turn). So a list above such a line no longer counts, even a real one: the fields decide. `open:` on
+the line, any other `leftovers` or `unverified` value, "not fully confirmed" and a failed `Verification:` row are checked as before. When a done session has been idle more than 10 min with actionable items, ghosty writes one manager-feed
 event `<session>:leftovers` (kind `leftovers`, `items`: up to 8) per session turn. Gates: no draft, not working, not paused or
 held, not a manager session, at most 4 events per session per hour. Nothing is typed: the manager decides and sends the push.
 `scripts/manager-status-scan.sh` prints `<session>: done-with-leftovers: <first item>` for the same sessions.
@@ -2838,6 +2847,9 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   or is dropped because the session moved on writes `parked_wake_held` once per stop and reason; still held after `heldAlertMin` (15) it writes
   `parked_wake_stuck` and a manager event `<session>: wake held N min`. `scripts/harness-health-check.js` counts sent / held / stuck / lost per day
   and raises `harness-health:parked-wake-held` when any is stuck or lost.
+  A parked watch removed before its wake was sent (`forget()`: the session moved on, its final result was accepted, or it was removed) writes
+  `parked_wake_dropped` (`why`, `due`, `deps`, `parkedMin`); one dropped while due counts as lost. A recent idle pane that ends on
+  `STATUS: waiting` / `running` reads `done`, like a hand-over line, so a short turn the poll never saw working keeps its parked wake (2026-11-30).
   The own-job watcher above only follows stops classed `own_job_wait`; a session that stops on `STATUS: blocked` / `waiting` in any other case
   (`owner_decision`, `background_wait`, `waiting_deploy`, `merge_wait`) was watched by nothing: on 2026-11-11 two sessions sat ~11 h blocked on a device
   that came free, one P3 session yielded to a P1 CI claim and never retried, and lane results were dropped after `pending-wakes` gave up.
@@ -2929,8 +2941,14 @@ repository, run by the server in its own clone, one request at a time per repo (
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
 - **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` / `checkMainRed` in `integration-lane.js`).** When a
   run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
-  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A repo
-  whose test names no files (pytest, a shell command) is checked only when it sets `baseTest`: that whole command then runs on the target, and
+  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A pytest
+  run (VirtualPyTest) is read from the `FAILED` / `ERROR` lines under its `short test summary info` header (`pytestFailures`; default
+  `python3 -m pytest -q -p no:cacheprovider` for a test command that runs `python3 -m pytest`); with a hand-set `baseTest` the pytest names are never appended to it, the whole
+  command runs (the live VirtualPyTest entry is its compound test command); a line that names no test file of the tree turns
+  the check off for that run. `lane_guards.py` prints no such header and already compares with the target itself; a shell check with no
+  test names (bug ids) is not checked.
+  A repo
+  whose failing run names no files (a shell command) is checked only when it sets `baseTest`: that whole command then runs on the target, and
   red there means main red. Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red: ... nothing to
   fix on the branch") and queued again by itself as a new request each time the target moves past the red commit, by a lane merge or any push
   (the remote tip is read every 30 s while one waits): `by: lane`, `mainRedOf`, same session, deploy, worktree, note and approval (a manager's
@@ -2938,8 +2956,9 @@ repository, run by the server in its own clone, one request at a time per repo (
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
   no rebase. A run with one failure of the branch's own is returned as before. Tests: `test/integration-lane-main-red.test.js`.
 - **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
-  command as `test`: keep the two the same when `test` changes. In that whole-command form the lane cannot tell failures apart: a
-  branch's own failure on an already red main is returned `main_red`, and shows as the branch's own once main is green. VirtualPyTest's
+  command as `test`: keep the two the same when `test` changes. In that whole-command form the lane compares failures only when both
+  runs name pytest tests; otherwise (the shell check, an unnamed failure) it cannot tell them apart: a branch's own failure on an
+  already red main is returned `main_red`, and shows as the branch's own once main is green. VirtualPyTest's
   `lane_guards.py` already lets a test that also fails on the target through, so main red there means an earlier step or a broken run.
   A compound `baseTest` takes no file names: nothing may append any to it.
 - **The owner approves on the dashboard (owner 2026-11-28).** A request held as `needs_approval` has an **approve** button in the Integration view

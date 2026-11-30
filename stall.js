@@ -122,7 +122,8 @@ const NEW_TURN = /^\s*[❯›>]\s*\S|^\s*[⏺●•]\s+(?:[A-Za-z_][\w.:-]*\(|Ca
 const NOTICE_SCAN = 120;   // lines looked back for the marker: notices are a few short paragraphs
 // MiniMax (mcode) draws its task list between the conversation and the input box. The list's current item starts with "●", the reply
 // bullet, so the reader showed the bar as the newest reply (owner 2026-11-30). -> where that panel starts in lines[0, end), else end.
-const PANEL_FOOT_RE = /^\s*[◐◓◑◒]\s*Tasks · [^\n]*(?:\/tasks details|\b(?:background|agents?) active\b)|\b\d+\/\d+ done · \d+ pending · Ctrl\+T\b/;
+// mcode's own forms: "<× ◉ ◐ ■ ✓> Tasks · … · /tasks details" (cut short in a narrow window) and the list's count line.
+const PANEL_FOOT_RE = /^\s*[×◉◐◓◑◒■✓]\s*Tasks · [^\n]*(?:\/tasks details|\b(?:background|agents?) (?:active|waiting)\b|\b\d+ (?:results? ready|failed|cancelled)\b)|^\s*(?:…\s*\+\d+ more · )?\d+\/\d+ done(?: · \d+ skipped)? · \d+ pending(?: · \S+ expand)?\s*$|^\s*…\s*\+\d+ · \d+\/\d+ · \S+ expand\s*$/;
 const PANEL_ROW_RE = /^\s*(?:[✓✔●○◌◐◓◑◒✗✘☐☒]\s|…\s*\+\d+ more\b)/;
 const PANEL_NEAR = 6;   // the spinner and blank rows may sit under the panel
 export function todoPanelStart(lines, end = lines.length) {
@@ -1055,6 +1056,9 @@ export const endsHandedOver = (plain) => HANDOVER_STATUSES.has(statusLine(closin
 // "STATUS: running / waiting" with something of the session's own still alive: the turn must not age into idle (grey) while that runs
 // (owner 2026-11-30: "running should be in green not grey"). Without a live signal an old line does not keep the row green.
 export const endsOnLiveWork = (plain, alive) => !!alive && ['running', 'waiting'].includes(statusLine(closingLines(plain, 16))?.kind);
+// Does the pane end on any closing STATUS (a hand-over, or waiting / running on a dependency)? Such a pane is a finished turn: an idle state
+// read from it must not drop the stop (2026-11-30: a short turn ending "STATUS: waiting" read idle, and its parked wake was forgotten).
+export const endsOnStatus = (plain) => { const k = statusLine(closingLines(plain, 16))?.kind; return !!k && (HANDOVER_STATUSES.has(k) || k === 'waiting' || k === 'running'); };
 // Claude's footer while only background subagents run after the turn ended ("✻ Waiting for 1 background agent to finish").
 export const BG_AGENT_WAIT_RE = /\bWaiting for \d+ background (?:agents?|tasks?)\b[^\n]*\bto finish\b/i;
 // Claude's own main-turn marker: its spinner line ends "(12s · ↓ 3k tokens · esc to interrupt)". A subagent's "⠼ Running…" line has none.

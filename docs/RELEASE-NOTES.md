@@ -7,6 +7,19 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **Less load from the dashboard and its tests** — the file of a session's conversation is remembered instead of searched for in every project folder each time, bug titles are processed once when matched to merged fixes (same answers, about 4.6 times less CPU), and the restart-safety test uses lightweight shell stand-ins (about 40 CPU seconds a run instead of about 90) · area: performance
+- **The answer popup offers the real choices** — a question ending in a list like "[1 paid account / 2 free / 3 later]" now gets one button per option that replies with its number, instead of "Yes, continue" · area: sessions
+
+- **The feed says when a queued message could not be confirmed** — when mycodebox gives up without knowing the result, you can check the session instead of seeing nothing · area: sessions
+
+- **The MiniMax task bar is hidden in all its forms** — once the work finished, the bar ("✓ Tasks · 1 result ready") still showed as the reply · area: reader
+
+- **A session waiting on something is no longer left unwoken after a short last turn** — a pane ending on `STATUS: waiting` read as idle, which silently dropped its wake; it now counts as a finished turn, and any wake dropped before it was sent leaves a `parked_wake_dropped` record the daily health check counts · area: manager
+
+- **A finished session is no longer sent back for explaining that nothing is left** — when its status line says nothing is left over, the done check no longer reads the explanation above it as unfinished work (2026-11-30: that cost an extra turn). A list written there no longer counts either; the status line decides, and every other check on it is unchanged · area: sessions
+
+- **A half-typed Claude command is no longer submitted by a manager or automatic send** — with the command list open under the box (after `/` or `/m`), the dashboard saw no unsent text and sent its own message on top of it. The text is now held whatever the list's height · area: dashboard
+
+- **A VirtualPyTest branch blocked only by a broken main is retried too** — the lane now reads the failing test names from pytest runs and checks them against main alone (the failing files, or the whole test command when `baseTest` is set, as in the live VirtualPyTest setting); when main fails them too, the branch comes back as "main is red" and is queued again when main moves; a test also guards the `npm test` re-run used for mycodebox · area: integration lane
 
 - **The session that started a session for you can close it again** — a session started at your request could be closed only by you, even when its starter had opened it by mistake (2026-11-30: a review started on the wrong model). Its own starter may now close it too; any other agent is still refused · area: sessions
 

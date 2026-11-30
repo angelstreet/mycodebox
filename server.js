@@ -161,7 +161,7 @@ import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
-import { statusLine, endsHandedOver, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
+import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createLastSend } from './last-send.js';
@@ -2267,6 +2267,9 @@ async function pollOnce() {
       else if (endsHandedOver(plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
       // so does one ending on running / waiting while its own background work is alive: it shows as working (public/state.js)
       else if (endsOnLiveWork(plain, paneShellOf(plain) || paneBackgroundOf(plain) || reporter.activityOf(s.name)?.backgroundWork > 0)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
+      // A recent turn ending on STATUS: waiting / running is finished too, even when no working state was seen after the last send
+      // (2026-11-30: a 3 s turn read idle, and the parked wake of its waiting stop was dropped). Old ones stay idle, as before.
+      else if (recent && hasTurnMarker(plain, end) && endsOnStatus(plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
     }
     if (state === 'done') {
       if (t.prevState !== 'done' && (t.realWork || !t.doneAt)) {
@@ -3039,6 +3042,7 @@ function reportQueuedSent(e, extra = {}) {
 function queuedRecordEnded(r, how) {
   if (how === 'taken') return reportQueuedSent({ session: r.session, by: r.by, id: r.queueId, keys: r.keys });
   logEvent({ type: 'send-queued-unconfirmed', session: r.session, by: r.by, id: r.queueId, text: r.keys.slice(0, 200) });
+  push.record({ title: `Queued message not confirmed: ${r.session}`, body: `Could not confirm it was sent; check the session before sending it again: "${oneLine(r.keys, 120)}"`, url: `/?s=${encodeURIComponent(r.session)}`, tag: `send-queue-${r.session}` });
 }
 // A delivery a restart or a swallowed Enter left behind was settled (send-journal.js). Unless it never reached the box, the copies that would
 // type it a second time go: its queue entry and its kept wake.

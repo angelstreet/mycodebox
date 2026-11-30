@@ -337,10 +337,25 @@ export function suggestionIsAnswer(suggestion, questions, buttons = []) {
   return buttons.some((b) => b.text && sameReply(b.text, sg)) || buttons.some((b) => b.label && sameReply(String(b.label).replace(/^\s*[A-Z0-9]\s\u00b7\s/, ''), sg));
 }
 
-// 'menu' (a live numbered menu), 'yesno', 'either' (an or-question), 'open'.
+// "which route? [1 do a, then b / 2 c / 3 d]", the bracketed list that closes a STATUS line -> alternatives, or null. The numbers must run
+// 1, 2 ... and nothing but punctuation may follow, so a "/" inside an option ("USD/year") or a bracket in prose is no list. Without this
+// the popup offered "Yes, continue" for a choice of routes (bug-0cdbeeca, 2026-11-30).
+export function parseBracketOptions(text) {
+  const m = /\[([^[\]]+)\][\s.?!]*$/.exec(String(text || '').replace(/\s+/g, ' '));
+  if (!m) return null;
+  const parts = m[1].split(/ \/ (?=\d(?:[.):]| ))/).map((p) => /^\s*(\d)(?:[.):]| -)? +(\S.*)$/.exec(p));
+  if (parts.length < 2 || parts.some((o, i) => !o || Number(o[1]) !== i + 1)) return null;
+  return parts.map((o) => {
+    const full = cleanOpt(o[2]);
+    return { letter: o[1], label: clip(full, 60), recommended: MULTI_REC_RE.test(o[2]), ...(full.length > 60 ? { desc: clip(full, 200) } : {}) };
+  });
+}
+
+// 'menu' (a live numbered menu), 'yesno', 'either' (an or-question or a list of options), 'open'.
 export function questionKind({ state, stall }) {
   const opts = stall?.options || [];
   if (state === 'waiting' && opts.length >= 2) return 'menu';
+  if (parseBracketOptions(stall?.question)) return 'either';
   const q = lastQuestion(stall?.question);
   if (/\bor\b/i.test(q) || parseInlineOptions(q) || /^which\b|\bwhich (?:one|option|approach)\b/i.test(q)) return 'either';
   if (YESNO_START.test(q) && /\?$/.test(q)) return 'yesno';
@@ -579,7 +594,7 @@ export function deriveButtons({ state, stall, triage, suggestions = null }) {
   } else {
     // either/or: structured alts get a button per alts; the AI pick is the matching one.
     if (kind === 'either') {
-      const alts = parseAlternatives(stall?.excerpt || stall?.question || '');
+      const alts = parseBracketOptions(stall?.question) || parseAlternatives(stall?.excerpt || stall?.question || '');
       if (alts.length >= 2) {
         const pickIdx = ai ? alts.findIndex((a) => aiMatchesAlt(ai.proposed_reply, a)) : -1;
         alts.forEach((a, i) => {

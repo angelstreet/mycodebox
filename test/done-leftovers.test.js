@@ -99,11 +99,37 @@ test('leftoversOf: a physical item alone, cut by the wrap, is not pushable', () 
 });
 
 test('a combined "Leftovers and unverified items: none" line is not work left (bug-f2f6f40b)', () => {
-  const done = 'STATUS: done — x · closing review: docs none needed · leftovers none · unverified none · bugs: none';
+  const done = 'STATUS: done — x';   // no closing review: the prose is all there is to read
   const of = (prose) => pushableItems(`${prose}\n\n${done}`);
   assert.equal(of('- **Leftovers and unverified items:** none. I found no new bugs.'), null);
   assert.equal(of('Leftovers: none. No new bugs.'), null);
   assert.deepEqual(of('- **Leftovers and unverified items:** write the test'), ['write the test']);
   assert.ok(of('Leftovers: none. The release note still needs writing.'));
   assert.ok(of('Leftovers: none. I found no bugs but the test is missing.'));
+});
+
+// 2026-11-30 (tester-1484ba81a0): the explanation above `leftovers none` was sent back as open work.
+const EXPLAINED = [
+  '**Closing review**', '- **Docs:** none need updating.', '- **Leftovers:** I have none. The verdict and its note are recorded, and nothing of mine is still running.',
+  '- **Not verified:** nothing remains to check for my verdict.', '- **Bugs:** I found none.', '',
+].join('\n');
+const doneWith = (left) => `${EXPLAINED}\nSTATUS: done — tester verdict pass · closing review: docs none needed · leftovers ${left} · unverified none · bugs: none`;
+
+test('leftoversOf: with a bare "leftovers none" on the STATUS line, the explanation above is not read as open work', () => {
+  assert.equal(leftoversOf(doneWith('none')), null);
+  assert.equal(leftoversOf(doneWith('none (checked: verdict and note recorded)')), null);
+  assert.equal(leftoversOf(doneWith('**none**')), null);
+  // a wrapped STATUS line, as a pane shows it
+  assert.equal(leftoversOf(`${EXPLAINED}\nSTATUS: done — x · closing review: docs none needed ·\n  leftovers none · unverified none · bugs: none`), null);
+});
+
+test('leftoversOf: real open items are still detected', () => {
+  // anything but a bare none on the line, no closing review, or an earlier line's "none": the list above still counts
+  for (const left of ['none for me (the deploy waits)', 'none beyond the open row', 'retry the deploy later']) {
+    assert.ok(pushableItems(`Left to do:\n- run the validation\n\n${doneWith(left).slice(EXPLAINED.length + 1)}`), left);
+  }
+  assert.deepEqual(pushableItems('Left to do:\n- run the validation\n\nSTATUS: done'), ['run the validation']);
+  assert.deepEqual(pushableItems(`${doneWith('none')}\n\nLeft to do:\n- run the validation\n\nSTATUS: done`).slice(-1), ['run the validation']);
+  // what the STATUS line itself lists as open is a field of that line
+  assert.match(pushableItems('STATUS: done — open: write the test · closing review: docs none needed · leftovers none · unverified none')[0], /^write the test/);
 });
