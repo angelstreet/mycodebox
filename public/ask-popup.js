@@ -209,6 +209,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
   }
 
   function btnHtml(b, label, n) {
+    if (n) label = String(label).replace(new RegExp(`^${n} \u00b7 `), '');   // the button already shows its number
     const rec = b.rec ? '<span class="ap-rec">agent recommends</span>' : (b.sug && !b.hl ? `<span class="ap-rec">AI ${Math.round((ctx?.sugConf || 0) * 100)}%</span>` : '');
     const hasDesc = !!b.desc;
     const cls = ['ap-b', b.hl ? 'hl' : '', b.rec || (b.sug && !b.hl) ? 'isrec' : '', b.confirm ? 'cf' : '', b.muted ? 'muted' : '', b.id === 'yes' || b.id === 'no' ? 'yn' : b.reply ? 'rep' : 'op', hasDesc ? 'has-ex' : ''].filter(Boolean).join(' ');

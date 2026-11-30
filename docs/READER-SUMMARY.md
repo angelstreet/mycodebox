@@ -264,7 +264,7 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **Where**: `owner-stop-triage.js`, once a stop is the owner's (floor wording, Opus, error or timeout), and for a manager-started session's
   person-only step (`owner-step.js` `line`). Who decides what reaches the owner is unchanged.
 - **Fails the check**: sent back to the session; `ownerStop: rewrite`, not in NEEDS YOU, push held. It fails toward the owner: the stop is shown as
-  written after 15 min, when the message cannot be sent, after 2 send-backs a day, and for Mac / cloud rows. With `ownerStopTriage: off`,
+  written after 15 min, when the message cannot be sent, after 2 send-backs a day, and for Mac / cloud rows. A session with an accepted final result is never sent anything. With `ownerStopTriage: off`,
   owner-started stops are not checked.
 - **Passes**: the plain block is the push text, the NEEDS YOU line and the answer popup's question (`ownerAsk` in the session status). The popup's answer buttons are then its own choices (the recommended one marked, each
   sends `Choice n: ...`); no AI pick and no "Yes, continue" (`deriveButtons` in `public/buttons.js`).

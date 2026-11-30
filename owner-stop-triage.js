@@ -119,7 +119,7 @@ export async function routeAsk({ session = '', text = '', ask, askSecond = null 
 // ask(prompt) -> { ok, text, account? } (Opus) ; askSecond(prompt) -> the same (Fable, asked only on an Opus DOUBT; null = none) ; mode() 'live'|'off' ; toManager(rec) raises the manager's item ; decided(rec) files the "Decided for you" line.
 // proceedMode() 'live'|'off' ; proceed({ session, question, go }) tells the session to go on with `go` (a CONTINUE verdict).
 const REWRITES = 2;
-export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', proceedMode = () => 'live', toManager = () => {}, proceed = () => {}, decided = () => {}, rewrite = null, rewriteMs = 15 * 60000, timeoutMs = 240000, now = Date.now, log = console } = {}) {
+export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = () => 'live', proceedMode = () => 'live', toManager = () => {}, proceed = () => {}, decided = () => {}, rewrite = null, canRewrite = () => true, rewriteMs = 15 * 60000, timeoutMs = 240000, now = Date.now, log = console } = {}) {
   const sentBack = new Map();   // session -> { day, n }: send-backs for plain words
   const stops = new Map();   // session -> { key, question, verdict: 'pending'|'manager'|'owner', why, waiters: [fn], answered }
   const record = (e) => {
@@ -156,7 +156,7 @@ export function createOwnerStopTriage({ stateDir, ask, askSecond = null, mode = 
     if (plain.ok) { st.plain = plainAskText(plain.ask); sentBack.delete(name); return false; }
     const day = new Date(now()).toISOString().slice(0, 10), t = sentBack.get(name);
     const n = t?.day === day ? t.n : 0;
-    if (!rewrite || name.includes(':') || n >= REWRITES) return false;   // a Mac / cloud row has no pane to send to
+    if (!rewrite || !canRewrite(name) || name.includes(':') || n >= REWRITES) return false;   // a Mac / cloud row has no pane to send to
     sentBack.set(name, { day, n: n + 1 });
     st.verdict = 'rewrite'; st.waiters = waiters;
     record({ session: name, key: st.key, question: st.question.slice(0, 600), verdict: 'rewrite', gaps: plain.gaps });

@@ -87,6 +87,28 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             failed.append(label)
             print('FAIL', label, re.sub(r'\s+', ' ', str(e))[:400])
 
+# a stop shown as written (no plain block yet): each choice shows its number once and is not cut short
+ROUTES = 'which route? [1 paid developer account, I install it remotely / 2 simulator only for now]'
+RAW = {'zz-raw': row(stall=stop(ROUTES, 'needs-owner'))}
+with live_check(base, viewport=(390, 844), status=RAW) as c:
+    c.fake('/api/sessions', {'sessions': [{'name': 'zz-raw', 'cmd': 'claude'}], 'status': RAW})
+    c.fake('/api/owner-asks', {'ok': True, 'asks': []})
+    try:
+        c.goto()
+        popup, pill = c.page.locator('#askPopup'), c.page.locator('#askPopupPill')
+        wait_for(c, lambda: popup.is_visible() or pill.is_visible())
+        if not popup.is_visible():
+            pill.click()
+        assert wait_for(c, lambda: popup.is_visible()), 'no answer popup'
+        buttons = [re.sub(r'\s+', ' ', b) for b in popup.locator('button.ap-b').all_inner_texts()]
+        assert any('paid developer account, I install it remotely' in b for b in buttons) and not any('\u00b7' in b for b in buttons), f'buttons: {buttons}'
+        shot(c, 'phone-as-written')
+        print('pass as written')
+    except Exception as e:
+        shot(c, 'as-written-fail')
+        failed.append('as written')
+        print('FAIL as written', re.sub(r'\s+', ' ', str(e))[:400])
+
 # the card of a manager-only line, fake sessions only
 with live_check(base, status=STATUS, mode='grid') as c:
     c.fake('/api/sessions', SESSIONS)

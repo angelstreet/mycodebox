@@ -56,7 +56,7 @@ test('each part is needed, a choice says what it does, and a wrapped pane line i
 
 const triage = (o = {}) => {
   const sent = [];
-  const t = createOwnerStopTriage({ stateDir: mkdtempSync(join(tmpdir(), 'plain-')), mode: () => 'live', ask: async () => ({ verdict: 'OWNER', why: 'x' }),
+  const t = createOwnerStopTriage({ stateDir: mkdtempSync(join(tmpdir(), 'plain-ask-')), mode: () => 'live', ask: async () => ({ verdict: 'OWNER', why: 'x' }),
     askSecond: async () => ({ verdict: 'OWNER', why: 'x' }), toManager: () => {}, rewrite: async (name, text) => { sent.push({ name, text }); }, log: { error() {} }, ...o });
   return { t, sent };
 };
@@ -123,4 +123,12 @@ test('the answer buttons of a plain stop are its own choices, never "Yes, contin
   assert.equal(d.buttons[1].rec, true);
   assert.ok(!d.buttons[0].rec);
   assert.ok(deriveButtons({ state: 'done', stall: { question: 'x?', forbidden: 'money' }, triage: null, ownerAsk }).buttons[0].confirm, 'a money question still needs the second tap');
+});
+
+test('a session that must not be messaged (accepted final) is never sent back to rewrite', async () => {
+  const { t, sent } = triage({ canRewrite: () => false });
+  t.check('zz-closed', { question: 'accept bug-0000000a?', context: 'STATUS: needs-owner: accept bug-0000000a?', direct: true });
+  await tick();
+  assert.deepEqual(sent, []);
+  assert.equal(t.stateOf('zz-closed'), null);
 });

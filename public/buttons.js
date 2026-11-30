@@ -609,7 +609,7 @@ export function deriveButtons({ state, stall, triage, suggestions = null, ownerA
         alts.forEach((a, i) => {
           if (a.letter) {
             const id = `o${a.letter}`;
-            const label = `${a.letter} · ${trunc(a.label)}`;
+            const label = `${a.letter} · ${trunc(a.label, /^\d$/.test(a.letter) ? 60 : 30)}`;   // a numbered choice is read before it is tapped: not cut at 30
             buttons.push({ id, label, text: a.letter, primary: a.recommended ? true : undefined, rec: a.recommended ? true : undefined, desc: a.desc, ai: i === pickIdx ? true : undefined, confirm: topicForbidden });
           } else {
             const id = `o${String.fromCharCode(65 + i)}`;
