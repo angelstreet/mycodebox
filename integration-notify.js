@@ -6,7 +6,7 @@
 // request (lane): { id, repo, branch, target, session, deployScope, deployed { id, version, env, scope }, state, sha, reason, tail,
 //                    endedAt (ISO, on final), createdAt/startedAt/updatedAt (ISO), live { step, tail } (while running) };
 // the session side reads different names — `normRequest(r)` maps the lane shape onto the names below.
-import { pendingText, liveAfterSkipText } from './deploy-live.js';
+import { pendingText, liveAfterSkipText, waitLine } from './deploy-live.js';
 import { followUpHint } from './tasks.js';
 import { redRunText, waitsOnOther, clearedText } from './lane-red-run.js';
 export const FINAL_STATES = ['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled'];
@@ -84,7 +84,7 @@ export function timeline(r) {
 const UI_LINES = { lines: 18, chars: 2600 };
 // Live truth (deploy-live.js, owner 2026-11-25): a deployed request whose host restart was deferred is NOT live. The notify path attaches `liveTruth`.
 const liveSuffix = (n, id) => (n.liveTruth?.state === 'pending'
-  ? ` — ${pendingText(n.liveTruth)}. Do not say "deployed" or "live" yet: end on STATUS: waiting: integration ${id} and you are woken when it is live`
+  ? ` — ${pendingText(n.liveTruth)}. Do not say "deployed" or "live" yet: end on ${waitLine(`integration ${id}`, n.liveTruth)} and you are woken when it is live`
   : n.liveTruth?.state === 'live' && n.liveTruth.skipped?.length ? ` — ${liveAfterSkipText(n.liveTruth)}` : '');
 
 // a merge or a deploy whose UI review left something out says so: it is not a reviewed pass
