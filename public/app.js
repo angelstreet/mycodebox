@@ -46,6 +46,8 @@ import { createLiveSync, nextWarm } from '/reader-sync.js';
 import { promptBoxOf } from '/reader-prompt.js';
 import { liveTailOf } from '/reader-live.js';
 import { openFilePanel, closeFilePanel, filePanelOpen } from '/file-panel.js';
+import { mountSidePanel } from '/side-panel.js';
+import { findPrompt } from '/side-panel-model.js';
 
 const $  = (q) => document.querySelector(q);
 const $$ = (q) => Array.from(document.querySelectorAll(q));
@@ -1065,6 +1067,7 @@ function connectSession(session) {
         } else writeToTerm(msg.session, msg.pane, { cols: msg.cols, rows: msg.rows });
       } else if (msg.type === 'transcript') {   // the session file was just written: the reader follows it now (transcript-watch.js)
         if (visibleReader(msg.session)) liveReader.poke(msg.session);
+        sidePanel?.poke(msg.session);
       }
     } catch {}
   };
@@ -2321,6 +2324,7 @@ function parkable(n) {
   return ag === 'claude' || ag === 'codex' || ag === 'minimax' || ag === 'bash';
 }
 function syncSide() {
+  sidePanel?.sync();
   // which sessions are on screen right now: the focused one always; in the grid, every visible card
   const shownNames = new Set(state.mode === 'grid' ? [...els.gridPane.children].map((c) => c.dataset.session) : state.mode === 'card' && state.active ? [state.active] : []);
   const editing = !!els.sessionList.querySelector('li.editing');
@@ -2449,6 +2453,7 @@ function buildCell(s) {
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
       <button class="fsz" aria-label="Text size: medium" title="Text size: S / M / L">M</button>
+      <button class="spb" aria-label="Session panel" title="Open or close the session panel">${icon('panel-right', 14)}</button>
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
@@ -2463,6 +2468,7 @@ function buildCell(s) {
       <button data-j="bottom" aria-label="Jump to newest output" title="Bottom (newest)">${icon('arrow-down-to-line', 15)}</button>
     </div>`;
   cell.querySelector('.rd').onclick = (e) => { e.stopPropagation(); cell.classList.remove('doc-on'); toggleReader(); };
+  cell.querySelector('.spb').onclick = (e) => { e.stopPropagation(); sidePanel?.toggle(); };
   cell.querySelector('.td').onclick = (e) => { e.stopPropagation(); toggleTaskDoc(cell, s.name); };
   // QF-12: lock the card so nav taps keep it focused. Click toggles n in state.lockedSessions;
   // the actual focus guard lives in focusSession() so every entry point (list row, tab,
@@ -3446,6 +3452,36 @@ function syncList() {
   }
 }
 
+// ---------- the single card's right panel (side-panel.js) ----------
+var sidePanel = null;   // var: syncSide() may run before the mount below
+// a prompt picked in the panel: the card shows its conversation there, loading the older part when needed
+async function jumpToPromptIn(n, text, newerSame) {
+  if (state.mode !== 'card') openCard(n);
+  if (!readerOn(n)) toggleReader();
+  const cell = cardCell(n), el = cell?.querySelector('.reader'), c = state.replies.get(n);
+  if (!el || !c) { toast('the conversation is still loading'); return; }
+  const find = () => { const q = [...el.querySelectorAll('.rq.me')], i = findPrompt(q.map((x) => x.textContent), text, newerSame); return i < 0 ? null : q[i]; };
+  let target = find();
+  if (!target && c.full == null) { await switchReaderMode(n, 'more'); target = find(); }
+  if (!target && c.fullPartial) { await loadOlderConversation(n); target = find(); }
+  if (!target) { toast('that prompt is older than the loaded conversation', 2600); return; }
+  for (let d = target.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+  el._busyUntil = Date.now() + 2500;   // no repaint under the jump
+  el.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 8) });
+  target.classList.remove('rq-flash'); void target.offsetWidth; target.classList.add('rq-flash');
+}
+function mountPanel() {
+  sidePanel = mountSidePanel({
+    main: els.main,
+    target: () => ({ phone: phoneView.matches, width: innerWidth, mode: state.mode, active: state.active && state.sessions.some((s) => s.name === state.active) ? state.active : null,
+      gridNames: [...els.gridPane.querySelectorAll(':scope > .cell')].map((c) => c.dataset.session), reading: state.reading }),
+    onJump: jumpToPromptIn,
+    openFile: (session, path) => openFilePanel({ session, path }),
+    label: displayName,
+  });
+  sidePanel.sync();
+}
+
 // ---------- sync (status tick) ----------
 function syncAll() {
   if (state.mode === 'card' && phoneView.matches && !state.active) renderCard();
@@ -3514,6 +3550,7 @@ function setReading(on) {
   on = !!on && state.mode === 'card';
   if (state.reading === on) return;
   state.reading = on;
+  queueMicrotask(() => sidePanel?.sync());
   document.body.classList.toggle('reading', on);
   try {
     if (on && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
@@ -3557,6 +3594,7 @@ function setMode(mode) {
   els.main.classList.add(`view-${mode}`);
   document.body.dataset.mode = mode;
   syncTitle();
+  queueMicrotask(() => sidePanel?.sync());
   for (const b of $$('.mode-btn')) b.classList.toggle('on', b.dataset.mode === mode);
   // size buttons are always visible; highlighted only while the grid is shown
   for (const b of $$('.size-btn')) b.classList.toggle('on', Number(b.dataset.size) === 1 ? mode === 'card' : mode === 'grid' && Number(b.dataset.size) === state.gridSize);
@@ -6467,6 +6505,7 @@ if ('serviceWorker' in navigator) {
   setMode(state.mode);
   hideInstallIfInstalled();
   mountPopup();    // bottom-right popup for sessions that need the owner
+  mountPanel();    // the single card's right panel
   await fetchInitial();
   if (openPlat) openPlatforms();
   connectStatus();

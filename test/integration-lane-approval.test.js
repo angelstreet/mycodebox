@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createIntegrationLane } from '../integration-lane.js';
+import { integrationText } from '../integration-notify.js';
 import { makeWorld } from './helpers-lane.js';
 import { git } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
@@ -105,6 +106,24 @@ test('without the managerSessions option every caller keeps today\'s behaviour',
   assert.equal(journal.filter((j) => j.approvedBy).length, 1);
   assert.equal(items.filter((i) => String(i.key || '').startsWith('lane:self-approval:')).length, 0);
   lane.stop();
+});
+// The approval is a new request that inherits no deploy scope: a printed command without it would merge and deploy nothing.
+test('the printed approval command repeats the deploy that was asked, and has none when none was asked', async () => {
+  for (const scope of ['server', null]) {
+    const w = makeWorld(); w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
+    const { lane, items } = mk(w, { cfg: { deploy: { env: 'env-a' } }, lane: { managerSessions: () => MANAGERS } });
+    const r = await go(lane, { branch: 'infra', session: 'worker', deploy: scope });
+    assert.equal(r.outcome, 'needs_approval', JSON.stringify(r));
+    const asked = items.find((i) => i.kind === 'merge');
+    const want = new RegExp(`--approved-by manager --sha ${r.branchSha.slice(0, 12)}${scope ? ' --deploy server' : '$'}`, 'm');
+    assert.match(asked.text, want);
+    assert.match(integrationText({ ...r }), scope ? /--sha [0-9a-f]{12} --deploy server/ : /^(?![\s\S]*--deploy )/);
+    // a push after the approver's read: the refusal's command keeps the scope too
+    const tip = 'a'.repeat(40);
+    assert.throws(() => lane.enqueue({ repo: 'env-a', branch: 'infra', session: 'manager', approvedBy: 'manager', approveSha: r.branchSha, sha: tip }),
+      (e) => new RegExp(`--sha ${tip.slice(0, 12)}${scope ? ' --deploy server' : '$'}`).test(e.message));
+    lane.stop();
+  }
 });
 
 // 2026-11-30 int-1a22c293324637a25: a session's plain repeat 16 s after the manager's approval dropped it.

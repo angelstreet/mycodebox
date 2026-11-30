@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import {
   askStats, laneStats, ciStats, loadAvgs, memAvailableMb, diskPct, inWindow,
   fetchSessions, collect, summarize, prevLine, run, FINAL_STATES, MEM_MIN_MB, hiddenAgentWork, hiddenAgentStats,
-  unitState, FAILOVER_UNIT, ownerStopStats, OWNER_STOP_UNCHECKED_MAX, loadReminders, dueReminders,
+  unitState, FAILOVER_UNIT, ownerStopStats, OWNER_STOP_UNCHECKED_MAX, loadReminders, dueReminders, parkedWakeStats,
 } from '../scripts/harness-health-check.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -525,4 +525,25 @@ test('dated reminders: silent before the lead time, a finding inside it and afte
   const tracked = loadReminders();
   assert.ok(tracked.some((r) => r.id === 'tizen-certificates'));
   assert.equal(dueReminders(tracked, Date.UTC(2027, 10, 1)).length, 1);
+});
+
+test('parkedWakeStats: a wake held 15 min or lost is a finding, a sent one is not (2026-11-30, a session waited all morning on a live integration)', () => {
+  const at = (h) => new Date(NOW - h * 3600e3).toISOString();
+  const L = [
+    JSON.stringify({ at: at(1), type: 'parked_wake', session: 'a' }),
+    JSON.stringify({ at: at(2), type: 'parked_wake_held', session: 'b', why: 'busy' }),
+    JSON.stringify({ at: at(2), type: 'parked_wake_held', session: 'c', why: 'cannot-type' }),
+    JSON.stringify({ at: at(2), type: 'parked_wake_stuck', session: 'c', dep: 'integration:int-x1', heldMin: 15 }),
+    JSON.stringify({ at: at(3), type: 'parked_wake_held', session: 'd', why: 'moved-on' }),
+    JSON.stringify({ at: at(30), type: 'parked_wake_stuck', session: 'old' }),   // outside the window
+    JSON.stringify({ at: at(1), type: 'stall', session: 'e' }),
+  ];
+  const r = parkedWakeStats(L, win);
+  assert.deepEqual(r, { woken: 1, held: 2, stuck: 1, lost: 1, stuckSessions: ['c (integration:int-x1, 15 min)'] });
+  const s = summarize({ ...base, parkedWakes: r }, null);
+  const f = s.findings.find((x) => x.key === 'harness-health:parked-wake-held');
+  assert.match(f.title, /^2 parked wake\(s\) stuck or lost$/);
+  assert.match(f.body, /c \(integration:int-x1, 15 min\)/);
+  assert.match(s.report, /\| parked wakes sent \/ held \/ stuck \/ lost \| 1 \/ 2 \/ 1 \/ 1 \|/);
+  assert.equal(summarize({ ...base, parkedWakes: { woken: 3, held: 1, stuck: 0, lost: 0, stuckSessions: [] } }, null).findings.some((x) => x.key === 'harness-health:parked-wake-held'), false);
 });
