@@ -193,9 +193,13 @@ const textSig = (t) => createHash('sha1').update(String(t || '').replace(/\s+/g,
 const openOf = (r) => (r?.items || []).filter((i) => !i.answer);
 // parked with the owner by the Opus triage (suggestion-triage.js): the session does not wait on them; only the owner answers them later
 // An owner-parked item whose proposed answer Opus gave as 'no' is not shown: 'no clear answer' (no verdict line) stays visible.
-const hiddenNo = (i) => i.proposed === 'no' && !i.unclear && i.why !== 'Opus gave no verdict for this item' && i.why !== 'no verdict';
+// (an approval taken back for the owner stays visible whatever the proposed answer: it was a yes, hiding it would revoke it in silence)
+const hiddenNo = (i) => !i.reopened && i.proposed === 'no' && !i.unclear && i.why !== 'Opus gave no verdict for this item' && i.why !== 'no verdict';
 // the owner rule every parked item is judged under once (suggestion-triage.js SYSTEM, owner 2026-11-30)
 const RULE = '2026-11-30';
+// when that rule went live: a model's approval before it was made under the old one
+const RULE_SINCE = Date.parse('2026-11-30T09:09:33Z');
+const oldRuleYes = (i) => (i.by === 'opus' || i.by === 'fable') && i.rule !== RULE && (i.answeredAt || 0) < RULE_SINCE;
 const ownerOf = (r) => (r?.items || []).filter((i) => i.answer === 'owner');
 // parked with the manager: a purely technical Fable doubt (suggestion-triage.js technicalDoubt, owner / manager 2026-11-29); the manager answers it
 const managerOf = (r) => (r?.items || []).filter((i) => i.answer === 'manager');
@@ -543,11 +547,46 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // ----- Approvals for a Mac session -----
   // Every approved item of a Mac session with no confirmation that it arrived, whoever approved it and whether or not the row still shows.
   // Read from the answers themselves, so no approval path can leave one out. Only markDelivered() or closing the item removes it.
-  function undelivered() {
-    const wait = (i) => !i.delivered;
-    const row = (session, i) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt });
-    return Object.entries(st.s).filter(([session]) => isMacSession(session)).flatMap(([session, r]) => (r.items || []).filter((i) => unbuiltYes(i) && wait(i)).map((i) => row(session, i)))
-      .concat((st.backlog || []).filter((b) => isMacSession(b.session) && !b.closed && wait(b)).map((b) => row(b.session, b)));
+  const waiting = () => Object.entries(st.s).filter(([session]) => isMacSession(session)).flatMap(([session, r]) => (r.items || []).filter((i) => unbuiltYes(i) && !i.delivered).map((i) => ({ session, i })))
+    .concat((st.backlog || []).filter((b) => isMacSession(b.session) && !b.closed && !b.delivered).map((b) => ({ session: b.session, i: b, gone: true })));
+  const rowOf = ({ session, i }) => ({ session, n: i.n, text: i.text, by: i.by, at: i.answeredAt });
+  const undelivered = () => waiting().map(rowOf);
+  // Undelivered approvals a model made before today's rule: judged once under it (approved suggestion, 2026-11-30). -> [{ session, items }]
+  function toRecheck() {
+    const out = new Map();
+    for (const { session, i } of waiting()) if (oldRuleYes(i)) (out.get(session) || out.set(session, []).get(session)).push({ n: i.n, text: i.text, tier: i.tier });
+    return [...out].map(([session, items]) => ({ session, items }));
+  }
+  // Only an 'owner' verdict changes anything: the approval is withdrawn and the item waits for the owner's yes / no. Any other verdict leaves
+  // the approval, marked as judged. decisions: [{ n, decision, ownerKind?, proposed?, why, floor? }] -> { recalled: [items] }
+  function rechecked(session, decisions = []) {
+    const recalled = [];
+    for (const d of decisions) {
+      const w = waiting().find((x) => x.session === session && x.i.n === d.n && oldRuleYes(x.i));
+      if (!w) continue;
+      if (d.decision !== 'owner') { w.i.rule = RULE; continue; }
+      let i = w.i;
+      if (w.gone) {   // the owner's list is read from the session's record, not from the backlog
+        const r = ensure(session);
+        if (r.items.some((y) => y.n === d.n)) continue;
+        r.items.push(i = { n: d.n, text: w.i.text, tier: w.i.tier });
+        st.backlog.splice(st.backlog.indexOf(w.i), 1);
+      }
+      Object.assign(i, { approvedBy: w.i.by, approvedAt: w.i.answeredAt, answer: 'owner', by: 'opus', via: 'recheck', answeredAt: now(), rule: RULE, reopened: true,
+        ownerKind: d.ownerKind || 'floor', proposed: d.proposed, why: d.why, ...(d.floor ? { floor: d.floor } : {}) });
+      delete i.remindedAt; delete i.missed; delete i.backlogTold;
+      recalled.push(i);
+    }
+    note({ session, rechecked: decisions.map((d) => `${d.n}:${d.decision}`), recalled: recalled.map((i) => i.n), rule: RULE });
+    save();
+    return { recalled };
+  }
+  // Approvals undelivered for `after` ms that the manager has not been reminded of (once each, marked by reminded()). skipOldRule: one still to
+  // be rechecked is not one to pass on yet. -> [{ session, n, text, by, at }]
+  const toRemind = (after, { skipOldRule = false } = {}) => waiting().filter(({ i }) => !i.remindedAt && now() - (i.answeredAt || 0) >= after && !(skipOldRule && oldRuleYes(i))).map(rowOf);
+  function reminded(rows) {
+    for (const w of waiting()) if (rows.some((x) => x.session === w.session && x.n === w.i.n)) w.i.remindedAt = now();
+    save();
   }
   // The owner's yes / no on an approval that is not theirs and has not arrived (owner 2026-11-30). yes: it is now the owner's; no: dropped.
   // -> the item, or null (delivered, closed, already the owner's)
@@ -557,7 +596,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     if (!isMacSession(session) || !i || i.delivered || i.by === 'owner' || (a !== 'yes' && a !== 'no')) return null;
     const approvedBy = i.by;
     if (a === 'no') return closeItem(session, n, { outcome: 'dropped', why: `the owner said no on the dashboard (approved by ${approvedBy})`, by: 'owner' });
-    Object.assign(i, { by: 'owner', approvedBy, answeredAt: now() });
+    Object.assign(i, { by: 'owner', approvedBy, answeredAt: now() }); delete i.remindedAt;
     note({ session, n: i.n, ownerKept: true, approvedBy, by: 'owner' }); save();
     return i;
   }
@@ -588,7 +627,8 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // Nothing is written, so a session lost in a crash shows its items again once it runs.
   const entriesOf = (live) => Object.entries(st.s).filter(([session]) => live(session));
   // every item parked with the owner, across sessions: [{ session, n, text, proposed, why, floor?, at }]
-  const ownerItems = (live = () => true) => entriesOf(live).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i)).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), at: i.answeredAt })));
+  // (a withdrawn approval shows whether or not its Mac session is listed, as it did while undelivered; only an answer or a stop removes it)
+  const ownerItems = (live = () => true) => Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i) && (i.reopened || live(session))).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, ...(i.floor ? { floor: i.floor } : {}), ...(i.ownerKind ? { ownerKind: i.ownerKind } : {}), at: i.answeredAt })));
   // the quiet chip lists the parked items and the ones Opus has not answered yet; built, duplicate and answered items never show
   // Two sessions that ask the owner for the same action are asked once (owner / manager 2026-11-29): the later one rides on the first row as `also`,
   // both names visible, and one answer answers both. Only parked items with the same floor (or none) and sameItem() merge; in doubt they stay apart.
@@ -606,7 +646,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // every item parked with the manager: [{ session, n, text, proposed, why, at }]
   // twins merge here too, so the manager never answers the same action twice (it said yes to one copy and no to the other, 2026-11-29)
   const managerItems = (live = () => true) => mergeTwins(entriesOf(live).flatMap(([session, r]) => managerOf(r).map((i) => ({ session, n: i.n, text: i.text, proposed: i.proposed, why: i.why, at: i.answeredAt }))));
-  return { file, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, undelivered, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
+  return { file, chipItems, managerItems, closeStopped, reconcile, observe, asked, answer, triaged, reconsidered, toReconsider, rejudged, toRejudge, backlog, backlogTold, closeItem, undelivered, toRecheck, rechecked, toRemind, reminded, ownerReview, markDelivered, ownerItems, ownerMessage, hold, newRound, drop, claimMissing, claimReadyToClose, get: rec, openOf: (n) => openOf(rec(n)), awaiting: (n) => { const r = rec(n); return !!r && (openOf(r).length > 0 || (!!r.asked && !r.clear)); }, list: () => ({ since: st.since, sessions: st.s }) };
 }
 
 // The owner reads "should I do 8, 9?" on a phone, without the list above it (owner 2026-11-29): the question names each open item in

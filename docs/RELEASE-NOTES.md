@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Old Opus approvals that never arrived are checked again** — an undelivered approval made before the 30 Nov rule is judged under it; one that is the owner's is withdrawn, comes back for a yes / no and the manager is told not to pass it on (suggestion 20) · area: suggestions
+- **The manager is reminded of an approval that has not arrived** — after 3 hours, once per item, so they no longer pile up unseen (suggestion 21) · area: suggestions
+- **The routing test no longer fails on a dropped connection** — it reused an idle connection that a busy test server closed before reading the request, which returned shipped work as failed; each request now opens its own (suggestion 22) · area: test
+
 - **Testers wait for a free slot instead of being killed** — on a full host a tester start waited for a session slot past its 3 min limit and was killed with no retry; the start now outlives the slot wait · area: testers
 
 - **A tester is shown where each line's work landed** — its brief lists the merges made for the task and by its developer, and names the one for a suggestion when a commit message says so, so work merged earlier is not judged missing · area: testing

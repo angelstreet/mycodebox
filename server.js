@@ -1573,6 +1573,14 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, parked suggestions (Fable second opinion): ${answered.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
       why: 'Owner rule 2026-11-30: Opus (then Fable on a doubt) decides every technical suggestion; only a new feature, a visible frontend add or remove, or a real owner floor reaches the owner.', undo: `Answer the item on the dashboard, or tell the manager.` }).catch((e) => console.error('[triage] decision', e.message));
   },
+  onRecalled: async (name, items) => {
+    for (const i of items) {
+      await managerEvents.record({ key: `suggestion-recalled:${name}:${i.n}`, title: `${name}: do NOT pass on suggestion ${i.n}, its approval is withdrawn: the owner answers it now`,
+        body: `Approved by ${i.approvedBy} before the 30 Nov rule, never delivered; today's rule gives it to the owner: ${i.text}`.slice(0, 300), url: '/', priority: 'default' }).catch((e) => console.error('[triage] recalled event', e.message));
+    }
+    fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, undelivered approvals taken back to you: ${items.map((i) => `${i.n} (${i.text.slice(0, 80)})`).join(' | ')}`,
+      why: 'Approved before the 30 Nov rule and never delivered; under that rule they are yours (approved suggestion, 2026-11-30).', undo: 'Answer yes on the dashboard to approve them.' }).catch((e) => console.error('[triage] decision', e.message));
+  },
   // on a Claude account with headroom (claude-accounts.js usableAccounts: active first, used-up ones skipped), the next one once on a limit error; the binary is found outside the service's PATH (claudeBin)
   ask: (prompt) => askOpusOnAccounts(prompt, { accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage' }).catch(() => {}); } }),
   mode: () => (suggestionTriageMode() === 'live' && reflectionMode() === 'live' ? 'live' : 'off'),
@@ -1655,6 +1663,21 @@ async function tellBacklog() {
       url: '/', priority: 'low' }).catch(() => {});
   }
   suggestions.backlogTold(fresh.slice(0, 10));
+}
+// A Mac approval nobody passed on piles up unseen after its one first event (nine had, 2026-11-30): after a few hours the manager is reminded,
+// once per item, one event per session.
+const UNDELIVERED_REMIND_MS = 3 * 3600000;
+async function remindUndelivered() {
+  const due = suggestions.toRemind(UNDELIVERED_REMIND_MS, { skipOldRule: suggestionTriageMode() === 'live' && reflectionMode() === 'live' });
+  for (const session of new Set(due.map((x) => x.session))) {
+    const rows = due.filter((x) => x.session === session), ns = rows.map((x) => x.n).join(', ');
+    const hours = Math.floor((Date.now() - Math.min(...rows.map((x) => x.at || 0))) / 3600000);
+    try {
+      await managerEvents.record({ key: `suggestion-undelivered:${session}`, title: `${session}: approved suggestion(s) ${ns} not delivered after ${hours} h`,
+        body: relayBody(session, `Pass on ${ns}: ${rows.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}`), url: '/', priority: 'default' });
+      suggestions.reminded(rows);
+    } catch (e) { console.error('[suggestions] remind', e.message); }   // not marked: tried again on the next sweep
+  }
 }
 function closeSuggestion(req, body = {}) {
   const by = actorOf(body);
@@ -4876,7 +4899,7 @@ server.listen(PORT, HOST, async () => {
   setInterval(() => wakeOutcomeTick().catch((e) => console.error('[wake-outcome]', e.message)), 60000).unref?.();
   setInterval(() => { try { suggestionTriage.sweep(); } catch (e) { console.error('[triage] sweep', e.message); } }, 5 * 60000).unref?.();
   // parked items from before the Fable step get one Fable read, three sessions per sweep; approved items whose session is gone go to the manager once each
-  setInterval(() => { suggestionTriage.reconsider().catch((e) => console.error('[triage] reconsider', e.message)); tellBacklog().catch((e) => console.error('[suggestions] backlog', e.message)); }, 5 * 60000).unref?.();   // a triage that errored is retried, not left unanswered
+  setInterval(() => { suggestionTriage.reconsider().then(() => suggestionTriage.recheck()).catch((e) => console.error('[triage] reconsider', e.message)).then(remindUndelivered).catch((e) => console.error('[suggestions] remind', e.message)); tellBacklog().catch((e) => console.error('[suggestions] backlog', e.message)); }, 5 * 60000).unref?.();   // a triage that errored is retried, not left unanswered
   setInterval(quotaTick, 60000);
   setInterval(() => {   // tell the owner before the window is gone: one session past sharePct of the window's calls
     try {

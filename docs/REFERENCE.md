@@ -3562,6 +3562,14 @@ reflection reply.
   approval has **Yes / No** (owner 2026-11-30), `POST /api/suggestions/owner` from the dashboard: yes makes the approval the owner's (it stays
   undelivered), no closes it as dropped; either way the manager gets an event, and a no says not to pass it on. The manager event for such an approval ends with how to record the delivery. Items approved
   before this rule have no confirmation and show as undelivered too.
+  - **Old approvals are rechecked** (approved suggestion 20, 2026-11-30): an undelivered item approved by Opus or Fable before the owner rule of
+    2026-11-30 went live is judged once under it (`suggestion-triage.js` `recheck`, 5-min sweep, `manager-asks.jsonl` `via: recheck-approved`).
+    Only an owner verdict changes anything: the approval is withdrawn, the item waits for the owner's yes / no (also when the proposed answer is
+    no, and also while the Mac session is not listed; stopping the session still removes it), and the manager gets
+    `suggestion-recalled:<s>:<n>`: do not pass it on. Any other verdict leaves the approval. A failed model call is tried at the next sweep.
+  - **Reminder** (approved suggestion 21, 2026-11-30): 3 h after its approval, an item still undelivered gets one manager event
+    `suggestion-undelivered:<session>` (one per session, `server.js` `remindUndelivered`, same sweep), once per item. An item still to be
+    rechecked is held back; the owner's yes on a dashboard row starts the 3 h again.
 
 ### Sessions an agent session started (owner, 2026-11-30)
 
