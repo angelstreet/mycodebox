@@ -17,7 +17,7 @@ const decider = (manager) => TRIAGE + (manager ? 'the MANAGER answers yes or no 
 // Pure. -> true when the last STATUS hands the choice of suggestions over, in the fixed words.
 export function isReflectionAsk(text) {
   const st = lastStatus(text);
-  return !!st && (st.kind === 'needs-owner' || st.kind === 'needs-manager') && /^improvement suggestions\b/i.test(st.text);
+  return !!st && (st.kind === 'needs-owner' || st.kind === 'needs-manager' || st.kind === 'needs-starter') && /^improvement suggestions\b/i.test(st.text);
 }
 
 // One message each, under the 2000 characters the Mac hook's answer carries.

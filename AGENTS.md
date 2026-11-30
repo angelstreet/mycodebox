@@ -15,7 +15,7 @@ turn with a STATUS line.
 
 **Proof by risk (owner 2026-11-25):** cosmetic (wording, layout, CSS, docs) = no e2e; a fix or feature on the web UI = headless e2e on the deployed URL after the deploy, with the screenshot path and the URL in the closing text ([REFERENCE](docs/REFERENCE.md#proof-by-risk-owner-2026-11-25)).
 
-**The seven STATUS words (owner 2026-11-11). Take the first row that is true.**
+**The eight STATUS words (owner 2026-11-11; `needs-starter` 2026-11-30). Take the first row that is true.**
 
 | # | Word | Use it when | Never when | Who acts next |
 |---|---|---|---|---|
@@ -23,11 +23,12 @@ turn with a STATUS line.
 | 2 | `running` | Work **of yours** is still going: your background job, a worker session you started. You will be woken and continue | Nothing is actually running | Nobody; the harness wakes you |
 | 3 | `waiting` | You depend on something **not yours** that ends by itself: a lane request, a deploy, a lease ticket, another session's work, a named time | You could work on something else meanwhile, or nothing will ever end it | Nobody; the harness wakes you |
 | 4 | `needs-manager` | You need a decision or an answer (technical, merge, deploy, lease, design) | You have a recommendation and the choice is reversible: decide | Manager |
-| 5 | `needs-owner` | Money, customers, deleting shared data, a credential only the owner holds, a physical action, or your yes / no on an improvement suggestion the session listed | Anything else, and any session the manager started (it ends `needs-manager`) | Owner |
-| 6 | `blocked` | You **cannot work** and nothing running will fix it: someone must act (a device is dead, an access is missing) | Something is running or queued (that is `running` or `waiting`) | Manager |
-| 7 | `failed` | You stopped and the goal is **not** reached after you tried what you could, **and you investigated**: the line names the cause and the next plan | You have not tried, work is still running, or you have no cause and no plan yet | Manager |
+| 5 | `needs-starter` | Another agent session started you (the brief says which) and you need its answer: a question, a decision, your suggestion list | No session started you (the owner, the dashboard or the manager did) | The session that started you; gone: the next one up, the manager, else the owner |
+| 6 | `needs-owner` | Money, customers, deleting shared data, a credential only the owner holds, a physical action, or your yes / no on an improvement suggestion the session listed | Anything else, any session the manager started (it ends `needs-manager`) and any session another session started (it ends `needs-starter`) | Owner |
+| 7 | `blocked` | You **cannot work** and nothing running will fix it: someone must act (a device is dead, an access is missing) | Something is running or queued (that is `running` or `waiting`) | Manager |
+| 8 | `failed` | You stopped and the goal is **not** reached after you tried what you could, **and you investigated**: the line names the cause and the next plan | You have not tried, work is still running, or you have no cause and no plan yet | Manager |
 
-Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames>`; `running: <job id / worker names> — <what is left>`; `waiting: <id / ticket / session / time>`; `blocked: <what stops you> · tried: <list> · need: <who must do what>`; `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. "blocked: waiting on ..." is never right. A green / pass / proven claim carries its evidence.
+Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames>`; `running: <job id / worker names> — <what is left>`; `waiting: <id / ticket / session / time>`; `needs-starter: <the question or decision for the session that started you>`; `blocked: <what stops you> · tried: <list> · need: <who must do what>`; `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. "blocked: waiting on ..." is never right. A green / pass / proven claim carries its evidence.
 
 **Summary before the STATUS (owner 2026-11-28).** The final message of a turn that ends `done`, `failed`, `blocked`, `needs-manager` or `needs-owner` carries a summary for the owner, placed after your answer and before `Verification:` and the STATUS line: a line `Summary:` and then 1 to 10 short lines (160 characters each at most) in plain words: what happened, what it means, what the owner must do, if anything. No ids, hashes, paths, branch names or commands in it. The reader shows it above the STATUS and the play button reads only it. A `running` or `waiting` turn may carry one. Missing or too long, the done-check sends it back once ([READER-SUMMARY](docs/READER-SUMMARY.md)).
 
@@ -174,8 +175,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   **Opus decides the list (owner 2026-11-27; rule 2026-11-30: "if technical opus does, if it is a new feature or impacts the frontend in terms of adding or removing i am asked"):** the server sends the open items to one separate Opus call (`suggestion-triage.js`). Opus answers `YES` or `NO` for everything technical (fixes, tests, refactors, logs, checks, docs, scripts, CI, harness rules, a secret the harness makes for its own tool, a lab-device test) and `OWNER` only for a new feature, a visible add or remove in a frontend, or a real owner floor (money, customers, publishing, the owner's own accounts, credentials or devices, deleting real data, a physical action); it never answers doubt. The keyword floors are only a hint to Opus; a `YES` on a keyword-flagged item, and any Opus doubt, get one Fable read under the same rule: Fable's yes / no / owner decides; Fable unsure or down, a doubt takes the proposed answer (no when none) and a flagged yes stays with the owner. Nothing technical waits on the owner or the manager. An owner item Opus proposes `no` is answered no and only recorded (owner 2026-11-27). Items parked before the rule are judged once under it by the 5-min sweep. Every verdict is in `manager-asks.jsonl` (`point: suggestion-triage`). A stopped or archived session's unanswered items are removed, nothing approved, and the lists show running sessions only (owner 2026-11-30). An approved item whose session is gone goes to the manager, who starts a builder or closes it dropped with a reason (`POST /api/suggestions/close`). Opus failing or `manager.json` `suggestionTriage: off` leaves the flow above.
   How it is asked and checked: [REFERENCE](docs/REFERENCE.md#reflection-after-an-accepted-done-owner-2026-11-26).
 - **Sessions the manager started answer to the manager** (owner 2026-11-26: "those should not ask me since you opened you need to handle them ... if there is
-  things i need to answer it has to come from your session"). This covers every session the manager started and every session those start (`manager-owned.js`: the
-  recorded starter, else `manager-children.jsonl`). Where any other line says "ask the owner", "`needs-owner`" or "only the owner answers", this one wins for them:
+  things i need to answer it has to come from your session"). This covers every session the manager started itself (`manager-owned.js`: the
+  recorded starter, else `manager-children.jsonl`); a session one of those started answers to its own starter (next item), the manager only once that one is gone. Where any other line says "ask the owner", "`needs-owner`" or "only the owner answers", this one wins for them:
   - they never ask the owner and never end `needs-owner`: questions, decisions and suggestion lists end `needs-manager`, owner-only items included. No owner push,
     voice question or mockup feed item is raised for them; each ask is a manager event (`<session>:needs-manager`, a mockup `<session>:mockup`).
   - **a real owner step shows as yours** (owner 2026-11-30: "if it needs me should see needs-owner and need you"): when such a stop is a step only the owner
@@ -195,6 +196,14 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
     only the owner or its own starter may delete it (owner 2026-11-30). Questions still go to the manager. A session with no record keeps the rules above; nothing is closed on a guess.
 
   Owner-started sessions are unchanged. [REFERENCE](docs/REFERENCE.md#sessions-the-manager-started-owner-2026-11-26).
+- **Sessions an agent session started answer to it** (owner 2026-11-30: "it should not go to me nor the manager but the agent that spawned the session").
+  A session whose recorded starter is another live agent session (`cbsession` from inside a session, `startedBy` / `parent`) ends `needs-starter` for its
+  questions, decisions and suggestion lists. Its stop is typed into the starter's pane (the immediate spawner, not the top of the chain) with how to answer
+  (`POST /api/send/<s>` `{"keys":"...","by":"<starter>"}`); no owner push, NEEDS YOU row or manager event is raised, and the card shows **needs starter** in
+  amber. A `needs-owner` or `needs-manager` line of such a session is not refused: it goes to the starter too. The starter may record yes / no on the
+  session's suggestions; any other non-owner sender still gets 409. The starter raises what only the owner can answer in its own STATUS line. Starter gone:
+  the next live session up the chain, else the manager for a chain the manager started, else the owner (today's route).
+  [REFERENCE](docs/REFERENCE.md#sessions-an-agent-session-started-owner-2026-11-30).
 - Owner-reported bug queues are drained, not negotiated (owner, 2026-10-21): work every reported problem through to
   shipped without stopping to ask "which one next?". Keep the queue explicit, rank it yourself, and take the fixes one
   at a time. Ask only on a hard-floor item, a conflict between two of the owner's requests, or a request too ambiguous

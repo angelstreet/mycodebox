@@ -20,7 +20,7 @@ export function rowsOf(text, sinceMs) {
   const flush = () => {
     const reply = turn.join('\n\n'); turn = [];
     if (!reply || !(Date.parse(lastAt) >= sinceMs) || !/^\W{0,4}STATUS:/m.test(reply)) return;
-    const kind = /STATUS:\s*\**\s*(done|failed|blocked|needs-manager|needs-owner)/.exec(reply.slice(reply.lastIndexOf('STATUS:')))?.[1];
+    const kind = /STATUS:\s*\**\s*(done|failed|blocked|needs-manager|needs-starter|needs-owner)/.exec(reply.slice(reply.lastIndexOf('STATUS:')))?.[1];
     if (kind) rows.push({ at: lastAt, kind, gap: summaryGapOf(reply), ruleSeen, model, cwd });
   };
   for (const l of text.split('\n')) {
