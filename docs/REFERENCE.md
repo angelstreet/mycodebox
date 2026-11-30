@@ -3364,6 +3364,9 @@ sends on them). Do not add a `page.route()` of your own (it runs before the gate
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
 each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.
+A change that adds or edits any `test/*.test.js` also runs `test/health-watch.test.js` (owner-approved 2026-11-30): it reads every test and
+script for temp folder prefixes missing from `TMP_PREFIXES` (`scripts/health-watch.js`) and no test names it, so a new prefix passed its own
+run and turned main red for the next branch.
 
 `GHOSTY_ALERT_DEBOUNCE_MS` (whole milliseconds, default 60000) is the server's one-alert-per-key window. It exists so a server
 test can prove "no new ask" without waiting a minute (`test/final-accept-wire.test.js`); the live service does not set it.

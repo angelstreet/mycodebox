@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A new or changed test now always runs the temp folder cleanup check** — a test using a temp folder name missing from the cleanup list fails on its own branch, locally and in the integration lane, instead of turning main red for the next one · area: tests
+
 - **Opus decides the technical suggestions; the owner sees only new features, on-screen adds or removes and real floors** — the owner list had grown to 30, most of them technical (keyword hits like "drops", "rm", "reboot" and Opus doubts). Opus now answers yes / no for everything technical, Fable reads its doubts and keyword-flagged yeses, nothing goes to the manager, and the items already parked are judged once under the new rule · area: suggestions
 
 - **A stopped or archived session leaves "needs you"** — its open questions are closed unanswered and the manager is told · area: manager
