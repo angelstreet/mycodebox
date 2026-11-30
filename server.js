@@ -8,6 +8,7 @@
 //   POST /api/send/:session     → body {keys: "..."} → tmux send-keys + Enter
 //                                 {…, when: "idle"}: a working pane, a typed draft, a held or a paused session queues the message
 //                                 instead ({ok, queued, id}); the poll loop delivers it at the next idle moment (send-queue.js)
+//                                 any `by` but owner, with or without when, on a typed draft: text is queued (held: "draft"), keys that submit get 409 (draft-hold.js)
 //   GET  /api/send-queue[?session=] → {ok, entries[], count, maxPerSession} pending messages, oldest first (expired ones are dropped)
 //   DELETE /api/send-queue/:id[?by=] → cancel one queued message
 //   GET  /api/snapshot/:session → last full pane snapshot (for first paint)
@@ -161,6 +162,7 @@ import { statusLine, inputBox, endsHandedOver, closingLines, noticeEnd } from '.
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createSendJournal, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
+import { createDraftHold } from './draft-hold.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
@@ -469,7 +471,8 @@ const lastSendText = new Map();  // session -> what was sent (for the manager's 
 const NAMED_KEYS = new Set(['Escape', 'Enter', 'Up', 'Down', 'Left', 'Right', 'Tab', 'BTab', 'C-c', 'C-d', 'Space', 'BSpace']);
 const LITERAL_KEYS = new Set(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'y', 'n']);
 
-async function sendKey(session, key) {
+async function sendKey(session, key, { by = null } = {}) {
+  if (NAMED_KEYS.has(key) || LITERAL_KEYS.has(key)) await draftHold.key(session, key, by);
   if (NAMED_KEYS.has(key)) {
     await exec(TMUX, ['send-keys', '-t', tgt(session), key]);
   } else if (LITERAL_KEYS.has(key)) {
@@ -483,7 +486,10 @@ async function sendKey(session, key) {
 }
 
 const typedByServer = createTypedLog();   // everything this server types, whoever asked for it (suggestions.js: the rest is the owner's)
-async function sendKeys(session, keys, enter = true, origin = {}) {   // origin: { by, queueId }
+async function sendKeys(session, keys, enter = true, origin = {}) {   // origin: { by, queueId }; no `by` = automatic
+  // before the notes: a held message keeps them for the day it is typed
+  const parked = await draftHold.text(session, { by: origin.by, keys: String(keys || ''), enter, queueId: origin.queueId });
+  if (parked) return parked;
   // parked notes go along with a real message when the session's agent has no hook that takes them (session-notes.js)
   const st = latest?.status?.[session];
   const carry = enter && !st?.stall?.options?.length && !hookDelivers(reporter.takesNotes(session), st?.agent);
@@ -1005,7 +1011,7 @@ const crashResumeEnabled = () => { try { return JSON.parse(readFileSync(managerC
 const quotaResumer = createQuotaResumer({
   getState: async (name) => crashResumeStates.get(name) || null,
   getQuota: () => quota.get(),
-  sendEnter: async (name) => { await assertAgentPane(name, 'quota-resume'); await sendKey(name, 'Enter'); logSend(name, 'quota-resume', { key: 'Enter' }); },
+  sendEnter: async (name) => { await assertAgentPane(name, 'quota-resume'); await sendKey(name, 'Enter', { by: 'quota-resume' }); logSend(name, 'quota-resume', { key: 'Enter' }); },
   managerSessions: loadManagerSessions,
   allowManager: () => { try { return JSON.parse(readFileSync(managerConfigFile, 'utf8')).quotaResumeManagers === true; } catch { return false; } },
   isPaused: (n) => sessionMeta.isPaused(n),
@@ -1185,6 +1191,7 @@ const historyStarting = new Set();   // names being created right now: the tick 
 const historyLog = (rec) => history.append(rec).catch((e) => console.error('[history]', e.message));   // history never breaks a session action
 const layoutStore = createLayoutStore({ file: join(STATE_DIR, 'layout.json') });   // order / pins / groups of the session list
 const sendQueue = createSendQueue({ file: join(STATE_DIR, 'send-queue.json') });   // when:'idle' sends parked while a session is busy (send-queue.js)
+const draftHold = createDraftHold({ hasDraft: boxHasText, queue: sendQueue, log: (e) => logEvent(e) });
 const turnMeter = createTurnMeter({ ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl') });   // elapsed + tokens of a finished turn, shown with its STATUS line (turn-meter.js)
 const usage = createUsage({ file: usageFile(process.env, STATE_DIR) });   // USAGE_SUMMARY overrides the path
 const usageBehind = createBehindCheck({ cwd: dirname(fileURLToPath(import.meta.url)) });
@@ -1315,7 +1322,7 @@ async function onLeaseEvent(ev) {
   if (!(await canNote(session))) { if (nk) pendingWakes.add({ session, key: nk, text: note, by: 'lease-service' }); return; }
   try {
     await assertAgentPane(session, 'lease-service');
-    await sendKeys(session, note, true);
+    await sendKeys(session, note, true, { by: 'lease-service' });
     logSend(session, 'lease-service', { keys: note });
     if (nk) pendingWakes.markDone(nk);
   } catch (e) { console.error('[lease] note', session, e.message); }
@@ -2896,6 +2903,7 @@ async function setSessionMeta(session, body) {
   const changed = sessionMeta.set(session, body || {});
   if (changed.priority) logEvent({ type: 'priority', session, by, priority: changed.priority });
   const released = body?.paused === false && releaseHold(session);   // Resume also clears the manager's quota hold
+  const resumeBy = by === 'owner' ? 'resume' : by;   // 'continue' is the dashboard's word, not the owner's: it waits for a typed draft too
   if (changed.paused === true) {
     cancelAuto(session, 'paused by owner');
     logEvent({ type: 'pause', session, by });
@@ -2903,9 +2911,9 @@ async function setSessionMeta(session, body) {
     catch (e) { sessionMeta.set(session, { paused: false }); throw e; }
   } else if (changed.paused === false) {
     logEvent({ type: 'resume', session, by });
-    await sendKeys(session, 'continue', true);
+    await sendKeys(session, 'continue', true, { by: resumeBy });
   } else if (released) {
-    await sendKeys(session, 'continue', true);
+    await sendKeys(session, 'continue', true, { by: resumeBy });
   }
   latest = null;
   return { ok: true, session, priority: sessionMeta.priority(session), paused: sessionMeta.isPaused(session), held: heldOf(session), changed };
@@ -2921,11 +2929,13 @@ promptSenders.seed(LOG_FILE).catch(() => {});
 async function harnessSend(name, text) {
   if (managerOwned(name)) text = forManagerSession(text);   // needs-manager
   const r = await sendKeys(name, text, true, { by: 'harness' });
+  if (draftHold.wasHeld(name, text)) return r;   // parked: the queue delivery records it
   logEvent({ type: 'send', session: name, by: 'harness', text: String(text || '').slice(0, 200) });
   promptSenders.note(name, 'harness', String(text || ''));
   return r;
 }
 function logSend(session, by, payload) {
+  if (payload.key === undefined && draftHold.wasHeld(session, payload.keys || '')) return;   // parked, not sent: the queue delivery records it
   // a later owner / manager task message reopens an accepted final result; the send that records the acceptance does not
   if (payload.key === undefined && payload.accept_final !== true && isTaskMessage(by, payload.keys)) reopenFinal(session, by, String(payload.keys));
   if (payload.key === undefined) promptSenders.note(session, by, String(payload.keys || ''));
@@ -2985,6 +2995,10 @@ function settleDelivery(r, outcome) {
 }
 
 // What a queued send sees of a session: the last poll status, plus the hold and pause flags, which live off it.
+// Is a person's text positively in the box? For sends that type now: an unreadable pane does not hold them.
+async function boxHasText(session) {
+  try { return !!typedDraft(await capturePane(session, 60)); } catch { return false; }
+}
 // Is something typed in the session's box right now (send-journal.js typedDraft)? An unreadable pane counts as yes: nothing automatic types blind.
 async function liveDraft(session) {
   try { return !!typedDraft(await capturePane(session, 60)); } catch { return true; }
@@ -3001,9 +3015,13 @@ function sendCtxOf(session) {
 async function guardedSend(session, payload) {
   await assertAgentPane(session, actorOf(payload));
   const out = payload.key !== undefined
-    ? await sendKey(session, String(payload.key))
+    ? await sendKey(session, String(payload.key), { by: actorOf(payload) })
     : await sendKeys(session, payload.keys || '', payload.enter !== false, { by: actorOf(payload), queueId: payload.queueId });
-  logSend(session, actorOf(payload), payload);
+  if (actorOf(payload) !== 'harness') logSend(session, actorOf(payload), payload);
+  else {   // a held harness check (draft-hold.js): recorded as harnessSend records it
+    logEvent({ type: 'send', session, by: 'harness', text: String(payload.keys || '').slice(0, 200) });
+    promptSenders.note(session, 'harness', String(payload.keys || ''));
+  }
   return out;
 }
 
@@ -3021,7 +3039,7 @@ async function sendMany(sessions, payload, req) {
       const mine = guardOwnerChoice(req, session, by, payload);
       requireFinalWord(session, by, mine);
       const out = mine.key !== undefined
-        ? await sendKey(session, String(mine.key))
+        ? await sendKey(session, String(mine.key), { by })
         : await sendKeys(session, mine.keys, mine.enter !== false, { by });
       afterSend(session, () => { logSend(session, by, mine); recordChoice(req, session, by, payload); });
       results[idx] = { session, ...out };
@@ -3582,12 +3600,14 @@ async function handleHttp(req, res) {
         logEvent({ type: 'send-queued', session, by, id: entry.id, ...(payload.key !== undefined ? { key: String(payload.key).slice(0, 40) } : { text: String(payload.keys || '').slice(0, 200) }) });
         return json(res, 200, { ok: true, queued: true, id: entry.id, session, pending: entry.pending, expiresAt: entry.expiresAt });
       }
+      // queued, the acceptance would be reopened by its own delivery: refuse instead, nothing recorded
+      if (accepting && by !== 'owner' && await boxHasText(session)) throw httpError(409, "a person's unsent text is in the input box: record it with POST /api/manager/accept-final/:session");
       const hadFinal = accepting && finalAccept.has(session);
       if (accepting) acceptFinal(session, by, payload.keys);
       let out;
       try {
         out = payload.key !== undefined
-          ? await sendKey(session, String(payload.key))
+          ? await sendKey(session, String(payload.key), { by })
           : await sendKeys(session, payload.keys || '', payload.enter !== false, { by });
       } catch (e) { if (accepting && !hadFinal) reopenFinal(session, by, `the accepting message was not sent: ${e.message}`); throw e; }
       if (accepting) afterSend(session, () => noteReadyToClose(session));
@@ -3952,7 +3972,7 @@ async function handleHttp(req, res) {
         return json(res, 200, { ok: true, enqueued: q.id, repo: q.repo, session: item.session });
       }
       await assertAgentPane(item.session, by);   // the same guarded send path as every other owner send
-      await sendKeys(item.session, plan.send, true);
+      await sendKeys(item.session, plan.send, true, { by });
       logSend(item.session, by, { keys: plan.send });
       await logRevert({ id, session: item.session, by });
       return json(res, 200, { ok: true, sent: true, session: item.session, text: plan.send });
@@ -4159,7 +4179,7 @@ const voice = createVoice({
   send: async ({ session, answer, by }) => {
     if (!(await sessionExists(session))) throw httpError(404, 'no such session');
     await assertAgentPane(session, by);
-    const out = answer.key != null ? await sendKey(session, String(answer.key)) : await sendKeys(session, answer.text || '', true);
+    const out = answer.key != null ? await sendKey(session, String(answer.key), { by: 'owner' }) : await sendKeys(session, answer.text || '', true, { by: 'owner' });   // voice: the owner speaking
     logSend(session, by, answer.key != null ? { key: answer.key } : { keys: answer.text });
     if (answer.key == null) ownerAnswered(session, answer.text || '', 'voice');   // a spoken answer is the owner's
     return out;
@@ -4463,8 +4483,8 @@ server.listen(PORT, HOST, async () => {
   // typed send with assertAgentPane first. A bash / sleep shell with old MiniMax JSON in
   // its scrollback would otherwise be mistaken for an agent (see agentFromText) — this
   // wrapper only consults the live process tree.
-  const guardSendKey = async (session, key, stopId) => { if (remote.owns(session)) return remote.deliverKey(session, key, stopId); await assertAgentPane(session, 'manager'); return sendKey(session, key); };   // a mac: session is answered through the hook's long-poll
-  const guardSendKeys = async (session, keys, enter, stopId) => { if (stopId === undefined) noteAnswerer(session, 'own-job'); /* the manager's answers pass their stop id; a send without one is a harness wake (own-jobs): the manager, not the owner */ if (remote.owns(session)) return remote.deliver(session, keys, stopId); await assertAgentPane(session, 'manager'); return sendKeys(session, keys, enter); };
+  const guardSendKey = async (session, key, stopId) => { if (remote.owns(session)) return remote.deliverKey(session, key, stopId); await assertAgentPane(session, 'manager'); return sendKey(session, key, { by: 'manager' }); };   // a mac: session is answered through the hook's long-poll
+  const guardSendKeys = async (session, keys, enter, stopId) => { if (stopId === undefined) noteAnswerer(session, 'own-job'); /* the manager's answers pass their stop id; a send without one is a harness wake (own-jobs): the manager, not the owner */ if (remote.owns(session)) return remote.deliver(session, keys, stopId); await assertAgentPane(session, 'manager'); return sendKeys(session, keys, enter, { by: stopId === undefined ? 'harness' : 'manager' }); };
   // Sessions waiting on a job of their own (STATUS blocked / waiting on a pid, log, run id or deploy id) are woken when it ends. The send goes through
   // the same guarded sendKeys: it pastes the text, waits, then sends Enter as a second tmux call.
   const ownJobsFile = join(STATE_DIR, 'own-jobs-watched.json');

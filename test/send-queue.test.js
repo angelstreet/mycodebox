@@ -262,3 +262,17 @@ test('a when-less send leaves the queue empty, so the tick has nothing to delive
   // and the poll loop has nothing to hand over
   assert.deepEqual(await q.tick({ status: () => done, deliver: async () => { throw new Error('must not deliver'); } }), []);
 });
+test('overlapping ticks deliver a queued message once (bug-d5153e57)', async () => {
+  const q = createSendQueue({ file: join(tmp('sendq-overlap-'), 'send-queue.json') });
+  q.enqueue({ session: 's', keys: 'once', by: 'manager-agent' });
+  q.enqueue({ session: 's', keys: 'next', by: 'manager-agent' });
+  const typed = [], noted = [];
+  const run = () => q.tick({ status: () => ({ state: 'idle' }), hasDraft: async () => false,
+    deliver: async (s, e) => { await new Promise((r) => setTimeout(r, 20)); typed.push(e.keys); }, onDelivered: (e) => noted.push(e.keys) });
+  await Promise.all(Array.from({ length: 10 }, run));
+  assert.deepEqual(typed, ['once']);   // one entry per session per tick, however many ticks pile up
+  assert.deepEqual(noted, ['once']);
+  await run();
+  assert.deepEqual(typed, ['once', 'next']);
+  assert.equal(q.pending('s'), 0);
+});

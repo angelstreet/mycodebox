@@ -8,6 +8,9 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A merge request is no longer sent back by a passing git hiccup** — a fetch that met a worktree still being created (the review after a push) failed the request; it is now run again · area: integration
 - **Restart recovery only submits its own pasted block** — it remembers which `[Pasted text #n]` is ours (never seen: line count alone, 1 min, not 10); `scripts/send-drill.mjs` reruns the restart cases on a real Claude Code · area: sessions
+- **The manager and automatic messages never send what you were typing** — with your half-written text in the box, their message now waits and arrives alone once the box is empty, even when it was sent to go at once; their Enter or number key is refused. Your own sends and answers to menus work as before · area: sessions
+- Fix: a queued message was typed several times (up to 10) when poll ticks piled up behind a slow poll: the send queue now runs one tick at a time, so each entry is delivered once (bug-d5153e57, there since the queue shipped on 2026-10-20) · area: server
+
 - **The sender is told when a queued message is dropped** — if someone adds to a half-delivered queued message it is never sent; the manager or the sending session now gets a notice naming the target and the message, and the dashboard feed records it · area: sessions
 
 - **A failed check closes once a tester sees that point pass** — when the tester confirms the point and reports a separate bug, naming the passed point now closes the old failed check; without naming it, it stays open · area: sessions

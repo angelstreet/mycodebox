@@ -1,0 +1,99 @@
+// A manager or automatic send never lands in a box holding a person's text: parked, typed alone later; owner sends unchanged.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createDraftHold } from '../draft-hold.js';
+import { createSendQueue } from '../send-queue.js';
+import { typedDraft } from '../send-journal.js';
+import { tmp } from './helpers-tmp.js';
+
+const RULE = '─'.repeat(60);
+const setup = () => {
+  const box = { draft: true };
+  const queue = createSendQueue({ file: join(tmp('draft-hold-'), 'send-queue.json') });
+  const events = [];
+  return { box, queue, events, hold: createDraftHold({ hasDraft: async () => box.draft, queue, log: (e) => events.push(e) }) };
+};
+
+test('a manager send onto a draft is parked, then delivered alone, once, when the box is empty', async () => {
+  const { box, queue, hold } = setup();
+  const typed = [];
+  const send = async (session, opts) => (await hold.text(session, opts)) || (typed.push(opts.keys), { ok: true });
+  const out = await send('s', { by: 'manager-agent', keys: 'go on' });
+  assert.equal(out.queued, true);
+  assert.equal(out.held, 'draft');
+  assert.deepEqual(typed, []);
+  const tick = () => queue.tick({ status: () => ({ state: 'idle' }), hasDraft: () => box.draft,
+    deliver: (s, e) => send(s, { by: e.by, keys: e.keys, enter: e.enter, queueId: e.id }) });
+  await tick();
+  assert.deepEqual(typed, []);
+  box.draft = false;
+  await tick(); await tick();
+  assert.deepEqual(typed, ['go on']);
+  assert.equal(queue.pending('s'), 0);
+});
+
+test('a send naming no one counts as automatic; the same text waits only once', async () => {
+  const { queue, events, hold } = setup();
+  await hold.text('s', { keys: 'wake' });
+  await hold.text('s', { keys: 'wake' });
+  assert.equal(queue.pending('s'), 1);
+  assert.equal(queue.list('s')[0].by, 'automatic');
+  assert.equal(events.filter((e) => e.type === 'send-queued').length, 1);
+});
+
+test('the sent record is skipped once for a parked send, never for a typed one', async () => {
+  const { box, hold } = setup();
+  await hold.text('s', { by: 'harness', keys: 'check' });
+  assert.equal(hold.wasHeld('s', 'check'), true);
+  assert.equal(hold.wasHeld('s', 'check'), false);
+  await hold.text('s', { by: 'harness', keys: 'check' });
+  box.draft = false;
+  assert.equal(await hold.text('s', { by: 'harness', keys: 'check' }), null);
+  assert.equal(hold.wasHeld('s', 'check'), false);
+});
+
+test('owner sends and sends into an empty box are typed now', async () => {
+  const { box, queue, hold } = setup();
+  assert.equal(await hold.text('s', { by: 'owner', keys: 'mine' }), null);
+  assert.equal(await hold.text('s', { by: 'owner', keys: '' }), null);
+  await hold.key('s', 'Enter', 'owner');
+  box.draft = false;
+  assert.equal(await hold.text('s', { by: 'manager-agent', keys: 'x' }), null);
+  assert.equal(await hold.text('s', { by: 'manager-agent', keys: '' }), null);
+  await hold.key('s', 'Enter', 'manager-agent');
+  await hold.key('s', '1', 'manager-agent');
+  assert.equal(queue.pending('s'), 0);
+});
+
+test('keys that submit or change a draft are refused, an empty send too; Escape and arrows pass', async () => {
+  const { queue, hold } = setup();
+  for (const k of ['Enter', '1', 'y', 'Space', 'BSpace']) await assert.rejects(hold.key('s', k, 'manager-agent'), { status: 409, reason: 'draft' });
+  await assert.rejects(hold.text('s', { by: 'manager-agent', keys: '' }), { status: 409 });
+  for (const k of ['Escape', 'Up', 'Down', 'C-c']) await hold.key('s', k, 'manager-agent');
+  assert.equal(await hold.text('s', { by: 'manager-agent', keys: '', enter: false }), null);
+  assert.equal(queue.pending('s'), 0);
+});
+
+test('a queued delivery that finds a draft stays queued; a full queue refuses', async () => {
+  const { queue, hold } = setup();
+  await assert.rejects(hold.text('s', { by: 'harness', keys: 'a', queueId: 'q1' }), { status: 409 });
+  assert.equal(queue.pending('s'), 0);
+  for (let i = 0; i < 5; i++) await hold.text('s', { by: 'harness', keys: `m${i}` });
+  await assert.rejects(hold.text('s', { by: 'harness', keys: 'm5' }), /queue full/);
+});
+
+test('a menu cursor is not a draft', () => {
+  assert.equal(typedDraft([RULE, ' Which one?', '', ' ❯ 1. Apples', '   2. Pears', '', ' Enter to select · Esc to cancel'].join('\n')), null);
+  assert.equal(typedDraft([RULE, '❯ 1. buy milk', RULE].join('\n')), '1. buy milk');   // a typed numbered line in the box stays a draft
+});
+
+test('server wiring: both typing functions ask the hold, and every call names who types', () => {
+  const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(src, /async function sendKeys[^\n]*\n(?:[^\n]*\/\/[^\n]*\n)*\s*const parked = await draftHold\.text\(/);
+  assert.match(src, /async function sendKey\([^\n]*\n[^\n]*await draftHold\.key\(/);
+  assert.equal((src.match(/sendKeys\(session, 'continue', true, \{ by: resumeBy \}\)/g) || []).length, 2);   // Resume is not the owner typing
+  assert.match(src, /const resumeBy = by === 'owner' \? 'resume' : by;/);
+  assert.match(src, /function logSend\([^\n]*\n[^\n]*draftHold\.wasHeld\(/);
+});

@@ -385,8 +385,18 @@ The immediate Enter retry reads the whole box too (a draft over about 12 rows us
 **A person's draft is read off the live pane (2026-11-30, bug-959ac0b2).** `status.stall` is built after a finished turn only, so `when:"idle"`
 could submit a draft typed in a fresh session, together with the message. `when:"idle"` (at the POST and again right before the queue types),
 kept wakes (also on their timeout path) and integration, lease-nudge, lease-watchdog and lease-service notes now read the whole box
-(`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out) and wait while it holds text or the pane cannot be read. A send
-without `when` is typed at once, as before.
+(`typedDraft` in `send-journal.js`; dim suggestions and placeholders left out; a menu's cursor row is not a draft) and wait while it holds
+text or the pane cannot be read.
+
+**No manager or automatic send lands on a person's text (2026-11-30, `draft-hold.js`).** This covers sends without `when` too: both typing
+functions (`sendKeys`, `sendKey`) ask before they type. Any `by` other than `owner`, and a call that names no one, with text in the box:
+- text is parked in the send queue (reply `{ok:true, queued:true, held:'draft', id, pending}`, event `send-queued` with `why:'draft'`) and typed
+  alone, once, when the box is empty and the session is idle or done. The same text waits once. Queue limits apply: 5 per session (then 409), 24 h.
+  The "sent" record is written at delivery, not at the POST;
+- Enter, Space, BSpace, digits, `y` / `n` and an empty send (`keys:""`) are refused with 409 (event `send-key-refused` for keys). Escape, arrows
+  and Ctrl-C pass. A send with `accept_final: true` is refused too (409; record it with `POST /api/manager/accept-final/:session`).
+The `continue` that Resume types is the dashboard's word, not the owner's, so it waits too (`by:"resume"`).
+Owner sends (what the owner types or taps in the dashboard, voice) are typed at once, as before. Unlike the queue, these sends do not wait when the pane cannot be read.
 
 **Non-owner sends are gated on a live agent.** Any sender other than `owner` (`POST /api/send/:session`,
 `/api/send-many`, `/api/session-meta/:session`) gets a 409 when the pane has no claude / codex / minimax process —
