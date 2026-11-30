@@ -266,7 +266,7 @@ export function uncommittedOf(porcelain) {
 // `Summary:` and 1 to 10 short lines before `Verification:` and the STATUS. The reader shows it and the play button reads it. Pure.
 export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-owner']);
 export const SUMMARY_PUSHES_PER_DAY = 2;
-export const SUMMARY_HOLD_MS = 2 * 60000;   // no reminder right after another message: the two compete for the agent (2026-11-29)
+export const SUMMARY_HOLD_MS = 2 * 60000;   // no reminder right after another message, dashboard or not (job notice, peer): the two compete for the agent (2026-11-29/30)
 // -> null (nothing to ask: no closing STATUS of those kinds, or a good summary) | { kind, missing, tooLong, lineCount }
 export function summaryGapOf(text) {
   const st = lastStatusOf(text || '');

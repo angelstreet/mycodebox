@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The summary reminder also waits after messages the dashboard did not send** — a background-job notice, another session's message or a line typed in the terminal now starts the same 2-minute hold (Claude sessions, which report them), so the reminder no longer lands on top of them · area: done check
+
 - **The session that started a session for you can close it again** — a session started at your request could be closed only by you, even when its starter had opened it by mistake (2026-11-30: a review started on the wrong model). Its own starter may now close it too; any other agent is still refused · area: sessions
 
 - **"Needs manager" now means the manager has something left to do** — a step only you can do (your own sign-in or install, or an open owner question) reads "needs you" and is in your needs-you list, also for a session the manager started; a question for such a step is no longer refused as a request for a stored value · area: sessions
