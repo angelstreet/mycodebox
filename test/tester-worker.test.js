@@ -2,8 +2,9 @@
 // a row and starts nothing; live starts one tester (never the developer); a reopen verdict with proof reopens the task with its developer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createTesterWorker, notDue, testerBrief, testerName, testerDoneMessage } from '../tester-worker.js';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createTesterWorker, notDue, testerBrief, testerName, testerDoneMessage, NOTE_MAX } from '../tester-worker.js';
 import { reflectionEligible } from '../goal-check.js';
 import { createDoneCheck } from '../done-check.js';
 import { createTasks } from '../tasks.js';
@@ -228,4 +229,26 @@ test('passing one reopened line leaves another line\'s tester reopen open; a goo
   assert.equal(t.openReopen(TASK).line, '1', 'the deploy closed its own reopen only');
   t.record(TASK, 'tested', { request: 'int-5', verdict: 'found-bug', passed: [{ line: '1', text: 'one' }] });
   assert.equal(t.openReopen(TASK), null);
+});
+
+test('a note: from the verdict\'s sender only, dated, and it changes nothing', async () => {
+  const dir = tmp('tester-note-');
+  const events = [];
+  const w = createTesterWorker({ stateDir: dir, mode: () => 'dry', record: (...a) => events.push(a) });
+  mkdirSync(join(dir, 'tester'), { recursive: true });
+  writeFileSync(w.file, JSON.stringify({ kind: 'run', request: 'int-n', task: 'T-261130-aaaaaa', developer: 'dev', tester: 'tester-n' }) + '\n');
+  const note = (extra) => w.verdict({ request: 'int-n', by: 'tester-n', note: 'later check: all 33 present', ...extra });
+  assert.equal((await note()).status, 404);   // no verdict yet
+  assert.equal((await w.verdict({ request: 'int-n', by: 'tester-n', verdict: 'pass', proof: '1. looked at it, fine' })).status, 200);
+  const before = w.read(), recorded = events.length;
+  for (const by of ['dev', 'tester-other', '']) assert.equal((await note({ by })).status, 403, by);
+  for (const text of ['', '   ', 'x'.repeat(NOTE_MAX + 1)]) assert.equal((await note({ note: text })).status, 400);
+  assert.equal((await note({ verdict: 'reopen', line: '1' })).status, 400);
+  assert.deepEqual(w.read(), before);
+  const r = await note();
+  assert.equal(r.status, 200);
+  assert.match(r.body.note.at, /^\d{4}-\d\d-\d\dT/);
+  assert.deepEqual(w.read().slice(0, -1), before);
+  assert.equal(w.read().at(-1).kind, 'note');
+  assert.equal(events.length, recorded);
 });
