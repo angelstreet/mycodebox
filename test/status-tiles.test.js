@@ -135,3 +135,13 @@ test('project filter: each list shows one project, counts what each choice would
   assert.deepEqual(sg.shown.map((i) => i.n), [2], 'a merged row counts for each of its sessions'); assert.equal(sg.count, 1);
   assert.equal(sgModel(parked.slice(0, 1), { project: 'virtualpytest', projectFor }).line, 'Nothing for virtualpytest');
 });
+
+test('suggestions: the project choice covers approvals not delivered too', () => {
+  const parked = [{ session: 'demo-a', n: 1, text: 'one' }], undelivered = [{ session: 'mac:demo-b', n: 2, text: 'two' }];
+  const projectFor = (s) => (s === 'demo-a' ? 'mycodebox' : 'virtualpytest');
+  const at = (project) => sgModel(parked, { undelivered, project, projectFor });
+  assert.deepEqual([at('').shown.length, at('').lost.length, at('').count, at('').meta], [1, 1, 1, '1 not delivered']);
+  assert.deepEqual([at('mycodebox').shown.length, at('mycodebox').lost.length, at('mycodebox').meta], [1, 0, '']);
+  assert.deepEqual([at('virtualpytest').shown.length, at('virtualpytest').lost.length, at('virtualpytest').count], [0, 1, 1]);
+  assert.match(at('virtualpytest').line, /mac:demo-b/);
+});

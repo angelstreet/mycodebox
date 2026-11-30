@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=16  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=19  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -47,7 +47,8 @@ case "$URL" in http://*|https://*) ;; *) die "bad url: $URL" ;; esac
 [ -n "$HDR_NAME" ] || die "no token: put one in $CFG_DIR/token (see docs/MAC-HOOK.md) or run on the codebox"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/integrate.XXXXXX") || die "mktemp failed"
-trap 'rm -rf "$TMP"' EXIT INT TERM HUP
+# A signal ends the script (exit 128+n); the EXIT trap then removes the temp dir. A trap that only removed it kept `integrate wait` polling after SIGTERM.
+trap 'rm -rf "$TMP"' EXIT; trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 OUT="$TMP/out"
 
 # api METHOD PATH [JSON]  -> body in $OUT, http code in $CODE. The token goes through curl's stdin config, never the process list.
@@ -120,7 +121,7 @@ report() {
   case "$_state" in
     returned|returned_after_deploy|merged_ci_red|deploy_failed)
       _t=$(tail_of); [ -n "$_t" ] && printf '%s\n' "$_t"
-      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
+      case "$_state" in returned|returned_after_deploy) if [ "$(val outcome)" = main_red ]; then printf 'Main is red without your branch: nothing to fix. The lane queues it again by itself when main moves; do not rebase, force-push or request it again.\n'; elif [ "$(val outcome)" = main_red_stopped ]; then printf 'Main stayed red for 24 h: nothing to fix on your branch. Run integrate request again once main is green; no rebase or force-push needed.\n'; elif [ "$(val outcome)" = needs_approval ]; then printf 'Waiting for the manager: a manager item was created. Only a manager session can approve (integrate request <branch> --approved-by manager --sha <commit> from its own session); do not request it again yourself.\n'; else printf 'Fix it on your branch, push it and run integrate request again.\n'; fi ;; *) printf 'The merge is on the target; the manager decides what happens next. Do not revert it yourself.\n' ;; esac ;;
   esac
   [ -n "$_exit" ] || exit 1
   exit "$_exit"

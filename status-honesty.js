@@ -287,6 +287,15 @@ export function timeBoxOf(prompt) {
   const ms = Math.round(n * (minutes ? 60e3 : 3600e3));
   return ms >= 60e3 && ms <= 72 * 3600e3 ? ms : null;
 }
+// Time a merge sits queued in the lane is not the session's (2026-11-30: 55 min queued ran out a 1 h box). spans: [[fromMs, toMs | null = still queued]]
+// from lane.queueSpans(). Only the part after the goal's start counts, overlaps once; capped at the box (2 h at most) so a stuck queue cannot hold it open.
+export const LANE_WAIT_CAP_MS = 2 * 3600e3;
+export function laneWaitOf(spans, startAt, nowMs, box) {
+  const cut = (spans || []).map(([a, b]) => [Math.max(a, startAt), Math.min(b ?? nowMs, nowMs)]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  let total = 0, end = startAt;
+  for (const [a, b] of cut) { if (b > end) { total += b - Math.max(a, end); end = b; } }
+  return Math.min(total, box, LANE_WAIT_CAP_MS);
+}
 // The last `Verification:` block of the closing text -> [{ n, verdict: 'pass'|'fail'|'not checked'|'dropped', text }] (rows `<n>. pass | fail | not checked — <why>`).
 export function verificationRowsOf(text) {
   const lines = String(text || '').split('\n');

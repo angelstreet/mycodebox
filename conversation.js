@@ -115,15 +115,24 @@ export function lastReplyOf(jsonl) {
   }
   return out.join('\n\n');
 }
+// The answer for an unchanged file (same inode, size and mtime) is kept: the done-check asks for every stopped session's reply on
+// each tick, and a stopped session's file does not change (2026-11-30: 1 MiB per call, a third of the dashboard's transcript reads).
+const replyCache = new Map();   // `${file}\0${bytes}` -> { key, text }
 export async function lastReplyText(file, bytes = 1024 * 1024) {
   let fh;
   try {
     fh = await fsp.open(file, 'r');
-    const { size } = await fh.stat(), len = Math.min(size, bytes), buf = Buffer.alloc(len);
+    const { size, ino, mtimeMs } = await fh.stat(), key = `${ino}:${size}:${mtimeMs}`, ck = `${file}\0${bytes}`;
+    const hit = replyCache.get(ck);
+    if (hit?.key === key && Date.now() - mtimeMs > 1000) return hit.text;   // a write in the same mtime tick: read again
+    const len = Math.min(size, bytes), buf = Buffer.alloc(len);
     await fh.read(buf, 0, len, size - len);
     let s = buf.toString('utf8');
     if (len < size) s = s.slice(s.indexOf('\n') + 1);   // the first line is cut
-    return lastReplyOf(s);
+    const text = lastReplyOf(s);
+    replyCache.delete(ck); replyCache.set(ck, { key, text });
+    if (replyCache.size > 300) replyCache.delete(replyCache.keys().next().value);
+    return text;
   } catch { return ''; } finally { await fh?.close().catch(() => {}); }
 }
 
@@ -150,6 +159,37 @@ export async function taskDocsWritten(file, bytes = TAIL_BYTES) {
     for (const m of buf.toString('utf8').matchAll(/"file_path":"((?:\/[^"\\]+)+\/docs\/tasks\/[^"\\\/]+\.md)"/gi)) { out.delete(m[1]); out.add(m[1]); }
     return [...out];
   } catch { return []; } finally { await fh?.close().catch(() => {}); }
+}
+
+// taskDocsWritten, read incrementally (2026-11-30: the doc buttons re-read the newest 3 MB of every session file every 30 s, the largest
+// disk reader left): the offset of every match is kept, only bytes appended since the last call are scanned (from `overlap` before the
+// old end, so a match cut by the old end is found whole), and matches that left the window are dropped. Same result as
+// taskDocsWritten(file, bytes) on the same file; an unchanged file is not read; a rewritten or shorter file is read again in full.
+// Decoded as latin1 so an index is a byte offset: the pattern's own characters are ASCII, and UTF-8 bytes of a path never match them.
+const TASK_DOC_RE = /"file_path":"((?:\/[^"\\]+)+\/docs\/tasks\/[^"\\\/]+\.md)"/gi;
+export function createTaskDocsReader(bytes = TAIL_BYTES, { overlap = 64 * 1024, maxFiles = 500 } = {}) {
+  const state = new Map();   // file -> { ino, mtimeMs, size, hits: Map(offset -> path) }
+  return async function read(file) {
+    let fh;
+    try {
+      fh = await fsp.open(file, 'r');
+      const st = await fh.stat(), size = st.size, start = Math.max(0, size - bytes);
+      let e = state.get(file);
+      if (!e || e.ino !== st.ino || size < e.size || (size === e.size && e.mtimeMs !== st.mtimeMs)) e = { ino: st.ino, mtimeMs: st.mtimeMs, size: 0, hits: new Map() };
+      if (size !== e.size) {
+        const from = Math.max(start, e.size - overlap), buf = Buffer.alloc(size - from);
+        const { bytesRead } = await fh.read(buf, 0, buf.length, from);
+        for (const m of buf.subarray(0, bytesRead).toString('latin1').matchAll(TASK_DOC_RE)) e.hits.set(from + m.index, Buffer.from(m[1], 'latin1').toString('utf8'));
+        e.size = from + bytesRead; e.mtimeMs = st.mtimeMs;
+      }
+      for (const k of e.hits.keys()) if (k < start) e.hits.delete(k);
+      state.delete(file); state.set(file, e);
+      if (state.size > maxFiles) state.delete(state.keys().next().value);
+      const out = new Set();
+      for (const [, p] of [...e.hits].sort((x, y) => x[0] - y[0])) { out.delete(p); out.add(p); }
+      return [...out];
+    } catch { return []; } finally { await fh?.close().catch(() => {}); }
+  };
 }
 
 // Timeline of one Claude session from its file: the owner's prompts and the STATUS lines the agent wrote, with their times (newest last, at most `limit`).

@@ -25,6 +25,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { POLICY_DEFAULTS } from './public/policy.js';
 import { classifyStall, applyJev, wouldSend, outcomeKind, setForbiddenExtra, forbiddenMatch, hardMatch, mergeMatch, pushMatch, deployMatch, topicSplit, deployHint, approvedAction, askHardOf, ownerFloorMatch, HANDOVER_STATUSES } from './stall.js';
 import { parkGate } from './own-jobs.js';
+import { createJsonlAppendReader } from './json-file-cache.js';
 import { isReflectionAsk } from './reflection.js';
 import { MERGE_DEFAULTS, evaluateMerge, journalRecord, composeReply, repoToplevel } from './merge-policy.js';
 import { DECIDE_DEFAULTS, evaluatePush, evaluateDeploy, decisionRecord, menuRecord, parsePushAsk } from './decide-policy.js';
@@ -1719,9 +1720,11 @@ export function autoOf(name) {
 // ---- "Decided for you" (round 8): what the manager typed on the owner's behalf, see decided.js ----
 const readJsonl = async (f) => { try { return (await readFile(f, 'utf8')).split('\n').flatMap((l) => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } }); } catch { return []; } };
 // The decision journal: manager-decisions.jsonl plus the round-7 merge-decisions.jsonl (kind merge), oldest first.
+// Each file is parsed once per appended line (createJsonlAppendReader): the 11 MB merge journal was read whole every 20 s.
+const mergeJournal = createJsonlAppendReader(MERGE_FILE), decisionJournal = createJsonlAppendReader(DECISIONS_FILE);
 export async function readJournal() {
   const seen = new Set(), out = [];
-  for (const r of [...await readJsonl(MERGE_FILE), ...await readJsonl(DECISIONS_FILE)]) { if (r.decision_id && seen.has(r.decision_id)) continue; if (r.decision_id) seen.add(r.decision_id); out.push(r); }
+  for (const r of [...await mergeJournal.read(), ...await decisionJournal.read()]) { if (r.decision_id && seen.has(r.decision_id)) continue; if (r.decision_id) seen.add(r.decision_id); out.push(r); }
   return out;
 }
 // { items, summary } for the last `hours` (default 24) or since an ISO time; newest first, at most `limit` items.

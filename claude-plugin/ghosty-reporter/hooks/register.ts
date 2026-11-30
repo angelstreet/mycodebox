@@ -60,7 +60,8 @@ async function report($: any, event: string, data: Record<string, unknown> = {},
     const now = await $.clock.now()
     if (now < state.downUntil) return null
     const id = await identity($)
-    const body = payload(event, id, now, data, agentId)
+    // headless on every event: a `claude -p` child reports under the pane's name, and the server must not read it as that session
+    const body = payload(event, id, now, state.headless ? { ...data, headless: true } : data, agentId)
     let late = false
     // Slow is not down: a send that answers after the bound ends the quiet period it caused. A cold start's first send takes
     // over 800 ms, and 30 s of silence then dropped the first turn's prompt and turn.end (bug-81f093be).
@@ -141,7 +142,8 @@ export const register: Register = (on, options) => {
     const notes = e.command ? [] : await takeNotes($)
     const out = await next(notes.length ? { ...e, context: [...(e.context ?? []), ...notes.map(n => n.text)] } : e)
     if (notes.length && out.drop === undefined) void report($, 'notes.ack', { ids: notes.map(n => n.id) })
-    void report($, 'prompt', { text: cap(e.text), midTurn: e.turnId !== undefined, synthetic: isSynthetic(e.text) })
+    // headless / origin: only a person's own prompt may count as the owner's words (suggestions.js fromPerson)
+    void report($, 'prompt', { text: cap(e.text), midTurn: e.turnId !== undefined, synthetic: isSynthetic(e.text), headless: state.headless, origin: e.origin?.kind })
     return out
   })
 

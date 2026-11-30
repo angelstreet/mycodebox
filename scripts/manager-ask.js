@@ -12,6 +12,8 @@
 //     --options "1 ...|2 ..." --recommendation "1 - <your view, one line>" \
 //     --floor <floor> --why "<why you: what could be lost, exposed or restarted>" [--jev "..."] \
 //     [--source <session>]      the ask comes from a session you (the manager) started: filed under manager:<session>, the owner reads its name
+//     --searched "<setting names> looked for in <places>" --why-not-reuse "<why>"   required, under any floor, for an ask that has
+//                               the owner add, enter, copy or provide a secret (names and places only, never a value)
 //     [--supersedes Q12,Q13]     (only these, or the same question reworded, are closed; other open asks stay open)
 //   node scripts/manager-ask.js --resolve Q12 --answer "..."
 //   node scripts/manager-ask.js --stale [hours]   (open asks older than hours, default 48: '!! ask-stale ...' lines, exit 0)
@@ -84,6 +86,7 @@ async function ask(f) {
     session, source, question, what: f.what, options,
     recommend: f.recommend || f.recommendation, recommendation: f.recommendation || f.recommend,
     floor: f.floor, why: f.why, jev: f.jev, supersedes: f.supersedes,
+    searched: f.searched, whyNotReuse: f['why-not-reuse'],
   });
   if (!filed.ok) die(2, filed.why);
   const id = filed.id;
@@ -140,5 +143,5 @@ async function stale(f) {
 }
 
 const f = flags(process.argv.slice(2));
-if (f.help) { console.log('usage: manager-ask --session S --question Q --what W --options "1 ..|2 .." --recommendation "1 - why" --floor F --why "why you" [--source <session you started>] [--jev J] [--supersedes Q1,Q2] | --resolve Q<n> --answer A | --stale [hours]'); process.exit(0); }
+if (f.help) { console.log('usage: manager-ask --session S --question Q --what W --options "1 ..|2 .." --recommendation "1 - why" --floor F --why "why you" [--source <session you started>] [--jev J] [--searched "names + places" --why-not-reuse "why"] [--supersedes Q1,Q2] | --resolve Q<n> --answer A | --stale [hours]'); process.exit(0); }
 await (f.stale ? stale(f) : f.resolve ? resolve(f) : ask(f));

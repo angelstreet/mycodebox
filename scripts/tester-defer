@@ -3,19 +3,21 @@
 // line and it reopens nothing; from that day it counts again.
 //   scripts/tester-defer --request <int id of a tester run> --line <n> --until <YYYY-MM-DD> --why "<what it waits for>" --by manager-agent
 //   scripts/tester-defer --request <int id> --line <n> --clear --by manager-agent
+//   scripts/tester-defer --request <int id> --release <int id of an unlanded request> --why "<why it will not come>" --by manager-agent
+// --release: an unlanded request of the task that will never land (its work moved or was dropped) stops holding lines.
 // The server takes the manager agent or the owner only; the tmux session it runs in goes along, so a developer or tester is refused.
 import { execFileSync } from 'node:child_process';
 
 const a = process.argv.slice(2), o = {};
 for (let i = 0; i < a.length; i++) { const m = /^--([a-z-]+)$/.exec(a[i]); if (!m) continue; if (m[1] === 'clear') o.clear = true; else o[m[1]] = a[++i]; }
-if (!o.request || !o.line || !o.by || (!o.clear && (!o.until || !o.why)) || a.includes('--help')) {
-  console.error('usage: tester-defer --request <int-id> --line <n> (--until <YYYY-MM-DD> --why "<what it waits for>" | --clear) --by manager-agent');
+if (!o.request || !o.by || (o.release ? !o.why : !o.line || (!o.clear && (!o.until || !o.why))) || a.includes('--help')) {
+  console.error('usage: tester-defer --request <int-id> --line <n> (--until <YYYY-MM-DD> --why "<what it waits for>" | --clear) --by manager-agent\n       tester-defer --request <int-id> --release <int-id of an unlanded request> --why "<why>" --by manager-agent');
   process.exit(2);
 }
 let session = '';
 if (process.env.TMUX) { try { session = execFileSync('tmux', ['display-message', '-p', '#S'], { encoding: 'utf8' }).trim(); } catch { /* none */ } }
 const url = `${(process.env.GHOSTY_URL || `http://127.0.0.1:${process.env.PORT || 7777}`).replace(/\/$/, '')}/api/tester/defer`;
 const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ request: o.request, line: o.line, until: o.until, why: o.why, clear: o.clear, by: o.by, session }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
+  body: JSON.stringify({ request: o.request, line: o.line, until: o.until, why: o.why, clear: o.clear, release: o.release, by: o.by, session }) }).catch((e) => ({ ok: false, status: 0, text: async () => e.message }));
 console.log(await res.text());
 process.exit(res.ok ? 0 : 1);

@@ -234,6 +234,11 @@ export function paneShellOf(plain) {
 // A headless browser (Playwright / Puppeteer: "HeadlessChrome" in the user agent) never resizes a live session's pane (2026-11-27: a verify run
 // opened the dashboard on the live server and shrank four live panes, the MiniMax manager included, to 60x12; 2026-10-06 one such resize crashed
 // it). Throwaway `zz-` sessions stay resizable for UI repros; GHOSTY_HEADLESS_RESIZE=1 (a temp test server) turns the guard off. Pure.
+export const isHeadless = (userAgent) => /\bHeadless(?:Chrome|Chromium)?\b/i.test(String(userAgent || ''));
 export function headlessResizeRefused(userAgent, session, env = process.env) {
-  return /\bHeadless(?:Chrome|Chromium)?\b/i.test(String(userAgent || '')) && !/^zz-/.test(String(session || '')) && env.GHOSTY_HEADLESS_RESIZE !== '1';
+  return isHeadless(userAgent) && !/^zz-/.test(String(session || '')) && env.GHOSTY_HEADLESS_RESIZE !== '1';
 }
+// Nor does it save the layout (order, pins, groups, favorites): 2026-11-30 a verify run starred a project in the owner's real layout.json
+// and relied on its own un-star to put it back. A script's own gate is opt-in (scripts/live_check.py); this holds without it.
+// GHOSTY_HEADLESS_LAYOUT=1 (a temp test server) turns the guard off. Pure.
+export const headlessLayoutRefused = (userAgent, env = process.env) => isHeadless(userAgent) && env.GHOSTY_HEADLESS_LAYOUT !== '1';

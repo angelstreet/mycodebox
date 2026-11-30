@@ -1734,6 +1734,12 @@ a.sbtn{ display:inline-flex; align-items:center; justify-content:center; text-de
 .nsproj .uci small{ flex-basis:100%; color:var(--ink-3); font-size:10.5px; }
 .nsproj .uci em{ color:var(--accent); font-style:normal; font-size:11px; }
 .nsproj .uci .rec{ color:var(--accent); font-style:normal; font-size:9px; }
+.nsproj .nsitem{ display:flex; align-items:stretch; flex-shrink:0; gap:2px; }
+.nsproj .nsitem .uci{ flex:1; min-width:0; overflow-wrap:anywhere; }
+.nsproj .nsfav{ flex-shrink:0; width:40px; display:grid; place-items:center; background:transparent; border:0; border-radius:6px; padding:0; color:var(--ink-3); cursor:pointer; }
+.nsproj .nsfav:hover{ background:var(--bg-3); color:var(--ink); }
+.nsproj .nsfav.on{ color:var(--accent); }
+.nsproj .nsfav.on svg{ fill:currentColor; }
 
 /* usage sheet keeps one height on every tab (no jump when switching Today / 14 days / Jev) */
 .sheet.usage{ height:min(86dvh, 780px); }
@@ -2591,6 +2597,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .qpop .qrec{ color:var(--working); padding-left:14px; }
 .qpop .qreplied{ color:var(--ink); border-left:2px solid var(--working); margin:4px 0 2px 14px; padding-left:8px; }
 /* suggestions parked with the owner by the Opus triage (parked-view.js): Yes / No per item */
+.qpop .undtag{ color:var(--waiting); border:1px solid var(--waiting); border-radius:6px; padding:0 5px; font-size:11px; font-weight:600; white-space:nowrap; }
 .qpop .prkbtns{ display:flex; gap:8px; padding:6px 0 0 14px; }
 .qpop .prkbtns button{ background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:6px 12px; font-size:12px; font-weight:600; min-height:32px; }
 .qpop .prkbtns button.rec{ border-color:var(--working); color:var(--working); }

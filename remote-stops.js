@@ -13,7 +13,7 @@ import { join, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
-import { verificationOf, verificationMessage, timeBoxWakeMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, doneButFailedOf, doneButFailedMessage, doneWithoutGoalOf, doneWithoutGoalMessage, lastStatus } from './status-honesty.js';
+import { verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, doneButFailedOf, doneButFailedMessage, doneWithoutGoalOf, doneWithoutGoalMessage, lastStatus } from './status-honesty.js';
 import { DEFAULT_CIDRS, parseCidrs, addrAllowed, readClients, clientOf, callerIdentity, readBody } from './lease-routes.js';
 
 export const PREFIX = '/api/remote/v1';
@@ -69,6 +69,7 @@ export function validateStop(b, now = Date.now()) {
   out.stop_hook_active = b.stop_hook_active === true;
   // the last prompt typed on the Mac (still raw): the owner's yes / no on suggestions is read from it
   if (typeof b.last_prompt === 'string' && b.last_prompt.trim()) out.last_prompt = clean(b.last_prompt).slice(0, 1000);
+  if (b.prompt_interactive === true) out.prompt_interactive = true;   // the hook saw an interactive entrypoint (not `claude -p`)
   out.takes_reflect = b.takes_reflect === true;   // hook copies from 2026-11-26 wait for a flagged reflection answer under the loop guard
   const at = b.at ? tms(b.at) : null;
   out.at = at != null && Math.abs(at - now) < 10 * 60e3 ? at : now;   // the Mac's clock is only believed when close to ours
@@ -89,7 +90,7 @@ export function stopText(v) {
 // manager: { observe, sessionOn, setRemoteHooks, cancelAuto, forget, stallOf, triageOf, autoOf, REMOTE_PREFIX }
 // goalGate / goals: goal-check.js createGoalGate / createGoalStore (optional). A done stop the gate questions or bounces is answered with the
 // gate's text at once (no countdown); the manager journals the stop but schedules no answer of its own for it.
-export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goals = null, blockedMode = () => 'dry', stopFacts = null, stateMode = () => 'dry', timeBoxMode = () => 'dry', finalAccepted = () => false, handedOff = () => new Set(), suggestions = null, cidrs = process.env.LEASE_ALLOW_CIDRS, viaServe = () => false, now = Date.now, graceMs = GRACE_MS, pollWaitMs = POLL_WAIT_MS } = {}) {
+export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goals = null, blockedMode = () => 'dry', stopFacts = null, stateMode = () => 'dry', timeBoxMode = () => 'dry', laneQueueOf = () => [], finalAccepted = () => false, handedOff = () => new Set(), suggestions = null, cidrs = process.env.LEASE_ALLOW_CIDRS, viaServe = () => false, now = Date.now, graceMs = GRACE_MS, pollWaitMs = POLL_WAIT_MS } = {}) {
   const allow = parseCidrs([...DEFAULT_CIDRS, ...String(cidrs || '').split(',')].join(','));
   const clientsFile = join(dir, 'clients.json');
   const configFile = join(stateDir, 'remote.json');   // { waitS, checkouts: { "<project>": "/abs/path/of/the/local/checkout" } }
@@ -195,7 +196,7 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
     // configured local checkout gets a path that does not exist, so every evaluation finds no repository and escalates.
     if (v.first_prompt && goals) { try { goals.capture(name, v.first_prompt, 'mac-first-prompt'); } catch { /* best effort */ } }
     // suggestions (suggestions.js): first what the owner typed since the last stop (each prompt once), then what this turn lists or answers
-    if (suggestions && v.last_prompt && v.prompt_at && v.prompt_at !== s.answerPromptAt) { s.answerPromptAt = v.prompt_at; try { suggestions.ownerTyped(name, v.last_prompt, s.lastSendText ? [{ sig: promptSig(s.lastSendText), by: 'manager' }] : []); } catch (e) { console.error('[remote] suggestions answer', e.message); } }
+    if (suggestions && v.last_prompt && v.prompt_at && v.prompt_at !== s.answerPromptAt) { s.answerPromptAt = v.prompt_at; try { suggestions.ownerTyped(name, v.last_prompt, s.lastSendText ? [{ sig: promptSig(s.lastSendText), by: 'manager' }] : [], { interactive: v.prompt_interactive === true }); } catch (e) { console.error('[remote] suggestions answer', e.message); } }
     try { suggestions?.note(name, stopText(v), t); } catch (e) { console.error('[remote] suggestions', e.message); }
     // Deterministic done check (harness-done-honest 2026-11-11, the same words as done-check.js (F)): a done line that says the work is not done, or
     // lacks `goal: achieved` + evidence, is answered at once through the hook; it only refuses a done line, so it is live. Once per done line.
@@ -252,8 +253,9 @@ export function createRemoteStops({ manager, dir, stateDir, goalGate = null, goa
         const accepted = !!vr?.ok && !refusal && !stateWaiting && !doneWithOpenOf(stx, { elsewhere: handedOff(name) }) && !doneButFailedOf(stx, entry.goal || '') && !doneWithoutGoalOf(stx);
         if (accepted) closeBox(name, entry.at);
         const startAt = Date.parse(entry?.at || ''), box = entry?.timeBoxMs;
-        if (box && Number.isFinite(startAt) && t - startAt >= box && ls?.kind !== 'done' && closedBoxes()[name] !== entry.at && !s.boxWoke && timeBoxMode() !== 'off') {
-          s.boxWoke = t; vj({ timeBox: 'reached', boxMin: Math.round(box / 6e4), elapsedMin: Math.round((t - startAt) / 6e4), dry: timeBoxMode() === 'dry' });
+        const queued = box && Number.isFinite(startAt) ? laneWaitOf(laneQueueOf(name), startAt, t, box) : 0;
+        if (box && Number.isFinite(startAt) && t - startAt - queued >= box && ls?.kind !== 'done' && closedBoxes()[name] !== entry.at && !s.boxWoke && timeBoxMode() !== 'off') {
+          s.boxWoke = t; vj({ timeBox: 'reached', boxMin: Math.round(box / 6e4), elapsedMin: Math.round((t - startAt) / 6e4), ...(queued >= 6e4 ? { laneWaitMin: Math.round(queued / 6e4) } : {}), dry: timeBoxMode() === 'dry' });
           if (timeBoxMode() === 'live' && !refusal) refusal = { kind: 'time-box', message: timeBoxWakeMessage(box) };
         }
       } catch (e) { console.error('[remote] verification', e.message); }

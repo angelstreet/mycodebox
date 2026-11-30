@@ -12,7 +12,7 @@
 // it waited up to 481 s a run). The cap on big runs is unchanged.
 // Each run gets its own TMPDIR, removed on exit: the tests' mkdtemp dirs were never cleaned and ~99k piled up in /tmp.
 import { execFileSync, spawn } from 'node:child_process';
-import { readdirSync, readFileSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync, readlinkSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -43,6 +43,9 @@ function browserNames(file, browser, all, read) {
   return tops.length && tops.every(named) ? [...chain].map((f) => path.basename(f)) : null;
 }
 
+// The same for command-line scripts: a new one is named by no test, and the forced-exit check reads them all.
+const WITH_ANY_SCRIPT = { re: /^(scripts|agent|usage)\//, tests: ['test/forced-exit.test.js'] };
+
 // changed: repo-relative paths; read(file) -> source; browser: the test/browser/*.py files that exist. -> { full: reason } | { files: [...] }
 export function select(changed, all, read, browser = []) {
   if (!changed) return { full: 'changed paths unknown' };
@@ -56,6 +59,7 @@ export function select(changed, all, read, browser = []) {
   }
   const picked = new Set(changed.filter((f) => all.includes(f)));
   if (picked.size) for (const t of WITH_ANY_TEST) picked.add(t);
+  if (changed.some((f) => WITH_ANY_SCRIPT.re.test(f))) for (const t of WITH_ANY_SCRIPT.tests) picked.add(t);
   // A test covers a file when it names it: ESM imports carry the extension, so `name.js` is precise enough.
   const needles = [...changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)), ...through].filter((b) => b.length > 3);
   if (needles.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (needles.some((n) => s.includes(n))) picked.add(t); }
@@ -133,6 +137,33 @@ export function follow(file, out, { everyMs = 300 } = {}) {
   return { end: () => { clearInterval(timer); pump(); closeSync(fd); return new Promise((r) => out.write('', () => r())); } };
 }
 
+// A test that is killed or force-exited never runs its after(): its private tmux servers and stand-in agents then live on for
+// days (2026-11-30). When the run ends, whatever it started and left is ended here. Only this run's: a process whose TMPDIR or
+// working folder is the run's own temp folder (or inside it). A command line that merely names the folder is not enough.
+export function leftoversOf(dir, proc = '/proc') {
+  const inside = (p) => p === dir || p.startsWith(dir + '/');
+  const out = [];
+  let pids = [];
+  try { pids = readdirSync(proc).filter((n) => /^\d+$/.test(n)).map(Number); } catch { return out; }
+  for (const pid of pids) {
+    if (pid === process.pid) continue;
+    let own = false;
+    try { own = readFileSync(`${proc}/${pid}/environ`, 'utf8').split('\0').some((v) => v.startsWith('TMPDIR=') && inside(v.slice(7))); } catch { /* not ours to read, or gone */ }
+    if (!own) { try { own = inside(readlinkSync(`${proc}/${pid}/cwd`).replace(/ \(deleted\)$/, '')); } catch { /* same */ } }
+    if (own) out.push(pid);
+  }
+  return out;
+}
+export async function endLeftovers(dir, { graceMs = 1000 } = {}) {
+  const found = leftoversOf(dir);
+  if (!found.length) return 0;
+  const signal = (pids, sig) => { for (const p of pids) { try { process.kill(p, sig); } catch { /* gone */ } } };
+  signal(found, 'SIGTERM');
+  await new Promise((r) => setTimeout(r, graceMs));
+  signal(leftoversOf(dir), 'SIGKILL');
+  return found.length;
+}
+
 async function main() {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const all = tests(root);
@@ -167,6 +198,8 @@ async function main() {
   closeSync(outFd);
   await forward.end();
   if (killedBy) console.log(`test-run: the test runner was ended by ${killedBy}: its output stops where it was`);
+  const left = await endLeftovers(tmp);
+  if (left) console.log(`test-run: ended ${left} process(es) the tests left running`);
   release();
   rmSync(tmp, { recursive: true, force: true });
   // again under node's totals, in their "ℹ" form: a `tail` or `grep ℹ` of the run shows what the pass count covers (2026-11-28:

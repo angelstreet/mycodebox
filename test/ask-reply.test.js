@@ -3,10 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createManagerEvents } from '../manager-events.js';
+import { createReporter } from '../reporter.js';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import { readLedger, readOpenAsks, FLOORS } from '../owner-asks.js';
-import { createAskReply, parseVerdicts, actionOf, worthJudging, askOfSession, promptOf, SYSTEM } from '../ask-reply.js';
+import { createAskReply, ownerRepliedEvent, parseVerdicts, actionOf, worthJudging, askOfSession, promptOf, SYSTEM } from '../ask-reply.js';
 import { repliedText, askSummary } from '../public/manager-ask.js';
 
 const T = (hm) => Date.parse(`2026-11-30T${hm}:00.000Z`);
@@ -146,6 +149,43 @@ test('verdict lines are read strictly and the message is data for the model', ()
 test('only the owner paths of the server feed the check', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.equal((src.match(/askReply\.heard\(/g) || []).length, 4);
+  // the terminal path: a headless child's prompt is dropped before suggestions, the ask check and the goal read it
+  assert.match(src, /body\?\.event === 'prompt' && body\.synthetic !== true && fromPerson\(body\) &&/);
+  assert.match(src, /if \(!interactive \|\| !isOwnerTyped[^\n]*askReply\.heard\(n, text, 'mac'\);/);
+  assert.match(src, /managerEvents\.record\(ownerRepliedEvent\(r\)\)/);
   assert.match(src, /function ownerSpoke\([^)]*\) \{\n  if \(payload\.key !== undefined \|\| !fromOwnerUi\(req, by\)\) return;/);
   assert.match(src, /if \(owner && answer\.key == null\) \{ ownerAnswered[^\n]*askReply\.heard/);
+});
+
+test('the owner-replied event wakes the manager at once: the real wake filter marks it urgent', async () => {
+  const d = tmp('ask-reply-wake-');
+  await createManagerEvents({ stateDir: d }).record(ownerRepliedEvent({ session: 'tv-session', id: 'Q1', floor: 'owner_fact', before: false, text: 'the update is done' }));
+  const line = readFileSync(join(d, 'manager-events.jsonl'), 'utf8').trim();
+  const r = spawnSync('bash', [new URL('../scripts/manager-event-filter.sh', import.meta.url).pathname], { input: `${line}\n`, env: { ...process.env, GHOSTY_STATE_DIR: d }, encoding: 'utf8' });
+  const out = r.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  assert.equal(out.length, 1, r.stderr);
+  assert.equal(out[0].u, true);
+  assert.ok(!out[0].d);
+});
+
+test("a headless child's prompt does not touch the facts of the session whose pane it runs in", async () => {
+  const rep = createReporter({ stateDir: tmp('ask-reply-rep-') });
+  await rep.init();
+  const ev = (o) => ({ v: 1, event: 'prompt', session: 'tv-session', sessionId: 'own', synthetic: false, at: 1, ...o });
+  assert.deepEqual(rep.ingest(ev({ text: 'typed by a person', headless: false })), { ok: true });
+  assert.deepEqual(rep.ingest(ev({ sessionId: 'child', text: 'Question: from a script', headless: true })), { ok: true, ignored: 'headless prompt' });
+  rep.flush?.();
+});
+
+test("a headless child's turn, stop and end leave the pane's own session as it was; a headless-only pane still reports", async () => {
+  const rep = createReporter({ stateDir: tmp('ask-child-') }); await rep.init();
+  const ev = (session, event, sessionId, extra = {}) => rep.ingest({ v: 1, event, session, sessionId, at: Date.now(), ...extra });
+  ev('s', 'session.start', 'main', { interactive: true }); ev('s', 'turn.end', 'main', { text: 'STATUS: running: my job' });
+  assert.deepEqual(ev('s', 'session.start', 'child', { interactive: false, headless: true }), { ok: true, ignored: 'headless child' });
+  for (const e of ['turn.end', 'stop', 'agents', 'session.end']) assert.equal(ev('s', e, 'child', { headless: true, text: 'STATUS: done — child answer' }).ignored, 'headless child', e);
+  assert.equal(rep.turnForStop('s', 0)?.text, 'STATUS: running: my job');
+  ev('w', 'session.start', 'one', { interactive: false, headless: true }); ev('w', 'turn.end', 'one', { headless: true, text: 'first headless run' });
+  assert.equal(rep.turnForStop('w', 0)?.text, 'first headless run');
+  ev('w', 'session.start', 'two', { interactive: false, headless: true }); ev('w', 'turn.end', 'two', { headless: true, text: 'second headless run' });
+  assert.equal(rep.turnForStop('w', 0)?.text, 'second headless run');
 });

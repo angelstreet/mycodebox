@@ -61,16 +61,19 @@ export function needsModel({ waiting = [], mgrAsks = [], project = '', projectFo
 // parked: GET /api/suggestions/owner .items, the improvement suggestions the Opus triage left to the owner (no session waits on them).
 // Its dropdown is the yes / no list (app.js showParked); name(session) -> the display name
 const sessionsIn = (i) => [i.session, ...(i.also || []).map((t) => t.session)];   // a merged row names its twin sessions too
-export function suggestionsModel(parked = [], { name = (s) => s, project = '', projectFor = () => '' } = {}) {
-  if (!parked.length) return { count: 0, title: titled('Suggestions', project), line: 'None left to you', idle: true, key: `idle|${project}`, shown: [], projects: [] };
-  const projects = parked.map((i) => sessionsIn(i).map(projectFor));
+// undelivered: .undelivered of the same reply, approvals no one has confirmed reached their Mac session. The project choice covers both.
+export function suggestionsModel(parked = [], { name = (s) => s, undelivered = [], project = '', projectFor = () => '' } = {}) {
+  const rows = [...parked, ...undelivered];
+  if (!rows.length) return { count: 0, title: titled('Suggestions', project), line: 'None left to you', idle: true, key: `idle|${project}`, shown: [], lost: [], projects: [] };
+  const projects = rows.map((i) => sessionsIn(i).map(projectFor));
   const shown = parked.filter((i, x) => inProject(projects[x], project));
-  const base = { count: shown.length, title: titled('Suggestions', project), idle: false, shown, projects,
-    key: `${project}|${projects.map((p) => p.join(',')).join(';')}|${parked.map((i) => `${i.session}:${i.n}`).join('|')}` };
-  const first = shown[0];
-  if (!first) return { ...base, ...noneFor(project, parked.length) };
+  const lost = undelivered.filter((i, x) => inProject(projects[parked.length + x], project));
+  const base = { count: shown.length || lost.length, title: titled('Suggestions', project), idle: false, shown, lost, projects,
+    key: `${project}|${projects.map((p) => p.join(',')).join(';')}|${parked.map((i) => `${i.session}:${i.n}`).join('|')}${undelivered.map((i) => `|u:${i.session}:${i.n}`).join('')}` };
+  const first = shown[0] || lost[0];
+  if (!first) return { ...base, ...noneFor(project, rows.length) };
   const sessions = new Set(shown.flatMap(sessionsIn)).size;
-  return { ...base, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: sessions > 1 ? `${sessions} sessions` : '' };
+  return { ...base, line: `<b>${esc(name(first.session))}</b> · ${esc(first.text)}`, meta: lost.length ? `${lost.length} not delivered` : (sessions > 1 ? `${sessions} sessions` : '') };
 }
 
 // ---- Deploying ----

@@ -10,7 +10,7 @@ import { proofGapOf, ofThisRound, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
-import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
+import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
 import { summaryOf } from './public/reader-summary.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
@@ -41,6 +41,13 @@ export function finding(facts) {
     if (f.uncommitted?.length) parts.push(`${f.uncommitted.length} uncommitted file(s)${at} (${f.uncommitted.slice(0, 3).join(', ')})`);
   }
   return parts.length ? { text: parts.join('; '), sig: createHash('sha1').update(JSON.stringify(list.map((f) => [f.branch, f.where, f.notOnMain.map((c) => c.sha), f.uncommitted]))).digest('hex').slice(0, 12) } : null;
+}
+
+// Pure. The lane's requests -> the branches only other sessions have sent: one this session sent too, or asked for, stays its own.
+export function othersBranches(requests = [], name) {
+  const mine = new Set(), theirs = new Set();
+  for (const r of requests) if (r.branch) (r.session === name || r.forSession === name ? mine : theirs).add(r.branch);
+  return [...theirs].filter((b) => !mine.has(b));
 }
 
 // Pure. Branch names and absolute / ~ paths a closing text names (candidates only; git decides which exist).
@@ -284,12 +291,13 @@ export function createDoneCheck({
   integrationsOf = async () => [],   // (O) the session's merged lane requests: [{ id, repo, branch, files, subjects }]
   goalGate = null,   // goal-check.js createGoalGate: (H) below
   testerDoneOf = () => null,   // a tester's done is judged by its recorded verdict, not the tested task's lines (tester-worker.js)
-  goalEntryOf = () => null, listSessions: listSessionsAll = async () => [], liveNames = async () => (await listSessionsAll()).map((s) => s.name), timeBoxMode = () => 'dry', draftNow = async () => false,   // (K) Verification block per stored Done-when line; (L) time box wake (dry first)
+  goalEntryOf = () => null, listSessions: listSessionsAll = async () => [], liveNames = async () => (await listSessionsAll()).map((s) => s.name), timeBoxMode = () => 'dry', laneQueueOf = () => [], draftNow = async () => false,   // (K) Verification block per stored Done-when line; (L) time box wake (dry first)
   skipSession = () => false,   // (check-guard.js) sessions no check reads or types into
   stopFacts = null, stateMode = () => 'dry',   // (J) a done line while the harness sees a running / waiting fact: not accepted as done (stop-state.js); dry until manager.json stopState is live
   finalAccepted = () => false, handedOff = () => new Set(),   // (final-accept.js) the manager / owner accepted this session's result as final: no check sends or records anything for it
   proofMode = () => 'live', proofStat,   // (P) proof by risk (proof-risk.js): headless e2e on the deployed URL for a UI fix / feature; manager.json proofRisk
   listBlocked: listBlockedAll = async () => [], blockedMode = () => 'dry',   // (I) blocked is not a wait: dry (journal only) until the owner switches manager.json blockedCheck to live
+  othersOf = async () => ({ dirs: [], branches: [] }),   // work that is another session's: { dirs: [their folders], branches: [sent to the lane by others only] }
   lanePendingOf = async () => [],   // the session's lane requests not final yet (queued / running): [{ id, branch, state }]. Their commits are on the way to main.
   summaryMode = () => 'dry',   // (R) the owner's summary: live | dry (journal only) | off (the server passes summaryModeOf(manager.json))
   replyTextOf = async () => '',   // (R) the session's full last reply from its conversation file, '' when it has none (the reader's source)
@@ -336,23 +344,44 @@ export function createDoneCheck({
     let pending = [];
     try { pending = (await lanePendingOf(s.name)) || []; } catch (e) { log.error?.('[done-check] lane pending', s.name, e.message); }
     const onWay = new Set(pending.map((r) => r.branch).filter(Boolean));
-    return (await allFactsOf(s.cwd, s.text, opts)).map((x) => (x.branch && onWay.has(x.branch) && x.notOnMain.length ? { ...x, notOnMain: [] } : x));
+    return (await allFactsOf(s.name, s.cwd, s.text, opts)).map((x) => (x.branch && onWay.has(x.branch) && x.notOnMain.length ? { ...x, notOnMain: [] } : x));
   }
 
-  // The session's folder, plus the branches and worktree paths its closing text names that exist in that repo.
-  async function allFactsOf(cwd, text, opts = {}) {
+  const topOf = async (dir) => (await git(dir, ['rev-parse', '--show-toplevel']).catch(() => '')).trim();
+  // The branches of the repo that are checked out in a worktree another session sits in.
+  async function branchesIn(cwd, dirs) {
+    const out = new Set();
+    if (!dirs.size) return out;
+    let dir = '';
+    for (const l of (await git(cwd, ['worktree', 'list', '--porcelain']).catch(() => '')).split('\n')) {
+      if (l.startsWith('worktree ')) dir = l.slice(9);
+      else if (l.startsWith('branch refs/heads/') && dirs.has(dir)) out.add(l.slice(18));
+    }
+    return out;
+  }
+
+  // The session's folder, plus the branches and worktree paths its closing text names that exist in that repo. A name in the text is only a
+  // candidate: the screen also shows command output, and a tester was told to merge the developer's branch it had listed (2026-11-30).
+  async function allFactsOf(name, cwd, text, opts = {}) {
     const own = await factsOf(cwd, opts);
     if (!own) return [];
     const out = [own];
     const { paths, branches } = namedRefs(text, home);
+    if (!paths.length && !branches.length) return out;
+    let others = null;
+    try { others = await othersOf(name); } catch (e) { log.error?.('[done-check] others', name, e.message); }
+    const mine = await topOf(cwd);
+    const theirDirs = new Set();
+    for (const d of new Set(others?.dirs || [])) { const t = await topOf(d); if (t && t !== mine) theirDirs.add(t); }
+    const theirBranches = new Set([...(others?.branches || []), ...(await branchesIn(cwd, theirDirs))]);
     for (const p of paths) {
-      if (p === cwd) continue;
+      if (p === cwd || (theirDirs.size && theirDirs.has(await topOf(p)))) continue;
       const f = await factsOf(p, opts).catch(() => null);
       if (f && (f.notOnMain.length || f.uncommitted.length)) out.push({ ...f, where: p });
     }
     const ign = new Set(ignoreBranches());
     for (const b of branches) {
-      if (b === own.branch || ign.has(b)) continue;
+      if (b === own.branch || ign.has(b) || theirBranches.has(b)) continue;
       let ref = null;
       for (const r of [`refs/heads/${b}`, `refs/remotes/origin/${b}`]) { try { await git(cwd, ['rev-parse', '-q', '--verify', r]); ref = r; break; } catch {} }
       if (!ref) continue;
@@ -654,17 +683,20 @@ export function createDoneCheck({
         let e = null; try { e = await goalEntryOf(s.name); } catch { e = null; }
         const startAt = Date.parse(e?.at || ''), box = e?.timeBoxMs;
         if (!box || !Number.isFinite(startAt) || now() - startAt < box) continue;
+        const queued = laneWaitOf(laneQueueOf(s.name), startAt, now(), box);
+        if (now() - startAt - queued < box) continue;
+        const spent = { boxMin: Math.round(box / 6e4), elapsedMin: Math.round((now() - startAt) / 6e4), ...(queued >= 6e4 ? { laneWaitMin: Math.round(queued / 6e4) } : {}) };
         const tb = (st.toldBox[s.name] ||= {});
         if (tb.accepted === e.at) continue;
         const ended = /^(?:done|failed|needs-manager|needs-owner)$/i.test(lastStatusOf(s.text || '')?.kind || '');
         if (!tb.woke) {
-          if (tbMode === 'dry') { tb.woke = now(); tb.dry = true; await note({ dry: true, session: s.name, timeBox: 'reached', boxMin: Math.round(box / 6e4), elapsedMin: Math.round((now() - startAt) / 6e4) }); continue; }
+          if (tbMode === 'dry') { tb.woke = now(); tb.dry = true; await note({ dry: true, session: s.name, timeBox: 'reached', ...spent }); continue; }
           // never into a finished session (the box only applies while work runs) nor over a draft the owner typed (bug-d84aa71b); the cached stall.draft
           // can lag, so the pane is read again right before the send (a failed read counts as a draft).
           if (/^done$/i.test(lastStatusOf(s.text || '')?.kind || '') || s.draft || !quiet || nudged >= MAX_NUDGES_PER_TICK) continue;
           let live = true; try { live = !!(await draftNow(s.name)); } catch { live = true; }
           if (live) { await note({ session: s.name, timeBox: 'skipped-draft' }); continue; }
-          try { await send(s.name, timeBoxWakeMessage(box)); tb.woke = now(); nudged++; await note({ session: s.name, timeBox: 'wake', boxMin: Math.round(box / 6e4), elapsedMin: Math.round((now() - startAt) / 6e4) }); }
+          try { await send(s.name, timeBoxWakeMessage(box)); tb.woke = now(); nudged++; await note({ session: s.name, timeBox: 'wake', ...spent }); }
           catch (err) { log.error?.('[done-check] send time box', s.name, err.message); }
         } else if (!tb.mgr && !ended && now() - tb.woke >= TIMEBOX_GRACE_MS) {
           tb.mgr = now();
