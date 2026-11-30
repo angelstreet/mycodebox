@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Favorite projects in New session** — a star on each project row keeps that project at the top of the list, on every device · area: dashboard
+
 - **Older working copies can no longer take the lane's test place** — working copies made before the lane got its own big-test place could still use it, and the lane waited again. After its first test run the lane now leaves the place marked as reserved; until then, or after a reboot, an older copy can still take it · area: integration
 
 - **A busy lane no longer keeps merged changes from loading** — the dashboard restart waited for every lane test, and on 2026-11-30 one test followed another so closely that merged changes stayed unloaded for over an hour. A test that started less than a minute ago is no longer waited for and simply starts over; a restart still never happens during a deploy · area: integration

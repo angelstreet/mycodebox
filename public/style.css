@@ -1734,6 +1734,12 @@ a.sbtn{ display:inline-flex; align-items:center; justify-content:center; text-de
 .nsproj .uci small{ flex-basis:100%; color:var(--ink-3); font-size:10.5px; }
 .nsproj .uci em{ color:var(--accent); font-style:normal; font-size:11px; }
 .nsproj .uci .rec{ color:var(--accent); font-style:normal; font-size:9px; }
+.nsproj .nsitem{ display:flex; align-items:stretch; flex-shrink:0; gap:2px; }
+.nsproj .nsitem .uci{ flex:1; min-width:0; overflow-wrap:anywhere; }
+.nsproj .nsfav{ flex-shrink:0; width:40px; display:grid; place-items:center; background:transparent; border:0; border-radius:6px; padding:0; color:var(--ink-3); cursor:pointer; }
+.nsproj .nsfav:hover{ background:var(--bg-3); color:var(--ink); }
+.nsproj .nsfav.on{ color:var(--accent); }
+.nsproj .nsfav.on svg{ fill:currentColor; }
 
 /* usage sheet keeps one height on every tab (no jump when switching Today / 14 days / Jev) */
 .sheet.usage{ height:min(86dvh, 780px); }
