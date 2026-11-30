@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session waiting on its integration hears the result within a minute** — a result kept back because the session read as busy now goes in once the session has sat idle at its prompt for a minute, instead of after 5; a held one is logged with the reason · area: integration
+
 - **Copied browser details no longer make a script count as you** — a script on the dashboard's own machine that faked them closed a money question; an answer or approval now counts only from another device, directly or through Tailscale's proxy (a browser on that machine itself needs `GHOSTY_OWNER_LOCAL=allow`) · area: needs-you
 
 - **Testers get a ready-made test dashboard** — one command starts a separate copy with a model login and a stand-in session and removes it afterwards, so testers no longer build their own · area: testing

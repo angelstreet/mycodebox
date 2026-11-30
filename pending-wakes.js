@@ -8,6 +8,9 @@
 //  - and is cleared as soon as it is delivered or the session is gone (forget(), or exists() false at an attempt).
 // deps: canSend(session) -> bool (stopped on a finished turn, nothing typed), canForce(session) -> bool (the timeout path: nothing typed, no menu),
 //       exists(session) -> bool, send(session, text, by) -> Promise, log(record). All may be async.
+//       canSoon(session) -> bool: idle at its prompt right now (not working, nothing typed, no menu). The sweep types a wake kept for soonMs
+//       into such a session (2026-11-30, starter-route: stopped on its waiting turn, read "not stopped" by canSend for the whole 5 min, so its
+//       integration result came only with the timeout). whyNot(session) -> short text, logged once per wake when the sweep holds it back.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -17,7 +20,7 @@ export const DONE_KEEP = 2000;
 const BOOT_DELAY_MS = 5000;             // after a restart nothing fires sooner than this: sessions are listed again by then
 
 export function createPendingWakes({ file = null, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, timeoutMs = DEFAULT_TIMEOUT_MS,
-  canSend = () => false, canForce = () => false, exists = () => true, send = async () => {}, log = () => {} } = {}) {
+  canSend = () => false, canForce = () => false, canSoon = () => false, soonMs = 60_000, whyNot = () => '', exists = () => true, send = async () => {}, log = () => {} } = {}) {
   let pending = [];     // { session, key, text, by, at, due, attempts }
   let done = [];        // keys delivered or dropped, newest last
   const timers = new Map();   // key -> timer
@@ -45,12 +48,12 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
   }
 
   // one delivery attempt; force = the timeout path (does not need the session to be stopped)
-  async function deliver(e, force) {
+  async function deliver(e, force, check = force ? canForce : canSend) {
     if (!pending.includes(e) || busy.has(e.key)) return false;
     busy.add(e.key);
     try {
       if (!(await exists(e.session))) { finish(e, 'session_gone'); return false; }
-      if (!(await (force ? canForce(e.session) : canSend(e.session)))) return false;
+      if (!(await check(e.session))) return false;
       if (!pending.includes(e)) return false;   // delivered or cleared while we looked
       await send(e.session, e.text, e.by);
       finish(e, 'delivered');
@@ -84,7 +87,16 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       return n;
     },
     // every session with a kept wake that is stopped right now gets it (a turn-end event lost to a restart or a hook failure must not leave the result waiting for the 5 min timer: 2026-11-26, a deploy's own restart ate the stop)
-    async sweep() { let n = 0; for (const s of new Set(pending.map((e) => e.session))) n += await this.onStop(s); return n; },
+    // and one kept soonMs for a session idle at its prompt is typed even when canSend says no (the stop it waits for already happened)
+    async sweep() {
+      let n = 0;
+      for (const s of new Set(pending.map((e) => e.session))) n += await this.onStop(s);
+      for (const e of pending.filter((x) => now() - x.at >= soonMs)) {
+        if (await deliver(e, false, canSoon)) { n++; continue; }
+        if (pending.includes(e) && !e.heldLogged) { e.heldLogged = true; let why = ''; try { why = String(await whyNot(e.session) || ''); } catch { /* best effort */ } log({ type: 'pending_wake_held', session: e.session, key: e.key, why: why.slice(0, 160) }); }
+      }
+      return n;
+    },
     // the text reached the session another way (send-journal.js finished a send a restart interrupted): never type it again
     delivered(session, text) { for (const e of pending.filter((x) => x.session === session && x.text === text)) finish(e, 'delivered'); },
     has: (session) => pending.some((e) => e.session === session),
