@@ -31,6 +31,9 @@
 #       the session cannot start one (cbsession called from a session started without -K is refused, exit 2; -A automation and
 #       callers outside cbsession sessions, i.e. the manager and the dashboard, are exempt)
 #   -w  worktree branch (default <type>/<name>: fix/ for BUG*, docs/ for docs*, else feat/; name lowercased)
+#   -P  the project this session works on, a repo name (e.g. mycodebox). Needed when DIR names none (a home folder): while focus
+#       projects is on, a session of an unlisted project stays out of the owner's Needs you. It holds for this session only: a
+#       later one under the same name does not inherit it.
 #   -N  no worktree: start in DIR itself
 #   -x  dry run: print the launch command (and the worktree step), start nothing
 #   -F  allow Fable: without it `-m fable` starts on Opus (token audit 2026-11-28: Fable by exception, manager-approved;
@@ -45,12 +48,13 @@
 # Env: MCODE_NODE_DIR (node bin dir for mcode), GHOSTY_STATE_DIR, GHOSTY_PORT (default $PORT or 7777) (to report the start to the dashboard history).
 set -euo pipefail
 q() { printf '%q' "$1"; }
-NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} DONEWHEN=()
-while getopts "n:d:p:m:b:H:f:t:w:g:D:T:ANKOFxWh" o; do case $o in
+NAME= DIR= PROJECT= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} DONEWHEN=()
+while getopts "n:d:p:m:b:H:f:t:w:g:D:T:P:ANKOFxWh" o; do case $o in
   n) NAME=$OPTARG;; d) DIR=$OPTARG;; p) PROV=$OPTARG;; m) MODEL=$OPTARG;; b) BILL=$OPTARG;; H) HANDOVER=$OPTARG;;
-  f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; F) FABLE_OK=1;; *) sed -n 2,45p "$0"; exit 2;; esac; done
+  f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; P) PROJECT=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; F) FABLE_OK=1;; *) sed -n 2,48p "$0"; exit 2;; esac; done
 [[ $NAME =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "cbsession: -n NAME required (A-Z a-z 0-9 _ -, max 40)" >&2; exit 2; }
 [ -d "$DIR" ] || { echo "cbsession: -d DIR must be an existing directory" >&2; exit 2; }
+[[ -z $PROJECT || $PROJECT =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || { echo "cbsession: -P PROJECT must be a repo name (A-Z a-z 0-9 . _ -, max 64)" >&2; exit 2; }
 DIR=$(cd "$DIR" && pwd)
 if [ "$PROV" = claude ] && [ "$FABLE_OK" != 1 ] && [[ ${MODEL,,} == *fable* ]]; then
   echo "cbsession: -m $MODEL -> opus (Fable by exception, token audit 2026-11-28); pass -F to really use Fable" >&2; MODEL=opus
@@ -410,7 +414,7 @@ for i in $(seq 1 30); do
 done
 S=$(tmux capture-pane -p -t "=$NAME:" 2>/dev/null || true)
 URL=$(grep -o "https://claude.ai/code/session_[A-Za-z0-9]*" <<<"$S" | tail -1 || true)
-echo "started: $NAME ($PROV${MODEL:+ $MODEL}${CS:+, billing $BILL}) in $DIR${WTCMD:+ (worktree: $WTCMD)}"
+echo "started: $NAME ($PROV${MODEL:+ $MODEL}${CS:+, billing $BILL}) in $DIR${WTCMD:+ (worktree: $WTCMD)}${PROJECT:+, project $PROJECT}"
 [ "$PROV" = claude ] && { [ -n "$URL" ] && echo "remote control: $URL" || echo "remote control: not confirmed yet — check: tmux capture-pane -p -t $NAME"; }
 echo "prompt: $P"
 
@@ -421,9 +425,10 @@ echo "prompt: $P"
 {
   TOKF="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}/reporter.token"
   if [ -r "$TOKF" ] && command -v curl >/dev/null && command -v node >/dev/null; then
-    BODY=$(NAME=$NAME PROV=$PROV MODEL=$MODEL DIR=$DIR P=$P HANDOVER=$HANDOVER URL=$URL STARTED_BY="$STARTED_BY" FOROWNER=$FOROWNER node -e '
+    BODY=$(NAME=$NAME PROV=$PROV MODEL=$MODEL DIR=$DIR P=$P HANDOVER=$HANDOVER URL=$URL STARTED_BY="$STARTED_BY" FOROWNER=$FOROWNER PROJECT=$PROJECT node -e '
       const e = process.env, o = { name: e.NAME, provider: e.PROV, model: e.MODEL || null, cwd: e.DIR, prompt_ref: e.P, handover_ref: e.HANDOVER || null, started_by: e.STARTED_BY };
       if (e.FOROWNER === "1") o.requested_by = "owner";
+      if (e.PROJECT) o.project = e.PROJECT;
       if (e.URL) o.remote_control_url = e.URL; process.stdout.write(JSON.stringify(o));' 2>/dev/null) || BODY=
     [ -n "$BODY" ] && curl -fsS -m 5 -o /dev/null -X POST -H 'content-type: application/json' --config - \
       --data "$BODY" "http://127.0.0.1:${GHOSTY_PORT:-${PORT:-7777}}/api/history/started" 2>/dev/null \

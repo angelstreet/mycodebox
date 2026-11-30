@@ -3,12 +3,14 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { writeFileSync, mkdirSync, readFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdirSync, readFileSync, chmodSync, existsSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
-import { focusConfig, createFocus, createFocusBackfill, reportedProject, eventSessions } from '../focus-projects.js';
+import { focusConfig, createFocus, createFocusBackfill, reportedProject, eventSessions, hiddenItems, switchFocusOff, validProject } from '../focus-projects.js';
+import { keepDiskKeys } from '../config-write.js';
+import { focusChipHtml, focusListHtml } from '../public/focus-view.js';
 import { createPush, createAlerts } from '../push.js';
 import { createManagerEvents } from '../manager-events.js';
 import { displayState } from '../public/state.js';
@@ -168,6 +170,78 @@ const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catc
 const cleanups = [];
 after(() => cleanups.forEach((fn) => { try { fn(); } catch { /* gone */ } }));
 
+test('a declared project beats what the folder shows, and a later session under the same name does not inherit it', () => {
+  const dir = tmp('focus-declared-'), file = join(dir, 'session-projects.json'), declaredFile = join(dir, 'declared.json');
+  const make = () => createFocus({ config: () => focusConfig(ON), file, declaredFile, log: quiet });
+  const f = make();
+  f.declare('from-home', 'otherapp', 100);
+  f.observe('from-home', null);   // a home folder names no repo: that does not erase what was declared
+  f.seen('from-home', 100);
+  assert.equal(f.outOfFocus('from-home'), true);
+  assert.equal(f.knows('from-home'), true, 'no backfill over a declaration');
+  assert.equal(make().outOfFocus('from-home'), true, 'kept across a restart, also once the session is gone');
+  f.seen('from-home', 90);   // a listing taken before this session started must not drop it
+  assert.equal(f.outOfFocus('from-home'), true);
+  f.seen('from-home', 200);   // a newer tmux session under the name, started without telling ghosty
+  assert.equal(f.outOfFocus('from-home'), false);
+  assert.equal(make().outOfFocus('from-home'), false);
+  f.observe('reused', 'otherapp');
+  f.declare('reused', 'mycodebox', 100);
+  assert.equal(f.outOfFocus('reused'), false, 'declared into focus');
+  f.declare('reused', null, 300);   // started again without a declaration: nothing of the earlier one is left
+  assert.equal(f.projectOf('reused'), null);
+  f.declare('by-hand', 'mycodebox', 1);
+  assert.equal(f.outOfFocus('by-hand'), true, 'a hand assignment still wins');
+  for (const [p, ok] of [['otherapp', true], ['virtualpytest-website', true], ['', false], ['two words', false], ['a/b', false], ['x'.repeat(65), false], [7, false]]) assert.equal(validProject(p), ok, String(p));
+});
+
+test('the hidden list: stops that would need the owner, suggestions and questions of other projects, and nothing else', () => {
+  const f = createFocus({ config: () => focusConfig(ON), log: quiet });
+  for (const n of ['o-stop', 'o-asks', 'o-idle', 'o-mgr']) f.observe(n, 'otherapp');
+  f.observe('mine', 'mycodebox');
+  const items = hiddenItems({ focus: f,
+    status: { 'o-stop': { state: 'waiting', outOfFocus: true }, 'o-asks': { state: 'waiting', outOfFocus: true }, 'o-idle': { state: 'idle', outOfFocus: true }, 'o-mgr': { state: 'waiting', outOfFocus: true, managerStarted: true }, mine: { state: 'waiting' } },
+    asks: [{ session: 'o-asks', question: 'Pay it?' }, { session: 'mine', question: 'Mine?' }],
+    suggestions: [{ session: 'mine', n: 1, text: 'shared idea', also: [{ session: 'o-idle', n: 2 }] }] });
+  assert.deepEqual(items.map((i) => [i.session, i.project, i.kind, i.text]), [
+    ['o-asks', 'otherapp', 'question', 'Pay it?'], ['o-idle', 'otherapp', 'suggestion', 'shared idea'], ['o-stop', 'otherapp', 'stopped', 'Waiting for you']]);
+});
+
+test('the chip and the list: only while focus is on, with the count, the items and the off switch', () => {
+  assert.equal(focusChipHtml({ on: false, items: [] }), '');
+  assert.equal(focusChipHtml(null), '');
+  const focus = { on: true, items: [{ session: 'o<1', project: 'otherapp', kind: 'suggestion', text: 'a <b> idea' }] };
+  const chip = focusChipHtml(focus);
+  assert.match(chip.replace(/<[^>]+>/g, ''), /Focus on · 1 hidden/);
+  const list = focusListHtml(focus);
+  assert.match(list, /o&lt;1/); assert.match(list, /a &lt;b&gt; idea/); assert.match(list, /otherapp/);
+  assert.match(list, /data-focus-off/);
+  assert.match(focusListHtml({ on: true, items: [] }), /Nothing is hidden/);
+});
+
+test('the off switch changes only focusProjects.on', () => {
+  const file = join(tmp('focus-off-'), 'manager.json');
+  const before = { autoSend: false, testerWorker: { on: true }, focusProjects: { on: true, projects: ['mycodebox'], assign: { a: 'b' }, note: 'kept' } };
+  writeFileSync(file, JSON.stringify(before));
+  chmodSync(file, 0o600);
+  assert.equal(switchFocusOff(file), true);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { ...before, focusProjects: { ...before.focusProjects, on: false } });
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(switchFocusOff(file), false, 'already off');
+  writeFileSync(file, '{ half');
+  assert.throws(() => switchFocusOff(file));
+  assert.equal(readFileSync(file, 'utf8'), '{ half', 'an unreadable file is not replaced');
+});
+
+test('a later settings save does not undo a switch or a hand edit made since the server read the file', () => {
+  const memory = { autoSend: true, delayMs: 5, focusProjects: { on: true }, handKey: 1 };   // as read at start
+  const disk = { autoSend: true, focusProjects: { on: false }, testerWorker: { on: true } };   // edited since
+  assert.deepEqual(keepDiskKeys({ before: memory, after: { ...memory, delayMs: 9 }, disk }),
+    { autoSend: true, delayMs: 9, focusProjects: { on: false }, testerWorker: { on: true }, handKey: 1 });
+  assert.deepEqual(keepDiskKeys({ before: memory, after: memory, disk: null }), memory);
+  assert.equal(Object.hasOwn(keepDiskKeys({ before: memory, after: memory, disk: { autoSend: true } }), 'focusProjects'), false, 'a removed focus key stays removed');
+});
+
 test('server: the other project is absent from Needs you, suggestions, asks, voice queue, pushes and manager wakes, and back with focus off', { timeout: 200_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('focus-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
@@ -262,7 +336,41 @@ done
   assert.deepEqual((await get('/api/owner-asks')).focusHidden, ['Q1']);
   assert.ok(v1.status['live-other'], 'the session is still there');
 
-  config(false);
+  // started from the home folder, which names no repo: only the declared project can hide it
+  const homeStart = () => execFileSync(tmuxBin, ['new-session', '-d', '-s', 'live-home', '-x', '200', '-y', '50', '-c', home, join(bin, 'claude'), 'live-home']);
+  const post = (path, body, headers = {}) => fetch(url + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const report = (extra) => post('/api/history/started', { name: 'live-home', provider: 'claude', cwd: home, started_by: 'cbsession', ...extra }, { 'x-ghosty-reporter-token': readFileSync(join(state, 'reporter.token'), 'utf8').trim() });
+  homeStart();
+  assert.equal((await report({ project: 'two words' })).status, 400);
+  assert.equal((await report({ project: 'otherapp' })).status, 200);
+  await until((v) => v.status['live-home']?.outOfFocus === true, 'hidden by its declared project');
+  // the name is taken again by a start that declares nothing: reported, then not even reported
+  execFileSync(tmuxBin, ['kill-session', '-t', '=live-home']);
+  await sleep(1500);   // tmux start times are in seconds
+  homeStart();
+  await until((v) => v.status['live-home'] && !v.status['live-home'].outOfFocus, 'a newer session of the name, reported by nobody, inherits nothing');
+  assert.equal((await report({ project: 'mycodebox' })).status, 200);
+  assert.equal((await seen()).status['live-home'].outOfFocus, undefined);
+  assert.equal((await report({ project: 'otherapp' })).status, 200);
+  await until((v) => v.status['live-home']?.outOfFocus === true, 'declared again');
+  assert.equal((await report({})).status, 200);
+  await until((v) => !v.status['live-home'].outOfFocus, 'a start without a declaration clears it');
+
+  // the chip's list, then the off switch: only the owner's dashboard, and only the on/off setting changes
+  const shown = await get('/api/focus');
+  assert.equal(shown.on, true);
+  assert.deepEqual(shown.items.map((i) => `${i.session} ${i.kind}`), ['gone-other question', 'gone-other suggestion', 'live-other stopped', 'mac:past-other suggestion', 'removed-other suggestion']);
+  assert.equal((await post('/api/focus', { on: false })).status, 403, 'no browser origin');
+  assert.equal((await post('/api/focus', { on: false, by: 'manager-agent' }, { origin: url })).status, 403);
+  assert.equal((await post('/api/focus', { on: true }, { origin: url })).status, 400);
+  const cfgBefore = JSON.parse(readFileSync(join(state, 'manager.json'), 'utf8'));
+  assert.equal((await post('/api/focus', { on: false }, { origin: url })).status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(join(state, 'manager.json'), 'utf8')), { ...cfgBefore, focusProjects: { ...cfgBefore.focusProjects, on: false } });
+  assert.deepEqual(await get('/api/focus'), { ok: true, on: false, items: [] });
+  // a settings save by the dashboard must not put the old focus setting back
+  assert.equal((await post('/api/manager', { delayMs: 4000 }, { origin: url })).status, 200);
+  assert.equal(JSON.parse(readFileSync(join(state, 'manager.json'), 'utf8')).focusProjects.on, false);
+
   const off = await until((v) => about(v.voice.items ?? v.voice, 'live-other').length > 0 && about(v.feed, 'live-other').length > 0, 'back in the voice queue and the feed');
   assert.equal(off.status['live-other'].outOfFocus, undefined);
   assert.equal(isOwnersTurn(off.status['live-other']), true);

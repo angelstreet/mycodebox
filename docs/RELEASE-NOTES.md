@@ -7,6 +7,12 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A message sent to a session is no longer left typed and unsent** — a dashboard restart between typing and Enter left it in the input box, and a queued one could then arrive twice. Restarts now wait for sends in progress, and an interrupted send is submitted once, never when a person added text · area: sessions
+- **Focus projects shows on the dashboard** — a "Focus on · N hidden" chip lists what is kept out of Needs you and can turn focus off (two taps) · area: needs-you
+
+- **A session can be given its project when it starts** — `cbsession -P`, so another project's session started from the home folder is hidden without a manual setting; a later session with the same name does not inherit it · area: needs-you
+
+- **A dashboard settings save keeps hand edits** — saving manager settings wrote back the copy read at server start, which could turn Focus projects back on or off · area: needs-you
+
 - **`codebox-spawns` no longer makes test runs look like coverage runs** — every `node --test` child starts with Node's zero coverage thresholds, so the largest test group read as "coverage is on". It is off (only `--experimental-test-coverage` turns it on); the child now shows as `node [node --test file]`. · area: host
 
 - **Older suggestions rounds reach the tester in full too** — rounds saved before full lines were kept are rebuilt from the recorded suggestion texts · area: needs-you

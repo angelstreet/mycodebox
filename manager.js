@@ -39,6 +39,7 @@ import { opsAsk, systemWaitKind } from './ops-ask.js';
 import { selfAsk, answerSelf } from './self-check.js';
 import { mockupRule, WINDOW_DEFAULT_MIN } from './mockups.js';
 import { actorOf } from './api-extras.js';
+import { keepDiskKeys } from './config-write.js';
 import { jevAgreesOwner } from './public/ask-model.js';
 import { AI_MODES, AI_NEVER_CASES, REVIEWER_SYSTEM, createBudget, callReviewer, reviewerUrl } from './triage.js';
 import { createPromptSource } from './prompts.js';
@@ -225,6 +226,7 @@ const num = (v, lo, hi, name) => {
 };
 
 export async function setManagerConfig(b = {}) {
+  const before = structuredClone(config);
   const { aiFallback, aiFallbackDailyCalls, jevUsage, enabled, autoSend, autoCases, minConfidence, delayMs, maxPerSessionPerHour, session, sessionEnabled, policyEnabled, p1MaxPct, p2MaxPct, deployRunner, aiTriage, aiMinConfidence, aiDailyUsd, aiDailyCalls, aiAutoCases, routerShadow, wakeShadow, mergeDecisions, mergeMinConfidence, mergeOptOut, mergeConventionFiles, schemaPaths, schemaIgnore, infoAnswers, infoRoots, pushDecisions, deployDecisions, pushMinConfidence, deployMinConfidence, pushOptOut, deployOptOut, decidedDigestHour, labEnvs, migrationProcedure, opsToManager } = b;
   if (b.stopState !== undefined) { if (!['off', 'dry', 'live'].includes(b.stopState)) throw bad('stopState must be off, dry or live'); config.stopState = b.stopState; }   // stop-state.js: dry is the default
   if (typeof enabled === 'boolean') config.enabled = enabled;
@@ -306,7 +308,9 @@ export async function setManagerConfig(b = {}) {
     if (sessionEnabled) set.delete(session); else set.add(session);
     config.disabledSessions = [...set];
   }
-  await writeFile(CONFIG_FILE, JSON.stringify(config, null, 2));
+  let disk = null;
+  try { disk = JSON.parse(await readFile(CONFIG_FILE, 'utf8')); } catch { /* no file yet, or unreadable: the copy in memory is written */ }
+  await writeFile(CONFIG_FILE, JSON.stringify(keepDiskKeys({ before, after: config, disk }), null, 2));
   return managerConfig();
 }
 

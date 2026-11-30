@@ -3,11 +3,13 @@
 // never wakes the manager. It is a read-time filter only: nothing is deleted, answered, closed or killed, and everything comes back
 // when it is switched off. Off by default. manager.json (read live):
 //   "focusProjects": { "on": true, "projects": ["mycodebox", "virtualpytest*"], "assign": { "<session>": "<project>" } }
-// A session's project, first hit wins: `assign` (declared by hand, for a session no repo speaks for) -> what ghosty saw while it ran
-// (git origin repo of its folder; for a Mac session the project its hook reports) -> the folder in its start record.
+// A session's project, first hit wins: `assign` (set by hand) -> the project declared when it started (cbsession -P, POST /api/sessions
+// `project`) -> what ghosty saw while it ran (git origin repo of its folder; for a Mac session the project its hook reports) -> the
+// folder in its start record.
 // No project known = it stays visible. The name of a session is never read as its project.
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
+import { isOwnersTurn } from './public/ask-model.js';
 
 export const FOCUS_OFF = Object.freeze({ on: false, projects: [], assign: {} });
 // manager.json's object -> a safe config. On with an empty list is off: it would hide everything with a known project.
@@ -22,6 +24,33 @@ export const matchesProject = (project, patterns) => {
   const p = String(project || '').toLowerCase();
   return patterns.some((x) => (x.endsWith('*') ? p.startsWith(x.slice(0, -1)) : p === x));
 };
+
+// A project declared at start: a repo-like word.
+export const validProject = (p) => typeof p === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(p);
+
+// The off switch: sets focusProjects.on to false and nothing else. The file is read at the moment of the write; one that cannot be
+// parsed throws and stays as it is. false = it was not on.
+export function switchFocusOff(file) {
+  const j = JSON.parse(readFileSync(file, 'utf8'));
+  if (j?.focusProjects?.on !== true) return false;
+  j.focusProjects.on = false;
+  const tmp = `${file}.focus.tmp`;
+  writeFileSync(tmp, JSON.stringify(j, null, 2), { mode: statSync(file).mode & 0o777 });
+  renameSync(tmp, file);
+  return true;
+}
+
+// What focus keeps out of Needs you right now: stops that would be the owner's turn, parked suggestions, open questions.
+// A session with a hidden question is not listed a second time as stopped (the strip shows those once too).
+export function hiddenItems({ focus, status = {}, asks = [], suggestions = [] }) {
+  const items = [];
+  const add = (session, kind, text) => { if (focus.outOfFocus(session)) items.push({ session, project: focus.projectOf(String(session).replace(/^manager:(?=.)/, '')), kind, text: String(text || '') }); };
+  for (const a of asks) add(a.session, 'question', a.question || a.what);
+  for (const row of suggestions) for (const t of [row, ...(row.also || [])]) add(t.session, 'suggestion', t.text || row.text);
+  const asked = new Set(items.filter((i) => i.kind === 'question').map((i) => i.session));
+  for (const [name, st] of Object.entries(status)) if (!asked.has(name) && isOwnersTurn({ ...st, outOfFocus: false })) add(name, 'stopped', 'Waiting for you');
+  return items.sort((a, b) => a.session.localeCompare(b.session) || a.kind.localeCompare(b.kind));
+}
 
 // Folders that name no project: a Mac session started in one of them reports the folder as its project.
 const NOT_A_PROJECT = new Set(['unknown', 'home', 'desktop', 'downloads', 'documents', 'tmp', '~', '/', '.']);
@@ -59,9 +88,15 @@ export function itemSession(item, { askSession = () => null } = {}) {
 
 // config(): focusConfig of the live file. managers(): the manager's own sessions, never hidden.
 // file: what ghosty saw per session, kept because suggestions and asks outlive their session (and Mac rows live in memory only).
-export function createFocus({ config = () => FOCUS_OFF, managers = () => [], file = null, askSession = () => null, log = console } = {}) {
-  let known = {};
-  if (file) { try { known = JSON.parse(readFileSync(file, 'utf8')) || {}; } catch (e) { if (e.code !== 'ENOENT') log.error?.('[focus] read', e.message); } }
+// declaredFile: { name: { project, created } }, `created` = the tmux start time of the session it was declared for.
+export function createFocus({ config = () => FOCUS_OFF, managers = () => [], file = null, declaredFile = null, askSession = () => null, log = console } = {}) {
+  const load = (f) => { if (f) { try { return JSON.parse(readFileSync(f, 'utf8')) || {}; } catch (e) { if (e.code !== 'ENOENT') log.error?.('[focus] read', e.message); } } return {}; };
+  const known = load(file);
+  const declared = load(declaredFile);
+  const saveDeclared = () => {   // written at once: nothing else can tell it again
+    if (!declaredFile) return;
+    try { writeFileSync(`${declaredFile}.tmp`, JSON.stringify(declared)); renameSync(`${declaredFile}.tmp`, declaredFile); } catch (e) { log.error?.('[focus] save declared', e.message); }
+  };
   let dirty = false;
   function flush() {
     if (!dirty || !file) return;
@@ -75,7 +110,29 @@ export function createFocus({ config = () => FOCUS_OFF, managers = () => [], fil
     if (p) known[name] = p; else delete known[name];
     dirty = true;
   }
-  const projectOf = (name, cfg = config()) => (Object.hasOwn(cfg.assign, name) ? String(cfg.assign[name]) : (Object.hasOwn(known, name) ? known[name] : null));
+  // A session starts under `name`: what an earlier one of that name declared or showed is gone; its own declaration, if any, counts.
+  function declare(name, project, created = null) {
+    if (!name) return;
+    if (Object.hasOwn(known, name)) { delete known[name]; dirty = true; flush(); }
+    if (!project && !Object.hasOwn(declared, name)) return;
+    if (project) declared[name] = { project, created }; else delete declared[name];
+    saveDeclared();
+  }
+  // A live tmux session: one that started after the declared one (a name reused without telling ghosty) takes nothing over. An older
+  // start time is a listing taken before the declared session existed.
+  function seen(name, created) {
+    const d = Object.hasOwn(declared, name) ? declared[name] : null;
+    if (!d || !created) return;
+    if (!d.created) d.created = created;
+    else if (created > d.created) delete declared[name];
+    else return;
+    saveDeclared();
+  }
+  const projectOf = (name, cfg = config()) => {
+    if (Object.hasOwn(cfg.assign, name)) return String(cfg.assign[name]);
+    if (Object.hasOwn(declared, name)) return declared[name].project;
+    return Object.hasOwn(known, name) ? known[name] : null;
+  };
   function outOfFocus(session) {
     const cfg = config();
     if (!cfg.on || !session) return false;
@@ -93,7 +150,7 @@ export function createFocus({ config = () => FOCUS_OFF, managers = () => [], fil
     return s.length > 0 && s.every(outOfFocus);
   };
   const hidesItem = (item) => config().on && outOfFocus(itemSession(item, { askSession }));
-  return { observe, flush, projectOf, knows: (n) => Object.hasOwn(known, n) || Object.hasOwn(config().assign, n), outOfFocus, visible, hidesEvent, hidesItem, on: () => config().on };
+  return { observe, declare, seen, flush, projectOf, knows: (n) => [known, declared, config().assign].some((m) => Object.hasOwn(m, n)), outOfFocus, visible, hidesEvent, hidesItem, on: () => config().on };
 }
 
 // Sessions that are gone before ghosty ever saw them here (they closed before this ran, or a Mac row lost at a restart):
