@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A "needs manager" card says why** — the card header only said "needs manager" and the pane had to be read for the reason (the board row already showed it); the reason now sits under the header of the grid and full card · area: dashboard
+
 - **A stopped or archived session leaves "needs you"** — its open questions are closed unanswered and the manager is told · area: manager
 
 - **A helper Claude started inside a session no longer gives away that session's devices** — a background `claude -p` (a script, a triage call or a test server run from a session's window) took the session's name from its window and, when it finished, released that session's device leases; only the session's own interactive Claude releases them now (bug-9f650428) · area: leases
