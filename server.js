@@ -161,7 +161,7 @@ import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
-import { statusLine, endsHandedOver, closingLines, noticeEnd } from './stall.js';
+import { statusLine, endsHandedOver, endsOnStatus, closingLines, noticeEnd } from './stall.js';
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createLastSend } from './last-send.js';
@@ -2273,6 +2273,9 @@ async function pollOnce() {
       // A pane that still ends on a hand-over STATUS line stays a finished turn: old, restarted or after a keypress that started nothing,
       // it keeps its stall and verdict (owner 2026-11-26: a bare Enter turned a needs-owner row idle and empty).
       else if (endsHandedOver(plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
+      // A recent turn ending on STATUS: waiting / running is finished too, even when no working state was seen after the last send
+      // (2026-11-30: a 3 s turn read idle, and the parked wake of its waiting stop was dropped). Old ones stay idle, as before.
+      else if (recent && hasTurnMarker(plain, end) && endsOnStatus(plain)) { state = 'done'; t.doneGuess = clockMs ?? lastAct; }
     }
     if (state === 'done') {
       if (t.prevState !== 'done' && (t.realWork || !t.doneAt)) {

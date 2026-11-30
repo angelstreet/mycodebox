@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session waiting on something is no longer left unwoken after a short last turn** — a pane ending on `STATUS: waiting` read as idle, which silently dropped its wake; it now counts as a finished turn, and any wake dropped before it was sent leaves a `parked_wake_dropped` record the daily health check counts · area: manager
+
 - **The secret-question check knows more wordings** — asking you to reply with a password, write down a token, drop it into a file, or say what your password is for a device now also needs the search for a copy we already hold. · area: owner questions
 
 - **The installed `integrate` command now stays current by itself** — each dashboard deploy refreshes the outdated copy on the server, which had kept giving the old advice after a new rule shipped · area: integration lane

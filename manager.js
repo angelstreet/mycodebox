@@ -1496,7 +1496,7 @@ export function observe(s) {
     }
     if (holdOf(s.name)) endHold(s.name, 'manager', 'session moved on', false);
     w.stopSince = null;
-    try { ownJobs?.forget(s.name); } catch {}
+    try { ownJobs?.forget(s.name, 'moved-on', { state: s.state }); } catch {}
     w.heldStall = null;
     w.hash = null; w.stall = null; w.since = s.now;
     w.seen = true;
@@ -1668,8 +1668,8 @@ export function observe(s) {
 }
 
 // Called when a result is accepted as final: the countdown, the own-job wake and the park already armed for the session are dropped.
-export function quietAccepted(name) { cancelAuto(name, 'final result accepted', true); const w = watch.get(name); if (w) w.heldStall = null; try { ownJobs?.forget(name); } catch {} }
-export function forget(name) { cancelAuto(name, 'session removed'); const p = watch.get(name)?.pending; if (p) settleRoundtrip(name, p, 'removed', Date.now()); watch.delete(name); try { ownJobs?.forget(name); } catch {} }
+export function quietAccepted(name) { cancelAuto(name, 'final result accepted', true); const w = watch.get(name); if (w) w.heldStall = null; try { ownJobs?.forget(name, 'final-accepted'); } catch {} }
+export function forget(name) { cancelAuto(name, 'session removed'); const p = watch.get(name)?.pending; if (p) settleRoundtrip(name, p, 'removed', Date.now()); watch.delete(name); try { ownJobs?.forget(name, 'session-removed'); } catch {} }
 // For the own-jobs watcher: is `session` still stopped at the stop `stopId` (so a wake is still wanted), and may text be typed into it now?
 export const stillStopped = (session, stopId) => { const w = watch.get(session); return !!(w && w.pending?.id === stopId && w.last && (w.last.state === 'done' || w.last.state === 'waiting')); };
 // The same gates as a decided reply (decisionBlock: pause, autoSend, hourly cap, draft) plus enabled / sessionOn; a wake counts in the hourly cap (countSent).
