@@ -155,7 +155,7 @@ import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
-import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
+import { CLOSE_WHY_MAX, createSuggestions, doneSince, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -1683,8 +1683,10 @@ async function remindUndelivered() {
   for (const session of new Set(due.map((x) => x.session))) {
     const rows = due.filter((x) => x.session === session), ns = rows.map((x) => x.n).join(', ');
     const hours = Math.floor((Date.now() - Math.min(...rows.map((x) => x.at || 0))) / 3600000);
+    const done = doneSince(tasks.read(), session, Math.min(...rows.map((x) => x.at || 0)));
+    const check = done ? ', but it reported done since: check what it built before sending' : '';
     try {
-      await managerEvents.record({ key: `suggestion-undelivered:${session}`, title: `${session}: approved suggestion(s) ${ns} not delivered after ${hours} h`,
+      await managerEvents.record({ key: `suggestion-undelivered:${session}`, title: `${session}: approved suggestion(s) ${ns} not delivered after ${hours} h${check}`,
         body: relayBody(session, `Pass on ${ns}: ${rows.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}`), url: '/', priority: 'default' });
       suggestions.reminded(rows);
     } catch (e) { console.error('[suggestions] remind', e.message); }   // not marked: tried again on the next sweep
