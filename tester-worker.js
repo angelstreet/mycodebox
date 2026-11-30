@@ -2,7 +2,8 @@
 // not the developer checks the task's "Done when" lines on the live dev version, keeps proof, and ends with a verdict:
 //   pass       the task's lines hold on live dev (recorded `tested` on the task; it clears an open reopen)
 //   reopen     a "Done when" line is not met: the task is reopened with the same developer (tasks.reopen, cause `tester`) and woken
-//   found-bug  something else is broken (the tester filed it): recorded, the task is not reopened
+//   found-bug  something else is broken (the tester filed it): recorded, the task is not reopened. `passed` names the lines the tester
+//              saw pass: that closes an earlier tester reopen of the same line, nothing else does
 // The tester posts it with scripts/tester-verdict (POST /api/tester/verdict, loopback). It must not be the developer session.
 // Mode in manager.json `testerWorker.mode` (or a bare string): 'dry' (default: one row per due request in <state>/tester/runs.jsonl,
 // nothing started), 'live' (starts the tester session with cbsession), 'off'; `testerWorker.liveRepos` [names] limits live to those
@@ -66,8 +67,10 @@ Do this:
 2. End with exactly one verdict, posted once:
    scripts/tester-verdict --request ${r.id} --verdict pass --proof "<per line: n. evidence>"
    scripts/tester-verdict --request ${r.id} --verdict reopen --line <n> --proof "<what failed, with the evidence>"
-   scripts/tester-verdict --request ${r.id} --verdict found-bug --bug <found-bug id> --proof "<evidence>"
+   scripts/tester-verdict --request ${r.id} --verdict found-bug --bug <found-bug id> [--passed <n,n>] --proof "<evidence>"
    reopen = a "Done when" line is not met (the developer gets the task back); found-bug = something else broke (file it first).
+   With found-bug, --passed lists the numbers of the lines above you checked and saw pass, only those: it closes an earlier reopen of
+   such a line. Leave out any line you did not see pass.
 3. The "Done when" lines above are what you test, not your own: once your verdict is recorded you end done, also on reopen.
    Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
 }
@@ -89,12 +92,13 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (why) return null;
     if (runOf(r.id)) return null;
     const dev = r.forSession || r.session, name = testerName(r);
-    const base = { kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: dev, tester: name, state: r.state, mergeSha: r.mergeSha || null };
+    let base = { kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: dev, tester: name, state: r.state, mergeSha: r.mergeSha || null };
     const cwd = dirOf(r.repo);
     if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
     let g = { goal: '', parts: [] };
     try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
     const brief = testerBrief(r, g);
+    base = { ...base, lineTexts: (g.parts || []).length ? g.parts : [g.goal].filter(Boolean) };   // the numbering the verdict speaks of
     if (m !== 'live') return write({ ...base, mode: 'dry', started: false, parts: (g.parts || []).length, wouldStart: { name, cwd } });
     const promptFile = join(dir, 'briefs', `${name}.md`);
     // the row comes first: a self deploy restarts this server while cbsession is still starting the tester (bug-f5c9906e)
@@ -125,12 +129,21 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (proof.length < 10) return { status: 400, body: { ok: false, error: 'proof is required (per line: what you ran or looked at, and what it showed)' } };
     if (v === 'reopen' && !line) return { status: 400, body: { ok: false, error: 'reopen names the "Done when" line that is not met (--line <n>)' } };
     if (v === 'found-bug' && !bug) return { status: 400, body: { ok: false, error: 'found-bug names the bug id (--bug <id>)' } };
+    const passed = [];
+    if (b.passed != null && String(b.passed).trim()) {
+      if (v !== 'found-bug') return { status: 400, body: { ok: false, error: '--passed goes with found-bug only (pass already says every line; reopen names the failing one)' } };
+      for (const n of new Set(String(b.passed).split(',').map((x) => x.trim()))) {
+        const text = /^[1-9]\d*$/.test(n) ? run.lineTexts?.[Number(n) - 1] : null;
+        if (!text) return { status: 400, body: { ok: false, error: run.lineTexts?.length ? `--passed takes line numbers of the brief, 1 to ${run.lineTexts.length}, separated by commas` : 'this run has no recorded lines: post without --passed' } };
+        passed.push({ line: n, text });
+      }
+    }
     if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
-    const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), proof: proof.slice(0, 2000), mode: run.mode });
-    record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), proof: proof.slice(0, 300) });
+    const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}), proof: proof.slice(0, 2000), mode: run.mode });
+    record(run.task, 'tested', { session: by, request, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed } : {}), proof: proof.slice(0, 300) });
     let reopened = null;
     if (v === 'reopen') {
-      reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', detail: `Done when line ${line}: ${proof}` });
+      reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', line, lineText: run.lineTexts?.[Number(line) - 1] || null, detail: `Done when line ${line}: ${proof}` });
       if (reopened) {
         try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\nProof: ${proof.slice(0, 1200)}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
         catch (e) { log.error?.('[tester] wake', e.message); }

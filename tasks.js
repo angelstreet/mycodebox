@@ -33,6 +33,8 @@ export function summarize(task, events) {
   };
 }
 
+const sameLine = (a, b) => !!a && String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
+
 export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
   const file = join(stateDir, FILE_NAME);
   const seen = new Set();   // done lines already recorded (same task + line): the done check sees one turn many times
@@ -58,23 +60,26 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
     },
     // step 3: a failed post-deploy check reopens the task. Once per task + request + cause: returns the event when it is new (the
     // caller wakes the session then), null when it was already recorded.
-    reopen(task, { session = null, request = null, cause, detail = '' } = {}) {
+    reopen(task, { session = null, request = null, cause, detail = '', line = null, lineText = null } = {}) {
       if (!isTaskId(task) || !cause) return null;
       if (read().some((e) => e.task === task && e.kind === 'reopened' && e.request === request && e.cause === cause)) return null;
-      return record(task, 'reopened', { session, request, cause, detail: String(detail || '').slice(0, 300) });
+      return record(task, 'reopened', { session, request, cause, detail: String(detail || '').slice(0, 300), ...(line ? { line: String(line) } : {}), ...(lineText ? { lineText: String(lineText) } : {}) });
     },
     // the reopen still open: the last one with no later proof (a live match, or a deploy whose live answer is not a mismatch)
     openReopen(task) {
       if (!isTaskId(task)) return null;
-      let open = null;
+      let open = [];
       for (const e of read()) {
         if (e.task !== task) continue;
-        if (e.kind === 'reopened') open = e;
-        else if (open && e.kind === 'tested' && e.verdict === 'pass') open = null;
-        // a tester's reopen is closed by a tester pass only (the next deploy starts a new tester); the others also by a good deploy
-        else if (open && open.cause !== 'tester' && ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed' && e.request !== open.request))) open = null;
+        if (e.kind === 'reopened') open.push(e);
+        else if (e.kind === 'tested' && e.verdict === 'pass') open = [];
+        // a tester's reopen is closed by a tester pass (the next deploy starts a new tester), or by a tester that records that same line
+        // as passed next to another verdict (found-bug): same number and wording, since a later round has a "line 1" of its own
+        else if (e.kind === 'tested') open = open.filter((o) => !(o.cause === 'tester' && o.lineText && (e.passed || []).some((p) => p.line === o.line && sameLine(p.text, o.lineText))));
+        // the others also by a good deploy
+        else if ((e.kind === 'live' && e.verdict === 'match') || (e.kind === 'lane' && e.state === 'deployed')) open = open.filter((o) => o.cause === 'tester' || (e.kind === 'lane' && e.request === o.request));
       }
-      return open;
+      return open.at(-1) || null;
     },
     // the running version after a deploy (step 2): verdict match | mismatch | unknown | failed (a self-deploy restart that failed)
     live(r, { verdict, running = null, reason = null, hosts = null } = {}) {

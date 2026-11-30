@@ -168,3 +168,45 @@ test('done check: the tester\'s reopen done is sent nothing about the task lines
   await w.verdict({ request: req().id, verdict: 'reopen', line: 2, proof: 'the count is cut off at 360 px', by: name });
   assert.doesNotMatch(await run(tmp('dc-'), true), /Verification|tester of|goal was not/);
 });
+
+// Suggestion 8 (2026-11-30): a tester that passes the reopened line and reports another bug (found-bug) left the reopen open for good.
+test('found-bug closes an earlier tester reopen only for a line it records as passed: same number and wording', async () => {
+  const proof = '1. ran it on live dev; 2. ran it on live dev', second = req({ id: 'int-1a2290000000fffff' });
+  const round = async (passed, parts) => {
+    let lines = ['the page shows X on live dev', 'npm test passes'];
+    const x = world('live', { goalOf: async () => ({ goal: 'the page shows X', parts: lines }) });
+    await x.w.onLane(req(), FINAL);
+    await x.w.verdict({ request: req().id, verdict: 'reopen', line: 2, proof, by: testerName(req()) });
+    if (parts) lines = parts;
+    await x.w.onLane(second, FINAL);
+    const r = await x.w.verdict({ request: second.id, verdict: 'found-bug', bug: 'bug-1', proof, by: testerName(second), ...(passed ? { passed } : {}) });
+    return { ...x, r, open: x.tasks.openReopen(TASK) };
+  };
+  assert.ok((await round(null)).open, 'a plain found-bug closes nothing');
+  assert.ok((await round('1')).open, 'another line passed');
+  assert.ok((await round('1,2', ['the page shows X on live dev', 'a later round\'s own second line'])).open, 'same number, other wording');
+  const ok = await round('1, 2');
+  assert.equal(ok.r.status, 200); assert.equal(ok.open, null);
+  assert.deepEqual(ok.w.read().at(-1).passed, ['1', '2']);
+  for (const bad of ['3', '0', 'two', '2,']) {
+    const x = await round(bad);
+    assert.equal(x.r.status, 400, bad); assert.match(x.r.body.error, /line numbers of the brief, 1 to 2/); assert.ok(x.open);
+  }
+  const x = world('live');
+  await x.w.onLane(req(), FINAL);
+  const wrong = await x.w.verdict({ request: req().id, verdict: 'reopen', line: 2, passed: '1', proof, by: testerName(req()) });
+  assert.equal(wrong.status, 400); assert.match(wrong.body.error, /found-bug only/);
+});
+
+test('passing one reopened line leaves another line\'s tester reopen open; a good deploy still closes no tester reopen', () => {
+  const t = createTasks({ stateDir: tmp('tasks-passed-') });
+  t.reopen(TASK, { request: 'int-1', cause: 'tester', line: '1', lineText: 'one' });
+  t.reopen(TASK, { request: 'int-2', cause: 'tester', line: '2', lineText: 'two' });
+  t.record(TASK, 'tested', { request: 'int-3', verdict: 'found-bug', passed: [{ line: '2', text: 'two' }] });
+  assert.equal(t.openReopen(TASK).line, '1');
+  t.reopen(TASK, { request: 'int-4', cause: 'live-mismatch' });
+  t.record(TASK, 'live', { request: 'int-4', verdict: 'match' });
+  assert.equal(t.openReopen(TASK).line, '1', 'the deploy closed its own reopen only');
+  t.record(TASK, 'tested', { request: 'int-5', verdict: 'found-bug', passed: [{ line: '1', text: 'one' }] });
+  assert.equal(t.openReopen(TASK), null);
+});
