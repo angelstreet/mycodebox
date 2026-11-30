@@ -19,6 +19,7 @@ import { spawn, execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { reportVerdict, reportCandidates, fingerprintGate, parseFingerprintPaths, FINGERPRINT_PATHS_FILE, FINGERPRINT_PATHS_PLACEHOLDER, gitFacts, mergeFloor, isConvention, isDocFile, migrationReasons, APPROVABLE, sensitivePath } from './merge-policy.js';
 import { mergeReleaseNote } from './release-note-merge.js';
+import { dedupeList, mergeUnionList } from './union-list-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
 import { isTaskId } from './tasks.js';
 import { attribute, readLedgerTail, rowCwdMatchesWorktree } from './usage-window.js';
@@ -439,8 +440,11 @@ export const defaultHealth = (base = `http://127.0.0.1:${Number(process.env.PORT
 // Q199: a migration merges by EFFECT. An additive-only migration (CREATE TABLE / CREATE INDEX / ADD COLUMN) merges with the manager's
 // approval AND the --migration-applied attestation (the lane cannot read the target DB, so the manager says the objects are there);
 // a destructive one is returned with the construct that makes it so.
-export async function defaultMergeEval({ cwd, branch, branchSha, target, remote, conventionFiles, approveInfra = false, migrationApplied = false, optOut = [] }) {
-  const facts = await gitFacts({ cwd, branch, branchSha, target, remote, conventionFiles });
+export async function defaultMergeEval({ cwd, branch, branchSha, target, remote, conventionFiles, listMerges = null, approveInfra = false, migrationApplied = false, optOut = [] }) {
+  const found = await gitFacts({ cwd, branch, branchSha, target, remote, conventionFiles });
+  // a conflict inside a marked list is no floor reason (the file is still scanned: it is not a convention file)
+  const listed = listMerges && found.ok && found.conflicts.length ? await listMerges(found.conflicts, found.targetSha, found.branchSha) : [];
+  const facts = listed.length ? { ...found, conflicts: found.conflicts.filter((f) => !listed.includes(f)) } : found;
   const files = (facts.sensitive || []).filter((s) => APPROVABLE.has(s.why)).map((s) => s.file);
   const rest = mergeFloor(facts, { state: 'green' }, { conventionFiles, approveInfra: true, optOut });
   // image/video files (facts.media) are no floor reason since 2026-11-17; other binaries never merge
@@ -993,6 +997,50 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
 
+  // Marked lists (union-list-merge.js): which of these conflicting files merge as a list. -> Map file -> merged text
+  async function listMerge(r, c, files, targetSha, branchSha) {
+    const done = new Map();
+    const mb = await G(r, c, ['merge-base', targetSha, branchSha]);
+    if (mb.code !== 0) return done;
+    for (const f of files) {
+      const sides = await Promise.all([mb.out.trim(), targetSha, branchSha].map((s) => G(r, c, ['show', `${s}:${f}`])));
+      if (sides.some((x) => x.code !== 0)) continue;
+      const text = await mergeUnionList(...sides.map((x) => x.out), async (ours, base, theirs) => {
+        fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true });
+        const tmp = fs.mkdtempSync(path.join(dir, 'tmp', 'list-'));
+        try {
+          const paths = [ours, base, theirs].map((t, i) => { const p = path.join(tmp, String(i)); fs.writeFileSync(p, t); return p; });
+          const m = await G(r, c, ['merge-file', '--stdout', ...paths]);
+          return m.code === 0 ? m.out : null;
+        } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+      });
+      if (text != null) done.set(f, text);
+    }
+    return done;
+  }
+
+  // Both sides may add the same name at different spots: git merges that cleanly, so repeats are dropped after the merge too.
+  async function dedupeLists(r, c, wt, { branchSha, targetSha }) {
+    const mb = await git(['merge-base', targetSha, branchSha], { cwd: wt });
+    if (mb.code !== 0) return { ok: true, files: [] };
+    const changed = async (to) => (await git(['diff', '--name-only', '--diff-filter=M', '-z', mb.out.trim(), to], { cwd: wt })).out.split('\0').filter(Boolean);
+    const theirs = new Set(await changed(branchSha));
+    const files = [];
+    for (const f of (await changed(targetSha)).filter((x) => theirs.has(x))) {
+      const at = await git(['show', `${targetSha}:${f}`], { cwd: wt });
+      if (at.code !== 0 || dedupeList(at.out) == null) continue;
+      const merged = await git(['show', `HEAD:${f}`], { cwd: wt });
+      const next = merged.code === 0 ? dedupeList(merged.out) : null;
+      if (next == null || next === merged.out) continue;
+      fs.writeFileSync(path.join(wt, f), next);
+      if ((await git(['add', '--', f], { cwd: wt })).code !== 0) return { ok: false, files, tail: `could not stage ${f}` };
+      files.push(f);
+    }
+    if (!files.length) return { ok: true, files };
+    const a = await git([...ident, 'commit', '--amend', '--no-edit'], { cwd: wt });
+    return a.code === 0 ? { ok: true, files } : { ok: false, files, tail: a.err || a.out };
+  }
+
   // Regenerate files (a generated index and its siblings): the target's version wins, then the repo's own generator
   // rewrites the file in the merge worktree and its output is staged. Anything the command adds or rewrites is staged
   // too, so a file the generator owns but the branch never conflicted on still ends up consistent. -> { ok, tail }
@@ -1137,7 +1185,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
   const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
-  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
+  const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
   const recordReview = (r, e) => { r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() }; };
 
   // The merge floor against the current remote target. Re-run whenever the target moved (a re-merge), not only once.
@@ -1166,6 +1214,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   async function mergeOnto(r, c, wt, branchSha, targetSha, msg) {
     const x = await git([...ident, 'merge', '--no-ff', '--no-edit', '-m', msg, branchSha], { cwd: wt, timeoutMs: 120_000 });
     if (x.code === 0) {
+      const d = await dedupeLists(r, c, wt, { branchSha, targetSha });
+      if (!d.ok) return { ok: false, tail: d.tail, info: { error: true } };
       const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });
       if (!e.ok) return { ok: false, tail: e.tail, info: { error: true, convention: e.files } };
       return { ok: true, info: { conflicts: [], fixed: e.files, resolved: e.files.length ? c.conventionResolver : null } };
@@ -1176,15 +1226,23 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     // Shared files the repo configures resolve here; a conflict in anything else still returns the request.
     const conv = files.filter((f) => isConvention(f, c.conventions));
     const groups = classify(c, files.filter((f) => !conv.includes(f)));
-    if (!groups.other.length) {
+    const lists = groups.other.length ? await listMerge(r, c, groups.other, targetSha, branchSha) : new Map();
+    if (groups.other.every((f) => lists.has(f))) {
+      for (const [f, text] of lists) {
+        fs.writeFileSync(path.join(wt, f), text);
+        if ((await git(['add', '--', f], { cwd: wt })).code !== 0) { await git(['merge', '--abort'], { cwd: wt }); return { ok: false, tail: `could not stage ${f}`, info: { error: true } }; }
+      }
       let fine = conv.length ? await resolveConventions(r, c, wt, conv) : true;
       let un = { ok: true };
       if (fine && groups.union.length) { un = await resolveUnion(wt, groups.union); fine = un.ok; }
       const reg = fine && groups.regenerate.length ? await resolveRegenerate(c, wt, groups.regenerate) : { ok: true };
       fine = fine && reg.ok;
       const labels = [conv.length && `${conv.join(', ')} (${c.conventionResolver})`, groups.union.length && `${groups.union.join(', ')} (union)`,
-        groups.regenerate.length && `${groups.regenerate.flatMap((g) => g.files).join(', ')} (regenerate)`].filter(Boolean);
+        groups.regenerate.length && `${groups.regenerate.flatMap((g) => g.files).join(', ')} (regenerate)`,
+        lists.size && `${[...lists.keys()].join(', ')} (union list)`].filter(Boolean);
       if (fine && (await git([...ident, 'commit', '--no-edit', '-m', `${msg}; resolved ${labels.join(', ')}`], { cwd: wt })).code === 0) {
+        const d = await dedupeLists(r, c, wt, { branchSha, targetSha });
+        if (!d.ok) return { ok: false, tail: d.tail, info: { error: true } };
         const e = await enforceConventions(r, c, wt, { branchSha, targetSha, msg });   // a second convention file may have merged cleanly
         if (!e.ok) return { ok: false, tail: e.tail, info: { error: true, convention: e.files } };
         return { ok: true, info: { conflicts: files, resolved: labels.join(', '), fixed: e.files } };
@@ -2681,7 +2739,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     }
     const files = await conflictFiles(r, c, tips);
     if (files) {
-      const { other } = classify(c, files.filter((f) => !isConvention(f, c.conventions)));   // only these are the session's to resolve
+      const unowned = classify(c, files.filter((f) => !isConvention(f, c.conventions))).other;
+      const lists = unowned.length ? await listMerge(r, c, unowned, tips.target, tips.branch) : new Map();
+      const other = unowned.filter((f) => !lists.has(f));   // only these are the session's to resolve
       if (other.length) {
         if (!(await settledStill())) return;
         const at = `${c.target} ${tips.target.slice(0, 12)}`;
