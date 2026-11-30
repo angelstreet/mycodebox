@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **An unsent numbered list is protected too** — in Codex and MiniMax, a message you had typed as a numbered list was taken for a menu, so a manager or automatic send could submit it with its own text; long MiniMax drafts that scroll in their box were missed as well. Both are held now · area: dashboard
+
 - Main red retry, round 2: a branch returned because main is red is queued again on every move of main for 24 h (no count that unrelated merges use up), also after a direct push, keeps its manager or owner approval, and its session is told when the lane stops; a repo with its own `baseTest` is checked even when its tests name no files · area: integration lane
 
 - **An approval for a Mac session now shows as not delivered until someone confirms it arrived**: nothing can be typed into a Mac session, and one approval was passed to another session and held with nothing showing it never arrived. The Suggestions tile and its list mark these; passing the message on is recorded as delivery only once confirmed for that session, or when the item is closed as built or dropped. Older approvals with no confirmation show too. · area: dashboard
