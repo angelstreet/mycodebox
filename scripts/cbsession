@@ -26,7 +26,7 @@
 #   -T  time box, e.g. "2 h" / "90 min" (else the brief's `Time box:`, else 30 min for a docs* name / docs/ branch, 2 h for a fix / bug* name, 6 h for a feature)
 #   -A  automation start (lane, bug-drain, nightly): accept a prompt without Done-when lines, with an auto line
 #   -O  the owner explicitly asked for this session ("start a session for X"; not "focus on X"): the owner closes or archives it, the
-#       starter never does (owner 2026-11-29). Without -O the starter closes what it started on its own initiative.
+#       starter only to undo its own start (owner 2026-11-29, 2026-11-30). Without -O the starter closes what it started on its own initiative.
 #   -K  workers allowed (owner 2026-11-13): the brief says this session may start workers; without it the prompt says "no workers" and
 #       the session cannot start one (cbsession called from a session started without -K is refused, exit 2; -A automation and
 #       callers outside cbsession sessions, i.e. the manager and the dashboard, are exempt)
