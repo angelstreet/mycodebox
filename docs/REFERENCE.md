@@ -3547,8 +3547,10 @@ doing" and "smaller", a recommendation, "should I do them?", none built.
 
 #### Opus triages the suggestions (owner, 2026-11-27, `suggestion-triage.js`)
 
-**The 5-min sweep** (`suggestion-sweep.js`, bug-b1fc499a): retries errored or untriaged lists, then `reconsider` -> `recheck` -> `plain`;
-beside them, so a slow model call holds neither, the undelivered reminder and the backlog messages. A run is due 5 min after the last one
+**The 5-min sweep** (`suggestion-sweep.js`, bug-b1fc499a): retries errored or untriaged lists, then `reconsider` -> `recheck`;
+beside them, so a slow model call holds none of the others: `plain` (the everyday-words rewrites), the undelivered reminder and the backlog
+messages. `plain` also runs once about 30 s after every dashboard start, due or not, and the ledger starts it as soon as a row joins the
+owner's list (`onPlainWanted`; one pass at a time, a row already tried does not start another). A run is due 5 min after the last one
 began (`<state>/suggestion-sweep.json`): an overdue one starts about 30 s after a dashboard start (`GHOSTY_SUGGESTION_SWEEP_START_MS`), so
 frequent deploys cannot starve it and restarts never make it run more often. One run at a time. What was sent is saved with the item
 (`remindedAt`, `backlogTold`, saved one by one) only once its event is written (a failed write is tried at the next sweep), and no backlog

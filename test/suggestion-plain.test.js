@@ -102,3 +102,52 @@ test('an approval not delivered whose text stayed technical says it was not simp
   assert.equal(ledger.undelivered()[0].unsimplified, true);
   assert.match(undeliveredRowsHtml(ledger.undelivered()), /Not simplified/);
 });
+
+// A new row is rewritten as it joins the list, with no call to plain() and no timer (2026-12-01)
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+const listIn = (ledger, name) => ledger.observe(name, `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
+function watched(t, askPlain) {
+  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const ledger = createSuggestions({ stateDir: dir });
+  const calls = [];
+  createSuggestionTriage({ stateDir: dir, ledger, askPlain: async (p) => { calls.push(p); return askPlain(p, calls.length); }, ask: async () => ({ ok: false }), send: async () => {}, apply: async () => {} });
+  return { dir, ledger, calls };
+}
+
+test('a row is rewritten as soon as it joins the list: parked with the owner, or approved for a Mac session (by triage or by an answer)', async (t) => {
+  const { ledger, calls } = watched(t, () => ({ ok: true, text: `1: ${PLAIN}` }));
+  listIn(ledger, 'zz-a'); listIn(ledger, 'mac:zz-b'); listIn(ledger, 'mac:zz-c'); listIn(ledger, 'zz-plain-yes');
+  await settle();
+  assert.equal(calls.length, 0);   // still being sorted: no row yet
+  ledger.triaged('zz-a', [{ n: 1, decision: 'owner', why: 'new', proposed: 'yes' }]);
+  await settle();
+  assert.equal(ledger.ownerItems()[0].plain, PLAIN);
+  ledger.triaged('mac:zz-b', [{ n: 1, decision: 'yes', why: 'technical' }]);
+  await settle();
+  ledger.answer('mac:zz-c', { 1: 'yes' }, { by: 'manager' });
+  await settle();
+  assert.deepEqual(ledger.undelivered().map((r) => r.plain), [PLAIN, PLAIN]);
+  ledger.triaged('zz-plain-yes', [{ n: 1, decision: 'yes', why: 'technical' }]);   // no row for the owner: no call
+  await settle();
+  assert.equal(calls.length, 3);
+});
+
+test('rows that join while a rewrite runs are taken by it, and a failing writer is not called again for the same row', async (t) => {
+  let release;
+  const { ledger, calls } = watched(t, (p, k) => (k === 1 ? new Promise((r) => { release = () => r({ ok: true, text: `1: ${PLAIN}` }); }) : { ok: true, text: `1: ${PLAIN}` }));
+  const park = (name) => { listIn(ledger, name); ledger.triaged(name, [{ n: 1, decision: 'owner', why: 'new', proposed: 'yes' }]); };
+  park('zz-1'); await settle();
+  for (const n of ['zz-2', 'zz-3', 'zz-4', 'zz-5', 'zz-6']) park(n);
+  release(); await settle();
+  assert.equal(ledger.toPlain().length, 0);
+  assert.equal(calls.length, 6);
+  const hard = watched(t, () => ({ ok: true, text: `1: ${TECH}` }));
+  listIn(hard.ledger, 'zz-hard'); hard.ledger.triaged('zz-hard', [{ n: 1, decision: 'owner', why: 'new', proposed: 'yes' }]);
+  await settle();
+  assert.equal(hard.calls.length, 2);   // the write and its one send-back
+  const down = watched(t, () => ({ ok: false, error: 'limit' }));
+  listIn(down.ledger, 'zz-down'); down.ledger.triaged('zz-down', [{ n: 1, decision: 'owner', why: 'new', proposed: 'yes' }]);
+  await settle();
+  assert.equal(down.calls.length, 1);
+});

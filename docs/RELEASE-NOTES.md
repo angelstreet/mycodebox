@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Suggestions are in everyday words sooner, with fewer technical terms left in** — a new row is rewritten as soon as it joins your list (also an approval for a Mac session), and waiting ones about 30 s after a dashboard restart; the check now also refuses plurals such as "GPUs" or "PNGs", and "ffmpeg", "ADB" and "H264" · area: needs-you
+
 - **A manager message sent the instant a session stops is checked too** — a message to a session that just ended "done" with open items could be typed without saying whether it accepts the result, because the dashboard's status was one check behind. · area: sessions
 
 - **The cost chip and usage view read less from disk** — after the first load following a restart, a new cost summary no longer reads the usage history that is too old for the period shown. · area: sessions

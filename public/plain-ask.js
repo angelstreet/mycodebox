@@ -23,7 +23,7 @@ const CODE = [
   /\b(?:vpt|labox|host)-[a-z0-9@-]*[a-z0-9]\b/gi,
   /\b(?!(?:macOS|tvOS|webOS|watchOS)\b)[a-z]{2,}[A-Z][A-Za-z0-9]*\b/g,
   // technology names and short forms: three suggestions with these passed the check (suggestion 1 of tester-98a5f465ab, 2026-11-30)
-  /\b(?:GPU|CPU|FIFO|PNG|SSH|SDK|D-pad|command[- ]lines?|redroid|waydroid)\b/gi,
+  /\b(?:(?:GPU|CPU|FIFO|PNG|SDK)s?|SSH|ADB|ffmpeg|ffprobe|H\.?26[45]|D-pad|command[- ]lines?|redroid|waydroid)\b/gi,
   /\b(?!(?:MP[34]|PS[345])\b)[A-Z]{2,}\d+\b/g,
   /\b(?:needs-(?:manager|owner)|accept[- ]final|claim released|closing review|leftovers?|done when|work ?tree|integrate request|integration lane|lease[ds]?|found-bug|time box|rebased?|commit(?:s|ted)?|merg(?:e[ds]?|ing)|branch(?:es)?|deploy(?:s|ed|ing|ment)?)\b/gi,
 ];

@@ -5089,9 +5089,11 @@ server.listen(PORT, HOST, async () => {
   setInterval(() => wakeOutcomeTick().catch((e) => console.error('[wake-outcome]', e.message)), 60000).unref?.();
   // errored or untriaged lists are retried, parked items from before the Fable step get one Fable read (three sessions per sweep), and approved
   // items whose session is gone go to the manager once each. Also runs shortly after a start when due (suggestion-sweep.js, bug-b1fc499a).
-  createSuggestionSweep({ stateDir: STATE_DIR, startDelayMs: Number(process.env.GHOSTY_SUGGESTION_SWEEP_START_MS) || SWEEP_START_MS, steps: [
+  // startSteps: rows still waiting for everyday words are written shortly after every restart, also when the sweep is not due
+  createSuggestionSweep({ stateDir: STATE_DIR, startDelayMs: Number(process.env.GHOSTY_SUGGESTION_SWEEP_START_MS) || SWEEP_START_MS, startSteps: [() => suggestionTriage.plain()], steps: [
     () => suggestionTriage.sweep(),
-    () => suggestionTriage.reconsider().then(() => suggestionTriage.recheck()).then(() => suggestionTriage.plain()),
+    () => suggestionTriage.reconsider().then(() => suggestionTriage.recheck()),
+    () => suggestionTriage.plain(),   // its own chain: the judging calls above do not hold it
     remindUndelivered,   // skips an approval still to be rechecked, so it need not wait for the model calls
     tellBacklog,
   ] }).start();

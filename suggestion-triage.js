@@ -264,7 +264,6 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     const mgr = decisions.filter((d) => d.decision === 'manager');
     if (mgr.length) { try { managerItems(name, mgr); } catch (e) { log.error?.('[triage] manager items', e.message); } }
     try { await send(name, tester(name) ? testerTriageMessage(decisions) : sessionMessage(decisions, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
-    if (owner.length) plain().catch((e) => log.error?.('[triage] plain', e.message));   // never holds the session's answer
     return { decisions };
   }
   // Start a triage for the session's open items (deduplicated while one runs). -> the promise
@@ -358,22 +357,39 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     }
     return out;
   }
-  // The everyday-words text of each item left to the owner (suggestion-plain.js), at most `max` sessions per call. A model that cannot be
-  // reached costs no try: the next sweep asks again. -> the session names written to
+  // The everyday-words text of each item left to the owner (suggestion-plain.js): first the sessions with a row that just joined the list, then
+  // at most `max` others per call. One pass at a time; a row that joins during a pass is taken by that pass. Each joined session is taken once,
+  // so the calls stay bounded. A model that cannot be reached costs no try and ends the pass: the next sweep asks again.
+  // -> the session names written to
   let writing = null;
+  const joined = new Set();
+  async function writePass(max) {
+    const done = [], seen = new Set();
+    let others = 0;
+    for (;;) {
+      const rows = ledger.toPlain();
+      let row = rows.find((x) => joined.has(x.session));
+      if (!row && others < max && (row = rows.find((x) => !seen.has(x.session)))) others++;
+      if (!row) break;
+      const { session, items } = row;
+      joined.delete(session); seen.add(session);
+      const r = await writePlain(items, askPlain);
+      if (r.error && !Object.keys(r.texts).length) { logEvent({ type: 'suggestion-plain-error', session, error: String(r.error).slice(0, 200) }); break; }
+      ledger.setPlain(session, (r.error ? items.filter((i) => r.texts[i.n]) : items).map((i) => i.n), r.texts);
+      done.push(session);
+    }
+    joined.clear();
+    return done;
+  }
   function plain({ max = 3 } = {}) {
     if (!askPlain || !ledger.toPlain || mode() !== 'live') return Promise.resolve([]);
-    writing ||= (async () => {
-      const done = [];
-      for (const { session, items } of ledger.toPlain().slice(0, max)) {
-        const r = await writePlain(items, askPlain);
-        if (r.error && !Object.keys(r.texts).length) { logEvent({ type: 'suggestion-plain-error', session, error: String(r.error).slice(0, 200) }); break; }
-        ledger.setPlain(session, (r.error ? items.filter((i) => r.texts[i.n]) : items).map((i) => i.n), r.texts);
-        done.push(session);
-      }
-      return done;
-    })().finally(() => { writing = null; });
+    writing ||= writePass(max).finally(() => { writing = null; });
     return writing;
   }
+  // a new row is rewritten at once; deferred, so no model call starts inside the ledger's save and the session's answer is never held
+  if (askPlain) ledger.onPlainWanted?.((sessions) => {
+    for (const s of sessions) joined.add(s);
+    queueMicrotask(() => plain({ max: 0 }).catch((e) => log.error?.('[triage] plain', e.message)));
+  });
   return { triage, pending, sweep, reconsider, recheck, plain, running: (n) => running.has(n) };
 }

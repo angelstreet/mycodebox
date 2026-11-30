@@ -172,5 +172,7 @@ test('technology names and short forms are technical words; everyday short forms
   for (const t of ["Set up the profile in the Mac's command-line tools too, so signing doesn't depend on codebox alone.",
     'Convert frames to NV12 on the GPU instead of the CPU. It removes the copy.',
     'Check that all redroid hosts use the file-pipe ("FIFO") screen capture, not the PNG loop.']) assert.ok(jargonIn(t).length, t);
+  for (const w of ['GPUs', 'CPUs', 'PNGs', 'FIFOs', 'SDKs', 'ffmpeg', 'ADB', 'adb', 'H264', 'H.264', 'h265']) assert.deepEqual(jargonIn(`The film player would use ${w} less.`), [w], w);
+  assert.deepEqual(jargonIn('Add a badge to the address book, adapt the HD picture on floor H of building 264, and keep the feedback short.'), []);
   assert.deepEqual(jargonIn('Save the film as an MP4 for your TV, your PS5 and your Mac. See https://example.com/PNG'), []);
 });
