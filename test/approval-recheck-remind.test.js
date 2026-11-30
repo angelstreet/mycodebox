@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmp } from './helpers-tmp.js';
-import { createSuggestions, doneSince } from '../suggestions.js';
+import { createSuggestions, doneSince, markDone, recallNotice } from '../suggestions.js';
+import { parkedRowsHtml } from '../public/parked-view.js';
 import { createSuggestionTriage } from '../suggestion-triage.js';
 
 const MAC = 'mac:demo-abc123', HOUR = 3600000;
@@ -128,4 +129,32 @@ test('a done line after the approval is found for the reminder, an earlier or fo
   const row = (at, session = MAC, kind = 'done') => ({ at: new Date(at).toISOString(), session, kind, line: `at ${at}` });
   assert.equal(doneSince([row(BEFORE - HOUR), row(AFTER, 'mac:other-1')], MAC, BEFORE), null);
   assert.equal(doneSince([row(BEFORE + HOUR), row(AFTER), row(AFTER + HOUR, MAC, 'goal')], MAC, BEFORE).line, `at ${AFTER}`);
+});
+
+test('a withdrawn approval says its session reported done since: on the owner\'s row, also when that done comes later', async () => {
+  const { dir, l, clock } = make();
+  l.triaged(MAC, yesAll); clock.t = AFTER;
+  await rig(l, dir, () => VERDICTS).tri.recheck();
+  const row = (at, session = MAC) => ({ kind: 'done', session, at: new Date(at).toISOString(), line: 'STATUS: done' });
+  const marks = (events) => markDone(l.ownerItems(), () => events).map((r) => !!r.doneSince);
+  assert.deepEqual(marks([]), [false]);
+  assert.deepEqual(marks([row(BEFORE - HOUR), row(AFTER, 'mac:other-1')]), [false]);   // before the approval, or another session's
+  assert.deepEqual(marks([row(BEFORE + HOUR)]), [true]);   // since the approval, also before the recall
+  assert.deepEqual(marks([row(AFTER + HOUR)]), [true]);
+  assert.match(parkedRowsHtml(markDone(l.ownerItems(), () => [row(AFTER)])), /reported done after the first approval/);
+  assert.doesNotMatch(parkedRowsHtml(markDone(l.ownerItems(), () => [])), /reported done/);
+  // a row merged from two sessions: the twin's done counts; a row that was never an approval reads no ledger
+  assert.equal(markDone([{ session: 'a', also: [{ session: MAC, approvedAt: BEFORE }] }], () => [row(AFTER)])[0].doneSince, true);
+  markDone([{ session: MAC, n: 1 }], () => assert.fail('ledger read'));
+});
+
+test('the manager\'s recall notice says "never delivered" only with no done since', () => {
+  const item = { n: 2, approvedBy: 'opus', text: 'x'.repeat(400) };
+  const plain = recallNotice(MAC, item, null), done = recallNotice(MAC, item, { line: 'STATUS: done' });
+  assert.match(plain.body, /never delivered/);
+  assert.doesNotMatch(plain.title, /reported done/);
+  assert.match(done.title, /do NOT pass on suggestion 2.*reported done since/);
+  assert.match(done.body, /reported done since: check what it built/);
+  assert.doesNotMatch(done.body, /never delivered/);
+  assert.ok(done.body.length <= 300);
 });

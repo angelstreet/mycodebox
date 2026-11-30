@@ -17,10 +17,12 @@ import { recordProposals } from '../orchestration/proposals.js';
 import { createServerIntegrate } from '../orchestration/v2-integrate.js';
 import { createGitRunner } from '../orchestration/integration-controller.js';
 import { waitServer } from './helpers/wait-server.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-wiring-')));
 const SOCK = `v2wire-${randomBytes(4).toString('hex')}`;
+reapTmuxWhenGone(SOCK);   // a cut-off run never reaches after(): the server is ended once this process is gone
 const REAL_TMUX = ['/usr/bin/tmux', '/usr/local/bin/tmux', '/bin/tmux'].find((p) => fs.existsSync(p)) || 'tmux';
 const TMUX_WRAPPER = path.join(TMP, 'tmux-wrapper.sh');
 fs.writeFileSync(TMUX_WRAPPER, `#!/bin/sh\nexec ${REAL_TMUX} -L ${SOCK} "$@"\n`, { mode: 0o755 });

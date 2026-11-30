@@ -2536,7 +2536,11 @@ servers and stand-in agents stayed alive for hours. When the test runner ends, `
 process whose `TMPDIR` or working folder is the run's own temp folder or inside it, and prints `ended N process(es) the tests left
 running`. A command line that only names the folder is not matched, so other runs' and sessions' processes are left alone. Not
 covered: `test-run.js` itself killed with SIGKILL, and processes left by runs before this change.
-A run whose output reader goes away is stopped the same way (2026-11-30): a dashboard restart takes the pipes of a lane run with it, and
+For that case every test file that starts a private tmux server (`tmux -L <name>`) calls `reapTmuxWhenGone(<name>)`
+(`test/helpers/reap-tmux.js`) before its first `new-session`: a watcher outside the process group ends that server once the test process is gone,
+however it ended; `test/tmux-reap-guard.test.js` fails on a file that starts one without it (bug-bf40f5b6, 2026-11-30).
+
+**A run whose output reader goes away** also ends its tests and sweeps (2026-11-30): a dashboard restart takes the pipes of a lane run with it, and
 the next forwarded line ended `test-run.js` with `EPIPE` before the sweep, with the tests still running and the lane's recorded process
 gone, so the next server found nothing to stop. A closed output pipe (also `npm test | head`) now ends the tests, runs the sweep, frees
 the ticket and exits non-zero. It is noticed at the next line written; a silent run is still stopped by the next server's SIGTERM.
@@ -3674,6 +3678,9 @@ reflection reply.
     no, and also while the Mac session is not listed; stopping the session still removes it), and the manager gets
     `suggestion-recalled:<s>:<n>`: do not pass it on. Any other verdict leaves the approval. A failed model call is tried at the next sweep.
     The model is not shown a task the harness wrote from the approval itself (it read that as the owner's request, first live run 2026-11-30).
+    When the session reported done since the first approval (approved suggestion, 2026-11-30), the manager's notice says so instead of "never
+    delivered" (also in the decision line), and the owner's Yes / No row says the work may be finished and a No would not undo it. The row is
+    worked out at each read (`suggestions.js` `markDone`), so a done after the recall counts too.
   - **Reminder** (approved suggestion 21, 2026-11-30): 3 h after its approval, an item still undelivered gets one manager event
     `suggestion-undelivered:<session>` (one per session, `server.js` `remindUndelivered`, same sweep), once per item. An item still to be
     rechecked is held back; the owner's yes on a dashboard row starts the 3 h again.
@@ -3994,8 +4001,8 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
 ## Session guard hook (owner, 2026-11-11)
 
 `scripts/session-guard-hook.js`, a Claude PreToolUse(Bash) hook on codebox next to `~/.claude/hooks/kill-guard.py`, refuses these commands (three
-of 2026-11-11, one of 2026-11-28, one of 2026-11-30) with the fix printed (pure logic `guardCommand()`, tests `test/session-guard-hook.test.js`,
-`test/live-checkout-guard.test.js` and `test/send-keys-guard.test.js`):
+of 2026-11-11, one of 2026-11-28, two of 2026-11-30) with the fix printed (pure logic `guardCommand()`, tests `test/session-guard-hook.test.js`,
+`test/live-checkout-guard.test.js`, `test/send-keys-guard.test.js` and `test/kill-search-guard.test.js`):
 
 | Rule | Refused | Fix printed | The case |
 |---|---|---|---|
@@ -4004,8 +4011,9 @@ of 2026-11-11, one of 2026-11-28, one of 2026-11-30) with the fix printed (pure 
 | `live-checkout` | `git switch`, `git checkout <branch>` or `gh pr checkout` in the live dashboard checkout (`~/ghosty-sessions`, env `GHOSTY_LIVE_CHECKOUT`). The rule follows `cd` and `-C` from the hook's `cwd`, so a failed `cd` joined by `;` leaves git in the old folder (`scripts/live-checkout-guard.js`). Passes: going back to `main`, file restores, worktrees, an unknown folder (unresolved variable) and the lane's rollback `git -C <live> checkout --detach <sha>`. Not covered: `bash -c`, scripts, Codex and MiniMax sessions | work in a worktree, with `cd <worktree> \|\| exit 1` before git commands | `cd <removed worktree>; git switch --detach origin/main` ran in the live checkout. Replay of 36,323 Bash commands from 3 days of transcripts: 1 refused, that one |
 | `send-keys` | `tmux send-keys` / `send` / `paste-buffer` (and their short forms) on the default tmux server into **another** session whose pane runs Claude, Codex or MiniMax, or at a target the command does not spell out (a loop variable, `$(...)`, `xargs`). Also read inside `bash -c`, `eval` and `ssh codebox`, behind `sudo` and `timeout` with their options, inside `$(...)` and backticks (double quotes too, not single quotes), and in a script fed to a shell: a heredoc (`bash <<E`, `ssh codebox <<E`, `cat <<E \| bash`), a here-string, or `echo` / `printf` piped to a shell. Passes: the session's own pane, a private server (`-L` / `-S` / `TMUX_TMPDIR`), a `zz-` throwaway name, a pane that runs no agent (helper shell, game, REPL), copy-mode `-X`, another box over `ssh`, and text that only mentions the command (`scripts/send-keys-guard.js`). **Not covered:** scripts and programs (`cbsession`, `manager-fresh.sh`, a Python call), shell functions, a script file or a redirected one (`bash x.sh`, `bash < x.sh`), other wrappers or text piped into a shell (`base64 -d \| bash`), Codex, MiniMax, OpenCode and Mac sessions. It reads one command line: a guard against habit, not a wall | `POST /api/send/<session>` with `{"by":"<own name>","keys":"[note from <own name>] ..."}` (`"key":"Escape"` for a menu key), or the SendMessage tool. The server records the sender and never counts it as the owner's typing; `by` itself is not authenticated | notes a tester session typed with raw send-keys sat in the receiving transcripts as the owner's own typing (origin `human`) and were kept as owner words |
 | `host-config` | `curl` POST / PUT to `/host/system/config` or `/server/settings/host-config` whose body has no `devices` object, an empty one, or comes from stdin / an unreadable file | GET the config, change only your key, send it back with `devices` filled | web-kpi-unblock's `devices:{}` deleted every DEVICE key of a host (bug-591e8166) |
+| `kill-search` | One command with both a host-wide process search (`pgrep`, `pidof`, `ps \| grep`, a `/proc/[0-9]*` glob) and a kill of pids it does not spell out (`kill $p`, `kill $(...)`, `xargs kill`), also in a function, `bash -c` or a heredoc fed to a shell; and an unscoped `pkill` behind `do` / `then` / `bash -c`, which `kill-guard.py` misses. A filter inside the loop does not count. Passes: literal pids, `$!` (or a variable set from it), `$(cat x.pid)`, `kill -0`, `pgrep -P` / `-s`, and a search naming `$PWD`, the session's folder or a path under `/home/<user>/` (not a shared `/tmp` prefix). Limits: it does not read script files or pids carried over from an earlier command (`scripts/kill-search-guard.js`) | keep `pid=$!`, `pkill -P <your pid>`, or list (`pgrep -af`), check each pid is yours, then `kill <pid>` by number in a separate command | a tester's `for p in $(pgrep -f ...); do kill $p; done`, filtered by a folder other test runs share, ended their test processes (2026-11-30) |
 
-Owner override: `GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|send-keys|all` in the session's environment; the same variable typed into a command is
+Owner override: `GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|send-keys|kill-search|all` in the session's environment; the same variable typed into a command is
 refused. The lease registry is read (`vpt-lease list --json`) only for a vpt-* restart / stop and the hook fails open when it cannot be read or
 throws. Install (idempotent, backup first): `node scripts/install-guard-hooks.js` (the entry runs the live checkout's copy and is a no-op while
 that copy does not exist). Replay of the 6,789 Bash commands in Claude transcripts of 2026-11-11 (leases not replayed): 12 refused, all real

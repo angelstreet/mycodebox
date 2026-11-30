@@ -12,6 +12,7 @@ import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { BROWSER_UA } from './helpers/dashboard.js';
 import { localSender, recordedSender } from '../sender-verify.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,6 +53,7 @@ test('server: a note sent from inside a pane is recorded under that session, wha
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: false, aiTriage: 'off', routerShadow: false, wakeShadow: false, askReply: 'off', suggestionTriage: 'off' }));
   const socket = `senderverify${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   writeFileSync(join(bin, 'claude'), '#!/bin/bash\nwhile IFS= read -r line; do :; done\n'); chmodSync(join(bin, 'claude'), 0o755);
   const tmux = (...a) => execFileSync(tmuxBin, a);

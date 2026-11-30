@@ -8,6 +8,12 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A test run cut off by a restart now cleans up** — when the program reading a run's output went away, the runner crashed and left its tests and their background processes running; it now ends them and tidies up · area: tests
 
+- **A search-and-kill loop can no longer end other sessions' processes** — the guard on codebox now refuses a command that searches the whole machine for processes and kills what it finds; list them, check each is yours, then kill by number · area: harness
+
+- **Test tmux servers no longer outlive a cut-off run** — every test that starts its own tmux server now ends it once the test process is gone, and a guard test keeps new ones in line · area: tests
+
+- **A withdrawn approval says when its session reported done since** — your Yes / No row and the manager's notice warn that the work may be finished, so you do not answer as if nothing had arrived (suggestion 1) · area: needs-you
+
 - **A suggestion that mentions finished work is no longer marked built** — "work that's already done" in an item's text describes other work, so the item stays open for triage; the one item recorded wrongly is open again · area: suggestions
 
 - **A stop made during a dashboard restart is no longer lost** — a session that stopped while the dashboard was restarting now reaches its starter, NEEDS YOU or the fallback like any other stop · area: manager

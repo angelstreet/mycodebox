@@ -12,10 +12,12 @@ import { fileURLToPath } from 'node:url';
 import { waitServer } from './helpers/wait-server.js';
 import { isDiskFull, failureOf } from '../disk-error.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'diskfull-')));
 const SOCK = `diskfull-${randomBytes(4).toString('hex')}`;
+reapTmuxWhenGone(SOCK);   // a cut-off run never reaches after(): the server is ended once this process is gone
 const REAL_TMUX = ['/usr/bin/tmux', '/usr/local/bin/tmux', '/bin/tmux'].find((p) => fs.existsSync(p)) || 'tmux';
 const TMUX = path.join(TMP, 'tmux-wrapper.sh');
 const TMUX_FULL = path.join(TMP, 'tmux-full');

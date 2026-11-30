@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -24,6 +25,7 @@ test('server: a kept message is typed when the late turn end is taken, and not f
   const at = Date.now();
   writeFileSync(join(state, 'pending-wakes.json'), JSON.stringify({ pending: [{ session: 'worker-session', key: 'integration:t1', text: 'the lane merged your branch', by: 'integration', at, due: at + 600_000, attempts: 0 }], done: [] }));
   const socket = `latewake${process.pid}`, tmuxBin = join(bin, 'tmux'), typed = join(base, 'typed.log');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }

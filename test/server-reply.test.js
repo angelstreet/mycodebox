@@ -11,10 +11,12 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { waitServer } from './helpers/wait-server.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'srvreply-')));
 const SOCK = `srvreply-${randomBytes(4).toString('hex')}`;
+reapTmuxWhenGone(SOCK);   // a cut-off run never reaches after(): the server is ended once this process is gone
 const REAL_TMUX = ['/usr/bin/tmux', '/usr/local/bin/tmux', '/bin/tmux'].find((p) => fs.existsSync(p)) || 'tmux';
 const TMUX = path.join(TMP, 'tmux-wrapper.sh');
 fs.writeFileSync(TMUX, `#!/bin/sh\nexec ${REAL_TMUX} -L ${SOCK} "$@"\n`, { mode: 0o755 });

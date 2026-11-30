@@ -11,10 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TMP = fs.realpathSync(tmp('send-confirm-'));
 const SOCK = `sendconfirm-${randomBytes(4).toString('hex')}`;
+reapTmuxWhenGone(SOCK);   // a cut-off run never reaches after(): the server is ended once this process is gone
 const REAL_TMUX = ['/usr/bin/tmux', '/usr/local/bin/tmux', '/bin/tmux'].find((p) => fs.existsSync(p)) || 'tmux';
 const TMUX = path.join(TMP, 'tmux-wrapper.sh');
 fs.writeFileSync(TMUX, `#!/bin/sh\nexec ${REAL_TMUX} -L ${SOCK} "$@"\n`, { mode: 0o755 });

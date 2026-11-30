@@ -13,7 +13,9 @@
 //   (e) live-checkout  a branch switch in the live dashboard checkout, also through a failed `cd` (2026-11-28); override name live-checkout
 //   (f) send-keys raw `tmux send-keys` / `paste-buffer` into another agent session (2026-11-30: such notes read as the owner's own typing);
 //                 override name send-keys (scripts/send-keys-guard.js)
-// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|send-keys|all in the SESSION's environment (the owner starts it so). An override typed
+//   (g) kill-search a kill of pids found by a host-wide search (`for p in $(pgrep ..); do kill $p`, `pgrep .. | xargs kill`), which
+//                 kill-guard.py does not read (2026-11-30); override name kill-search (scripts/kill-search-guard.js)
+// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|send-keys|kill-search|all in the SESSION's environment (the owner starts it so). An override typed
 // into the command itself is refused: the agent cannot grant it to itself. Fails open when the lease registry cannot be read.
 // Installed by scripts/install-guard-hooks.js into ~/.claude/settings.json (next to kill-guard.py). Pure logic in guardCommand().
 import { execFileSync } from 'node:child_process';
@@ -23,6 +25,7 @@ import { join } from 'node:path';
 import { restartBlocker } from '../routine-restart.js';
 import { liveCheckoutSwitch } from './live-checkout-guard.js';
 import { agentPaneTyping } from './send-keys-guard.js';
+import { killFromSearch } from './kill-search-guard.js';
 
 const deny = (rule, why) => ({ rule, why: `session-guard (${rule}): ${why}` });
 
@@ -42,6 +45,16 @@ export function sqlWrite(cmd, { readFile = (p) => readFileSync(p, 'utf8') } = {}
     + 'Write through the platform routes instead: a tree node / edge with its PUT route (the save the editor uses), host settings with the settings routes, '
     + 'a KPI reference with the edge PUT. Reads (SELECT) are fine. If no route exists, say so in a STATUS: needs-manager line with the exact statement and its rollback; '
     + 'the owner can allow it with GHOSTY_GUARD_OVERRIDE=sql in the session environment.');
+}
+
+// ---- (g) kill of searched pids ----
+export function killOfSearchedPids(cmd, opts = {}) {
+  const k = killFromSearch(cmd, opts);
+  if (!k) return null;
+  const what = k.pkill ? `\`${k.pkill}\` matches processes of every session` : `\`${k.kill}\` kills pids found by a host-wide search (\`${k.search}\`)`;
+  return deny('kill-search', `${what}: on this shared host that ends other sessions' processes (it did on 2026-11-30, past a folder check inside the loop). `
+    + 'Kill what you started: `cmd & pid=$!; ... kill $pid`, `pkill -P <your pid>`, or a pattern with your own worktree path. For anything else: list it '
+    + '(`pgrep -af <pattern>`), check each pid is yours (parent, command line, folder), then in a SEPARATE command `kill <pid> <pid>` by number.');
 }
 
 // ---- (b) restart / stop of a vpt-* unit ----
@@ -149,6 +162,7 @@ export function guardCommand(cmd, { leases = undefined, session = '', override =
   if (on('manager-bg')) { const r = managerBackground(c, { background, session, managers }); if (r) return r; }
   if (on('live-checkout')) { const r = liveCheckout(c, { cwd, live }); if (r) return r; }
   if (on('send-keys')) { const r = sendKeysToAgent(c, { session, env, panesOf }); if (r) return r; }
+  if (on('kill-search')) { const r = killOfSearchedPids(c, { cwd }); if (r) return r; }
   if (on('sql')) { const r = sqlWrite(c, opts); if (r) return r; }
   if (on('host-config')) { const r = hostConfigWithoutDevices(c, opts); if (r) return r; }
   if (on('restart') && RESTART.test(c)) {

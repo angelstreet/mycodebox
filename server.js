@@ -156,7 +156,7 @@ import { createDupCheck, SYSTEM as DUP_SYSTEM } from './dup-approved.js';
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
-import { CLOSE_WHY_MAX, createSuggestions, doneSince, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
+import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -1608,12 +1608,14 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
       why: 'Owner rule 2026-11-30: Opus (then Fable on a doubt) decides every technical suggestion; only a new feature, a visible frontend add or remove, or a real owner floor reaches the owner.', undo: `Answer the item on the dashboard, or tell the manager.` }).catch((e) => console.error('[triage] decision', e.message));
   },
   onRecalled: async (name, items) => {
+    const events = tasks.read(), reported = [];
     for (const i of items) {
-      await managerEvents.record({ key: `suggestion-recalled:${name}:${i.n}`, title: `${name}: do NOT pass on suggestion ${i.n}, its approval is withdrawn: the owner answers it now`,
-        body: `Approved by ${i.approvedBy} before the 30 Nov rule, never delivered; today's rule gives it to the owner: ${i.text}`.slice(0, 300), url: '/', priority: 'default' }).catch((e) => console.error('[triage] recalled event', e.message));
+      const done = doneSince(events, name, i.approvedAt);
+      if (done) reported.push(i.n);
+      await managerEvents.record({ key: `suggestion-recalled:${name}:${i.n}`, ...recallNotice(name, i, done), url: '/', priority: 'default' }).catch((e) => console.error('[triage] recalled event', e.message));
     }
     fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, undelivered approvals taken back to you: ${items.map((i) => `${i.n} (${i.text.slice(0, 80)})`).join(' | ')}`,
-      why: 'Approved before the 30 Nov rule and never delivered; under that rule they are yours (approved suggestion, 2026-11-30).', undo: 'Answer yes on the dashboard to approve them.' }).catch((e) => console.error('[triage] decision', e.message));
+      why: `Approved before the 30 Nov rule with no delivery confirmed; under that rule they are yours (approved suggestion, 2026-11-30).${reported.length ? ` The session reported done since the approval of ${reported.join(', ')}: that work may be finished, and a no would not undo it.` : ''}`, undo: 'Answer yes on the dashboard to approve them.' }).catch((e) => console.error('[triage] decision', e.message));
   },
   // on a Claude account with headroom (claude-accounts.js usableAccounts: active first, used-up ones skipped), the next one once on a limit error; the binary is found outside the service's PATH (claudeBin)
   ask: (prompt) => askOpusOnAccounts(prompt, { accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage' }).catch(() => {}); } }),
@@ -4267,7 +4269,7 @@ async function handleHttp(req, res) {
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
   if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
-    return json(res, 200, { items: suggestions.chipItems(await runningSession()), undelivered: suggestions.undelivered() });
+    return json(res, 200, { items: markDone(suggestions.chipItems(await runningSession()), () => tasks.read()), undelivered: suggestions.undelivered() });
   }
   if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems(await runningSession()) });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {

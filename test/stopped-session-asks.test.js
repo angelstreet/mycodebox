@@ -10,6 +10,7 @@ import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { closeAsksOfStopped, readOpenAsks } from '../owner-asks.js';
 import { createSuggestions } from '../suggestions.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -63,6 +64,7 @@ test('server: killing a session closes its open ask, leaves the others, and tell
   writeFileSync(ledger, [ask('Q1', 'manager:stop-me'), ask('Q2', 'manager:keep-me')].join('\n') + '\n');
   seed(state, Object.fromEntries(['stop-me', 'keep-me', 'ghost'].map((s, k) => [s, { items: [parked(k + 1)] }])));
   const socket = `stopasks${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   for (const s of ['stop-me', 'keep-me']) execFileSync(tmuxBin, ['new-session', '-d', '-s', s, 'sleep 600']);
   cleanups.push(() => rmSync(join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, socket), { force: true }));
