@@ -140,11 +140,18 @@ export const bareNumbersOk = (question) => !/\[\s*1\b[^\]]*\/|\(1\)|(?:^|\n)\s*1
 
 // A prompt that is not a person typing: another session, a hook, a task notification, an attachment marker.
 const NOT_TYPED = /^(?:<(?!pasted_content)|another claude session\b|stop hook feedback\b|\[(?:system|request|image|rules-watch)|caveat:|this session is being continued\b)/i;
-// Pure. text: a prompt the session received; typed: [{ sig, by }] of everything this server typed into it -> true when a person typed it.
-export const isOwnerTyped = (text, typed = []) => {
+// A note that opens with an agent's own name in brackets ("[tester-close, correction] ...") is that agent's, typed past the server with
+// tmux: Claude Code reports it as the keyboard (bug-0c65e93d, 2026-11-30). Only a name in `agents`, so "[draft] yes" stays the owner's.
+export const labelledByAgent = (text, agents = []) => {
+  const m = /^\[([\w.-]+)(?:[,:][^\]\n]*)?\]/.exec(unpasted(text));
+  return !!m && agents.some((a) => String(a).toLowerCase() === m[1].toLowerCase());
+};
+// Pure. text: a prompt the session received; typed: [{ sig, by }] of everything this server typed into it; agents: the live session and
+// manager names -> true when a person typed it.
+export const isOwnerTyped = (text, typed = [], agents = []) => {
   const t = unpasted(text), sig = promptSig(t);
   // a short typed line matches only exactly: by prefix, a typed "no" would swallow the owner's "no all"
-  return !!t && !NOT_TYPED.test(t) && !typed.some((x) => x.sig === sig) && !aiSenderOf(t, typed.filter((x) => String(x.sig).length >= 8));
+  return !!t && !NOT_TYPED.test(t) && !labelledByAgent(t, agents) && !typed.some((x) => x.sig === sig) && !aiSenderOf(t, typed.filter((x) => String(x.sig).length >= 8));
 };
 // Pure. A reporter prompt event: may its text count as the owner's words? Not from a headless run, and Claude Code's own `origin` must be
 // the keyboard (composer) or Remote Control (bridge): never sdk, a scheduled trigger, a peer, a task notice or a plugin. An older plugin

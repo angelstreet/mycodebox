@@ -2642,6 +2642,8 @@ async function resizeSession(name, cols, rows) {
 }
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
+const agentNames = () => [MANAGER_ACTOR.split('-')[0], MANAGER_ACTOR, ...loadManagerSessions(), ...Object.keys(latest?.status || {})];
+
 async function sessionExists(name) {
   try { await exec(TMUX, ['has-session', '-t', `=${name}`]); return true; } catch { return false; }
 }
@@ -3263,7 +3265,7 @@ async function handleHttp(req, res) {
       if (body?.event === 'notes.take') return json(res, 200, { ok: true, notes: sessionNotes.peek(String(body.session || '')) });
       if (body?.event === 'notes.ack') { sessionNotes.ack(String(body.session || ''), body.ids); return json(res, 200, { ok: true }); }
       if (r?.ok !== false && body?.event === 'prompt' && body.synthetic !== true && fromPerson(body) && typeof body.text === 'string'
-        && isOwnerTyped(body.text, [...typedByServer.of(body.session), ...promptSenders.of(body.session)])) {
+        && isOwnerTyped(body.text, [...typedByServer.of(body.session), ...promptSenders.of(body.session)], agentNames())) {
         if (suggestions.openOf(body.session).length) ownerAnswered(body.session, body.text, 'typed');
         askReply.heard(body.session, body.text, 'typed');   // typed in the terminal: this server did not type it
         goalFromOwner(body.session, body.text).catch((e) => console.error('[goals] owner prompt', e.message));
@@ -4343,7 +4345,7 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, l
 // ===== END INTEGRATION BLOCK =====
 
 const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
-  suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed, { interactive = false } = {}) => { if (!interactive || !isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) return; if (suggestions.openOf(n).length) ownerAnswered(n, text, 'mac'); askReply.heard(n, text, 'mac'); } },
+  suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed, { interactive = false } = {}) => { if (!interactive || !isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)], agentNames())) return; if (suggestions.openOf(n).length) ownerAnswered(n, text, 'mac'); askReply.heard(n, text, 'mac'); } },
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, laneQueueOf, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // POST /api/remote/v1/stops from the Mac Stop hook (token of a `remote` client)
