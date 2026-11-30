@@ -8,14 +8,14 @@ import { readFileSync, statSync } from 'node:fs';
 
 const RACY_MS = 1000;
 
-export function createJsonFileCache(file, { clone = true } = {}) {
+export function createJsonFileCache(file, { clone = true, parse = JSON.parse } = {}) {
   let key = null, value, error = null;
   function load() {
     let st;
     try { st = statSync(file); } catch (e) { key = null; throw e; }
     const k = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
     if (k !== key) {
-      try { value = JSON.parse(readFileSync(file, 'utf8')); error = null; } catch (e) { error = e; }
+      try { value = parse(readFileSync(file, 'utf8')); error = null; } catch (e) { error = e; }
       key = Date.now() - Math.max(st.mtimeMs, st.ctimeMs) < RACY_MS ? null : k;
     }
     if (error) throw error;

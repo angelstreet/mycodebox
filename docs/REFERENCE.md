@@ -2049,7 +2049,9 @@ texts, else the labels), the integration id, branch
 and merge commit. No limit on this wording cuts silently (2026-11-30): a suggestion item is kept up to 1500 characters
 (`ITEM_MAX`, it was 300), and text past that, past the 2000 of a goal or line, past the 300 of a goal taken from a first line, or a
 120-character label standing in for its line, carries `… [cut]` (`markCut`, status-honesty.js). Items saved at the old 300 are
-marked once (`cutMarked` in suggestions.json); lines a round had already captured before this stay as they were.
+marked once (`cutMarked` in suggestions.json); lines a round had already captured before this stay as they were. A goal stored
+at the old 300 (before 2026-11-30 08:00Z) keeps its text in goals.json and is marked when the brief quotes it (`quotedGoalOf`,
+goal-check.js).
 The tester checks each line on the live dev version, keeps proof, does not edit code, and posts one verdict
 with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/tester/runs` lists the rows):
 
@@ -2422,6 +2424,17 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   the ask was filed during; `stallOf` carries the stop's start `at`). A `needs-manager` stop counts only when it names the id: it shows
   the session's own options, which may differ from those of an ask the manager filed during it. Otherwise nothing closes and the manager gets
   `<s>:owner-typed-unmatched` with the reason: a floor answer is never guessed.
+- **The owner's words in the session** (`ask-reply.js`, owner 2026-11-30: a question stayed on screen an hour after the thing was done).
+  A message of the owner that is not the popup wording or a bare number is judged by one Opus call against every open ask of that
+  session (`session`, `manager:<session>` or `source`) and any ask it names by id. `ANSWERED` closes only an `owner_fact` ask
+  (`via: owner-reply`, event `<s>:owner-ask-closed:<id>`). `UNSURE`, a model error, an unreadable reply, and `ANSWERED` on any other
+  floor or no floor (a permission is never closed by inference) keep it open: ledger line `owner-replied`, the card shows
+  "You replied ...", and the manager is woken at once (`<s>:owner-replied:<id>`). `NO` changes nothing (`owner-reply-unrelated`).
+  Messages from up to 60 min before the filing are checked too (15 s sweep, `<state>/owner-said.jsonl`). Owner messages are: a
+  dashboard send of the owner (`fromDashboard`: never a script or `HeadlessChrome`; never a menu key), the owner's own voice send, and a prompt the session received that this
+  server did not type (`isOwnerTyped`: terminal typing; Mac sessions the same way). A send by any other actor never counts.
+  A direct `tmux send-keys` that bypasses the server looks typed; that is why only `owner_fact` can close and the manager is told.
+  Switch: `askReply: off` in `manager.json`.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
   than `GHOSTY_ASK_STALE_H` (default 48 h) prints `!! ask-stale <id> <session> <age>h "<question>"`. The sweep re-verifies it today:
   gone -> `manager-ask --resolve <id> --answer "<evidence>"`, still true -> keep it, or narrow it with `--supersedes` (Q245 and Q246
@@ -2635,7 +2648,9 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   `settings.json`). `page publish <file.html|file.md|folder> [--slug s] [--title t] [--asset f ...]` copies the page into
   `<state>/pages/<slug>/site/` (Markdown rendered to a phone-width HTML page; files the page names by a relative path are copied beside it; a folder
   is copied whole, dot files and symlinks skipped; 200 files / 50 MB at most) with `meta.json` (`title`, `session`, `account`, `version`, times), and
-  prints `<PUBLIC_URL>/p/<slug>/`. `page remove <slug>` takes a page down (its URL then answers 404). The slug defaults to the file name, or the folder name for a folder or a lone `index.html` / `index.md`
+  prints `<PUBLIC_URL>/p/<slug>/`. `page rm <slug>` (or `page remove`) takes one page down (its URL then answers 404). It takes
+  exactly one argument, the exact slug of a published page: no path, URL, pattern or prefix, a second argument removes nothing, and a slug whose
+  folder is a link or a file is refused, so nothing outside `<state>/pages/` is ever deleted. The slug defaults to the file name, or the folder name for a folder or a lone `index.html` / `index.md`
   (2026-11-28: every `index.md` had shared the slug `index`, so a second one replaced the first). The same slug again replaces the files atomically: the URL stays. `page list`, `page url <slug>`.
   Routes: `GET /p/` (the list, server-made, no script; More menu > Pages), `GET /p/<slug>/<path>`, `GET /api/pages` (`{ base, pages }`).
   HTML and SVG there and under `/files/` carry `PAGE_CSP`: `sandbox` without `allow-same-origin` (opaque origin) plus `connect-src 'none'`,
@@ -2727,6 +2742,8 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   for a hardware step (pair, press, plug, power-cycle; `owner_action` / `owner_decision`, no forbidden or hard topic) is answered "The owner is at the
   device until HH:MM: retry the step yourself; stop after 2 failures." through the normal manager gates; the third ask in the window escalates.
   The decided-for-you view lists these as kind `ready`. A chip "ready HH:MM" shows beside the priority badge.
+
+**Its suggestions go too (owner 2026-11-30)**: the same Kill / Park / archive closes every unanswered suggestion of the session (not triaged yet, or parked with the owner or the manager; ledger answer `closed`, via `session-stopped` / `session-archived`, nothing approved). Approved work it never built stays in the backlog. `GET /api/suggestions/owner` and `/manager` list only sessions that run (tmux session or Mac row), so one that ended without a recorded stop (`/exit`, an older close) shows nothing; nothing is written for those, and a session lost in a crash shows its items again once it runs. This replaces "the item stays an open owner item" for a stopped session.
 
 ## Unfinished work (owner, 2026-10-28)
 
@@ -2968,6 +2985,9 @@ Goal first, verification last (owner 2026-11-11; `docs/GOAL-RULE.md`, kept equal
 - **Done only with nothing open** (owner 2026-11-12): `done` needs `leftovers none` and `unverified none` in its closing review, bare (or `none (checked: <what>)`): anything else after none, like "none for me (...)" or "none beyond ...", counts as open (2026-11-28). A filed bug is not a finished task and an unverified item is a check not made: finish it, verify it, or end on the word that is true (`running`, `waiting`, `needs-manager`, `blocked`, `failed` with cause and plan). A bug outside the task, or one whose found-bug claim another live session holds (that work is theirs: do not claim or fix it), goes in `bugs: reported <id>` and does not hold the line. A `done` line with anything open is sent back. **The manager or the owner already moved or accepted an open item** (2026-11-29): do not take it back, redo it or reword the line; end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`. Only the record ends the pushes (REFERENCE "Accepted final result"), never a typed "accepted".
 
 - **`waiting`** on the dashboard (`public/state.js` `isSystemWait`, owner 2026-11-28): a finished turn whose closing line is `STATUS: waiting` reads as working (green), never the blue done, whatever it waits for outside itself; a queued deploy stays violet, and a line that asks the owner for something is not covered.
+- **Why a session needs the manager** (dashboard): `manager.js` `stallOf` sends `stall.managerAsk` in the status frame (needs-manager only, cut to
+  600 characters); `public/state.js` `managerReasonOf` shows it on the board row, in the sidebar dot's hover text and, since 2026-11-30, as a
+  line under the "needs manager" header of the grid and full card (2 lines, 4 in the full card; hover for the whole text).
 - **`failed`** (`stall.js`): case `needs_manager` with `failed: true` and `managerAsk: goal not achieved: ...`: a manager event and the manager
   LED, never a finished turn, never parked as one (`status-honesty.js` `failedOf` parses why / tried). The Mac Stop hook posts the text and the
   server parses it the same way. `scripts/manager-status-scan.sh` lists `failed` lines.
@@ -3025,6 +3045,8 @@ stays with the owner as a floor. No item goes to the manager any more. `reconsid
 parked with the owner or the manager before the rule once (`ledger.toRejudge` / `rejudged`, marked `rule: '2026-11-30'`; records `via:
 rejudge-20261130`); its yes items start a round and the session is told. The owner row's third column names why: `new feature: ...`,
 `adds or removes on screen: ...` or `floor: ...`.
+An internal publish is not the publishing floor (`INTERNAL_PUBLISH_RE`, 2026-11-30): a userinterface / tree / variant dev -> prod publish
+(owner 2026-11-28) and a dashboard `page publish` are masked before the FLOORS and `ownerOnly` checks; YouTube, blog, stores, npm stay floor.
 
 Owner: agents got stuck for ages waiting on suggestion answers. When a finished turn leaves open items in the ledger, the server starts ONE
 Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time per session) with the items and the session's goal.
@@ -3081,6 +3103,12 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
   `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
   manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
+- **Built needs evidence (owner, 2026-11-30):** an accepted done alone marks nothing built. When the reflection question follows it,
+  an approved item becomes `built` (with `proof: {at, line, done}`) only if it is a Done-when line of the accepted goal and that line's
+  `Verification:` row is `pass` (`suggestions.js` `provenItems`). Any other item approved before that done (never sent, beyond a round's
+  8 lines, a replaced goal, a `dropped` row) is marked `missed`: it stays unbuilt and joins `backlog` (`missed: true`) while its session
+  still runs, with the same single manager event. A later round that takes the item as a line clears the mark. A session's own
+  "built and merged" listing still records an unanswered or parked item as built, as before. Items marked built earlier are not rechecked.
 
 #### No done while a suggestion has no yes / no (owner, 2026-11-26, `suggestions.js`)
 

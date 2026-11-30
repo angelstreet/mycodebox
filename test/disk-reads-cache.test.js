@@ -99,3 +99,22 @@ test('conversation reader: the same text as readConversation through appends, re
   writeFileSync(join(d, 'n'), turn() + turn()); renameSync(join(d, 'n'), f); await same('replaced (new inode)');
   for (let k = 0; k < 10; k++) { appendFileSync(f, turn()); await same(`append after replace ${k}`); }
 });
+
+test('found bugs: rows come from the cache until the file changes; an outside append is seen; callers get copies', async () => {
+  const { createFoundBugs } = await import('../found-bugs.js');
+  const { appendFileSync, writeFileSync } = await import('node:fs');
+  const dir = makeTmpDir('dr-bugs-'), file = join(dir, 'found-bugs.jsonl');
+  const row = (id, t) => JSON.stringify({ id, session: 's', title: t, at: new Date().toISOString(), repro: 'r', blocking: false, test: true }) + '\n';
+  writeFileSync(file, row('bug-00000001', 'one'));
+  const fb = createFoundBugs({ stateDir: dir });
+  const a = await fb.list({ limit: 50 });
+  assert.deepEqual(a.map((b) => b.id), ['bug-00000001']);
+  a[0].title = 'changed by a caller';
+  assert.equal((await fb.list({ limit: 50 }))[0].title, 'one', 'the cache is not changed through a returned row');
+  appendFileSync(file, row('bug-00000002', 'two'));
+  assert.deepEqual((await fb.list({ limit: 50 })).map((b) => b.id), ['bug-00000001', 'bug-00000002'], 'an append by another process is seen');
+  writeFileSync(file, row('bug-00000003', 'three'));
+  assert.deepEqual((await fb.list({ limit: 50 })).map((b) => b.id), ['bug-00000003'], 'a rewrite is read in full');
+  writeFileSync(file, '');
+  assert.deepEqual(await fb.list({ limit: 50 }), [], 'a truncation');
+});

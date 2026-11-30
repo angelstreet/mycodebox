@@ -1768,7 +1768,7 @@ const askSent = new Map();   // ask id -> option number sent from this page
 const askCopyText = (q) => [[askSummary(q).from, q.id].filter(Boolean).join(' \u00b7 '), q.question, q.what, q.why, q.options?.length ? q.options.map((o, i) => `${i + 1}. ${o}`).join('\n') : null, q.recommendation ? `Recommends: ${q.recommendation}` : null].filter(Boolean).join('\n');
 // The question rows the owner reads and answers (owner order 2026-10-25: id, what, why him, the recommendation, then the options)
 function askRowsHtml(qs, { copy = true } = {}) {
-  return qs.map((q) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${copy ? copyPromptButtonHtml({ text: askCopyText(q), label: `Copy question ${escapeHtml(q.id)}` }) : ''}<b>${escapeHtml([s.from, q.id].filter(Boolean).join(' \u00b7 '))}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.note ? `<div class="qrec">My view: ${escapeHtml(s.note)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('');
+  return qs.map((q) => { const s = askSummary(q); return `<div class="qrow1 mdbody">${copy ? copyPromptButtonHtml({ text: askCopyText(q), label: `Copy question ${escapeHtml(q.id)}` }) : ''}<b>${escapeHtml([s.from, q.id].filter(Boolean).join(' \u00b7 '))}</b> ${renderMd(s.what)}${s.why ? `<div class="qwhy">Why you: ${escapeHtml(s.why)}</div>` : ''}${s.note ? `<div class="qrec">My view: ${escapeHtml(s.note)}</div>` : ''}${s.replied ? `<div class="qreplied">${escapeHtml(s.replied)}</div>` : ''}${askOptionButtonsHtml(q, askSent.get(String(q.id)) ?? null)}</div>`; }).join('');
 }
 // The Needs you list (owner 2026-11-29): everything that needs the owner in one popup, opened straight from the tile: the manager's
 // questions, then each waiting session with its questions (or its one line and Open when it stopped without one). Each answer goes to
@@ -2452,6 +2452,7 @@ function buildCell(s) {
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
+    <div class="mwhy hidden"></div>
     <div class="apill hidden"></div>
     <div class="reader"></div>
     <div class="b"></div>
@@ -2656,6 +2657,12 @@ function syncAsk(cell, n) {
   </button>`;
   ask.querySelector('.askchip').onclick = (e) => { e.stopPropagation(); if (popupApi) popupApi.showFor(n); };
 }
+// Why the card reads "needs manager". The header already says who, so the line is the reason only; the whole text is in the tooltip.
+function syncManagerWhy(el, n) {
+  const why = listStateOf(n) === 'manager' ? managerReasonOf(state.status[n]) : '';
+  el.classList.toggle('hidden', !why);
+  if (el.title !== why) { el.title = why; el.textContent = why.replace(/^needs the manager: /, ''); }
+}
 function prefillDock(n, text) {
   focusSession(n);
   els.sendInput.value = text || '';
@@ -2722,6 +2729,7 @@ function syncCell(cell) {
   if (stw.dataset.s !== sk) { stw.dataset.s = sk; stw.innerHTML = stateBadgeHtml(n); }
   else stw.querySelector('.st').textContent = badgeText(n);
   syncAsk(cell, n);
+  syncManagerWhy(cell.querySelector('.mwhy'), n);
   syncAutoPill(cell.querySelector('.apill'), n);
   const pj = cell.querySelector('.proj'), ph = projHtml(n);
   if (pj.dataset.h !== ph) { pj.dataset.h = ph; pj.innerHTML = ph; }

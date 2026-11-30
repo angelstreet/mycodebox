@@ -43,5 +43,6 @@ if (process.argv[1]?.endsWith('lease-idle-replay.js')) {
   for (const r of out) console.log(`${r.at} ${r.session} ${r.leaseId} ${r.reasons.join(';')} -> ${r.verdict}`);
   const wrong = out.filter((r) => r.verdict.startsWith('WRONG')).length;
   console.log(`day ${day} threshold ${thr} min: ${out.length} idle events, ${wrong} wrong, ${out.filter((r) => r.verdict.startsWith('unknown')).length} unknown`);
-  process.exit(wrong ? 1 : 0);
+  // exitCode, not exit(): exit() drops what a pipe has not taken yet (bug-923421c6)
+  process.exitCode = wrong ? 1 : 0;
 }

@@ -7,7 +7,7 @@
 //     GET /p/<slug>/<path>    the page and its files; HTML and SVG sandboxed (opaque origin) with connect-src / form-action 'none',
 //                             so a page's script cannot call the dashboard API (which has no login)
 //     GET /api/pages          { base, pages: [meta] }
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { FILE_TYPES } from './files-route.js';
 
@@ -202,13 +202,17 @@ export function publishPage(stateDir, src, { slug, title, session = '', account 
   } catch (e) { rmSync(tmp, { recursive: true, force: true }); throw e; }
 }
 
-// Take a page down (`page remove <slug>`): the folder goes aside first, so a reader never sees half of it. -> its meta. Throws a plain Error.
+// Take a page down (`page rm <slug>`): the folder goes aside first, so a reader never sees half of it. -> its meta. Throws a plain Error.
 export function removePage(stateDir, slug) {
   const s = String(slug || '');
   if (!SLUG_RE.test(s)) throw new Error(`bad slug "${s}": lower-case letters, digits and dashes, 60 at most`);
+  const root = pagesDir(stateDir);
+  // a page is a real folder of the pages dir: a link there could lead anywhere
+  let st; try { st = lstatSync(join(root, s)); } catch { throw new Error(`no page "${s}" (page list)`); }
+  if (!st.isDirectory()) throw new Error(`"${s}" is not a page folder (a link or a file): nothing removed`);
   const meta = readMeta(stateDir, s);
   if (!meta) throw new Error(`no page "${s}" (page list)`);
-  const root = pagesDir(stateDir), gone = join(root, `.rm-${s}-${process.pid}-${Date.now()}`);
+  const gone = join(root, `.rm-${s}-${process.pid}-${Date.now()}`);
   renameSync(join(root, s), gone);
   rmSync(gone, { recursive: true, force: true });
   return meta;

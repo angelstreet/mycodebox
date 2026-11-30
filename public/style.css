@@ -388,6 +388,11 @@ body{ display:flex; flex-direction:column; }
   background:rgba(255,95,95,0.10); border-bottom:1px solid rgba(255,95,95,0.3);
   font-size:11px; color:#ffb3b3;
 }
+/* the manager reason under a "needs manager" header: two lines in a grid card, more in the full card */
+/* no bottom padding: the line below the clamp is painted into it (bug-7714284a) */
+.cell .mwhy{ flex-shrink:0; padding:3px 10px 0; margin-bottom:4px; color:var(--manager); font-size:12px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
+.card-pane .cell .mwhy{ -webkit-line-clamp:4; }
+.cell .mwhy.hidden{ display:none; }
 .cell .ask .q{ flex:1 1 100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .cell .ask button{
   background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2);
@@ -1077,7 +1082,7 @@ body.no-cardctl .cell .h .mv, body.no-cardctl .cell .jump{ display:none !importa
 .card-pane .cell.doc-on .h .td{ color:var(--accent); border-color:var(--accent); }
 .cell .docview{ display:none; }
 .cell.doc-on .docview{ display:flex; flex-direction:column; flex:1; min-height:0; background:var(--bg-term); }
-.cell.doc-on .b, .cell.doc-on .reader, .cell.doc-on .jump, .cell.doc-on .ask, .cell.doc-on .apill{ display:none !important; }
+.cell.doc-on .b, .cell.doc-on .reader, .cell.doc-on .jump, .cell.doc-on .ask, .cell.doc-on .mwhy, .cell.doc-on .apill{ display:none !important; }
 .docview .mdbar{ display:flex; align-items:center; gap:10px; padding:8px 12px; border-bottom:1px solid var(--line); flex-shrink:0; }
 .docview .mdback{ background:var(--bg-2); color:var(--accent); border:1px solid var(--accent); border-radius:8px; padding:6px 12px; font:inherit; font-size:12px; font-weight:600; }
 .docview .mdname, .docview .mdsel{ color:var(--ink-3); font-size:11px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -2584,6 +2589,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .qpop .qsent.bad{ color:var(--waiting); }
 .qpop .qwhy{ color:var(--ink-2); padding-left:14px; }
 .qpop .qrec{ color:var(--working); padding-left:14px; }
+.qpop .qreplied{ color:var(--ink); border-left:2px solid var(--working); margin:4px 0 2px 14px; padding-left:8px; }
 /* suggestions parked with the owner by the Opus triage (parked-view.js): Yes / No per item */
 .qpop .prkbtns{ display:flex; gap:8px; padding:6px 0 0 14px; }
 .qpop .prkbtns button{ background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:6px 12px; font-size:12px; font-weight:600; min-height:32px; }
