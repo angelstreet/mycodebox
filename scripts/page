@@ -4,6 +4,7 @@
 //   page publish <file.html|file.md|folder> [--slug s] [--title t] [--asset file ...]   -> prints the URL (stable: same slug = same URL)
 //        The files the page refers to by a relative path (images, CSS, JS) are copied beside it; a folder is copied whole (index.html).
 //        Without --slug the slug is the file name; publish again to update the page at the same URL.
+//        A file name that clashes with another session's page is refused: pick your own --slug (--slug <that slug> replaces it on purpose).
 //   page list            the published pages (slug, title, URL)
 //   page url <slug>      the URL of a page
 //   page rm <slug>       take one page down (its URL then answers 404); also `page remove`. The exact slug only, one at a time
