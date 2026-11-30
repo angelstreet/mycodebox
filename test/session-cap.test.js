@@ -26,3 +26,11 @@ test('only local working sessions count: not the manager, not a Mac or cloud row
   assert.equal(countWorking(status, { managers: ['mgr'], working: (n) => n === 'c' }), 2);
   assert.equal(countWorking(null), 0);
 });
+
+test('cbsessionStartTimeoutMs: the exec outlives cbsession\'s cap wait', async () => {
+  const { cbsessionStartTimeoutMs } = await import('../session-cap.js');
+  assert.equal(cbsessionStartTimeoutMs({}), 180_000 + 3_600_000);
+  assert.equal(cbsessionStartTimeoutMs({ CBSESSION_CAP_WAIT: '600' }), 780_000);
+  assert.equal(cbsessionStartTimeoutMs({ CBSESSION_CAP: 'off' }), 180_000);
+  assert.equal(cbsessionStartTimeoutMs({ CBSESSION_CAP_WAIT: 'x' }), 3_780_000);
+});
