@@ -16,6 +16,7 @@ export function createManagerRotation({ accounts, restart, alert, record = async
   const nextTry = new Map();    // session -> ms
   const running = new Map();    // session -> the restart in flight
   const told = new Map();       // session -> the "no account" alert already sent
+  const toldHeld = new Set();   // sessions already reported as held on their limit
 
   // One poll of one manager pane. row: its board status; limitStop: the pane shows a usage-limit stop.
   async function tick(session, row, { limitStop = false, paused = false } = {}) {
@@ -30,7 +31,7 @@ export function createManagerRotation({ accounts, restart, alert, record = async
     } else if (limitStop) await refresh();   // a waiting manager must see its refill without waiting for the periodic quota poll
     const view = accounts.view();
     const of = (id) => view.accounts.find((a) => a.id === id);
-    if (!limitStop && !of(from)?.exhausted) { told.delete(session); return { action: 'none' }; }
+    if (!limitStop && !of(from)?.exhausted) { told.delete(session); toldHeld.delete(session); return { action: 'none' }; }
     if (!limitStop && !(IDLE.includes(row.state) && !row.stall?.draft)) return { action: 'busy' };
     const label = (id) => of(id)?.label || id;
     const to = view.accounts.find((a) => !a.exhausted && loggedIn(a))?.id || null;   // the stopped one counts again once its window reset
@@ -56,7 +57,12 @@ export function createManagerRotation({ accounts, restart, alert, record = async
       try { code = await restart(session, env); } catch (e) { log('[manager-rotation]', e.message); }
       nextTry.set(session, now() + (code === NOT_IDLE_EXIT ? BUSY_RETRY_MS : RETRY_MS));
       if (code === 0) {
+        toldHeld.delete(session);
         await record({ key: `health:claude-account-swap:${session}`, kind: 'health', title: `${session} restarted on ${label(to)}`, body: `${why}; fresh session on ${label(to)} (${to === DEFAULT_ID ? 'default' : to})` });
+      } else if (code === NOT_IDLE_EXIT && limitStop && !toldHeld.has(session)) {
+        // a stopped manager that cannot get /exit would stay down unnoticed: it never clears a person's text by itself
+        toldHeld.add(session);
+        await alert(`claude-account:manager-held:${session}`, { title: `${session} is stopped on its limit and not restarted yet`, body: `/exit was not typed, usually because unsent text is in its input box. Send or delete that text: the restart on ${label(to)} is retried every ${BUSY_RETRY_MS / 60e3} min.` });
       } else if (code !== NOT_IDLE_EXIT) {
         await alert(`claude-account:manager-failed:${session}`, { title: `${session}: switch to ${label(to)} failed`, body: `${why}; manager-fresh.sh exit ${code}. Retried in ${RETRY_MS / 60e3} min.` });
       }

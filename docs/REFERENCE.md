@@ -407,7 +407,9 @@ Paths that type with tmux itself check too:
   anything, automatic swaps and auto-park included. Only the owner's own forced park or swap goes on.
 - Crash resume refuses (`input-not-empty`) when the dead shell's last prompt has typed text.
 - `scripts/orchestrator-failover` asks `scripts/pane-draft.js` first; with a draft it types nothing, keeps its state and tries again at the next poll.
-The usage-limit restart of `manager-fresh.sh` (`MANAGER_FRESH_LIMIT=1`) still erases a half-typed line with Ctrl-U; it does not submit it.
+The usage-limit restart of `manager-fresh.sh` (`MANAGER_FRESH_LIMIT=1`) no longer clears the box (no Ctrl-U): it presses Escape, and with a
+person's text there its `/exit` is held, cancelled and nothing is restarted. Rotation retries every minute and alerts the owner once
+(`claude-account:manager-held:<session>`).
 
 **The checks wait themselves, and leave `zz-` sessions alone (2026-11-30, `check-guard.js`).** The done check (with its goal question) and the
 own-job, parked and stale-job wakes read the whole box right before they type. With a draft, or a pane that cannot be read, they send nothing,
@@ -1613,7 +1615,7 @@ so a service restart does not forget the wait. No login or credential is read or
 `scripts/manager-command.js` (same two variables as cbsession; an account without a login is not used; an
 `AGENT_CMD_CLAUDE` that sets its own `CLAUDE_CONFIG_DIR` wins) and trusts the folder in that account's `.claude.json`.
 The manager is never parked: a session in `managerSessions` is restarted **fresh** through the same script
-(`MANAGER_FRESH_ACCOUNT=<id>`), (1) on a usage-limit stop (`MANAGER_FRESH_LIMIT=1`: no idle wait, Escape, C-u, `/exit`),
+(`MANAGER_FRESH_ACCOUNT=<id>`), (1) on a usage-limit stop (`MANAGER_FRESH_LIMIT=1`: no idle wait, Escape, `/exit`; unsent text in the box holds the restart),
 or (2) while `done` / `idle` / `waiting` with no draft on an account at the exhaustion threshold or marked used up. The target
 is the first account in list order with headroom and a login. One restart per 10 min (1 min after "not idle", exit 3);
 a failed one alerts the owner and is retried after 5 min; a Fable session is resumed on `--model opus` (the Fable usage-credits prompt would stop it). No account free, `autoSwapSessions` off or the manager paused: one high-priority alert

@@ -65,6 +65,23 @@ test('an account without a login is skipped; a not-idle exit retries soon, a fai
   assert.equal((await e.tick({})).action, 'restart');
 });
 
+test('a limit restart that cannot type /exit is told once, retried, and told again only after a new stop', async (t) => {
+  let code = 3;
+  const e = await setup(t, { exit: () => code });
+  await e.tick({}, { limitStop: true });
+  e.clock.t += BUSY_RETRY_MS;
+  await e.tick({}, { limitStop: true });
+  assert.equal(e.restarts.length, 2);
+  assert.equal(e.alerts.length, 1);
+  assert.match(e.alerts[0].title, /stopped on its limit and not restarted/);
+  assert.match(e.alerts[0].body, /unsent text.*Send or delete/);
+  code = 0; e.clock.t += BUSY_RETRY_MS;
+  await e.tick({}, { limitStop: true });
+  code = 3; e.clock.t += RETRY_MS;
+  await e.tick({ claudeAccount: 'team1' }, { limitStop: true });
+  assert.equal(e.alerts.length, 2);
+});
+
 test('no account free: one alert with the next reset, then it restarts by itself once one frees up', async (t) => {
   const e = await setup(t, { week: { team1: 100, team2: 99 } });
   const r = await e.tick({}, { limitStop: true });
