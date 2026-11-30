@@ -4061,15 +4061,17 @@ refused. The lease registry is read (`vpt-lease list --json`) only for a vpt-* r
 throws. Install (idempotent, backup first): `node scripts/install-guard-hooks.js` (the entry runs the live checkout's copy and is a no-op while
 that copy does not exist). The installer removes nothing.
 `kill-guard.py` stays wired as a backup (manager decision 2026-11-30): its `killall` / `pkill` check still works if the live copy of the
-guard is missing or throws. Its source is `scripts/kill-guard-backup.py` (test `test/kill-guard-backup.test.js`); it is standalone, and the
-installed file is a **copy**, never a link into a checkout. After a change to it, copy it by hand (the installer does not):
-`cp ~/.claude/hooks/kill-guard.py ~/.claude/hooks/kill-guard.py.bak-<date>; install -m 755 ~/ghosty-sessions/scripts/kill-guard-backup.py ~/.claude/hooks/kill-guard.py`.
-Since 2026-11-30 quoted text and heredoc bodies are data to it (it had refused a test script being written and a tester's verdict text). It
+guard is missing or throws. The installed file is still the old, untracked one: it splits on `;`, `|`, `&` and newlines without reading
+quotes, so it can refuse such words in quoted text or a heredoc that `kill-search` lets pass, and no `GHOSTY_GUARD_OVERRIDE` switches it off.
+`scripts/kill-guard-backup.py` (test `test/kill-guard-backup.test.js`) is a standalone candidate replacement that is **not installed**: the
+manager approved its merge only (2026-11-30), because it loosens a guard every session runs under. Do not copy it over the installed file
+without a new approval.
+In the candidate, quoted text and heredoc bodies are data (the old one had refused a test script being written and a tester's verdict text). It
 still reads what a shell runs: `$(..)`, backticks, `<(..)`, `bash -c`, `su -c`, `eval`, `ssh` back to this box, and a heredoc, here-string or `echo` /
 `printf` fed to a shell (a heredoc fed to `ssh` to any box too). A command quoted for another box is not read. A line it cannot follow (open
 quote, heredoc without an end) is matched the old way, split on `;`, `|`, `&` and newlines, as is any command on which the reader itself
-fails. Limits: script files, and other programs that run a quoted string (`watch`, `trap`, `tmux new`). No `GHOSTY_GUARD_OVERRIDE` switches
-it off. Replay of the 6,789 Bash commands in Claude transcripts of 2026-11-11 (leases not replayed): 12 refused, all real
+fails. Limits: script files, and other programs that run a quoted string (`watch`, `trap`, `tmux new`).
+Replay of the 6,789 Bash commands in Claude transcripts of 2026-11-11 (leases not replayed): 12 refused, all real
 (kpi-web 5 and content-mobile 4 raw SQL writes, web-kpi-unblock's 2 `devices:{}` saves, fp194's unchecked claim + restart), no false refusal
 after the heredoc and route-target rules. Mac sessions: not installed (docs/MAC-HOOK.md "Guard hook").
 
