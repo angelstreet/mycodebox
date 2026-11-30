@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A separate bug fix gets its own tester** — a fix shipped under a task whose lines had already passed could be skipped, so nobody else tested it; a fix commit that changes code and names none of the task's lines now starts a tester told to check it · area: testers
+
 - **A session started by another one keeps its starter right after a dashboard restart** — the first status check had nothing earlier to read, so every starter counted as gone for that check (suggestion 1) · area: harness
 
 - **One session fixes a shared failed test run** — when one run returns several merges, one live session is named to fix it and the others are told to wait · area: integration

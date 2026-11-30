@@ -69,7 +69,7 @@ test('linked: no merge of the fixing task is skipped as unrelated', async () => 
   let linked = [];
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: ['held'] }),
     reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data), eventsOf: (task) => tasks.history(task),
-    openLinksOf: () => linked, relate: async () => { asked.push(1); return { related: false, why: 'it touches nothing tested' }; } });
+    openLinksOf: () => linked, separate: async () => [], relate: async () => { asked.push(1); return { related: false, why: 'it touches nothing tested' }; } });
   tasks.record(FIX, 'goal', { session: 'dev-fix' });
   const first = req('int-1a2290000000ccccc', FIX, 'dev-fix');
   await w.onLane(first, FINAL);

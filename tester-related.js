@@ -125,4 +125,22 @@ export async function lineFilesUnchanged({ cwd, mergeSha, passSha, lines = [], l
   const changed = await git(cwd, ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', passSha, mergeSha, '--', ...files]);
   return changed.trim() ? null : { files: [...files].sort() };
 }
+// A separate bug fix the passes never saw (suggestion 2 of tester-6704601e8c): a commit of this merge that says it fixes something,
+// changes code and names none of the task's "suggestion <n>" lines (work for a line names it). It gets its own tester, whatever lines
+// it edits. -> [{ sha, subject }]; throws when git cannot tell. Work that names a line, and merges with no such commit, are repeats.
+const IS_FIX = /^fix(\([^)]*\))?!?:|\bbug-[0-9a-f]{8}\b/i;
+export async function separateFixes({ cwd, mergeSha, lines = [], git = run }) {
+  const numbers = lines.map((t) => /^suggestion (\d+) - /.exec(key(t))?.[1]).filter(Boolean);
+  const log = await git(cwd, ['log', '--no-merges', '--format=%H%x00%B%x01', `${mergeSha}^1..${mergeSha}`]);
+  const found = [];
+  for (const entry of log.split('\x01')) {
+    const [sha, message = ''] = entry.trim().split('\x00');
+    const subject = message.split('\n')[0];
+    if (!sha || !IS_FIX.test(subject) || numbers.some((n) => namingRow(message, n))) continue;
+    const files = (await git(cwd, ['-c', 'core.quotepath=off', 'diff-tree', '--no-commit-id', '--name-only', '--no-renames', '--root', '-r', sha])).split('\n');
+    if (files.some((f) => f && !NOT_CODE.test(f) && !IS_TEST.test(f))) found.push({ sha, subject });
+  }
+  return found;
+}
+
 export const filesText = (files) => `${files.slice(0, SHOWN).join(', ')}${files.length > SHOWN ? ` and ${files.length - SHOWN} more` : ''}`;

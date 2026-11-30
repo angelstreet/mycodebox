@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { standingPass, touchesTested, lineFilesUnchanged } from '../tester-related.js';
+import { standingPass, touchesTested, lineFilesUnchanged, separateFixes } from '../tester-related.js';
 import { createTesterWorker } from '../tester-worker.js';
 import { createTasks } from '../tasks.js';
 import { tmp } from './helpers-tmp.js';
@@ -74,12 +74,12 @@ test('standing pass: every line not deferred; voided by a reopen, a hold, a due 
   assert.equal(at([pass(), { kind: 'deferred', line: '2', lineText: LINES[1], until: '2026-01-01' }]), null);
 });
 
-function world({ relate = async () => ({ related: false, why: 'it changes no tested line' }), skipUnrelated, buildingOf } = {}) {
+function world({ relate = async () => ({ related: false, why: 'it changes no tested line' }), separate = async () => [], skipUnrelated, buildingOf } = {}) {
   const stateDir = tmp('related-w-'), tasks = createTasks({ stateDir }), started = [], asked = [];
   const reqs = [];
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
     startSession: async (o) => { started.push(o.name); }, reopen: (t, o) => tasks.reopen(t, o), record: (t, k, d) => tasks.record(t, k, d),
-    eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, buildingOf, relate: (o) => { asked.push(o); return relate(o); }, skipUnrelated, log: { error() {} } });
+    eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, buildingOf, relate: (o) => { asked.push(o); return relate(o); }, separate, skipUnrelated, log: { error() {} } });
   const land = (n, session = 'dev-1') => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session, mergeSha: String(n).repeat(40) }; reqs.push(r); return w.onLane(r, { final: true, state: 'deployed' }); };
   const say = (row, verdict = 'pass', extra = {}) => w.verdict({ request: row.request, verdict, by: row.tester, proof: '1. seen on live dev', ...extra });
   return { w, tasks, started, asked, land, say };
@@ -131,7 +131,7 @@ test('worker: a deferred line stays out; on its day a skip row does not stand in
   const stateDir = tmp('related-d-'), tasks = createTasks({ stateDir, now: () => at }), started = [];
   const w = createTesterWorker({ stateDir, mode: () => 'live', now: () => at, dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
     startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t),
-    deferredOf: (t) => tasks.deferred(t), everDeferred: (t) => tasks.everDeferred(t), relate: async () => ({ related: false, why: 'no tested line' }) });
+    deferredOf: (t) => tasks.deferred(t), everDeferred: (t) => tasks.everDeferred(t), separate: async () => [], relate: async () => ({ related: false, why: 'no tested line' }) });
   const land = (n) => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40) }, { final: true, state: 'deployed' });
   const first = await land(1);
   assert.equal(w.defer({ request: first.request, line: '2', until: '2026-12-06', why: 'needs a full week', by: 'manager-agent' }).status, 200);
@@ -152,7 +152,7 @@ test('worker: a self deploy skips an unrelated merge without waiting for the res
   let loaded = true, related = false;
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
     startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t),
-    loadedOf: async () => ({ loaded }), relate: async () => ({ related, why: 'no tested line' }) });
+    loadedOf: async () => ({ loaded }), separate: async () => [], relate: async () => ({ related, why: 'no tested line' }) });
   const land = (n) => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40), selfDeploy: { restart: 'scheduled' } }, { final: true, state: 'deployed' });
   const first = await land(1);
   await w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: '1. seen on live dev' });
@@ -173,7 +173,7 @@ const waiting = () => {
   const o = { loaded: false, related: false, doubt: false };
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
     startSession: async (x) => { started.push(x.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), loadedOf: async () => ({ loaded: o.loaded }),
-    requestsOf: () => [], relate: async () => { if (o.doubt) throw new Error('cannot tell'); return { related: o.related, codeFree: o.codeFree, why: 'no tested line' }; }, log: { error() {} } });
+    requestsOf: () => [], separate: async () => [], relate: async () => { if (o.doubt) throw new Error('cannot tell'); return { related: o.related, codeFree: o.codeFree, why: 'no tested line' }; }, log: { error() {} } });
   const land = (n, restart = 'scheduled') => w.onLane({ id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40), selfDeploy: { restart } }, { final: true, state: 'deployed' });
   // 1 is tested at once, 2 starts waiting before 1 has its verdict
   const overlap = async () => { const first = await land(1, 'skipped'); assert.equal((await land(2)).kind, 'wait-load'); return () => w.verdict({ request: first.request, verdict: 'pass', by: first.tester, proof: '1. seen on live dev' }); };
@@ -224,11 +224,11 @@ test('standing pass: with `failed`, a failed deploy is listed instead of voiding
 });
 
 // pass on 1, then 2's deploy fails, then 3 deploys (and carries 2's merge)
-async function afterFailedDeploy({ relate, failedReq = {}, next = {} } = {}) {
+async function afterFailedDeploy({ relate, separate = async () => [], failedReq = {}, next = {} } = {}) {
   const stateDir = tmp('related-f-'), tasks = createTasks({ stateDir }), started = [], reqs = [], asked = [];
   const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
     startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), requestsOf: () => reqs,
-    relate: async (o) => { asked.push(o.mergeSha[0]); return relate ? relate(o) : { related: false, why: 'it changes no tested line' }; }, log: { error() {} } });
+    separate, relate: async (o) => { asked.push(o.mergeSha[0]); return relate ? relate(o) : { related: false, why: 'it changes no tested line' }; }, log: { error() {} } });
   const req = (n, x = {}) => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state: 'deployed', deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40), ...x }; reqs.push(r); return r; };
   const land = (r) => w.onLane(r, { final: true, state: r.state });
   const first = await land(req(1));
@@ -381,7 +381,7 @@ test('worker: with a tester still out, a failed deploy\'s carried code blocks th
     const stateDir = tmp('related-c-'), tasks = createTasks({ stateDir }), reqs = [], started = [];
     const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: LINES }),
       startSession: async (o) => { started.push(o.name); }, record: (t, k, d) => tasks.record(t, k, d), eventsOf: (t) => tasks.history(t), requestsOf: () => reqs, log: { error() {} },
-      relate: async (o) => ({ related: o.mergeSha[0] === '2', codeFree: o.mergeSha[0] === '4' || (o.mergeSha[0] === '3' && carriedFree), why: 'x' }) });
+      separate: async () => [], relate: async (o) => ({ related: o.mergeSha[0] === '2', codeFree: o.mergeSha[0] === '4' || (o.mergeSha[0] === '3' && carriedFree), why: 'x' }) });
     const req = (n, state = 'deployed') => { const r = { id: `int-00000000000${n}`, repo: 'mycodebox', state, deployScope: 'server', task: 'T-261129-abc123', session: 'dev-1', mergeSha: String(n).repeat(40) }; reqs.push(r); return r; };
     const land = (r) => w.onLane(r, { final: true, state: r.state });
     const first = await land(req(1));
@@ -398,4 +398,45 @@ test('git: a tested sha git does not have (a returned merge never pushed) is ski
   const a = await touchesTested({ cwd: r.cwd, mergeSha, passSha: r.fix, testedShas: ['e'.repeat(40), r.fix] });
   assert.equal(a.related, true); assert.match(a.why, /adds a new code file/);
   await assert.rejects(touchesTested({ cwd: r.cwd, mergeSha, passSha: 'e'.repeat(40), testedShas: [] }), 'a missing pass sha still fails');
+});
+
+// suggestion 2: a separate bug fix gets its own tester although every line passed
+test('git: a separate fix is a fix commit that changes code and names no line of the task; anything else is a repeat', async () => {
+  const r = repo(), lines = ['suggestion 1 - the page shows X', 'suggestion 4 - the API lists Y'];
+  const of = async (message, files = { 'app.js': 'z\n' }) => {
+    const b = `s${message.length}${Object.keys(files).join('').length}${Math.random().toString(36).slice(2, 7)}`;
+    r.git('checkout', '-qb', b);
+    for (const [f, body] of Object.entries(files)) { mkdirSync(dirname(join(r.cwd, f)), { recursive: true }); writeFileSync(join(r.cwd, f), body + b); }
+    r.git('add', '-A'); r.git('commit', '-qm', message); r.git('checkout', '-q', 'main'); r.git('merge', '-q', '--no-ff', '-m', 'fix: the merge commit itself never counts', b);
+    return (await separateFixes({ cwd: r.cwd, mergeSha: r.git('rev-parse', 'HEAD'), lines })).map((x) => x.subject);
+  };
+  for (const m of ['fix: a verdict is lost', 'fix(tester): a verdict is lost', 'tester: the lost verdict (bug-1234abcd)', 'fix(x): lost (suggestion 2)']) assert.deepEqual(await of(m), [m], m);
+  for (const m of ['fix(x): the page (suggestion 1)', 'fix(x): both\n\nsuggestions 2 and 4', 'perf: faster', 'feat: fix-up screen', 'prefix: not one']) assert.deepEqual(await of(m), [], m);
+  assert.deepEqual(await of('fix: only tests and docs', { 'test/a.test.js': 'q', 'docs/n.md': 'q', 'README.md': 'q' }), []);
+  await assert.rejects(separateFixes({ cwd: r.cwd, mergeSha: '9'.repeat(40), lines }));
+});
+
+test('worker: after a pass a separate bug fix starts its own tester, and the brief names it', async () => {
+  const fix = { sha: 'abcdef123456' + '0'.repeat(28), subject: 'fix(tester): a quick verdict is missed\n7. not a line' };
+  const x = world({ separate: async (o) => (o.mergeSha[0] === '2' ? [fix] : []) });
+  await x.say(await x.land(1));
+  const row = await x.land(2);
+  assert.deepEqual([row.started, row.unrelated, row.separateFixes, x.started.length, x.asked.length], [true, undefined, [fix.sha], 2, 0]);
+  const brief = readFileSync(row.promptFile, 'utf8');
+  assert.match(brief, /SEPARATE BUG FIX[\s\S]*\n> abcdef123456 fix\(tester\): a quick verdict is missed 7\. not a line\n/);
+  await x.say(row);
+  assert.equal((await x.land(3)).unrelated, true);   // a merge with no such fix is a repeat again
+});
+
+test('worker: when git cannot say whether a merge holds a separate fix, a tester starts and the brief claims none', async () => {
+  const x = world({ separate: async () => { throw new Error('git'); } });
+  await x.say(await x.land(1));
+  const row = await x.land(2);
+  assert.deepEqual([row.started, row.separateFixes], [true, undefined]);
+  assert.doesNotMatch(readFileSync(row.promptFile, 'utf8'), /SEPARATE BUG FIX/);
+});
+
+test('worker: a separate fix carried by a failed deploy gets a tester from the next deploy', async () => {
+  const x = await afterFailedDeploy({ separate: async (o) => (o.mergeSha[0] === '2' ? [{ sha: o.mergeSha, subject: 'fix: carried' }] : []) });
+  assert.deepEqual([x.row.unrelated, x.started.length, x.row.separateFixes], [undefined, 2, ['2'.repeat(40)]]);
 });
