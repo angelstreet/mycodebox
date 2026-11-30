@@ -26,6 +26,7 @@ const GLYPH = /^[❯›>]\s?/;
 // Claude's shell mode swaps the prompt for '!' and a no-break space (2.1.332). It is kept in what is read: the box runs whatever is typed
 // there as a shell command, so it is not an ordinary box even when empty, and our own '!cmd' still reads as ours.
 const SHELL_GLYPH = /^!(?:\s|$)/;
+const LIVE_PROMPT = /^[❯!]\u00a0/;           // as the live box draws it (an echoed message has a plain space)
 
 // The WHOLE content of the input box (every wrapped row, dim suggestion text left out): '' when empty, null when no box can be read.
 // stall.js inputBox() reads the first row only, within the last 14 lines: too little to say a box is ours and nothing else.
@@ -38,7 +39,11 @@ function liveBox(rawLines) {
   for (let i = 0; i < plain.length; i++) if (BOX_RULE.test(plain[i])) rules.push(i);
   for (let k = rules.length - 1; k > 0; k--) {
     const top = rules[k - 1], bottom = rules[k];
-    if (plain.length - bottom > 14) break;     // too far above the bottom to be the live box
+    // Claude's command list opens under the box and takes up to half the pane (7 to 60 rows seen, 2.1.332), so rows are not counted: it is
+    // all indented. A box far up is still the live one when nothing under it starts in column 0, as output and a shell do.
+    const far = plain.length - bottom > 14;
+    if (far && plain.slice(bottom + 1).some((l) => /^\S/.test(l))) break;
+    if (far && !LIVE_PROMPT.test(stripAnsi(rawLines[top + 1] || ''))) continue;
     const shell = SHELL_GLYPH.test(plain[top + 1] || '');
     if (!(shell || GLYPH.test(plain[top + 1] || '')) || top + 1 >= bottom) continue;
     const text = rawLines.slice(top + 1, bottom)
