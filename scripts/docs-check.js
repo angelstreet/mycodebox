@@ -57,7 +57,8 @@ function main() {
   const findings = files.flatMap((f) => checkMarkdown(fs.readFileSync(f, 'utf8'), f));
   for (const x of findings) console.log(x);
   console.log(`docs-check: ${files.length} Markdown file(s) checked, ${findings.length} finding(s)`);
-  process.exit(findings.length ? 1 : 0);
+  // exitCode, not exit(): exit() drops what a pipe has not taken yet (bug-923421c6)
+  process.exitCode = findings.length ? 1 : 0;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

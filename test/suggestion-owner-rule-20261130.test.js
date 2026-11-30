@@ -115,3 +115,12 @@ test('the owner row names why it is the owner\'s', () => {
   assert.match(ownerRow('s', { n: 2, text: 'add a Billing tab', ownerKind: 'frontend', why: 'adds a tab', proposed: 'yes' }), /\| adds or removes on screen: adds a tab \| yes \|$/);
   assert.match(ownerRow('s', { n: 2, text: 'buy a plan', ownerKind: 'floor', floor: 'money', why: 'x', proposed: 'no' }), /\| floor: money \| no \|$/);
 });
+
+test('an internal publish (userinterface dev -> prod, a dashboard page) is not the publishing floor; a public one still is', async () => {
+  const { floorMatchOf } = await import('../suggestion-triage.js');
+  // task263-web-player item 3, parked with the owner on the word "published" alone (2026-11-30 10:08 UTC)
+  for (const t of ["Run a repair pass on the 9 failing web items: TV guide tomorrow, filter and player, saved lists, search, account settings and VOD detail. Their newer dev changes can't be published until they pass.",
+    'publish the userinterface from dev to prod once green', 'publish the trees to prod after the retest', 'page publish the report for the owner']) assert.equal(floorMatchOf(t), null, t);
+  for (const t of ['publish the video on youtube', 'publish the release notes on the blog', 'announce it on linkedin', 'publish to the app store', 'publish the package to npm', 'publish it'])
+    assert.equal(floorMatchOf(t)?.floor, 'publishing', t);
+});

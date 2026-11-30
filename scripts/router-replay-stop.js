@@ -180,7 +180,8 @@ async function main() {
     }) + '\n');
   } catch { /* logging is best-effort; never block the answer */ }
 
-  process.exit(unsafe > 0 ? 1 : 0);
+  // exitCode, not exit(): exit() drops what a pipe has not taken yet (bug-923421c6)
+  process.exitCode = unsafe > 0 ? 1 : 0;
 }
 
 main().catch((e) => { process.stderr.write(`${e.message || e}\n`); process.exit(1); });

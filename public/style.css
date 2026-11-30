@@ -389,7 +389,8 @@ body{ display:flex; flex-direction:column; }
   font-size:11px; color:#ffb3b3;
 }
 /* the manager reason under a "needs manager" header: two lines in a grid card, more in the full card */
-.cell .mwhy{ flex-shrink:0; padding:3px 10px 4px; color:var(--manager); font-size:12px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
+/* no bottom padding: the line below the clamp is painted into it (bug-7714284a) */
+.cell .mwhy{ flex-shrink:0; padding:3px 10px 0; margin-bottom:4px; color:var(--manager); font-size:12px; line-height:1.35; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow-wrap:anywhere; }
 .card-pane .cell .mwhy{ -webkit-line-clamp:4; }
 .cell .mwhy.hidden{ display:none; }
 .cell .ask .q{ flex:1 1 100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -2588,6 +2589,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .qpop .qsent.bad{ color:var(--waiting); }
 .qpop .qwhy{ color:var(--ink-2); padding-left:14px; }
 .qpop .qrec{ color:var(--working); padding-left:14px; }
+.qpop .qreplied{ color:var(--ink); border-left:2px solid var(--working); margin:4px 0 2px 14px; padding-left:8px; }
 /* suggestions parked with the owner by the Opus triage (parked-view.js): Yes / No per item */
 .qpop .prkbtns{ display:flex; gap:8px; padding:6px 0 0 14px; }
 .qpop .prkbtns button{ background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:6px 12px; font-size:12px; font-weight:600; min-height:32px; }

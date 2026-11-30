@@ -14,11 +14,14 @@ if (!id && si >= 0) { try { id = JSON.parse(readFileSync(join(stateDir, 'goals.j
 if (!isTaskId(id)) { console.error('usage: task.js <T-yymmdd-xxxxxx> [--json] | --session <name>'); process.exit(2); }
 const t = createTasks({ stateDir });
 const s = t.summary(id);
-if (a.includes('--json')) { console.log(JSON.stringify({ ...s, history: t.history(id) }, null, 2)); process.exit(s.events ? 0 : 1); }
-if (!s.events) { console.log(`${id}: no record`); process.exit(1); }
-console.log(`${id} · session ${s.session || '-'}\ngoal: ${s.goal || '-'}`);
-for (const e of t.history(id)) {
-  const what = e.kind === 'lane' ? `${e.request} ${e.state}${e.mergeSha ? ` ${e.mergeSha.slice(0, 12)}` : ''}${e.version ? ` version ${e.version}` : ''}${e.reason ? ` (${e.reason})` : ''}`
-    : e.kind === 'done' ? e.line : e.kind === 'goal' ? `goal (${e.source || '-'})` : JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !['at', 'task', 'kind'].includes(k))));
-  console.log(`${e.at}  ${e.kind.padEnd(8)} ${what}`);
+// exitCode, not exit(): exit() drops what a pipe has not taken yet (bug-923421c6)
+if (a.includes('--json')) { console.log(JSON.stringify({ ...s, history: t.history(id) }, null, 2)); process.exitCode = s.events ? 0 : 1; }
+else {
+  if (!s.events) { console.log(`${id}: no record`); process.exit(1); }
+  console.log(`${id} · session ${s.session || '-'}\ngoal: ${s.goal || '-'}`);
+  for (const e of t.history(id)) {
+    const what = e.kind === 'lane' ? `${e.request} ${e.state}${e.mergeSha ? ` ${e.mergeSha.slice(0, 12)}` : ''}${e.version ? ` version ${e.version}` : ''}${e.reason ? ` (${e.reason})` : ''}`
+      : e.kind === 'done' ? e.line : e.kind === 'goal' ? `goal (${e.source || '-'})` : JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k]) => !['at', 'task', 'kind'].includes(k))));
+    console.log(`${e.at}  ${e.kind.padEnd(8)} ${what}`);
+  }
 }

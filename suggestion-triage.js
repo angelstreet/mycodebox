@@ -65,13 +65,16 @@ const FLOORS = [
 
 // Pure. text -> { floor, rule, words } or null: which floor, the rule that fired (a FLOORS entry or doubt.js ownerOnly)
 // and the words it matched, so a false owner floor is found by reading the triage record (2026-11-28, after "drops").
+// An internal publish is ours, not the publishing floor: a VirtualPyTest userinterface dev -> prod publish (owner 2026-11-28) and a
+// `page publish` to the internal dashboard (2026-11-30: a repair pass whose "dev changes can't be published until they pass" was parked).
+const INTERNAL_PUBLISH_RE = /\b(?:(?:dev|newer|their|the|its) (?:\w+ )?(?:changes?|edits?|fixes?|versions?|variants?|trees?|edges?) (?:can(?:'|no)?t |cannot |can |could |will |to )?(?:be )?publish\w*|publish\w* (?:it |them |the \w+ )?(?:from )?dev (?:to|->|→) prod\w*|(?:dev|user ?interfaces?|userinterfaces?|navigation trees?|trees?|variants?) (?:\w+ )?publish\w*|publish\w* (?:the |a |its |their )?(?:user ?interfaces?|userinterfaces?|navigation trees?|trees?|variants?|edges?)|page publish|publish\w* (?:the |a )?(?:report |mockup )?page\b)/gi;
 export function floorMatchOf(text) {
   const t = String(text || '');
   for (const [name, re] of FLOORS) {
-    const m = re.exec(t);
+    const m = re.exec(name === 'publishing' ? t.replace(INTERNAL_PUBLISH_RE, ' ') : t);
     if (m) return { floor: name, rule: `suggestion-triage FLOORS.${name}`, words: String(m[0]).slice(0, 80) };
   }
-  const o = ownerOnly({ text: maskState(maskNonData(t)) });
+  const o = ownerOnly({ text: maskState(maskNonData(t.replace(INTERNAL_PUBLISH_RE, ' '))) });
   if (!o) return null;
   const words = o.replace(/^owner floor wording: /, '');
   return { floor: `owner floor (${words})`, rule: 'doubt.js ownerOnly (ownerFloorMatch / hardMatch)', words: words.replace(/^"|"$/g, '').slice(0, 80) };
