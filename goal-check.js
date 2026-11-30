@@ -212,10 +212,18 @@ export async function approvedRound({ goals, gate, ledger, name, approved }) {
   const prev = goals.get(name);
   const since = (prev && await gate.closedAt(name, prev.goal)) || prev?.since || null;
   goals.forget(name);
-  const entry = goals.capture(name, `Goal: build the approved improvement suggestions (${list.map((i) => i.n).join(', ')}): ${list.map((i) => i.text).join(' / ')}\nDone when:\n${list.map((i, k) => `${k + 1}. ${roundLineOf(i)}`).join('\n')}`, 'suggestions', { since });
+  const entry = goals.capture(name, `Goal: build the approved improvement suggestions (${list.map((i) => i.n).join(', ')}): ${list.map((i) => String(i.text || '').replace(/\s+/g, ' ')).join(' / ')}\nDone when:\n${list.map((i, k) => `${k + 1}. ${roundLineOf(i)}`).join('\n')}`, 'suggestions', { since });
   await gate.drop(name);
   ledger.newRound(name, list.map((i) => i.n));
   return entry;
+}
+
+// Pure. The round's recorded "Done when" list as the approval message carries it. A tester wrote three lines of its own over a recorded
+// list of one it had never been shown, and its done line was sent back (2026-11-30).
+export function roundListText(entry) {
+  const lines = entry?.lines || [];
+  if (!lines.length) return '';
+  return `This round's "Done when" list is already recorded (${lines.length} line(s)). Open with exactly these, same numbers, and give one Verification row per line; your own checks go into a row's evidence, not into new lines: ${lines.map((l, i) => `${i + 1}. ${markCut(l, 160)}`).join(' | ')}`;
 }
 
 // Pure. Is this prompt a task a goal check can quote? Not a command, a yes / no, or a few words of steering ("continue", "ok do it").

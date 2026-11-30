@@ -2,7 +2,7 @@
 // they reopen nothing, the developer is told, and they are tested once everything has landed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTesterWorker, openParts, testerBrief, testerName } from '../tester-worker.js';
+import { createTesterWorker, openParts, abandonedWhy, testerBrief, testerName } from '../tester-worker.js';
 import { createTasks, pendingHolds } from '../tasks.js';
 import { checkDated } from '../scripts/dated-tasks-check.js';
 import { tmp } from './helpers-tmp.js';
@@ -193,4 +193,41 @@ test('daily check: a line still held after a day is a finding, a fresh or judged
   assert.match(f.body, /--release/);
   assert.equal(checkDated({ events: [{ ...held, at: '2026-11-30T09:00:00Z' }], now, today: '2026-11-30' }).findings.length, 0);
   assert.equal(checkDated({ events: [held, { task: TASK, kind: 'tested', verdict: 'pass', covered: [{ line: '3', text: LINES[2] }] }], now, today: '2026-11-30' }).findings.length, 0);
+});
+
+// A held line waits on a request nobody may ever send again: the manager hears when the tester starts, not a day later.
+test('a tester that starts with an abandoned-looking request flags it once, with the release command; nothing is released', async () => {
+  const flagged = [], gone = new Set();
+  const stateDir = tmp('tester-');
+  const now = () => Date.parse('2026-11-30T12:00:00Z');
+  const tasks = createTasks({ stateDir, now });
+  const lane = [];
+  const w = createTesterWorker({ stateDir, now, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'X ships', parts: LINES }),
+    startSession: async () => {}, sendToSession: async () => {}, reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data),
+    deferredOf: (task) => tasks.deferred(task), everDeferred: (task) => tasks.everDeferred(task), requestsOf: () => lane, eventsOf: (task) => tasks.history(task),
+    sessionGone: async (n) => gone.has(n), onAbandoned: async (a) => { flagged.push(a); } });
+  lane.push(DOCS(0, { endedAt: '2026-11-29T10:00:00Z' }), DOCS(2, { endedAt: '2026-11-30T11:30:00Z', session: 'dev-2' }), { ...req(3), state: 'queued', session: 'gone-dev' });
+  gone.add('gone-dev');
+  lane.unshift(req(1));
+  await w.onLane(req(1), FINAL);
+  assert.deepEqual(flagged.map((a) => a.part.id), [DOCS(0).id], 'fresh returns and queued requests are not flagged');
+  assert.match(flagged[0].why, /returned 26 h ago/);
+  assert.equal(flagged[0].command, `scripts/tester-defer --request ${req(1).id} --release ${DOCS(0).id} --why "<why it will not come>" --by manager-agent`);
+  assert.equal(w.read().filter((x) => x.kind === 'release').length, 0);
+  // the next tester of the task: the one already flagged is not repeated; a developer that is gone flags at once
+  gone.add('dev-2');
+  lane.unshift(req(4));
+  await w.onLane(req(4), FINAL);
+  assert.deepEqual(flagged.map((a) => a.part.id), [DOCS(0).id, DOCS(2).id]);
+  assert.match(flagged[1].why, /dev-2 is gone/);
+});
+
+test('abandonedWhy: queued, running and just-returned requests are on their way; an unknown end time says nothing', () => {
+  const now = Date.parse('2026-11-30T12:00:00Z'), old = '2026-11-30T05:00:00Z';
+  assert.equal(abandonedWhy({ state: 'queued', session: 'd' }, { now, gone: true }), '');
+  assert.equal(abandonedWhy({ state: 'running', session: 'd' }, { now, gone: true }), '');
+  assert.equal(abandonedWhy({ state: 'returned', endedAt: '2026-11-30T11:00:00Z' }, { now }), '');
+  assert.equal(abandonedWhy({ state: 'returned' }, { now }), '');
+  assert.match(abandonedWhy({ state: 'deploy_failed', endedAt: old }, { now }), /deploy_failed 7 h ago/);
+  assert.match(abandonedWhy({ state: 'returned', session: 'mgr', forSession: 'd', endedAt: old }, { now, gone: true }), /its session d is gone/);
 });

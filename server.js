@@ -138,7 +138,7 @@ import { createSharedCheckoutGuard, expandHome } from './shared-checkout-guard.j
 import { createFoundBugs, sessionOfRequest, unreportedBugOf, sendBackOf, sendBackText, sweepGroups, equivalentFreeOf, followUpLapsed, testerFiled, bugsText } from './found-bugs.js';
 import { confirmDeployed } from './fix-deployed.js';
 import { goalOf as goalOfPrompt, blockedOrUnknownStatus, lastStatus, headlineOf } from './status-honesty.js';
-import { createGoalGate, createGoalStore, approvedRound, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
+import { createGoalGate, createGoalStore, approvedRound, roundListText, worthAGoal, fullLinesOf, quotedGoalOf } from './goal-check.js';
 import { createTasks, newTaskId } from './tasks.js';
 import { createTesterWorker } from './tester-worker.js';
 import { createCodeReviewTrial } from './code-review-trial.js';
@@ -156,7 +156,7 @@ import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answers
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
-import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus } from './done-check.js';
+import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
@@ -1397,6 +1397,10 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   onLate: (w) => managerEvents.record({ key: `tester:${w.request}:not-loaded`, title: `Tester of ${w.request} not started: the dashboard has not loaded its code`, priority: 'default', url: '/?integration=1',
     body: `Task ${w.task}: waiting since ${w.at}. The tester starts by itself once the running dashboard has the merged code. Check: integrate status ${w.request} (restart: scripts/safe-restart.sh).` }),
   requestsOf: (task) => integrationLane.ofTask(task),
+  // gone only when the tmux list was read and the name is neither a tmux session nor a Mac one
+  sessionGone: async (name) => { if (String(name).startsWith('mac:') || remote.owns(name)) return false; const live = await runningSession(); return !live(name); },
+  onAbandoned: (a) => managerEvents.record({ key: `tester-abandoned:${a.part.id}`, title: `${a.task}: unlanded request ${a.part.id} looks abandoned (a tester started)`, priority: 'default', url: '/?integration=1',
+    body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
   reopen: (task, o) => tasks.reopen(task, o),
   record: (task, kind, data) => tasks.record(task, kind, data),
@@ -1515,7 +1519,8 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
     if (decided.length) fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, suggestions (Opus triage): ${decided.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
       why: 'Opus triages improvement suggestions so sessions never wait on them (owner 2026-11-27).', undo: `Tell ${name} which items to drop or build.` })
       .catch((e) => console.error('[triage] decision', e.message));
-    if (r.approved.length) await approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).catch((e) => console.error('[suggestions] new round', e.message));
+    if (r.approved.length) return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).catch((e) => { console.error('[suggestions] new round', e.message); return null; });
+    return null;
   },
   // purely technical Fable doubts (owner / manager 2026-11-29): the manager answers them, the owner never sees them (the owner may still answer: theirs wins)
   managerItems: (name, items) => managerEvents.record({ key: `suggestions-manager:${name}`, title: `${name}: ${items.length} technical suggestion(s) for you to decide (Fable in doubt, no owner floor)`,
@@ -1647,8 +1652,8 @@ async function answerParkedItem(session, n, a, by, via) {
   const it = r.answered[0];
   logEvent({ type: 'suggestions-answered', session, via, by, answered: [`${n}:${a}`], parked: true });
   if (a === 'yes' && it) {
-    await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => console.error('[suggestions] new round', e.message));
-    const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.`;
+    const round = roundListText(await approvedRound({ goals, gate: goalGate, ledger: suggestions, name: session, approved: r.approved.length ? r.approved : [it] }).catch((e) => { console.error('[suggestions] new round', e.message); return null; }));
+    const text = `The ${by} approved your suggestion ${n} (it was parked with the ${by}): ${it.text.slice(0, 200)}. Build it as a new round, then end with your done line, Verification block and closing review.${round ? ` ${round}` : ''}`;
     try { await harnessSend(session, text); }
     catch { await managerEvents.record({ key: `suggestions-${by}-yes:${session}`, title: `${session}: the ${by} approved parked suggestion ${n} (pass it on, or start the work)`, body: relayBody(session, text), url: '/', priority: 'default' }).catch(() => {}); }
   }
@@ -1699,7 +1704,8 @@ function ownerAnswered(name, text, via, by = 'owner') {
       why: 'The manager started this session, so it answers its suggestions (owner 2026-11-26).', undo: `Tell ${name} which items to drop or build.` })
       .catch((e) => console.error('[manager-owned] decision', e.message));
   }
-  if (r.approved.length) approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).catch((e) => console.error('[suggestions] new round', e.message));
+  // the owner's or manager's own words reach the session, the recorded list does not: send it too (a closed or Mac session has no pane: logged)
+  if (r.approved.length) approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved: r.approved }).then((e) => { const t = roundListText(e); return t ? harnessSend(name, t) : null; }).catch((e) => console.error('[suggestions] new round', e.message));
 }
 // A send through the API. The owner is the dashboard itself (api-extras.js fromDashboard: dashboard, phone or desktop app): its yes / no is recorded. Anyone else cannot
 // answer for the owner: an answer or a menu key is refused while items are open, any other message carries a note that it is not the answer.
@@ -1825,6 +1831,7 @@ const doneCheck = createDoneCheck({
   goalOf: async (name) => { try { return goalOfPrompt(readFileSync(join(homedir(), 'handovers', `${String(name).replace(/[^\w.-]/g, '')}.prompt.md`), 'utf8')); } catch { return ''; } },
   goalGate,   // (H) goal check
   integrationsOf: (name) => integrationLane.mergedFor(name),   // (O) release note / bug record evidence
+  othersOf: async (name) => ({ dirs: [...(await listPanes())].filter(([n, p]) => n !== name && !p.dead).map(([, p]) => p.cwd), branches: othersBranches(integrationLane.list({ limit: 500 }), name) }),
   lanePendingOf: async () => integrationLane.list({ state: 'queued,running', limit: 500 }),   // any branch in the lane now is on its way to main: no "git disagrees" for it
   pendingLiveOf: async (name) => deployLive.pendingOf(integrationLane.list({ state: 'deployed', limit: 100 }).filter((r) => (r.session === name || r.forSession === name) && Date.now() - (Date.parse(r.endedAt || '') || 0) < 12 * 3600e3)),   // (P) "deployed" claimed for an integration that is not live yet
   proofMode: () => { try { const m = readManagerConfig().proofRisk; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },   // (P) proof by risk

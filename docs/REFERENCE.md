@@ -2187,6 +2187,9 @@ what has landed. Unlanded: the newest request of a branch (cancelled ones aside)
 - A returned request cannot be cancelled. One that will never come is released by the manager or the owner:
   `scripts/tester-defer --request <tester run id> --release <its id> --why "..." --by manager-agent`. A newer request of that branch
   counts again. The daily dated-tasks check reports lines still held after 24 h.
+- When a tester starts and an unlanded request looks abandoned (not queued or running, and its developer session is gone or it
+  ended 6 h ago or more), the manager gets one event `tester-abandoned:<its id>` with the release command, once per request.
+  Nothing is released by itself; a request that still comes is left as it is.
 
 **A line that waits on a date (2026-11-30).** A "Done when" line that cannot pass before a date (a week of live data) is deferred, so it
 stops starting reopens that no one can fix. Only the manager agent or the owner (dashboard origin; there is no button for it) may do it: `POST /api/tester/defer`,
@@ -2357,6 +2360,13 @@ merge when the merge evaluation passes, push, deploy) or say in one line why it 
 check, and none while the session works or the host is busy (load above 1.5 per core, under 20% RAM available).
 `manager.json` `doneCheck`: `"dry"` (journal `done-check.jsonl` only) or `"off"`; default live. `GET /api/done-check`
 shows the last check and its findings.
+
+**Another session's work is not counted (2026-11-30).** A name in the closing text is only a candidate: the screen also shows
+command output (a tester was told to merge the developer's branch it had listed). A named path or branch is skipped when there
+is evidence it is another session's: the path, or the worktree the branch is checked out in, is the folder another live session
+sits in; or every lane request for the branch was sent by, and for, other sessions. The session's own folder, a branch it sent to
+the lane or that was sent for it, and a named branch with no such evidence are counted as before, so work of a stopped session
+that never went to the lane can still be named.
 
 Right before it sends a git finding, the check re-reads main (a fresh fetch when the last one is over 1 min old) and drops
 the finding when main now has the commits; a branch with a `queued` or `running` integration lane request counts as on its
@@ -3198,6 +3208,11 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   (Mac row, closed session) the manager gets `suggestions-owner-yes:<s>` to pass it on.
 - **Triaging state:** while the Opus call runs, the status row's `suggestions.state` is `triaging`: the session shows as working, is not
   the owner's turn and gets no answer buttons (a live prompt in the pane still wins). An Opus failure turns it back to `open`.
+- **The round's list is sent with the approval (2026-11-30):** an approval records the next round's "Done when" lines, one per
+  approved item (at most 8), and the status check holds the done line to them. The message that announces an approval (triage,
+  re-judging, a parked item's answer) ends with that numbered list; after an answer the owner or manager typed, it is sent as a
+  message of its own, to a session with a pane (a Mac session does not get that one). A line break in an item's text no longer
+  cuts the list. The list is still recorded from the approved items, not from what the session writes.
 - **Context:** Opus reads the closing text the items came from (`context` in the ledger record, the last 2,000 characters, as data), with
   the session's goal.
 - **Account:** the Opus call runs on the first Claude account with headroom (`usableAccounts`: active first; used-up, over-limit or login-less accounts skipped; `CLAUDE_CONFIG_DIR` set for the child) and retries once on the next after a limit error, marking the first used up. `scripts/ask-opus.js` does the same. A 5-minute `sweep()` retries lists whose triage errored after the cool-down. Each switch is one `manager-asks.jsonl` row (`point: claude-account-switch`, from, to, source); `/api/health` has `claudeAccounts: { total, usable, allUsedUp }`.
