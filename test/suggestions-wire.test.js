@@ -157,6 +157,8 @@ test('server: a Mac approval stays undelivered after the manager event, until a 
   writeFileSync(join(state, 'leases', 'clients.json'), JSON.stringify({ clients: [{ name: 'mac-a', sha256: hashToken(MAC), remote: true }] }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', routerShadow: false, wakeShadow: false }));
   writeFileSync(join(bin, 'tmux'), '#!/bin/sh\nexit 1\n'); chmodSync(join(bin, 'tmux'), 0o755);
+  const at = new Date().toISOString();   // approved by Opus: the owner may still say yes or no
+  writeFileSync(join(state, 'suggestions.json'), JSON.stringify({ since: at, s: { 'mac:seeded-abc123': { items: [{ n: 4, tier: 'worth', text: 'seeded item', at, answer: 'yes', by: 'opus', answeredAt: at }] } } }));
   const port = await freePort(), url = `http://127.0.0.1:${port}`;
   const env = { PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', HOST: '127.0.0.1', PORT: String(port), GHOSTY_STATE_DIR: state, TMUX_BIN: join(bin, 'tmux'), GHOSTY_NO_UI_REVIEW_NIGHTLY: '1', TLS_KEY: join(base, 'none.pem'), TLS_CERT: join(base, 'none.pem') };
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -173,6 +175,12 @@ test('server: a Mac approval stays undelivered after the manager event, until a 
   const events = () => (existsSync(join(state, 'manager-events.jsonl')) ? readFileSync(join(state, 'manager-events.jsonl'), 'utf8') : '');
   for (let i = 0; i < 40 && !events().includes('UNDELIVERED'); i++) await sleep(250);
   assert.match(events(), /UNDELIVERED until this session itself has it.*\/api\/suggestions\/delivered/, 'the manager is told how to record it');
+  const review = (session, n, answer, headers) => post('/api/suggestions/owner', { session, n, answer }, headers);
+  assert.equal((await review('mac:seeded-abc123', 4, 'no', {})).status, 403, 'only the dashboard');
+  assert.equal((await review(mac.session, 1, 'no', dashboard)).status, 404, 'the owner\'s own approval is not reviewed');
+  assert.equal((await review('mac:seeded-abc123', 4, 'no', dashboard)).status, 200);
+  for (let i = 0; i < 40 && !events().includes('said NO to suggestion 4'); i++) await sleep(250);
+  assert.match(events(), /said NO to suggestion 4: dropped, do not pass it on/);
   const waiting = [`${mac.session}:1`];
   const listed = async (path) => (await read(path)).undelivered.map((u) => `${u.session}:${u.n}`);
   assert.deepEqual(await listed('/api/suggestions'), waiting, 'the event alone delivers nothing');

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Approved suggestions say who approved them, and you can say yes or no** — rows read only "Not delivered", so it looked like they waited for you with no buttons; each now names the approver, and any approval that is not yours has Yes (keep) and No (drop) until it reaches its session · area: dashboard
+
 - **No "needs you" pop-up for a question its starter answers** — the dashboard's toast and browser notification now follow the NEEDS YOU list, so a session asking its starter (or the manager) no longer pops "needs you" on your screen · area: dashboard
 
 - **Copied browser details no longer make a script count as you** — a script on the dashboard's own machine that faked them closed a money question; an answer or approval now counts only from another device, directly or through Tailscale's proxy (a browser on that machine itself needs `GHOSTY_OWNER_LOCAL=allow`) · area: needs-you
