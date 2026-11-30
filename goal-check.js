@@ -268,10 +268,15 @@ export function worthAGoal(text) {
   return t.length >= 25 && !/^[/!#]/.test(t) && !MACHINE_TEXT_RE.test(t) && t.split(/\s+/).length >= 5 && !answersOf(t, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 }
 
+// A brief that takes over a reopened task names it on a line of its own (`cbsession -R T-id` writes it): the new session keeps that id.
+export const REOPENS_LINE_RE = /^[ \t]*Reopens task:[ \t]*(T-\d{6}-[0-9a-f]{6})[ \t]*$/m;
+export const reopensOf = (prompt) => String(prompt || '').match(REOPENS_LINE_RE)?.[1] || null;
+
 // ---- the goal store: captured at session start ----
 // <state>/goals.json { "<session>": { goal, source, at } }. The first capture wins unless the later one is explicit (`Goal:` line).
-// onTask(name, entry): a new task id was handed out (Harness v2 step 1, tasks.js). taskIds() false: no new id.
-export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTask = () => {}, taskIds = () => true } = {}) {
+// onTask(name, entry): the session got a task id, new or taken over (Harness v2 step 1, tasks.js). taskIds() false: no new id.
+// isReopened(task): the task has an open reopen; only then is a `Reopens task:` line followed (an id quoted or already closed gets a new one).
+export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTask = () => {}, taskIds = () => true, isReopened = () => false } = {}) {
   const file = join(stateDir, 'goals.json');
   // parsed again only when the file changed (json-file-cache.js; it was ~5 parses a second of ~300 KB); load() is a copy the writers may change
   const cache = createJsonFileCache(file, { clone: false });
@@ -290,7 +295,8 @@ export function createGoalStore({ stateDir, now = Date.now, newTask = null, onTa
       const explicit = /^\s*(?:[*_#>\s]*)goal\s*:/im.test(String(prompt));
       if (prev && !MACHINE_TEXT_RE.test(String(prev.goal || '')) && !(explicit && !prev.explicit)) return prev;   // a stored machine message is replaced by the first real prompt
       // the same goal text replacing a machine message keeps its task; another goal is another task
-      const task = newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined);
+      const named = taskIds() ? reopensOf(prompt) : null, kept = named && isReopened(named) ? named : null;
+      const task = kept || (newTask && taskIds() ? (prev?.task && prev.goal === goal ? prev.task : newTask(now())) : (prev?.goal === goal ? prev?.task : undefined));
       all[name] = { goal, parts: goalOnly ? [] : taskPartsOf(prompt), lines: goalOnly ? [] : taskLinesOf(prompt), timeBoxMs: goalOnly ? null : timeBoxOf(prompt), source, explicit, at: new Date(now()).toISOString(), ...(since ? { since } : {}), ...(task ? { task } : {}) };
       const keys = Object.keys(all);
       for (const k of keys.slice(0, Math.max(0, keys.length - 2000))) delete all[k];   // bounded

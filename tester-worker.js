@@ -35,11 +35,12 @@ export const PROOF_MAX = 2000;
 // a tester with no verdict after this long no longer counts as the one that will judge held lines (its time box)
 const TESTER_RUNS_MS = 6 * 3600e3;
 export const LOAD_LATE_MS = 3600e3;
-// Close (owner 2026-11-30): a tester whose verdict is recorded is closed by the harness after CLOSE_AFTER_MS (time for its done line and
-// a quick --note), through the normal guarded close path. A refused close (unsaved work, a lease, an open ask) is handed back to the
+// Close (owner 2026-11-30): a tester whose verdict is recorded is closed by the harness once its done has settled (done accepted, no
+// suggestion open, no later round at work; see settled()), through the normal guarded close path. A refused close (unsaved work, a lease, an open ask) is handed back to the
 // tester once; still refused HANDBACK_MS later, the manager gets one event. Every step is a row in runs.jsonl: no silent leftover.
 export const CLOSE_AFTER_MS = 5 * 60e3;
-export const HANDBACK_MS = 15 * 60e3;
+export const SETTLE_MAX_MS = 60 * 60e3;
+export const HANDBACK_MS = 2 * 3600e3;   // a pushed branch waits in the lane up to about 2 h: not a leftover before that
 const OPEN_STATES = new Set(['queued', 'running', 'returned', 'returned_after_deploy', 'deploy_failed']);
 
 // Pure: the task's lane requests, newest first -> the parts that have not landed. A branch counts by its newest request that was not
@@ -209,12 +210,12 @@ Do this:
    Never claim, fix or resolve a bug you file, however small: it is sent to another session (this replaces the fix-it-yourself rule).
    A check you finish after the verdict: scripts/tester-verdict --request ${r.id} --note "<what you saw>" (adds a dated note, changes nothing).
 3. The "Done when" lines above are what you test, not your own: once your verdict is recorded you end done, also on reopen.
-   The harness closes this session ${CLOSE_AFTER_MS / 60e3} minutes after your verdict: leave nothing uncommitted in your worktree.
+   The harness closes this session once your done is accepted and no suggestion of yours is open: leave nothing uncommitted.
    Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, goalAtOf = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], landedOf = async () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -225,14 +226,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   const linesOf = (g) => ((g.parts || []).length ? g.parts : [g.goal].filter(Boolean));   // the numbering the verdict speaks of
 
   // why this merge needs no tester, or null: any open question starts one
-  async function unrelatedWhy(r, cwd, lineTexts, deferred) {
+  async function unrelatedWhy(r, cwd, lineTexts, deferred, own = null) {
     if (!skipUnrelated() || !r.mergeSha) return null;
     try {
       const rows = read().filter((x) => x.task === r.task);
       const passRequest = standingPass({ lineTexts, deferred, events: eventsOf(r.task), runs: rows });
       const passRun = passRequest && rows.filter((x) => x.kind === 'run' && x.request === passRequest).at(-1);
       if (!passRun?.mergeSha || passRun.repo !== r.repo) return null;
-      if (pendingLoads(read()).some((w) => w.task === r.task)) return null;   // a tester waits for a restart
+      if (pendingLoads(read()).some((w) => w.task === r.task && w.request !== own)) return null;   // another tester waits for a restart
       // a tester started (or that failed to start) since the passing one and gave no verdict: what it was to look at is still open
       const since = rows.slice(rows.indexOf(passRun) + 1);
       if (since.some((x) => x.kind === 'run' && x.mode === 'live' && !x.skipped && !rows.some((v) => v.kind === 'verdict' && v.request === x.request))) return null;
@@ -252,21 +253,22 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const why = notDue(r, e);
     if (why) return null;
     if (runOf(r.id)) return null;
-    given ||= pendingLoads(read()).find((w) => w.request === r.id)?.goal || null;
+    const wait = pendingLoads(read()).find((w) => w.request === r.id);
+    given ||= wait?.goal || null;
     const dev = r.forSession || r.session, name = testerName(r);
     let base = { kind: 'run', request: r.id, task: r.task, repo: r.repo, developer: dev, tester: name, state: r.state, mergeSha: r.mergeSha || null };
     const cwd = dirOf(r.repo);
     if (!cwd) return write({ ...base, mode: m, started: false, skipped: `no testerWorker.dirs entry for ${r.repo}` });
     let g = given || { goal: '', parts: [] };
     if (!given) try { g = (await goalOf(dev, r.task)) || g; } catch { /* the brief says not recorded */ }
-    // before any wait for a restart: a skipped merge has nothing to wait for. Not for a run that was given its goal (a due or held
-    // line, a wait already open)
-    if (!given) {
+    // before any wait for a restart: a skipped merge has nothing to wait for. Not for a due or held line (given its goal, no wait)
+    const skip = async () => {
       const lineTexts = linesOf(g), deferred = heldLines(lineTexts, deferredOf(r.task));
-      const why2 = await unrelatedWhy(r, cwd, lineTexts, deferred);
+      const why2 = await unrelatedWhy(r, cwd, lineTexts, deferred, wait ? r.id : null);
       if (runOf(r.id)) return null;
-      if (why2) return write({ ...base, mode: m, started: false, unrelated: true, skipped: why2, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) });
-    }
+      return why2 && write({ ...base, mode: m, started: false, unrelated: true, skipped: why2, goal: markCut(g.goal, 2000), deployScope: r.deployScope || null, lineTexts, ...(deferred.length ? { deferred } : {}) });
+    };
+    if (!given) { const row = await skip(); if (row || runOf(r.id)) return row; }
     if (restarts(r)) {
       const d = await loadState(r);
       if (d && d.loaded !== true) {
@@ -282,6 +284,8 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     try { const since = Date.parse(eventsOf(r.task).find((x) => x.kind === 'goal')?.at || ''); landed = await landedOf({ task: r.task, session: dev, sinceMs: Number.isFinite(since) ? since : null }) || []; }
     catch (e2) { log.error?.('[tester] landed', e2.message); }
     if (runOf(r.id)) return null;   // asked again: a second notice or the tick may have started it during the waits above
+    // a tester that waited for a restart is due now: the pass it overlapped with may be in by now, so the skip rule is asked again
+    if (wait) { const row = await skip(); if (row || runOf(r.id)) return row; }
     const lineTexts = linesOf(g);
     const deferred = heldLines(lineTexts, deferredOf(r.task));
     const unlanded = unlandedOf(r.task, r.id);
@@ -514,6 +518,18 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
   // Each verdict posted by a tester session -> close it once CLOSE_AFTER_MS old. closeSession(name) is the server's guarded killSession:
   // it throws { status: 409 } when the guard refuses and 404 when the session is gone. Rows: `closed` (how: closed | gone),
   // `close-refused` (once, with the hand-back), `close-escalated` (once, the manager event). A server tick runs it.
+  // Finished = its verdict is recorded and its done has settled: a `round-done` row (roundDone(), the server's "done accepted, no
+  // suggestion open") after the verdict and after its latest goal, CLOSE_AFTER_MS old. A goal taken after that (approved suggestions:
+  // a later round) makes it a working session again. Without a round-done (reflection off, a stuck goal check): SETTLE_MAX_MS after the
+  // verdict, no suggestion open and no later goal. (2026-11-30: closing on the verdict alone cut later rounds short.)
+  function settled(name, v, rows) {
+    if (openSuggestionsOf(name) > 0) return false;
+    const vAt = Date.parse(v.at), goalAt = Date.parse(goalAtOf(name) || '') || 0;
+    const rd = rows.filter((x) => x.kind === 'round-done' && x.tester === name).at(-1), rdAt = rd ? Date.parse(rd.at) : 0;
+    if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= CLOSE_AFTER_MS;
+    return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
+  }
+
   let closing = false;
   async function onClose() {
     if (closing || typeof closeSession !== 'function') return [];
@@ -521,12 +537,14 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     const out = [];
     try {
       const rows = read();
-      const done = new Set(rows.filter((x) => x.kind === 'closed').map((x) => `${x.tester}|${x.request}`));
+      // a close is final unless the session was brought back (resumed) and settled again: a round-done after the close
+      const done = new Set(rows.filter((x) => x.kind === 'closed' && !rows.some((y) => y.kind === 'round-done' && y.tester === x.tester && Date.parse(y.at) > Date.parse(x.at))).map((x) => `${x.tester}|${x.request}`));
       for (const v of rows.filter((x) => x.kind === 'verdict' && String(x.by || '').startsWith(TESTER_PREFIX))) {
         const name = v.by, key = `${name}|${v.request}`;
-        if (done.has(key) || now() - Date.parse(v.at) < CLOSE_AFTER_MS) continue;
+        if (done.has(key)) continue;
         // a newer run of the same tester name (a later round reusing it) is not this verdict's session: leave it
         if (rows.some((x) => x.kind === 'run' && x.tester === name && x.request !== v.request && Date.parse(x.at) > Date.parse(v.at))) { done.add(key); continue; }
+        if (!settled(name, v, rows)) continue;
         let how = null, err = null;
         try {
           if (await sessionGone(name)) how = 'gone';
@@ -539,7 +557,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
         if (!refused) {
           out.push(write({ kind: 'close-refused', tester: name, request: v.request, task: v.task, reason }));
           try {
-            await sendToSession(name, `Your tester verdict for ${v.request} is recorded and the harness tried to close this session: ${reason}\nA tester changes nothing: if an edit in your worktree matters, commit it on your branch and integrate request it, else discard it (git checkout -- . ; git clean only what you made); release any lease you hold. Then stop: the harness closes this session at its next try. Still refused in ${HANDBACK_MS / 60e3} minutes, the manager is told.`);
+            await sendToSession(name, `Your work here is finished (tester verdict for ${v.request} recorded) and the harness tried to close this session: ${reason}\nIf a branch of yours waits in the integration lane, nothing to do: it closes once merged. An uncommitted edit that matters: commit it and integrate request it. One you made by mistake: undo it. Release any lease you hold. The harness tries again each minute; still refused in ${HANDBACK_MS / 3600e3} h, the manager is told.`);
           } catch (e) { log.error?.('[tester] hand-back', e.message); }
         } else if (now() - Date.parse(refused.at) >= HANDBACK_MS && !rows.some((x) => x.kind === 'close-escalated' && x.tester === name && x.request === v.request)) {
           try { await onCloseRefused({ tester: name, request: v.request, task: v.task, reason, since: refused.at }); out.push(write({ kind: 'close-escalated', tester: name, request: v.request, task: v.task, reason })); }
@@ -550,5 +568,11 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return out;
   }
 
-  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, verdict, defer, runOf, doneOf };
+  // a tester's later round is done (done accepted, no suggestion open): onClose may close it. Only for a session that posted a verdict.
+  function roundDone(name) {
+    if (!String(name || '').startsWith(TESTER_PREFIX) || !read().some((x) => x.kind === 'verdict' && x.by === name)) return null;
+    return write({ kind: 'round-done', tester: name });
+  }
+
+  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, roundDone, verdict, defer, runOf, doneOf };
 }

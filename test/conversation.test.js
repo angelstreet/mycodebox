@@ -69,3 +69,18 @@ test('lastReplyOf: the assistant text since the last owner prompt; tool results,
   assert.equal(lastReplyOf(jsonl), 'working on it\n\nSummary:\n- new\n\nSTATUS: done — x');
   assert.equal(lastReplyOf(''), '');
 });
+
+test('findSessionFile remembers a found path, searches again once it is gone, and never remembers a miss', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'convo-')));
+  const id = 'abcdef12-9999', at = (d) => path.join(root, d, `${id}.jsonl`);
+  const put = (d) => { fs.mkdirSync(path.join(root, d), { recursive: true }); fs.writeFileSync(at(d), sample); };
+  assert.equal(await findSessionFile(id, [root]), null);
+  put('-proj-b');
+  assert.equal(await findSessionFile(id, [root]), at('-proj-b'), 'the miss before was not remembered');
+  put('-proj-a');
+  assert.equal(await findSessionFile(id, [root]), at('-proj-b'), 'remembered: no new search');
+  fs.rmSync(at('-proj-b'));
+  assert.equal(await findSessionFile(id, [root]), at('-proj-a'));
+  assert.equal(await findSessionFile(id, [path.join(root, 'nowhere')]), null, 'another set of roots has its own answer');
+  fs.rmSync(root, { recursive: true });
+});

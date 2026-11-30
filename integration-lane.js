@@ -528,7 +528,7 @@ export async function retryHalfWorktree(run, { tries = 5, waitMs = 300, sleep = 
 }
 
 export function createIntegrationLane({ stateDir, config = null, git = createDefaultGit(), groupsDir = stateDir ? path.join(stateDir, 'integration', 'runs') : null, run: runGiven = null, ci = null,
-  taskGrant = null, taskOf = () => null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
+  taskGrant = null, taskOf = () => null, staleTask = () => null, deploys = null, mergeEval = defaultMergeEval, usage = sessionUsage, notify = () => {}, managerItem = () => {}, journal = () => {}, mergeOptOut = () => [], now = () => Date.now(), log = () => {},
   // Approval identity (2026-10-20): only a manager session may pass --approved-by / --migration-applied. `managerSessions` is a
   // function returning the current manager session names (server.js passes loadManagerSessions). Absent = older wiring / tests:
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
@@ -3102,6 +3102,13 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const external = typeof input.external === 'string' && input.external.trim() ? input.external.trim().replace(/[^\w.:@ -]/g, '?').slice(0, 60) : null;   // Mac/cloud origin: nobody to wake (external-result.js)
       // Harness v2 step 1: the task id joins this request to the session's goal, deploy and done line (tasks.js); --task for a Mac / cloud request
       let task = isTaskId(input.task) ? input.task : null;
+      // an earlier round's id typed again (2026-11-30: three requests filed under a finished round, its testers rechecked old lines).
+      // A branch already filed under it, --follow-up and a Mac / cloud request keep it
+      if (task && !external && input.followUp !== true && ![...reqs.values()].some((x) => x.task === task && x.repo === key && x.branch === branch)) {
+        let current = null;
+        try { current = staleTask(task, forSession || session); } catch (e) { log('task check failed', e?.message); }
+        if (current) throw coded('E_INVALID', `${task} is an earlier task of this session, which is on ${current} now, and nothing of it is waiting. Drop --task to file this request under ${current}. Only if this branch fixes the work of ${task}: add --follow-up`);
+      }
       if (!task) { try { task = taskOf(forSession || session) || null; } catch { task = null; } }
       const r = { id: `int-${now().toString(16)}${randomBytes(3).toString('hex')}`, seq, repo: key, branch, target: c.target, session, forSession, ...(task ? { task } : {}),
         ...(external ? { origin: 'external', externalLabel: external } : {}),

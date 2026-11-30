@@ -67,6 +67,10 @@ export function pendingHolds(events) {
   });
 }
 
+// Pure: `task` is an earlier round of `session`, which is on `current` now. Not when the session never had it (another's task)
+export const earlierRound = (events, { task, session, current }) => !!session && isTaskId(current) && task !== current
+  && events.some((e) => e.task === task && e.kind === 'goal' && e.session === session);
+
 export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
   const file = join(stateDir, FILE_NAME);
   const seen = new Set();   // done lines already recorded (same task + line): the done check sees one turn many times
@@ -81,6 +85,14 @@ export function createTasks({ stateDir, now = Date.now, log = console } = {}) {
     file, record, read,
     history: (task) => read().filter((e) => e.task === task),
     summary: (task) => summarize(task, read()),
+    // the current task, when `task` is an earlier round of the session that nothing is waiting on (no open reopen, held or deferred
+    // line): an old id typed again files new work under it, and its testers then recheck old lines. else null
+    staleFor(task, session, current) {
+      const ev = read().filter((e) => e.task === task);
+      if (!earlierRound(ev, { task, session, current })) return null;
+      const owes = this.openReopen(task) || pendingHolds(ev).length || deferralsOf(ev).some((d) => deferDay(now()) < d.until) || dueDeferrals(ev, deferDay(now())).length;
+      return owes ? null : current;
+    },
     // the lines of a task that are deferred today
     deferred: (task) => deferralsOf(read().filter((e) => e.task === task)).filter((d) => deferDay(now()) < d.until),
     everDeferred: (task) => read().some((e) => e.task === task && e.kind === 'deferred'),

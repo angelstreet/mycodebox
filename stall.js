@@ -1083,16 +1083,19 @@ export function stripSeparator(text) {
 }
 
 // plain = ANSI-stripped pane lines; raw = the same lines with ANSI (for the input box);
-// state = ghosty state ('waiting' | 'done' | 'idle' | ...).
+// state = ghosty state ('waiting' | 'done' | 'idle' | ...). readDraft(rows) -> string|null: what is typed in the box. The server passes
+// send-journal.js typedDraft (it imports this file, so it is handed in): inputBox() reads 14 lines and missed a draft above Claude's command list.
 // Returns { case, source: 'rule'|'ambiguous', answer, question, forbidden, draft, suggestion, excerpt }.
-export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false, elsewhere = null }) {
+export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false, elsewhere = null, readDraft = null }) {
   plain = stripSurvey(plain);
   raw = raw ? stripSurvey(raw) : null;
   const close = closingLines(plain, 16);
   const tail = close.slice(-8);
   const excerpt = close.join('\n');
   const closing = closingLines(plain, 90).join('\n').slice(-6000);   // the long closing text: the popup's multi-question form needs every numbered question, not the 16-line tail
-  const { draft, suggestion } = inputBox(fromReport ? raw || [] : raw || plain);   // the draft is always read off the pane
+  const boxRows = fromReport ? raw || [] : raw || plain;   // the draft is always read off the pane
+  const box = inputBox(boxRows), suggestion = box.suggestion;
+  const draft = readDraft ? readDraft(boxRows) : box.draft;
   const out = { case: null, source: 'rule', answer: null, question: null, forbidden: null, draft, suggestion, excerpt, closing };
 
   if (scriptBusy) { out.case = 'background_wait'; out.source = 'script'; out.answer = null; out.no_status = false; return finish(out); }
