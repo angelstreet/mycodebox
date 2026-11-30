@@ -274,9 +274,11 @@ length, and only the manager's questions had a wording gate, with no "if you do 
 - **First line of "what"** (2026-11-30): the card shows only that line, so the gate wants one whole sentence there: at least 4 words, ending on
   the line, not opening with "It", "Also", "See" or the like, nor with a "this" / "that" that names nothing ("This is overdue", "This replaces ..."). "This week
   the invoice is overdue" and "This is about the lab router." pass.
-- **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`, and
-  `refused` for a manager question). `node scripts/plain-words-count.js [--since <ISO time>]` prints the totals; a send-back is `fixed` also when the
-  rewrite arrives as a new stop. A one-week count is a dated task (due 2026-12-07).
+- **Count** (2026-11-30): every outcome is a row of `<state>/plain-words.jsonl` (`sent-back`, `fixed`, `as-written` with why, `passed`,
+  `to-manager` and `refused` for a manager question). `to-manager` is a stop that went to the manager: counted only after a send-back, as its
+  own total instead of "no later question" (rows from before this change have no such outcome). `node scripts/plain-words-count.js
+  [--since <ISO time>]` prints the totals; a send-back is `fixed` also when the rewrite arrives as a new stop. A one-week count is a dated
+  task (due 2026-12-07).
 - **Word list**: besides ids, commands, files and setting names it refuses harness and developer words (harness, lane, done check, CI, PR, HTTP, API
   but not "API key", tmux, pane ...), machine and service names, decision codes and one-word setting names; Apple's system names pass.
 - **Suggestion lines**: once every listed item has its answer, a leftover `needs-owner: improvement suggestions ...` line is not a needs-you stop

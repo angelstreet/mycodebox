@@ -301,6 +301,18 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
       save();
     }
   }
+  // once: tester-c1efc8aa2b's item 1 was recorded built by the same misread ("has reported done since the approval", bug-06847111). It is the same
+  // idea as tester-0bcef1fce7 item 1, reopened above: recorded as its duplicate, so one build, never two.
+  {
+    const r = st.s['tester-c1efc8aa2b'];
+    const i = r?.items?.find((x) => x.n === 1 && x.answer === 'built' && x.via === 'listed' && x.text?.includes('has reported done since the approval'));
+    if (i) {
+      for (const k of ['built']) delete i[k];
+      Object.assign(i, { answer: 'duplicate', by: 'session', via: 'reconcile', answeredAt: now(), why: 'the same item as tester-0bcef1fce7 item 1 (reopened, bug-06847111); not built' });
+      if (r.clear?.how === 'built') delete r.clear;
+      save();
+    }
+  }
   // once: close reasons the old code cut at 300 (bug-761c92fc) are put back from the journal, which kept them whole. Only a stored 300 with a
   // longer journal text that starts with it changes: a whole reason of exactly 300 stays.
   if (!st.cutWhys) {

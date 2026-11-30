@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **The test dashboard can ignore a busy host** — with `--idle-host`, a tester's throwaway dashboard still messages its sessions when the machine is loaded, so acceptance can be tested · area: tests
 
+- **The plain-words count shows rewritten questions that went to the manager** — they get their own total instead of being listed as "no later question"; applies from this change on (suggestion 1) · area: harness
+
 - **Merged worktrees are cleaned up again** — a lane change had turned two of the cleanup's settings into comment text, so every merged worktree was left in place · area: integration lane
 
 - **One more test tmux server is cleaned up, and the cleanup cannot reach the live one** — the send-keys guard test's server no longer outlives a cut-off run, the guard test now catches that setup, and the cleanup ends a server by its exact socket · area: tests
