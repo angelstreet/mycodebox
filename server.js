@@ -1484,7 +1484,8 @@ const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => refle
 // Sessions the manager started (manager-owned.js, owner 2026-11-26): their questions and suggestions are the manager's, never the owner's.
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
 // A spawner counts while it is a local agent session that runs now (a Mac row has no pane to type into).
-const liveAgentSession = (n) => { const st = latest?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
+// `latest` is cleared by any action (session-meta, create, kill, hook) until the next poll: read the last poll then, or a live starter counts as gone (tester, T-261130-560255).
+const liveAgentSession = (n) => { const st = (latest || lastPolled)?.status?.[n]; return !!st?.agent && st.state !== 'offline' && st.state !== 'dead' && !remote.owns(n); };
 const managerOwnedFn = () => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: liveAgentSession }));
 // today's route, as if no spawner were live: the manager for a chain it started, else the owner (a stop that fell back from its starter)
 let managerOwnedGoneImpl = null;

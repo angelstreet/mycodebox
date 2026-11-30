@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A busy dashboard no longer sends a starter's question to you** — while you or a session changed something (a priority, a new session), the dashboard briefly thought a live starter was gone and could send its child's question to you instead · area: sessions
+
 - **A late "reply finished" report sends the waiting message at once** — when that report reached the dashboard late, a message held for the session waited for the next retry or the time limit; it now goes out as soon as the report is accepted, and not for a report that was ignored · area: sessions
 
 - **A failed deploy no longer costs repeat testers** — one deploy that failed on a git race voided every earlier tester pass of its task; the next deploy is now skipped when both its merge and the failed one change nothing tested, and any doubt still starts a tester · area: testers
