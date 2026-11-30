@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createTesterWorker, notDue, testerBrief, testerName, testerDoneMessage, NOTE_MAX, earlierVerdicts, EARLIER_MAX } from '../tester-worker.js';
+import { createTesterWorker, notDue, testerBrief, testerName, testerDoneMessage, NOTE_MAX, PROOF_MAX, earlierVerdicts, EARLIER_MAX } from '../tester-worker.js';
 import { reflectionEligible, taskPartsOf } from '../goal-check.js';
 import { createDoneCheck } from '../done-check.js';
 import { createTasks } from '../tasks.js';
@@ -291,4 +291,21 @@ test('a note: from the verdict\'s sender only, dated, and it changes nothing', a
   assert.deepEqual(w.read().slice(0, -1), before);
   assert.equal(w.read().at(-1).kind, 'note');
   assert.equal(events.length, recorded);
+});
+
+test('proof: over the limit is refused and records nothing; at the limit it is kept and reaches the developer whole', async () => {
+  const { w, tasks, sent } = world('live');
+  await w.onLane(req(), FINAL);
+  const post = (proof) => w.verdict({ request: req().id, verdict: 'reopen', line: 1, by: testerName(req()), proof });
+  const long = await post('p'.repeat(PROOF_MAX + 1));
+  assert.equal(long.status, 400);
+  assert.match(long.body.error, new RegExp(`${PROOF_MAX + 1} characters, the limit is ${PROOF_MAX}: nothing was recorded`));
+  assert.equal(w.read().filter((x) => x.kind === 'verdict').length, 0);
+  assert.equal(tasks.openReopen(TASK), null);
+  assert.equal(sent.length, 0);
+  const whole = `${'p'.repeat(PROOF_MAX - 4)}END.`;
+  const ok = await post(whole);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.verdict.proof, whole);
+  assert.ok(sent[0][1].includes(`Proof: ${whole}\n`));
 });

@@ -149,8 +149,11 @@ A new check in `done-check.js`, built like the bugs-field check (A): a session w
 `MAX_NUDGES_PER_TICK` rules). `running` and `waiting` turns are never pushed: the summary is welcome there but not
 required, and the reader then shows the STATUS card alone. When the closing-review push (G) also fires, it carries the
 summary line too, so a session gets one message, not two. The separate reminder waits 2 minutes (`SUMMARY_HOLD_MS`) after the
-dashboard last sent that session anything, and a later tick sends it (a message sent past the dashboard is not seen). The send times are kept in
-`<state>/last-send.json` (`last-send.js`), so a dashboard restart does not cut a hold short. Switch: `manager.json` `summaryCheck: live | dry | off`,
+session last received anything, and a later tick sends it. Two records count, the later one wins: what the dashboard sent
+(`<state>/last-send.json`, `last-send.js`), and what the session's `ghosty-reporter` plugin saw arrive (`reporter.messageAt`, kept in
+`<state>/reporter-sessions.json`): every submitted prompt, including a background-job notice or one typed in the terminal or Remote Control,
+and another session's message. Both survive a dashboard restart. A session without the plugin (Codex, MiniMax) is held after dashboard
+sends only. Switch: `manager.json` `summaryCheck: live | dry | off`,
 shipped as `dry` first (journal only); `live` by default since 2026-11-29 (owner). The screen text only raises the doubt: a Claude
 session's full last reply decides, because the screen read missed a good summary in 25 of 146 compared trial records.
 

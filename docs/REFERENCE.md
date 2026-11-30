@@ -402,6 +402,8 @@ text or the pane cannot be read.
 half the pane (7 rows on a 15-row pane, 22 on 45, 60 on 120; 2.1.332). A box more than 14 rows up was ignored, so a manager send submitted the
 typed command. Rows are no longer counted for Claude's live box: farther up, it is read when its prompt mark is `❯` or `!` with a no-break
 space and every row under it is indented (output and a shell write in column 0, so a left-behind box stays ignored).
+The saved draft flag (`stall.draft`: cards, send queue, automatic decisions, done check) uses the same reader: `manager.js` hands `typedDraft`
+to `classifyStall` as `readDraft` (`send-journal.js` imports `stall.js`, so it cannot be imported there). Offline callers keep `inputBox`.
 **Claude's shell mode and look-alike words (2026-11-30).** Typing `!` in Claude swaps the prompt for `!` (2.1.332), and the hold did not know that
 box: a nameless Enter ran a person's unsent shell command and later texts were appended to it. The `!` box is now read, kept in what is read
 (`!cmd`), and held **even when empty**, since anything typed there runs as a shell command; it stays held until the person leaves shell mode
@@ -530,10 +532,16 @@ question: use it. Both lines are kept in the ledger record (`searched`, `whyNotR
 stated, not that it was made. The wording match errs toward asking for the two lines; one-time codes (SMS, 2FA) and an agent
 asking permission to do something itself ("may I ...", "the session would ...") do not need them. Nor does the owner's own
 sign-in on their own device (2026-11-30, an Xcode install was refused twice): "type / enter your Mac (iPhone, Apple ID, Google
-account ...) password" hands nothing over. The exemption is narrow and fails toward the two lines: the phrase ends its clause or
-goes on with a local step ("and select ..."), nothing names a place a value is kept (`.env`, secrets, a vault, a chat, a dashboard),
-its sentence names no file, field, message or us, asks for no second value, and nothing later passes the password on or has "we /
-me / I need" in it. Tokens, keys and "your password" with no device or account named are never exempt.
+account ...) password" hands nothing over. The exemption is closed: it applies only when **every** clause of the question, what and
+options is a listed one, namely that sign-in phrase, "on your Mac", opening / downloading / installing / updating Xcode, the installer,
+the app or the device (from Apple's pages or the App Store), "put it in Applications", "accept the terms", selecting a listed button or
+platform (tvOS, Trust, OK ...), waiting, a time estimate, why that Xcode version ("your Mac cannot run the newest Xcode without a
+macOS update; Xcode 26 runs as is"), "it needs your ... sign-in; agents must not use either", and done / later
+answers ("reply: done, or later"). Any other wording keeps the two lines, so word a person-only step with these (`OWN_STEP_CLAUSE_RE`
+in `owner-asks.js`; add a new local step there with a refusal test). A list of forbidden follow-ups is not enough: "DM it over" and
+"press Send" walked through the first version. Tokens, keys and "your password" with no device or account named are never exempt;
+a phone passcode or PIN counts as a secret. Asking to be told one ("text me your ...", "DM me your PIN", "read it out") is a
+handover without any of the usual verbs (`TOLD_RE`). The accept test is the real command text unchanged: do not edit its wording.
 
 **A record without a valid floor is a defect, never a question for the owner.** The floor in the line is the evidence that
 the ask passed the gate, so a record that never passed it (a hand-written line, an older writer, a question the manager only
@@ -557,7 +565,8 @@ nothing and is reported. A session's older open questions are therefore closed w
 (`scripts/owner-ask.js`, `scripts/manager-ask.js`, the guard's auto-registration), never by a stop. An escalation to the owner or to
 the manager closes nothing: a stop carries no owner question, and a question closed by a stop id is a question the owner never
 answers (E22, 2026-10-24). The NEEDS YOU strip hides an open question only while its replacement is listed: a question whose
-replacement is gone stays visible.
+replacement is gone stays visible. A permission question is replaced only by a permission question: an `owner_fact` replacement
+(which may later close on inference) leaves it open, and the refusal is reported (2026-11-30).
 
 **A closed question is still reported** (`ask-guard.js`, `scripts/manager-ask-scan.sh`). The safety net reads the whole ledger, not
 only the open asks: a closed question is in no open set, so a question dropped with no replacement used to be invisible (E24). Both
@@ -2141,7 +2150,8 @@ with `scripts/tester-verdict` (`POST /api/tester/verdict`, loopback; `GET /api/t
 | `reopen` | `--line <n>`, proof | `tasks.reopen(task, cause: tester)`, the developer is woken once with the line and the proof; its done line is refused while the reopen is open (goal gate `reopenedOf`) |
 | `found-bug` | `--bug <id>` (filed first), proof; optional `--passed <n,n>`: the brief's lines the tester saw pass | task event `tested` (found-bug, with the passed lines); the task is not reopened; an earlier tester reopen of a passed line closes |
 
-Refused: a verdict from the developer session (403), without proof (400), a second verdict for the same request (409). One tester
+Refused: a verdict from the developer session (403), without proof (400), with a proof over 2000 characters (400, nothing is
+recorded: until 2026-11-30 it was cut without a word; an accepted proof is kept and sent to the developer whole), a second verdict for the same request (409). One tester
 per request (`runs.jsonl` row `kind: run`). The developer's own done no longer closes the task: the task's summary carries
 `tested` (the last verdict), and a task is closed only by a `pass` after its last reopen; the developer is free after its done
 (nobody waits on the tester), and a later `reopen` brings it back. The run row is written before the tester starts (a self deploy restarts the server while cbsession runs);
@@ -2158,6 +2168,18 @@ repos only and the others stay `dry`. Read live (no restart: the file is parsed 
 started; a repo with no `dirs` entry gets a row `skipped`. Live starts `tester-<id>` with `cbsession -A` (automation, so the
 no-workers rule does not refuse it). The Mac: nothing runs there; a Mac session's request gets its tester on codebox like any
 other, and the reopen message reaches it only where `harnessSend` can (else the manager relays it).
+
+**The harness closes a tester once it is finished** (owner 2026-11-30, `onClose`, a 60 s server tick). A `tester-*` session that posted
+a verdict is finished when its done has settled: the server's "done accepted, no suggestion open" (the signal behind `ready-to-close`)
+writes a `round-done` row, and 5 minutes later (`CLOSE_AFTER_MS`) it is closed. Without one (reflection off, a stuck goal check) it is
+closed an hour after its verdict (`SETTLE_MAX_MS`) when no suggestion is open and it took no later goal. A goal captured after the
+verdict (approved suggestions: a later round) makes it a working session again; it closes after that round's own `round-done`.
+The close is the normal guarded one (`killSession`, `by: tester-worker`, a row in `session-deletes.jsonl`), and `runs.jsonl` gets
+`kind: closed` (`how: closed`, or `gone` when it had already ended). A refused close (409: uncommitted or unmerged work, a lease, an
+open owner ask) writes `close-refused` and hands the reason back to the tester once (a branch waiting in the lane needs nothing; commit
+and integrate an edit that matters, undo a mistaken one, release the lease); each tick tries again. Still refused 2 hours later
+(`HANDBACK_MS`, a lane wait fits inside it), the manager gets one event `tester-close:<tester>:<request>` and a `close-escalated` row.
+The brief tells the tester it is closed.
 
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
 with `unrelated: true` and its reason in `skipped`, and no tester, only when all of this holds:
@@ -2477,6 +2499,13 @@ manager follow-up that is **not** a new task carries `accept_final: true` again.
 `/compact`, ...) and harness actors (`integration`, `lease-nudge`, ...) do not reopen. A new session started under the same name
 starts without the record. Text typed outside ghosty (`tmux attach`, Claude Remote Control, a Mac) is not seen: use `DELETE`.
 
+**A harness reopen of the task reopens the record too** (2026-11-30). A tester verdict `reopen`, a failed or returned deploy and
+a merge that is not live give the developer new work: its record is dropped before the wake is typed (`unmuteOnReopen`; journal
+`reopened` by `tester` or `harness`), so a later `needs-manager` / `needs-owner` stop raises its event again. The dropped record
+raises nothing by itself: the old stop is not re-read. A verdict that reopens nothing new (pass, found-bug, the same reopen twice)
+leaves the record, and the manager may accept again afterwards. Before this, a session reopened 7 minutes after its acceptance
+ended `needs-manager` and no event reached the manager (`stalls.jsonl`: `final_accepted_quiet`).
+
 **Not recording it is hard to do by accident (2026-11-29).** A session was told "accepted" in words, without `accept_final`; the next
 done-check told it to take back bugs the manager had moved to another session. So:
 
@@ -2564,6 +2593,18 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   `waiting` alerts are folded into it (no push, no event) until the ask is answered or superseded. An unreadable ledger folds nothing.
 - **Scan:** `!! ask-superseded-open` is printed only when the superseded ask is itself still open (fixes the hourly
   "ask-superseded-open Q257 Q258" for a closed Q257).
+- **A tap or a typed number closes an ask only from the owner's screen** (2026-11-30, tester reopen: `curl` with `by:"owner"` closed a
+  money question on live code). `recordOwnerAnswer` and `recordOwnerTyped` need `ownerScreen: true` besides `by: owner`. Only the
+  send routes set it, from `fromOwnerUi` (`by` is the owner and the request carries a browser user agent that is not `HeadlessChrome`
+  plus this dashboard's `Origin`); a queued send keeps the finding made when it was queued, never one read from a request body. Every
+  other send log (voice, manager, quota, harness) leaves it false. There is no login, so this is not authentication: a program that
+  copies both headers still passes.
+- **Every way a question closes** (audit 2026-11-30): (1) tap and (2) typed number: the owner's screen, above; (3) replaced by a newer
+  question: never a permission by an `owner_fact`; (4) the owner's words (`ask-reply.js`) and (5) a session that moves on
+  (`resolveMovedOn`): `owner_fact` only for a question the owner can see; (6) its session is stopped or archived: recorded as not
+  answered, nothing approved (owner 2026-11-30); (7) `manager-ask.js --resolve`: an explicit command, not a send or an inference,
+  closes any floor and is recorded `via: manager-ask-resolve`. It has no caller check: any process on the host can run it. No code
+  reads an `answered` line as an approval.
 - **An owner tap closes its ask** (`owner-asks.js` `recordOwnerAnswer`, called from the server's send log): a send by the owner whose
   text is exactly the popup wording `Owner answer to Q<n> — option <k>: <label>` appends `{state:"answered", via:"owner-tap"}` for
   that ask if it is still open, whatever session it was typed into, and refreshes the alert fold. A manager relay
@@ -2593,7 +2634,7 @@ tagged `[hard: publish]` / `[hard: paid]` off a plan sentence. What changed:
   A Mac prompt counts only when the hook says `prompt_interactive`: an interactive entrypoint (never `sdk-*`), not `isMeta` or a
   system prompt, no non-human origin. An older hook copy sends none, so until it is updated a Mac's words answer nothing.
   The `owner-replied` event is priority high: its kind carries the ask id, so no wake policy names it, and only that wakes at once.
-  A direct `tmux send-keys` that bypasses the server looks typed; that is why only `owner_fact` can close and the manager is told.
+  A direct `tmux send-keys` that bypasses the server looks typed. The session guard refuses it from a Claude Bash command into another agent session ([Session guard hook](#session-guard-hook-owner-2026-11-11), rule `send-keys`), but a script or another program can still do it; that is why only `owner_fact` can close and the manager is told.
   Switch: `askReply: off` in `manager.json`.
 - **Stale asks** (`owner-asks.js` `staleAsks`, `manager-ask.js --stale [hours]`, run by `manager-status-scan.sh`): every open ask older
   than `GHOSTY_ASK_STALE_H` (default 48 h) prints `!! ask-stale <id> <session> <age>h "<question>"`. The sweep re-verifies it today:
@@ -2940,21 +2981,19 @@ repository, run by the server in its own clone, one request at a time per repo (
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
 - **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` / `checkMainRed` in `integration-lane.js`).** When a
-  run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
-  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A pytest
-  run (VirtualPyTest) is read from the `FAILED` / `ERROR` lines under its `short test summary info` header (`pytestFailures`; default
-  `python3 -m pytest -q -p no:cacheprovider` for a test command that runs `python3 -m pytest`); with a hand-set `baseTest` the pytest names are never appended to it, the whole
-  command runs (the live VirtualPyTest entry is its compound test command); a line that names no test file of the tree turns
-  the check off for that run. `lane_guards.py` prints no such header and already compares with the target itself; a shell check with no
-  test names (bug ids) is not checked.
-  A repo
-  whose failing run names no files (a shell command) is checked only when it sets `baseTest`: that whole command then runs on the target, and
-  red there means main red. Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red: ... nothing to
+  run is red, the lane runs a check on a worktree of the target alone. Failing test files are read from node's failing block (`test at <file>`
+  lines) or from the `FAILED` / `ERROR` lines under pytest's `short test summary info` header (`pytestFailures`; one line there that names no
+  test file of the tree gives no names), and those files alone run again: with `baseTest` from the repo config, else `<test> --` for a test that
+  ends in `npm test`, else `python3 -m pytest -q -p no:cacheprovider` for a test that runs `python3 -m pytest`. `baseTest: false` turns the
+  check off. Pytest names are never appended to a hand-set `baseTest`. With such a `baseTest` and pytest names, or with no names at all (a shell
+  check), the whole `baseTest` command runs on the target instead; without a `baseTest` a run with no names is not checked. `lane_guards.py`
+  prints no pytest header and already compares with the target itself. When the target is red too (every named failing test fails there; in
+  the whole-command form see "VirtualPyTest main red" below), the request is returned with `outcome: main_red` ("main is red: ... nothing to
   fix on the branch") and queued again by itself as a new request each time the target moves past the red commit, by a lane merge or any push
   (the remote tip is read every 30 s while one waits): `by: lane`, `mainRedOf`, same session, deploy, worktree, note and approval (a manager's
   or the owner's, still bound to its commit). Never when the author requested the branch again. A chain is retried for 24 h after its first
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
-  no rebase. A run with one failure of the branch's own is returned as before. Tests: `test/integration-lane-main-red.test.js`.
+  no rebase. A run with one named failure of the branch's own is returned as before (the whole-command limit is below). Tests: `test/integration-lane-main-red.test.js`.
 - **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
   command as `test`: keep the two the same when `test` changes. In that whole-command form the lane compares failures only when both
   runs name pytest tests; otherwise (the shell check, an unnamed failure) it cannot tell them apart: a branch's own failure on an
@@ -3328,6 +3367,29 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   still runs, with the same single manager event. A later round that takes the item as a line clears the mark. A session's own
   "built and merged" listing still records an unanswered or parked item as built, as before. Items marked built earlier are not rechecked.
 
+#### Duplicate approved work, and the checklist mark on sends (2026-11-30, `dup-approved.js`)
+
+Two sessions built the same checklist message at once and found out from merge conflicts.
+
+- **When:** every approval starts its round in `server.js` `startRound` (triage, second opinion, a parked or typed owner / manager yes).
+  The duplicate check runs beside it: no answer or message waits on it.
+- **What is compared:** each approved item against other sessions' suggestions approved **before** it that are not recorded as built, or
+  were built in the last 24 h (dropped and refused items never). Only the later session is told, so two never both stand down. A word
+  match keeps the 15 likeliest per item and one Sonnet call says which, if any, is about the same problem. Words alone do not decide:
+  the real pair scored 0.21 in a replay where 0.2 flagged 63 of 365 approvals, and its two sessions proposed different remedies.
+- **What the session gets:** one message naming the other session, its item, and whether it is recorded as built. It is a model's reading:
+  the session looks for that work first, and builds what theirs does not cover. A session with no pane becomes a manager event.
+- **How good it is (replay of 2026-11-30):** it finds the known pairs. It flagged 7 of 36 items in the 25 latest approval rounds, and
+  raised one wrong match in 3 repeats of one round, so treat a warning as "look first", never as "stop".
+- **Not covered:** work that is not an approved suggestion (a brief, a filed bug: `found-bug --claim` covers bugs; edits to one file:
+  the overlap guard).
+- **Record:** actions log `suggestion-dup-check` (`items`, `compared`, `matches` as `<n>=<session>:<n>`) or `suggestion-dup-error`.
+  A model error tells nobody and is not retried. Switch: `manager.json` `suggestionDupCheck`: `live` (default) | `off`.
+- **Checklist mark:** the log keeps a sent message's first 200 characters and the round's "Done when" list comes last, so a `send`,
+  `send-queued-delivered` or held-check line carries `checklist: true, checklistLines: n` (the list and all its lines were in the
+  message) or `checklist: false` (an approval message without it, or a list cut short). Other messages carry neither
+  (`goal-check.js` `checklistFields`). It says what was sent, not that the session read it.
+
 #### No done while a suggestion has no yes / no (owner, 2026-11-26, `suggestions.js`)
 
 Owner: "if a user say done i'll archive and miss the fact that he suggests improvements, we should not say done until I say yes or no for the
@@ -3452,6 +3514,11 @@ One id joins a request of the owner to everything done for it: `T-<yymmdd>-<6 he
 
 - **Handed out with the goal.** `goal-check.js` `createGoalStore` gives a new goal a new id (`task` in `<state>/goals.json`); the
   same goal text keeps it. A goal captured before ids existed gets one on first use (`taskOf`).
+- **A follow-up keeps the id (2026-11-30).** A new session that fixes a reopened task is started with `cbsession -R T-...` (exit 2 when that
+  task has no open reopen). It writes the line `Reopens task: T-...` near the top of the prompt; a brief may carry the line itself, alone on
+  a line. The goal store follows it only while that task has an open reopen, so its requests, tester and verdict land on the old record and a
+  tester `pass` closes the reopen (until then its done line is refused, as for the first session). An id only mentioned in a brief, or on a
+  line naming a task that is not reopened, gives a new id. A later suggestions round gets a new id, as before.
 - **Stamped on lane requests.** `integration-lane.js` `enqueue` sets `task` from the session (`--for`: the session woken), and
   `integrate request --task T-...` names it for a Mac or cloud request. `integrate request` prints it.
 - **Recorded.** Each step is one line of `<state>/tasks.jsonl`: `goal`, `lane` (every lane state of its requests, with the merge
@@ -3522,6 +3589,9 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   `goal: achieved` and `evidence:` is refused once the goal check has nothing to ask (`doneWithoutGoalOf`). (b) The goal check judges per Done-when
   item: `taskPartsOf` reads a `Done when:` block (numbered or bulleted) as the parts; a reply is accepted when each part has its own line with
   evidence, whatever words it uses (the "5 of 6 goal words" count is gone: 3 words at most, or a `Goal:` line, or one evidenced line per part).
+  A whole list written on one line (`Done when: 1. a. 2. b. 3. c`, also `1)` / `(1)`) is stored as one item per number, so a tester passes or
+  reopens each part (2026-11-30): only the next number in turn, in the first one's style, after punctuation, so `phase 2. Then` stays whole.
+  Goals already stored keep their lines.
   (c) `scripts/cbsession` copies the handover's `Goal:` and `Done when:` block into the prompt, wrapped text included (the Goal's whole paragraph, up to a blank line, heading, list or next `Label:` line; each numbered line with its indented continuation lines), and an explicit Goal is stored uncut up to 2000 characters; a brief with neither (and no `-g`) starts with a
   warning and the session is told to write both first. (d) The Mac hook sends the real first prompt (a content-list prompt counts; `<task-notification>`,
   `<system-reminder>` blocks do not) and its own `hook_sha`; `scripts/installed-copies-check.js` reports a Mac whose hook differs from the repo.
@@ -3656,17 +3726,18 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
 ## Session guard hook (owner, 2026-11-11)
 
 `scripts/session-guard-hook.js`, a Claude PreToolUse(Bash) hook on codebox next to `~/.claude/hooks/kill-guard.py`, refuses these commands (three
-of 2026-11-11, one of 2026-11-28) with the fix printed (pure logic `guardCommand()`, tests `test/session-guard-hook.test.js` and
-`test/live-checkout-guard.test.js`):
+of 2026-11-11, one of 2026-11-28, one of 2026-11-30) with the fix printed (pure logic `guardCommand()`, tests `test/session-guard-hook.test.js`,
+`test/live-checkout-guard.test.js` and `test/send-keys-guard.test.js`):
 
 | Rule | Refused | Fix printed | The case |
 |---|---|---|---|
 | `sql` | `psql` / `pgcli` with UPDATE ... SET, INSERT INTO, DELETE FROM, DROP, TRUNCATE, ALTER TABLE (inline, or in a readable `-f` file; heredocs that only write a file are not calls). A local `*test*` database passes | write through the platform PUT routes (node / edge PUT, settings routes); reads are fine; no route -> `STATUS: needs-manager` with the statement and its rollback | kpi-web wrote `navigation_edges` by psql over the jump host |
 | `restart` | `systemctl restart|stop <vpt-*>` after a `vpt-lease claim` joined by `;`, `||`, newline or a pipe; on the host of the nearest `ssh [-p N] [user@]<host>` before it (lab hosts are named `vpt-*` too; only unit names are skipped) when this session holds no exclusive host or device lease there (text in a heredoc, a `found-bug` argument or an `/api/send` message is not a restart); or (restart) while another session's lease covers it (`restartBlocker`, bug-486f0188) | `vpt-lease claim <env>/<host> --kind host --wait && ssh <host> sudo systemctl ...` or `vpt-lease run ... -- ...` | fp194-opus-status restarted vpt-host after a BUSY claim |
 | `live-checkout` | `git switch`, `git checkout <branch>` or `gh pr checkout` in the live dashboard checkout (`~/ghosty-sessions`, env `GHOSTY_LIVE_CHECKOUT`). The rule follows `cd` and `-C` from the hook's `cwd`, so a failed `cd` joined by `;` leaves git in the old folder (`scripts/live-checkout-guard.js`). Passes: going back to `main`, file restores, worktrees, an unknown folder (unresolved variable) and the lane's rollback `git -C <live> checkout --detach <sha>`. Not covered: `bash -c`, scripts, Codex and MiniMax sessions | work in a worktree, with `cd <worktree> \|\| exit 1` before git commands | `cd <removed worktree>; git switch --detach origin/main` ran in the live checkout. Replay of 36,323 Bash commands from 3 days of transcripts: 1 refused, that one |
+| `send-keys` | `tmux send-keys` / `send` / `paste-buffer` (and their short forms) on the default tmux server into **another** session whose pane runs Claude, Codex or MiniMax, or at a target the command does not spell out (a loop variable, `$(...)`, `xargs`). Also read inside `bash -c`, `eval` and `ssh codebox`. Passes: the session's own pane, a private server (`-L` / `-S` / `TMUX_TMPDIR`), a `zz-` throwaway name, a pane that runs no agent (helper shell, game, REPL), copy-mode `-X`, another box over `ssh`, and text that only mentions the command (`scripts/send-keys-guard.js`). **Not covered:** scripts and programs (`cbsession`, `manager-fresh.sh`, a Python call), shell functions, a heredoc fed to a shell, Codex, MiniMax, OpenCode and Mac sessions. It reads one command line: a guard against habit, not a wall | `POST /api/send/<session>` with `{"by":"<own name>","keys":"[note from <own name>] ..."}` (`"key":"Escape"` for a menu key), or the SendMessage tool. The server records the sender and never counts it as the owner's typing; `by` itself is not authenticated | notes a tester session typed with raw send-keys sat in the receiving transcripts as the owner's own typing (origin `human`) and were kept as owner words |
 | `host-config` | `curl` POST / PUT to `/host/system/config` or `/server/settings/host-config` whose body has no `devices` object, an empty one, or comes from stdin / an unreadable file | GET the config, change only your key, send it back with `devices` filled | web-kpi-unblock's `devices:{}` deleted every DEVICE key of a host (bug-591e8166) |
 
-Owner override: `GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|all` in the session's environment; the same variable typed into a command is
+Owner override: `GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|send-keys|all` in the session's environment; the same variable typed into a command is
 refused. The lease registry is read (`vpt-lease list --json`) only for a vpt-* restart / stop and the hook fails open when it cannot be read or
 throws. Install (idempotent, backup first): `node scripts/install-guard-hooks.js` (the entry runs the live checkout's copy and is a no-op while
 that copy does not exist). Replay of the 6,789 Bash commands in Claude transcripts of 2026-11-11 (leases not replayed): 12 refused, all real

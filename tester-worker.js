@@ -30,9 +30,17 @@ import { standingPass, touchesTested } from './tester-related.js';
 export const VERDICTS = ['pass', 'reopen', 'found-bug'];
 export const TESTER_PREFIX = 'tester-';
 export const NOTE_MAX = 2000;
+// a longer proof is refused, never cut: a silent cut lost the end of a tester's last line (2026-11-30)
+export const PROOF_MAX = 2000;
 // a tester with no verdict after this long no longer counts as the one that will judge held lines (its time box)
 const TESTER_RUNS_MS = 6 * 3600e3;
 export const LOAD_LATE_MS = 3600e3;
+// Close (owner 2026-11-30): a tester whose verdict is recorded is closed by the harness once its done has settled (done accepted, no
+// suggestion open, no later round at work; see settled()), through the normal guarded close path. A refused close (unsaved work, a lease, an open ask) is handed back to the
+// tester once; still refused HANDBACK_MS later, the manager gets one event. Every step is a row in runs.jsonl: no silent leftover.
+export const CLOSE_AFTER_MS = 5 * 60e3;
+export const SETTLE_MAX_MS = 60 * 60e3;
+export const HANDBACK_MS = 2 * 3600e3;   // a pushed branch waits in the lane up to about 2 h: not a leftover before that
 const OPEN_STATES = new Set(['queued', 'running', 'returned', 'returned_after_deploy', 'deploy_failed']);
 
 // Pure: the task's lane requests, newest first -> the parts that have not landed. A branch counts by its newest request that was not
@@ -160,7 +168,7 @@ Do this:
 1. For each "Done when" line, check it on the live dev version (the deployed service, its URL, its API, a headless browser run
    per the vpt-headless-verify skill for a web page). Keep the proof: a screenshot path, a command and its output, a run id.
    A line you cannot check from here: say why, it is not a pass.
-2. End with exactly one verdict, posted once:
+2. End with exactly one verdict, posted once (--proof at most ${PROOF_MAX} characters; a longer one is refused):
    scripts/tester-verdict --request ${r.id} --verdict pass --proof "<per line: n. evidence>"
    scripts/tester-verdict --request ${r.id} --verdict reopen --line <n> --proof "<what failed, with the evidence>"
    scripts/tester-verdict --request ${r.id} --verdict found-bug --bug <found-bug id> [--passed <n,n>] --proof "<evidence>"
@@ -170,11 +178,12 @@ Do this:
    Never claim, fix or resolve a bug you file, however small: it is sent to another session (this replaces the fix-it-yourself rule).
    A check you finish after the verdict: scripts/tester-verdict --request ${r.id} --note "<what you saw>" (adds a dated note, changes nothing).
 3. The "Done when" lines above are what you test, not your own: once your verdict is recorded you end done, also on reopen.
+   The harness closes this session once your done is accepted and no suggestion of yours is open: leave nothing uncommitted.
    Your last line: STATUS: done — tester verdict <verdict> for ${r.id}${url ? ` (dashboard ${url})` : ''}.`;
 }
 
 export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () => null, goalOf = async () => ({ goal: '', parts: [] }),
-  startSession = async () => {}, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
+  startSession = async () => {}, closeSession = null, onCloseRefused = async () => {}, goalAtOf = () => null, openSuggestionsOf = () => 0, sendToSession = async () => {}, reopen = () => null, record = () => null, deferredOf = () => [], everDeferred = () => false, requestOf = () => null, loadedOf = async () => null, onLate = () => {}, requestsOf = () => [], eventsOf = () => [], sessionGone = async () => false, onAbandoned = async () => {}, relate = touchesTested, skipUnrelated = () => true, now = Date.now, log = console } = {}) {
   const dir = join(stateDir, 'tester');
   const file = join(dir, 'runs.jsonl');
   const iso = () => new Date(now()).toISOString();
@@ -364,6 +373,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     if (!run) return { status: 404, body: { ok: false, error: `no tester run for ${request}` } };
     if (!by || by === run.developer) return { status: 403, body: { ok: false, error: 'the verdict comes from the tester, never from the developer session' } };
     if (proof.length < 10) return { status: 400, body: { ok: false, error: 'proof is required (per line: what you ran or looked at, and what it showed)' } };
+    if (proof.length > PROOF_MAX) return { status: 400, body: { ok: false, error: `proof is ${proof.length} characters, the limit is ${PROOF_MAX}: nothing was recorded. Shorten it and post again; more detail goes in a --note after the verdict` } };
     if (v === 'reopen' && !line) return { status: 400, body: { ok: false, error: 'reopen names the "Done when" line that is not met (--line <n>)' } };
     // a mistyped number saves no wording, so no --passed could ever close that reopen. A run with no recorded lines checks the form only:
     // refusing there would lose a real failure
@@ -400,7 +410,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     }
     if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
     const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}),
-      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), proof: proof.slice(0, 2000), mode: run.mode });
+      ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), proof, mode: run.mode });
     // on a task with deferred or held lines a pass names what it covered and what it left out (tasks.js openReopen / dueDeferrals / pendingHolds)
     const out = [...held, ...waiting].filter((d, i, a) => a.findIndex((x) => x.line === d.line) === i);
     const scope = v === 'pass' && (waiting.length || everDeferred(run.task) || eventsOf(run.task).some((e) => e.kind === 'held'))
@@ -418,7 +428,7 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
       const fault = unlanded.length ? `Wrong in what landed (other requests are still open): ${landedFault.slice(0, 600)}\n` : '';
       reopened = reopen(run.task, { session: run.developer, request, cause: 'tester', line, lineText: run.lineTexts?.[Number(line) - 1] || null, detail: `Done when line ${line}: ${proof}` });
       if (reopened) {
-        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof.slice(0, 1200)}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
+        try { await sendToSession(run.developer, `Task ${run.task} is reopened by its tester (${by}) after integration ${request}: "Done when" line ${line} is not met on live dev.\n${fault}Proof: ${proof}\nFix it on a new branch and integrate request it; your done line is refused while the reopen is open.`); }
         catch (e) { log.error?.('[tester] wake', e.message); }
       }
     }
@@ -466,5 +476,64 @@ export function createTesterWorker({ stateDir, mode = () => 'dry', dirOf = () =>
     return testerDone(text, { request: run.request, verdict: rows.find((x) => x.kind === 'verdict' && x.request === run.request && x.by === name)?.verdict || null });
   }
 
-  return { file, read, onLane, onLoaded, onDue, onHeld, verdict, defer, runOf, doneOf };
+  // Each verdict posted by a tester session -> close it once CLOSE_AFTER_MS old. closeSession(name) is the server's guarded killSession:
+  // it throws { status: 409 } when the guard refuses and 404 when the session is gone. Rows: `closed` (how: closed | gone),
+  // `close-refused` (once, with the hand-back), `close-escalated` (once, the manager event). A server tick runs it.
+  // Finished = its verdict is recorded and its done has settled: a `round-done` row (roundDone(), the server's "done accepted, no
+  // suggestion open") after the verdict and after its latest goal, CLOSE_AFTER_MS old. A goal taken after that (approved suggestions:
+  // a later round) makes it a working session again. Without a round-done (reflection off, a stuck goal check): SETTLE_MAX_MS after the
+  // verdict, no suggestion open and no later goal. (2026-11-30: closing on the verdict alone cut later rounds short.)
+  function settled(name, v, rows) {
+    if (openSuggestionsOf(name) > 0) return false;
+    const vAt = Date.parse(v.at), goalAt = Date.parse(goalAtOf(name) || '') || 0;
+    const rd = rows.filter((x) => x.kind === 'round-done' && x.tester === name).at(-1), rdAt = rd ? Date.parse(rd.at) : 0;
+    if (rdAt > vAt && rdAt > goalAt) return now() - rdAt >= CLOSE_AFTER_MS;
+    return goalAt <= vAt && now() - vAt >= SETTLE_MAX_MS;
+  }
+
+  let closing = false;
+  async function onClose() {
+    if (closing || typeof closeSession !== 'function') return [];
+    closing = true;
+    const out = [];
+    try {
+      const rows = read();
+      // a close is final unless the session was brought back (resumed) and settled again: a round-done after the close
+      const done = new Set(rows.filter((x) => x.kind === 'closed' && !rows.some((y) => y.kind === 'round-done' && y.tester === x.tester && Date.parse(y.at) > Date.parse(x.at))).map((x) => `${x.tester}|${x.request}`));
+      for (const v of rows.filter((x) => x.kind === 'verdict' && String(x.by || '').startsWith(TESTER_PREFIX))) {
+        const name = v.by, key = `${name}|${v.request}`;
+        if (done.has(key)) continue;
+        // a newer run of the same tester name (a later round reusing it) is not this verdict's session: leave it
+        if (rows.some((x) => x.kind === 'run' && x.tester === name && x.request !== v.request && Date.parse(x.at) > Date.parse(v.at))) { done.add(key); continue; }
+        if (!settled(name, v, rows)) continue;
+        let how = null, err = null;
+        try {
+          if (await sessionGone(name)) how = 'gone';
+          else { await closeSession(name); how = 'closed'; }
+        } catch (e) { if (e?.status === 404) how = 'gone'; else err = e; }
+        if (how) { out.push(write({ kind: 'closed', tester: name, request: v.request, task: v.task, how })); done.add(key); continue; }
+        if (err?.status !== 409) { log.error?.('[tester] close', name, err?.message); continue; }   // a tmux hiccup: next tick
+        const reason = String(err.message || '').slice(0, 400);
+        const refused = rows.find((x) => x.kind === 'close-refused' && x.tester === name && x.request === v.request);
+        if (!refused) {
+          out.push(write({ kind: 'close-refused', tester: name, request: v.request, task: v.task, reason }));
+          try {
+            await sendToSession(name, `Your work here is finished (tester verdict for ${v.request} recorded) and the harness tried to close this session: ${reason}\nIf a branch of yours waits in the integration lane, nothing to do: it closes once merged. An uncommitted edit that matters: commit it and integrate request it. One you made by mistake: undo it. Release any lease you hold. The harness tries again each minute; still refused in ${HANDBACK_MS / 3600e3} h, the manager is told.`);
+          } catch (e) { log.error?.('[tester] hand-back', e.message); }
+        } else if (now() - Date.parse(refused.at) >= HANDBACK_MS && !rows.some((x) => x.kind === 'close-escalated' && x.tester === name && x.request === v.request)) {
+          try { await onCloseRefused({ tester: name, request: v.request, task: v.task, reason, since: refused.at }); out.push(write({ kind: 'close-escalated', tester: name, request: v.request, task: v.task, reason })); }
+          catch (e) { log.error?.('[tester] escalate', e.message); }
+        }
+      }
+    } finally { closing = false; }
+    return out;
+  }
+
+  // a tester's later round is done (done accepted, no suggestion open): onClose may close it. Only for a session that posted a verdict.
+  function roundDone(name) {
+    if (!String(name || '').startsWith(TESTER_PREFIX) || !read().some((x) => x.kind === 'verdict' && x.by === name)) return null;
+    return write({ kind: 'round-done', tester: name });
+  }
+
+  return { file, read, onLane, onLoaded, onDue, onHeld, onClose, roundDone, verdict, defer, runOf, doneOf };
 }

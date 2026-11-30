@@ -157,3 +157,12 @@ test('logOwnerChoice: agreeAi null without an AI pick; agreeJev for ask_owner = 
   const c = await m.logOwnerChoice({ id: 'x3', session: 's1', kind: 'yesno', owner: 'no', ai: 'yes', jev: null });
   assert.equal(c.agreeAi, false); assert.equal(c.agreeJev, null);
 });
+
+test('the saved draft flag sees a draft above a tall Claude command list, as the send hold does', async () => {
+  const popup = Array.from({ length: 22 }, (_, i) => `  /cmd-${i}      what it does`);
+  const p = ['Shall I continue with phase 2?', '✻ Baked for 1m · done 3:59 PM', RULE, '\x1b[39m❯ /co', RULE, ...popup];
+  tick('popup', 'working', ['busy'], 0);
+  tick('popup', 'done', p, 1000);
+  await settle();
+  assert.equal(m.stallOf('popup').draft, true);
+});

@@ -80,29 +80,32 @@ export function equivalentFreeOf(b, inventoryText, listText = '') {
 // A bug filed before a commit on main that names it (bug id) or shares >= 4 (or half, min 3) of its title words was possibly fixed already; no worker takes it until checked.
 // commits: [{ sha, at (ISO), subject }]. Pure. -> { sha, subject } | null
 const STOP = new Set(['with', 'from', 'that', 'this', 'when', 'after', 'before', 'fix', 'fixes', 'bug', 'error', 'returns', 'merge', 'into', 'main', 'integration', 'test', 'tests', 'feat', 'idea']);
-// Every list() compares every open bug with every newer commit (~10% of the dashboard's non-spawn JS, 2026-11-30), so each title and
-// subject is processed once. The result depends on the text alone; callers only read it. Emptied when full: texts no longer listed go.
-const TEXTS_MAX = 20000;
-const texts = new Map();
-function textOf(s) {
-  const raw = String(s || '');
-  let t = texts.get(raw);
-  if (!t) {
-    const lower = raw.toLowerCase();
-    t = { lower, words: new Set(lower.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w))) };
-    if (texts.size >= TEXTS_MAX) texts.clear();
-    texts.set(raw, t);
-  }
-  return t;
+const words = (s) => new Set(String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w) && !/^\d+$/.test(w)));
+// What a commit contributes, worked out once per commit object: redone for every open bug it blocked the server for 0.4 s a list (538 open
+// bugs x 400 commits, bug-1c1220ef).
+const commitFacts = new WeakMap();
+function factsOfCommit(c) {
+  let f = commitFacts.get(c);
+  if (!f || f.subject !== c.subject || f.when !== c.at) commitFacts.set(c, f = { subject: c.subject, when: c.at, at: Date.parse(c.at), low: String(c.subject).toLowerCase(), words: words(c.subject) });
+  return f;
+}
+// The same for a bug's title: each open one is compared again on every list. The words depend on the text alone and are only read.
+// Emptied when full, so titles no longer listed go.
+const TITLES_MAX = 20000;
+const titles = new Map();
+function titleWords(title) {
+  let w = titles.get(title);
+  if (!w) { if (titles.size >= TITLES_MAX) titles.clear(); titles.set(title, w = words(title)); }
+  return w;
 }
 export function possiblyFixedOf(b, commits) {
   if (IDEA.test(b.title)) return null;
-  const since = Date.parse(b.at), tw = textOf(b.title).words;
+  const since = Date.parse(b.at), tw = titleWords(b.title);
   for (const c of commits || []) {
-    if (!(Date.parse(c.at) > since)) continue;
-    const ct = textOf(String(c.subject));
-    if (ct.lower.includes(b.id)) return { sha: c.sha, subject: c.subject };
-    if (tw.size >= 3) { let n = 0; for (const w of tw) if (ct.words.has(w)) n++; if (n >= 4 || (n >= 3 && n >= tw.size / 2)) return { sha: c.sha, subject: c.subject }; }
+    const f = factsOfCommit(c);
+    if (!(f.at > since)) continue;
+    if (f.low.includes(b.id)) return { sha: c.sha, subject: c.subject };
+    if (tw.size >= 3) { const cw = f.words; let n = 0; for (const w of tw) if (cw.has(w)) n++; if (n >= 4 || (n >= 3 && n >= tw.size / 2)) return { sha: c.sha, subject: c.subject }; }
   }
   return null;
 }

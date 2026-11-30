@@ -1,7 +1,7 @@
 // The usage line under the dock input: context window, whole-conversation tokens with subagents, cache.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -59,6 +59,27 @@ test('the status line keeps the context window size per conversation', () => {
     assert.equal(spawnSync('cat', [join(dir, 'context-window', `${SID}.json`)], { encoding: 'utf8' }).stdout.trim(), '{"window":1000000}');
     assert.equal(run({ session_id: '../../x', context_window: { context_window_size: 5 } }).status, 0);
     assert.equal(spawnSync('ls', [join(dir, 'context-window')], { encoding: 'utf8' }).stdout.trim(), `${SID}.json`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the status line starts jq once, and one field of an unexpected shape or an empty name does not disturb the others', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ghosty-sessusage-jq-'));
+  try {
+    const bin = join(dir, 'bin'); mkdirSync(bin);
+    const jq = spawnSync('sh', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(join(bin, 'jq'), `#!/bin/sh\necho x >> '${dir}/jq-calls'\nexec '${jq}' "$@"\n`, { mode: 0o755 });
+    const run = (input) => spawnSync('bash', ['scripts/claude-statusline-ratelimits.sh'], { input, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GHOSTY_STATE_DIR: dir, GHOSTY_CLAUDE_ACCOUNT: 'default' }, encoding: 'utf8' });
+    const limits = { five_hour: { used_percentage: 'a' } };
+    const odd = run(JSON.stringify({ session_id: SID, context_window: { context_window_size: 7 }, rate_limits: limits }));
+    assert.equal(odd.stdout, 'claude\n');
+    assert.equal(readFileSync(join(dir, 'jq-calls'), 'utf8'), 'x\n');
+    const saved = JSON.parse(readFileSync(join(dir, 'claude-rate-limits.json'), 'utf8'));
+    assert.deepEqual(saved.rate_limits, limits);
+    assert.ok(Math.abs(saved.at - Date.now()) < 60_000);
+    assert.equal(readFileSync(join(dir, 'context-window', `${SID}.json`), 'utf8'), '{"window":7}\n');
+    assert.equal(run(JSON.stringify({ model: { display_name: '' }, rate_limits: {} })).stdout, '\n');   // never the saved record
+    assert.equal(run('not json').stdout, 'claude\n');
+    assert.equal(run('').stdout, '');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

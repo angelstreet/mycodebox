@@ -316,6 +316,17 @@ test('repo: explicit > endpoint > cwd repo > mycodebox; proof and possibly-fixed
   assert.ok(l.find((x) => x.repo === 'mycodebox').possiblyFixed);
 });
 
+test('possibly-fixed marks follow a commit whose subject or date changes, although each commit is only worked out once', () => {
+  const bug = { id: 'bug-memo0001', at: '2026-11-01T00:00:00Z', title: 'Dashboard freezes while listing reported problems' };
+  const commit = { sha: 'abc1234', at: '2026-11-02T00:00:00Z', subject: 'unrelated change' };
+  assert.equal(possiblyFixedOf(bug, [commit]), null);
+  commit.subject = 'dashboard freezes listing reported problems no more';
+  assert.equal(possiblyFixedOf(bug, [commit]).sha, 'abc1234');
+  assert.equal(possiblyFixedOf(bug, [commit]).sha, 'abc1234');
+  commit.at = '2026-10-31T00:00:00Z';
+  assert.equal(possiblyFixedOf(bug, [commit]), null);
+});
+
 test('possiblyFixedOf gives the same answer when its texts were processed before', () => {
   const c = (subject) => ({ sha: 'abc1234', at: '2026-11-11T00:00:00Z', subject });
   const bug = (id, title) => ({ id, title, at: '2026-11-10T00:00:00Z' });
