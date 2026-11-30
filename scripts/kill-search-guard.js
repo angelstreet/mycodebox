@@ -1,9 +1,10 @@
-// Rule (g) of scripts/session-guard-hook.js: a kill whose pids come from a search of the whole host. kill-guard.py (next to this hook)
-// reads only `killall` / `pkill`; on 2026-11-30 a tester's `for p in $(pgrep -f ..); do kill $p; done` went past it and ended other
-// sessions' test processes (its own cwd filter matched theirs too). Refused: one command holding BOTH a host-wide search (pgrep, pidof,
-// `ps | grep/awk`, a /proc glob) and a kill of pids it does not spell out (`$p`, `$(..)`, `xargs kill`). A filter inside the loop does
-// not count: the guard cannot tell a right ownership check from a wrong one. So: list first, check, then `kill <pid>` by number.
-// Also refused: an unscoped `pkill` that kill-guard.py misses behind `do`, `then` or `bash -c`.
+// Rule (g) of scripts/session-guard-hook.js: every kill rule of the shared host, tested here.
+// Refused: `killall`, and a `pkill` not tied to a parent or session whose patterns are not all paths (2026-10-20: `pkill -f "node --test"`
+// ended the integration lane's run). The untracked ~/.claude/hooks/kill-guard.py holds these two as well and stays wired as a backup.
+// Also refused (2026-11-30: a tester's `for p in $(pgrep -f ..); do kill $p; done` ended other sessions' test processes, past its own cwd
+// filter): one command holding BOTH a host-wide search (pgrep, pidof, `ps | grep/awk`, a /proc glob) and a kill of pids it does not spell
+// out (`$p`, `$(..)`, `xargs kill`). A filter inside the loop does not count: the guard cannot tell a right ownership check from a wrong
+// one. So: list first, check, then `kill <pid>` by number.
 // Not a sandbox: it reads the Bash command, not what a script file runs, nor pids carried over from an earlier command.
 import { basename } from 'node:path';
 import { shellSegments } from './live-checkout-guard.js';
@@ -14,7 +15,12 @@ function commands(cmd, depth = 0, out = []) {
   const { outer, scripts } = splitHeredocs(cmd);
   const inner = (text) => { if (depth < 3) commands(String(text).replace(/\0/g, '$'), depth + 1, out); };
   for (const { words, op } of shellSegments(outer)) {
-    const [first, ...args] = noRedirects(unwrap(words, (name, value) => out.push({ assign: name, value })));
+    const assign = (name, value) => out.push({ assign: name, value });
+    let [first, ...args] = noRedirects(unwrap(words, assign));
+    while (basename(first || '') === 'setsid') {
+      const at = args.findIndex((w) => !w.startsWith('-'));
+      [first, ...args] = at < 0 ? [] : unwrap(args.slice(at), assign);
+    }
     const bin = basename(first || '');
     out.push({ bin, args, op, words });
     if (SHELL.test(bin)) { const at = args.findIndex((w) => /^-\w*c$/.test(w)); if (at >= 0 && args[at + 1]) inner(args[at + 1]); }
@@ -25,6 +31,9 @@ function commands(cmd, depth = 0, out = []) {
   return out;
 }
 
+// `-HUP`, `-SIGSTOP`: a signal, not the -P / -s / -g option its last letter looks like
+const SIGNAL = /^-(?:SIG)?(?:HUP|INT|QUIT|ILL|TRAP|ABRT|BUS|FPE|KILL|USR1|SEGV|USR2|PIPE|ALRM|TERM|CHLD|CONT|STOP|TSTP|TTIN|TTOU|URG|XCPU|XFSZ|VTALRM|PROF|WINCH|IO|PWR|SYS)$/;
+
 // pgrep / pkill words -> { scoped: tied to a parent, session or group, patterns }
 function selection(args) {
   const patterns = [];
@@ -32,6 +41,7 @@ function selection(args) {
   for (let i = 0; i < args.length; i++) {
     const w = args[i];
     if (w === '--') { patterns.push(...args.slice(i + 1).filter((x) => x !== ')')); break; }
+    if (SIGNAL.test(w)) continue;
     if (/^--(?:parent|session|pgroup)(?:=|$)/.test(w) || /^-[a-zA-Z]*[Psg](?:\d|\$|$)/.test(w)) { scoped = true; if (/[Psg]$|^--\w+$/.test(w)) i++; }
     else if (/^-[a-zA-Z]*[duUGtrF]$/.test(w)) i++;   // an option with its value in the next word
     else if (!w.startsWith('-') && w !== ')') patterns.push(w);
@@ -42,6 +52,23 @@ function selection(args) {
 // a path that is this session's: its folder, `$PWD`, or a checkout under a home folder. A shared prefix like /tmp/lane-state- is not
 const ownPath = (text, cwd) => /\$\{?PWD\b|\$\(pwd\b/.test(text) || (cwd.length > 1 && text.includes(cwd)) || /\/home\/[\w.-]+\/[\w.-]+/.test(text.replace(/\0/g, '$'));
 
+// `$W`, `${W}` -> the value, for the variables in `vars`. A single-quoted `$` (\0 here) stays text, as in the shell
+const expand = (text, vars) => text.replace(/\$(?:\{(\w+)\}|(\w+))/g, (all, a, b) => vars.get(a || b) ?? all);
+
+// the variables that, before command `end`, hold only this session's folder: `W=/home/u/wt; pgrep -f "$W/x"`
+function ownVars(list, end, cwd) {
+  const vars = new Map(), other = new Set();
+  for (const { assign, value, bin, args } of list.slice(0, end)) {
+    if (assign) { const v = expand(value, vars); if (ownPath(v, cwd)) vars.set(assign, v); else other.add(assign); }
+    else if (bin === 'for') other.add(args[0]);
+    else if (bin === 'read') for (const w of args) other.add(w);
+  }
+  for (const name of other) vars.delete(name);   // set to anything else anywhere before: not provably its own
+  // `$(..)` commands come last in `list`, so the text decides too: used before it is first set, it was something else (or empty) there
+  for (const name of vars.keys()) { const used = list.text.search(new RegExp(`\\$\\{?${name}\\b`)); if (used >= 0 && used < list.text.search(new RegExp(`\\b${name}=`))) vars.delete(name); }
+  return vars;
+}
+
 // -> the host-wide search (text) | null
 function hostSearch(list, cwd) {
   for (let i = 0; i < list.length; i++) {
@@ -50,7 +77,7 @@ function hostSearch(list, cwd) {
     if (bin === 'pgrep') {
       const { scoped, patterns } = selection(args);
       // `$(pgrep -f "$(pwd)/x")`: the splitter cuts at the inner `)`, so the whole word list is read for the path
-      if (!scoped && !ownPath(args.join(' '), cwd)) return `pgrep ${patterns.join(' ')}`.trim();
+      if (!scoped && !ownPath(expand(args.join(' '), ownVars(list, i, cwd)), cwd)) return `pgrep ${patterns.join(' ')}`.trim();
     } else if (bin === 'pidof') return `pidof ${args.join(' ')}`;
     else if (bin === 'ps' && op === '|' && !args.some((w) => /^(?:--(?:ppid|pid|sid)\b|-?[a-zA-Z]*[ps]$|-[ps]\d)/.test(w))) {
       let text = '', matches = false;
@@ -58,7 +85,7 @@ function hostSearch(list, cwd) {
         const next = list[j + 1];
         if (/^(?:grep|egrep|fgrep|rg|awk|sed)$/.test(next.bin)) { matches = true; text += ` ${next.args.join(' ')}`; }
       }
-      if (matches && !ownPath(text, cwd)) return 'ps | grep';
+      if (matches && !ownPath(expand(text, ownVars(list, i, cwd)), cwd)) return 'ps | grep';
     }
     if (words?.some((w) => /^\/proc\/(?:\*|\[0-9\])/.test(w))) return 'a /proc/[0-9]* scan';
   }
@@ -81,14 +108,17 @@ function unnamedKill(list) {
   return null;
 }
 
-// -> { kill, search } | { pkill } | null
+// -> { kill, search } | { pkill } | { killall } | null
 export function killFromSearch(cmd, { cwd = '' } = {}) {
-  if (!/\b(?:kill|pkill)\b/.test(cmd)) return null;
-  const list = commands(cmd);
-  for (const { bin, args } of list) {
+  if (!/\b(?:kill|pkill|killall)\b/.test(cmd)) return null;
+  const text = String(cmd).replace(/\b(\w+)=("?)\$\(pwd\)\2/g, '$1=$$PWD');   // `W=$(pwd)`: the splitter would lose the assignment
+  const list = Object.assign(commands(text), { text });
+  for (let i = 0; i < list.length; i++) {
+    const { bin, args } = list[i];
+    if (bin === 'killall') return { killall: `killall ${args.join(' ')}`.trim() };
     if (bin !== 'pkill') continue;
-    const { scoped, patterns } = selection(args);
-    if (!scoped && !(patterns.length && patterns.every((p) => p.includes('/')))) return { pkill: `pkill ${args.join(' ')}` };
+    const { scoped, patterns } = selection(args), vars = ownVars(list, i, cwd);
+    if (!scoped && !(patterns.length && patterns.every((p) => expand(p, vars).includes('/')))) return { pkill: `pkill ${args.join(' ')}`.trim() };
   }
   const kill = unnamedKill(list), search = kill && hostSearch(list, cwd);
   return search ? { kill, search } : null;

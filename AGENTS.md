@@ -135,8 +135,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   The guard requires a fresh successful deploy snapshot and refuses unknown or active deployment state.
 - Kill only your own processes: `kill <pid>`, `pkill -P <your pid>`, or a pattern naming your own worktree path. Never
   `killall` or `pkill -f "node --test"`-style patterns: the host is shared, and on 2026-10-20 one killed the
-  integration lane's test run. Claude hooks on codebox (`~/.claude/hooks/kill-guard.py`, and the
-  `kill-search` rule of `scripts/session-guard-hook.js`) refuse them. A kill of pids found by a host-wide search is refused too
+  integration lane's test run. Claude hooks on codebox (the `kill-search`
+  rule of `scripts/session-guard-hook.js`, and `~/.claude/hooks/kill-guard.py` as its backup) refuse them. A kill of pids found by a host-wide search is refused too
   (`for p in $(pgrep ...); do kill $p`, even with a filter in the loop): list, check each pid is yours, then `kill <pid>` by number.
 - Never write work-in-progress into the live checkout (`~/ghosty-sessions`): it blocks deploys and risks committing
   secrets. Work in a worktree.
@@ -214,7 +214,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   session's suggestions; any other non-owner sender still gets 409. The starter raises what only the owner can answer in its own STATUS line. Starter gone:
   the next live session up the chain, else the manager for a chain the manager started, else the owner (today's route). A stop the starter
   does not answer within 30 min, or that cannot be typed into its pane, takes that route once (`starter-pending.json` keeps it over a restart). A starter
-  never answers a person-only confirm (`user_ok`) or a hard-floor item for its child: it raises it to the owner from its own session.
+  never answers a person-only confirm (`user_ok`) or a hard-floor item for its child: it raises it to the owner from its own session (a permission
+  prompt or a person-only confirm: `/api/send` refuses any agent's answer with 409).
   [REFERENCE](docs/REFERENCE.md#sessions-an-agent-session-started-owner-2026-11-30).
 - Owner-reported bug queues are drained, not negotiated (owner, 2026-10-21): work every reported problem through to
   shipped without stopping to ask "which one next?". Keep the queue explicit, rank it yourself, and take the fixes one

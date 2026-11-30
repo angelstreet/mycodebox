@@ -157,6 +157,7 @@ import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from 
 import { sessionCapConfig, capState, countWorking, cbsessionStartTimeoutMs } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
+import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -1510,16 +1511,10 @@ const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => refle
   onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) { noteReadyToClose(name); testerWorker.roundDone(name); } if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
 // Sessions the manager started (manager-owned.js, owner 2026-11-26): their questions and suggestions are the manager's, never the owner's.
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
-// A spawner counts while it is a local agent session that runs now (a Mac row has no pane to type into).
-// `latest` is cleared by any action (session-meta, create, kill, hook) until the next poll: read the last poll then, or a live starter counts as gone (tester, T-261130-560255).
-let firstPollLive = null;   // until the first poll ends there is no status to read: the sessions that poll found with a running pane
-const liveAgentSession = (n) => {
-  if (remote.owns(n)) return false;
-  const polled = latest || lastPolled;
-  if (!polled) return !!firstPollLive?.has(n);
-  const st = polled.status?.[n];
-  return !!st?.agent && st.state !== 'offline' && st.state !== 'dead';
-};
+// A spawner counts only while an AI agent runs in its pane (suggestion 1): a plain terminal takes the typed question into its shell. A Mac row
+// has no pane to type into. The processes decide, not the screen: an agent that exited leaves its text there.
+let agentPanes = new Set();   // set by each poll before its rows, so the first one after a start and a cleared `latest` need no older status
+const liveAgentSession = (n) => !remote.owns(n) && agentPanes.has(n);
 const managerOwnedFn = () => (managerOwnedImpl ||= createManagerOwned({ stateDir: STATE_DIR, history, startedBy: (n) => sessionMeta.startedBy(n), managers: loadManagerSessions, live: liveAgentSession }));
 // today's route, as if no spawner were live: the manager for a chain it started, else the owner (a stop that fell back from its starter)
 let managerOwnedGoneImpl = null;
@@ -1881,6 +1876,16 @@ async function whoSends(req, body) {
   const claimed = senderOf(req.headers, body), found = await localSender(req.socket, { tmux: TMUX });   // while the caller still waits for its answer
   const by = recordedSender(claimed, found, { managers: loadManagerSessions() });
   return { by, sender: { ...(found ? { from: found.session } : {}), ...(by !== claimed ? { claimed } : {}) } };
+}
+// A permission prompt or a person-only confirm is the owner's: no agent (starter, manager, peer) answers it through the API (person-only.js).
+async function guardPersonOnly(req, session, by, payload) {
+  if (fromOwnerUi(req, by)) return;
+  const st = (latest || lastPolled)?.status?.[session];
+  const what = permissionPrompt(await capturePane(session, 60).catch(() => ''))
+    || (st?.state === 'waiting' && answersConfirm(st.stall?.question, payload) ? 'a person-only confirm' : null);
+  if (!what) return;
+  logEvent({ type: 'send-refused', session, by, reason: what });
+  throw httpError(409, personOnlyRefusal(session, what));
 }
 function guardOwnerChoice(req, session, by, payload) {
   const open = suggestions.openOf(session);
@@ -2386,7 +2391,8 @@ async function pollOnce() {
   const [sessions, panes, table] = await Promise.all([listSessions(), listPanes(), processTable()]);
   const now = Date.now();
   const sessionNames = sessions.map((x) => x.name);
-  if (!lastPolled) firstPollLive = new Set(sessionNames.filter((n) => !panes.get(n)?.dead));   // known before any row asks for its starter
+  // known before any row asks for its starter. An empty process list is a failed `ps`: keep the last one, or every starter counts as gone
+  if (table.args.size) agentPanes = new Set(sessionNames.filter((n) => { const p = panes.get(n); return p && !p.dead && agentFromTree(p.pid, table); }));
   const status = {};
   const firstStart = history.firstStarts();
   const changedSessions = [];
@@ -3341,6 +3347,7 @@ async function sendMany(sessions, payload, req) {
     try {
       if (!(await sessionExists(session))) { results[idx] = { session, ok: false, error: 'no such session' }; return; }
       await assertAgentPane(session, by);
+      await guardPersonOnly(req, session, by, payload);
       const mine = guardOwnerChoice(req, session, by, payload);
       requireFinalWord(session, by, mine);
       const out = mine.key !== undefined
@@ -3856,6 +3863,7 @@ async function handleHttp(req, res) {
       if (remote.owns(session)) return json(res, 200, answerRemote(req, session, by, payload));
       if (!(await sessionExists(session))) throw httpError(404, 'no such session');
       await assertAgentPane(session, by);
+      await guardPersonOnly(req, session, by, payload);
       const asked = payload;
       payload = guardOwnerChoice(req, session, by, payload);
       requireFinalWord(session, by, payload);
