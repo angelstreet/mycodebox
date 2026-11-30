@@ -29,15 +29,16 @@ import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName } from '/platforms.js';
-import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
+import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
-import { isOwnersTurn, unattachedAsks, needsOwnerNow } from '/ask-model.js';
+import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
 import { reloadGuard } from '/sw-update.js';
+import { buildStep } from '/build-reload.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
 import * as hv from '/history-view.js';
 import { linkFilePaths, linkUrls } from '/file-links.js';
@@ -266,9 +267,9 @@ const readyChipHtml = (n) => {
 const prioBadgeHtml = (n) => `<button class="prio ${prioOf(n)}" data-prio="${escapeHtml(n)}" aria-label="Priority ${prioOf(n)}, tap to change" title="Priority ${prioOf(n)}">${prioOf(n)}</button>${readyChipHtml(n)}`;
 // Visual state: a session blocked on a deploy shows purple ('deploy'); a live needs-you prompt always wins.
 // Pure helper lives in /state.js so the top-bar summary and the status filter can reuse it.
-const vstateOf = (name) => displayStateOf(name, state.status);
+const vstateOf = (name) => shownState(name, state.status, state.sessions, state.ownerAsks);   // the one colour rule (ask-model.js shownState)
 // what the lists show: a session whose stop needs the owner (the NEEDS YOU strip / answer popup) reads as 'waiting' everywhere, so the lists and the strip agree
-const listStateOf = (name) => (needsOwnerNow(name, state.status, state.sessions, state.ownerAsks) ? 'waiting' : displayStateOf(name, state.status));
+const listStateOf = vstateOf;
 const deployWaitTip = (name) => state.status[name]?.deployWait?.text || '';
 const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
 // filter bar: open by default on desktop, hidden by default on phones; the first tap on the funnel makes it your choice
@@ -1106,6 +1107,7 @@ function connectStatus() {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === 'status') {
+        onBuild(msg.build);
         state.status = msg.status;
         closeStale();
         for (const [name, e] of state.terms) {
@@ -2496,6 +2498,7 @@ function buildCell(s) {
       <span class="mv" title="Move card">
         <button data-dir="left" aria-label="Move left">${icon('chevron-left', 13)}</button><button data-dir="up" aria-label="Move up">${icon('chevron-up', 13)}</button><button data-dir="down" aria-label="Move down">${icon('chevron-down', 13)}</button><button data-dir="right" aria-label="Move right">${icon('chevron-right', 13)}</button>
       </span>
+      <span class="age"></span>
       <span class="stw"></span>
       <span class="pp hidden">paused</span>
       <button class="pz" aria-label="Pause session" title="Pause (Esc, then hold)">${icon('pause', 14)}</button>
@@ -2784,6 +2787,7 @@ function syncCell(cell) {
   const sk = s + '|' + deployWaitTip(n);
   if (stw.dataset.s !== sk) { stw.dataset.s = sk; stw.innerHTML = stateBadgeHtml(n); }
   else stw.querySelector('.st').textContent = badgeText(n);
+  paintAge(cell.querySelector('.age'), n);
   syncAsk(cell, n);
   syncManagerWhy(cell.querySelector('.mwhy'), n);
   syncAutoPill(cell.querySelector('.apill'), n);
@@ -2855,12 +2859,24 @@ function headMetaHtml(n) {
 function fitProj(cell) {
   const multi = cell.parentElement === els.gridPane && !els.gridPane.classList.contains('size-1');
   const name = cell.querySelector('.h .name'), pj = cell.querySelector('.h .proj');
-  cell.classList.remove('proj-off');
+  cell.classList.remove('proj-off', ...HEAD_STEPS);
+  fitHead(cell);
   if (!multi || !name || !pj || !pj.innerHTML) return;
   const cut = (e) => e.scrollWidth > e.clientWidth + 1;
   if (cut(name) || cut(pj) || [...pj.children].some(cut)) cell.classList.add('proj-off');
 }
 window.addEventListener('resize', () => { for (const c of els.gridPane.children) fitProj(c); });
+// The single card on a computer: when its header runs short, drop the model, then the project chip, then the age, so the
+// session name stays readable and no button leaves the card.
+const HEAD_STEPS = ['hd-1', 'hd-2', 'hd-3'];
+function fitHead(cell) {
+  const h = cell.querySelector('.h'), name = h?.querySelector('.name');
+  if (!name || cell.parentElement !== els.cardPane || window.innerWidth <= 720) return;
+  const short = () => name.scrollWidth > name.clientWidth + 1
+    || [...h.querySelectorAll('button')].some((b) => b.offsetWidth && b.getBoundingClientRect().right > h.getBoundingClientRect().right + 1);
+  for (const step of HEAD_STEPS) { if (!short()) return; cell.classList.add(step); }
+}
+new ResizeObserver(() => { for (const c of els.cardPane.querySelectorAll('.cell')) fitProj(c); }).observe(els.cardPane);   // the side panel changes the width without a window resize
 // Centre label of a card header: project · branch · worktree.
 function projHtml(n) {
   const st = state.status[n] || {};
@@ -3549,8 +3565,19 @@ function syncAll() {
   syncDock();
 }
 
+// The single card's header: how long the session has been open, from its first open (shown on a computer only, style.css).
+function paintAge(el, n) {
+  if (!el) return;
+  const at = (state.status[n] || {}).openedAt;
+  const text = at ? fmtAge((Date.now() - at) / 1000) : '';
+  if (el.textContent === text) return;
+  el.textContent = text;
+  el.title = at ? `open since ${new Date(at).toLocaleString()} (reopens included)` : '';
+}
+
 // Elapsed timers tick locally between server updates.
 function tickClock() {
+  for (const el of document.querySelectorAll('#cardPane .cell[data-session] .age')) paintAge(el, el.closest('.cell').dataset.session);
   for (const el of document.querySelectorAll('#deployBanner [data-since]')) el.textContent = fmtDur((Date.now() - Number(el.dataset.since)) / 1000);
   for (const el of document.querySelectorAll('.apill [data-at]')) el.textContent = autoLeft(Number(el.dataset.at));
   for (const el of document.querySelectorAll('.stw[data-s] .st')) {
@@ -6461,42 +6488,52 @@ async function promptInstall() {
   if (choice?.outcome === 'accepted') toast('installing…');
 }
 
+// ---------- reload onto new code ----------
+// A new service worker, or a deploy that changed the served files (/ws/status `build`, public/build-reload.js), reloads the page ONCE,
+// unless the owner is typing or has a popup Reply open: then a toast, and the reload on tap.
+let swReloading = false;             // guard against reload loops (controllerchange can fire more than once)
+let swReloadToast = null;              // the persistent "New version — tap to reload" toast element
+function showReloadToast() {
+  if (swReloadToast) return;
+  const el = document.createElement('button');
+  el.type = 'button';
+  el.className = 'toast-reload';
+  el.style.cssText = 'position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:9999;background:#222;color:#fff;border:none;border-radius:8px;padding:8px 14px;font:13px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:.95';
+  el.textContent = 'New version — tap to reload';
+  el.setAttribute('aria-label', 'New version available, tap to reload');
+  el.onclick = () => { el.remove(); swReloadToast = null; swReloading = true; window.location.reload(); };
+  document.body.appendChild(el);
+  swReloadToast = el;
+}
+function tryReload() {
+  if (swReloading) return;
+  const inputEl = els.sendInput;
+  const inputText = inputEl ? inputEl.value : '';
+  const inputFocused = !!inputEl && document.activeElement === inputEl;
+  const popupEl = document.getElementById('askPopup');
+  // "Popup Reply open" = the popup is visible (not hidden/minimised). The popup uses the
+  // 'hidden' class when minimised; offsetParent is null when display:none.
+  const popupReplyOpen = !!popupEl && !popupEl.classList.contains('hidden') && popupEl.offsetParent !== null;
+  const g = reloadGuard({ inputText, inputFocused, popupReplyOpen, coarse: window.matchMedia('(pointer: coarse)').matches });
+  if (g.shouldReload) { swReloading = true; try { sessionStorage.setItem('ghosty.buildReloadAt', String(Date.now())); } catch {} window.location.reload(); }
+  else if (g.showToast) showReloadToast();
+}
+// The files the server serves changed since this page loaded them (2026-11-30: a tab open across the owner-step fix drew a needs-owner stop teal).
+let loadedBuild = '';
+function onBuild(incoming) {
+  let lastReloadAt = 0;
+  try { lastReloadAt = Number(sessionStorage.getItem('ghosty.buildReloadAt')) || 0; } catch {}
+  const step = buildStep({ loaded: loadedBuild, incoming, lastReloadAt });
+  loadedBuild = step.loaded;
+  if (step.reload) tryReload();
+}
+
 // ---------- service worker ----------
 if ('serviceWorker' in navigator) {
   // The phone app kept running old JS after a deploy: the SW did skipWaiting + clients.claim, but
   // the page never reloaded, so the owner still saw the pre-deploy UI hours later. Poll for updates
-  // every 5 min and on every visibilitychange, and reload ONCE on controllerchange — unless the
-  // owner is typing or has a popup Reply open, in which case show a toast and reload on tap.
-  let swReloading = false;             // guard against reload loops (controllerchange can fire more than once)
-  let swReloadToast = null;              // the persistent "New version — tap to reload" toast element
+  // every 5 min and on every visibilitychange, and reload ONCE on controllerchange (tryReload above).
   const hadControllerAtLoad = !!navigator.serviceWorker.controller;   // skip the first controllerchange (the SW we just registered)
-
-  const showReloadToast = () => {
-    if (swReloadToast) return;
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'toast-reload';
-    el.style.cssText = 'position:fixed;bottom:96px;left:50%;transform:translateX(-50%);z-index:9999;background:#222;color:#fff;border:none;border-radius:8px;padding:8px 14px;font:13px/1.2 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:.95';
-    el.textContent = 'New version — tap to reload';
-    el.setAttribute('aria-label', 'New version available, tap to reload');
-    el.onclick = () => { el.remove(); swReloadToast = null; swReloading = true; window.location.reload(); };
-    document.body.appendChild(el);
-    swReloadToast = el;
-  };
-
-  const tryReload = () => {
-    if (swReloading) return;
-    const inputEl = els.sendInput;
-    const inputText = inputEl ? inputEl.value : '';
-    const inputFocused = !!inputEl && document.activeElement === inputEl;
-    const popupEl = document.getElementById('askPopup');
-    // "Popup Reply open" = the popup is visible (not hidden/minimised). The popup uses the
-    // 'hidden' class when minimised; offsetParent is null when display:none.
-    const popupReplyOpen = !!popupEl && !popupEl.classList.contains('hidden') && popupEl.offsetParent !== null;
-    const g = reloadGuard({ inputText, inputFocused, popupReplyOpen, coarse: window.matchMedia('(pointer: coarse)').matches });
-    if (g.shouldReload) { swReloading = true; window.location.reload(); }
-    else if (g.showToast) showReloadToast();
-  };
 
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' })

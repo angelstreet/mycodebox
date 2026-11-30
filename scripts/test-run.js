@@ -3,16 +3,18 @@
 // V2_BASE_SHA to the target before the merge); the full suite runs once a day on main (scripts/full-suite-check.js,
 // a daily check). At most TEST_SLOTS (default 2) big runs share the host at once. Five full suites at once
 // on 6 cores made each 3-5x slower and timed tests out, so the extra runs bought nothing.
-//   npm test                         changed-only vs V2_BASE_SHA, else merge-base with origin/main (falls back to full)
+//   npm test                         changed-only vs V2_BASE_SHA, else the main commit being merged, else merge-base with
+//                                    origin/main (falls back to full)
 //   TEST_SCOPE=full npm test         the whole suite (npm run test:full)
 //   npm test -- test/a.test.js ...   exactly these files
+// A change under claude-plugin/<name>/ also runs that plugin's own tests (`claude plugin test`), which node cannot run.
 // A run of BIG_RUN files or more waits for a ticket: a slot file in TEST_SLOT_DIR holding the owner's pid, freed on
 // exit, taken over when that pid is dead. Waiting runs other than the lane's take turns in the order they came. The last ticket is the integration lane's (TEST_LANE=1, set by the lane for the
 // run of a request's turn): every other run shares the first TEST_SLOTS-1, so the lane never waits behind one (2026-11-30:
 // it waited up to 481 s a run). The cap on big runs is unchanged.
 // Each run gets its own TMPDIR, removed on exit: the tests' mkdtemp dirs were never cleaned and ~99k piled up in /tmp.
 import { execFileSync, spawn } from 'node:child_process';
-import { readdirSync, readFileSync, readlinkSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -66,13 +68,59 @@ export function select(changed, all, read, browser = []) {
   return { files: all.filter((t) => picked.has(t)) };
 }
 
-function changedPaths(root) {
+// While a merge of main is not committed yet, HEAD's merge-base is still the old one, so everything new on main counted as the
+// branch's change (2026-11-30: 316 test files instead of 137). The commit being merged is the base then. A merge of anything that is
+// not on origin/main keeps the old base: what it brings in still has to be tested.
+export function changedPaths(root, env = process.env) {
   const g = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const mergingMain = () => {
+    try {
+      const head = g('rev-parse', '-q', '--verify', 'MERGE_HEAD');
+      g('merge-base', '--is-ancestor', head, 'origin/main');
+      return head;
+    } catch { return null; }   // no merge in progress, or not one of main
+  };
   try {
-    const base = process.env.V2_BASE_SHA || g('merge-base', 'HEAD', 'origin/main');
+    const base = env.V2_BASE_SHA || mergingMain() || g('merge-base', 'HEAD', 'origin/main');
     const out = [g('diff', '--name-only', '--no-renames', base), g('ls-files', '--others', '--exclude-standard')].join('\n');
     return { base: base.slice(0, 8), changed: [...new Set(out.split('\n').filter(Boolean))] };
   } catch { return { base: null, changed: null }; }
+}
+
+// The plugin folders a change touches that have tests of their own. 2026-11-30: nothing ran them, so a test that times out reached main.
+export function pluginsOf(changed, root) {
+  const hasTests = (d) => { try { return readdirSync(path.join(root, d)).some((f) => /\.test\.tsx?$/.test(f)); } catch { return false; } };
+  const dirs = (changed || []).map((f) => /^claude-plugin\/[^/]+(?=\/)/.exec(f)?.[0]).filter(Boolean);
+  return [...new Set(dirs)].sort().filter(hasTests);
+}
+// CLAUDE_BIN, else PATH, else ~/.local/bin: the lane's service PATH does not have the folder Claude Code installs into.
+export function findClaude(env) {
+  if (env.CLAUDE_BIN) return existsSync(env.CLAUDE_BIN) ? env.CLAUDE_BIN : null;
+  const dirs = [...String(env.PATH || '').split(path.delimiter), env.HOME && path.join(env.HOME, '.local/bin')];
+  return dirs.filter(Boolean).map((d) => path.join(d, 'claude')).find((f) => existsSync(f)) || null;
+}
+export const PLUGIN_TIMEOUT_MS = 180000;
+// -> exit code. Without Claude Code (a cloud VM, another machine) the tests are skipped and said so; in the lane that is a failure.
+export async function runPlugins(root, dirs, { env, lane = false, out = process.stdout, timeoutMs = PLUGIN_TIMEOUT_MS } = {}) {
+  const bin = findClaude(env);
+  let code = 0;
+  for (const dir of dirs) {
+    if (!bin) {
+      out.write(`test-run: plugin tests of ${dir} ${lane ? 'cannot run' : 'SKIPPED, not checked'}: no claude command (CLAUDE_BIN, PATH, ~/.local/bin)\n`);
+      if (lane) code = 1;
+      continue;
+    }
+    out.write(`test-run: claude plugin test ${dir}\n`);
+    const child = spawn(bin, ['plugin', 'test', dir], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs });
+    // handled while it runs: the node phase's handlers are still on, so a signal would otherwise be swallowed
+    const stops = ['SIGINT', 'SIGTERM', 'SIGHUP'].map((sig) => [sig, () => child.kill(sig)]);
+    for (const [sig, stop] of stops) process.on(sig, stop);
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (d) => out.write(d));
+    const [c, signal] = await new Promise((r) => { child.on('error', (e) => { out.write(`${e.message}\n`); r([1, null]); }); child.on('close', (...a) => r(a)); });
+    for (const [sig, stop] of stops) process.off(sig, stop);
+    if (c !== 0) { out.write(`test-run: plugin tests of ${dir} FAILED (${signal ? `ended by ${signal}` : `exit ${c}`})\n`); code = 1; }
+  }
+  return code;
 }
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -188,26 +236,7 @@ export async function endLeftovers(dir, { graceMs = 1000 } = {}) {
   return found.length;
 }
 
-async function main() {
-  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const all = tests(root);
-  const args = process.argv.slice(2).filter((a) => a !== '--');
-  let files, why;
-  if (args.length) { files = args; why = 'files given'; }
-  else if (process.env.TEST_SCOPE === 'full') { files = all; why = 'TEST_SCOPE=full'; }
-  else {
-    const { base, changed } = changedPaths(root);
-    const s = select(changed, all, (t) => readFileSync(path.join(root, t), 'utf8'), browserFiles(root));
-    if (s.full) { files = all; why = `full: ${s.full}`; }
-    else { files = s.files; why = `changed-only vs ${base}; the full suite runs daily on main`; }
-  }
-  const scope = `${files.length} of ${all.length} test files (${why})`;
-  console.log(`test-run: ${scope}`);
-  if (!files.length) return 0;
-  // not handed on: a run started from inside a test is not the lane's turn
-  const { TEST_LANE, ...env } = process.env;
-  const release = files.length >= BIG_RUN ? await ticket({ lane: laneRun(process.env) }) : () => {};
-  const tmp = mkdtempSync(path.join(os.tmpdir(), 'gtr-'));   // short: unix socket paths under it must stay < 104 chars; distinct so health-watch can sweep it
+async function runNode(root, files, env, tmp) {
   // node writes to a file, which we forward: with --test-force-exit its writes still queued on a pipe are lost at exit, and with them
   // the failure list and the totals (2026-11-29: a red lane run named no failing test). Each file's own results: test-blocking-stdio.js
   const outFile = path.join(tmp, 'test-run.out');
@@ -215,13 +244,39 @@ async function main() {
   const forward = follow(outFile, process.stdout);
   const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', '--test-concurrency=3', '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
    
-    { cwd: root, stdio: ['inherit', outFd, outFd], env: { ...env, TMPDIR: tmp } });
+    { cwd: root, stdio: ['inherit', outFd, outFd], env });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
   let killedBy = null;
   const code = await new Promise((r) => child.on('exit', (c, s) => { killedBy = s; r(c ?? (s ? 1 : 0)); }));
   closeSync(outFd);
   await forward.end();
   if (killedBy) console.log(`test-run: the test runner was ended by ${killedBy}: its output stops where it was`);
+  return code;
+}
+
+async function main() {
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const all = tests(root);
+  const args = process.argv.slice(2).filter((a) => a !== '--');
+  let files, why, plugins = [];
+  if (args.length) { files = args; why = 'files given'; }
+  else if (process.env.TEST_SCOPE === 'full') { files = all; why = 'TEST_SCOPE=full'; }
+  else {
+    const { base, changed } = changedPaths(root);
+    plugins = pluginsOf(changed, root);
+    const s = select(changed, all, (t) => readFileSync(path.join(root, t), 'utf8'), browserFiles(root));
+    if (s.full) { files = all; why = `full: ${s.full}`; }
+    else { files = s.files; why = `changed-only vs ${base}; the full suite runs daily on main`; }
+  }
+  const scope = `${files.length} of ${all.length} test files (${why})${plugins.length ? ` + plugin tests of ${plugins.join(', ')}` : ''}`;
+  console.log(`test-run: ${scope}`);
+  if (!files.length && !plugins.length) return 0;
+  // not handed on: a run started from inside a test is not the lane's turn
+  const { TEST_LANE, ...env } = process.env;
+  const release = files.length >= BIG_RUN ? await ticket({ lane: laneRun(process.env) }) : () => {};
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'gtr-'));   // short: unix socket paths under it must stay < 104 chars; distinct so health-watch can sweep it
+  let code = files.length ? await runNode(root, files, { ...env, TMPDIR: tmp }, tmp) : 0;
+  if (plugins.length && await runPlugins(root, plugins, { env: { ...env, TMPDIR: tmp }, lane: laneRun(process.env) })) code ||= 1;
   const left = await endLeftovers(tmp);
   if (left) console.log(`test-run: ended ${left} process(es) the tests left running`);
   release();

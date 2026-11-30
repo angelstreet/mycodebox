@@ -155,7 +155,7 @@ import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
 import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen } from './final-accept.js';
+import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
@@ -166,7 +166,7 @@ import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines,
 import { liveState } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
 import { createLastSend } from './last-send.js';
-import { createSendJournal, otherPaste, promptDraft, typedDraft, queueEventOf, tellUnsent } from './send-journal.js';
+import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
 import { checksSkip, noticeSkip, itemSession, managerSkip, managerSkipEvent } from './check-guard.js';
 import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
@@ -194,6 +194,7 @@ import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
+import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
@@ -281,6 +282,7 @@ const TICK_MS = Number(process.env.TICK_MS || 1000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
+const frontendBuild = createFrontendBuild({ dir: PUBLIC_DIR });
 
 // HTTPS support. If both TLS_KEY and TLS_CERT exist, we listen on TLS too.
 // Self-signed is fine on a Tailscale tailnet — the phone accepts the cert once.
@@ -1398,6 +1400,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
     body: `${a.part.repo} ${a.part.branch}: ${a.part.state}${a.part.reason ? `, ${a.part.reason}` : ''}. It looks abandoned: ${a.why}. The tester of ${a.request} may hold "Done when" lines for it. If it will still come, leave it (developer: ${a.developer || 'unknown'}). If it never will: ${a.command}. Nothing is released by itself.`.slice(0, 1800) }),
   eventsOf: (task) => tasks.history(task),
   reopen: reopenTask,
+  newWork: (session, why) => reopenFinal(session, 'tester', why),
   record: (task, kind, data) => tasks.record(task, kind, data),
   deferredOf: (task) => tasks.deferred(task),
   everDeferred: (task) => tasks.everDeferred(task),
@@ -2217,6 +2220,7 @@ async function pollOnce() {
   const now = Date.now();
   const sessionNames = sessions.map((x) => x.name);
   const status = {};
+  const firstStart = history.firstStarts();
   const changedSessions = [];
   await turnMeter.refresh();
   await pool(sessions, CONCURRENCY, async (s) => {
@@ -2254,7 +2258,8 @@ async function pollOnce() {
     if (sentAt && t.ackFor !== sentAt) { t.ackFor = sentAt; t.ackAt = null; }
     if (sentAt && t.ackAt == null && paneChanged && now > sentAt) t.ackAt = now;
 
-    const plain = offline ? [] : plainLines(pane);
+    const screen = offline ? pane : withoutCommandList(pane);   // Claude's tall command list under the box is cut: the readers below see the turn above it
+    const plain = offline ? [] : plainLines(screen);
     const tail = plain.filter((l) => l.trim()).slice(-15);
     const tailText = tail.join('\n');
     const ag = (!offline && agentFromTree(p.pid, table)) || (!offline && agentFromText(tailText)) || null;
@@ -2347,7 +2352,7 @@ async function pollOnce() {
     const scriptBusy = !offline && scriptBusyOf(p.pid, table) && !interactiveAgentOf(p.pid, table);
     const apiKeyBilling = !offline && apiKeyBillingOf(p.pid, table);
     if (!offline) {
-      observe({ name: s.name, state, agent, plain, raw: pane.split('\n').slice(0, plain.length), changed: paneChanged || t.prevObserved !== state, realWork: spinning,
+      observe({ name: s.name, state, agent, plain, raw: screen.split('\n').slice(0, plain.length), changed: paneChanged || t.prevObserved !== state, realWork: spinning,
         project: meta.project ?? null, cwd: meta.cwd || null, lastSendAt: sentAt, lastSendText: lastSendText.get(s.name) ?? null, now,
         scriptBusy,
         // a quiet reporter still holds the finished turn (turnForStop); the rest keeps the LIVE_MS window
@@ -2364,8 +2369,10 @@ async function pollOnce() {
     // a finished turn that waits for its question: the done check runs early instead of at its next 5-minute tick
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
 
+    const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));
     status[s.name] = {
       state, agent, agentCmd, waitReason,
+      ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
       ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn
@@ -4300,6 +4307,8 @@ const integrationLane = createIntegrationLane({ stateDir: STATE_DIR, mergeOptOut
     if (e?.kind !== 'step') {
       tasks.lane(r, e);
       // step 3: a deploy that failed or a merge returned after its deploy reopens the task; the lane's own message is the one wake
+      // a merge returned before any deploy reopens nothing, yet its message asks for a fix: the record goes before the wake all the same
+      if (e?.final && r.state === 'returned' && laneAsksWork(r)) reopenFinal(r.forSession || r.session, 'harness', `integration ${r.id} returned`);
       if (e?.final && (r.state === 'deploy_failed' || r.state === 'returned_after_deploy')) reopenTask(r.task, { session: r.forSession || r.session, request: r.id, cause: r.state, detail: r.reason });
       if (e?.final) testerWorker.onLane(r, e).then(() => testerWorker.onHeld(tasks.read())).catch((err) => console.error('[tester]', err.message));
       if (e?.final) codeReviewTrial.onLane(r, e).catch((err) => console.error('[code-review]', err.message));
@@ -4423,7 +4432,7 @@ server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       statusSubs.add(ws);
       if (leaseSource.peek()?.ok) ws.send(JSON.stringify(leasesPayload(leaseSource.peek())));
-      if (latest) ws.send(JSON.stringify({ type: 'status', status: latest.status }));
+      if (latest) ws.send(JSON.stringify({ type: 'status', status: latest.status, build: frontendBuild.get() }));
       if (health) ws.send(JSON.stringify({ type: 'health', health }));
       ws.send(JSON.stringify({ type: 'deploys', deploys: deployRunner.snapshot() }));
       if (credits.peek()) ws.send(JSON.stringify({ type: 'credits', credits: credits.peek() }));
@@ -4485,7 +4494,7 @@ async function tick() {
     }
     transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.
-    broadcastStatus({ type: 'status', status });
+    broadcastStatus({ type: 'status', status, build: frontendBuild.get() });   // build: an open tab reloads onto a deploy (frontend-build.js)
   } catch (err) {
     console.error('[poll]', err.message);
   }

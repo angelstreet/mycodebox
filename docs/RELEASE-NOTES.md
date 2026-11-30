@@ -8,6 +8,29 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A tester is shown where each line's work landed** — its brief lists the merges made for the task and by its developer, and names the one for a suggestion when a commit message says so, so work merged earlier is not judged missing · area: testing
 
+- **A broken reporter test can no longer slip in** — when the message reporter's files change, its own tests now run with the usual test run and before the change is merged, and a failure stops it · area: tests
+
+- **A reply that ends around a restart still reaches the dashboard** — a lost end-of-turn report, with its note on background work still running, is retried for just over a minute and ignored if anything newer has arrived · area: reporter
+
+- **Returned work reaches the manager too** — a merge returned for a fix, or a tester waiting on a returned or failed one, also lifts "accepted as final", so the session's next request for help is not lost. The "main stayed red, request it again" message is no longer dropped as a repeat · area: manager
+
+- **Fixes wait less on tests** — sessions now run only the test files they touched and leave the wider run to the integration lane; running tests while a merge of main is still uncommitted no longer counts everything new on main as the branch's change · area: tests
+
+- **A session that needs you is red everywhere, also in a tab left open** — an open dashboard tab kept the code it loaded until the app shell itself changed, so a fixed needs-you colour still showed teal hours later; a tab now reloads by itself after a deploy. Every surface now takes its colour from one rule, and a stop that asks you to pay for something counts as yours · area: needs-you
+
+- **A message that arrives around a restart still delays the summary reminder** — when a session's report of an incoming message was lost, including in the 30 seconds of quiet after a failed report, it is now retried for just over a minute · area: reporter
+
+- **A finished session no longer reads idle while Claude's command list is open** — with a tall list under the box the dashboard lost the finished turn, its status line and the saved draft flag; the list is now left out when the screen is read · area: dashboard
+- **A branch's own fault is no longer called "main is red" when main is broken at another step** — for a check made of several steps, the lane now compares which step failed on the branch and on main. The notice for a single failing test also reads correctly · area: integration lane
+
+- **Code built by a tester now gets its own test** — when a testing session builds an approved improvement, a different session checks it, and the builder stays open until that check is in; ordinary testing is still not tested again · area: testing
+
+- **The single card's header keeps the session name on a narrower window** — it drops the model, then the project, then the age when short of room, and the side panel now needs a window of 1200 px, so no header button is pushed off the card · area: dashboard
+
+- **No more overlap warning for VirtualPyTest's release note** — the lane keeps both sessions' entries in that file too, so sharing it alone no longer counts · area: overlap-guard
+
+- **A single card says how long its session has been open** — on a computer, the header of the one open card shows the age from the session's first open, and a reopen under the same name (fresh context, account move, crash resume) does not reset it · area: dashboard
+
 - **No more repeat tests from misfiled or already-checked work** — an old task id typed again by mistake is now refused (a real follow-up fix says so), and a test that waited for a restart checks first whether it is still needed · area: testing
 
 - **No more overlap warning for the release notes** — sessions that each added a release note were told to coordinate or wait for one another; the lane keeps both entries, so this file alone no longer counts · area: overlap-guard

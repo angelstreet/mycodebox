@@ -13,7 +13,7 @@ export const POLL_MS = 60 * 1000;
 const MAX_LOAD_PER_CORE = 1.5, MIN_RAM_AVAIL_PCT = 20;
 // Convention files (version bumps, release-note build sections), generated files and append-mostly docs: a clash there
 // is resolved by the lane, not by a human.
-export const DEFAULT_IGNORE = ['VERSION.txt', 'docs/REFERENCE.md', 'package-lock.json', '**/release_notes*', '**/RELEASE_NOTES*', '**/RELEASE-NOTES.md', '**/generated/**', '**/*.min.js', '**/__pycache__/**'];
+export const DEFAULT_IGNORE = ['VERSION.txt', 'docs/REFERENCE.md', 'package-lock.json', '**/release_notes*', '**/RELEASE_NOTES*', '**/RELEASE-NOTES.md', 'docs/release_note/README.md', '**/generated/**', '**/*.min.js', '**/__pycache__/**'];
 
 function globRe(g) {
   const s = g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0000').replace(/\*\*/g, '\u0001').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '(?:.*/)?').replace(/\u0001/g, '.*');

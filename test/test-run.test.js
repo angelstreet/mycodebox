@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { BIG_RUN, KEPT, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf } from '../scripts/test-run.js';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, findClaude, runPlugins } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -227,6 +227,30 @@ test('TEST_LANE=1 gives a big run the lane ticket, and the tests it starts do no
   other.child.kill('SIGKILL'); await other.exited;
 });
 
+test('changed paths: during an uncommitted merge of main only the branch\'s own change counts; another merge hides nothing', () => {
+  const d = tmp('slow-pipe-');
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: d, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const commit = (file, text = file) => { writeFileSync(path.join(d, file), `${text}\n`); git('add', file); git('commit', '-q', '-m', file); return git('rev-parse', 'HEAD'); };
+  const changed = (env = {}) => changedPaths(d, env).changed.sort();
+  git('init', '-q', '-b', 'main');
+  const start = commit('start.js');
+  git('checkout', '-q', '-b', 'work'); commit('mine.js');
+  git('checkout', '-q', 'main'); const main = commit('theirs.js');
+  git('update-ref', 'refs/remotes/origin/main', main);
+  git('checkout', '-q', 'work');
+  assert.deepEqual(changed(), ['mine.js']);
+  git('merge', '-q', '--no-ff', '--no-commit', 'main');
+  assert.deepEqual(changed(), ['mine.js'], 'what main brings in is not the branch\'s change');
+  assert.equal(changedPaths(d, {}).base, main.slice(0, 8));
+  assert.deepEqual(changed({ V2_BASE_SHA: start }), ['mine.js', 'theirs.js'], 'a base the lane names still wins');
+  git('commit', '-q', '-m', 'merge main');
+  assert.deepEqual(changed(), ['mine.js']);
+  git('checkout', '-q', '-b', 'side', start); commit('side.js');
+  git('checkout', '-q', 'work');
+  git('merge', '-q', '--no-ff', '--no-commit', 'side');
+  assert.deepEqual(changed(), ['mine.js', 'side.js'], 'a branch that is not on main is still tested');
+});
+
 test('the scope is repeated under the totals in their ℹ form', async () => {
   const { scopeLine } = await import('../scripts/test-run.js');
   assert.equal(scopeLine('50 of 330 test files (changed-only vs abc)'), 'ℹ scope 50 of 330 test files (changed-only vs abc)');
@@ -267,4 +291,64 @@ test('a run ends what its tests left behind, and nothing that only names its fol
   assert.deepEqual(leftoversOf(dir), []);
   assert.equal(bystander.exitCode, null);
   assert.equal(bystander.signalCode, null);
+});
+
+// A claude stand-in: says how it was called, and fails when the plugin folder holds a file named `red`.
+const fakeClaude = (dir) => {
+  const bin = path.join(dir, 'claude');
+  writeFileSync(bin, '#!/bin/sh\necho "fake claude $* in $(pwd)"\n[ ! -e "$3/red" ] || { echo "(fail) a slow one"; exit 1; }\n', { mode: 0o755 });
+  return bin;
+};
+
+test('plugins: only a changed plugin folder with tests of its own is picked, once', () => {
+  const d = tmp('slow-pipe-');
+  for (const f of ['claude-plugin/one/hooks/a.ts', 'claude-plugin/one/one.test.ts', 'claude-plugin/bare/x.ts']) { mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); writeFileSync(path.join(d, f), ''); }
+  assert.deepEqual(pluginsOf(['claude-plugin/one/hooks/a.ts', 'claude-plugin/one/gone.ts', 'claude-plugin/bare/x.ts', 'claude-plugin/removed/y.ts', 'server.js', 'claude-plugin/README.md'], d), ['claude-plugin/one']);
+  assert.deepEqual(pluginsOf(['reporter.js'], d), []);
+  assert.deepEqual(pluginsOf(null, d), []);
+  assert.deepEqual(pluginsOf(['claude-plugin/ghosty-reporter/hooks/register.ts'], new URL('..', import.meta.url).pathname), ['claude-plugin/ghosty-reporter']);
+});
+
+test('plugins: claude is found on PATH or in ~/.local/bin; without it the lane fails and any other run says it skipped', async () => {
+  const home = tmp('slow-pipe-'), local = path.join(home, '.local/bin'), onPath = tmp('slow-pipe-');
+  mkdirSync(local, { recursive: true });
+  assert.equal(findClaude({ PATH: onPath, HOME: home }), null);
+  const installed = fakeClaude(local);
+  assert.equal(findClaude({ PATH: onPath, HOME: home }), installed, 'the lane service PATH lacks this folder');
+  const first = fakeClaude(onPath);
+  assert.equal(findClaude({ PATH: onPath, HOME: home }), first);
+  assert.equal(findClaude({ CLAUDE_BIN: path.join(home, 'nope'), PATH: onPath }), null);
+  let said = '';
+  const out = { write: (s) => { said += s; } };
+  assert.equal(await runPlugins(home, ['claude-plugin/one'], { env: { PATH: '' }, out }), 0);
+  assert.match(said, /SKIPPED, not checked: no claude command/);
+  said = '';
+  assert.equal(await runPlugins(home, ['claude-plugin/one'], { env: { PATH: '' }, lane: true, out }), 1);
+  assert.match(said, /cannot run: no claude command/);
+});
+
+test('npm test runs the plugin tests when a plugin file changes, also with no node test picked, and a red one fails the run', () => {
+  const d = tmp('slow-pipe-');
+  const put = (f, text = '') => { mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); writeFileSync(path.join(d, f), text); };
+  for (const f of ['test-run.js', 'test-blocking-stdio.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
+  put('package.json', '{"type":"module"}');
+  put('test/none.test.js');
+  put('claude-plugin/one/one.test.ts');
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: d, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q', '-b', 'main'); git('add', '.'); git('commit', '-q', '-m', 'start');
+  const bin = fakeClaude(tmp('slow-pipe-'));
+  const env = { ...process.env, CLAUDE_BIN: bin, V2_BASE_SHA: git('rev-parse', 'HEAD') }; delete env.NODE_TEST_CONTEXT; delete env.TEST_SCOPE;
+  const run = () => spawnSync(process.execPath, [path.join(d, 'scripts/test-run.js')], { env, encoding: 'utf8' });
+  const quiet = run();
+  assert.equal(quiet.status, 0, quiet.stdout);
+  assert.doesNotMatch(quiet.stdout, /plugin/);
+  put('claude-plugin/one/hooks.ts', 'changed');
+  const green = run();
+  assert.equal(green.status, 0, green.stdout);
+  assert.match(green.stdout, /0 of 1 test files .* \+ plugin tests of claude-plugin\/one/);
+  assert.match(green.stdout, /fake claude plugin test claude-plugin\/one in /);
+  put('claude-plugin/one/red');
+  const red = run();
+  assert.equal(red.status, 1, red.stdout);
+  assert.match(red.stdout, /\(fail\) a slow one[\s\S]*plugin tests of claude-plugin\/one FAILED \(exit 1\)/);
 });
