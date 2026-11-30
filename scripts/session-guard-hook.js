@@ -126,7 +126,9 @@ export function liveCheckout(cmd, opts) {
 
 // ---- (f) raw typing into another agent session (scripts/send-keys-guard.js) ----
 export function sendKeysToAgent(cmd, { session = '', env = {}, panesOf } = {}) {
-  const hit = agentPaneTyping(withoutHeredocs(cmd), { self: session, env, ...(panesOf ? { panesOf } : {}) });
+  let hit = null;
+  // a failure here (`ps` timing out on a loaded box) must skip only this rule: thrown, it would reach the hook's catch and drop every rule
+  try { hit = agentPaneTyping(withoutHeredocs(cmd), { self: session, env, ...(panesOf ? { panesOf } : {}) }); } catch { return null; }
   if (!hit) return null;
   const me = session || '<your session name>', to = hit.target || '<session>';
   const what = hit.why === 'unreadable'

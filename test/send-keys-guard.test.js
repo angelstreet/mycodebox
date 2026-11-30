@@ -95,6 +95,19 @@ test('the owner override is read from the session environment only', () => {
   assert.deepEqual(rawTyping(cmd).map((c) => [c.verb, c.target]), [['send-keys', 'other']]);
 });
 
+test('a failure inside this rule skips only this rule: the SQL, host-config and restart rules still refuse', () => {
+  let asked = 0;
+  const broken = () => { asked++; throw new Error('ps timed out'); };
+  const typing = 'tmux send-keys -t other hi; ';
+  for (const [rest, rule] of [
+    ['psql -c "DELETE FROM demo_rows"', 'sql'],
+    ["curl -X POST http://demo.invalid/host/system/config -d '{\"devices\":{}}'", 'host-config'],
+    ['vpt-lease claim dev/vpt-demo; ssh vpt-demo sudo systemctl restart vpt-host', 'restart'],
+  ]) assert.equal(guard(typing + rest, { panesOf: broken, leases: [] })?.rule, rule, rest);
+  assert.equal(asked, 3, 'the new rule ran first and threw each time');
+  assert.equal(guard(typing, { panesOf: broken }), null);
+});
+
 const REAL_TMUX = ['/usr/bin/tmux', '/usr/local/bin/tmux', '/bin/tmux'].find((p) => fs.existsSync(p));
 
 test('the real hook: refuses a pane that runs claude, allows a shell pane, a zz- one and its own', { skip: !REAL_TMUX }, (t) => {
