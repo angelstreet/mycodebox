@@ -1353,6 +1353,8 @@ const ciWatch = createCiWatch({
 });
 // Load per core and RAM available %, for the watchers that message sessions (a message can wake a session into work).
 function hostPressure() {
+  // opt-in of scripts/test-dashboard.js --idle-host: a throwaway server on a busy host would otherwise never message its sessions
+  if (process.env.GHOSTY_TEST_IDLE_HOST === '1') return { loadPerCore: 0, ramAvailPct: 100 };
   const m = /MemTotal:\s+(\d+)[\s\S]*MemAvailable:\s+(\d+)/.exec(readFileSync('/proc/meminfo', 'utf8'));
   return { loadPerCore: loadavg()[0] / cpus().length, ramAvailPct: m ? (Number(m[2]) / Number(m[1])) * 100 : 100 };
 }
