@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Naming another question category no longer lets a secret request through** — under every category the check now catches any kind of key (payment, AI service, signing, encryption) and database, webhook or connection addresses; only clearly harmless keys, such as remote-control or keyboard keys, are left alone. · area: owner questions
+
 - **The project list no longer closes by itself** — opened while the projects were still loading (a browser's first visit), it shut when the default project was preselected · area: dashboard
 
 - **The secret-question check has fewer ways around it** — it now also catches asks worded as copy, upload, save, update or store, or asking the owner to tell a password, applies whatever category the question names, and refuses a short value written into the search lines. The list of temporary-folder names is one per line, so two changes no longer conflict on it. · area: owner questions
