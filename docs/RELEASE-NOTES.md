@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The approval command keeps the deploy** — when a merge waits for the manager, the printed command now repeats the `--deploy` that was asked; run as printed before, it could merge without deploying (installed copies: `integrate self-update`) · area: lane
+
+- **A long closing note is refused, not cut** — closing an approved suggestion with a note over 300 characters now closes nothing and says so; it used to cut the note silently and could lose the test evidence · area: manager
+
 - **The bug list is read from disk only when it changes** — the dashboard read the 1.3 MB bug file in full several times a minute (every list, claim and stop check); it is now parsed again only after a change, and a report written by another process is still seen at once · area: dashboard
 
 - **A pane can be read at any depth up to 10000 lines** — `GET /api/pane/<session>?lines=300` answered 400 (the floor was 1000), so a tester's check for new output always read false; any depth from 1 is accepted now · area: dashboard

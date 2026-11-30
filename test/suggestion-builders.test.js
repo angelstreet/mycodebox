@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createSuggestions } from '../suggestions.js';
+import { createSuggestions, CLOSE_WHY_MAX } from '../suggestions.js';
 import { createSuggestionTriage } from '../suggestion-triage.js';
 import { ASK_WORDS } from '../reflection.js';
 
@@ -45,6 +45,8 @@ test('approved, unbuilt items of a gone session form the backlog; the manager cl
   r.ledger.backlogTold(b);
   assert.ok(r.ledger.backlog(() => false).every((x) => x.told));
   assert.equal(r.ledger.closeItem('s1', 1, { outcome: 'dropped' }), null);   // a drop needs its why
+  assert.equal(r.ledger.closeItem('s1', 1, { outcome: 'built', why: 'x'.repeat(CLOSE_WHY_MAX + 1) }), null);   // never cut: nothing is closed
+  assert.equal(r.ledger.backlog(() => false).length, 2);
   assert.ok(r.ledger.closeItem('s1', 1, { outcome: 'dropped', why: 'covered by the lease rewrite' }));
   assert.ok(r.ledger.closeItem('s1', 2, { outcome: 'built', by: 'manager-agent' }));
   assert.deepEqual(r.ledger.backlog(() => false), []);

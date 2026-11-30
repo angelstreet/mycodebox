@@ -3078,6 +3078,10 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
   `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
   manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
+  A `why` over 300 characters (`CLOSE_WHY_MAX`) is refused with 400 and closes nothing: it used to be cut without a word, which lost
+  the test evidence at its end (2026-11-30).
+  Related, integration lane: every approval command it prints (return, reminder, push-after-read refusal of the lane and of
+  `integrate`) repeats the request's `--deploy <scope>`: the approval is a new request and inherits none (`deployFlag`).
 - **Built needs evidence (owner, 2026-11-30):** an accepted done alone marks nothing built. When the reflection question follows it,
   an approved item becomes `built` (with `proof: {at, line, done}`) only if it is a Done-when line of the accepted goal and that line's
   `Verification:` row is `pass` (`suggestions.js` `provenItems`). Any other item approved before that done (never sent, beyond a round's
