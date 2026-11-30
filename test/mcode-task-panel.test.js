@@ -44,3 +44,13 @@ test('MiniMax tool rows under a reply are stepped over to reach it', () => {
 test('other tool and tree rows are not MiniMax tool rows', () => {
   for (const tail of [['  ⎿  Read 3 lines'], ['  └ plain tree leaf'], ['● Done.']]) assert.equal(mcodeToolsStart(tail, tail.length), tail.length);
 });
+
+// every form mcode builds: five footer icons, and the count line with no footer, with skipped items, or cut for a narrow window
+test('every form of the bar is cut', () => {
+  const bars = [
+    ...['×', '◉', '◐', '■', '✓'].map((i) => `  ${i} Tasks · 1 result ready · /tasks details`),
+    '  ✓ Tasks · 2 results ready · /tasks details', '  × Tasks · 1 failed · /tasks details', '  ■ Tasks · 2 cancelled · /tasks details',
+    '  ◉ Tasks · 1 agent waiting · /tasks d', '    3/7 done · 4 pending', '    3/7 done · 1 skipped · 3 pending', '  … +4 · 3/7 · Ctrl+T expand',
+  ];
+  for (const bar of bars) assert.deepEqual(cut([...REPLY, bar, '    Message · Enter send']), REPLY, bar);
+});

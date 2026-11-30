@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The MiniMax task bar is hidden in all its forms** — once the work finished, the bar ("✓ Tasks · 1 result ready") still showed as the reply · area: reader
+
 - **A finished session is no longer sent back for explaining that nothing is left** — when its status line says nothing is left over, the done check no longer reads the explanation above it as unfinished work (2026-11-30: that cost an extra turn). A list written there no longer counts either; the status line decides, and every other check on it is unchanged · area: sessions
 
 - **A half-typed Claude command is no longer submitted by a manager or automatic send** — with the command list open under the box (after `/` or `/m`), the dashboard saw no unsent text and sent its own message on top of it. The text is now held whatever the list's height · area: dashboard
