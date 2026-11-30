@@ -4041,7 +4041,8 @@ after the heredoc and route-target rules. Mac sessions: not installed (docs/MAC-
 A headless check against a running dashboard uses `scripts/live_check.py` (`with live_check(url, allow=["METHOD /path"]) as c`). The helper
 answers every request that is not GET / HEAD / OPTIONS itself and lists it in `c.blocked`, except an exact entry of `allow`; service workers
 are blocked; `c.fake(path, data)` answers a GET; `mute_ws=True` or `status={...}` replaces the websockets (the server ignores what a browser
-sends on them). Do not add a `page.route()` of your own (it runs before the gate), and `page.request` bypasses it. The default URL is
+sends on them). A status change (a toast or a sound fires on a change, never on the first list): start with `status={...}`, then
+`c.wait_status()` and `c.play([{...}, {...}], gap_ms=1500)` sends each list as a live update through the same socket (suggestion 3, 2026-11-30). Do not add a `page.route()` of your own (it runs before the gate), and `page.request` bypasses it. The default URL is
 `$GHOSTY_URL`, else the local dashboard. Tests: `test/live-check.test.js` (what reaches a fixture server is the proof) and
 `test/needs-you-visibility.test.js` (the Needs you tile per state and width). Both skip only where Python Playwright or its browser is missing.
 

@@ -8,3 +8,8 @@ test('live_check blocks every write unless it is allowed', { skip: noBrowser() }
   const r = await runBrowser('live_check_gate.py');
   assert.equal(r.code, 0, r.out);
 });
+
+test('live_check play() sends a live status change: working, then stopped, fires the needs-you toast', { skip: noBrowser() }, async () => {
+  const r = await runBrowser('live_check_play.py');
+  assert.equal(r.code, 0, r.out);
+});

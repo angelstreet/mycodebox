@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Browser checks can play a status change** — the shared helper now sends a working, then stopped status to the page, so a check can see the alert that only fires on a change without writing its own socket code · area: tests
+
 - **An OpenCode session still counts as a starter** — the rule that only a running AI agent counts had left it out (suggestion 1) · area: harness
 
 - **More technical words are caught, and a suggestion that stayed technical says so** — technology names and short forms now count as technical words in every text meant for you; when a suggestion still has no everyday text after three tries, its row says it was not simplified · area: needs-you
