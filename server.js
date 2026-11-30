@@ -517,7 +517,7 @@ async function sendKeys(session, keys, enter = true, origin = {}) {   // origin:
   const parked = await draftHold.text(session, { by: origin.by, keys: String(keys || ''), enter, queueId: origin.queueId });
   if (parked) return parked;
   // parked notes go along with a real message when the session's agent has no hook that takes them (session-notes.js)
-  const st = latest?.status?.[session];
+  const st = (latest || lastPolled)?.status?.[session];
   const carry = enter && !st?.stall?.options?.length && !hookDelivers(reporter.takesNotes(session), st?.agent);
   return carryNotes(sessionNotes, session, String(keys || ''), carry, (text) => typeKeys(session, text, enter, String(keys || ''), origin));
 }
@@ -984,7 +984,7 @@ const wakeAnnotateEvent = (event, cls) => {
     cls, event,
     priority: cls.session ? sessionMeta.priority(cls.session) : null,
     stall: cls.session ? stallOf(cls.session) : null,
-    agent: cls.session ? (latest?.status?.[cls.session]?.agent ?? null) : null,
+    agent: cls.session ? ((latest || lastPolled)?.status?.[cls.session]?.agent ?? null) : null,
     deploy: cls.kind === 'deploy' ? (snap.deploys || []).find((d) => d.id === cls.deployId) || null : null,
     quota: cls.kind === 'quota' ? quotaPercents(quota.get()) : null,
     diskPct: cls.kind === 'disk' ? health?.disks?.find((d) => d.path === cls.diskPath)?.pct ?? null : null,
@@ -1191,8 +1191,8 @@ const leaseAuthority = normAuthority(leaseCfg.leaseAuthority);   // 'legacy' | '
 const leaseServiceIsAuthority = leaseAuthority === 'central';
 // Liveness for the service: true / false for a codebox tmux session, undefined (never releases anything) when unknown: a failed tmux listing,
 // no poll yet, or an agent that is not a codebox session. A re-created name is handled by the session tracker (sessionGone, immediate).
-const leaseLiveness = createLiveness({ ready: () => listOk && !!latest?.status, resolve: (s) => agentSession(s, Object.keys(latest?.status || {}), MACHINES),
-  maybe: (s) => agentSessionCandidates(s, Object.keys(latest?.status || {}), MACHINES).length > 0 });
+const leaseLiveness = createLiveness({ ready: () => listOk && !!(latest || lastPolled)?.status, resolve: (s) => agentSession(s, Object.keys((latest || lastPolled)?.status || {}), MACHINES),
+  maybe: (s) => agentSessionCandidates(s, Object.keys((latest || lastPolled)?.status || {}), MACHINES).length > 0 });
 // The central lease service (round 10) is always constructed: lease clients in shadow mode report to it even while the
 // dashboard reads the legacy registry. `leaseAuthority` only decides which one the dashboard, the deploy runner and the
 // manager trust. Unknown liveness (undefined) never releases anything.
@@ -1236,7 +1236,7 @@ const holderReaper = createHolderReaper({
   hasLiveJob: async (name) => {
     const sm = reporter.summary(name);
     if (sm && ((sm.backgroundWork ?? 0) > 0 || (sm.crons ?? 0) > 0)) return true;
-    if (paneBackgroundOf(latest?.status?.[name]?.plain || [])) return true;
+    if (paneBackgroundOf((latest || lastPolled)?.status?.[name]?.plain || [])) return true;
     const p = (await listPanes()).get(name);
     const ap = p?.pid ? agentPidFromTree(p.pid, await processTable()) : null;
     return !ap || jobPids(ap, await processTable()).length > 0;   // no agent pid = cannot tell
@@ -1262,7 +1262,7 @@ const leaseViewFiltered = async () => applyEquivalence(await leaseSource.view(fa
 const leaseNudge = createLeaseNudge({
   stateDir: STATE_DIR,
   getInputs: async () => ({ deploys: deployRunner.snapshot().deploys || [], view: await leaseViewFiltered() }),
-  sessionOf: (agent) => holderSession(agent, Object.keys(latest?.status || {}), MACHINES),
+  sessionOf: (agent) => holderSession(agent, Object.keys((latest || lastPolled)?.status || {}), MACHINES),
   // the same signal as lease-watch: minutes since the session's last finished turn; a working session is never idle
   idleMinOf: (l, session) => (session ? sessionIdleMin(session) : l.idleMin ?? null),
   canSend: (session) => canNote(session),   // stopped on a finished turn, no draft, no menu
@@ -1279,10 +1279,10 @@ const pendingWakes = createPendingWakes({
   file: join(STATE_DIR, 'pending-wakes.json'),
   timeoutMs: (Number(process.env.GHOSTY_PENDING_WAKE_SEC) || 300) * 1000,
   canSend: (session) => canNote(session),
-  canForce: async (session) => { const s = latest?.status?.[session]?.stall; return !s?.draft && !(s?.options?.length) && !(await liveDraft(session)); },   // the timeout path types even into a working session, never over a draft or a menu
+  canForce: async (session) => { const s = (latest || lastPolled)?.status?.[session]?.stall; return !s?.draft && !(s?.options?.length) && !(await liveDraft(session)); },   // the timeout path types even into a working session, never over a draft or a menu
   // a kept wake older than a minute goes to a session idle at its prompt (done or idle, no wait reason, nothing typed, no menu): the stop it waited for already happened
-  canSoon: async (session) => { const st = latest?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
-  whyNot: async (session) => { const st = latest?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
+  canSoon: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
+  whyNot: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
   exists: (session) => sessionExists(session),
   send: async (session, text, by) => { await assertAgentPane(session, by); await sendKeys(session, text, true, { by }); logSend(session, by, { keys: text }); },
   log: (r) => {
@@ -1305,7 +1305,7 @@ async function onLeaseEvent(ev) {
     setTimeout(async () => { try { const v = await leaseSource.view(false); const n = pinOverrideNote(ev, v); if (n) await deployRunner.note(n.deployId, n.line); } catch (e) { console.error('[lease] pin note', e.message); } }, 100).unref?.();
   }
   if (!isNoteEvent(ev)) return;
-  const names = Object.keys(latest?.status || {});
+  const names = Object.keys((latest || lastPolled)?.status || {});
   const session = eventSession(ev, (a) => agentSession(a, names, MACHINES));
   const note = eventNote(ev);
   if (!session || !note) return;
@@ -1323,7 +1323,7 @@ async function onLeaseEvent(ev) {
 // A stop whose STATUS says waiting / blocked: central -> the service (it downgrades an exclusive hold); legacy -> a feed flag when the session holds one.
 function onStopStatus(session, status, text = '') {
   if (leaseSource.authority() === 'central') { leaseSource.sessionStatus(session, status, text).catch(() => {}); return; }
-  const names = Object.keys(latest?.status || {});
+  const names = Object.keys((latest || lastPolled)?.status || {});
   // fresh read, not the cache: a holder that released at the end of its run (run-finished) is still in the cached view for a few seconds and was
   // flagged as holding (2026-11-12 16:38, lease b53be2de released 2 s before the flag)
   Promise.resolve(leaseSource.view(true)).catch(() => leaseSource.peek()).then((v) => {
@@ -1341,7 +1341,7 @@ const ciWatch = createCiWatch({
     const exists = await sessionExists(name);
     const live = exists ? await liveAgentOf(name) : null;
     // Claude reports turns through the plugin; MiniMax only shows on screen, so the dashboard's own state counts too.
-    return { exists, alive: !!live, working: !!(live && (reporter.activityOf(name)?.working || latest?.status?.[name]?.state === 'working')) };
+    return { exists, alive: !!live, working: !!(live && (reporter.activityOf(name)?.working || (latest || lastPolled)?.status?.[name]?.state === 'working')) };
   },
   startSession: async ({ name, cwd, provider, model, promptFile }) => {
     if (await sessionExists(name)) await exec(TMUX, ['kill-session', '-t', `=${name}`]);   // only reached with no live agent in it
@@ -1371,7 +1371,7 @@ function acceptFinal(session, by, note) {
 }
 // The manager's text to a session stopped on a done line with open items says whether it is the acceptance (final-accept.js).
 function requireFinalWord(session, by, payload) {
-  const st = latest?.status?.[session];
+  const st = (latest || lastPolled)?.status?.[session];
   const why = unrecordedAnswerOf({ session, by, payload, stop: st?.state === 'working' ? null : st?.stall, accepted: finalAccept.has(session), suggesting: !!suggestions.openOf(session).length });
   if (why) throw httpError(409, why);
 }
@@ -1406,7 +1406,7 @@ const testerWorker = createTesterWorker({ stateDir: STATE_DIR,
   goalAtOf: (name) => goals.get(name)?.at || null,   // a goal captured after the verdict = a later round at work
   // when the session went idle on a STATUS: done line (null while working or on another word)
   // when the session went idle on any stop (null while it works): a tester idle with no verdict is nudged, then closed
-  idleAt: (name) => { const st = latest?.status?.[name]; return st?.state === 'done' && st.doneAt ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
+  idleAt: (name) => { const st = (latest || lastPolled)?.status?.[name]; return st?.state === 'done' && st.doneAt ? (Date.parse(st.doneAt) || +st.doneAt || null) : null; },
   onSilent: (x) => managerEvents.record({ key: `tester-silent:${x.tester}:${x.request}${x.closed ? ':closed' : ''}`, title: x.closed ? `${x.tester} closed with no verdict for ${x.request}: its code is unjudged` : `${x.tester} idle since ${x.idleSince.slice(11, 16)}Z with no verdict for ${x.request}`, priority: 'default', url: '/',
     body: x.closed ? `The tester of ${x.task || x.request} (developer ${x.developer || '?'}) never gave a verdict and was closed after 6 h. Start a new tester or judge it yourself.` : `Nudged once; it is closed 6 h after its start if it stays silent.` }),
   // lastPolled for both close checks: each close clears `latest`; with no idle time the 1 h fallback released the next session without its wait
@@ -1508,7 +1508,7 @@ const reflectionMode = () => { try { const m = readManagerConfig().reflection; r
 const goalCheckMode = () => { try { const m = readManagerConfig().goalCheck; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } };
 const suggestions = createSuggestions({ stateDir: STATE_DIR, active: () => reflectionMode() === 'live' && goalCheckMode() === 'live',
   // the held "is done" push goes out once nothing is left to answer
-  onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) { noteReadyToClose(name); testerWorker.roundDone(name); } if (NTFY_DONE && latest?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
+  onResolved: (name, how, { done } = {}) => setTimeout(() => { if (done) { noteReadyToClose(name); testerWorker.roundDone(name); } if (NTFY_DONE && (latest || lastPolled)?.status?.[name]?.state === 'done') notifySession(name, 'done', 'no suggestion left to answer'); }, 0) });
 // Sessions the manager started (manager-owned.js, owner 2026-11-26): their questions and suggestions are the manager's, never the owner's.
 let managerOwnedImpl = null;   // built on first use: history and sessionMeta are declared further down
 // A spawner counts only while an AI agent runs in its pane (suggestion 1): a plain terminal takes the typed question into its shell. A Mac row
@@ -1822,7 +1822,7 @@ function noteSuggestions(name, text, doneAt = null) {
 // The owner said yes / no (dashboard, or typed into the session), or the manager did for a session it started (by 'manager').
 // Approved items become a new task with its own goal.
 function ownerAnswered(name, text, via, by = 'owner') {
-  const question = latest?.status?.[name]?.stall?.question || '';
+  const question = (latest || lastPolled)?.status?.[name]?.stall?.question || '';
   const open = suggestions.openOf(name).map((i) => i.n), amb = ambiguousAnswer(text, open, { bare: bareNumbersOk(question) });
   // a manager's answer (a session it started) that reads two ways is the manager's to restate: never an owner push (2026-11-27)
   const askBack = (key, title, body) => (by === 'owner' ? alert(key, { title, priority: 'high', tier: 'interrupt', ntfyTags: 'question', body, url: `/?s=${encodeURIComponent(name)}`, tag: `ghosty-${name}` })
@@ -1899,7 +1899,7 @@ function guardOwnerChoice(req, session, by, payload) {
 // The manager answering a session it started: its yes / no is typed as it is (and recorded once sent, recordChoice).
 function managerChoice(session, open, payload) {
   if (payload.key !== undefined) throw httpError(409, `${session} has ${open.length} open suggestion(s): answer in words ("yes ${open[0]}, no to the rest" or "no all"), not with a menu key`);
-  const bare = bareNumbersOk(latest?.status?.[session]?.stall?.question || '');
+  const bare = bareNumbersOk((latest || lastPolled)?.status?.[session]?.stall?.question || '');
   const amb = ambiguousAnswer(payload.keys, open, { bare });
   if (amb) throw httpError(400, `"do the ${amb}" can mean all ${amb} items or only item ${amb}: nothing was sent; write "yes ${open.join(' ')}" or "yes ${amb}, no to the rest"`);
   if (answersOf(payload.keys, open, { bare })) return payload;
@@ -1927,7 +1927,7 @@ function answerRemote(req, session, by, payload) {
   return { ok: true, recorded: true, session, open: suggestions.openOf(session).length };
 }
 // Bugs another live session is fixing (handoff.js): no check asks `name` to take them back.
-const handedOff = (name) => claimedElsewhere(foundBugs.claimsNow(), Object.entries(latest?.status || {}).filter(([, st]) => st?.state !== 'dead').map(([n]) => n), name);
+const handedOff = (name) => claimedElsewhere(foundBugs.claimsNow(), Object.entries((latest || lastPolled)?.status || {}).filter(([, st]) => st?.state !== 'dead').map(([n]) => n), name);
 const goalGate = createGoalGate({
   stateDir: STATE_DIR,
   testerDoneOf: (name, text) => testerWorker.doneOf(name, text, goals.get(name)),
@@ -1967,7 +1967,7 @@ const doneCheck = createDoneCheck({
   draftNow: checkDraft, skipSession: checksSkip,
   testerDoneOf: (n, text) => testerWorker.doneOf(n, text, goals.get(n)),
   goalEntryOf: (n) => goals.get(n), laneQueueOf, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
-  listSessions: async () => { const out = []; for (const [name, st] of Object.entries(latest?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
+  listSessions: async () => { const out = []; for (const [name, st] of Object.entries((latest || lastPolled)?.status || {})) { if (loadManagerSessions().includes(name) || sessionMeta.isPaused(name)) continue; out.push({ name, remote: remote.owns(name), working: st?.state === 'working', draft: !!st?.stall?.draft, text: closingTextOf(st?.stall) }); } return out; },
   stateDir: STATE_DIR,
   ignoreBranches: () => { try { const l = readManagerConfig().doneCheckIgnoreBranches; return Array.isArray(l) ? l.map(String) : DEFAULT_IGNORE_BRANCHES; } catch { return DEFAULT_IGNORE_BRANCHES; } },
   git: async (cwd, args) => (await exec('git', ['-C', cwd, ...args], { timeout: 60000, maxBuffer: 8 * 1024 * 1024 })).stdout,
@@ -1977,7 +1977,7 @@ const doneCheck = createDoneCheck({
       // A pane whose directory was removed is still checked (bug-ceb8ffff, 2026-11-12): AGENTS.md tells a session to remove its worktree once its work landed, and
       // 21 of 52 sessions were in that state, invisible to every done check (leftovers, honesty, Verification, the goal question). The git check finds no repo there and says nothing.
       if (mgrs.has(name) || sessionMeta.isPaused(name) || p.dead) continue;
-      const st = latest?.status?.[name];
+      const st = (latest || lastPolled)?.status?.[name];
       const ex = st?.stall?.excerpt;
       if (!ex || st.state === 'working' || (statusLine(String(ex).split('\n'))?.kind !== 'done' && unconfirmedStatusOf(String(ex)) === null && !waitingOnLeaseStatus(String(ex)) && !shipOfferOf(String(ex)))) continue;
       out.push({ name, cwd: p.cwd, text: closingTextOf(st?.stall), working: !!reporter.activityOf(name)?.working, draft: !!st?.stall?.draft, doneAt: st?.doneAt ? Date.parse(st.doneAt) || +st.doneAt || null : null });
@@ -1989,7 +1989,7 @@ const doneCheck = createDoneCheck({
     const panes = await listPanes(), mgrs = new Set(loadManagerSessions()), out = [];
     for (const [name, p] of panes) {
       if (mgrs.has(name) || sessionMeta.isPaused(name) || p.dead) continue;
-      const st = latest?.status?.[name], ex = st?.stall?.excerpt;
+      const st = (latest || lastPolled)?.status?.[name], ex = st?.stall?.excerpt;
       if (!ex || st.state === 'working' || !blockedOrUnknownStatus(String(ex))) continue;
       out.push({ name, text: closingTextOf(st?.stall), working: !!reporter.activityOf(name)?.working, draft: !!st?.stall?.draft });
     }
@@ -2002,7 +2002,7 @@ const doneCheck = createDoneCheck({
   equivalentOf: async (name) => {
     const v = await leaseViewFiltered();
     if (!v?.ok) return null;
-    const names = Object.keys(latest?.status || {});
+    const names = Object.keys((latest || lastPolled)?.status || {});
     const t = (v.tickets || []).find((x) => x.equivalents?.length && !x.any && holderSession(x.agent, names, MACHINES) === name);
     return t ? { ticketId: t.id, env: t.env, resources: t.resources, agent: t.agent, equivalents: t.equivalents, refused: t.equivalentsRefused || [], group: t.groups?.[0] || '' } : null;
   },
@@ -2035,7 +2035,7 @@ const leftovers = createLeftovers({
     const panes = await listPanes(), mgrs = new Set(loadManagerSessions()), out = [];
     for (const [name, p] of panes) {
       if (p.dead || finalAccepted(name)) continue;   // accepted final: no leftovers / push event asks the manager to send it back
-      const st = latest?.status?.[name], ex = st?.stall?.excerpt;
+      const st = (latest || lastPolled)?.status?.[name], ex = st?.stall?.excerpt;
       const kind = ex && statusLine(String(ex).split('\n'))?.kind;
       if (!kind || !(kind === 'done' || (PUSH_STATUSES.has(kind) && ownerPushOn()))) continue;
       out.push({ name, text: closingTextOf(st?.stall), manager: mgrs.has(name), paused: sessionMeta.isPaused(name), held: !!heldOf(name),
@@ -2101,7 +2101,7 @@ const workerAutoClose = createWorkerAutoClose({
       const sb = sessionMeta.startedBy(name);
       // Pre-filter cheaply: owner / dashboard / unknown / empty starts are never candidates. Skip before any git work.
       if (!sb || sb === 'owner' || sb === 'dashboard' || sb === 'unknown') continue;
-      const st = latest?.status?.[name];
+      const st = (latest || lastPolled)?.status?.[name];
       const ex = st?.stall?.excerpt;
       if (!ex) continue;
       const sl = statusLine(String(ex).split('\n'));
@@ -2155,7 +2155,7 @@ async function rulesWatchTargets() {
     const pid = agentPidFromTree(p.pid, table);
     if (!pid || !age.has(pid)) continue;
     out.push({ name, cwd: p.cwd, startedAt: Date.now() - age.get(pid) * 1000,
-      working: !!(reporter.activityOf(name)?.working || latest?.status?.[name]?.state === 'working') });
+      working: !!(reporter.activityOf(name)?.working || (latest || lastPolled)?.status?.[name]?.state === 'working') });
   }
   return out;
 }
@@ -2223,7 +2223,7 @@ const minimaxToldPoll = new Map();    // session -> ms of its last poll-share ad
 // The voice item of a session's open stop right now (voice.js), or null. Reads the manager's live view, not `latest` (notifySession runs mid-poll).
 function voiceItemOf(session, kind, stateHint = null) {
   try {
-    const state = stateHint ?? latest?.status?.[session]?.state ?? (kind === 'waiting' ? 'waiting' : 'done');
+    const state = stateHint ?? (latest || lastPolled)?.status?.[session]?.state ?? (kind === 'waiting' ? 'waiting' : 'done');
     return voiceStopItem(session, { state, stall: stallOf(session), triage: triageOf(session), auto: autoOf(session), lastActivitySec: 0, suggestions: suggestions.hold(session, '') }, { mgrs: new Set(loadOwnerHiddenSessions()), isPaused: (n) => sessionMeta.isPaused(n) });
   } catch { return null; }
 }
@@ -2286,7 +2286,7 @@ function notifySession(session, kind, body, meta, stateHint = null, reviewed = f
   // escalation (onStarterItem), a suggestion list from here; a live prompt is typed there once it settles
   if (kind === 'waiting' || kind === 'asks') { const st = starterOf(session); if (st) { if (kind === 'asks') askStarter(session, st, meta?.question || body); return; } }
   // a needs-owner stop on something to look at is reviewed by ghosty before the owner hears of it (ui-review-ask.js)
-  if (!reviewed && askReviewOn() && askReview.takeAlert(session, { kind, state: stateHint, status: meta?.status, text: meta?.closing || closingTextOf(latest?.status?.[session]?.stall) },
+  if (!reviewed && askReviewOn() && askReview.takeAlert(session, { kind, state: stateHint, status: meta?.status, text: meta?.closing || closingTextOf((latest || lastPolled)?.status?.[session]?.stall) },
     (note) => notifySession(session, kind, note ? `${note.split('\n')[0]}\n${body || ''}\n${note.split('\n').slice(1).join('\n')}` : body, meta, stateHint, true))) return;
   // a needs-owner stop under the Opus check is held until its verdict: the owner's -> sent now; the manager's -> dropped (owner-stop-triage.js)
   if (!stopChecked && (kind === 'waiting' || kind === 'asks' || kind === 'done') && ownerStopTriage.takeAlert(session, () => notifySession(session, kind, body, meta, stateHint, reviewed, true))) return;
@@ -2627,6 +2627,8 @@ async function pollOnce() {
 // Shared in-flight poll so HTTP callers don't trigger extra work.
 let latest = null; // { at, sessions, status }
 let lastPolled = null; // the last poll's status, kept when `latest` is cleared: enough to find a session's file without waiting on a new poll
+// `latest = null` only means "poll again before a fresh read": every last-known read uses (latest || lastPolled), or a session reads as gone until
+// the next poll (suggestion 2 of T-261130-560255; test/latest-reads.test.js). Only the freshness checks (`latest.at`) read `latest` alone.
 let inflight = null;
 // The poll that finds a changed screen sends it to the viewers, whoever asked for the poll. It stores the new text, so no later poll
 // sees that change: when only tick() sent it, a change found by a request's poll never reached an open card (2026-11-30).
@@ -2968,7 +2970,7 @@ async function parkFacts(name) {
   // parking that cwd would resume the conversation in the wrong place.
   if (dead) { try { const hit = await resolveClaudeSessionId({ name, cwd: pane?.cwd || null }); sessionId = hit?.sessionId || null; sessionCwd = hit?.cwd || null; } catch { sessionId = null; } }
   const sess = (await listSessions()).find((x) => x.name === name);
-  const st = (latest && latest.status[name]) || null;
+  const st = (latest || lastPolled)?.status?.[name] || null;
   const lz = await getLeases(true);
   let leases = null;
   if (lz?.ok) leases = leasesOfSession(lz.leases, [name, claude?.info?.name || '']);
@@ -3117,7 +3119,7 @@ async function claudeAccountsRefresh() {
 // Park the Claude session and resume the same conversation on `account`, then say "continue" (the last prompt hit the limit).
 async function swapClaudeAccount(name, account, by, { limitStop = false, force = false, ownerAsked = false } = {}) {
   if (!claudeAccounts.byId(account)) throw httpError(400, 'unknown claude account');
-  const row = latest?.status?.[name];
+  const row = (latest || lastPolled)?.status?.[name];
   if (row && row.agent !== 'claude') throw httpError(400, 'not a Claude session');
   if (limitStop) { try { await sendKey(name, 'Escape'); await new Promise((r) => setTimeout(r, 1500)); } catch { /* the limit menu may be gone already */ } }
   const parkOut = await parkSession(name, { limitStop, force, ownerAsked });
@@ -3315,11 +3317,11 @@ async function checkDraft(session) {
   return !remote.owns(session) && await liveDraft(session);
 }
 // noteAllowed plus the live read: may an automatic line be typed into this stopped session now?
-async function canNote(session, st = latest?.status?.[session]) {
+async function canNote(session, st = (latest || lastPolled)?.status?.[session]) {
   return noteAllowed(st) && !(await liveDraft(session));
 }
 function sendCtxOf(session) {
-  return { status: latest?.status?.[session], held: !!heldOf(session), paused: !!sessionMeta.isPaused(session) };
+  return { status: (latest || lastPolled)?.status?.[session], held: !!heldOf(session), paused: !!sessionMeta.isPaused(session) };
 }
 
 // The guarded send a queued message is delivered through: the same pane guard as an owner tap, then the send itself.
@@ -3637,7 +3639,7 @@ async function handleHttp(req, res) {
   // --- API ---
   // Session cap (manager 2026-11-28): scripts/cbsession waits while held; nothing is closed (session-cap.js).
   if (req.method === 'GET' && p === '/api/session-cap') {
-    const working = countWorking(latest?.status, { managers: loadManagerSessions(), working: (n) => !!reporter.activityOf(n)?.working });
+    const working = countWorking((latest || lastPolled)?.status, { managers: loadManagerSessions(), working: (n) => !!reporter.activityOf(n)?.working });
     return json(res, 200, capState({ working, load5: loadavg()[1], cores: cpus().length, cfg: sessionCapConfig(managerConfig().sessionCap) }));
   }
   if (req.method === 'GET' && p === '/api/sessions') {
@@ -3803,7 +3805,7 @@ async function handleHttp(req, res) {
     // The owner's summary and the STATUS of the last turn (docs/READER-SUMMARY.md): a Claude session's own file, else the pane's closing
     // text (the same text the done-check reads), else the reply (a Mac session's last stop).
     let src = '';
-    if (!remote.owns(session)) src = await transcriptReplyOf(session) || closingTextOf(latest?.status?.[session]?.stall);
+    if (!remote.owns(session)) src = await transcriptReplyOf(session) || closingTextOf((latest || lastPolled)?.status?.[session]?.stall);
     if (!src) src = reply || '';
     const sum = summaryOf(src), st = lastStatus(src);
     return json(res, 200, { session, reply, replyHash: reply ? shortHash(reply) : null, summary: sum?.lines.length ? sum.lines : null, status: st ? { kind: st.kind, headline: headlineOf(st.text) } : null });
@@ -3820,7 +3822,7 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/leases/view') {   // the Leases view: authority, held leases (mode, holder, ttl, idle), tickets, deploy queue, shadow disagreements
     const v = await leaseSource.view(true);
-    const sessionNames = Object.keys(latest?.status || {});
+    const sessionNames = Object.keys((latest || lastPolled)?.status || {});
     const t = Date.now();
     return json(res, 200, v.ok ? { ...v, hostname: hostname(), leases: labelLeases(v.leases).map((l) => {
       const holderSession = agentSession(l.session || l.agent, sessionNames, MACHINES) || agentSession(l.agent, sessionNames, MACHINES) || null;
@@ -4144,7 +4146,7 @@ async function handleHttp(req, res) {
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   if (req.method === 'GET' && p === '/api/usage') {
-    const b = await usage.body(Object.keys(latest?.status || {}));
+    const b = await usage.body(Object.keys((latest || lastPolled)?.status || {}));
     if (b?.writer) b.writer = { ...b.writer, behind: await usageBehind(b.writer.sha) };   // tailer runs older usage code (usage/code-version.js)
     return b ? json(res, 200, { ...b, minimax: minimaxMeter.snapshot(), advisories: await advisoryLastFired() }) : json(res, 404, { error: 'no usage summary yet' });
   }
@@ -4498,7 +4500,7 @@ const leaseRoutes = createLeaseRoutes({ service: leaseService, dir: join(STATE_D
 // Shared by the two worktree cleanups (after a merge, and when a session is closed).
 const LIVE_CHECKOUTS = [dirname(fileURLToPath(import.meta.url)), join(homedir(), 'ghosty-sessions')];
 async function sessionLeaseHeld(session, wt) {
-  const names = Object.keys(latest?.status || {}); const v = await leaseSource.view(false);
+  const names = Object.keys((latest || lastPolled)?.status || {}); const v = await leaseSource.view(false);
   return (v?.leases || []).some((l) => l.session === session || l.agent === `codebox:${session}` || agentSession(l.agent, names, MACHINES) === session || String(l.purpose || '').includes(wt));
 }
 
@@ -4602,7 +4604,7 @@ let integrationOwnJobs = null;
 const integrationNotify = createIntegrationNotify({
   dashboardLoad: (r) => dashboardLoad(r),
   liveTruth: (r) => deployLive.forRequest(r),   // a deployed request whose host restart is deferred is told as NOT live
-  status: (session) => latest?.status?.[session],
+  status: (session) => (latest || lastPolled)?.status?.[session],
   isRemote: (session) => remote.owns(session),
   canSend: (st, session) => canNote(session, st),   // stopped on a finished turn, no draft, no menu
   send: async (session, text) => { await assertAgentPane(session, 'integration'); await sendKeys(session, text, true, { by: 'integration' }); logSend(session, 'integration', { keys: text }); },
@@ -4635,7 +4637,7 @@ const progressWatch = createProgressWatch({
       if (!p) continue;
       const pid = agentPidFromTree(p.pid, table);
       const c = claudeOfPane(p.pid, table, idx);
-      out.set(name, { workingSinceMs: latest?.status?.[name]?.workingSinceMs || null, busy: !!pid && busyChildren(pid, table).length > 0,
+      out.set(name, { workingSinceMs: (latest || lastPolled)?.status?.[name]?.workingSinceMs || null, busy: !!pid && busyChildren(pid, table).length > 0,
         transcript: c?.info?.sessionId ? transcriptFile(claudeProjectsDir, c.info.cwd, c.info.sessionId) : null });
     }
     return out;
@@ -4678,7 +4680,8 @@ server.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       statusSubs.add(ws);
       if (leaseSource.peek()?.ok) ws.send(JSON.stringify(leasesPayload(leaseSource.peek())));
-      if (latest) ws.send(JSON.stringify({ type: 'status', status: latest.status, build: frontendBuild.get() }));
+      const known = latest || lastPolled;   // a dashboard that connects just after an action sees the last list, not an empty one until the next poll
+      if (known) ws.send(JSON.stringify({ type: 'status', status: known.status, build: frontendBuild.get() }));
       if (health) ws.send(JSON.stringify({ type: 'health', health }));
       ws.send(JSON.stringify({ type: 'deploys', deploys: deployRunner.snapshot() }));
       if (credits.peek()) ws.send(JSON.stringify({ type: 'credits', credits: credits.peek() }));
@@ -4753,7 +4756,7 @@ async function tick() {
 async function sendQueueTick(status) {
   try {
     await sendQueue.tick({
-      status: (s) => status?.[s] ?? latest?.status?.[s],
+      status: (s) => status?.[s] ?? (latest || lastPolled)?.status?.[s],
       isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
       hasDraft: liveDraft,
@@ -4768,7 +4771,7 @@ async function sendQueueTick(status) {
 
 // Central: a codebox session that is working (or just finished a turn) is driving what it holds: tell the service, so the idle clock does not run.
 async function leaseActivityTick() {
-  const names = Object.keys(latest?.status || {});
+  const names = Object.keys((latest || lastPolled)?.status || {});
   const view = leaseSource.peekView();
   if (!view?.ok) return;
   const by = activeHolds({ leases: view.leases, sessionOf: (l) => holderSession(l.session || l.agent, names, MACHINES) || holderSession(l.agent, names, MACHINES), activityOf: (n) => reporter.activityOf(n), now: Date.now() });
@@ -4820,14 +4823,14 @@ server.listen(PORT, HOST, async () => {
       if (kind === 'ticket') { const tk = (v.tickets || []).find((x) => String(x.id).toLowerCase() === id); return tk && tk.state && tk.state !== 'waiting' ? { state: tk.state, leaseId: tk.lease_id || null } : tk ? { state: 'waiting' } : { state: 'gone' }; }
       return (v.leases || []).some((x) => String(x.id) === id) ? { state: 'held' } : { state: 'released' };
     },
-    idleMs: (name) => { const st = latest?.status?.[name]; const at = st?.changeAt || st?.doneAt; return at ? Date.now() - at : null; },
+    idleMs: (name) => { const st = (latest || lastPolled)?.status?.[name]; const at = st?.changeAt || st?.doneAt; return at ? Date.now() - at : null; },
     stillWaiting: stillStopped, canSend: (n) => !checksSkip(n) && canType(n), hasDraft: checkDraft,
     send: async (name, text) => { await guardSendKeys(name, text, true); countSent(name); },   // a wake counts in the session's hourly cap
     // parked-session wake (docs/REFERENCE.md "Parked-session wake"): manager.json parkedWake off (default) | dry | live
     parkMode: () => { try { const m = readManagerConfig().parkedWake; return m === 'dry' || m === 'live' ? m : 'off'; } catch { return 'off'; } },
     leaseView: () => leaseSource.view(false),   // read-only, like leaseState above
     bugState: async (id) => (await foundBugs.list({ limit: 5000 })).find((b) => b.id === id)?.state || null,
-    busy: (name) => !!((reporter.activityOf(name)?.backgroundWork ?? 0) || paneBackgroundOf(latest?.status?.[name]?.plain || [])),   // its own background task wakes it
+    busy: (name) => !!((reporter.activityOf(name)?.backgroundWork ?? 0) || paneBackgroundOf((latest || lastPolled)?.status?.[name]?.plain || [])),   // its own background task wakes it
     sendParked: async (name, text) => { await guardSendKeys(name, text, true, null); logSend(name, 'harness', { keys: text }); countSent(name); },
     record: (e) => managerEvents.record(e),
     log: (r) => logEvent(r),
@@ -4845,13 +4848,13 @@ server.listen(PORT, HOST, async () => {
     ownJobs, integration: integrationLane,
     // stop-state.js: the facts behind a stop, from what the harness already knows (own-jobs live child, lane, lease view, session history, the line's time)
     stopFacts: stopFactsImpl = async (name, { text = '', said = '', backgroundWork = 0 } = {}) => {
-      const now = Date.now(), names = Object.keys(latest?.status || {});
+      const now = Date.now(), names = Object.keys((latest || lastPolled)?.status || {});
       let bgJobs = Number(backgroundWork) || 0;
       if (!bgJobs) { try { if (await ownJobs.hasLiveChild(name, { text })) bgJobs = 1; } catch {} }
       if (!bgJobs && (reporter.activityOf(name)?.backgroundWork ?? 0)) bgJobs = Number(reporter.activityOf(name).backgroundWork) || 1;
       let integrations = []; try { integrations = integrationLane.list({ limit: 300 }).filter((r) => r.session === name && (r.state === 'queued' || r.state === 'running')).map((r) => r.id); } catch {}
       let tickets = []; try { const v = await leaseSource.view(false); tickets = (v?.tickets || []).filter((x) => x.state !== 'cancelled' && holderSession(x.agent, names, MACHINES) === name).map((x) => String(x.id)); } catch {}
-      const workers = names.filter((n) => n !== name && sessionMeta.startedBy(n) === name && (latest.status[n]?.state === 'working' || reporter.activityOf(n)?.working));
+      const workers = names.filter((n) => n !== name && sessionMeta.startedBy(n) === name && ((latest || lastPolled).status[n]?.state === 'working' || reporter.activityOf(n)?.working));
       // a lane request the line names (a Mac session has no request of its own by name): open ones count too; in a done line only its own (namedRequestCounts)
       for (const m of String(text).matchAll(/\bint-[0-9a-z]{6,40}\b/gi)) { try { const r = integrationLane.get(m[0].toLowerCase()); if (namedRequestCounts(r, name, said) && !integrations.includes(r.id)) integrations.push(r.id); } catch {} }
       const t = parkedDeps(text, null, { now }).find((d) => d.kind === 'time');
@@ -4862,7 +4865,7 @@ server.listen(PORT, HOST, async () => {
     onOwnerNeeded: (session, stall, reason, state) => notifySession(session, 'asks', [reason, isReflectionAsk(stall.excerpt || stall.question) ? plainSuggestionAsk(stall.question, suggestions.openOf(session)) : stall.question || stall.case, stall.aiLine ? `AI ${stall.aiLine}` : null].filter(Boolean).join('\n'), { closing: closingTextOf(stall), case: stall.case, question: stall.question || reason, answer: stall.aiLine, status: stall.status, info: stall.status ? stall.question : undefined }, state),
     context: (session) => ({ priority: sessionMeta.priority(session), quota: quotaLine(quota.get()), leases: leasesLine(leaseSource.peek()), deploys: deploysLine(deployRunner.snapshot()) }),
     sendKey: guardSendKey, sendKeys: guardSendKeys, paused: (n) => sessionMeta.isPaused(n),
-    policy: (n, agent) => evaluatePolicy({ priority: sessionMeta.priority(n), agent, quota: quota.get(), billing: latest?.status?.[n]?.apiKeyBilling ? 'api_key' : undefined, now: Date.now(), config: policyConfig() }),
+    policy: (n, agent) => evaluatePolicy({ priority: sessionMeta.priority(n), agent, quota: quota.get(), billing: (latest || lastPolled)?.status?.[n]?.apiKeyBilling ? 'api_key' : undefined, now: Date.now(), config: policyConfig() }),
     heldStore: { get: (n) => sessionMeta.held(n), set: (n, h) => sessionMeta.setHeld(n, h) },
     onHold: (n, kind, reason) => alert(`${n}:${kind}`, {
       title: kind === 'hold' ? `${n} held: ${reason} (${sessionMeta.priority(n)})` : `${n} resumed`,
@@ -4903,7 +4906,7 @@ server.listen(PORT, HOST, async () => {
       // a wait the lease queue or the deploy runner resolves on its own (a live ticket, a running deploy) is journaled, never a wake
       // (owner 2026-10-31); the lease watchdog (lease-nudge.js) tells the session about a free equivalent
       const resolvable = (it.kind === 'lease' || it.kind === 'deploy')
-        ? systemResolvable({ session: it.session, kind: it.kind, case: it.case, view: leaseSource.peekView(), deploys: deployRunner.snapshot().deploys || [], sessionOf: (agent) => holderSession(agent, Object.keys(latest?.status || {}), MACHINES), integrationOf: (id) => { try { return integrationLane.get(id); } catch { return null; } } })
+        ? systemResolvable({ session: it.session, kind: it.kind, case: it.case, view: leaseSource.peekView(), deploys: deployRunner.snapshot().deploys || [], sessionOf: (agent) => holderSession(agent, Object.keys((latest || lastPolled)?.status || {}), MACHINES), integrationOf: (id) => { try { return integrationLane.get(id); } catch { return null; } } })
         : null;
       // a stop on a named-device wait while a healthy equivalent is free is answered at once with the exact claim command (lease-nudge.js answerStop);
       // retried twice because the pane may not yet accept a note right after the stop
@@ -4934,7 +4937,7 @@ server.listen(PORT, HOST, async () => {
   // token audit saving #2: high-avg-context waste findings -> one advisory manager event per finding id (24 h cooldown)
   const contextAdvisory = createContextAdvisory({ stateDir: STATE_DIR, getSummary: () => usage.get(), record: (e) => managerEvents.record(e),
     startedBy: (n) => (loadManagerSessions().includes(n) ? 'self' : managerOwned(n) ? 'manager' : (sessionMeta.startedBy(n) || history.instances().some((i) => i.name === n)) ? 'owner' : 'unknown'),
-    isLive: (n) => !!latest?.status?.[n] });
+    isLive: (n) => !!(latest || lastPolled)?.status?.[n] });
   const usageTick = () => usage.get().then(() => contextAdvisory.tick()).catch(() => {});   // one small file read per 30 s keeps the status field cheap
   usageTick();
   setInterval(usageTick, 30000);

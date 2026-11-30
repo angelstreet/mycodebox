@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Sessions no longer look gone for a moment after an action** — every server check that reads the session list now uses the last poll while a new one is due, and a dashboard that connects at that moment gets the list at once · area: sessions
+
 - **Two more ways around the stop-command safety rules are closed** — a search fed into a loop from the side, or a stop run in a helper shell, can no longer end other sessions' programs · area: harness
 
 - **The alert for a builder kept open says when a busy machine caused the delay** — if the done check had to wait because the host was loaded, the alert gives how often and when, and the check's log records it · area: harness
