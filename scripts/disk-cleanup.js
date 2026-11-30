@@ -17,13 +17,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRequests } from '../integration-log.js';
+import { SAFE_IGNORED_FILE } from '../worktree-cleanup.js';
 import { plan, apply, writePlan, listWorktrees, inUse, usedCwds, liveRefs, lastChangeMs, fetchOrigin } from './worktree-prune.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GB = (b) => `${(b / 2 ** 30).toFixed(2)}G`, MB = (b) => `${(b / 2 ** 20).toFixed(0)}M`;
 const SAFE_IGNORED = /(^|\/)(node_modules|\.cache|\.vite|\.playwright|coverage|dist|build|__pycache__|\.pytest_cache|\.ruff_cache|\.mypy_cache|\.turbo|\.next)(\/|$)/;
-// Regenerable files outside a cache dir: tsc's incremental cache, and the API spec the docs generator rewrites (11-28: these alone kept 15 merged worktrees).
-const SAFE_IGNORED_FILE = /(^|\/)[^/]*\.tsbuildinfo$|^frontend\/public\/docs\/api\/specs\/server-all\.yaml$/;
 const stateDir = () => process.env.GHOSTY_STATE_DIR || path.join(os.homedir(), '.local', 'state', 'ghosty');
 const expand = (p) => path.resolve(String(p).replace(/^~(?=\/|$)/, os.homedir()));
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };

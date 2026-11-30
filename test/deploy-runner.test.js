@@ -1128,6 +1128,42 @@ test('server boxes: a server deploy waits for a running host deploy of vpt-pi1, 
   }
 });
 
+test('rolling (TASK-276 G1 gap): a running host deploy drops the keys of the hosts it finished, and the server key once every box is done', () => {
+  const bx = ['vpt-pi1', 'vpt-pi4'];
+  const run = (o) => ({ env: 'e', scope: 'host', state: 'running', ...o });
+  assert.deepEqual(deployKeys(run({ doneHosts: ['vpt-pi1', 'a'] }), true, bx), ['e#host:*!a,vpt-pi1', 'e#server']);
+  assert.deepEqual(deployKeys(run({ doneHosts: ['vpt-pi4', 'VPT-Pi1'] }), true, bx), ['e#host:*!vpt-pi1,vpt-pi4']);
+  assert.deepEqual(deployKeys(run({ hosts: ['vpt-pi1', 'b'], doneHosts: ['vpt-pi1'] }), true, bx), ['e#host:b']);
+  assert.deepEqual(deployKeys({ env: 'e', scope: 'host', state: 'queued', doneHosts: ['vpt-pi1', 'vpt-pi4'] }, true, bx), ['e#host:*', 'e#server'], 'only a running deploy');
+  const k = deployKeys(run({ doneHosts: ['vpt-pi1', 'vpt-pi4'] }), true, bx);
+  assert.ok(!keysOverlap(k, deployKeys({ env: 'e', scope: 'server' }, true, bx)));
+  assert.ok(keysOverlap(k, deployKeys({ env: 'e', scope: 'host', hosts: ['c'] }, true, bx)));
+  assert.ok(!keysOverlap(k, deployKeys({ env: 'e', scope: 'host', hosts: ['vpt-pi4'] }, true, bx)));
+  assert.ok(keysOverlap(k, deployKeys({ env: 'e', scope: 'full' }, true, bx)));
+  assert.ok(keysOverlap(k, deployKeys({ env: 'e', scope: 'host' }, true, bx)));
+  assert.ok(!keysOverlap(k, deployKeys({ env: 'f', scope: 'host' }, true, bx)));
+});
+
+test('rolling (TASK-276 G1 gap): a server deploy starts while a deploy of every host still runs, once vpt-pi1 and vpt-pi4 are released', async () => {
+  const reg = fakeRegistry({ deploys: [dep('1', { scope: 'host', ref: 'h' }), dep('2', { scope: 'server', ref: 's' })] });
+  const inner = reg.fn;
+  reg.fn = async (args, o) => {
+    if (args[1] === 'release-hosts') { reg.calls.push(args.join(' ')); const d = reg.deploys.find((x) => x.id === args[2]); d.doneHosts = [...(d.doneHosts || []), args[args.indexOf('--hosts') + 1]]; return { code: 0, stdout: '', stderr: '' }; }
+    return inner(args, o);
+  };
+  const g = gated(), g2 = gated(); const started = [];
+  const { runner } = make(reg, { run: async (env, o) => {
+    started.push(o.ref);
+    if (o.ref === 's') { await g2.gate; return { code: 0 }; }
+    for (const l of [prog('vpt-pi1', 'rsync', 'start'), prog('vpt-pi1', 'health', 'ok'), prog('vpt-pi4', 'rsync', 'start'), prog('vpt-pi4', 'health', 'ok'), prog('other', 'rsync', 'start')]) o.onLine(l);
+    await g.gate; return { code: 0 };
+  } });
+  await runner.tick(); await until(() => reg.calls.filter((c) => c.startsWith('deploy release-hosts')).length === 2);
+  await runner.tick(); await until(() => started.includes('s'));
+  assert.equal(reg.deploys.find((d) => d.id === '1').state, 'running', 'the host deploy is still running');
+  g.release(); g2.release(); await until(() => reg.deploys.every((d) => d.state === 'done'));
+});
+
 test('server boxes: the list comes from config per env (function or object); another env has none', async () => {
   const reg = fakeRegistry({ deploys: [dep('1', { scope: 'host', hosts: ['box-x'], ref: 'h' }), dep('2', { scope: 'server', ref: 's' })] });
   const g = gated(); const started = [];

@@ -1,0 +1,143 @@
+// A tester reopen fixed under another task (tester-worker.js link): the link alone closes nothing. The fixing task's tester is shown the
+// failure and closes it with `--confirms`; after a pass already given, only the manager's or the owner's link does.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createTesterWorker, testerName } from '../tester-worker.js';
+import { taskLinesOf } from '../goal-check.js';
+import { createTasks } from '../tasks.js';
+import { tmp } from './helpers-tmp.js';
+
+const OLD = 'T-261130-aaaaaa', FIX = 'T-261130-bbbbbb';
+const FINAL = { final: true, state: 'deployed' };
+const req = (id, task, session) => ({ id, repo: 'mycodebox', branch: `feat/${session}`, state: 'deployed', deployScope: 'server', task, session, mergeSha: 'a'.repeat(40) });
+const FAILURE = 'a draft is submitted while the command list is open';
+const WHY = 'it reads the box under the command list';
+
+async function world() {
+  const stateDir = tmp('linked-');
+  let at = Date.parse('2026-11-30T10:00:00Z');
+  const now = () => (at += 1000);
+  const tasks = createTasks({ stateDir, now });
+  const briefs = {}, sent = [];
+  const parts = { 'dev-old': ['a draft is never submitted'], 'dev-fix': ['a draft is held while the command list is open'] };
+  const w = createTesterWorker({ stateDir, now, mode: () => 'live', dirOf: () => '/tmp/checkout',
+    goalOf: async (dev) => ({ goal: 'G', parts: parts[dev] }),
+    startSession: async (o) => { const { readFileSync } = await import('node:fs'); briefs[o.name] = readFileSync(o.promptFile, 'utf8'); },
+    sendToSession: async (n, t) => { sent.push([n, t]); },
+    reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data),
+    eventsOf: (task) => tasks.history(task), openLinksOf: (task) => tasks.openLinks(task), openReopensOf: (task) => tasks.openReopens(task) });
+  tasks.record(OLD, 'goal', { session: 'dev-old' });
+  tasks.record(FIX, 'goal', { session: 'dev-fix' });
+  const test1 = async (r, body) => { await w.onLane(r, FINAL); return w.verdict({ request: r.id, by: testerName(r), proof: 'what was run and seen', ...body }); };
+  const oldReq = req('int-1a2290000000aaaaa', OLD, 'dev-old');
+  await test1(oldReq, { verdict: 'reopen', line: '1', proof: FAILURE });
+  const fixReq = req('int-1a2290000000bbbbb', FIX, 'dev-fix');
+  const link = (extra = {}, opts) => w.link({ task: FIX, fixes: OLD, why: WHY, session: 'dev-fix', ...extra }, opts);
+  return { w, tasks, briefs, sent, fixReq, link, test1 };
+}
+
+test('without a link, a pass of another task leaves the reopen open', async () => {
+  const { tasks, fixReq, test1, briefs } = await world();
+  assert.equal((await test1(fixReq, { verdict: 'pass' })).status, 200);
+  assert.doesNotMatch(briefs[testerName(fixReq)], /LINKED FIX/);
+  assert.equal(tasks.openReopen(OLD)?.cause, 'tester');
+});
+
+test('linked: the tester is shown the failure, and only its pass with --confirms closes the reopen', async () => {
+  const { tasks, fixReq, link, w, briefs } = await world();
+  const l = link();
+  assert.equal(l.status, 200);
+  assert.equal(l.body.closed, false);
+  assert.ok(tasks.openReopen(OLD), 'the link alone closes nothing');
+  await w.onLane(fixReq, FINAL);
+  const brief = briefs[testerName(fixReq)];
+  assert.match(brief, /LINKED FIX/);
+  assert.ok(brief.includes(FAILURE) && brief.includes(`--confirms`) && brief.includes(OLD));
+  assert.deepEqual(taskLinesOf(brief), ['a draft is held while the command list is open'], 'the other task adds no Done-when line');
+  const r = await w.verdict({ request: fixReq.id, by: testerName(fixReq), verdict: 'pass', confirms: OLD, proof: 'line 1 held; the old failure is gone' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.closedLinked, [{ task: OLD, line: '1' }]);
+  assert.equal(tasks.openReopen(OLD), null);
+  const row = tasks.history(OLD).at(-1);
+  assert.deepEqual([row.kind, row.from, row.session, row.request], ['linked-pass', FIX, testerName(fixReq), fixReq.id]);
+});
+
+test('linked: no merge of the fixing task is skipped as unrelated', async () => {
+  const stateDir = tmp('linked-skip-');
+  const tasks = createTasks({ stateDir });
+  const asked = [];
+  let linked = [];
+  const w = createTesterWorker({ stateDir, mode: () => 'live', dirOf: () => '/tmp/checkout', goalOf: async () => ({ goal: 'G', parts: ['held'] }),
+    reopen: (task, o) => tasks.reopen(task, o), record: (task, kind, data) => tasks.record(task, kind, data), eventsOf: (task) => tasks.history(task),
+    openLinksOf: () => linked, relate: async () => { asked.push(1); return { related: false, why: 'it touches nothing tested' }; } });
+  tasks.record(FIX, 'goal', { session: 'dev-fix' });
+  const first = req('int-1a2290000000ccccc', FIX, 'dev-fix');
+  await w.onLane(first, FINAL);
+  await w.verdict({ request: first.id, by: testerName(first), verdict: 'pass', proof: 'what was run and seen' });
+  assert.match((await w.onLane(req('int-1a2290000000ddddd', FIX, 'dev-fix'), FINAL)).skipped, /^unrelated merge/);
+  linked = [{ link: { fixes: OLD, line: '1', lineText: 'x' }, reopen: { request: 'int-old' } }];
+  const run = await w.onLane(req('int-1a2290000000eeeee', FIX, 'dev-fix'), FINAL);
+  assert.ok(!run.skipped, run.skipped);
+});
+
+test('linked: a pass without --confirms says the other task stays reopened; a later reopen is not undone by an old confirmation', async () => {
+  const { tasks, fixReq, link, test1 } = await world();
+  link();
+  const r = await test1(fixReq, { verdict: 'pass' });
+  assert.deepEqual(r.body.linkedStillOpen, [OLD]);
+  assert.ok(tasks.openReopen(OLD));
+  tasks.record(OLD, 'linked-pass', { line: '1', lineText: 'a draft is never submitted' });
+  assert.equal(tasks.openReopen(OLD), null);
+  tasks.reopen(OLD, { request: 'int-later', cause: 'tester', line: '1', lineText: 'a draft is never submitted' });
+  assert.ok(tasks.openReopen(OLD));
+});
+
+test('--confirms is refused without a link, on another verdict, and records nothing', async () => {
+  const { tasks, fixReq, link, w } = await world();
+  await w.onLane(fixReq, FINAL);
+  const post = (body) => w.verdict({ request: fixReq.id, by: testerName(fixReq), proof: 'what was run and seen', ...body });
+  assert.equal((await post({ verdict: 'pass', confirms: OLD })).status, 409);
+  link();
+  assert.equal((await post({ verdict: 'reopen', line: '1', confirms: OLD })).status, 400);
+  assert.equal((await post({ verdict: 'found-bug', bug: 'bug-1', confirms: OLD })).status, 400);
+  assert.ok(!w.read().some((x) => x.kind === 'verdict' && x.request === fixReq.id));
+  assert.ok(tasks.openReopen(OLD));
+});
+
+test('after the pass: the developer cannot close with it, the manager or the owner can', async () => {
+  const { tasks, fixReq, link, test1 } = await world();
+  await test1(fixReq, { verdict: 'pass' });
+  const dev = link();
+  assert.equal(dev.body.closed, false);
+  assert.match(dev.body.next, /already passed without this check/);
+  assert.ok(tasks.openReopen(OLD));
+  const mgr = link({ session: 'mgr', by: 'manager-agent' }, { manager: true });
+  assert.equal(mgr.body.closed, true);
+  assert.equal(mgr.body.pass, fixReq.id);
+  assert.equal(tasks.openReopen(OLD), null);
+});
+
+test('a manager link closes nothing while the fixing task has no pass, or is itself reopened', async () => {
+  const { tasks, fixReq, link, test1 } = await world();
+  assert.equal(link({ session: '', by: 'manager-agent' }, { manager: true }).body.closed, false);
+  await test1(fixReq, { verdict: 'reopen', line: '1' });
+  assert.equal(link({ session: '', by: 'manager-agent' }, { manager: true }).body.closed, false);
+  assert.ok(tasks.openReopen(OLD));
+});
+
+test('who may link, and to what', async () => {
+  const { link, tasks } = await world();
+  assert.equal(link({ session: 'somebody' }).status, 403);
+  assert.equal(link({ session: 'tester-1' }).status, 403);
+  // a tester that built the fix in its own approved round is its developer
+  tasks.record(FIX, 'goal', { session: 'tester-2', source: 'cbsession' });
+  assert.equal(link({ session: 'tester-2' }).status, 403);
+  tasks.record(FIX, 'goal', { session: 'tester-2', source: 'suggestions' });
+  assert.equal(link({ session: 'tester-2' }).status, 200);
+  assert.equal(link({ session: 'dev-fix', by: 'manager-agent' }, { manager: true }).status, 403);
+  assert.equal(link({ fixes: FIX }).status, 400);
+  assert.equal(link({ why: 'short' }).status, 400);
+  assert.equal(link({ line: '2' }).status, 409);
+  assert.equal(link({ fixes: 'T-261130-cccccc' }).status, 409);
+  assert.equal(link({ task: 'T-261130-cccccc' }).status, 404);
+});

@@ -264,7 +264,7 @@ export function uncommittedOf(porcelain) {
 
 // (R) The owner's summary (owner 2026-11-28, docs/READER-SUMMARY.md): a turn that ends done / failed / blocked / needs-manager / needs-owner carries
 // `Summary:` and 1 to 10 short lines before `Verification:` and the STATUS. The reader shows it and the play button reads it. Pure.
-export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-owner']);
+export const SUMMARY_KINDS = new Set(['done', 'failed', 'blocked', 'needs-manager', 'needs-starter', 'needs-owner']);
 export const SUMMARY_PUSHES_PER_DAY = 2;
 export const SUMMARY_HOLD_MS = 2 * 60000;   // no reminder right after another message, dashboard or not (job notice, peer): the two compete for the agent (2026-11-29/30)
 // -> null (nothing to ask: no closing STATUS of those kinds, or a good summary) | { kind, missing, tooLong, lineCount }
@@ -689,7 +689,7 @@ export function createDoneCheck({
         const spent = { boxMin: Math.round(box / 6e4), elapsedMin: Math.round((now() - startAt) / 6e4), ...(queued >= 6e4 ? { laneWaitMin: Math.round(queued / 6e4) } : {}) };
         const tb = (st.toldBox[s.name] ||= {});
         if (tb.accepted === e.at) continue;
-        const ended = /^(?:done|failed|needs-manager|needs-owner)$/i.test(lastStatusOf(s.text || '')?.kind || '');
+        const ended = /^(?:done|failed|needs-manager|needs-starter|needs-owner)$/i.test(lastStatusOf(s.text || '')?.kind || '');
         if (!tb.woke) {
           if (tbMode === 'dry') { tb.woke = now(); tb.dry = true; await note({ dry: true, session: s.name, timeBox: 'reached', ...spent }); continue; }
           // never into a finished session (the box only applies while work runs) nor over a draft the owner typed (bug-d84aa71b); the cached stall.draft

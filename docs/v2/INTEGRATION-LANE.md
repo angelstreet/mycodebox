@@ -122,7 +122,9 @@ transition; `event.kind` is `queued | running | step | resumed | state | coalesc
 **Coalescing and the settle window** (2026-10-20). Since 2026-11-28 the window applies only where it can save a CI run (end of this block). One branch merged three times in three minutes, restarting the target CI each
 time, so a request for a repo + branch + target whose request is still `queued` updates that entry instead of adding a second one:
 same id and queue position, the newest tip, the notes appended, the widest `--deploy` scope, the newest `--approved-by` /
-`--migration-applied`, and a restarted settle window (`coalesced` counter, `event.kind: 'coalesced'`). A request whose predecessor
+`--migration-applied`, and a restarted settle window (`coalesced` counter, `event.kind: 'coalesced'`). The queued entry keeps its task:
+a different `--task` is returned as `ignoredTask` and `integrate request` prints it with the way to file under it (cancel, request
+again; 2026-11-30, client scripts v21). A request whose predecessor
 is `running` is queued as a second entry and marked `afterId`; the lane is serial per repo, so it starts only after that one ends.
 A queued request is picked once it has sat unchanged for `settleMs` (top level in `integration.json`, or per repo; default 60 s,
 0 disables). The request records `settleUntil` (ISO); a coalesce pushes it back. With no `settleMs` configured the window is cleared at once where a push to the target starts no workflow and the lane waits for no CI (2026-11-28, [REFERENCE](../REFERENCE.md)).

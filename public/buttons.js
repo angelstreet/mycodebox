@@ -368,7 +368,7 @@ export function needsOwner(st) {
   if (!s || st.auto) return false;
   if (st.suggestions?.state === 'triaging' && st.state !== 'waiting') return false;   // Opus is answering its suggestions (suggestion-triage.js)
   if (st.suggestions?.state === 'open' && st.state !== 'working') return true;   // only the owner says yes / no
-  if (s.case === 'background_wait' || s.case === 'own_job_wait' || s.case === 'needs_manager') return false;   // needs_manager waits on the AI manager, not on the owner
+  if (s.case === 'background_wait' || s.case === 'own_job_wait' || s.case === 'needs_manager' || (s.case === 'needs_starter' && st?.starter)) return false;   // needs_manager waits on the AI manager, not on the owner
   // a plain finished report is only a question when it really asks one: a '?' followed by a space / the end (not the '?' of a '?s=' in a URL)
   if (s.case === 'done') return /\?(?=["')\]]*(?:\s|$))/.test(s.question || '');
   return true;

@@ -4,7 +4,7 @@
 // "STATUS vocabulary"):
 //   STATUS: done — <what> · goal: achieved · evidence: <links / run ids / frames>   only when the task's goal was achieved
 //   STATUS: failed — goal not achieved: <why> · tried: <list>                         the agent needs help: a manager item, never parked as finished
-//   STATUS: waiting: <integration / deploy id, lease ticket, own job, worker names, a time> | blocked: <what stops you> · tried: <list> · need: <manager action> | needs-owner: <floor item> | needs-manager: <ask>
+//   STATUS: waiting: <integration / deploy id, lease ticket, own job, worker names, a time> | blocked: <what stops you> · tried: <list> · need: <manager action> | needs-owner: <floor item> | needs-manager: <ask> | needs-starter: <ask for the session that started you>
 // Pure functions only; done-check.js wakes the session, server.js / manager.js route `failed` like needs-manager.
 
 // ---- the task goal ----
@@ -137,10 +137,10 @@ export function proofWithoutEvidenceMessage(f) {
 }
 
 // ---- the closed vocabulary ----
-export const VOCABULARY = ['done', 'running', 'waiting', 'needs-manager', 'needs-owner', 'blocked', 'failed', 'handoff', 'acknowledged'];
+export const VOCABULARY = ['done', 'running', 'waiting', 'needs-manager', 'needs-starter', 'needs-owner', 'blocked', 'failed', 'handoff', 'acknowledged'];
 // The seven words of the owner's table (docs/STATUS-TABLE.md, 2026-11-11). `handoff` and `acknowledged` (and the done aliases stall.js reads: ack, noted,
 // ok, shipped, complete(d), finished) are tolerated: guard messages ask for `STATUS: acknowledged` from an idle session. Anything else is unknown.
-export const SEVEN_WORDS = ['done', 'running', 'waiting', 'needs-manager', 'needs-owner', 'blocked', 'failed'];
+export const SEVEN_WORDS = ['done', 'running', 'waiting', 'needs-manager', 'needs-starter', 'needs-owner', 'blocked', 'failed'];
 const TOLERATED = new Set([...SEVEN_WORDS, 'handoff', 'acknowledged', 'ack', 'noted', 'ok', 'shipped', 'complete', 'completed', 'finished', 'not', 'partial']);   // `not fully confirmed` / `partial` have their own check
 // Pure. -> null, or { word } when the last STATUS line starts with a word that is not one of the seven (nor a tolerated system reply).
 export function unknownStatusWordOf(text) {
@@ -151,7 +151,7 @@ export function unknownStatusWordOf(text) {
 export const blockedOrUnknownStatus = (text) => { const st = lastStatus(text); return !!st && (st.kind === 'blocked' || st.kind === 'failed' || !TOLERATED.has(st.kind)); };
 export function unknownStatusWordMessage(f) {
   return `Status check: \`STATUS: ${f.word}\` is not a STATUS word. The seven: done (goal reached, proof in hand, nothing of yours running) · running (work of yours still goes: your background job, a worker you started) · `
-    + 'waiting (you depend on something not yours that ends by itself: lane, deploy, lease ticket, another session, a time) · needs-manager (you need a decision or an answer) · needs-owner (money, customers, deleting shared data, an owner-only credential, a physical action, a confirmation a tool accepts only from a person; a reversible technical step with evidence is needs-manager) · '
+    + 'waiting (you depend on something not yours that ends by itself: lane, deploy, lease ticket, another session, a time) · needs-manager (you need a decision or an answer) · needs-starter (another agent session started you: your questions and suggestion lists go to it) · needs-owner (money, customers, deleting shared data, an owner-only credential, a physical action, a confirmation a tool accepts only from a person; a reversible technical step with evidence is needs-manager) · '
     + 'blocked (you cannot work and nothing running will fix it: `blocked: <what stops you> · tried: <list> · need: <who must do what>`) · failed (`failed — goal not achieved: <why> · tried: <list> · cause: <what your investigation found> · plan: <next approach, who does it>`). Rewrite your STATUS line with the true one of the seven. One push only.';
 }
 // Pure. `STATUS: failed — goal not achieved: <why> · tried: <list> · cause: <what your investigation found> · plan: <next approach, who does it>` -> { why, tried } | null.

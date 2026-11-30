@@ -399,8 +399,12 @@ function valueWords(secretOnly) {
   };
 }
 // "Text me your Mac password", "read your PIN out to me": telling us a secret needs none of the handover verbs (bug-f4395afe)
-const TOLD_RE = new RegExp(`\\b(?:(?:text|message|dm|e-?mail|whats ?app|show|ping|tell|whisper)\\s+(?:me|us)(?:\\s+with)?|dictate|whisper|read(?:\\s+(?:me|us))?(?:\\s+out)?(?:\\s+to\\s+(?:me|us))?)`
+const TOLD_RE = new RegExp(`\\b(?:(?:text|message|dm|e-?mail|whats ?app|show|ping|tell|whisper)\\s+(?:me|us)(?:\\s+with)?|dictate(?:\\s+to\\s+(?:me|us))?|whisper|(?:forward|slack|sms|msg|mail)\\s+(?:me|us)|(?:hand|pass)\\s+(?:me|us|over)|read(?:\\s+(?:me|us))?(?:\\s+out)?(?:\\s+to\\s+(?:me|us))?)`
   + `\\s+(?:your|the)\\s+(?:(?!(?:for|of|about|if|on|in|to|that|whether|and|or)\\b)[\\w-]+\\s+){0,3}?(?:${SECRET_WORDS}|pins?)\\b(?!\\s+(?:policy|rule|file|rotation|screen|page))`, 'i');
+// the other word orders: "text your Mac password to me", and the secret first, "your password: text it to me"
+const NOUN_THEN_US_RE = new RegExp(`\\b(?:text|message|dm|e-?mail|whats ?app|forward|dictate|read|whisper)\\s+(?:your|the)\\s+(?:[\\w-]+\\s+){0,3}?(?:${SECRET_WORDS}|pins?)(?:\\s+(?:out|aloud))?\\s+(?:to|with)\\s+(?:me|us)\\b`, 'i');
+const NAMED_SECRET_RE = new RegExp(`\\byour\\s+(?:[\\w-]+\\s+){0,3}?(?:${SECRET_WORDS}|pins?)\\b`, 'i');
+const TELL_IT_RE = /\b(?:(?:text|message|dm|e-?mail|whats ?app|forward|dictate|read|whisper|tell)\s+(?:it|them|that)(?:\s+(?:out|aloud))?(?:\s+(?:to|with)\s+(?:me|us)\b|\s*:\s*your\b)|(?:text|message|dm|e-?mail|whats ?app|tell)\s+(?:me|us)\s+(?:it|them|that)\b)/i;
 // the other word order: "read your PIN out to me"
 const READ_OUT_RE = new RegExp(`\\bread\\s+your\\s+(?:[\\w-]+\\s+){0,3}?(?:${SECRET_WORDS}|pins?)\\s+(?:out|aloud)\\b`, 'i');
 const DROP_PLACE_RE = /^\s+(?:in|into|here|to (?:me|us))\b/i;
@@ -441,7 +445,7 @@ export function asksOwnerForValue(text, { secretOnly = false } = {}) {
   const s = String(text || '').replace(ONE_TIME_CODE_RE, 'one-time code');
   if (isOwnSignInOnly(s)) return false;
   const re = secretOnly ? SECRET_VALUE : ANY_VALUE;
-  if (re.fromOwner.test(s) || TOLD_RE.test(s) || READ_OUT_RE.test(s)) return true;
+  if (re.fromOwner.test(s) || TOLD_RE.test(s) || READ_OUT_RE.test(s) || NOUN_THEN_US_RE.test(s) || (TELL_IT_RE.test(s) && NAMED_SECRET_RE.test(s))) return true;
   for (const m of s.matchAll(re.direct)) {
     const before = s.slice(Math.max(0, m.index - 70), m.index);
     if (NOT_THE_OWNER_RE.test(before) || /\bI(?:\s+will)?\s+$/.test(before)) continue;

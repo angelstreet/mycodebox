@@ -254,6 +254,16 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
       save();
     }
   }
+  // once: bar-alert's item 1 stayed recorded as built from "even if no new design is built". It was never answered: it is open again.
+  {
+    const r = st.s['bar-alert'];
+    const i = r?.items?.find((x) => x.n === 1 && x.answer === 'built' && x.via === 'listed' && x.text?.includes('would help even if no new design is built'));
+    if (i) {
+      for (const k of ['answer', 'by', 'via', 'built', 'answeredAt']) delete i[k];
+      delete r.clear;
+      save();
+    }
+  }
   // once: close reasons the old code cut at 300 (bug-761c92fc) are put back from the journal, which kept them whole. Only a stored 300 with a
   // longer journal text that starts with it changes: a whole reason of exactly 300 stays.
   if (!st.cutWhys) {

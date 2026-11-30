@@ -115,11 +115,13 @@ test('who sent a request: its name, else the owner only for the dashboard itself
 test('server wiring: every route that types for a request names its sender with senderOf', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   for (const [route, re] of [
-    ['send', /p\.startsWith\('\/api\/send\/'\)\) \{[\s\S]{0,500}?const by = senderOf\(req\.headers, payload\);/],
-    ['send-many', /async function sendMany\([^\n]*\n\s*const by = senderOf\(req\.headers, payload\);/],
-    ['mockup objection', /mockups\.object\(mo\[1\], \{ by: senderOf\(req\.headers, b\) \}\)/],
+    ['checked sender', /async function whoSends\(req, body\) \{\n\s*const claimed = senderOf\(req\.headers, body\)/],   // senderOf, then the caller's pane (sender-verify.js)
+    ['send', /p\.startsWith\('\/api\/send\/'\)\) \{[\s\S]{0,500}?const \{ by, sender \} = await whoSends\(req, payload\);/],
+    ['send-many', /async function sendMany\([^\n]*\n\s*const \{ by, sender \} = await whoSends\(req, payload\);/],
+    ['mockup objection', /mockups\.object\(mo\[1\], \{ by: \(await whoSends\(req, b\)\)\.by \}\)/],
     ['revert', /const by = senderOf\(req\.headers, b\);\n\s*const item = await decidedItem/],
-    ['voice', /voice\.route\([^\n]*owner: fromDashboard\(req\.headers\)/],
+    ['voice', /voice\.route\([^\n]*owner: fromOwnerScreen\(req\)/],
+    ['voice proof starts from the dashboard headers', /function fromOwnerScreen\(req\) \{[\s\S]{0,200}?if \(fromDashboard\(req\.headers\)\)/],
   ]) assert.match(src, re, route);
   assert.match(src, /if \(!owner && await liveDraft\(session\)\) throw httpError\(409/, 'a script answering by voice never types onto unsent text');
 });

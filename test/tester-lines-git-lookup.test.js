@@ -122,3 +122,17 @@ test('only the one record wrongly marked built is put back to an approved, unbui
   assert.deepEqual(d.s['zz-other'], { items: [wrong()], clear: { at: 1, how: 'built' } });
   assert.ok(s.closeItem('owner-yes-mycodebox-20261130', 1, { outcome: 'built', why: 'done' }));
 });
+
+test('bar-alert item 1, never answered, is open again; every other record stays', () => {
+  const stateDir = tmp('built-reopen-'), file = join(stateDir, 'suggestions.json');
+  const wrong = () => ({ n: 1, text: 'Show it only once. This small fix would help even if no new design is built.', answer: 'built', by: 'session', via: 'listed', built: true, answeredAt: 5 });
+  const no = { n: 2, text: 'Add a count.', answer: 'no', by: 'opus', via: 'triage' };
+  writeFileSync(file, JSON.stringify({ since: 1, cutMarked: 2, cutWhys: 3, s: { 'bar-alert': { items: [wrong(), no], clear: { at: 1, how: 'triaged' } }, 'zz-other': { items: [wrong()], clear: { at: 1, how: 'built' } } } }));
+  const s = createSuggestions({ stateDir, log: {} });
+  assert.deepEqual(s.openOf('bar-alert').map((i) => [i.n, i.answer, i.by, i.via, i.built, i.answeredAt]), [[1, undefined, undefined, undefined, undefined, undefined]]);
+  const d = JSON.parse(readFileSync(file, 'utf8'));
+  assert.equal(d.s['bar-alert'].clear, undefined);
+  assert.deepEqual(d.s['bar-alert'].items[1], no);
+  assert.deepEqual(d.s['zz-other'], { items: [wrong()], clear: { at: 1, how: 'built' } });
+  assert.deepEqual(createSuggestions({ stateDir, log: {} }).openOf('bar-alert').map((i) => i.n), [1], 'a second start changes nothing');
+});
