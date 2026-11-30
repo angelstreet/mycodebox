@@ -1276,7 +1276,8 @@ const pendingWakes = createPendingWakes({
     // an integration outcome the lane marked handled (the wake was kept for the session) never reached it: now it is the manager's
     if ((r.type === 'pending_wake_gave_up' || r.type === 'pending_wake_session_gone') && /^integration:/.test(String(r.key || ''))) {
       managerEvents.record({ key: `${r.key}:undelivered`, title: `${r.session}: integration result never delivered (${r.type === 'pending_wake_session_gone' ? 'session gone' : 'never stopped'})`,
-        body: `${r.key}: the kept wake was dropped after ${r.attempts ?? MAX_PENDING_ATTEMPTS} attempts; relay the lane result to the session or close the item`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default', session: r.session })
+        body: `${r.key}: the kept wake was dropped after ${r.attempts ?? MAX_PENDING_ATTEMPTS} attempts; relay the lane result to the session or close the item`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default', session: r.session,
+        resultRepo: integrationLane.get(String(r.key).split(':')[1])?.repo })
         .catch((e) => console.error('[pending-wake] undelivered event', e.message));
     }
   },

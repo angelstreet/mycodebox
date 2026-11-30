@@ -145,10 +145,11 @@ export function createFocus({ config = () => FOCUS_OFF, managers = () => [], fil
     return !!project && !matchesProject(project, cfg.projects);
   }
   const visible = (session) => !outOfFocus(session);
-  // a bug another project's session filed against an in-focus repo is in focus
+  // a bug another project's session filed against an in-focus repo is in focus, and so is the lane result of a request for one:
+  // the repo says whose work it is, not the folder the session started in
   const hidesEvent = (event) => {
     const cfg = config();
-    if (!cfg.on || (event?.bug?.repo && matchesProject(event.bug.repo, cfg.projects))) return false;
+    if (!cfg.on || [event?.bug?.repo, event?.resultRepo].some((r) => r && matchesProject(r, cfg.projects))) return false;
     const s = eventSessions(event);
     return s.length > 0 && s.every(outOfFocus);
   };
