@@ -149,7 +149,7 @@ import { createSuggestionTriage, askOpusOnAccounts } from './suggestion-triage.j
 import { createOwnerStopTriage, proceedText, SYSTEM as OWNER_STOP_SYSTEM } from './owner-stop-triage.js';
 import { sessionCapConfig, capState, countWorking } from './session-cap.js';
 import { isReflectionAsk } from './reflection.js';
-import { createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
+import { CLOSE_WHY_MAX, createSuggestions, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk } from './suggestions.js';
 import { createManagerOwned, forManagerSession, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
@@ -241,6 +241,7 @@ import { createWakesView, startWakesLogger } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
 import { readOpenAsks, readOpenAsksReport, recordOwnerAnswer, recordOwnerTyped, resolveMovedOn, fileDecision, closeAsksOfStopped } from './owner-asks.js';
+import { createAskReply, SYSTEM as ASK_REPLY_SYSTEM } from './ask-reply.js';
 import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
@@ -1564,7 +1565,7 @@ async function tellBacklog() {
   if (!fresh.length) return;
   for (const b of fresh.slice(0, 10)) {
     await managerEvents.record({ key: `suggestion-orphan:${b.session}:${b.n}`, title: b.missed ? `${b.session}: approved suggestion ${b.n} has no proof it was built` : `${b.session}: approved suggestion ${b.n} has no builder (the session is gone)`,
-      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why".`,
+      body: `Approved (${b.by || '?'}), ${b.missed ? 'and the accepted done has no passing Verification row for it (it may never have reached the session)' : 'never built'}: ${b.text.slice(0, 300)}\n${b.missed ? `Check the work; if missing, have ${b.session} or a builder build it. When built` : 'Start a builder for it'}, then POST /api/suggestions/close {"session":"${b.session}","n":${b.n},"outcome":"built","by":"manager-agent"}; or close it with "outcome":"dropped" and a "why" (a "why" is at most ${CLOSE_WHY_MAX} characters).`,
       url: '/', priority: 'low' }).catch(() => {});
   }
   suggestions.backlogTold(fresh.slice(0, 10));
@@ -1575,6 +1576,7 @@ function closeSuggestion(req, body = {}) {
   const session = String(body.session || ''), n = Number(body.n), outcome = body.outcome, why = String(body.why || '');
   if (!session || !Number.isInteger(n) || !['built', 'dropped'].includes(outcome)) throw httpError(400, 'body: { session, n, outcome: "built" | "dropped", why (required for dropped), by }');
   if (outcome === 'dropped' && !why.trim()) throw httpError(400, 'a dropped suggestion needs its why');
+  if (why.length > CLOSE_WHY_MAX) throw httpError(400, `why is ${why.length} characters, the limit is ${CLOSE_WHY_MAX}: nothing was closed, send a shorter one`);
   const it = suggestions.closeItem(session, n, { outcome, why, by });
   if (!it) throw httpError(404, `no approved, unbuilt suggestion ${n} for ${session}`);
   logEvent({ type: 'suggestion-closed', session, n, outcome, by, why: why.slice(0, 200) });
@@ -1686,6 +1688,7 @@ function managerChoice(session, open, payload) {
 }
 // What a delivered send says about the open suggestions: the owner's dashboard, or the manager for a session it started. Nobody else.
 function recordChoice(req, session, by, payload) {
+  ownerSpoke(req, session, by, payload);
   if (by === MANAGER_ACTOR && !NAMED_KEYS.has(String(payload.keys ?? payload.key ?? ''))) ownerStopTriage.managerAnswered(session, payload.keys ?? payload.key);   // a routed stop: its answer joins "Decided for you"
   if (payload.key !== undefined) return;
   if (fromOwnerUi(req, by)) ownerAnswered(session, String(payload.keys || ''), 'dashboard');
@@ -2023,6 +2026,28 @@ const askReview = createAskReview({ stateDir: STATE_DIR, run: uiReviewRun,
   log: (...a) => console.error('[ui-review]', ...a) });
 const askFold = createAskFold({ file: join(STATE_DIR, 'manager-owner-asks.jsonl') });
 askFold.refresh();
+// The owner's words in a session close its open question, or mark it replied and wake the manager (ask-reply.js, owner 2026-11-30).
+const askReply = createAskReply({
+  file: join(STATE_DIR, 'manager-owner-asks.jsonl'), saidFile: join(STATE_DIR, 'owner-said.jsonl'),
+  mode: () => { try { return readManagerConfig().askReply === 'off' ? 'off' : 'live'; } catch { return 'live'; } },
+  ask: (prompt) => askOpusOnAccounts(prompt, { system: ASK_REPLY_SYSTEM, accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'ask-reply'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in the owner-reply check' }).catch(() => {}); } }),
+  onClosed: (r) => {
+    logEvent({ type: 'owner-ask-answered', session: r.session, id: r.id, via: 'owner-reply' }); askFold.refresh();
+    ownerAskClosedEvent(r.session, { id: r.id, via: 'owner-reply', reason: `the owner's words${r.before ? ', written before it was filed,' : ''} answer it (${r.why}): "${r.text.slice(0, 160)}"` });
+  },
+  onReplied: (r) => {
+    logEvent({ type: 'owner-ask-replied', session: r.session, id: r.id, via: r.via });
+    managerEvents.record({ key: `${r.session}:owner-replied:${r.id}`, title: `${r.session}: the owner replied on ${r.id}, check it now`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default',
+      body: `${r.id} (${r.floor}) stays open. Owner${r.before ? ', before it was filed' : ''}: "${r.text.slice(0, 120)}". Check the words and the session; if answered or done, manager-ask --resolve ${r.id} with the evidence.` })
+      .catch((e) => console.error('[ask-reply] event', e.message));
+  },
+});
+setInterval(() => askReply.sweep(), 15000).unref();
+// A send of the owner from the dashboard (fromOwnerUi: never another actor, a script or a headless browser; never a menu key).
+function ownerSpoke(req, session, by, payload) {
+  if (payload.key !== undefined || !fromOwnerUi(req, by)) return;
+  askReply.heard(session, String(payload.keys || ''), 'dashboard');
+}
 // Asked of the record, not of the last status row: right after the owner's answer the row is still marked held, and the held push must go out.
 const heldDone = (session) => {
   if (suggestions.openOf(session).length) return true;
@@ -2355,9 +2380,18 @@ async function pollOnce() {
 let latest = null; // { at, sessions, status }
 let lastPolled = null; // the last poll's status, kept when `latest` is cleared: enough to find a session's file without waiting on a new poll
 let inflight = null;
+// The poll that finds a changed screen sends it to the viewers, whoever asked for the poll. It stores the new text, so no later poll
+// sees that change: when only tick() sent it, a change found by a request's poll never reached an open card (2026-11-30).
+function sendChanged(names) {
+  for (const name of names) {
+    const c = lastSnapshots.get(name);
+    if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
+  }
+}
 function poll() {
   if (inflight) return inflight;
-  inflight = pollOnce().then((r) => { for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
+  inflight = pollOnce().then((r) => { sendChanged(r.changedSessions);
+    for (const [n, st] of Object.entries(r.status || {})) { const c = askReview.cardOf(n); if (c) st.uiReview = c; }   // the verdict on the dashboard card
     latest = lastPolled = { at: Date.now(), ...r }; return latest; })
     .finally(() => { inflight = null; });
   return inflight;
@@ -2973,9 +3007,12 @@ function settleDelivery(r, outcome) {
     if (r.by) promptSenders.note(r.session, r.by, r.keys);
     pendingWakes.delivered(r.session, r.keys);
   }
-  if (!r.queueId || !sendQueue.cancel(r.queueId)) return;
+  if (!r.queueId) return;
+  // without a restart the queue has already removed the entry it typed (and called it delivered): an unsent one is reported all the same
+  const unsent = queueEventOf(outcome) === 'send-queued-unsent';
+  if (!sendQueue.cancel(r.queueId) && !unsent) return;
   logEvent({ type: queueEventOf(outcome), session: r.session, by: r.by, id: r.queueId, recovery: outcome, text: r.keys.slice(0, 200) });
-  if (queueEventOf(outcome) !== 'send-queued-unsent') return;
+  if (!unsent) return;
   tellUnsent(r, outcome, { managers: [MANAGER_ACTOR, ...loadManagerSessions()], exists: sessionExists, feed: (item) => push.record(item), event: (e) => managerEvents.record(e), wake: (w) => pendingWakes.add(w), log: logEvent })
     .catch((e) => console.error('[send-recovery] unsent notice', e.message));
 }
@@ -3192,6 +3229,7 @@ async function handleHttp(req, res) {
       if (r?.ok !== false && body?.event === 'prompt' && body.synthetic !== true && typeof body.text === 'string'
         && isOwnerTyped(body.text, [...typedByServer.of(body.session), ...promptSenders.of(body.session)])) {
         if (suggestions.openOf(body.session).length) ownerAnswered(body.session, body.text, 'typed');
+        askReply.heard(body.session, body.text, 'typed');   // typed in the terminal: this server did not type it
         goalFromOwner(body.session, body.text).catch((e) => console.error('[goals] owner prompt', e.message));
       }
       if (r && r.peer) logEvent(r.peer);
@@ -3675,7 +3713,7 @@ async function handleHttp(req, res) {
   if (req.method === 'GET' && p.startsWith('/api/pane/')) {
     const session = decodeURIComponent(p.slice('/api/pane/'.length));
     const lines = Number(url.searchParams.get('lines') || PANE_LINES);
-    if (!paneLinesOk(lines)) return json(res, 400, { ok: false, error: 'lines 1000-10000 required' });
+    if (!paneLinesOk(lines)) return json(res, 400, { ok: false, error: 'lines 1-10000 required' });
     try { return json(res, 200, { ok: true, pane: remote.owns(session) ? remote.paneText(session) : await capturePane(session, lines), lines }); }
     catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
@@ -4162,7 +4200,7 @@ const voice = createVoice({
     const typedBy = owner ? 'owner' : by;
     const out = answer.key != null ? await sendKey(session, String(answer.key), { by: typedBy }) : await sendKeys(session, answer.text || '', true, { by: typedBy });
     logSend(session, by, answer.key != null ? { key: answer.key } : { keys: answer.text });
-    if (owner && answer.key == null) ownerAnswered(session, answer.text || '', 'voice');   // a spoken answer is the owner's
+    if (owner && answer.key == null) { ownerAnswered(session, answer.text || '', 'voice'); askReply.heard(session, answer.text || '', 'voice'); }   // a spoken answer is the owner's
     return out;
   },
   logChoice: logOwnerChoice,
@@ -4248,7 +4286,7 @@ const integrationRoutes = createIntegrationRoutes({ deployLive, dashboardLoad, l
 // ===== END INTEGRATION BLOCK =====
 
 const remote = createRemoteStops({ manager: managerApi, dir: join(STATE_DIR, 'leases'), stateDir: STATE_DIR, goalGate, goals, finalAccepted, handedOff,
-  suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed) => { if (suggestions.openOf(n).length && isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) ownerAnswered(n, text, 'mac'); } },
+  suggestions: { hold: suggestionHold, note: noteSuggestions, ownerTyped: (n, text, typed) => { if (!isOwnerTyped(text, [...typed, ...typedByServer.of(n), ...promptSenders.of(n)])) return; if (suggestions.openOf(n).length) ownerAnswered(n, text, 'mac'); askReply.heard(n, text, 'mac'); } },
   stopFacts: (n, o) => stopFactsImpl(n, o), stateMode: stopStateMode, timeBoxMode: () => { try { const m = readManagerConfig().timeBox; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   blockedMode: () => { try { const m = readManagerConfig().blockedCheck; return m === 'live' || m === 'off' ? m : 'dry'; } catch { return 'dry'; } },
   viaServe: (req) => ['x-forwarded-for', 'forwarded'].some((h) => req.headers[h] !== undefined) });   // POST /api/remote/v1/stops from the Mac Stop hook (token of a `remote` client)
@@ -4386,7 +4424,7 @@ server.on('upgrade', (req, socket, head) => {
 const macPanes = new Map();
 async function tick() {
   try {
-    const { status, changedSessions } = await poll();
+    const { status } = await poll();   // changed screens are already sent (sendChanged)
     if (crashResumeEnabled()) await crashResumer.tick(Object.keys(status));
     if (quotaResumeEnabled()) await quotaResumer.tick(Object.keys(status)).catch((e) => console.error('[quota-resume]', e.message));
     await claudeLimitTick(status).catch((e) => console.error('[claude-accounts]', e.message));
@@ -4395,10 +4433,6 @@ async function tick() {
     for (const name of remote.names()) {   // a Mac session's card follows its stops
       const pane = remote.paneText(name);
       if (pane && macPanes.get(name) !== pane) { macPanes.set(name, pane); broadcast(name, { type: 'snapshot', session: name, pane }); }
-    }
-    for (const name of changedSessions) {
-      const c = lastSnapshots.get(name);
-      if (c) broadcast(name, { type: 'snapshot', session: name, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt });
     }
     transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.

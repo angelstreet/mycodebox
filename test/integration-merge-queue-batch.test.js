@@ -20,7 +20,7 @@ const fakeReviewer = ({ gate = null } = {}) => {
 };
 const world = () => makeWorld({ base: { 'src.js': 'a\n', 'VERSION.txt': '1\n', 'frontend/src/App.tsx': 'ok\n' } });
 // the test command counts its runs in `log` and is red on a tree that holds bad.flag
-const countingTest = (log) => `echo run >> '${log}'; if [ -f slow ]; then sleep 1; fi; if [ -f bad.flag ]; then exit 1; fi; true`;
+const countingTest = (log) => `echo "run \${TEST_LANE:-none}" >> '${log}'; if [ -f slow ]; then sleep 1; fi; if [ -f bad.flag ]; then exit 1; fi; true`;
 const runs = (log) => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0);
 const mk = (w, { reviewer = fakeReviewer(), extra = {}, log = null } = {}) => {
   const lane = createIntegrationLane({ stateDir: tmp('lane-state-'), uiReviewer: reviewer,
@@ -112,6 +112,7 @@ test('batch: three ready requests, one tree, one test, one push', async () => {
   await lane.idle();
   for (const id of ids) assert.equal(lane.get(id).state, 'merged', JSON.stringify(lane.get(id).steps?.map((s) => [s.name, s.tail])));
   assert.equal(runs(log), 2, 'the blocker, then one test on the combined tree');
+  assert.equal(readFileSync(log, 'utf8'), 'run 1\nrun 1\n', 'a turn and a batch both take the lane\'s test ticket');
   assert.equal(new Set(ids.map((i) => lane.get(i).sha)).size, 1, 'one pushed tip');
   assert.equal(w.main(), lane.get(ids[0]).sha);
   assert.equal(new Set(ids.map((i) => lane.get(i).mergeSha)).size, 3, 'each request has its own merge commit');

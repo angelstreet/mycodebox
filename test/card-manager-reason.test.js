@@ -13,3 +13,8 @@ test('the card has the reason line, fills it on every sync and hides it outside 
   assert.ok(css.includes('.cell .mwhy.hidden{ display:none; }'));
   assert.ok(css.includes('.cell.doc-on .mwhy'));
 });
+
+test('the clamped reason has no bottom padding for a hidden next line to show in (bug-7714284a)', async () => {
+  const css = (await import('node:fs')).readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.cell \.mwhy\{[^}]*padding:3px 10px 0;[^}]*-webkit-line-clamp:2;/);
+});

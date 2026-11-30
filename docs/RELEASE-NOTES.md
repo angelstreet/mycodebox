@@ -7,6 +7,32 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **The owner is no longer asked to type a secret we may already hold** — a credentials question that has the owner add, enter or provide a value is refused unless it says which setting names were searched for, in which places (`--searched`), and why no existing copy can be used (`--why-not-reuse`), never a value; the refusal says to look first and to use a found copy without asking (Q340: the session waited about 8 h for two secrets we already held) · area: owner questions
+- **An open session card no longer misses a screen update** — when a request (not the 1 s refresh) was first to read a changed screen, an open card kept the old text until the screen changed again; every read now sends what it finds, once, and without waiting for the other 1 s jobs · area: dashboard
+
+- **The approval command keeps the deploy** — when a merge waits for the manager, the printed command now repeats the `--deploy` that was asked; run as printed before, it could merge without deploying (installed copies: `integrate self-update`) · area: lane
+
+- **A long closing note is refused, not cut** — closing an approved suggestion with a note over 300 characters now closes nothing and says so; it used to cut the note silently and could lose the test evidence · area: manager
+
+- **Older working copies can no longer take the lane's test place** — working copies made before the lane got its own big-test place could still use it, and the lane waited again. After its first test run the lane now leaves the place marked as reserved; until then, or after a reboot, an older copy can still take it · area: integration
+
+- **A busy lane no longer keeps merged changes from loading** — the dashboard restart waited for every lane test, and on 2026-11-30 one test followed another so closely that merged changes stayed unloaded for over an hour. A test that started less than a minute ago is no longer waited for and simply starts over; a restart still never happens during a deploy · area: integration
+
+- **No 60 s hold for VirtualPyTest integrations, and a way to count what it costs** — the live config has had `settleMs: 0` since 2026-11-29; a test now pins that it removes the hold on a re-send too, and `scripts/hold-extra-runs.js` counts the extra lane runs and extra pushes since then · area: integration lane
+
+- **The "queued message not sent" notice also goes out with no restart** — the queue removes a message as soon as it has typed it, so the notice stayed silent outside restart recovery · area: sessions
+
+- **The integration lane no longer waits to test** — one of the two big-test places is now kept for the lane; on 2026-11-30 it had waited up to 8 minutes for a session's test run before testing a change. The limit of two big runs is unchanged, so sessions' own big runs now go one at a time · area: integration
+
+- **An internal publish is no longer read as the publishing floor** — a suggestion that mentions a userinterface dev -> prod publish or a dashboard page publish (both ours, owner 2026-11-28) was parked with the owner on the word alone; public publishing (YouTube, blog, stores, npm) still is the owner's · area: suggestions
+
+- **The bug list is read from disk only when it changes** — the dashboard read the 1.3 MB bug file in full several times a minute (every list, claim and stop check); it is now parsed again only after a change, and a report written by another process is still seen at once · area: dashboard
+
+- **A pane can be read at any depth up to 10000 lines** — `GET /api/pane/<session>?lines=300` answered 400 (the floor was 1000), so a tester's check for new output always read false; any depth from 1 is accepted now · area: dashboard
+
+- **A needs-you question now hears what you write in its session** — before, only an option tap or a bare number closed it, so a thing already done stayed on screen. Now any message you write there (dashboard, voice or terminal), also up to an hour before the question was filed, is judged by Opus: clearly answered closes it; unsure keeps it, shows "You replied" on its card and wakes the manager at once. A permission question (money, credentials, publishing, deletion, host units and the other floors) is never closed this way, and other agents' sends never count. Switch: `askReply: off` in manager.json · area: owner questions
+
+- **A wrapped STATUS line is read whole, and the card reason clamps cleanly** — a STATUS line over two or three closing rows was read as its first row only, so a needs-manager reason stopped mid-sentence; the card also showed the top of a hidden third line · area: dashboard
+
 - **Piped script output is no longer cut off** — `codebox-spawns --json` lost everything past the first 64–128 KB when another program read it, so the JSON did not parse; the same early exit cut long output from the leak scan, the docs check, the task record, the page list and four replay / score scripts · area: host
 
 - Suggestions of a closed or archived session are removed from the Suggestions list, including ones already stuck there; nothing is approved. · area: manager

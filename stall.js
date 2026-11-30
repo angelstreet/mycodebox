@@ -1011,7 +1011,10 @@ export function statusLine(lines) {
     const width = Math.max(WRAP_MIN, ...lines.slice(-(MAX_WRAP_ROWS + 1)).map((l) => l.trim().length));
     for (let i = lines.length - 1, n = 0; i > 0 && n < MAX_WRAP_ROWS && wrapsInto(lines[i - 1], lines[i], width); i--, n++) {
       if (!STATUS_LINE_RE.test(lines[i - 1])) continue;
-      if (i - 1 < lines.length - 3) rows.unshift(lines.slice(i - 1).map((l) => l.trim()).join(' '));
+      // inside the last 3 rows the joined line takes the place of its parts: the first row alone cut the needs-manager reason mid-sentence (bug-b6adb518)
+      const at = i - 1 - (lines.length - rows.length);
+      if (lines.slice(i).some(isChrome)) break;
+      rows.splice(Math.max(0, at), at < 0 ? 0 : rows.length - at, lines.slice(i - 1).map((l) => l.trim()).join(' '));
       break;
     }
   }

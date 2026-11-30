@@ -306,7 +306,7 @@ test('unsent notice: a failing route does not stop the others, and a long messag
   assert.ok(got.logs.some((l) => l.type === 'send-unsent-notice-failed' && l.route === 'feed'));
 });
 
-test('unsent notice: the kept wake reaches an idle sender once, and the server sends it only for a queue entry removed without being submitted', async () => {
+test('unsent notice: the kept wake reaches an idle sender once, and the server sends it for every queued message left unsubmitted', async () => {
   const sent = [];
   const wakes = createPendingWakes({ canSend: () => true, send: async (s, text) => { sent.push([s, text]); } });
   const { deps } = routes();
@@ -324,7 +324,8 @@ test('unsent notice: the kept wake reaches an idle sender once, and the server s
       const settle = new Function('logEvent', 'promptSenders', 'pendingWakes', 'sendQueue', 'queueEventOf', 'tellUnsent', 'MANAGER_ACTOR', 'loadManagerSessions', 'sessionExists', 'push', 'managerEvents', `${body}\nreturn settleDelivery;`)(
         () => {}, { note() {} }, { delivered() {}, add() {} }, { cancel: () => queued }, queueEventOf, async (r, why) => { told.push(why); }, 'manager-agent', () => [], async () => true, {}, {});
       settle(dropped('builder', { queueId }), outcome);
-      assert.deepEqual(told, (outcome === 'edited' || outcome === 'stuck') && queued ? [outcome] : [], `${outcome} ${queueId} ${queued}`);
+      // queued=false with a queueId is the no-restart case: the queue removed the entry when it typed it
+      assert.deepEqual(told, (outcome === 'edited' || outcome === 'stuck') && queueId ? [outcome] : [], `${outcome} ${queueId} ${queued}`);
     }
   }
 });
