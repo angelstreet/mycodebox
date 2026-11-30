@@ -222,6 +222,18 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     for (const i of [...Object.values(st.s).flatMap((r) => r.items || []), ...(st.backlog || [])]) if (i.text?.length === 300) i.text += CUT_MARK;
     st.cutMarked = now();   // written with the next save; until then the same pass runs again on the same unmarked file
   }
+  // once: a close reason was cut at 300 with no mark (bug-761c92fc); the journal kept it whole, else the cut is marked
+  if (!st.cutWhys) {
+    const cut = [...Object.entries(st.s).flatMap(([session, r]) => (r.items || []).map((i) => [session, i])), ...(st.backlog || []).map((i) => [i.session, i])]
+      .filter(([, i]) => i.closeWhy?.length === 300);
+    let rows = [];
+    if (cut.length) try { rows = readFileSync(journal, 'utf8').split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); } catch {}
+    for (const [session, i] of cut) {
+      const full = rows.findLast((e) => e.session === session && e.n === i.n && e.closed && String(e.why).startsWith(i.closeWhy))?.why;
+      i.closeWhy = full ? markCut(full, ITEM_MAX) : i.closeWhy + CUT_MARK;
+    }
+    st.cutWhys = now();
+  }
   function save() {
     try { mkdirSync(stateDir, { recursive: true }); writeFileSync(`${file}.tmp`, JSON.stringify(st)); renameSync(`${file}.tmp`, file); }
     catch (e) { log.error?.('[suggestions] save', e.message); }
@@ -479,7 +491,7 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
   // close an approved item: outcome 'built' (a builder finished it) or 'dropped' (why required). -> the item or null
   function closeItem(session, n, { outcome, why = '', by = 'manager' } = {}) {
     if (!['built', 'dropped'].includes(outcome) || (outcome === 'dropped' && !String(why).trim())) return null;
-    const stamp = { closedAt: now(), closedBy: by, outcome, ...(why ? { closeWhy: String(why).slice(0, 300) } : {}) };
+    const stamp = { closedAt: now(), closedBy: by, outcome, ...(why ? { closeWhy: markCut(why, ITEM_MAX) } : {}) };
     const i = rec(session)?.items?.find((y) => y.n === Number(n) && unbuiltYes(y));
     if (i) { Object.assign(i, stamp, outcome === 'built' ? { built: true } : { dropped: true }); note({ session, n: i.n, closed: outcome, by, why }); save(); return i; }
     const b = (st.backlog || []).find((y) => y.session === session && y.n === Number(n) && !y.closed);

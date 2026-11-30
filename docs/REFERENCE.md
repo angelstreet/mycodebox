@@ -3099,7 +3099,7 @@ Opus call (`claude -p --model opus`, no tools, empty cwd, async; one at a time p
 - **Approved items nobody builds (owner, 2026-11-29):** an approved, unbuilt item whose session is gone (closed, or its name reused:
   `drop()` moves it to `backlog` in `suggestions.json`) is in `GET /api/suggestions` `backlog`. The sweep raises one manager event per
   item, once (`suggestion-orphan:<session>:<n>`, at most 10 per sweep). The manager starts a builder, then closes the item with
-  `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. Only the
+  `POST /api/suggestions/close {session, n, outcome: "built" | "dropped", why, by: "manager-agent"}`; `dropped` needs its `why`. The reason is stored whole up to 1500 characters; a longer one ends with `… [cut]`. Only the
   manager agent and the owner's dashboard may close an item. A dropped item no longer holds a session's done.
 - **Built needs evidence (owner, 2026-11-30):** an accepted done alone marks nothing built. When the reflection question follows it,
   an approved item becomes `built` (with `proof: {at, line, done}`) only if it is a Done-when line of the accepted goal and that line's
