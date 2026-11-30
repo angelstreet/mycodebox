@@ -2342,7 +2342,8 @@ the line does (a caller, a config) starts no tester.
 
 **Red tests of other files after a deploy keep the pass** (suggestion 1 of tester-c804427209, 2026-11-30: one line's pass was voided
 by red runs of two test files it never touched, so the next merges got testers for unchanged code). A `returned_after_deploy` reopen
-does not void the pass for this way only, when each such request since the pass is outcome `test_after` with a failed run whose
+does not void the pass for this way only, when each such request since the pass is outcome `test_after`, or `test_after_cleared`
+(a later green run answered it, the usual end; the task keeps its reopen event), with a failed run whose
 failures all have a named test file (`testAfterResult.failingFiles`), none of them among the lines' own files, and no failed live UI
 review. A cut run, an install, plugin or unlocated failure, a UI review return or an unknown request voids it as before. "The other
 way" below is never used after such a return. The skip's reason lists the returns. A pass given after a return voids the passes
