@@ -310,3 +310,16 @@ test('proof: over the limit is refused and records nothing; at the limit it is k
   assert.equal(ok.body.verdict.proof, whole);
   assert.ok(sent[0][1].includes(`Proof: ${whole}\n`));
 });
+
+// 2026-11-30: a builder that filed its approved-round code under another session's task got no tester
+test('a builder of approved suggestions gets a tester for code filed under another task; a testing round still gets none', async () => {
+  let building = false;
+  const { w, started } = world('live', { buildingOf: (dev) => building && dev === 'tester-abc' });
+  const filed = req({ session: 'tester-abc' });
+  assert.equal(await w.onLane(filed, FINAL), null);
+  assert.equal(started.length, 0);
+  building = true;
+  const row = await w.onLane(filed, FINAL);
+  assert.deepEqual([row.started, row.developer, row.task], [true, 'tester-abc', TASK]);
+  assert.equal(notDue(filed, FINAL, [], true), '');
+});

@@ -2203,13 +2203,15 @@ The brief tells the tester it is closed.
 **Testers do not test testers, except new code** (owner-approved 2026-11-30). A request whose developer is a `tester-*` session
 gets no tester, unless its task has a goal event of source `suggestions` from that same session: what a tester ships from its own
 approved improvement round is new work, and another tester checks it (`improvementRound`, `notDue`). The ordinary testing round
-(its brief, source `cbsession`) stays excluded. Such a developer is not closed while a tester of its code waits for a restart or is at
+(its brief, source `cbsession`) stays excluded. **Under another task too:** while the tester's current goal is its approved
+suggestions (goal source `suggestions`, `buildingOf`), a request it files under any task gets a tester, and an earlier pass on a
+task that is not its round's never skips it (that pass did not see this code). Such a developer is not closed while a tester of its code waits for a restart or is at
 work (no verdict yet, 6 h at most), nor while that tester's `reopen` is open: the reopen wakes it. Once the reopen is closed it is
 closed after a later `round-done`, or 1 h after the last verdict on its code (the reflection may not be asked again). When the 6 h
 run out, or the tester failed to start, the manager gets one event `tester-unjudged:<request>` before the builder is closed.
 
 A request filed on an earlier task of a developer now on another one (`--follow-up`) is tested against that task's own lines (its
-last tester's; with no earlier tester, the task's recorded goal), never the current task's. A lane retry after a red main and a
+last tester's; with no earlier tester, the "Done when" lines in the task's goal row, else its goal), never the current task's. A lane retry after a red main and a
 request queued by the owner's approval keep the task of the request they replace.
 
 **No tester for an unrelated later merge** (2026-11-30, `tester-related.js`). A later merge of a task gets a `runs.jsonl` row
@@ -3247,7 +3249,7 @@ Owner: "done and goal not achieved should not be a done status: it should be blo
 manager should look at it." opus-openexit ended `STATUS: done — anchor not valid ... no v3 was built`, task208-pick5 called radio green from
 success flags. Canonical rule text (AGENTS.md of mycodebox and VirtualPyTest, `cbsession` preamble for a repo whose AGENTS.md lacks it: since 2026-11-15 a repo that carries the STATUS table, the goal rule, `--why-not-fixed` and the closing review in its AGENTS.md gets a pointer to it, 416 words instead of 1,914, the MAC-HOOK snippet; `test/status-honesty.test.js` keeps them equal to `docs/STATUS-TABLE.md`, owner 2026-11-11 third follow-up): **the seven STATUS words, one table, the first true row wins**:
 
-**The seven STATUS words (owner 2026-11-11). Take the first row that is true.**
+**The eight STATUS words (owner 2026-11-11; `needs-starter` 2026-11-30). Take the first row that is true.**
 
 | # | Word | Use it when | Never when | Who acts next |
 |---|---|---|---|---|
@@ -3255,11 +3257,12 @@ success flags. Canonical rule text (AGENTS.md of mycodebox and VirtualPyTest, `c
 | 2 | `running` | Work **of yours** is still going: your background job, a worker session you started. You will be woken and continue | Nothing is actually running | Nobody; the harness wakes you |
 | 3 | `waiting` | You depend on something **not yours** that ends by itself: a lane request, a deploy, a lease ticket, another session's work, a named time | You could work on something else meanwhile, or nothing will ever end it | Nobody; the harness wakes you |
 | 4 | `needs-manager` | You need a decision or an answer (technical, merge, deploy, lease, design) | You have a recommendation and the choice is reversible: decide | Manager |
-| 5 | `needs-owner` | Money, customers, deleting shared data, a credential only the owner holds, a physical action, or your yes / no on an improvement suggestion the session listed | Anything else, and any session the manager started (it ends `needs-manager`) | Owner |
-| 6 | `blocked` | You **cannot work** and nothing running will fix it: someone must act (a device is dead, an access is missing) | Something is running or queued (that is `running` or `waiting`) | Manager |
-| 7 | `failed` | You stopped and the goal is **not** reached after you tried what you could, **and you investigated**: the line names the cause and the next plan | You have not tried, work is still running, or you have no cause and no plan yet | Manager |
+| 5 | `needs-starter` | Another agent session started you (the brief says which) and you need its answer: a question, a decision, your suggestion list | No session started you (the owner, the dashboard or the manager did) | The session that started you; gone: the next one up, the manager, else the owner |
+| 6 | `needs-owner` | Money, customers, deleting shared data, a credential only the owner holds, a physical action, or your yes / no on an improvement suggestion the session listed | Anything else, any session the manager started (it ends `needs-manager`) and any session another session started (it ends `needs-starter`) | Owner |
+| 7 | `blocked` | You **cannot work** and nothing running will fix it: someone must act (a device is dead, an access is missing) | Something is running or queued (that is `running` or `waiting`) | Manager |
+| 8 | `failed` | You stopped and the goal is **not** reached after you tried what you could, **and you investigated**: the line names the cause and the next plan | You have not tried, work is still running, or you have no cause and no plan yet | Manager |
 
-Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames>`; `running: <job id / worker names> — <what is left>`; `waiting: <id / ticket / session / time>`; `blocked: <what stops you> · tried: <list> · need: <who must do what>`; `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. "blocked: waiting on ..." is never right. A green / pass / proven claim carries its evidence.
+Forms: `done — <what> · goal: achieved · evidence: <links / run ids / frames>`; `running: <job id / worker names> — <what is left>`; `waiting: <id / ticket / session / time>`; `needs-starter: <the question or decision for the session that started you>`; `blocked: <what stops you> · tried: <list> · need: <who must do what>`; `failed — goal not achieved: <why> · tried: <list> · cause: <what you found> · plan: <next approach, who does it>`. "blocked: waiting on ..." is never right. A green / pass / proven claim carries its evidence.
 
 Before you fix a filed bug, run `found-bug --claim <id>` (exit 3: someone else is fixing it).
 
@@ -3501,14 +3504,38 @@ reflection reply.
   (no button), and the phone chip counts them. The manager event for such an approval ends with how to record the delivery. Items approved
   before this rule have no confirmation and show as undelivered too.
 
+### Sessions an agent session started (owner, 2026-11-30)
+
+Owner: "it should not go to me nor the manager but the agent that spawned the session", and "we need to have 3 states: needs-owner (me),
+needs-manager, or needs the parent of the session". Rule text: AGENTS.md "Sessions an agent session started answer to it"; the word is row 5 of the
+STATUS table.
+
+- **Who** (`manager-owned.js` `routeOf`): the recorded starter (`sessions.json` `startedBy`, else `session-history.jsonl` `parent` / `started_by`). A starter
+  that is a live agent session (a status row with an agent, not offline, not a Mac / remote one) is the target. A gone starter: the walk goes one step up
+  and repeats; a manager starter makes it the manager's, an owner / dashboard start the owner's. So the manager is the target only for sessions it spawned
+  itself, or for a chain it started whose sessions in between are all gone. `isManagerStarted` is "routeOf says manager", so the rules of the next section
+  follow.
+- **Told:** `cbsession` (via `node manager-owned.js <starter>`) prints `starterRule`: end `STATUS: needs-starter: ...`. Harness texts sent to such a session
+  that name `needs-owner` are rewritten to `needs-starter` (`forStarterSession`).
+- **Stop:** `stall.js` reads `needs-starter` (case `needs_starter`, `starterAsk`). `manager.js` `escalate` sends any owner or needs-manager stop of a session
+  with a live starter to `onStarterItem`; the server types `[mycodebox: <s> (you started it) needs you: ... [answer it: POST /api/send/<s> ...]]` into
+  the starter's pane once per question (`askStarter`, event `starter-ask`). A `waiting` / `asks` alert does the same instead of an owner push. No
+  owner-stop triage, no "is done" push for a `needs-*` ending, no manager event.
+- **Dashboard:** the status row carries `starter: <name>`; `displayState` gives `starter` (label "needs starter", amber `--starter`), never NEEDS YOU,
+  the answer popup or the voice queue.
+- **Suggestions:** `POST /api/send/<s>` with `by: "<starter>"` and a yes / no is recorded as the starter's. Every other non-owner sender (automatic, a peer,
+  `manager-agent`) keeps the 409.
+- **Fallback:** once the starter's pane is gone the next stop takes the route above (`test/starter-route-wire.test.js`).
+- **Limits:** `by` is declared by the caller, as for the manager. A live prompt is typed once it settles, not while the session still works.
+
 ### Sessions the manager started (owner, 2026-11-26)
 
 Owner, to the manager: "there is 2 sessiosn that you opened those should not ask me since you opened you need to handle them ... if there is things
 i need to answer it has to come from your session". And: "it is your session if done you have to close it". Rule text: AGENTS.md "Sessions the manager
 started answer to the manager". Owner-started sessions behave as before.
 
-- **Who** (`manager-owned.js`): the recorded starter is a manager session (`managerSessions`) or `manager-agent`, or is itself such a session (the
-  chain is followed). With no recorded starter (`unknown`, `cbsession`) a line in `manager-children.jsonl` counts, unless it is more than a day older than
+- **Who** (`manager-owned.js`): the recorded starter is a manager session (`managerSessions`) or `manager-agent`; a session one of those started is the
+  manager's only once its own starter is gone (2026-11-30, previous section). With no recorded starter (`unknown`, `cbsession`) a line in `manager-children.jsonl` counts, unless it is more than a day older than
   the running instance (a reused name). `cbsession` writes that line before it creates the tmux session, because its start report arrives only once the
   agent is up (a startup prompt in between was queued for the owner, 2026-11-26). `dashboard`, `owner` and `v2` starts are never the manager's. A starter that is a session name is stored in
   `session-history.jsonl` as `parent` (`started_by: "cbsession"`); before this, `POST /api/history/started` refused it and nothing was recorded.

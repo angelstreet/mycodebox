@@ -7,6 +7,12 @@ what changed and why it matters, ending with `· area: <area>`.
 ## Unreleased
 
 - **A tester that ends on done is closed** — testers that said done and went idle stayed open because the close waited for an answer to the follow-up question most never give; a tester idle on a done line after its verdict and latest round now closes 5 minutes later · area: tester
+- **A follow-up on a never-tested task keeps its checklist** — its tester got only the goal sentence; the task now keeps its "Done when" lines and the tester checks each one · area: testing
+
+- **A builder's code is tested even when filed under another task** — a testing session building approved suggestions now gets its own tester for each change, and an older pass on that other task cannot skip it · area: testing
+
+- **An ignored task id is now said** — a second request for a branch that is still queued keeps its first task, and the reply names the id it did not take and how to use it (run `integrate self-update` on a Mac) · area: integration lane
+
 - **Fixes from the independent check of the test rules** — a testing session that built something could stay open for good or close before fixing a failed check; a follow-up fix could be tested against the wrong task's list; a retried or owner-approved request could lose its task · area: testing
 
 - **The question check also refuses a secret asked for in another word order** — "text your password to me", "your password: text it to me" and "dictate to me your password" are now treated as secret requests, like the wordings fixed earlier the same day; typing your own password on your own device stays allowed · area: owner questions
@@ -82,6 +88,8 @@ what changed and why it matters, ending with `· area: <area>`.
 - **A password cannot slip into an owner question beside a sign-in step** — the own sign-in exception accepts only listed on-device steps and done / later answers; any other wording, and a request for a phone passcode, is checked as a secret request · area: sessions
 
 - **A tester closes itself after its verdict** — testers stayed open after posting their verdict until someone closed them by hand; the harness now closes each one 5 minutes after the verdict, hands a refused close (unsaved work, a lease) back to the tester once, and tells the manager once if it is still refused 15 minutes later · area: tester
+
+- **A session started by another session asks that session, not you** — its questions and suggestion lists are typed into the pane of the session that started it, which answers or raises them itself; nothing reaches you or the manager. A new STATUS word, `needs-starter`, and an amber **needs starter** card. Once that session is gone, the stop goes to the next one up, else the manager or you as before · area: sessions
 
 - **The answer popup offers the real choices** — a question ending in a list like "[1 paid account / 2 free / 3 later]" now gets one button per option that replies with its number, instead of "Yes, continue" · area: sessions
 

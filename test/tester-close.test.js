@@ -253,6 +253,9 @@ test('a follow-up on an earlier task is tested against that task\'s lines, not t
   tasks.record('T-261130-eeeeee', 'goal', { session: 'dev-1', goal: 'never tested' });
   const other = await w.onLane(req({ id: 'int-1a2290000000nevert', task: 'T-261130-eeeeee' }), { final: true });
   assert.deepEqual(other.lineTexts, ['never tested']);
+  tasks.record('T-261130-dddddd', 'goal', { session: 'dev-1', goal: 'listed', lines: ['the old page shows Y', 'npm test passes'] });
+  const listed = await w.onLane(req({ id: 'int-1a2290000000listed', task: 'T-261130-dddddd' }), { final: true });
+  assert.deepEqual(listed.lineTexts, ['the old page shows Y', 'npm test passes']);
 });
 
 test('a tester idle on a done line after a later round closes 5 min later without a round-done', async () => {
