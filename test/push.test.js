@@ -149,6 +149,26 @@ test('alert(): fans out to web push and ntfy, debounced per key', async () => {
   assert.equal(push.feedSince(0)[0].url, '/?s=web');
 });
 
+test('alert(): with `what`, a changed question goes out inside the window and only a repeat is held back', () => {
+  let t = 1_000_000;
+  const fired = [];
+  const { alert } = createAlerts({ push: null, now: () => t, log: quiet, onFired: (e) => fired.push(e.body) });
+  const ask = (what, body = what) => alert('kid:asks', { title: 'kid asks you', body, what });
+  assert.equal(ask('keep A?'), true);
+  t += 1000;
+  assert.equal(ask('keep A?', '12s · keep A?'), false, 'the same question, whatever the body says');
+  assert.equal(ask('  keep   A? '), false, 'spacing is no change');
+  assert.equal(ask('keep B?'), true, 'a changed question');
+  t += 1000;
+  assert.equal(ask('keep A?'), false, 'two questions taking turns do not repeat');
+  assert.equal(ask('keep B?'), false);
+  t += 58_500;   // A is older than the window, B is not
+  assert.equal(ask('keep A?'), true, 'after its own window');
+  assert.equal(ask('keep B?'), false);
+  assert.equal(alert('kid:asks', { title: 'no question given' }), false, 'without `what` the key alone decides');
+  assert.deepEqual(fired, ['keep A?', 'keep B?', 'keep A?']);
+});
+
 test('alert(): no ntfy call without a topic, web push still recorded', async () => {
   const push = createPush({ stateDir: tmp(), log: quiet });
   let called = 0;

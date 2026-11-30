@@ -235,14 +235,18 @@ export function createAlerts({ push, ntfyTopic = '', ntfyUrl = 'https://ntfy.sh'
   const sessionOf = (n) => n.session || (/^ask-Q\d+$/.test(n.tag || '') || /[?&]s=/.test(n.url || '') ? undefined : eventSessions({ key: n.key })[0]);
   const keep = (item) => { try { push?.record(item); } catch (e) { log.error('[push] keep', e.message); } };
 
-  function alert(key, { title, body = '', url = '/', tag = '', priority = 'default', ntfyTags = '', tier, pct, meta, blockedBy = null, turn = null, voiceId, actions } = {}, debounceMs = defaultDebounceMs) {
+  function alert(key, { title, body = '', url = '/', tag = '', priority = 'default', ntfyTags = '', tier, pct, meta, blockedBy = null, turn = null, voiceId, actions, what } = {}, debounceMs = defaultDebounceMs) {
     if (tiering) {
       const head = String(key).split(':')[0];
       if ((tiering.managerSessions?.() || []).includes(head)) return false;   // the manager's own session never pushes the owner
     }
     const t = now();
-    if (t - (last.get(key) || 0) < debounceMs) return false;
-    last.set(key, t);
+    // With `what` (the question of a session stop) only a repeat of it is held back: another question under the same key goes out (2026-11-30).
+    // Each one is remembered for the window, so two prompts taking turns do not repeat. Without `what` the key alone decides (disk, quota ...).
+    const said = what === undefined ? '' : String(what).replace(/\s+/g, ' ').trim();
+    const recent = [...(last.get(key) || [])].filter(([, at]) => t - at < debounceMs);
+    if (recent.some(([w]) => what === undefined || w === said)) return false;
+    last.set(key, new Map([...recent, [said, t]]));
     const text = String(body || title).slice(0, 500);
     const which = tiering ? defaultTier(key, { tier, priority, title, body, pct }, cfg()) : 'interrupt';
     const notice = { key, url, tag, ...(meta?.session ? { session: meta.session } : {}) };
