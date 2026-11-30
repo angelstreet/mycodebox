@@ -154,7 +154,10 @@ export function testingModel(data = {}, { error = null, now = Date.now(), projec
   return { count: all.length, title, line: `<b>${esc(who(lead))}</b> · ${esc(lead.phase)}`, meta, idle: false, rows, projects, key: keyBase + rows.map((r) => `${r.request}${r.who}${r.sub}${r.wait}`).join('|') };
 }
 export function testingRowsHtml(rows) {
-  return rows.map((r) => `<button class="trow" type="button"${r.tester ? ` data-ts="${esc(r.tester)}"` : ''}><span class="tdot ${r.phase === 'testing' ? 'test' : 'wait'}"></span><span class="tw"><b>${esc(r.who)}${waitHtml(r.wait)}</b><span>${esc(r.sub)}</span><span class="tiid">${esc(r.tester || r.request)}</span></span>${r.tester ? icon('chevron-right', 13, 'tgo') : ''}</button>`).join('');
+  return rows.map((r) => {
+    const open = r.tester && r.phase !== 'starting';   // no session to open yet: no link, no chevron
+    return `<button class="trow" type="button"${open ? ` data-ts="${esc(r.tester)}"` : ''}><span class="tdot ${r.phase === 'testing' ? 'test' : 'wait'}"></span><span class="tw"><b>${esc(r.who)}${waitHtml(r.wait)}</b><span>${esc(r.sub)}</span><span class="tiid">${esc(r.tester || r.request)}</span></span>${open ? icon('chevron-right', 13, 'tgo') : ''}</button>`;
+  }).join('');
 }
 
 // ---- Leases ----
