@@ -2758,7 +2758,8 @@ done-check told it to take back bugs the manager had moved to another session. S
 - a `manager-agent` text to a session stopped on a done line with open items must carry `"accept_final": true` (it accepts) or `false` (the
   session still has work); without it `/api/send` and `/api/send-many` answer 409 and type nothing (`unrecordedAnswerOf`). Menu keys, the
   owner and other senders, accepted sessions and sessions with an open suggestion are not asked. `send-many` takes no `accept_final: true`:
-  accept with `/api/send`;
+  accept with `/api/send`. The stop is read from the last published poll **and** from the manager's own record (`stallOf`): the event for a
+  stop goes out before its poll is published, and a send in that gap was typed (2026-11-30);
 - the manager's `needs-manager` event and ask for a stop name the call (`acceptHint`);
 - every done-check send-back tells the session not to take back moved or accepted work, but to end `needs-manager` asking for the record.
 

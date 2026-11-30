@@ -68,6 +68,10 @@ test('the manager\'s text to a done-with-open stop must say whether it accepts',
   for (const patch of [{ payload: { keys: 'ok', accept_final: true } }, { payload: { keys: 'finish x', accept_final: false } }, { payload: { key: '1' } }, { by: 'owner' }, { stop: {} }, { stop: null }, { accepted: true }, { suggesting: true }]) {
     assert.equal(unrecordedAnswerOf({ ...ask, ...patch }), '', JSON.stringify(patch));
   }
+  // the published status can be one poll behind the manager's record, which already raised the event: that record refuses too
+  for (const stop of [null, {}]) assert.match(unrecordedAnswerOf({ ...ask, stop, live: ask.stop }), /accept_final/);
+  assert.equal(unrecordedAnswerOf({ ...ask, stop: null, live: {} }), '');
+  assert.equal(unrecordedAnswerOf({ ...ask, stop: null, live: ask.stop, payload: { keys: 'ok', accept_final: false } }), '');
   assert.match(acceptHint('s1'), /\/api\/manager\/accept-final\/s1 \{"by":"manager-agent"\}/);
 });
 

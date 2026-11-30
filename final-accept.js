@@ -9,9 +9,12 @@ import { join } from 'node:path';
 export const acceptHint = (session) => `final? record it: POST /api/manager/accept-final/${session} {"by":"manager-agent"}`;
 // Pure. 2026-11-29: the manager accepted a result in words only, and the done check then told the session to take the moved work back. So its text to a
 // session stopped on a done line with open items (stop.doneWithOpen: accept it or send it back) must say which. -> '' | why the send is refused.
-export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, accepted = false, suggesting = false } = {}) {
-  if (by !== 'manager-agent' || payload.key !== undefined || typeof payload.accept_final === 'boolean' || accepted || suggesting || !stop?.doneWithOpen) return '';
-  return `${session} is stopped on a done line with open items (${stop.doneWithOpen.join(' · ').slice(0, 200)}). Say what this message is: "accept_final": true if it accepts the result as final (recorded, no check pushes the session again), or "accept_final": false if the session still has work. Nothing was sent.`;
+// `stop` is the last published poll's, `live` the manager's own record: the manager's event for a stop goes out inside the poll that finds it, so a send
+// right after the event met a published status that still said working, and was typed (2026-11-30, red after a deploy). Either one refuses.
+export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, live = null, accepted = false, suggesting = false } = {}) {
+  const open = stop?.doneWithOpen || live?.doneWithOpen;
+  if (by !== 'manager-agent' || payload.key !== undefined || typeof payload.accept_final === 'boolean' || accepted || suggesting || !open) return '';
+  return `${session} is stopped on a done line with open items (${open.join(' · ').slice(0, 200)}). Say what this message is: "accept_final": true if it accepts the result as final (recorded, no check pushes the session again), or "accept_final": false if the session still has work. Nothing was sent.`;
 }
 // The card line of an accepted session: its own last STATUS line ("record your acceptance") read as a wait nobody answered (owner, 2026-11-29).
 export const acceptedLine = (rec) => `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : 'owner'} (the result is not marked passed)`;

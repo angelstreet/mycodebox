@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A manager message sent the instant a session stops is checked too** — a message to a session that just ended "done" with open items could be typed without saying whether it accepts the result, because the dashboard's status was one check behind. · area: sessions
+- **The cost chip and usage view read less from disk** — after the first load following a restart, a new cost summary no longer reads the usage history that is too old for the period shown. · area: sessions
 - **The dashboard reads much less from disk** — the task list, tester runs and owner-question list are read again only when they change, and the wake check, decision list and per-request usage lookup read only new lines · area: sessions
 
 - **An automatic answer no longer lands on a permission menu whose cursor was moved** — the menu was recognised only with the cursor on option 1, so a harness message or another session's send could pick an option; a kept result cut by a restart is also no longer typed twice · area: sessions
