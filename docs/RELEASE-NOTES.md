@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A dashboard restart no longer breaks an archive in progress** — the restart now waits for it. Before, it could leave the exit command typed but not
+  sent, with the session half archived. · area: sessions
 - **No repeat tester when a passed check's own files have not changed** — for a check on an approved suggestion, the earlier pass is reused while the code and test files behind it are unchanged, even if the task shipped other code or another tester is still out; any doubt still starts a tester, and the existing off switch covers it · area: harness
 
 - Removal on close now also covers the dashboard's own worktrees, which the first version always kept; the live checkout itself is never removed · area: harness
