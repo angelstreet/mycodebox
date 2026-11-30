@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A single card says how long its session has been open** — on a computer, the header of the one open card shows the age from the session's first open, and a reopen under the same name (fresh context, account move, crash resume) does not reset it · area: dashboard
+
 - **A dashboard freeze now leaves a clue** — each logged pause of 0.5 s or more also says how long the main thread ran its own code, did system work or waited for a processor (`userMs`, `sysMs`, `cpuWaitMs`, `majorFaults` in `event-loop-lag.jsonl` and `/api/health`); what is left was blocked · area: dashboard
 
 - **Listing filed bugs no longer stalls the dashboard** — each listing stopped every request for about 0.4 s, because each commit title was split into words again for every open bug; once per commit now, about 0.07 s, with the same marks · area: dashboard

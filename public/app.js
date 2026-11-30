@@ -29,7 +29,7 @@ import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName } from '/platforms.js';
-import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf } from '/state.js';
+import { displayStateOf, STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
@@ -2496,6 +2496,7 @@ function buildCell(s) {
       <span class="mv" title="Move card">
         <button data-dir="left" aria-label="Move left">${icon('chevron-left', 13)}</button><button data-dir="up" aria-label="Move up">${icon('chevron-up', 13)}</button><button data-dir="down" aria-label="Move down">${icon('chevron-down', 13)}</button><button data-dir="right" aria-label="Move right">${icon('chevron-right', 13)}</button>
       </span>
+      <span class="age"></span>
       <span class="stw"></span>
       <span class="pp hidden">paused</span>
       <button class="pz" aria-label="Pause session" title="Pause (Esc, then hold)">${icon('pause', 14)}</button>
@@ -2784,6 +2785,7 @@ function syncCell(cell) {
   const sk = s + '|' + deployWaitTip(n);
   if (stw.dataset.s !== sk) { stw.dataset.s = sk; stw.innerHTML = stateBadgeHtml(n); }
   else stw.querySelector('.st').textContent = badgeText(n);
+  paintAge(cell.querySelector('.age'), n);
   syncAsk(cell, n);
   syncManagerWhy(cell.querySelector('.mwhy'), n);
   syncAutoPill(cell.querySelector('.apill'), n);
@@ -3549,8 +3551,19 @@ function syncAll() {
   syncDock();
 }
 
+// The single card's header: how long the session has been open, from its first open (shown on a computer only, style.css).
+function paintAge(el, n) {
+  if (!el) return;
+  const at = (state.status[n] || {}).openedAt;
+  const text = at ? fmtAge((Date.now() - at) / 1000) : '';
+  if (el.textContent === text) return;
+  el.textContent = text;
+  el.title = at ? `open since ${new Date(at).toLocaleString()} (reopens included)` : '';
+}
+
 // Elapsed timers tick locally between server updates.
 function tickClock() {
+  for (const el of document.querySelectorAll('#cardPane .cell[data-session] .age')) paintAge(el, el.closest('.cell').dataset.session);
   for (const el of document.querySelectorAll('#deployBanner [data-since]')) el.textContent = fmtDur((Date.now() - Number(el.dataset.since)) / 1000);
   for (const el of document.querySelectorAll('.apill [data-at]')) el.textContent = autoLeft(Number(el.dataset.at));
   for (const el of document.querySelectorAll('.stw[data-s] .st')) {

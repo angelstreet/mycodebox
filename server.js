@@ -2213,6 +2213,7 @@ async function pollOnce() {
   const now = Date.now();
   const sessionNames = sessions.map((x) => x.name);
   const status = {};
+  const firstStart = history.firstStarts();
   const changedSessions = [];
   await turnMeter.refresh();
   await pool(sessions, CONCURRENCY, async (s) => {
@@ -2360,8 +2361,10 @@ async function pollOnce() {
     // a finished turn that waits for its question: the done check runs early instead of at its next 5-minute tick
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
 
+    const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));
     status[s.name] = {
       state, agent, agentCmd, waitReason,
+      ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
       ...(ownerStopTriage.stateOf(s.name) ? { ownerStop: ownerStopTriage.stateOf(s.name) } : {}),   // 'pending' (Opus checks it) | 'manager' (technical): not the owner's turn

@@ -3963,6 +3963,10 @@ runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended 
   (`claimMessage`: "not live on <hosts> yet; end on STATUS: waiting: deploy <id>"). Dep `pendingLiveOf(session)`.
 - Limits: a catch-up that the runner never queued (cap of 3 reached, "not requested") leaves the host looking live here; the cap already raises its own manager item. Tests: `test/deploy-live.test.js`.
 
+## The single card's session age (owner, 2026-11-30)
+
+On a computer (721 px and wider) the single card's header shows how long the session has been open (`2d 4h 12m`; the tooltip gives the date). It is not shown in the grid, the board or on a phone. `openedAt` in `/ws/status` is the earliest start of that name in `session-history.jsonl` (`firstStarts()`; `tmux_created` for a session older than the log), else the tmux creation time, so a reopen under the same name keeps counting. A reopen under a new name starts its own clock, and a name used again for unrelated work counts from its first use.
+
 ## The single card's right panel (owner, 2026-11-30)
 
 `GET /api/session-panel/<session>` reads the Claude session file: `prompts` (the owner's, newest first, without the ones the AI side
