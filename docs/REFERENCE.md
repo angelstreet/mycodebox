@@ -2940,21 +2940,19 @@ repository, run by the server in its own clone, one request at a time per repo (
   that any other session asks the manager instead of requesting again; when the request carried an ignored claim (`approvalRefused`) it opens
   with "Your --approved-by was ignored: <session> is not a manager session." `integrate wait` / `status` print the same rule.
 - **Main red: the lane retries, the author does nothing (owner 2026-11-30; `mainRedRet` / `retryMainRed` / `checkMainRed` in `integration-lane.js`).** When a
-  run is red with named failing tests, the lane re-runs those test files (`test at <file>` lines of node's failing block) on a worktree of the
-  target alone (`baseTest` in the repo config, default `<test> --` for a test that ends in `npm test`; `baseTest: false` turns it off). A pytest
-  run (VirtualPyTest) is read from the `FAILED` / `ERROR` lines under its `short test summary info` header (`pytestFailures`; default
-  `python3 -m pytest -q -p no:cacheprovider` for a test command that runs `python3 -m pytest`); with a hand-set `baseTest` the pytest names are never appended to it, the whole
-  command runs (the live VirtualPyTest entry is its compound test command); a line that names no test file of the tree turns
-  the check off for that run. `lane_guards.py` prints no such header and already compares with the target itself; a shell check with no
-  test names (bug ids) is not checked.
-  A repo
-  whose failing run names no files (a shell command) is checked only when it sets `baseTest`: that whole command then runs on the target, and
-  red there means main red. Every failing test fails there too: the request is returned with `outcome: main_red` ("main is red: ... nothing to
+  run is red, the lane runs a check on a worktree of the target alone. Failing test files are read from node's failing block (`test at <file>`
+  lines) or from the `FAILED` / `ERROR` lines under pytest's `short test summary info` header (`pytestFailures`; one line there that names no
+  test file of the tree gives no names), and those files alone run again: with `baseTest` from the repo config, else `<test> --` for a test that
+  ends in `npm test`, else `python3 -m pytest -q -p no:cacheprovider` for a test that runs `python3 -m pytest`. `baseTest: false` turns the
+  check off. Pytest names are never appended to a hand-set `baseTest`. With such a `baseTest` and pytest names, or with no names at all (a shell
+  check), the whole `baseTest` command runs on the target instead; without a `baseTest` a run with no names is not checked. `lane_guards.py`
+  prints no pytest header and already compares with the target itself. When the target is red too (every named failing test fails there; in
+  the whole-command form see "VirtualPyTest main red" below), the request is returned with `outcome: main_red` ("main is red: ... nothing to
   fix on the branch") and queued again by itself as a new request each time the target moves past the red commit, by a lane merge or any push
   (the remote tip is read every 30 s while one waits): `by: lane`, `mainRedOf`, same session, deploy, worktree, note and approval (a manager's
   or the owner's, still bound to its commit). Never when the author requested the branch again. A chain is retried for 24 h after its first
   return (`MAIN_RED_MAX_MS`); then the return is restated as `main_red_stopped` and the session is woken: request it again once main is green,
-  no rebase. A run with one failure of the branch's own is returned as before. Tests: `test/integration-lane-main-red.test.js`.
+  no rebase. A run with one named failure of the branch's own is returned as before (the whole-command limit is below). Tests: `test/integration-lane-main-red.test.js`.
 - **VirtualPyTest main red (owner-approved 2026-11-30).** The live `virtualpytest` entry of `integration.json` sets `baseTest` to the same
   command as `test`: keep the two the same when `test` changes. In that whole-command form the lane compares failures only when both
   runs name pytest tests; otherwise (the shell check, an unnamed failure) it cannot tell them apart: a branch's own failure on an
