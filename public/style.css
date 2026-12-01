@@ -3194,6 +3194,7 @@ p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; m
 body:has(.main.sp-open) #askPopupPill{ right:336px; }
 body:has(.main.sp-closed) #askPopupPill{ right:62px; }
 /* the dock (input bar) stays left of the panel too, so the panel never covers it (owner 2026-12-01) */
+@media (min-width: 601px){ .dock.ml .row > :is(#dockToggle, #tchip, #sizeBtn), .dock.ml > .dmodel{ display:none; } }   /* a text of 2+ lines: only the box and the send buttons (owner 2026-12-01) */
 body:has(.main.sp-open) #dock{ margin-right:320px; }
 body:has(.main.sp-closed) #dock{ margin-right:46px; }
 #sidePanel .sp-full{ display:flex; flex-direction:column; min-height:0; flex:1; }
