@@ -163,6 +163,7 @@ async function world({ devices, pool, leaseBusy = false, leaseMissing = false, l
     RTSP_SOURCE_LUMA_RESAMPLE_SECONDS: '0', RTSP_CHECK_SSH: 'h1=local', RTSP_LOOPBACK_HOSTS: 'h1',
     RTSP_INSTALL_VERIFY_SECONDS: '0', RTSP_TITLE_CHECK_SECONDS: '0', RTSP_TILE_RECHECK_SECONDS: '0',   // the night verifies what it installed: no wait in the tests
     RTSP_CHANNEL_LISTS: path.join(dir, 'none.m3u'),      // never the iptv-org list online nor ~/virtualpytest: a test that wants a list sets its own
+    RTSP_NIGHTLY_SHIP_HISTORY: 'off',                    // the history is never shipped in a test: no push, no lane, no network
     RTSP_PLAYWRIGHT_PATH: path.join(dir, 'no-playwright-here') };  // no browser in the tests: the sweep says it is skipped
   writeFileSync(path.join(dir, 'none.m3u'), '#EXTM3U\n');
   // the ssh alias must not run ssh in tests: the probe goes through a fake ssh that runs the command locally
@@ -173,6 +174,30 @@ const POOL = { maxReplacementsPerNight: 3, sources: [
   { id: 'smoke', kind: 'loopback', url: 'rtsp://127.0.0.1:8554/good-smoke', vetted: '2026-11-11', hostsEnv: 'RTSP_LOOPBACK_HOSTS' },
   { id: 'pub', kind: 'public', url: 'rtsp://test.example/dead-pub', vetted: null } ] };
 const dev = (n, v) => ({ DEVICE_NAME: n, DEVICE_VIDEO: v, DEVICE_VIDEO_CAPTURE_PATH: `/var/www/html/stream/cap-${n.replace(/\W+/g, '')}` });
+
+// git in a folder of its own (the shipping of the history opens a branch there; the checkout is never written to)
+const git = (dir, ...args) => {
+  const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout;
+};
+// a repo that looks like the docs repo: a history of nights and the section that follows them
+const docsRepo = () => {
+  const dir = makeTmp('rtsp-docs-repo-');
+  git(dir, 'init', '-b', 'main');
+  git(dir, 'config', 'user.email', 'night@example.invalid');
+  git(dir, 'config', 'user.name', 'Nightly');
+  mkdirSync(path.join(dir, 'docs'), { recursive: true });
+  writeFileSync(path.join(dir, 'docs', 'RTSP-NIGHTLY.md'), [
+    '# The RTSP nightly', '', '## Schedule and mode', '',
+    '### Night of 2026-11-30 (live, run by the nightly session)', '',
+    '10 streams checked, **9 ok, 1 down**.', '',
+    '- The delta: since the report of 2026-11-29: 1 newly broken.', '',
+    '## Install', '', 'the systemd unit', ''].join('\n'));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'the history');
+  return dir;
+};
 
 test('run live: a dead public stream is replaced with the FULL devices payload; camera and healthy streams untouched', async () => {
   const w = await world({ pool: POOL, devices: {
@@ -1366,4 +1391,51 @@ test('the proposal says how long the slot held the same channel (owner 2026-12-0
   const one = rep.streams.find((s) => s.device === 'DEVICE1');
   assert.equal(one.suggestion.url, 'https://cdn.example/good/kept.m3u8', 'the channel that plays is proposed');
   assert.equal(one.suggestion.held_nights, 2, 'the row says for how many nights that slot held the same channel');
+});
+
+test('the night ships its own history section on a branch (owner 2026-12-01)', async () => {
+  // The paste into the doc was the last manual step of the night: the numbers were in the report and the doc was
+  // written by hand (four nights were missing in a row). The night opens a branch on the docs repo, inserts its
+  // section after the last night, commits it and asks the lane to merge it. The checkout of the session is never
+  // written to: the work happens in a worktree of its own.
+  const repo = docsRepo();
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const day = new Date().toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  const E = { ...w.E, RTSP_NIGHTLY_SHIP_HISTORY: 'doc', RTSP_NIGHTLY_DOCS_REPO: repo };
+  await py(REPLACE, ['--mode', 'live'], E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.history.prepared, true, `the branch was prepared: ${JSON.stringify(rep.history)}`);
+  assert.equal(rep.history.shipped, false, 'the doc mode pushes nothing and asks nothing of the lane');
+  assert.equal(rep.history.branch, `feat/rtsp-nightly-history-${day}`);
+  const live = readFileSync(path.join(repo, 'docs', 'RTSP-NIGHTLY.md'), 'utf8');
+  assert.doesNotMatch(live, new RegExp(`Night of ${day}`), 'the checkout of the session keeps its own text');
+  const onBranch = git(repo, 'show', `feat/rtsp-nightly-history-${day}:docs/RTSP-NIGHTLY.md`);
+  assert.match(onBranch, new RegExp(`### Night of ${day}`), 'the branch carries the night');
+  assert.ok(onBranch.indexOf('### Night of 2026-11-30') < onBranch.indexOf(`### Night of ${day}`),
+    'the nights stay in order');
+  assert.ok(onBranch.indexOf(`### Night of ${day}`) < onBranch.indexOf('## Install'),
+    'the new night is in the history, not after it');
+  assert.deepEqual(readdirSync(state).filter((f) => f.startsWith('worktree-night-')), [],
+    'the worktree of the night was removed again');
+});
+
+test('the history is shipped by no dry run, and not when the shipping is off (owner 2026-12-01)', async () => {
+  // A dry run never writes to the doc, and the shipping can be turned off: the night of a lab must not push.
+  const repo = docsRepo();
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const day = new Date().toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  await py(REPLACE, [], w.E);                          // a dry run: nothing is written anywhere
+  const dry = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  assert.equal(dry.history.shipped, false);
+  assert.match(dry.history.why, /dry run/, dry.history.why);
+  const E = { ...w.E, RTSP_NIGHTLY_SHIP_HISTORY: 'off', RTSP_NIGHTLY_DOCS_REPO: repo };
+  await py(REPLACE, ['--mode', 'live'], E);          // live, but the shipping is off
+  const live = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(live.history.shipped, false);
+  assert.match(live.history.why, /off/, live.history.why);
+  assert.equal(git(repo, 'branch', '--list', 'feat/rtsp-nightly-history-*').trim(), '', 'no branch was opened');
 });

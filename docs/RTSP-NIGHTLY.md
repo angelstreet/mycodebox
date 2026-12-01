@@ -371,7 +371,22 @@ device's name and the title of last night's card.
 **The night writes its own history section (owner, 2026-12-01).** The history was missing four nights in a row
 (2026-11-28 to 2026-12-01): the numbers were in the reports, and writing them into the doc was left to the session
 that ran the night. The night now writes its own section — the format this doc uses — to `night-<day>.md` in its state
-folder, and the session pastes it into the history. The numbers of a night are never re-typed by hand again.
+folder. The numbers of a night are never re-typed by hand again.
+
+**And the night ships it into this doc (owner, 2026-12-01).** The paste was the last manual step, so the night does it
+too: it opens a worktree of the docs repo (`worktree-night-<day>` in its state folder), writes its section after the last
+night of this doc, commits it on `feat/rtsp-nightly-history-<day>`, pushes it and asks the integration lane to merge it
+(`integrate request <branch> --repo mycodebox`). The checkout of the session is never written to, and the worktree is
+removed again when the night is done. The report says what happened (`history.shipped`, `history.branch`,
+`history.request`) and the night prints one line about it.
+
+- a **dry run ships nothing** (the section is still written in the state folder);
+- `RTSP_NIGHTLY_SHIP_HISTORY=off` turns the shipping off entirely: a night of a lab must not push;
+- `RTSP_NIGHTLY_SHIP_HISTORY=doc` prepares the branch and the commit only, without the push and without the lane: a hand
+  merges it;
+- `RTSP_NIGHTLY_DOCS_REPO` says which repo the doc is in (by default the repo the tool itself lives in).
+
+Anything that goes wrong is said and never hidden: the section stays in the state folder and the night goes on.
 
 **The sweep says how much of the grid it read (bug-81def50d, owner 2026-12-01).** On 2026-12-01 the sweep opened **70 of
 the pi4 grid's 113 cards** and the report still said `status ok` with an empty `not_checked`: a short sweep was
