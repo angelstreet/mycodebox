@@ -1477,6 +1477,12 @@ of the pane excerpt (`textSource: "reporter"`, else `"pane"`, in `stalls.jsonl`;
 decision source). A reported turn with background work in flight and no hand-over STATUS line is logged as `case: "background_wait"` and is never
 escalated or answered. The pane is still read for the owner's unsent draft and for waiting menus / permission dialogs.
 
+**What counts as a prompt on the screen** (`pane-state.js`, 2026-12-01: a reply quoting a login's "Press Enter to continue" turned a row
+red, and the `waiting` state skipped its `STATUS: waiting` line). Claude and Codex draw a dialog in place of their input box, so while that box
+is drawn only the rows under it are matched (`dialogRows`; a menu cursor between two rules is not the box). On every agent a phrase that starts
+inside quotes or backticks does not count. MiniMax rows are all still matched, so an unquoted prompt phrase in its reply can still read `waiting`.
+A Claude permission request the reporter heard still stands whatever the screen rows say.
+
 **A hand-over line outranks every background count** (owner 2026-11-26): a turn that ends on `STATUS: done`, `needs-owner`, `needs-manager`,
 `blocked`, `failed` or `handoff` is classed by that line, never as `background_wait`. `running` / `waiting` with background work stay `background_wait`.
 Claude Code's artifact monitors (`type: monitor`, `live updates for artifact ...`) are not counted at all (`reporter.js`, and the plugin's
