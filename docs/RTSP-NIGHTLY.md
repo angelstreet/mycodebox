@@ -263,6 +263,13 @@ is warned about from 0.1 s. The report carries the floor and the line of every h
 so a warning is read against the host it comes from, and the row's note says which line it was compared with. A host
 with no history keeps the fixed line.
 
+**The floor is read over several nights (owner, 2026-12-01).** One night is a small sample: a host whose jitter moves
+from night to night got a floor that moved with it, so the warning was early on one night and late on the next. The floor
+is now the **median of the offsets of the last seven nights** (`RTSP_AV_NOISE_NIGHTS`), the devices of the host together.
+It is a median, so one noisy night does not move the floor and one drifting device does not raise it. The nights read
+are the ones **before** the night being judged: a device cannot raise the line of the night it is judged in. The report
+says how many nights were read (`drift.noise_nights`), next to the floors and the lines.
+
 ### The browser layer: what the app really shows (owner, 2026-11-27)
 
 `rtsp_replace.py --tiles` (or `RTSP_TILE_SWEEP=on`) opens every tile of the device-control grid **once** in a headless

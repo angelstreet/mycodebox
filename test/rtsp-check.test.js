@@ -1439,3 +1439,29 @@ test('the history is shipped by no dry run, and not when the shipping is off (ow
   assert.match(live.history.why, /off/, live.history.why);
   assert.equal(git(repo, 'branch', '--list', 'feat/rtsp-nightly-history-*').trim(), '', 'no branch was opened');
 });
+test('the noise floor of a host is the median of the last nights, not of the last night alone (owner 2026-12-01)', async () => {
+  // The host jitters 0.02 s on two nights and 0.9 s on one: the last night alone would put its line at the max
+  // (2 s) and the drift would never be said. The median of the nights is 0.02 s: the line is 0.12 s.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const ffprobe = sh(dir, 'ffprobe-drift', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.200000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const day = new Date().toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  for (const [back, off] of [[3, 0.02], [2, 0.02], [1, 0.9]]) {
+    const d = new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+    const p = path.join(state, `report-${d}.json`);
+    writeFileSync(p, JSON.stringify({ mode: 'live', streams: [
+      { host: 'h1', device: 'DEVICE1', capture: 'ok', av: { offset: off } }] }));
+    utimesSync(p, new Date(Date.now() - back * 86400000), new Date(Date.now() - back * 86400000));
+  }
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  await py(REPLACE, [], E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.drift.noise_nights, 7, 'the floor is read over the last nights');
+  assert.equal(rep.drift.floors.h1, 0.02, 'the floor is the median of the nights, not the last night alone');
+  assert.equal(rep.drift.lines.h1, 0.12, `the line of the host follows the median: ${JSON.stringify(rep.drift)}`);
+  assert.equal(rep.drift.count, 1, `the drift of 0.2 s is warned about: ${JSON.stringify(rep.drift)}`);
+});
+
