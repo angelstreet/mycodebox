@@ -1106,7 +1106,7 @@ export function stripSeparator(text) {
 // Returns { case, source: 'rule'|'ambiguous', answer, question, forbidden, draft, suggestion, excerpt }.
 // a `STATUS: waiting:` line that names an owner question (a ledger id such as Q373) or the owner's decision, and no job, deploy, integration or lease
 const OWNER_Q_ID = /(?<![A-Za-z0-9])Q\d{2,5}(?![A-Za-z0-9])/;
-const OWNER_WORDS = /\bowner(?:'s|\u2019s)?\s+(?:decision|answer|reply|choice|go|approval)\b|\bwaiting (?:for|on) (?:the )?owner\b/i;
+const OWNER_WORDS = /\bowner(?:'s|\u2019s)?\s+(?:decision|answer|reply|choice)\b|\bwaiting (?:for|on) (?:the )?owner\b/i;
 export function waitsOnOwnerQuestion(text) {
   const t = String(text || '');
   return (OWNER_Q_ID.test(t) || OWNER_WORDS.test(t)) && !/\b(?:deploy|integration|int-[0-9a-f]+|lease|ticket|pid)\b/i.test(t);
