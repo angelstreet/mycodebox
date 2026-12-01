@@ -40,6 +40,7 @@
 //   POST /api/manager/choice    → {id, session, kind:<yesno|menu|either|open>, owner:<button|reply>, ownerText?, ai:<button|null>, aiConfidence?, jev?:<choice>, jevProbabilities?}
 //                                 the owner answered a stop from the popup (one-tap; records owner vs AI vs Jev agreement in stalls.jsonl for the scorecard)
 //   POST /api/manager/unlabel   → {id} withdraw the newest label of a stall (swipe page undo)
+//   GET  /api/runpod-credit    → {ok, balance, spendPerHr, hoursLeft, at} RunPod prepaid balance (key from RUNPOD_API_KEY or ~/.config/runpod/api.env; ok:false noKey without one; 10 min cache); pushed as runpod on /ws/status
 //   GET  /api/credits           → OpenRouter credit from the VPT server's /server/ai/credits (cached 10 min; ok:false when the server is older)
 //   GET  /api/jev-ai            → the "Jev & AI" usage tab: manager Jev + AI reviewer per day (local logs), the product's Jev uses (server summary, when it has it)
 //   GET  /api/decisions?usage=&ok=&has_outcome=&min_conf=&limit=&offset= → Jev decisions, newest first (the server's log, else the manager's own; /?decisions=1)
@@ -219,6 +220,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
+import { createRunpodCredit } from './runpod-credit.js';
 import { createAnthropicSpend } from './anthropic-spend.js';
 import { createApiCredit } from './api-credit.js';
 import { createUsage, usageFile } from './usage-view.js';
@@ -2277,6 +2279,7 @@ const anthropicSpend = createAnthropicSpend({ stateDir: STATE_DIR, onChange: (a)
 // API credit per Anthropic org this month vs its budget (api-credit.js): Admin API cost report, every 15 min, shown atop the quota popup.
 const apiCredit = createApiCredit({ stateDir: STATE_DIR, onChange: (c) => broadcastStatus({ type: 'apiCredit', apiCredit: c }) });
 const credits = createCredits({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '', alert, onChange: (c) => broadcastStatus({ type: 'credits', credits: c }) });
+const runpodCredit = createRunpodCredit({ onChange: (c) => broadcastStatus({ type: 'runpod', runpod: c }) });
 // Claude account rotation (claude-accounts.js, owner 2026-11-06): new Claude sessions start on the first account with headroom;
 // the `claude` quota plan shows that account, with every account listed under it.
 const claudeAccounts = createClaudeAccounts({ file: join(STATE_DIR, 'claude-accounts.json'), stateDir: STATE_DIR });
@@ -4353,6 +4356,7 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/jev-ai') return json(res, 200, { ...await jevAiTab(), credits: await credits.get() });
   if (req.method === 'GET' && p === '/api/credits') return json(res, 200, await credits.get());
+  if (req.method === 'GET' && p === '/api/runpod-credit') return json(res, 200, await runpodCredit.get());
   if (req.method === 'GET' && p === '/api/anthropic-spend') return json(res, 200, await anthropicSpend.get() || { ok: false });
   if (req.method === 'GET' && p === '/api/api-credit') return json(res, 200, await apiCredit.get({ force: url.searchParams.get('force') === '1' }) || { ok: false });
   if (req.method === 'GET' && p === '/api/decisions') {
@@ -4840,6 +4844,7 @@ server.on('upgrade', (req, socket, head) => {
       if (health) ws.send(JSON.stringify({ type: 'health', health }));
       ws.send(JSON.stringify({ type: 'deploys', deploys: deployRunner.snapshot() }));
       if (credits.peek()) ws.send(JSON.stringify({ type: 'credits', credits: credits.peek() }));
+      if (runpodCredit.peek()) ws.send(JSON.stringify({ type: 'runpod', runpod: runpodCredit.peek() }));
       if (anthropicSpend.peek()) ws.send(JSON.stringify({ type: 'anthropic', anthropic: anthropicSpend.peek() }));
       if (apiCredit.peek()) ws.send(JSON.stringify({ type: 'apiCredit', apiCredit: apiCredit.peek() }));
       if (quota.get().at) ws.send(JSON.stringify({ type: 'quota', quota: quota.get() }));
@@ -5150,6 +5155,7 @@ server.listen(PORT, HOST, async () => {
   // workerAutoClose is not started: a session is never auto-closed (owner rule 2026-10-30, bug-9e811bf0).
   setInterval(() => handoffs.tick().catch((e) => console.error('[handoffs] tick', e.message)), 60000).unref?.();
   credits.start();
+  runpodCredit.start();
   anthropicSpend.start();
   apiCredit.start();
   // Jev circuit breaker (jev-breaker.js): the 3rd error in a row opens it (also when scripts/jev-ask.js was the caller). Announce once:

@@ -20,6 +20,8 @@ import { fitFont, canShrinkFont, isSettling } from '/fit-font.js';
 import { registerFileLinks, registerUrlLinks } from '/term-links.js';
 import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, creditChip } from '/jev-view.js';
 import { apiCreditChips } from '/anthropic-chips.js';
+import { runpodChip, fullPlanChip } from '/quota-chips.js';
+import { needsDetail, needsDetailHtml } from '/needs-detail.js';
 import { createRefusal } from '/new-session-error.js';
 import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
@@ -1133,6 +1135,8 @@ function connectStatus() {
         onQuota(msg.quota); quotaRerender?.();
       } else if (msg.type === 'credits') {
         state.credits = msg.credits; onQuota(state.quota);
+      } else if (msg.type === 'runpod') {
+        state.runpod = msg.runpod; onQuota(state.quota);
       } else if (msg.type === 'apiCredit') {
         state.apiCredit = msg.apiCredit; onQuota(state.quota); quotaRerender?.();
       }
@@ -1886,7 +1890,7 @@ function showNeedsList(anchor) {
   pop.innerHTML = projectBarHtml(n.projects, project)
     + (secs.length ? `<div class="qrow-audio">${audioChipHtml({ text: audio, label: 'Read everything that needs you aloud' })}</div>` : noneForHtml(project))
     + secs.map((x) => `<div class="nlhead"><b>${escapeHtml(x.title)}</b>${x.qs.length ? `<span>${x.qs.length} question${x.qs.length === 1 ? '' : 's'}</span>` : ''}${has(x.sess) ? `<button class="nlopen" data-session="${escapeHtml(x.sess)}">Open</button>` : ''}</div>`
-      + (x.qs.length ? askRowsHtml(x.qs) : `<div class="qrow1 nlstop">${escapeHtml(x.sub || 'Stopped: needs your answer in the session')}</div>`)).join('')
+      + (x.qs.length ? askRowsHtml(x.qs) : needsDetailHtml(needsDetail(state.status[x.sess], { name: displayName }).map((r) => ({ ...r, text: namedDevices(r.text) })), x.sub || 'Stopped: needs your answer in the session'))).join('')
     + `<button class="nlfilter" data-needs-filter>${state.filter.includes('waiting') ? 'Show every session' : 'Show only the sessions that need you'}</button>`;
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 600))}px`;
@@ -3927,7 +3931,7 @@ const winShort = (n) => (n === 'week' ? 'wk' : n === 'month' ? 'mo' : n);
 function onQuota(q) {
   state.quota = q;
   const el = els.quota;
-  const chip = creditChip(state.credits) + apiCreditChips(state.apiCredit);
+  const chip = creditChip(state.credits) + runpodChip(state.runpod) + apiCreditChips(state.apiCredit);
   const plans = q?.plans || [];
   if (!plans.length && !chip) { el.classList.add('hidden'); return; }
   const parts = plans.map((p) => {
@@ -3935,6 +3939,8 @@ function onQuota(q) {
     const group = (title, html) => `<span class="qg"${title ? ` title="${escapeHtml(title)}"` : ''}><b>${p.plan}</b>${html}</span>`;
     if (!p.windows.length) return group(p.error || 'no reading yet', `<span class="qi na">${/login|expired/i.test(p.error || '') ? 'login expired' : '?'}</span>`);
     // an unlimited window never changes: left out unless it is all the plan has (the popup lists it)
+    const fullChip = fullPlanChip(p.windows, p.plan);
+    if (fullChip) return group('', fullChip);
     const limited = p.windows.filter((w) => !(w.unlimited && w.usedPercent == null));
     const ws = (limited.length ? limited : p.windows).map((w) => (w.usedPercent == null
       ? `<span class="qi na">${w.unlimited ? '&infin;' : '?'}<small>${winShort(w.name)}</small></span>`
