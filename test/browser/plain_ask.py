@@ -148,11 +148,11 @@ with watched(base, status=STATUS, mode='grid') as c:
 SUGG = {'items': [{'session': 'zz-idea', 'n': 1, 'text': 'cache the `--json` reply in server.js', 'plain': 'Make the page load faster by remembering the last answer.', 'proposed': 'yes', 'why': 'new', 'at': 1},
                   {'session': 'zz-hard', 'n': 3, 'text': 'convert frames on the GPU', 'unsimplified': True, 'proposed': 'no', 'why': 'new', 'at': 1}],
         'undelivered': [{'session': 'mac:zz-video', 'n': 2, 'text': 'convert frames to NV12 in scan.py', 'plain': 'Make the video picture arrive sooner.', 'by': 'manager', 'at': 1},
-                        {'session': 'mac:zz-sign', 'n': 3, 'text': 'allow our certs in sign.py', 'plain': 'Let the app be published with our own signature.', 'by': 'owner', 'at': 1}]}
+                        {'session': 'mac:zz-sign', 'n': 3, 'text': 'allow our certs in sign.py', 'plain': 'Let the app be published with our own signature.', 'by': 'opus', 'at': 1}]}
 LOST = 'If you do nothing: it stays approved, and it may be passed on and built.'
-# each undelivered row on its own: everyday words, its raw words, its no-answer line and its buttons (the owner's own approval has none)
+# each undelivered row on its own: everyday words, its raw words, its no-answer line and its buttons (the server lists no approval of the owner's)
 ROWS = (('mac:zz-video', 'video picture arrive sooner', 'NV12', LOST, 2),
-        ('mac:zz-sign', 'published with our own signature', 'sign.py', 'Nothing to answer: it stays approved.', 0))
+        ('mac:zz-sign', 'published with our own signature', 'sign.py', LOST, 2))
 NOTE = 'If you do nothing: it is not built and nothing waits for you.'
 for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
     with watched(base, viewport=size, status={}, mode='grid') as c:

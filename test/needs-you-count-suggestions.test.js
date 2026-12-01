@@ -13,7 +13,7 @@ test('renderAttention total does not count the suggestions chip', () => {
   assert.ok(m, 'total line found');
   assert.doesNotMatch(m, /parked/);
   assert.doesNotMatch(app, /needsModel\(\{[\s\S]{0,400}mgrAsks, parked/);   // not passed to the Needs you tile
-  assert.match(app, /suggestionsModel\(state\.parked/);   // the Suggestions tile has them
+  assert.match(app, /suggestionsModel\(namedItems\(state\.parked\)/);   // the Suggestions tile has them
 });
 
 test('suggestions alone leave Needs you idle (hidden) and fill the Suggestions tile', async () => {
