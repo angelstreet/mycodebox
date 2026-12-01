@@ -1,0 +1,14 @@
+#!/bin/sh
+# OpenCode for a dashboard session (owner 2026-12-01): OpenRouter only, and only the free models below. The key can also buy paid
+# models, so the list is the limit on what the program may call, the small model it uses for titles included.
+# CLAUDE.md files are not read: free providers may keep what they are sent.
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+if [ -z "${OPENROUTER_API_KEY:-}" ]; then
+  env_file=${GHOSTY_ENV_FILE:-$HOME/ghosty-sessions/.env}
+  OPENROUTER_API_KEY=$(sed -n 's/^OPENROUTER_API_KEY=//p' "$env_file" 2>/dev/null | tail -n 1 | tr -d "\"'")
+fi
+[ -n "$OPENROUTER_API_KEY" ] || { echo "opencode-agent: OPENROUTER_API_KEY is not set" >&2; exit 1; }
+OPENCODE_CONFIG_CONTENT=$(node "$here/../opencode-config.js")
+export OPENROUTER_API_KEY OPENCODE_CONFIG_CONTENT OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_AUTOUPDATE=1
+exec "${OPENCODE_BIN:-$HOME/.local/bin/opencode}" "$@"

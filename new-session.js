@@ -1,5 +1,7 @@
 // Pure helpers for the dashboard "New session" dialog (owner 2026-11-12: two clicks, model picker, prompt box, no tmp projects).
 import { sep } from 'node:path';
+import { OPENCODE_MODELS } from './opencode-config.js';
+export { OPENCODE_MODELS };
 
 // A project the picker offers: a repo or worktree under $HOME, not a throwaway one. Test fixtures (~/tmp-tests/...), scratchpads
 // (/tmp/...), lane worktrees (~/.local/state/...) and anything else in a hidden or tmp* folder are left out.
@@ -14,7 +16,7 @@ const MODEL_RE = /^[\w.\-[\]/]{1,64}$/;
 export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable'];
 export const MINIMAX_MODELS = ['MiniMax-M3'];
 // Preselected until the owner picks another one (owner 2026-11-12); at most 4 models per provider.
-export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3' };
+export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3', opencode: OPENCODE_MODELS[0] };
 export const MAX_MODELS = 4;
 const CODEX_VERIFIED_MODELS = ['gpt-6.1-sol'];
 const LEGACY_CODEX_MODEL_RE = /^gpt-6(?:-(?:luna|sol|astra)|\.2-(?:sol|astra))$/;
@@ -35,6 +37,7 @@ export function codexModels(cache, configToml = '') {
 // Never used on resume: a conversation keeps its own model.
 export function startModel(agent, model, override) {
   if (model) return model;
+  if (agent === 'opencode') return override === undefined ? DEFAULT_MODELS.opencode : null;
   return agent === 'claude' && override === undefined ? DEFAULT_MODELS.claude : null;
 }
 
@@ -50,6 +53,12 @@ export function projectFromCwd(cwd) {
 }
 
 export function launchArgs(agent, { model, promptFile } = {}) {
+  // OpenCode takes its first message and the folder differently, and only a listed (free) model: the key could buy others.
+  if (agent === 'opencode') {
+    const id = String(model || '').replace(/^openrouter\//, '');
+    if (id && !OPENCODE_MODELS.includes(id)) throw Object.assign(new Error('invalid model: OpenCode takes only the listed free models'), { status: 400 });
+    return `${id ? ` -m ${q(`openrouter/${id}`)}` : ''}${promptFile ? ` --prompt "$(cat ${q(promptFile)})"` : ''}`;
+  }
   if (model != null && model !== '' && !MODEL_RE.test(model)) throw Object.assign(new Error('invalid model'), { status: 400 });
   let extra = '';
   if (model) {

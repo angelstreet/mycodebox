@@ -196,7 +196,7 @@ import { goneCwd, projectCandidates, restoreGoneCwd, DELETED_SUFFIX } from './cw
 import { createGitInfo } from './git-info.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
-import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
+import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
@@ -246,7 +246,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
-import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse, starterAgentFromArgs } from './api-extras.js';
+import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
@@ -393,7 +393,7 @@ function apiKeyBillingOf(pid, table) {
 }
 
 // Breadth-first walk under pane pid; shallowest agent process wins. agentFromArgs lives in api-extras.js.
-function agentFromTree(pid, table, match = agentFromArgs) {
+function agentFromTree(pid, table) {
   const seen = new Set();
   let level = [pid];
   for (let depth = 0; level.length && depth < 8; depth++) {
@@ -403,7 +403,7 @@ function agentFromTree(pid, table, match = agentFromArgs) {
       seen.add(p);
       const a = table.args.get(p);
       if (a) {
-        const hit = match(a);
+        const hit = agentFromArgs(a);
         if (hit) return hit;
       }
       next.push(...(table.children.get(p) || []));
@@ -1558,7 +1558,7 @@ const starterOf = (name) => (starterPending.fellBack(name) ? null : managerOwned
 // (suggestion 1). A failed `ps` confirms nothing, so nothing is typed. A refusal is a failed delivery: the stop takes today's route.
 async function assertStarterAgent(starter) {
   const pane = (await listPanes()).get(starter);
-  if (!pane || pane.dead || !agentFromTree(pane.pid, await processTable(), starterAgentFromArgs)) throw new Error(`no agent runs in ${starter} now: nothing typed`);
+  if (!pane || pane.dead || !agentFromTree(pane.pid, await processTable())) throw new Error(`no agent runs in ${starter} now: nothing typed`);
 }
 // Types a stop of `child` into its spawner's pane, once per question (a live prompt and its settled stop are one ask; a restart does not type it again).
 function askStarter(child, starter, text) {
@@ -2460,7 +2460,7 @@ async function pollOnce() {
   const now = Date.now();
   const sessionNames = sessions.map((x) => x.name);
   // known before any row asks for its starter. An empty process list is a failed `ps`: keep the last one, or every starter counts as gone
-  if (table.args.size) agentPanes = new Set(sessionNames.filter((n) => { const p = panes.get(n); return p && !p.dead && agentFromTree(p.pid, table, starterAgentFromArgs); }));
+  if (table.args.size) agentPanes = new Set(sessionNames.filter((n) => { const p = panes.get(n); return p && !p.dead && agentFromTree(p.pid, table); }));
   const status = {};
   const firstStart = history.firstStarts();
   const changedSessions = [];
@@ -2525,7 +2525,7 @@ async function pollOnce() {
 
     // Parse once per tick; cheap (<=300 lines).
     const end = bodyEnd(plain);
-    const isAgent = agent === 'claude' || agent === 'codex' || agent === 'minimax';
+    const isAgent = agent === 'claude' || agent === 'codex' || agent === 'minimax' || agent === 'opencode';
     if (state === 'idle' && isAgent) {
       // tmux's session_activity only moves with client input, so prefer (1) our own pane-change
       // clock, then (2) the "done 8:12 AM" stamp in the pane, then (3) session_activity.
@@ -2905,7 +2905,7 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
 async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount }) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
-  if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|bash');
+  if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|opencode|bash');
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
   launchArgs(agent, { model });   // refuses an invalid model before anything starts
@@ -2936,7 +2936,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     promptFile = join(pdir, `${real}-${Date.now()}.txt`);
     await writeFile(promptFile, prompt, { mode: 0o600 });
   }
-  const chosen = cmd ? startModel(agent, model, process.env.AGENT_CMD_CLAUDE) : model;
+  const chosen = cmd ? startModel(agent, model, process.env[`AGENT_CMD_${agent.toUpperCase()}`]) : model;
   if (cmd) cmd += launchArgs(agent, { model: chosen, promptFile });
   if (cmd) {
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
@@ -4201,7 +4201,8 @@ async function handleHttp(req, res) {
     try { cache = JSON.parse(await readFile(join(HOME, '.codex', 'models_cache.json'), 'utf8')); } catch { /* no codex cache */ }
     try { toml = await readFile(join(HOME, '.codex', 'config.toml'), 'utf8'); } catch { /* no codex config */ }
     const cx = codexModels(cache, toml);
-    return json(res, 200, { claude: { models: CLAUDE_MODELS, default: DEFAULT_MODELS.claude }, codex: cx, minimax: { models: MINIMAX_MODELS, default: DEFAULT_MODELS.minimax } });
+    return json(res, 200, { claude: { models: CLAUDE_MODELS, default: DEFAULT_MODELS.claude }, codex: cx, minimax: { models: MINIMAX_MODELS, default: DEFAULT_MODELS.minimax },
+        opencode: { models: OPENCODE_MODELS, default: DEFAULT_MODELS.opencode } });
   }
   // A name for a new session from its first prompt: one haiku call (about 6 s, never the owner's session or files), else its first words.
   if (req.method === 'POST' && p === '/api/new-session/name') {

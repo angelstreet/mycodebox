@@ -14,6 +14,7 @@ tmux new-session -s demo
 
 Open the URL configured in INSTALL from a device connected to your tailnet. Sessions appear after the next poll (normally about a second).
 The new-session button can also launch an installed agent; configure `AGENT_CMD_*` first as described in INSTALL.
+OpenCode offers only four free OpenRouter models. Free providers may keep what you send them, so do not give them private material.
 
 ## Starting sessions from a shell
 
@@ -80,7 +81,7 @@ An Integration row shows the **session name** first in bold, the branch under it
 ## The session panel (one card, on a computer)
 
 With one card on screen (the card view, or a grid that holds one card) on a computer at least 960 px wide, a panel on the right
-shows that session. The `»` button closes it to a thin strip with counts; `«`, a strip icon or the panel button in the card header
+shows that session. The `»` button closes it to a thin strip with counts; `«` or a strip icon
 opens it again. Each section folds, and the dashboard remembers what you left open. It is hidden on phones and in full-screen reading.
 
 - **Summary** (folded at first): the `Summary:` lines of the last reply, or of the latest reply that had one while the next is being written.

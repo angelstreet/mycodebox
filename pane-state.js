@@ -8,7 +8,7 @@ import { codexBoxStart } from './codex-pane.js';
 // Explicit permission / question prompts only; tested against the LAST lines.
 export const WAIT_RE = /Do you want to |Would you like to (?:proceed|allow|run)|^\W*(?:1\.\s*)?Yes,? (?:allow|and|proceed)|^\s*[❯>›]\s*1\.\s*Yes\b|\(y\/n\)|\[y\/n\]|\(y\/N\)|\[Y\/n\]|Allow (?:command|this|once|always)|Allow\?|Approve\?|Esc to cancel|Enter to confirm|Press Enter to (?:continue|confirm|approve)|Run this command\?|Apply (?:this )?(?:patch|changes)\?|Proceed\?|Enter confirm · Esc deny|\d select · Enter \w+ · Esc cancel/i;
 // Spinner / progress markers (NOT "Thinking On", which is MiniMax's status bar).
-export const WORK_RE = /esc to interrupt|ctrl\+c to interrupt|Working \(|Thinking[….]|…\s*\(\d+(?:m \d+)?s\b|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+\S/;
+export const WORK_RE = /esc to interrupt|esc interrupt\b|ctrl\+c to interrupt|Working \(|Thinking[….]|…\s*\(\d+(?:m \d+)?s\b|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+\S/;
 export const WORKING_HOLD_MS = 4000;   // a pane that changed this recently still reads as working
 
 const TRIM_RE = /^[\s│┃|╭╰─╮╯>❯›]+|[\s│┃|╮╯]+$/g;
@@ -34,7 +34,7 @@ function minimaxBoxBottom(lines) {
   return rules.length > 1 && bottom > top + 1 && lines.length - bottom <= 3 && /^\s*›(?:\s|$)/.test(prompt) && !/^\s*›\s*\d+\.\s/.test(prompt) ? bottom : -1;
 }
 
-// All three agents draw a dialog IN PLACE of their input box: with the box on screen, all above it is conversation, however it is worded
+// All these agents draw a dialog IN PLACE of their input box: with the box on screen, all above it is conversation, however it is worded
 // (owner 2026-12-01: a finished reply quoting a login screen turned the row red). -> the rows a dialog could be on: those under the box,
 // else all. A menu cursor between two rules ("❯ 1. Yes") is not the box. MiniMax's status bar is left out too: it carries the session title.
 export function dialogRows(lines, agent) {
@@ -48,6 +48,9 @@ export function dialogRows(lines, agent) {
   } else if (agent === 'minimax') {
     const bottom = minimaxBoxBottom(lines);
     if (bottom >= 0) return lines.slice(bottom + 1).filter((l) => !/│\s*✦/.test(l));
+  } else if (agent === 'opencode') {
+    const bottom = lines.findLastIndex((l) => /^\s*╹▀{10,}/.test(l));
+    if (bottom >= 0 && lines.length - bottom <= 5) return lines.slice(bottom + 1);
   }
   return lines;
 }
