@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile, spawnSync } from 'node:child_process';
 import { tileVerdict } from '../scripts/agent/rtsp_tile_verdict.mjs';
+import { gridPageCount, sweepCoverage } from '../scripts/agent/rtsp_sweep_coverage.mjs';
 import { mkdirSync, writeFileSync, chmodSync, readFileSync, readdirSync, statSync, existsSync, utimesSync } from 'node:fs';
 import path from 'node:path';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -1240,3 +1241,17 @@ test('the night re-checks the tiles that were black the night before (owner 2026
   assert.equal(rep.recheck.plan[0].state, 'black');
 });
 
+test('the tile sweep says when it did not walk the whole grid (bug-81def50d)', () => {
+  // On 2026-12-01 the sweep opened 70 of the pi4 grid's 113 cards and the report said `status ok` with an empty
+  // `not_checked`: a short sweep was indistinguishable from a full one. The grid says how many pages it has, so the
+  // sweep compares the pages it walked with the pages the grid shows.
+  assert.equal(gridPageCount(['Go to page 1', 'Go to page 2', 'Go to next page', 'Go to last page']), 2);
+  assert.equal(gridPageCount([]), null, 'a grid with no pagination says nothing about its size');
+  const short = sweepCoverage({ pagesWalked: 2, pagesTotal: 5 });
+  assert.equal(short.status, 'partial', 'a sweep that stopped early is a partial sweep');
+  assert.match(short.why, /the grid has 5 pages and the sweep walked 2/, short.why);
+  assert.equal(short.not_checked.length, 1);
+  assert.equal(sweepCoverage({ pagesWalked: 5, pagesTotal: 5 }).status, 'ok', 'the whole grid was walked');
+  assert.equal(sweepCoverage({ pagesWalked: 3, pagesTotal: null }).status, 'ok',
+    'a grid with no pagination has no page to have missed');
+});

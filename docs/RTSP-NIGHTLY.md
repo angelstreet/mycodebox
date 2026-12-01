@@ -352,6 +352,17 @@ cards again in the browser (a second, short sweep of those cards only). The repo
 it re-checked (`plan`), how many of them play now (`recovered`) and how many are still black (`still_black`) — and the
 row of a device that was black last night carries the new verdict (`tile_recheck`).
 
+**The sweep says how much of the grid it read (bug-81def50d, owner 2026-12-01).** On 2026-12-01 the sweep opened **70 of
+the pi4 grid's 113 cards** and the report still said `status ok` with an empty `not_checked`: a short sweep was
+indistinguishable from a full one, so the night's numbers looked like a fleet that plays while most of the grid was
+never opened. The grid itself says how many pages it has (MUI's pagination: the numbered buttons "Go to page N"), so the
+sweep now compares the pages it walked with the pages the grid shows: a walk that ends early is a **partial** sweep, the
+tiles block says why, and the pages it did not read are named. The block also carries the coverage itself
+(`coverage`: `pages_walked`, `pages_total`, `cards_seen`), so the report says how much it read: *"113 card(s) of 5 page(s)
+walked"*. The same walk that lost its way (the next-page button gone before the page it expected) is named too.
+
+
+
 ## Schedule and mode
 
 `rtsp-nightly.timer`: **05:45 UTC** daily (`Persistent=true`). After the nightly fleet validation (leases 23:58, runs from 00:30, morning

@@ -1061,6 +1061,11 @@ def main(argv):
     # The cards that carry no live player (a drone, a PC screen) are named apart: they are not stream tiles.
     extra = (f", {tb.get('no_video', 0)} card(s) without a live player (not stream tiles)"
              if tb.get('no_video') else '')
+    cov = tb.get('coverage') or {}
+    if cov.get('pages_total'):
+        # How much of the grid the sweep read (owner 2026-12-01): the tiles block says it, so a short sweep is never
+        # read as a fleet that plays.
+        extra += f", {cov.get('cards_seen', 0)} card(s) of {cov.get('pages_walked', 0)} page(s) walked"
     if tb.get('status') == 'ok':
         print(f"tiles (the app's own player): {tb.get('checked', 0)} checked, {tb.get('playing', 0)} playing,"
               f" {tb.get('not_playing', 0)} not playing{extra}")

@@ -667,6 +667,10 @@ def tile_sweep(entries, servers, enabled=False, evidence_dir=None, proof=None, o
     out.setdefault('tiles', [])
     out.setdefault('not_checked', [])
     out.setdefault('why', None)
+    # How much of the grid the sweep really read (owner 2026-12-01, bug-81def50d): the grid says how many pages it
+    # has, so a sweep that stopped early says so instead of reading like a fleet that plays.
+    out['coverage'] = {'pages_walked': out.get('pages_walked'), 'pages_total': out.get('pages_total'),
+                       'cards_seen': out.get('cards_seen'), 'servers': out.get('servers') or []}
     # A signed URL inside an error message is masked here too: the report is read by the owner and pasted into the
     # docs, and it never keeps a token.
     out['why'] = _mask(out.get('why'))
