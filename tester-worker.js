@@ -58,6 +58,8 @@ const isOpen = (x) => OPEN_STATES.has(x.state) || undeployed(x);
 // a repeat of a branch whose same commit has a recorded deploy of that scope changed nothing
 const deployedBefore = (x, requests) => !!x.alreadyMerged && !!x.branchSha && requests.some((o) => o.state === 'deployed' && o.repo === x.repo
   && o.branch === x.branch && o.branchSha === x.branchSha && (o.deployScope === x.deployScope || o.deployScope === 'full'));
+// one rule for the open list and for what the message says; only a `merged` repeat is excused, a failed redeploy stays open
+const stillOpen = (x, requests) => isOpen(x) && !(x.state === 'merged' && deployedBefore(x, requests));
 
 // Pure: the task's lane requests, newest first -> the parts that have not landed. A branch counts by its newest request that was not
 // cancelled, so a returned one that was requested again and landed is gone. `except`: the request under test.
@@ -70,7 +72,7 @@ export function openParts(requests = [], { except = null, released = [] } = {}) 
     // a merged one says how it gets out: nothing else will deploy it under this id
     const why = x.state === 'merged' && undeployed(x)
       ? [`no ${x.deployScope} deploy recorded (request the branch again with --deploy ${x.deployScope})`, x.reason || x.warning].filter(Boolean).join(': ') : x.reason;
-    return isOpen(x) && !(x.state === 'merged' && deployedBefore(x, requests)) && x.id !== except && !released.includes(x.id)
+    return stillOpen(x, requests) && x.id !== except && !released.includes(x.id)
       ? [{ id: x.id, repo: x.repo, branch: x.branch, state: x.state, ...(why ? { reason: String(why).replace(/\s+/g, ' ').slice(0, 160) } : {}) }] : [];
   });
 }
@@ -85,7 +87,7 @@ export function partSince(part, requests = []) {
   const last = requests.find((r) => r.repo === x.repo && r.branch === x.branch && r.state !== 'cancelled');
   if (!last) return { ...p, state: x.state, sinceBrief: 'cancelled since your brief' };
   const now = `now ${last.state}${last.clearedBy ? ', marked landed' : ''}`;
-  const verb = isOpen(last) && !deployedBefore(last, requests) ? 'requested again since your brief' : 'has landed since your brief';
+  const verb = stillOpen(last, requests) ? 'requested again since your brief' : 'has landed since your brief';
   return { ...p, state: last.state, sinceBrief: `${verb}${last.id === x.id ? '' : ` as ${last.id}`} (${now})` };
 }
 
