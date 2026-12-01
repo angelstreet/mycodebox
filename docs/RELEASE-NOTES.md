@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Chat pictures open full screen and zoom (owner 2026-12-01)** — on a phone a screenshot in the reader was too small to read. A tap now opens it full screen: pinch or tap to zoom, drag to move; Back, Esc or × closes, and a button still opens it in a new tab. Shell cache `ghosty-shell-v252` · area: dashboard
 - **The Cloud list always gets its "open" button (2026-12-01)** — a list that loaded before the page knew the cards stayed without the button until reopened; it now redraws when a card appears · area: dashboard
 - **No hidden "remove group" button on touch screens (owner 2026-12-01)** — in the phone side panel a hand-made group's header had an invisible × that a tap made visible, and a tap on it removed the group with no question. It is now shown only where there is a mouse · area: dashboard
 - **"Send to" shows pinned sessions first (owner 2026-12-01).** The session selector under the message box now opens with a Pinned group, in the side panel's order; the other sessions follow, sorted by need as before.
