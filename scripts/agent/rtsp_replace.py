@@ -405,16 +405,24 @@ def run(mode, timeout=10, tiles=False):
     verdicts = rc.tile_verdicts(tiles_block, entries)
     # The re-check of the tiles that were black the night before (owner 2026-12-01): a short second sweep of those
     # cards only, so a recovery is read and not guessed (on 2026-12-01 one of the two black tiles had recovered
-    # while two others had gone black).
+    # while two others had gone black). It runs even when the night does not sweep the whole grid (owner 2026-12-01:
+    # a recovery was read on no night at all, because the re-check waited for the full sweep): it is a handful of
+    # cards, and without a browser it says why instead of staying silent.
     recheck = {'since': None, 'plan': [], 'checked': 0, 'playing': 0, 'recovered': [], 'still_black': [], 'why': None}
     recheck_verdicts = {}
     prev_path, prev_rows = previous_report(today)
     plan = black_tiles_of(prev_rows)
+    titles = previous_tile_titles(today)
+    cap_paths = {(e.get('host'), e.get('device')): e.get('capture') for e in entries}
+    for p in plan:
+        p['capture'] = cap_paths.get((p['host'], p['device']))
+        p['card'] = titles.get((p['host'], p['capture'])) if p.get('capture') else None
     recheck['plan'] = plan
     if prev_path:
         recheck['since'] = os.path.basename(prev_path)
-    if plan and tiles:
-        names = [p['name'] for p in plan if p.get('name')]
+    if plan:
+        # the card is opened by its title: the device's name and, when it differs, the title of last night's card
+        names = [n for p in plan for n in (p.get('name'), p.get('card')) if n]
         if names:
             blk2 = rc.tile_sweep(entries, servers, enabled=True, evidence_dir=None, proof=[], only=names)
             recheck['why'] = blk2.get('why')
@@ -769,6 +777,26 @@ def row_state(row):
     if tile.get('plays') is False:
         return 'broken'
     return 'ok'
+
+
+def previous_tile_titles(today):
+    """-> {(host, capture): the title of the card} of the last night before today.
+
+    The card's title is not always the device's name (a device named "PD Movie 12 - The Golem (1920)" shows as
+    "Samsung TV"), so the re-check of a black tile needs both (owner 2026-12-01)."""
+    path, _prev = previous_report(today)
+    if path is None:
+        return {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            rep = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for t in (rep.get('tiles') or {}).get('tiles') or []:
+        if t.get('host') and t.get('capture') and t.get('name'):
+            out[(t['host'], t['capture'])] = t['name']
+    return out
 
 
 def black_tiles_of(rows):

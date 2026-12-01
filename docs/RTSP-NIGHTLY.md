@@ -360,6 +360,12 @@ cards again in the browser (a second, short sweep of those cards only). The repo
 it re-checked (`plan`), how many of them play now (`recovered`) and how many are still black (`still_black`) — and the
 row of a device that was black last night carries the new verdict (`tile_recheck`).
 
+**It runs on every night (owner, 2026-12-01).** A recovery was read on no night at all, because the re-check waited
+for the full sweep. It is a handful of cards, so it now runs even when the night does not sweep the whole grid, and
+without a browser it says why instead of staying silent. The card is opened by its title, and the title is not always
+the device's name (a device named "PD Movie 12 — The Golem (1920)" shows as "Samsung TV"), so the plan carries both the
+device's name and the title of last night's card.
+
 **The sweep says how much of the grid it read (bug-81def50d, owner 2026-12-01).** On 2026-12-01 the sweep opened **70 of
 the pi4 grid's 113 cards** and the report still said `status ok` with an empty `not_checked`: a short sweep was
 indistinguishable from a full one, so the night's numbers looked like a fleet that plays while most of the grid was
