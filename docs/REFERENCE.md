@@ -4323,6 +4323,7 @@ later reader view: [READER-SUMMARY](READER-SUMMARY.md).
   dashboard restarts (`<state>/codex-logs.json`, keyed by session, pid and process start time). The usage line and park / resume ask the
   same lookup (`server.js` `codexIn`): no proven log means no usage line, and park refuses ("no resumable codex session id").
   An open menu still comes from the terminal. No proven log: the reader reads the terminal.
+- A MiniMax session is read from mcode's own file (`minimax-log.js`; transcript source `minimax-log`): `~/.minimax/v2/sessions/YYYY/MM/DD/<time>-session_<id>/messages.jsonl`, prompts, replies and one line per tool call (thinking, tool results, notices left out; after a compaction only the newer turns are in that file). Nothing names the file for a pane, so it is found like a Codex log: among the newest 30 files of the last 3 days, the one whose text is on the pane's screen (`createCodexLogFinder`), kept in `<state>/minimax-logs.json` per session, pid and start time. No proven file: the reader reads the terminal.
 - Without that log, a Codex conversation is cut from the terminal, where `›` also marks the empty input box and a menu's cursor (`codex-pane.js`): the box and
   footer end the conversation, and an open menu is shown as on screen, never as a **You:** prompt.
 - A waiting session's open question or permission box (`public/reader-prompt.js` `promptBoxOf`: from the rule above option 1 to the
