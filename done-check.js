@@ -21,6 +21,12 @@ import { createHash } from 'node:crypto';
 // ahead of main by design) is not judged on it: 3 false wakes in a day. manager.json `doneCheckIgnoreBranches`, default below.
 export const DEFAULT_IGNORE_BRANCHES = ['task44-ai-manager'];
 export const POLL_MS = 5 * 60 * 1000;
+// Test only (scripts/test-dashboard.js --done-check): GHOSTY_TEST_DONE_CHECK_SEC runs the first check and every next one that many
+// seconds apart, so an end-to-end test does not wait minutes. Unset (the live service): null, the usual times. Every hold and rule is unchanged.
+export function testPaceMs(env = process.env) {
+  const s = Number(env.GHOSTY_TEST_DONE_CHECK_SEC);
+  return s >= 1 ? s * 1000 : null;
+}
 const FETCH_EVERY_MS = 30 * 60 * 1000;
 const REFETCH_MS = 60 * 1000;   // the re-read before a message: at most one fetch a minute per repo
 const MAX_NUDGES_PER_TICK = 2;

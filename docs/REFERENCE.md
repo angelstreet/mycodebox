@@ -2459,6 +2459,9 @@ what has landed. Unlanded: the newest request of a branch (cancelled ones aside)
 - `reopen` is refused (409) while a request is unlanded, also one in the brief that landed during the test, unless
   `--landed-fault "<why>"` says what is wrong in the landed change itself. The server cannot tell which lines need which request:
   that is the tester's call; the reason is kept on the verdict row and sent to the developer.
+- The messages never repeat the state or reason saved in the brief (2026-12-01): a request listed there that is no longer open is
+  named as counted for that reason, with what the lane says now (landed since the brief, marked landed, requested again under which
+  id, merged with a deploy not confirmed, or cancelled). What counts and what is refused did not change.
 - Held lines are judged once nothing of the task is unlanded. A deploy of the last part starts its tester as always. When none
   started (docs only, a cancel, a release) the server starts one `<request>-parts` tester, on the next final lane notice or the
   hourly tick; a tester of the task still without a verdict is waited for up to 6 h.
@@ -4142,6 +4145,24 @@ tested on a busy host. It changes only what the server reads: never set it on th
 server starts, for ledgers it reads only once. A seeded `manager.json` is merged over the all-off one, so it turns on only what it names;
 with a model login the script's `claude-accounts.json` replaces a seeded one. A seed overlapping the live state dir, or holding a link,
 is refused: write fake data into its own directory.
+
+Stand-in screens (2026-12-01). `--screen <name>=<spec>` (repeatable; `start({ screens: { name: spec } })`) adds a session that shows:
+`box` (the input box), `menu` (a permission menu), `plan` (a plan prompt), `confirm [word]` (a stop asking the owner to reply with that
+word), `ask <question>` (a turn that ends `STATUS: needs-owner: <question>`) or `end <closing text>` (a turn that ends with that text).
+Change one while the server runs with `echo 'menu' > "$TEST_DASHBOARD_SCREENS/<name>"` (`d.show(name, spec)`); `ask`, `end` and
+`confirm` first show a few seconds of work. Everything typed into a stand-in is appended to `$TEST_DASHBOARD_SCREENS/<name>.typed`
+(`d.typed(name)`), so a test can prove that a send was refused or delivered. Stops are read only with the manager on, so `--screen`
+and `--stops` (`start({ stops: true })`) enable it, with automatic sends and the model jobs still off; a seeded `manager.json` still
+wins. A stand-in pane starts in the caller's directory, so the done check reads that git tree.
+`--done-check <seconds>` (`start({ doneCheckSec })`) sets `GHOSTY_TEST_DONE_CHECK_SEC`: the first done check and each one after it
+come that many seconds apart instead of after 4 min and at the usual interval. Holds and rules are unchanged, so a loaded host still
+needs `--idle-host`. Never set it on the live service.
+
+**`zz-` sessions never send notices** (`check-guard.js`): a session whose name starts `zz-` gets no automatic checks, no owner notice,
+push or feed entry, and its stops raise no manager event or model call. The stall log, the card and the dashboard show it as any
+other. Name a test session without `zz-` (the temp server reaches nobody anyway) when the notice itself is under test, or set
+`GHOSTY_ZZ_CHECKS=1`, `GHOSTY_ZZ_NOTIFY=1` or `GHOSTY_ZZ_MANAGER=1` through `start({ env })`; the command line passes only a minimal
+environment to its server.
 
 Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` runs the tests that name that file or a browser file that uses
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names

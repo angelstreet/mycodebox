@@ -164,7 +164,7 @@ import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-on
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
 import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
-import { createDoneCheck, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
+import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
 import { scanTaskDocs, withHomeDirs, computeUnfinished, docLeftoversFor, createUnfinished, taskRe } from './unfinished.js';
 import { pushOf, replyFor } from './owner-push.js';
@@ -2060,6 +2060,7 @@ const doneCheck = createDoneCheck({
   pendingLiveOf: async (name) => deployLive.pendingOf(integrationLane.list({ state: 'deployed', limit: 100 }).filter((r) => (r.session === name || r.forSession === name) && Date.now() - (Date.parse(r.endedAt || '') || 0) < 12 * 3600e3)),   // (P) "deployed" claimed for an integration that is not live yet
   proofMode: () => { try { const m = readManagerConfig().proofRisk; return m === 'dry' || m === 'off' ? m : 'live'; } catch { return 'live'; } },   // (P) proof by risk
   send: (name, text) => harnessSend(name, text),
+  pollMs: testPaceMs() ?? undefined,
   pressure: hostPressure,
   record: (e) => managerEvents.record(e),
   mode: doneCheckMode,
@@ -5069,7 +5070,8 @@ server.listen(PORT, HOST, async () => {
   overlapGuard.start();
   progressWatch.start();
   sharedCheckoutGuard.start();
-  doneCheck.start();
+  // test servers only (scripts/test-dashboard.js --done-check); without the setting both are the usual times
+  doneCheck.start(testPaceMs() ?? undefined);
   leftovers.start();
   unfinished.start();
   // workerAutoClose is not started: a session is never auto-closed (owner rule 2026-10-30, bug-9e811bf0).

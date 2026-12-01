@@ -64,7 +64,22 @@ export function openParts(requests = [], { except = null, released = [] } = {}) 
       ? [{ id: x.id, repo: x.repo, branch: x.branch, state: x.state, ...(x.reason ? { reason: String(x.reason).replace(/\s+/g, ' ').slice(0, 160) } : {}) }] : [];
   });
 }
-const partText = (p) => `${p.id} (${p.repo} ${p.branch || ''}): ${p.state}${p.reason ? `, ${p.reason}` : ''}`;
+const partText = (p) => `${p.id} (${p.repo} ${p.branch || ''}): ${p.sinceBrief || `${p.state}${p.reason ? `, ${p.reason}` : ''}`}`;
+
+// Pure: a part the brief listed that is not open now -> what it is today, never the state and reason saved in the brief (2026-11-30:
+// a refused reopen quoted "returned, tests red" for a request the lane had marked landed). What counts does not change, only the words.
+export function partSince(part, requests = []) {
+  const x = requests.find((r) => r.id === part.id);
+  const { reason, ...p } = part;
+  if (!x) return { ...p, sinceBrief: 'the lane does not list it now' };
+  const last = requests.find((r) => r.repo === x.repo && r.branch === x.branch && r.state !== 'cancelled');
+  if (!last) return { ...p, state: x.state, sinceBrief: 'cancelled since your brief' };
+  const now = `now ${last.state}${last.clearedBy ? ', marked landed' : ''}`;
+  // merged with a deploy asked for is not "deployed": say only what the lane knows
+  const verb = OPEN_STATES.has(last.state) || (last.state === 'merged_ci_red' && last.deployScope) ? 'requested again since your brief'
+    : last.state === 'merged' && last.deployScope ? `merged since your brief, deploy ${last.deployScope} not confirmed` : 'has landed since your brief';
+  return { ...p, state: last.state, sinceBrief: `${verb}${last.id === x.id ? '' : ` as ${last.id}`} (${now})` };
+}
 
 export const ABANDONED_AFTER_MS = 6 * 3600e3;
 // Pure: an unlanded part's lane request -> why it looks abandoned, '' when it does not. A queued or running one is on its way.
@@ -611,8 +626,14 @@ export function createTesterWorker({
     // lines the tester holds for the task's unlanded requests. A part listed in its brief counts even when it landed since: the tester
     // may have looked before it did
     const released = releasedOf(run.task);
-    const unlanded = [...unlandedOf(run.task, request), ...(run.unlanded || []).filter((p) => !released.includes(p.id))]
+    const open = unlandedOf(run.task, request);
+    const briefOnly = (run.unlanded || []).filter((p) => !released.includes(p.id) && !open.some((x) => x.id === p.id));
+    const unlanded = [...open, ...briefOnly.map((p) => partSince(p, requestsOf(run.task)))]
       .filter((p, i, a) => a.findIndex((x) => x.id === p.id) === i);
+    // as the messages name them: what is open today, and apart from it what only the brief makes count
+    const since = unlanded.filter((p) => p.sinceBrief);
+    const countedText = [open.length ? `not landed yet: ${open.map(partText).join('; ')}` : '',
+      since.length ? `counted because your brief listed ${since.length > 1 ? 'them' : 'it'} as not landed: ${since.map(partText).join('; ')}` : ''].filter(Boolean).join('. ');
     const numbers = (value) => [...new Set(String(value ?? '').split(',').map((x) => x.trim()).filter(Boolean))];
     const textOf = (n) => (/^[1-9]\d*$/.test(n) ? run.lineTexts?.[Number(n) - 1] || null : null);
     const waiting = numbers(b.waiting).map((n) => ({ line: n, text: textOf(n) }));
@@ -623,7 +644,7 @@ export function createTesterWorker({
     }
     const landedFault = oneLine(b.landedFault);
     if (v === 'reopen' && unlanded.length && landedFault.length < 10) return { status: 409, body: { ok: false, unlanded,
-      error: `not landed yet: ${unlanded.map(partText).join('; ')}. If line ${line} needs one of these, do not reopen: send --verdict pass (or found-bug) --waiting ${line}. If the landed change is wrong by itself, send the reopen with --landed-fault "<what is wrong in what landed>"` } };
+      error: `${countedText}. If line ${line} needs one of these, do not reopen: send --verdict pass (or found-bug) --waiting ${line}${since.length ? ' (one that has landed: you may instead test the line again on what runs now)' : ''}. If the landed change is wrong by itself, send the reopen with --landed-fault "<what is wrong in what landed>"` } };
     const passed = [];
     if (b.passed != null && String(b.passed).trim()) {
       if (v !== 'found-bug') return { status: 400, body: { ok: false, error: '--passed goes with found-bug only (pass already says every line; reopen names the failing one)' } };
@@ -642,7 +663,7 @@ export function createTesterWorker({
     // next to a held line the harness cannot tell which request carries the linked fix: the tester says why it is in what landed
     const fixLanded = confirms.length && waiting.length ? oneLine(b.fixLanded).slice(0, 600) : '';
     if (confirms.length && waiting.length && fixLanded.length < 10) return { status: 400, body: { ok: false, unlanded,
-      error: `this pass holds a line and ${unlanded.map(partText).join('; ')} has not landed: --confirms needs --fix-landed "<what landed carries the fix, and why it needs none of the unlanded requests>". If the fix waits on one of them, post without --confirms` } };
+      error: `this pass holds a line (${countedText}): --confirms needs --fix-landed "<what landed carries the fix, and why it needs none of the unlanded requests>". If the fix waits on one of them, post without --confirms` } };
     if (read().some((x) => x.kind === 'verdict' && x.request === request)) return { status: 409, body: { ok: false, error: `${request} already has a tester verdict` } };
     const row = write({ kind: 'verdict', request, task: run.task, developer: run.developer, by, verdict: v, ...(line ? { line: String(line) } : {}), ...(bug ? { bug: String(bug) } : {}), ...(passed.length ? { passed: passed.map((p) => p.line) } : {}),
       ...(waiting.length ? { waiting: waiting.map((w) => w.line) } : {}), ...(v === 'reopen' && unlanded.length ? { landedFault: landedFault.slice(0, 600) } : {}), ...(confirms.length ? { confirms } : {}), ...(fixLanded ? { fixLanded } : {}), proof, mode: run.mode });
@@ -656,11 +677,11 @@ export function createTesterWorker({
       record(run.task, 'held', { session: by, request, lines: waiting, parts: unlanded });
       // parts only on their way make the notice information; a returned or failed one is work for the developer
       // a return waiting on the session named for a shared red test run asks this developer for nothing (lane-red-run.js)
-      const open = requestsOf(run.task).filter((x) => unlanded.some((p) => p.id === x.id));
-      const redo = open.filter((x) => laneAsksWork(x) && !waitsOnOther(x)), theirs = open.filter(waitsOnOther);
+      const theirRows = requestsOf(run.task).filter((x) => unlanded.some((p) => p.id === x.id));
+      const redo = theirRows.filter((x) => laneAsksWork(x) && !waitsOnOther(x)), theirs = theirRows.filter(waitsOnOther);
       if (redo.length) newWork(run.developer, `task ${run.task}: tester holds lines on ${redo.map((x) => x.id).join(', ')}, to be fixed`);
       try {
-        await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that have not landed (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\n${theirs.length ? `${theirs.map((x) => `${x.id} waits on ${x.redRun.fixer}, named to fix its red test run: do not fix it or request it again.`).join(' ')}\n` : ''}A${theirs.length ? 'ny other' : ''} returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
+        await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that ${since.length && !open.length ? 'had not landed when it was briefed' : 'have not landed'} (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\n${theirs.length ? `${theirs.map((x) => `${x.id} waits on ${x.redRun.fixer}, named to fix its red test run: do not fix it or request it again.`).join(' ')}\n` : ''}A${theirs.length ? 'ny other' : ''} returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
       } catch (e) { log.error?.('[tester] held', e.message); }
     }
     const closed = links.filter((l) => confirms.includes(l.fixes));
