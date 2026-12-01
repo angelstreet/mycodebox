@@ -63,6 +63,13 @@ test('open parts: merged with a deploy asked and none recorded is not landed; do
   const again = { repo: 'm', branch: 'x', branchSha: 'b2', deployScope: 'server' };
   assert.deepEqual(openParts([m('new', { ...again, alreadyMerged: true }), { id: 'old', ...again, state: 'deploy_failed' }]).map((p) => p.id), ['new']);
   for (const scope of ['server', 'full']) assert.deepEqual(openParts([m('new', { ...again, alreadyMerged: true }), { id: 'old', ...again, state: 'deployed', deployScope: scope }]), [], scope);
+  // the message follows the same rule: a failed redeploy of an already deployed commit has not landed
+  for (const state of ['deploy_failed', 'returned_after_deploy', 'merged_ci_red']) {
+    const l = [m('new', { ...again, state, alreadyMerged: true }), { id: 'old', ...again, state: 'deployed' }];
+    assert.deepEqual(openParts(l).map((p) => p.id), ['new'], state);
+    assert.match(partSince({ id: 'new', state: 'returned' }, l).sinceBrief, /^requested again since your brief/, state);
+  }
+  assert.match(partSince({ id: 'new', state: 'returned' }, [m('new', { ...again, alreadyMerged: true }), { id: 'old', ...again, state: 'deployed' }]).sinceBrief, /^has landed since your brief/);
   // another commit, or a deploy that does not cover the scope asked, proves nothing
   for (const other of [{ branchSha: 'b0' }, { deployScope: 'frontend' }]) {
     assert.deepEqual(openParts([m('new', { ...again, alreadyMerged: true }), { id: 'old', ...again, state: 'deployed', ...other }]).map((p) => p.id), ['new']);
