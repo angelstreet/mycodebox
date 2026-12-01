@@ -87,7 +87,6 @@ test('an undelivered approval gets everyday text too, also once its session is g
   assert.ok(html.includes(`</b> ${PLAIN}`));
   assert.match(html, /title="[^"]*--json switch/);
   assert.match(html, /If you do nothing: it stays approved/);
-  assert.match(undeliveredRowsHtml([{ ...rows[0], by: 'owner' }]), /Nothing to answer: it stays approved/);
   assert.match(parkedNoteHtml([{}], { approvedBelow: true }), /Rows without an "Approved by" label: Yes/);
 });
 

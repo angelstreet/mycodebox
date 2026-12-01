@@ -3755,11 +3755,12 @@ reflection reply.
   a recorded confirmation, `POST /api/suggestions/delivered {"session":"mac:...","n":1,"how":"<what shows this session itself got it>",
   "by":"manager-agent"}` (manager or the owner's dashboard; `how` required, at most the close `why` length; use it after `SendMessage` to that
   session reported it sent, or the session answered); the owner's yes typed in the Mac session itself (recorded by its Stop hook); or the
-  item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them in `.undelivered` of `GET /api/suggestions`
-  and `GET /api/suggestions/owner`. The dashboard's Suggestions tile counts them ("N not delivered"), each row of its list says **Approved by**
-  you / the manager / Opus / Fable and "Not delivered to the Mac session yet" with what each answer and no answer do (in everyday words, READER-SUMMARY), and the phone chip counts them. A row that is not the owner's
-  approval has **Yes / No** (owner 2026-11-30), `POST /api/suggestions/owner` from the dashboard: yes makes the approval the owner's (it stays
-  undelivered), no closes it as dropped; either way the manager gets an event, and a no says not to pass it on. The manager event for such an approval ends with how to record the delivery. Items approved
+  item closing as built (proven by its done, or `/api/suggestions/close`) or dropped. Read them all in `.undelivered` of
+  `GET /api/suggestions`. `GET /api/suggestions/owner` and so the dashboard leave out the owner's own approvals (owner 2026-12-01: "apporved by
+  you should not continuously show"). The Suggestions tile counts the rest ("N not delivered"), each row of its list says **Approved by**
+  the manager / Opus / Fable and "Not delivered to the Mac session yet" with what each answer and no answer do (in everyday words, READER-SUMMARY), and the phone chip counts them. A listed row
+  has **Yes / No** (owner 2026-11-30), `POST /api/suggestions/owner` from the dashboard: yes makes the approval the owner's (it stays
+  undelivered and leaves the list), no closes it as dropped; either way the manager gets an event, and a no says not to pass it on. The manager event for such an approval ends with how to record the delivery. Items approved
   before this rule have no confirmation and show as undelivered too.
   - **Old approvals are rechecked** (approved suggestion 20, 2026-11-30): an undelivered item approved by Opus or Fable before the owner rule of
     2026-11-30 went live is judged once under it (`suggestion-triage.js` `recheck`, 5-min sweep, `manager-asks.jsonl` `via: recheck-approved`).

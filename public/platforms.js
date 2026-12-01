@@ -92,6 +92,22 @@ export const shortResource = (l) => {
   const s = l.resource.replace(/^(vpt-|host-)/, '');
   return l.deviceName ? `${s.split('/')[0]}/${l.deviceName}` : s;
 };
+// Free text (a deployment's title, a lease purpose) with every "<host>/<deviceN>" it holds written with the device's VPT name, long or short
+// host form (owner 2026-12-01: "all bars must show device name not device id"). Display only; names: {"<host>/<deviceN>": name}; an unknown one stays.
+const reEsc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+export function nameDevices(text, names) {
+  let out = String(text ?? '');
+  if (!out.includes('/')) return out;
+  for (const [id, name] of Object.entries(names || {})) {
+    const [host, dev] = id.split('/');
+    if (!dev || !name) continue;
+    const short = host.replace(/^(vpt-|host-)/, '');
+    // a "(S7) " right before it would then say the name twice
+    const re = new RegExp(`(?:\\(${reEsc(name)}\\) )?(?<![\\w-])(?:${reEsc(host)}|${reEsc(short)})/${reEsc(dev)}(?!\\w)`, 'g');
+    out = out.replace(re, () => `${short}/${name}`);
+  }
+  return out;
+}
 // the sessions holding these leases, each once, in first-seen order
 export const holderName = (l) => l.holder || String(l.agent || '').replace(/^[^:]*:/, '') || 'unknown';
 export const leaseHolders = (leases) => [...new Set((leases || []).map(holderName))].join(' \u00b7 ');
