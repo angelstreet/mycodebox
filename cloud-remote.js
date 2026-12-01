@@ -1,0 +1,207 @@
+// Cloud sessions as dashboard cards (owner 2026-12-01: "see all in our codebox app, not be redirected"; docs/CLOUD.md).
+// A cloud session runs on an Anthropic VM: there is no tmux pane, and the account cannot attach a terminal to it. So, like a Mac
+// session, it gets a reader-only card: the list and the conversation are read from the sessions API with each account's own token
+// (GET only, in memory: never logged, stored or refreshed), and a message goes through the Claude program (`claude -p --cloud <id>`,
+// text on stdin). These rows go to the page only (/ws/status, /api/sessions?cloud=1): never into the poll's status, so no check,
+// queue or manager rule can act on one.
+import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { readToken } from './archive-sync.js';
+import { renderConversation, lastReplyOf } from './conversation.js';
+import { readCloudSessions } from './cloud-sessions.js';
+import { envFor } from './claude-accounts.js';
+import { titleSlug } from './remote-stops.js';
+
+export const PREFIX = 'cloud:';
+export const HIDDEN_FILE = 'cloud-hidden.json';
+const BASE = 'https://api.anthropic.com/v1/code/sessions';
+const ID_RE = /^cse_[A-Za-z0-9]{10,64}$/;
+const DAYS = 7, LIST_MS = 8000, CONVO_MS = 6000, PAGES = 30, SEND_MS = 120e3, SENT_HOLD_MS = 20e3;
+
+export const urlOf = (id) => `https://claude.ai/code/${id.replace(/^cse_/, 'session_')}`;
+
+export function stateOfItem(x) {
+  if (x.worker_status === 'running') return 'working';
+  if (x.worker_status === 'requires_action' || x.status_bucket === 'blocked' || x.requires_action_details_list?.length) return 'waiting';
+  if (x.status_bucket === 'working') return 'working';
+  return x.status_bucket === 'completed' ? 'done' : 'idle';
+}
+
+const str = (v, n = 300) => (typeof v === 'string' && v ? v.slice(0, n) : null);
+
+// One API item -> what a card needs, or null (not a cloud VM session, archived, or older than the window).
+export function parseItem(x, now = Date.now()) {
+  if (!x || !ID_RE.test(String(x.id || '')) || x.environment_kind !== 'anthropic_cloud' || x.status === 'archived') return null;
+  const at = Date.parse(x.last_event_at || x.updated_at || x.created_at) || 0;
+  if (now - at > DAYS * 864e5) return null;
+  const meta = x.external_metadata || {}, source = x.config?.sources?.[0] || {};
+  const used = meta.context_usage?.used_tokens, max = meta.context_usage?.max_tokens;
+  return {
+    id: x.id, title: str(x.title, 120) || '', state: stateOfItem(x), at, createdAt: Date.parse(x.created_at) || at,
+    model: str(x.config?.model, 60), repo: str(String(source.url || '').replace(/\.git$/, '').split('/').pop(), 80),
+    branch: str(Object.values(meta.current_branches || {})[0], 120) || str(source.revision, 120),
+    contextLeft: Number.isFinite(used) && max > 0 ? Math.max(0, Math.round(100 - (used / max) * 100)) : null,
+    line: str(x.status_line), needs: str(meta.post_turn_summary?.needs_action),
+  };
+}
+
+// The Claude program sends the message: it signs in itself (and renews its own login). The text goes on stdin, so it is never an option.
+export function sendWithCli({ id, text, account, bin = process.env.CLAUDE_BIN || join(homedir(), '.local', 'bin', 'claude'), spawnImpl = spawn, timeoutMs = SEND_MS }) {
+  const env = envFor(account);
+  delete env.ANTHROPIC_API_KEY; delete env.ANTHROPIC_AUTH_TOKEN;   // an API key cannot reach a cloud session
+  return new Promise((resolve, reject) => {
+    const child = spawnImpl(bin, ['-p', '--cloud', id.replace(/^cse_/, 'session_')], { env, cwd: homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    const take = (d) => { out = (out + d).slice(-4000); };
+    child.stdout.on('data', take); child.stderr.on('data', take);
+    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('the cloud did not confirm the message in time: check the conversation before sending it again')); }, timeoutMs);
+    child.on('error', (e) => { clearTimeout(timer); reject(new Error(`claude did not start: ${e.message}`)); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0 && /Sent to cloud session/.test(out)) return resolve();
+      reject(new Error(out.trim().split('\n').filter(Boolean).pop()?.slice(0, 200) || `claude exited with ${code}`));
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(text);
+  });
+}
+
+export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send = sendWithCli, token = readToken, now = Date.now, log = console.error }) {
+  let items = new Map();         // name -> item (+ account)
+  let listAt = 0, listing = null;
+  const perAccount = new Map();  // account id -> last good items: a failed or signed-out account keeps its cards
+  const names = new Map();       // cse id -> card name, fixed once given
+  const convos = new Map();      // cse id -> { key, at, jsonl, text, busy }
+  const sends = new Map();       // cse id -> promise chain, so two messages arrive in order
+  const sent = new Map();        // cse id -> ms of the last message from here
+  let hidden = null;
+  const hiddenIds = () => { if (!hidden) { try { hidden = new Set(JSON.parse(readFileSync(join(stateDir, HIDDEN_FILE), 'utf8'))); } catch { hidden = new Set(); } } return hidden; };
+
+  async function get(account, path) {
+    const t = token(account.configDir, now());
+    if (!t) throw new Error('no current login');
+    const r = await fetchImpl(`${BASE}${path}`, { headers: { Authorization: `Bearer ${t}`, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }
+
+  // cloud:<label>: the label cloud-start logged for the session, else its title; a second one with the same words gets the id's tail.
+  function nameFor(item, labels) {
+    let n = names.get(item.id);
+    if (n) return n;
+    const base = PREFIX + (titleSlug(labels.get(item.id) || item.title).slice(0, 40) || item.id.slice(-8).toLowerCase());
+    const taken = new Set(names.values());
+    n = taken.has(base) ? `${base}-${item.id.slice(-6).toLowerCase()}` : base;
+    names.set(item.id, n);
+    return n;
+  }
+
+  async function list() {
+    const t = now();
+    await Promise.all(accounts().map(async (a) => {
+      try { perAccount.set(a.id, { account: a, rows: ((await get(a, '?limit=100')).data || []).map((x) => parseItem(x, t)).filter(Boolean) }); }
+      catch (e) { if (e.message !== 'no current login') log(`[cloud] list ${a.id}: ${String(e.message).slice(0, 120)}`); }
+    }));
+    const labels = new Map(readCloudSessions(stateDir, { limit: 500 }).map((c) => [String(c.id).replace(/^session_/, 'cse_'), c.label]));
+    const found = new Map();
+    for (const { account, rows } of perAccount.values()) for (const r of rows) if (!found.has(r.id) && !hiddenIds().has(r.id)) found.set(r.id, { ...r, account });
+    const next = new Map();
+    for (const item of [...found.values()].sort((a, b) => a.createdAt - b.createdAt)) next.set(nameFor(item, labels), item);   // oldest first: it keeps the plain name
+    items = next;
+  }
+
+  // Fetches at most every LIST_MS, and only when someone asks: nothing polls while no page is open.
+  function refresh({ force = false } = {}) {
+    if (listing) return listing;
+    if (!force && now() - listAt < LIST_MS) return Promise.resolve();
+    listing = list().catch((e) => log(`[cloud] list: ${e.message}`)).finally(() => { listAt = now(); listing = null; });
+    return listing;
+  }
+
+  const stateNow = (item) => (now() - (sent.get(item.id) || 0) < SENT_HOLD_MS && item.at < (sent.get(item.id) || 0) ? 'working' : item.state);
+
+  // The same fields as a tmux or Mac row, so every page control reads them.
+  function rows() {
+    const out = {};
+    for (const [name, i] of items) {
+      const state = stateNow(i), sentAt = sent.get(i.id) || null;
+      out[name] = {
+        state, agent: 'claude', agentCmd: 'claude', waitReason: state === 'waiting' ? i.needs || i.line : null, stall: null, triage: null, auto: null, handoffs: [],
+        lastActivitySec: Math.max(0, Math.round((now() - i.at) / 1000)), lastActivity: i.at, lastSendAt: sentAt, lastSendAck: sentAt, workingSinceMs: null, doneAt: state === 'done' ? i.at : null,
+        activity: null, lastMessage: i.line, lastTurn: null, replyHash: String(i.at),   // a new event -> the reader loads again
+        cwd: null, repo: i.repo, branch: i.branch, dirty: null, project: i.repo, github: false, worktree: null, contextLeft: i.contextLeft, model: i.model,
+        lease: null, deployWait: null, cols: 0, rows: 0, attached: false, windows: 0, cmd: 'claude', priority: 'P2', paused: false, held: null, ready: null,
+        cloud: { id: i.id, url: urlOf(i.id), account: i.account.id, title: i.title },
+      };
+    }
+    return out;
+  }
+
+  const owns = (name) => String(name).startsWith(PREFIX);
+  async function need(name) {
+    if (!items.has(name)) await refresh({ force: true });
+    const i = items.get(name);
+    if (!i) throw Object.assign(new Error('no such cloud session'), { status: 404 });
+    return i;
+  }
+
+  // The conversation's records (the same JSONL a local session writes), read again only when the session has a new event.
+  async function records(name) {
+    const i = await need(name);
+    let c = convos.get(i.id);
+    if (!c) convos.set(i.id, c = { key: null, at: 0, jsonl: null, text: '', busy: null });
+    const key = `${i.at}|${sent.get(i.id) || 0}`;
+    const live = stateNow(i) === 'working';
+    if (c.jsonl !== null && c.key === key && !(live && now() - c.at > CONVO_MS)) return c;
+    if (!c.busy) {
+      c.busy = (async () => {
+        const lines = [];
+        let cursor = '';
+        for (let n = 0; n < PAGES; n++) {
+          const j = await get(i.account, `/${i.id}/teleport-events?limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+          for (const e of j.data || []) if (e?.payload) lines.push(JSON.stringify(e.payload));
+          if (!(cursor = j.next_cursor)) break;
+        }
+        c.jsonl = lines.join('\n'); c.text = renderConversation(c.jsonl); c.key = key; c.at = now();
+      })().finally(() => { c.busy = null; });
+    }
+    try { await c.busy; } catch (e) { if (c.jsonl === null) throw e; log(`[cloud] conversation: ${String(e.message).slice(0, 120)}`); }   // keep the last good text
+    return c;
+  }
+
+  return {
+    owns, refresh, rows, records,
+    names: () => [...items.keys()],
+    async transcript(name, maxChars = 0) {
+      const { text } = await records(name);
+      if (!maxChars || text.length <= maxChars) return { text, partial: false };
+      const cut = text.slice(-maxChars);
+      return { text: cut.slice(cut.indexOf('\n') + 1), partial: true };
+    },
+    async lastReply(name) { return lastReplyOf((await records(name)).jsonl); },
+    async send(name, text) {
+      const i = await need(name);
+      const run = (sends.get(i.id) || Promise.resolve()).catch(() => {}).then(() => send({ id: i.id, text, account: i.account }));
+      sends.set(i.id, run);
+      try { await run; } catch (e) { throw Object.assign(new Error(`cloud send failed: ${e.message}`), { status: 502 }); }
+      sent.set(i.id, now());
+      listAt = 0;
+    },
+    // Off the dashboard only: the session and its conversation stay on the Claude account.
+    async hide(name) {
+      const i = await need(name);
+      hiddenIds().add(i.id);
+      const file = join(stateDir, HIDDEN_FILE);
+      writeFileSync(`${file}.tmp`, JSON.stringify([...hidden].slice(-500)));
+      renameSync(`${file}.tmp`, file);
+      items.delete(name);
+    },
+    // What the card shows where a terminal would be (the page only shows it if the reader is switched off).
+    paneText(name) {
+      const i = items.get(name);
+      return i ? ['Cloud session: it has no terminal. Read and answer it in the chat view.', i.line || ''].join('\r\n') : '';
+    },
+  };
+}

@@ -1,7 +1,7 @@
 // Cloud view (⋮ menu > Cloud, /?cloud=1): read-only list of the Claude Code cloud sessions started with scripts/cloud-start
 // (docs/CLOUD.md). Pure HTML builders for GET /api/cloud-sessions; no DOM, no fetch (unit tested). One row per session: label,
-// repo and base branch, who started it, when, the task's first line, the link to the session on claude.ai, and the hand-off
-// (the integration request queued with --mac cloud-<label>) when there is one.
+// repo and base branch, who started it, when, the task's first line, "open" for one that has a card here (never a link to claude.ai,
+// owner 2026-12-01), and the hand-off (the integration request queued with --mac cloud-<label>) when there is one.
 import { icon } from './icons.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -23,8 +23,9 @@ export function handoffHtml(h) {
   return `<span class="lv-c${bad ? ' lv-amber' : ''}" title="${esc(h.branch || '')}">${esc(h.id)} · ${esc(String(h.state || '').replace(/_/g, ' '))}</span>`;
 }
 
-export function rowHtml(c, { now = Date.now() } = {}) {
-  const link = c.url ? `<a class="sbtn cv-open" href="${esc(c.url)}" target="_blank" rel="noopener">${icon('external', 13)} open</a>` : '';
+export function rowHtml(c, { now = Date.now(), cardOf = () => null } = {}) {
+  const card = c.url ? cardOf(c.url) : null;   // the card's name; none: archived, older than the list window or on another login
+  const link = card ? `<button class="sbtn cv-open" data-cv-open="${esc(card)}">${icon('cloud', 13)} open</button>` : '';
   return `<div class="lv-row cv-row" data-cv="${esc(c.id)}">`
     + `<div class="lv-res"><b class="lv-c">${esc(c.label)}</b><span class="lv-badge">${esc(c.repo || '?')}</span><span class="grow"></span>${link}</div>`
     + `<div class="lv-c">${esc(c.task || '')}</div>`
@@ -33,10 +34,10 @@ export function rowHtml(c, { now = Date.now() } = {}) {
     + '</div>';
 }
 
-export function viewHtml(data, { now = Date.now() } = {}) {
+export function viewHtml(data, { now = Date.now(), cardOf } = {}) {
   if (!data || data.ok === false) return `<div class="sheet-empty">${esc(data?.error || 'cloud sessions unavailable')}</div>`;
   const items = data.sessions || [];
-  const head = '<div class="lv-auth cv-meta">Claude Code sessions on Anthropic VMs, started with cloud-start. Read-only: they run on claude.ai, not in tmux.</div>';
+  const head = '<div class="lv-auth cv-meta">Claude Code sessions on Anthropic VMs, started with cloud-start. Open one to read and answer it here.</div>';
   if (!items.length) return `${head}<div class="sheet-empty">No cloud session started yet.</div>`;
-  return head + items.map((c) => rowHtml(c, { now })).join('');
+  return head + items.map((c) => rowHtml(c, { now, cardOf })).join('');
 }

@@ -174,13 +174,26 @@ own branch and codebox missed it (2026-11-28). Run it once per task for parallel
 
 From the dashboard (owner 2026-11-30): **New session > cloud** (Claude only) starts the same thing for the chosen project and model; the first
 message is the task (required; attached files stay on codebox and are refused), the name becomes the label, the project's current branch must be
-pushed as is. `POST /api/cloud-sessions` (`cloud-launch.js`) runs `cloud-start` and logs `by: dialog`; the left panel lists those of the last
-7 days as `cloud:<label>` (a click opens it on claude.ai), like `mac:` for the Mac sessions. The hand-off to the lane is still by hand.
+pushed as is. `POST /api/cloud-sessions` (`cloud-launch.js`) runs `cloud-start` and logs `by: dialog`, and the dashboard opens the new
+session's card. The hand-off to the lane is still by hand.
 
-Where they show up: the dashboard's **Cloud** view (More menu > Cloud, `/?cloud=1`: each session started with `cloud-start`, its task, a link
-to it on claude.ai and its hand-off integration, read-only), the claude.ai/code sidebar of the default login (owner, phone app too), the URL
-printed by `cloud-start`, and `cloud-sessions.jsonl`. They are not tmux cards. The hand-off shows when the request used `--mac cloud-<label>`
-with the label given to `cloud-start -l`.
+### In the dashboard (owner 2026-12-01: never redirected)
+
+Every cloud session of the last 7 days that is not archived, on any of the configured logins, is a session card `cloud:<label>` in the same list
+as the others (its repo is its project): chat view, working / waiting / done state, side panel, and a message box. The label is the one
+`cloud-start` logged, else the session's title. Nothing on the dashboard links to claude.ai (the link opened "This session couldn't be found"
+for anyone signed in to another of the logins).
+
+- **No terminal.** The account cannot attach one to a cloud session, so the card is always the chat view and has no quick keys, rename,
+  priority or pause. Same as a `mac:` card.
+- **Text only.** A message goes to the session through `claude -p --cloud <id>` (stdin). A file attached on codebox is refused: the VM
+  cannot read it. A long paste is sent as text, not as a file.
+- **Remove** takes the card off this dashboard only; the session stays on the Claude account.
+- **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.
+
+Also listed: the **Cloud** view (More menu > Cloud, `/?cloud=1`: each session started with `cloud-start`, its task, its hand-off integration,
+and "open" for one that has a card), the claude.ai/code sidebar of the login that started it, and `cloud-sessions.jsonl`. The hand-off shows
+when the request used `--mac cloud-<label>` with the label given to `cloud-start -l`.
 Follow-up message to a running one: `claude -p "<text>" --cloud <session-id>`; take it over locally:
 `claude --teleport <session-id>`.
 

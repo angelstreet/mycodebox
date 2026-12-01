@@ -83,6 +83,13 @@ export function panelView(st, ai = []) {
   };
 }
 
+// The same panel from records held in memory (a cloud session has no file on this host).
+export function panelOfText(jsonl, ai = []) {
+  const st = emptyState();
+  for (const line of String(jsonl).split('\n')) addLine(st, line);
+  return panelView(st, ai);
+}
+
 export function createPanelReader({ firstBytes = FIRST_BYTES, maxSessions = 24 } = {}) {
   const cache = new Map();   // file -> { pos, carry, st, busy }
   async function advance(file, e) {

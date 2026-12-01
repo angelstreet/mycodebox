@@ -32,24 +32,15 @@ test('S / M / L: card header on phones, composer on desktop', () => {
   assert.match(app, /const phoneView = matchMedia\('\(max-width: 720px\), \(hover: none\) and \(pointer: coarse\)'\)/, 'same query as the CSS');
 });
 
-test('composer: past one line on a narrow screen the row turns tall, and back', () => {
-  const run = (value, narrowHeight, { narrow = true } = {}) => {
-    const classes = new Set(['tall']);
-    const row = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } };
-    const sendInput = { value, style: {}, parentElement: row, get scrollHeight() { return classes.has('tall') ? 50 : narrowHeight; } };
-    runInNewContext(`${fn('autoGrow')}\nautoGrow()`, {
-      els: { sendInput }, window: { innerHeight: 800 }, matchMedia: () => ({ matches: narrow }),
-      getComputedStyle: () => ({ lineHeight: '19px', paddingTop: '10px', paddingBottom: '10px' }),
-    });
-    return { tall: classes.has('tall'), height: sendInput.style.height };
-  };
-  assert.deepEqual(run('', 40), { tall: false, height: '40px' });
-  assert.deepEqual(run('short', 40), { tall: false, height: '40px' });
-  assert.deepEqual(run('wraps onto a second line', 59), { tall: true, height: '50px' });
-  assert.deepEqual(run('two\nlines', 40), { tall: true, height: '50px' });
-  assert.equal(run('wraps onto a second line', 59, { narrow: false }).tall, false);
-  assert.match(css, /\.dock \.row\.tall > #sendInput\{ order:5; flex:1 0 100%; \}/);
-  for (const [id, order] of [['sendBtn', 2], ['micBtn', 3], ['attachBtn', 4]]) assert.ok(css.includes(`.dock .row.tall > #${id}{ order:${order}; }`), id);
+test('composer on phones: send, mic and attach always sit right of the session selector, whatever the box holds', () => {
+  const phone = css.slice(css.indexOf('/* phones: the send target gets its own wide slot'));
+  for (const [id, order] of [['sendBtn', 2], ['micBtn', 3], ['attachBtn', 4]]) assert.ok(phone.includes(`.dock .row > #${id}{ order:${order}; }`), id);
+  assert.match(phone, /\.dock \.row > \.tchip\{ order:1; flex:1 1 0;/);
+  assert.match(phone, /\.dock \.row > #sendInput\{ order:5; flex:1 0 100%; \}/);
+  assert.doesNotMatch(css, /\.row\.tall/, 'no second layout');
+  const sendInput = { style: {}, scrollHeight: 400 };
+  runInNewContext(`${fn('autoGrow')}\nautoGrow()`, { els: { sendInput }, window: { innerHeight: 800 } });
+  assert.equal(sendInput.style.height, '240px', 'the box grows with its text, up to 30% of the screen');
 });
 
 test('back on a phone: a card opens the drawer, the drawer is home (press twice to exit); desktop keeps close-the-drawer', () => {
