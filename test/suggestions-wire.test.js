@@ -188,7 +188,7 @@ test('server: a Mac approval stays undelivered after the manager event, until a 
   const waiting = [`${mac.session}:1`];
   const listed = async (path) => (await read(path)).undelivered.map((u) => `${u.session}:${u.n}`);
   assert.deepEqual(await listed('/api/suggestions'), waiting, 'the event alone delivers nothing');
-  assert.deepEqual(await listed('/api/suggestions/owner'), waiting, 'what the dashboard polls');
+  assert.deepEqual(await listed('/api/suggestions/owner'), [], 'the owner\'s own approval is not in the list the dashboard polls (owner 2026-12-01)');
 
   const confirm = (extra, headers) => post('/api/suggestions/delivered', { session: mac.session, n: 1, how: 'SendMessage to the session returned sent', ...extra }, headers);
   assert.equal((await confirm({ by: 'worker-session' })).status, 403);

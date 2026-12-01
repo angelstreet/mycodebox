@@ -28,7 +28,7 @@ import { renderMd } from '/md.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
-import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName } from '/platforms.js';
+import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
 import '/tip.js';
@@ -1181,12 +1181,15 @@ function noteDeploys(d) {
   for (const id of [...state.depSeen.keys()]) if (!live.has(id)) state.depSeen.delete(id);
   renderDeployBanner();
 }
+// the names come with the lease list (GET /api/leases .deviceNames)
+const namedDevices = (text) => nameDevices(text, state.deviceNames);
 function renderDeployBanner() {
   const el = $('#deployBanner');
   if (!el) return;
-  const m = deployModel(state.deploys?.deploys || [], { since: (id) => state.depSeen.get(id) || null, dur: fmtDur, shortRef });
-  if (el.dataset.key === m.key) return;
-  el.dataset.key = m.key;
+  const m = deployModel(state.deploys?.deploys || [], { since: (id) => state.depSeen.get(id) || null, dur: fmtDur, shortRef, named: namedDevices });
+  const key = `${m.key}|${m.rows.map((r) => `${r.who}${r.blocking.join()}`).join('|')}`;   // the names may arrive after the deploy
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
   el.className = `tile dp${m.idle ? ' idle' : m.wait ? ' wait' : ''}`;
   el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle, spin: m.spin });
   setTilePop(el, m.idle ? null : () => deployRowsHtml(m.rows), (pop) => {
@@ -1287,22 +1290,24 @@ function renderLeaseBar() {
   if (!el) return;
   const ls = state.leases?.leases || [];
   const deps = state.deploys?.deploys || [];
-  const rows = leaseRows(ls, state.leases?.queue || [], { short: shortResource, blocks: (l) => blocksDeploy(l, deps) });
+  const rows = leaseRows(ls, state.leases?.queue || [], { short: shortResource, blocks: (l) => blocksDeploy(l, deps), named: namedDevices });
   const key = JSON.stringify([state.leases?.error || '', rows.map((r) => [r.env, r.resource, r.state, r.wait, r.name, r.who, r.blocked])]);
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   const blocks = ls.some((l) => blocksDeploy(l, deps));
-  const m = leaseModel(ls, { summary: leaseHolders(ls), blocks, error: state.leases?.error || null });
+  const m = leaseModel(ls, { summary: namedDevices(leaseHolders(ls)), blocks, error: state.leases?.error || null });
   el.className = `tile ls${m.idle ? ' idle' : ''}${blocks ? ' blocks' : ''}`;
   el.innerHTML = tileHeadHtml({ count: m.count, title: 'Leases', line: m.line, idle: m.idle });
-  el.title = ls.map((l) => `${holderName(l)}: ${shortResource(l)}`).join('\n');
+  el.title = namedDevices(ls.map((l) => `${holderName(l)}: ${shortResource(l)}`).join('\n'));
   // held leases, then queued claims (the open list is redrawn as the minutes tick); a row opens Platforms (the [data-plat] handler below)
   setTilePop(el, m.idle ? null : () => leaseRowsHtml(rows), () => {});
   syncAlertRowVisibility();
 }
 function onLeases(msg) {
-  state.leases = msg;       // {leases, waiters, hostname} or {error}
+  state.leases = msg;       // {leases, waiters, hostname, deviceNames} or {error}
+  if (msg.deviceNames) state.deviceNames = msg.deviceNames;
   renderLeaseBar();
+  renderDeployBanner();
   if (state.platSheet) state.platSheet();
 }
 
@@ -1702,24 +1707,26 @@ function renderAttention() {
   el.dataset.key = key;
   // one tile (owner 2026-11-29): the count, the most urgent item on one line, every item in the dropdown
   const m = needsModel({
-    waiting: waiting.map((s) => ({ name: s.name, label: label(s.name), hasq: groups.has(s.name), sub: groups.has(s.name) ? `${groups.get(s.name).length} question${groups.get(s.name).length === 1 ? '' : 's'}` : line(s.name) })),
+    waiting: waiting.map((s) => ({ name: s.name, label: label(s.name), hasq: groups.has(s.name), sub: groups.has(s.name) ? `${groups.get(s.name).length} question${groups.get(s.name).length === 1 ? '' : 's'}` : namedDevices(line(s.name)) })),
     mgrAsks, project: nyProject, projectFor: projectOf,
   });
   el.className = `tile ny${m.idle ? ' idle' : ''}${state.filter.includes('waiting') ? ' on' : ''}`;
   el.dataset.count = String(total);
   el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle });
   // the click opens every question at once, answer buttons included (owner 2026-11-29: "on needs you i want to see directly the list")
-  state.needs = { mgrAsks: m.shownMgr, groups, projects: m.projects, waiting: m.shownWaiting.map((w) => ({ name: w.name, label: w.label, sub: line(w.name) })) };
+  state.needs = { mgrAsks: m.shownMgr, groups, projects: m.projects, waiting: m.shownWaiting.map((w) => ({ name: w.name, label: w.label, sub: namedDevices(line(w.name)) })) };
   setTilePop(el, null);
   const head = el.querySelector('.th');
   if (head && !m.idle) head.onclick = (e) => { e.stopPropagation(); closeTilePop(); if (document.getElementById('askListPop')?.dataset.needs) { document.getElementById('askListPop').remove(); head.setAttribute('aria-expanded', 'false'); } else { showNeedsList(head); head.setAttribute('aria-expanded', 'true'); } };
   syncAlertRowVisibility();
 }
+// a suggestion's words as shown; it is answered by session and number, so the text may differ from the stored one
+const namedItems = (items) => (items || []).map((i) => ({ ...i, text: namedDevices(i.text), ...(i.plain ? { plain: namedDevices(i.plain) } : {}) }));
 // The Suggestions tile (owner 2026-11-29): the parked suggestions, its dropdown is the yes / no list
 function renderSuggBar() {
   const el = $('#suggBar');
   if (!el) return;
-  const m = suggestionsModel(state.parked || [], { name: displayName, undelivered: state.undelivered || [], project: tileProject('sg'), projectFor: projectOf });
+  const m = suggestionsModel(namedItems(state.parked), { name: displayName, undelivered: namedItems(state.undelivered), project: tileProject('sg'), projectFor: projectOf });
   if (el.dataset.key === m.key) return;
   el.dataset.key = m.key;
   el.className = `tile sg${m.idle ? ' idle' : ''}`;
@@ -1735,7 +1742,7 @@ function showParked(anchor) {
   const pop = document.createElement('div');
   pop.id = 'parkPop'; pop.className = 'attnpop qpop';   // its own id: a strip redraw (markAttentionOverflow) must not close it between two answers
   const project = tileProject('sg');
-  const m = suggestionsModel(state.parked || [], { undelivered: state.undelivered || [], project, projectFor: projectOf });
+  const m = suggestionsModel(namedItems(state.parked), { undelivered: namedItems(state.undelivered), project, projectFor: projectOf });
   pop.innerHTML = projectBarHtml(m.projects, project) + (m.shown.length || m.lost.length
     ? (m.shown.length ? parkedNoteHtml(m.shown, { approvedBelow: m.lost.length > 0 }) + parkedRowsHtml(m.shown, { name: displayName }) : '') + undeliveredRowsHtml(m.lost, { name: displayName })
     : noneForHtml(project));
@@ -1758,13 +1765,12 @@ function showParked(anchor) {
         const j = await res.json().catch(() => ({}));
         if (!res.ok || j.ok === false) throw new Error(j.error || `HTTP ${res.status}`);
         const same = (i) => i.session === row.dataset.s && String(i.n) === row.dataset.n;
-        if (review) {   // a yes keeps the row, now approved by the owner; a no removes it
-          state.undelivered = b.dataset.a === 'yes' ? state.undelivered.map((i) => (same(i) ? { ...i, by: 'owner' } : i)) : state.undelivered.filter((i) => !same(i));
+        if (review) {   // either answer settles it: a yes makes it the owner's own, which is not listed; a no drops it
+          state.undelivered = state.undelivered.filter((i) => !same(i));
           state.undeliveredKey = JSON.stringify(state.undelivered.map((i) => [i.session, i.n, i.by, i.plain || '']));
           toast(`${displayName(row.dataset.s)} ${row.dataset.n}: ${b.dataset.a === 'yes' ? 'approved by you' : 'dropped'}`, 2500);
-          // the row changes where it is: reopening the list failed on a phone, where the chip it hangs from is redrawn
-          if (b.dataset.a === 'yes') { row.querySelector('.undtag').textContent = 'Approved by you'; row.querySelector('.prkbtns').remove(); }
-          else row.remove();
+          // the row leaves where it is: reopening the list failed on a phone, where the chip it hangs from is redrawn
+          row.remove();
           if (!pop.querySelector('.prk, .und')) pop.remove();
           renderSuggBar(); renderSummary();
           return;

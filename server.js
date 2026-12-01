@@ -2701,7 +2701,7 @@ function poll() {
 // ---------------------------------------------------------------------------
 
 const getLeases = (force) => leaseSource.get(force);
-const leasesPayload = (v) => (v.ok ? { type: 'leases', leases: labelLeases(v.leases), waiters: v.waiters, queue: labelLeases(v.queue), hostname: hostname() } : { type: 'leases', error: v.error });
+const leasesPayload = (v) => (v.ok ? { type: 'leases', leases: labelLeases(v.leases), waiters: v.waiters, queue: labelLeases(v.queue), hostname: hostname(), deviceNames: deviceNames.peek() } : { type: 'leases', error: v.error });
 
 // Per-session WebSocket fan-out
 const wsBySession = new Map(); // session -> Set<ws>
@@ -3884,7 +3884,7 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/leases') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    { const v = await getLeases(); res.end(JSON.stringify(v.ok ? { ok: true, leases: labelLeases(v.leases), waiters: v.waiters, queue: labelLeases(v.queue), hostname: hostname() } : v)); }
+    { const v = await getLeases(); res.end(JSON.stringify(v.ok ? { ok: true, leases: labelLeases(v.leases), waiters: v.waiters, queue: labelLeases(v.queue), hostname: hostname(), deviceNames: deviceNames.peek() } : v)); }
     return;
   }
   if (req.method === 'GET' && p === '/api/leases/view') {   // the Leases view: authority, held leases (mode, holder, ttl, idle), tickets, deploy queue, shadow disagreements
@@ -4349,7 +4349,8 @@ async function handleHttp(req, res) {
     return json(res, 200, { events: await managerEvents.tail({ since, limit }) });
   }
   if (req.method === 'GET' && p === '/api/suggestions/owner') {   // parked with the owner by the Opus triage
-    return json(res, 200, { items: markDone(suggestions.chipItems(await runningSession()), () => tasks.read()), undelivered: suggestions.undelivered() });
+    // the owner's own approvals leave their list (owner 2026-12-01: "should not continuously show"); delivery stays tracked for the manager
+    return json(res, 200, { items: markDone(suggestions.chipItems(await runningSession()), () => tasks.read()), undelivered: suggestions.undelivered().filter((i) => i.by !== 'owner') });
   }
   if (req.method === 'GET' && p === '/api/suggestions/manager') return json(res, 200, { items: suggestions.managerItems(await runningSession()) });   // technical Fable doubts, the manager's
   if (req.method === 'POST' && p === '/api/suggestions/owner') {

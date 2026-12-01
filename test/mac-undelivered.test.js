@@ -79,12 +79,10 @@ test('the dashboard tile and its rows show what is not delivered', () => {
   assert.equal(suggestionsModel([], {}).idle, true);
 });
 
-test('a row says who approved it; only an approval that is not the owner\'s takes a yes / no', () => {
+test('a row says who approved it; and takes the owner\'s yes / no', () => {
   const row = (by) => undeliveredRowsHtml([{ session: MAC, n: 2, text: 't', by }]);
   assert.match(row('opus'), /Approved by Opus.*data-a="yes".*data-a="no"/);
   assert.match(row('manager'), /Approved by the manager.*data-a="no"/);
-  assert.match(row('owner'), /Approved by you/);
-  assert.doesNotMatch(row('owner'), /<button/);
 });
 
 test('the owner review: yes makes the approval theirs, no drops it; an owner or delivered one cannot be reviewed', () => {

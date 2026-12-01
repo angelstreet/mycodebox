@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The top boxes show device names, and your own approvals leave the Suggestions box** — a device id inside a job's title or a purpose line now reads as the device's name, and an item you already approved is no longer listed while it waits to reach its Mac session. · area: dashboard
+
 - **A health report no longer holds a secret of a process command line** — the process tables of the report, the manager alert and the log line are masked before they are written, so a token that came as a JSON argument (`{"token": "..."}`), as a flag (`--api-key=...`) or as an environment assignment (`TOKEN=...`) is gone from the report, and the report of 2026-12-01 was masked in place · area: harness
 
 - **Fewer random test failures, and one more crash leftover is cleaned up** — the stand-in agents of six more server tests take a message of several lines as one turn (one shared helper), every changed-only test run now includes the tmux cleanup check, and the folder the dashboard makes to start a cloud session carries the cleanup mark, so the health watch removes one a crash left · area: tests

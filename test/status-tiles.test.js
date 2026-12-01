@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, testingModel, testingRowsHtml, leaseModel, waitText, leaseRows, leaseRowsHtml, inProject, projectBarHtml, suggestionsModel as sgModel } from '../public/status-tiles.js';
+import { nameDevices, shortResource } from '../public/platforms.js';
 
 const pub = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -170,4 +171,21 @@ test('Testing: a tester at work leads with the session it tests; stopped and wai
   assert.notEqual(testingModel({ ...data, testers: [{ ...data.testers[0], state: 'working' }] }, { now }).key, m.key);
   assert.equal(testingModel({ testers: [], waiting: [] }).idle, true);
   assert.equal(testingModel({}, { error: 'HTTP 500' }).line, 'Testers unavailable');
+});
+
+test('the boxes write a device id found in free text as the device\'s name (owner 2026-12-01)', () => {
+  const names = { 'vpt-zz1/device6': 'Zz Phone', 'vpt-zz1/device60': 'Zz Tablet', 'host-zz-2/device1': 'Zz (TV)' };
+  const named = (t) => nameDevices(t, names);
+  assert.equal(named('run (Zz Phone) vpt-zz1/device6'), 'run zz1/Zz Phone');
+  assert.equal(named('zz1/device6, vpt-zz1/device60 and zz-2/device1.'), 'zz1/Zz Phone, zz1/Zz Tablet and zz-2/Zz (TV).');
+  assert.equal(named('vpt-zz9/device6 feat/device6 xzz1/device6'), 'vpt-zz9/device6 feat/device6 xzz1/device6');
+  assert.equal(nameDevices('vpt-zz1/device6', undefined), 'vpt-zz1/device6');
+  const lease = { env: 'e', resource: 'vpt-zz1/device6', deviceName: 'Zz Phone', holder: 'hourly vpt-zz1/device6', agent: 'deployment:hourly vpt-zz1/device6', purpose: 'scheduled hourly vpt-zz1/device6' };
+  const [row] = leaseRows([lease], [], { short: shortResource, named });
+  assert.equal(row.resource, 'vpt-zz1/device6');   // the identity a click opens
+  for (const k of ['name', 'who', 'title']) assert.doesNotMatch(row[k], /device6/);
+  assert.equal(row.who, 'zz1/Zz Phone · scheduled hourly zz1/Zz Phone');
+  const dep = deployModel([{ id: 'd', state: 'queued', env: 'e', scope: 'host', ref: 'main', agent: 'm:s', purpose: 'for vpt-zz1/device6', blocking: [{ agent: 'x:run vpt-zz1/device6' }] }], { named });
+  assert.equal(dep.rows[0].who, 's · for zz1/Zz Phone');
+  assert.deepEqual(dep.rows[0].blocking, ['run zz1/Zz Phone']);
 });
