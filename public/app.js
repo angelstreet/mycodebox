@@ -5683,9 +5683,9 @@ function openNewSession() {
     body.closest('.sheet-back').classList.add('center');
     body.innerHTML = `
       <div class="nsrow"><div class="seg" id="nsAgent">${NEW_AGENTS.map((a) => `<button data-a="${a}" class="${a === agent ? 'on' : ''} ${a}">${a}</button>`).join('')}</div>
-        <div class="seg" id="nsPrio">${PRIORITIES.map((p) => `<button data-p="${p}" class="${p === priority ? 'on' : ''}">${p}</button>`).join('')}</div>
-        <div class="seg" id="nsCloud"><button data-c="1" aria-pressed="false" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch">${icon('cloud', 14)} cloud</button></div></div>
+        <button type="button" class="nsprio" id="nsPrio"></button></div>
       <div class="seg nsmodel" id="nsModel"></div>
+      <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">${icon('cloud', 14)} run in the cloud</label>
       <div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
       <div class="nsprompt" id="nsDrop"><textarea class="sheet-in" id="nsPrompt" rows="5" placeholder="first message (optional) — drop or paste images / .md here"></textarea>
@@ -5711,9 +5711,10 @@ function openNewSession() {
       nameIn.value = n;
     };
     const modelOf = (a) => { const c = catalog[a] || { models: [] }; return c.models.includes(models[a]) ? models[a] : (c.default || c.models[0] || null); };
+    const modelLabel = (m) => escapeHtml(m).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>');   // a phone hides the prefix: one line
     const drawModels = () => {
       const c = catalog[agent] || { models: [] }, cur = modelOf(agent);
-      modelSeg.innerHTML = c.models.map((m) => `<button data-m="${escapeHtml(m)}" title="${escapeHtml(m)}" class="${m === cur ? 'on' : ''}">${escapeHtml(m)}</button>`).join('');
+      modelSeg.innerHTML = c.models.map((m) => `<button data-m="${escapeHtml(m)}" title="${escapeHtml(m)}" class="${m === cur ? 'on' : ''}">${modelLabel(m)}</button>`).join('');
       modelSeg.classList.toggle('hidden', !c.models.length);
     };
     // main checkouts only: worktrees are made per task by the session itself (owner 2026-11-12)
@@ -5745,23 +5746,22 @@ function openNewSession() {
     body.addEventListener('click', (e) => { if (!e.target.closest('.nsproj')) panel.classList.add('hidden'); });
     nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); };   // emptied again: back to automatic
     promptIn.addEventListener('input', () => suggest());
-    body.querySelector('#nsPrio').onclick = (e) => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      priority = b.dataset.p;
-      for (const x of body.querySelectorAll('#nsPrio button')) x.classList.toggle('on', x === b);
-    };
-    const cloudBtn = body.querySelector('#nsCloud button');
+    // one button, each tap the next priority (owner 2026-12-01: compact)
+    const prioBtn = body.querySelector('#nsPrio');
+    const drawPrio = () => { prioBtn.textContent = priority; prioBtn.setAttribute('aria-label', `Priority ${priority}, tap to change`); prioBtn.title = `Priority ${priority}: tap to change`; };
+    prioBtn.onclick = () => { priority = PRIORITIES[(PRIORITIES.indexOf(priority) + 1) % PRIORITIES.length]; drawPrio(); };
+    drawPrio();
+    const cloudBox = body.querySelector('#nsCloudBox');
     const drawCloud = () => {   // Claude only; on: the first message is the task, the priority does not apply
       const can = agent === 'claude';
       body.querySelector('#nsCloud').classList.toggle('hidden', !can);
       const on = can && cloud;
-      cloudBtn.classList.toggle('on', on); cloudBtn.setAttribute('aria-pressed', String(on));
-      body.querySelector('#nsPrio').classList.toggle('hidden', on);
+      cloudBox.checked = on;
+      prioBtn.disabled = on;   // kept in place: the row must not jump
       promptIn.placeholder = on ? 'the task for the cloud session (required) — it pushes a claude/ branch' : 'first message (optional) — drop or paste images / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
-    cloudBtn.onclick = () => { cloud = !cloud; drawCloud(); };
+    cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;

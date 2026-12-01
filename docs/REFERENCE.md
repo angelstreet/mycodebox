@@ -1346,7 +1346,7 @@ countdown and cancel). The owner's Resume (play button, also shown on a held car
 sends `continue`. A held session that moves on by itself loses the hold. Cards, rows and the sidebar show
 "held: quota" (tooltip = reason); the manager panel lists held sessions. The manager never switches an agent.
 
-**New session** (owner 2026-11-12: two clicks). A centred dialog: agent (claude, codex, minimax; bash is API only), priority,
+**New session** (owner 2026-11-12: two clicks). A centred dialog: agent (claude, codex, minimax; bash is API only) and one priority button on the same line (each tap: P0, P1, P2, P0),
 model (at most 4 per provider, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then the first
 other models its CLI lists in `~/.codex/models_cache.json`; stale GPT-6 and GPT-6.2 entries are hidden; minimax MiniMax-M3; `GET /api/new-session/models`), project, an optional first message (images / .md picked, pasted or
 dropped are uploaded and added as `@path`) and the name (left empty with a prompt: `POST /api/new-session/name {prompt}` -> `{name, source: ai|words}`, one Haiku `claude -p` call with a 25 s timeout, else the prompt's first words; the dialog then makes it unique). Every choice of the last create (agent, model per agent, project,
@@ -1356,6 +1356,8 @@ text never meets the shell). The project list (`GET /api/dirs`) offers main chec
 carry `worktree: true` and the dialog hides them), without tmp*, scratchpad or hidden-folder ones (`new-session.js` `pickableProject`). **Favorite projects** (owner 2026-11-30): the star at the end of a row adds or removes it
 without picking it. Starred projects are listed first, then recently used ones, then the rest by name. They are `favDirs` in
 `layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
+Compact on a phone (owner 2026-12-01): the models stay on one line and, at 720 px or less, drop the `gpt-` / `MiniMax-` prefix (the tooltip keeps the full name).
+**Cloud** (Claude only) is a tick box under the models; ticked, the create button reads "start in cloud", the priority button is greyed out and the first message is the task ([CLOUD.md](CLOUD.md)).
 
 **Project of a session** (owner 2026-11-12). A session is grouped and filtered by the git project of its pane's folder; one in no
 repo belongs to virtualpytest (it used to show its agent name, which read as a fake "claude" project), and the GitHub name
