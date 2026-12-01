@@ -65,8 +65,8 @@ test('an open tab reloads once when the served files change, never in a loop', (
   assert.equal(buildStep({ loaded: 'a1', incoming: 'b2', lastReloadAt: 1e12, now: 1e12 + RELOAD_GAP_MS - 1 }).reload, false);
   const app = src('public/app.js');
   assert.match(app, /msg\.type === 'status'\) \{\s*onBuild\(msg\.build\);/);
-  assert.match(src('server.js'), /type: 'status', status, build: frontendBuild\.get\(\)/);
-  assert.match(src('server.js'), /type: 'status', status: known\.status, build: frontendBuild\.get\(\)/);
+  assert.match(src('server.js'), /type: 'status', status: pageStatus\(status\), build: frontendBuild\.get\(\)/);
+  assert.match(src('server.js'), /type: 'status', status: pageStatus\(known\.status\), build: frontendBuild\.get\(\)/);
   assert.match(src('public/sw.js'), /'\/build-reload\.js'/);
 });
 

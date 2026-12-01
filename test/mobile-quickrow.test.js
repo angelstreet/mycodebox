@@ -47,6 +47,7 @@ test('docked on the web, the chip row and the disk banner start right of the ses
 test('the MD button: any session in the card (it may have written its own task doc), a prefixed task name (mm-task168) on the server', () => {
   const srv = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.doesNotMatch(app, /\(\?:\^\|\[-_\]\)task\\d\+\/i\.test\(n\)\) \{ btn\.classList\.add\('hidden'\)/);   // no longer limited to taskNN names
-  assert.match(app, /n\.startsWith\('mac:'\)\) \{ btn\.classList\.add\('hidden'\)/);
+  assert.match(app, /isElsewhere\(n\)\) \{ btn\.classList\.add\('hidden'\)/);   // a Mac or cloud session has no task doc here
+  assert.match(app, /const isElsewhere = \(n\) => isCloud\(n\) \|\| String\(n\)\.startsWith\('mac:'\);/);
   assert.match(srv, /const m = \/\(\?:\^\|\[-_\]\)task0\*\(\\d\+\)\/i\.exec\(session\)/);
 });
