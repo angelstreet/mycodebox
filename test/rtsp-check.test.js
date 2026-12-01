@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile, spawnSync } from 'node:child_process';
 import { tileVerdict } from '../scripts/agent/rtsp_tile_verdict.mjs';
+import { gridPageCount, sweepCoverage } from '../scripts/agent/rtsp_sweep_coverage.mjs';
 import { mkdirSync, writeFileSync, chmodSync, readFileSync, readdirSync, statSync, existsSync, utimesSync } from 'node:fs';
 import path from 'node:path';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -1085,9 +1086,10 @@ test('an empty slot gets a channel suggested from the free lists, and nothing is
   assert.match(r.stdout, /suggestion: h1\/DEVICE1 - Suggest FM/, r.stdout);
 });
 
-test('the suggestion of an empty slot stays the one of the last night, as long as it plays', async () => {
-  // The same slot was proposed one night as Africa 24 Sport and the next as ADN TV+ (2026-11-27): a proposal that
-  // moves from night to night is not a decision aid. The proposal of the last night is tried first and kept.
+test('the proposal of an empty slot rotates: a candidate nobody has been offered comes first (owner 2026-12-01)', async () => {
+  // The same five channels were proposed every night (2026-12-01): the owner saw the same list every morning and
+  // stopped reading it. The proposal now walks over the free list: the candidates nobody has been offered come
+  // first, and the one of the last night is still there as a fallback.
   const inf = (name, group, url) => `#EXTINF:-1 tvg-id="${name.replace(/\W/g, '')}.fr" group-title="${group}",${name}\n${url}\n`;
   const w = await world({ pool: POOL, devices: { DEVICE1: { ...dev('', ''), DEVICE_MODEL: 'rtsp_video' } } });
   const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
@@ -1106,9 +1108,11 @@ test('the suggestion of an empty slot stays the one of the last night, as long a
   const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
   w.close();
   const one = rep.streams.find((s) => s.device === 'DEVICE1');
-  assert.equal(one.suggestion.url, 'https://cdn.example/good/kept.m3u8', 'the proposal of the last night is kept');
-  assert.equal(one.suggestion.sticky, true);
-  assert.match(r.stdout, /suggestion: h1\/DEVICE1 - Kept FM .*kept from the last night/, r.stdout);
+  assert.equal(one.suggestion.url, 'https://cdn.example/good/first.m3u8',
+    'the channel nobody has been offered comes first');
+  assert.equal(one.suggestion.sticky, false, 'the one of the last night is not proposed again');
+  assert.equal(one.suggestion.offered_nights, 0, 'the new proposal was never offered before');
+  assert.equal(rep.suggestions.length, 1);
 });
 
 test('the suggestion of an empty slot moves on when the kept channel stopped playing', async () => {
@@ -1181,4 +1185,73 @@ test('the report says what changed since the last night', async () => {
   assert.deepEqual(rep.delta.still_black, []);
   assert.equal(rep.delta.changed_rows, 2);
   assert.match(r.stdout, /since report-\d{4}-\d{2}-\d{2}\.json: 1 newly black, 1 recovered, 0 still black/, r.stdout);
+});
+
+test('the night warns about a drift before the tile goes black (owner 2026-12-01)', async () => {
+  // The capture side republishes the audio off the video: the browser's player cannot sync two streams that are
+  // apart, so the tile reads black when they are more than a second apart. The night reads the offset of every
+  // capture, so it can say "this one is drifting" while the tile still plays: the owner hears it days early.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  // 0.6 s apart: above the warning line (0.5 s), below the drift line (1 s): the tile plays, the drift is warned about.
+  const ffprobe = sh(dir, 'ffprobe-warn', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.600000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  const r = await py(REPLACE, [], E);
+  const day = new Date().toISOString().slice(0, 10);
+  const rep = JSON.parse(readFileSync(path.join(w.state, 'rtsp-nightly', `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.drift.count, 1, `the drift is warned about: ${JSON.stringify(rep.drift)}`);
+  assert.equal(rep.drift.devices[0].device, 'DEVICE1');
+  assert.match(rep.drift.devices[0].warning, /the audio and the video sit 0\.600 s apart/, rep.drift.devices[0].warning);
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.match(one.note, /warn: the host's republished segment carries the audio 0\.600 s/, one.note);
+  assert.match(r.stdout, /a\/v drift warning: 1 device\(s\) drift before their tile goes black/, r.stdout);
+});
+
+test('a healthy capture is not warned about: the offset of mux jitter says nothing', async () => {
+  // TV3V measured +0.016 s on 2026-11-27 while it played: below the warning line, so the night says nothing.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const ffprobe = sh(dir, 'ffprobe-jitter', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.016000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  await py(REPLACE, [], E);
+  const day = new Date().toISOString().slice(0, 10);
+  const rep = JSON.parse(readFileSync(path.join(w.state, 'rtsp-nightly', `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.drift.count, 0, `mux jitter is not a drift: ${JSON.stringify(rep.drift)}`);
+});
+
+test('the night re-checks the tiles that were black the night before (owner 2026-12-01)', async () => {
+  // On 2026-12-01 one of the two black tiles had recovered while two others had gone black: a recovery has to be
+  // read, not guessed. The night names the tiles of the last night that were black and opens them again.
+  const w = await world({ pool: POOL, devices: {
+    DEVICE1: dev('a', 'rtsp://test.example/good-pub'), DEVICE2: dev('b', 'rtsp://test.example/good-pub') } });
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  writeFileSync(path.join(state, `report-${yesterday}.json`), JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', capture: 'black' }, { host: 'h1', device: 'DEVICE2', capture: 'ok' }] }));
+  await py(REPLACE, [], w.E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.recheck.since, `report-${yesterday}.json`);
+  assert.deepEqual(rep.recheck.plan.map((p) => `${p.host}/${p.device}`), ['h1/DEVICE1'],
+    'the tile that was black last night is the one that is re-checked');
+  assert.equal(rep.recheck.plan[0].state, 'black');
+});
+
+test('the tile sweep says when it did not walk the whole grid (bug-81def50d)', () => {
+  // On 2026-12-01 the sweep opened 70 of the pi4 grid's 113 cards and the report said `status ok` with an empty
+  // `not_checked`: a short sweep was indistinguishable from a full one. The grid says how many pages it has, so the
+  // sweep compares the pages it walked with the pages the grid shows.
+  assert.equal(gridPageCount(['Go to page 1', 'Go to page 2', 'Go to next page', 'Go to last page']), 2);
+  assert.equal(gridPageCount([]), null, 'a grid with no pagination says nothing about its size');
+  const short = sweepCoverage({ pagesWalked: 2, pagesTotal: 5 });
+  assert.equal(short.status, 'partial', 'a sweep that stopped early is a partial sweep');
+  assert.match(short.why, /the grid has 5 pages and the sweep walked 2/, short.why);
+  assert.equal(short.not_checked.length, 1);
+  assert.equal(sweepCoverage({ pagesWalked: 5, pagesTotal: 5 }).status, 'ok', 'the whole grid was walked');
+  assert.equal(sweepCoverage({ pagesWalked: 3, pagesTotal: null }).status, 'ok',
+    'a grid with no pagination has no page to have missed');
 });

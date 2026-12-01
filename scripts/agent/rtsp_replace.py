@@ -43,6 +43,14 @@ TILE_RECHECK = int(os.environ.get('RTSP_TILE_RECHECK_SECONDS', '120'))
 # this many seconds apart on the timeline (bug-c54ea30f on BFM2: the audio 5572 s away from the video). Below it,
 # the offset is mux jitter and says nothing (TV3V measured +0.016 s on 2026-11-27 while it played).
 AV_DRIFT_SECONDS = float(os.environ.get('RTSP_AV_DRIFT_SECONDS', '1'))
+# The early warning (owner 2026-12-01: the drift is caught before the tile goes black). Below 1 s the offset is mux
+# jitter (TV3V measured +0.016 s on 2026-11-27 while it played), so the warning starts well above that. A drift
+# that grows faster than the rate line crosses the 1 s line inside the night.
+AV_WARN_SECONDS = float(os.environ.get('RTSP_AV_WARN_SECONDS', '0.5'))
+AV_WARN_RATE = float(os.environ.get('RTSP_AV_WARN_RATE_SPH', '5'))
+# The empty-slot proposals rotate (owner 2026-12-01): the same five channels were proposed every night, so the
+# candidates nobody has been offered come first. How many nights of proposals count as "offered".
+SUGGESTION_HISTORY_NIGHTS = int(os.environ.get('RTSP_SUGGESTION_HISTORY_NIGHTS', '7'))
 AGENT = 'codebox:rtsp-nightly'
 
 
@@ -357,6 +365,7 @@ def run(mode, timeout=10, tiles=False):
     probed = {}          # what a candidate answered on a host: probed once, not once per slot
     today = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
     sticky = previous_suggestions(today)   # the proposal of the last night: it stays as long as it plays
+    proposed = suggestion_history(today)   # how often each candidate was offered the last nights: the rotation
     for e in entries:
         if e.get('kind') != 'no_source':
             continue
@@ -366,7 +375,7 @@ def run(mode, timeout=10, tiles=False):
         used = [x.get('url') for x in entries if x.get('host') == e['host']]
         used += [s['url'] for s in suggestions if s['host'] == e['host']]
         s = suggest_channel(e, slot_catalog or [], used, ssh_map, timeout, probed=probed,
-                            sticky=sticky.get((e['host'], e['device'])))
+                            sticky=sticky.get((e['host'], e['device'])), proposed=proposed)
         if s:
             s.update({'host': e['host'], 'device': e['device']})
             suggestions.append(s)
@@ -388,6 +397,30 @@ def run(mode, timeout=10, tiles=False):
              if cap.get('capture') == 'ok' and cap.get('luma') is not None and cap['luma'] < rc.BLACK_LUMA]
     tiles_block = rc.tile_sweep(entries, servers, enabled=tiles, evidence_dir=evidence_dir, proof=proof)
     verdicts = rc.tile_verdicts(tiles_block, entries)
+    # The re-check of the tiles that were black the night before (owner 2026-12-01): a short second sweep of those
+    # cards only, so a recovery is read and not guessed (on 2026-12-01 one of the two black tiles had recovered
+    # while two others had gone black).
+    recheck = {'since': None, 'plan': [], 'checked': 0, 'playing': 0, 'recovered': [], 'still_black': [], 'why': None}
+    recheck_verdicts = {}
+    prev_path, prev_rows = previous_report(today)
+    plan = black_tiles_of(prev_rows)
+    recheck['plan'] = plan
+    if prev_path:
+        recheck['since'] = os.path.basename(prev_path)
+    if plan and tiles:
+        names = [p['name'] for p in plan if p.get('name')]
+        if names:
+            blk2 = rc.tile_sweep(entries, servers, enabled=True, evidence_dir=None, proof=[], only=names)
+            recheck['why'] = blk2.get('why')
+            recheck_verdicts = rc.tile_verdicts(blk2, entries)
+            for p in plan:
+                v = recheck_verdicts.get((p['host'], p['device']))
+                if not v or not isinstance(v.get('plays'), bool):
+                    continue
+                p['plays'] = v['plays']
+                (recheck['recovered'] if v['plays'] else recheck['still_black']).append(f"{p['host']}/{p['device']}")
+            recheck['checked'] = sum(1 for p in plan if 'plays' in p)
+            recheck['playing'] = len(recheck['recovered'])
 
     def choose(e, exclude=()):
         """The source this device could get tonight: the same channel under a new URL, else another channel of the
@@ -432,6 +465,11 @@ def run(mode, timeout=10, tiles=False):
         if tile:
             row['tile'] = tile
         tile_bad = bool(tile) and tile.get('plays') is False
+        # The re-check of the night before (owner 2026-12-01): this tile was black last night, and this is what the
+        # browser says about it now.
+        rc2 = recheck_verdicts.get((e['host'], e['device']))
+        if rc2:
+            row['tile_recheck'] = rc2
         av = cap.get('av')
         if av and av.get('offset') is not None:
             # The drift rate: how fast the offset grows since the last night (the capture side republishes with a
@@ -440,6 +478,11 @@ def run(mode, timeout=10, tiles=False):
             if rate is not None:
                 av['rate'] = rate
         drift = bool(av) and abs(av['offset']) >= AV_DRIFT_SECONDS
+        # The early warning (owner 2026-12-01): a drift that is close to the line, or that grows fast, is named
+        # while the tile still plays: the owner hears it before the black tile, not after it.
+        warn = bool(av) and av.get('offset') is not None and (
+            abs(av['offset']) >= AV_WARN_SECONDS
+            or (av.get('rate') is not None and abs(av['rate']) >= AV_WARN_RATE))
         file_black = src_ok and cap['capture'] == 'black' and e['kind'] == 'file'
         if src_ok and cap['capture'] == 'black' and e['kind'] == 'hls':
             # Judge the channel over a WINDOW of frames, not on its first frame (2026-11-14): the first frame of a
@@ -599,6 +642,9 @@ def run(mode, timeout=10, tiles=False):
                     deferred.append((e, s, row))
                 elif outcome == 'replaced':
                     installed.append((e, s, row))
+        if warn and row.get('action') == 'none':
+            # A drifting tile that still plays: the note says it before it goes black (owner 2026-12-01).
+            row['note'] = ((row.get('note') + '; ') if row.get('note') else '') + drift_note(av)
         rows.append(row)
         journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     # The night is over: retry the repairs the host lease blocked, with the long wait.
@@ -660,30 +706,34 @@ def run(mode, timeout=10, tiles=False):
         for e, s, row in installed:
             journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     return {'mode': mode, 'streams': rows, 'errors': errors, 'hosts': hosts, 'pool': pool_state, 'tiles': tiles_block,
-            'suggestions': suggestions,
+            'suggestions': suggestions, 'drift': drift_warnings(rows), 'recheck': recheck,
             'delta': delta_since_last_night(rows, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'))}
 
 
-def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed=None, sticky=None):
+def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed=None, sticky=None, proposed=None):
     """A channel an EMPTY slot could take, from the free lists: the first that plays, probed from the host.
 
     Suggested only, never applied: an empty source is the owner's call (owner 2026-11-27). The owner was picking
     the same seven slots by hand every night; the night can propose one that plays, from the same lists the
     replacement path uses. Our verified list comes first, so the proposal is the same from one night to the next.
     probed: what an earlier slot already probed on that host (a candidate is probed once, not once per slot).
-    sticky: the channel proposed for this slot the last night. It is tried first and kept as long as it plays, so the
-    proposal does not move from night to night (owner 2026-11-27: a proposal that changes every night is not a
-    decision aid). A sticky channel that stopped playing is dropped like any other candidate."""
+    sticky: the channel proposed for this slot the last night.
+    proposed: how many of the last nights each candidate was proposed (the rotation, owner 2026-12-01: the same
+    five channels were proposed every night, so the candidates nobody has been offered come first and the proposal
+    walks over the free list). The sticky channel stays available, but it comes last: it is tried even when the
+    limit of tried candidates is spent, so a slot never loses its proposal because the list rotated."""
     ssh = ssh_map.get(entry['host'])
     used = {sc.base_url(u) for u in used_urls if u}
     pool = [c for c in catalog if not c.get('ua') and sc.base_url(c['url']) not in used]
     pool.sort(key=lambda c: c.get('list') != 'repo')      # verified list first, then the upstream: stable
+    if proposed:
+        pool.sort(key=lambda c: proposed.get(sc.base_url(c['url']), 0))   # the least offered first: stable
+    head, tail = pool, []
     if sticky:
-        # The proposal of the last night comes first. The sort is stable, so the verified list stays first inside it.
-        pool.sort(key=lambda c: sc.base_url(c['url']) != sc.base_url(sticky))
-    for n, c in enumerate(pool):
-        if n >= tries:
-            break
+        base = sc.base_url(sticky)
+        head = [c for c in pool if sc.base_url(c['url']) != base]
+        tail = [c for c in pool if sc.base_url(c['url']) == base]
+    for n, c in enumerate(list(head[:tries]) + tail):
         key = (entry['host'], c['url'])
         if probed is not None and key in probed:
             ok = probed[key]
@@ -694,7 +744,8 @@ def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed
         if ok:
             return {'name': c['name'], 'url': c['url'], 'group': c.get('group', ''), 'how': 'suggest',
                     'probed': 'ok', 'from': entry['host'], 'list': c.get('list', ''),
-                    'sticky': bool(sticky) and sc.base_url(c['url']) == sc.base_url(sticky)}
+                    'sticky': bool(sticky) and sc.base_url(c['url']) == sc.base_url(sticky),
+                    'offered_nights': (proposed or {}).get(sc.base_url(c['url']), 0)}
     return None
 
 
@@ -707,6 +758,19 @@ def row_state(row):
     if tile.get('plays') is False:
         return 'broken'
     return 'ok'
+
+
+def black_tiles_of(rows):
+    """-> the tiles that were black or broken in those rows (the re-check of the night before, owner 2026-12-01).
+
+    A tile that was black last night is opened again tonight, so a recovery is read and not guessed: on 2026-12-01
+    one of the two black tiles had recovered while two others had gone black."""
+    out = []
+    for r in rows or []:
+        state = row_state(r)
+        if state in ('black', 'broken'):
+            out.append({'host': r.get('host'), 'device': r.get('device'), 'name': r.get('name'), 'state': state})
+    return out
 
 
 def previous_report(today):
@@ -752,6 +816,48 @@ def previous_suggestions(today):
     return out
 
 
+def recent_reports(today, nights=7):
+    """-> [(path, rows)] of the last nights before today, the newest first.
+
+    The dry reports of a day are ignored: a dry run must not become the night the next one is compared to."""
+    cands = []
+    try:
+        names = os.listdir(STATE)
+    except OSError:
+        return []
+    for f in names:
+        if not (f.startswith('report-') and f.endswith('.json')):
+            continue
+        day = f[len('report-'):-len('.json')]
+        if len(day) == 10 and day < today:
+            cands.append((day, os.path.join(STATE, f)))
+    cands.sort(reverse=True)
+    out = []
+    for _day, path in cands[:nights]:
+        try:
+            with open(path, encoding='utf-8') as f:
+                rows = json.load(f).get('streams') or []
+        except (OSError, ValueError):
+            rows = []
+        out.append((path, rows))
+    return out
+
+
+def suggestion_history(today, nights=None):
+    """-> {url: the number of nights it was proposed for an empty slot}.
+
+    The rotation (owner 2026-12-01): the same five channels were proposed every night, so the candidates nobody has
+    been offered come first and the proposal walks over the free list instead of repeating itself."""
+    counts = {}
+    for _path, rows in recent_reports(today, nights or SUGGESTION_HISTORY_NIGHTS):
+        for r in rows:
+            sug = r.get('suggestion') or {}
+            if sug.get('url'):
+                u = sc.base_url(sug['url'])
+                counts[u] = counts.get(u, 0) + 1
+    return counts
+
+
 def previous_av_offsets(today):
     """-> (the A/V offsets of the last night before today, the hours since that report was written).
 
@@ -780,6 +886,48 @@ def av_drift_rate(now, was, hours):
     if now is None or was is None or not hours or hours <= 0:
         return None
     return round((now - was) / hours, 1)
+
+
+def drift_note(av):
+    """-> the sentence a drifting row carries: the capture side republishes the audio off the video."""
+    off = av['offset']
+    rate = av.get('rate')
+    s = (f"warn: the host's republished segment carries the audio {abs(off):.3f} s "
+         f"{'behind' if off > 0 else 'ahead of'} the video")
+    if rate is not None:
+        s += f", and the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night"
+    return s + (f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart"
+                " (the browser's player cannot sync them)")
+
+
+def drift_warnings(rows):
+    """-> the devices whose A/V drift is heading for a black tile, before it is black (owner 2026-12-01).
+
+    The night already reads the offset of every capture; this says which of them are drifting, so the owner hears it
+    while the tile still plays instead of after it went black. A device is warned when its offset is already above
+    the warning line, or when it grows faster than the rate line (it crosses the drift line inside the night)."""
+    devices = []
+    for r in rows or []:
+        av = r.get('av') or {}
+        off = av.get('offset')
+        if off is None:
+            continue
+        rate = av.get('rate')
+        near = abs(off) >= AV_WARN_SECONDS
+        fast = rate is not None and abs(rate) >= AV_WARN_RATE
+        if not (near or fast):
+            continue
+        why = []
+        if near:
+            why.append(f"the audio and the video sit {abs(off):.3f} s apart")
+        if fast:
+            why.append(f"the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night")
+        devices.append({'host': r.get('host'), 'device': r.get('device'), 'name': r.get('name'),
+                        'offset': off, 'rate': rate,
+                        'warning': ('the host republishes the audio off the video: ' + ' and '.join(why)
+                                    + f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart")})
+    return {'count': len(devices), 'offset_threshold': AV_WARN_SECONDS, 'rate_threshold_sph': AV_WARN_RATE,
+            'drift_threshold': AV_DRIFT_SECONDS, 'devices': devices}
 
 
 def delta_since_last_night(rows, today):
@@ -894,10 +1042,30 @@ def main(argv):
         if av.get('rate') is not None and abs(av['rate']) >= 1:
             print(f"a/v drift: {r['host']}/{r['device']} - the offset is {av['offset']:.3f} s and"
                   f" {'grows' if av['rate'] > 0 else 'shrinks'} {abs(av['rate']):.1f} s/h since the last night")
+    # The early warning (owner 2026-12-01): the drift that is heading for a black tile, said while it still plays.
+    dw = rep.get('drift') or {}
+    if dw.get('count'):
+        print(f"a/v drift warning: {dw['count']} device(s) drift before their tile goes black")
+        for d in dw.get('devices') or []:
+            print(f"  {d['host']}/{d['device']} - {d['warning']}")
+    # The re-check of the tiles that were black the night before (owner 2026-12-01): a recovery is read, not guessed.
+    rk = rep.get('recheck') or {}
+    if rk.get('checked'):
+        print(f"re-check of the tiles that were black on {rk.get('since')}: {rk['checked']} checked,"
+              f" {len(rk.get('recovered') or [])} play now, {len(rk.get('still_black') or [])} still black")
+        for name in rk.get('recovered') or []:
+            print(f"  {name} - plays now")
+        for name in rk.get('still_black') or []:
+            print(f"  {name} - still black")
     tb = rep.get('tiles') or {}
     # The cards that carry no live player (a drone, a PC screen) are named apart: they are not stream tiles.
     extra = (f", {tb.get('no_video', 0)} card(s) without a live player (not stream tiles)"
              if tb.get('no_video') else '')
+    cov = tb.get('coverage') or {}
+    if cov.get('pages_total'):
+        # How much of the grid the sweep read (owner 2026-12-01): the tiles block says it, so a short sweep is never
+        # read as a fleet that plays.
+        extra += f", {cov.get('cards_seen', 0)} card(s) of {cov.get('pages_walked', 0)} page(s) walked"
     if tb.get('status') == 'ok':
         print(f"tiles (the app's own player): {tb.get('checked', 0)} checked, {tb.get('playing', 0)} playing,"
               f" {tb.get('not_playing', 0)} not playing{extra}")

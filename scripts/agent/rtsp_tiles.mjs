@@ -21,6 +21,7 @@
 // can take its renderer down): the night must not lose the rest of the grid because of one page.
 import { createRequire } from 'node:module';
 import { tileVerdict } from './rtsp_tile_verdict.mjs';
+import { gridPageCount, sweepCoverage } from './rtsp_sweep_coverage.mjs';
 
 const HLS = /output\.m3u8|segment_\d+\.ts/;
 
@@ -36,10 +37,12 @@ async function readStdin() {
 }
 
 const payload = JSON.parse((await readStdin()) || '{}');
-const { app, token, servers = [], platformServers = [], perCardTimeoutMs = 8000, budgetSeconds = 1800, evidenceDir = null, proof: proofList = [] } = payload;
+const { app, token, servers = [], platformServers = [], perCardTimeoutMs = 8000, budgetSeconds = 1800, evidenceDir = null, proof: proofList = [], onlyNames = [] } = payload;
 // the tiles whose frame is kept even when they play (the night's rows need the proof: a dark snapshot, a live video)
 const proofTiles = new Set((proofList || []).map((p) => `${p.host}/${p.capture}`));
 const proof = { has: (key) => proofTiles.has(key) };
+// The re-check of the tiles that were black the night before (owner 2026-12-01): only these cards are opened.
+const only = new Set((onlyNames || []).map((n) => String(n || '').trim()).filter(Boolean));
 const req = createRequire(import.meta.url);
 let chromium;
 try {
@@ -50,8 +53,20 @@ try {
 }
 
 const deadline = Date.now() + budgetSeconds * 1000;
-const out = { status: 'ok', checked: 0, playing: 0, not_playing: 0, tiles: [], not_checked: [], why: null };
+const out = { status: 'ok', checked: 0, playing: 0, not_playing: 0, tiles: [], not_checked: [], why: null,
+              pages_walked: 0, pages_total: null, cards_seen: 0, servers: [] };
 const isDead = (e) => /closed|crash|target page/i.test(String(e && e.message));
+
+// The grid's own page count (MUI's Pagination). It is how the sweep knows that the grid was walked to the end.
+const gridPages = async (page) => {
+  try {
+    const labels = await page.locator('button[aria-label^="Go to page "]').evaluateAll(
+      (els) => els.map((e) => e.getAttribute('aria-label')));
+    return gridPageCount(labels);
+  } catch (e) {
+    return null;
+  }
+};
 
 const cardTitles = (page) => page.evaluate(() => Array.from(document.querySelectorAll('.MuiCard-root')).map((c) => {
   const t = c.querySelector('.MuiCardHeader-title') || c.querySelector('.MuiTypography-root');
@@ -109,6 +124,9 @@ const openGrid = async (page) => {
 for (const srv of servers) {
   let pageNo = 1;
   let restarts = 0;
+  let pagesWalked = 0;      // the pages of THIS server's grid the sweep walked
+  let pagesTotal = null;    // the pages this server's grid shows
+  let cardsSeen = 0;
   while (pageNo <= 12) {
     if (Date.now() > deadline) { out.not_checked.push({ name: '(the rest)', why: "the sweep's time budget ran out" }); break; }
     let browser = null;
@@ -140,18 +158,30 @@ for (const srv of servers) {
         break;
       }
       await page.waitForTimeout(4000);            // let the grid's own requests (the snapshots) settle
+      const pages = await gridPages(page);
+      if (pages) pagesTotal = pages;
+      let walkLost = false;
       for (let p = 1; p < pageNo; p++) {         // walk to this page of the grid
         const next = page.locator('button[aria-label="Go to next page"]');
-        if (!(await next.count()) || await next.first().isDisabled()) break;
+        if (!(await next.count()) || await next.first().isDisabled()) {
+          // The grid did not let the sweep reach the page it was going for (bug-81def50d: this used to pass
+          // unnoticed, and the sweep read the page it was on as if it were the page it wanted).
+          out.why = out.why || `the grid's next-page button is gone before page ${pageNo}: the sweep could not walk to the page it expected`;
+          out.not_checked.push({ name: `(page ${pageNo} and the rest)`, why: out.why });
+          walkLost = true;
+          break;
+        }
         await next.first().click();
         await page.waitForTimeout(2500);
       }
 
       const names = await cardTitles(page);
+      cardsSeen += names.length;
       const results = [];
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         if (!name) continue;
+        if (only.size && !only.has(name)) continue;   // the re-check opens only the tiles it was asked about
         if (Date.now() > deadline) { out.not_checked.push({ name, why: "the sweep's time budget ran out" }); continue; }
         const card = page.locator('.MuiCard-root').nth(i);
         let r = null;
@@ -205,6 +235,8 @@ for (const srv of servers) {
         } catch (e) { if (isDead(e)) throw e; t.reprobe = `the re-probe failed: ${mask(String(e.message).slice(0, 60))}`; }
       }
 
+      pagesWalked = pageNo;
+      if (walkLost) break;                 // the sweep lost its way: the pages it did not read are named in out.why
       const next = page.locator('button[aria-label="Go to next page"]');
       if (!(await next.count()) || await next.first().isDisabled()) break;
       pageNo++;
@@ -221,6 +253,15 @@ for (const srv of servers) {
       if (browser) await browser.close().catch(() => {});
     }
   }
+  // The coverage of THIS server's grid (owner 2026-12-01, bug-81def50d): the grid says how many pages it has, so a
+  // sweep that stopped early says so instead of reading like a fleet that plays.
+  const cov = sweepCoverage({ pagesWalked, pagesTotal, why: out.why });
+  out.why = cov.why;
+  for (const nc of cov.not_checked) out.not_checked.push(nc);
+  out.servers.push({ name: srv.name, pages_walked: pagesWalked, pages_total: pagesTotal, cards_seen: cardsSeen });
+  out.pages_walked += pagesWalked;
+  out.pages_total = (out.pages_total || 0) + (pagesTotal || 0);
+  out.cards_seen += cardsSeen;
 }
 
 async function probe(page, card, name, reqs, bad) {

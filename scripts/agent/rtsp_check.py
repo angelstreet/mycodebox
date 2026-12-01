@@ -611,13 +611,15 @@ def _mask(text):
     return _SECRET.sub(r'\1***', str(text or ''))
 
 
-def tile_sweep(entries, servers, enabled=False, evidence_dir=None, proof=None):
+def tile_sweep(entries, servers, enabled=False, evidence_dir=None, proof=None, only=None):
     """What the app shows, read in the app's own browser: every tile of the stream devices, opened once.
 
     -> the tiles block of the report: {status, checked, playing, not_playing, no_video, tiles, not_checked, why}.
     A sweep that could not run says so. The block is never a false 'ok': a tile that was not read is not
     a tile that plays, and a tile that reads broken is probed again on its own before it is called broken.
-    proof: the tiles whose frame is kept even when they play (a dark snapshot with a live video: the note)."""
+    proof: the tiles whose frame is kept even when they play (a dark snapshot with a live video: the note).
+    only: the card titles to open (the re-check of the tiles that were black the night before, owner 2026-12-01).
+    An empty list opens every card."""
 
     def skipped(why):
         return {'status': 'skipped', 'why': why, 'checked': 0, 'playing': 0, 'not_playing': 0, 'tiles': [], 'not_checked': []}
@@ -645,6 +647,7 @@ def tile_sweep(entries, servers, enabled=False, evidence_dir=None, proof=None):
         'perCardTimeoutMs': TILE_SWEEP_CARD_MS,
         'budgetSeconds': TILE_SWEEP_MAX_SECONDS,
         'evidenceDir': evidence_dir,          # the frame of a tile that does not play: the night's evidence
+        'onlyNames': sorted({str(n).strip() for n in (only or []) if n and str(n).strip()}),  # the re-check opens only these cards
         'proof': [p for p in (proof or []) if p.get('host') and p.get('capture')],   # the tiles whose frame is kept even when they play
     }
     try:
@@ -664,6 +667,10 @@ def tile_sweep(entries, servers, enabled=False, evidence_dir=None, proof=None):
     out.setdefault('tiles', [])
     out.setdefault('not_checked', [])
     out.setdefault('why', None)
+    # How much of the grid the sweep really read (owner 2026-12-01, bug-81def50d): the grid says how many pages it
+    # has, so a sweep that stopped early says so instead of reading like a fleet that plays.
+    out['coverage'] = {'pages_walked': out.get('pages_walked'), 'pages_total': out.get('pages_total'),
+                       'cards_seen': out.get('cards_seen'), 'servers': out.get('servers') or []}
     # A signed URL inside an error message is masked here too: the report is read by the owner and pasted into the
     # docs, and it never keeps a token.
     out['why'] = _mask(out.get('why'))
