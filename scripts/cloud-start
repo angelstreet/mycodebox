@@ -58,8 +58,8 @@ repo=$(basename "$(git remote get-url origin)" .git)
 mkdir -p "$STATE"
 # One JSON line, encoded by node (every field escaped); the file is private to the user (umask 077 on creation).
 (umask 077; AT=$(date -u +%FT%TZ) ID=$id URL=$url REPO=$repo BASE=$BR LABEL=$LABEL BRANCH=$PUSH \
-  BY=${MYCODEBOX_SESSION:-$(tmux display-message -p '#S' 2>/dev/null || echo cli)} TASK1=$(printf '%s' "$TASK" | head -n 1 | cut -c1-160) \
-  node -e 'const e=process.env; console.log(JSON.stringify({at:e.AT,id:e.ID,url:e.URL,repo:e.REPO,base:e.BASE,label:e.LABEL,branch:e.BRANCH,by:e.BY,task:e.TASK1}))' \
+  LOGIN=${GHOSTY_CLAUDE_ACCOUNT:-default} BY=${MYCODEBOX_SESSION:-$(tmux display-message -p '#S' 2>/dev/null || echo cli)} TASK1=$(printf '%s' "$TASK" | head -n 1 | cut -c1-160) \
+  node -e 'const e=process.env; console.log(JSON.stringify({at:e.AT,id:e.ID,url:e.URL,repo:e.REPO,base:e.BASE,label:e.LABEL,branch:e.BRANCH,login:e.LOGIN,by:e.BY,task:e.TASK1}))' \
   >> "$STATE/cloud-sessions.jsonl"; chmod 600 "$STATE/cloud-sessions.jsonl")
 echo "$url"
 case $repo in virtualpytest*) lane=virtualpytest ;; *) lane=mycodebox ;; esac

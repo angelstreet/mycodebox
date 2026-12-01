@@ -118,9 +118,14 @@ npm or tests ran in them.
 
 ## Which login owns it
 
-The `default` login (the Max plan in `~/.claude` on codebox). It has the most headroom, it is the login `claude --cloud`
-uses on codebox, and its GitHub connection already pushes `claude/*` branches to both repos. The two Team logins are
-parked on usage limits and their environments would be personal to them anyway. No new account, token or paid usage.
+The login the start runs on is chosen when it starts (owner 2026-12-01: the default login was at its weekly limit while another had room).
+From the dashboard (`POST /api/cloud-sessions`, `cloud-launch.js`) it is the first of `usableAccounts()` (`claude-accounts.js`): the
+**active** login if it has headroom, else the next one in the list with headroom; a login marked used up or over its limit in its rate file
+is skipped. A start that fails (no link) is tried once on the next login. The result carries `login`, and the `cloud-sessions.jsonl` line has
+a `login` field (`default` when `cloud-start` runs by hand with no `GHOSTY_CLAUDE_ACCOUNT`; set `CLAUDE_CONFIG_DIR` yourself to start on a
+Team login). A cloud session is on the plan of the login that started it, and its card shows on the dashboard whichever login that was. Each
+login needs its own GitHub connection on claude.ai for the session to push `claude/*` branches (default: proven 2026-11-28).
+No token is read or copied: only the `claude` program runs on the chosen login.
 
 ## Environment
 
@@ -167,7 +172,7 @@ scripts/cloud-start -C ~/virtualpytest -l fix-bar -f /tmp/task.txt
 `cloud-start` passes `--model sonnet` (owner 2026-11-28; `-m <model>` wins; checked on 2.1.332: a cloud session started with `--model haiku` ran on
 Haiku). It runs `claude --cloud` (creating a cloud session is interactive only: `--print` is refused) in a private
 tmux, prints the session URL and appends one line to `$GHOSTY_STATE_DIR/cloud-sessions.jsonl`
-(`at, id, url, repo, base, label, branch, by, task`). It adds one line to the task: push to exactly `claude/<label>`
+(`at, id, url, repo, base, label, branch, login, by, task`). It adds one line to the task: push to exactly `claude/<label>`
 (default label `c-<UTC time>`), and prints that branch and the hand-off command on stderr: left to choose, a session named its
 own branch and codebox missed it (2026-11-28). Run it once per task for parallel agents. Interactive alternative: type
 `claude --cloud "task"` in a terminal. From a phone or browser: claude.ai/code on the default login.

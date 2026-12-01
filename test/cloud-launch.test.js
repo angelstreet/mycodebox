@@ -30,7 +30,7 @@ test('startCloud passes the task as a file, tags by=dialog, reads the link and b
   const run = async (f, args, o) => { seen = { f, args, task: (await import('node:fs')).readFileSync(args[args.indexOf('-f') + 1], 'utf8'), by: o.env.MYCODEBOX_SESSION };
     return { stdout: 'https://claude.ai/code/session_abc123\n', stderr: 'cloud-start: the session pushes claude/t1; then: integrate ...\n' }; };
   const r = await startCloud({ cwd: '/home/u/r', prompt: 'do it', model: 'sonnet', label: 't1' }, { script: '/s/cloud-start', run });
-  assert.deepEqual(r, { ok: true, url: 'https://claude.ai/code/session_abc123', branch: 'claude/t1' });
+  assert.deepEqual(r, { ok: true, url: 'https://claude.ai/code/session_abc123', branch: 'claude/t1', login: 'default' });
   assert.deepEqual(seen.args.slice(0, 4), ['-C', '/home/u/r', '-m', 'sonnet']);
   assert.equal(seen.task, 'do it'); assert.equal(seen.by, 'dialog'); assert.ok(seen.args.includes('-l'));
 });
@@ -48,4 +48,18 @@ test('startCloud reports cloud-start\'s own last error line', async () => {
   const run = async () => { throw Object.assign(new Error('x'), { stderr: 'cloud-start: main is not pushed as is (origin abc): git push -u origin main first\n' }); };
   const r = await startCloud({ cwd: '/home/u/r', prompt: 'p', model: 'sonnet', label: '' }, { script: 's', run });
   assert.equal(r.ok, false); assert.match(r.error, /^main is not pushed/);
+});
+test('startCloud runs on the first login given, names it, and goes on to the next when the start fails', async () => {
+  const seen = [];
+  const run = async (f, a, o) => { seen.push([o.env.CLAUDE_CONFIG_DIR ?? null, o.env.GHOSTY_CLAUDE_ACCOUNT, o.env.MYCODEBOX_SESSION]);
+    if (seen.length === 1) throw Object.assign(new Error('x'), { stderr: 'cloud-start: claude said: nothing\n' });
+    return { stdout: 'https://claude.ai/code/session_zz9\n', stderr: 'cloud-start: the session pushes claude/t2; then ...\n' }; };
+  const fails = [];
+  const accts = [{ id: 'team2', configDir: '/h/.claude-accounts/team2' }, { id: 'default', configDir: null }];
+  const r = await startCloud({ cwd: '/home/u/r', prompt: 'p', model: 'sonnet', label: 't2' }, { script: 's', run, accounts: accts, onFail: (a, why) => fails.push([a.id, why]) });
+  assert.deepEqual(r, { ok: true, url: 'https://claude.ai/code/session_zz9', branch: 'claude/t2', login: 'default' });
+  assert.deepEqual(seen, [['/h/.claude-accounts/team2', 'team2', 'dialog'], [null, 'default', 'dialog']]);
+  assert.equal(fails.length, 1);
+  const bad = await startCloud({ cwd: '/home/u/r', prompt: 'p', model: 'sonnet', label: '' }, { script: 's', run: async () => { throw new Error('boom'); }, accounts: [accts[0]] });
+  assert.match(bad.error, /boom \(login team2\)/);
 });

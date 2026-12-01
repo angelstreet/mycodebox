@@ -46,7 +46,7 @@ export function inlineAttachments(text, { home = homedir() } = {}) {
         left -= b64.length + 400;
         found.set(path, name);
         const jpg = `/tmp/${name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.[^.]*$/, '')}.jpg`;
-        blocks.push(`----- attached picture: ${name} (shrunk to a JPEG, base64) -----\nSave this block to ${jpg} with: base64 -d > ${jpg} <<'EOF_PICTURE'\n${b64.replace(/(.{76})/g, '$1\n').replace(/\n$/, '')}\nEOF_PICTURE\nthen open ${jpg} with your Read tool (it shows images) and look at it.\n----- end of ${name} -----`);
+        blocks.push(`----- attached picture: ${name} (shrunk to a JPEG, base64) -----\nSave this block to ${jpg} with: base64 -d > ${jpg} <<'EOF_PICTURE'\n${b64.replace(/(.{76})/g, '$1\n').replace(/\n$/, '')}\nEOF_PICTURE\nthen open ${jpg} with your Read tool (it shows images) and look at it. Do not judge the base64 by eye (flat areas make long runs of the same letters, that is normal): decode it and open the file.\n----- end of ${name} -----`);
         continue;
       }
       body = readFileSync(real);
