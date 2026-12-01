@@ -1,5 +1,5 @@
 // RunPod credit for the top bar (owner 2026-12-01): the account's prepaid balance and current spend per hour, from RunPod's GraphQL API.
-// The key is read from RUNPOD_API_KEY or from a RUNPOD_API_KEY= line in ~/.config/runpod/api.env (never printed, never in a response).
+// The key is read from RUNPOD_API_KEY or from a RUNPOD_API_KEY= line in ~/.config/runpod/api.env or ~/.env (never printed, never in a response).
 // No key = ok:false with noKey, and the bar shows nothing. Polled every 10 minutes; a failed refresh keeps the last good reading (stale).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,12 +9,17 @@ const MIN = 60e3;
 const URL_GRAPHQL = 'https://api.runpod.io/graphql';
 const num = (x) => (x === null || x === undefined || x === '' || !Number.isFinite(Number(x)) ? null : Number(x));
 
-export function readKey(env = process.env, file = path.join(os.homedir(), '.config', 'runpod', 'api.env')) {
+// Files tried in order: the runpod key file, then ~/.env (where the CoC training already keeps it, owner 2026-12-01)
+const KEY_FILES = [path.join(os.homedir(), '.config', 'runpod', 'api.env'), path.join(os.homedir(), '.env')];
+export function readKey(env = process.env, files = KEY_FILES) {
   if (env.RUNPOD_API_KEY) return String(env.RUNPOD_API_KEY).trim();
-  try {
-    const m = /^\s*(?:export\s+)?RUNPOD_API_KEY\s*=\s*["']?([^"'\s#]+)/m.exec(fs.readFileSync(file, 'utf8'));
-    return m ? m[1] : '';
-  } catch { return ''; }
+  for (const file of [].concat(files)) {
+    try {
+      const m = /^\s*(?:export\s+)?RUNPOD_API_KEY\s*=\s*["']?([^"'\s#]+)/m.exec(fs.readFileSync(file, 'utf8'));
+      if (m) return m[1];
+    } catch { /* next file */ }
+  }
+  return '';
 }
 
 // { ok:true, balance, spendPerHr, hoursLeft|null, at }

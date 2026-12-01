@@ -80,6 +80,9 @@ test('the key comes from the environment first, then from the key file', () => {
   fs.writeFileSync(file, '# note\nexport RUNPOD_API_KEY="from-file"\n');
   assert.equal(readKey({}, file), 'from-file');
   assert.equal(readKey({ RUNPOD_API_KEY: 'from-env' }, file), 'from-env');
+  const home = path.join(dir, 'home.env');
+  fs.writeFileSync(home, 'RUNPOD_API_KEY=from-home\n');
+  assert.equal(readKey({}, [path.join(dir, 'none.env'), home]), 'from-home', 'falls through to the next file');
 });
 
 test('a stopped session with no filed question lists what it said, why it needs you and what the AI would answer', () => {
