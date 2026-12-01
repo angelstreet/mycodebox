@@ -6,7 +6,7 @@ import { liveBox } from './send-journal.js';
 import { codexBoxStart } from './codex-pane.js';
 
 // Explicit permission / question prompts only; tested against the LAST lines.
-export const WAIT_RE = /Do you want to |Would you like to (?:proceed|allow|run)|^\W*(?:1\.\s*)?Yes,? (?:allow|and|proceed)|^\s*[❯>›]\s*1\.\s*Yes\b|\(y\/n\)|\[y\/n\]|\(y\/N\)|\[Y\/n\]|Allow (?:command|this|once|always)|Allow\?|Approve\?|Esc to cancel|Enter to confirm|Press Enter to (?:continue|confirm|approve)|Run this command\?|Apply (?:this )?(?:patch|changes)\?|Proceed\?/i;
+export const WAIT_RE = /Do you want to |Would you like to (?:proceed|allow|run)|^\W*(?:1\.\s*)?Yes,? (?:allow|and|proceed)|^\s*[❯>›]\s*1\.\s*Yes\b|\(y\/n\)|\[y\/n\]|\(y\/N\)|\[Y\/n\]|Allow (?:command|this|once|always)|Allow\?|Approve\?|Esc to cancel|Enter to confirm|Press Enter to (?:continue|confirm|approve)|Run this command\?|Apply (?:this )?(?:patch|changes)\?|Proceed\?|Enter confirm · Esc deny|\d select · Enter \w+ · Esc cancel/i;
 // Spinner / progress markers (NOT "Thinking On", which is MiniMax's status bar).
 export const WORK_RE = /esc to interrupt|ctrl\+c to interrupt|Working \(|Thinking[….]|…\s*\(\d+(?:m \d+)?s\b|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]\s+\S/;
 export const WORKING_HOLD_MS = 4000;   // a pane that changed this recently still reads as working
@@ -21,9 +21,22 @@ const quotedAt = (line, at) => {
 };
 const asksOn = (line) => [...line.matchAll(WAIT_ALL)].some((m) => !quotedAt(line, m.index));
 
-// Claude and Codex draw a dialog IN PLACE of their input box: with the box on screen, all above it is conversation, however it is worded
+// MiniMax's approval and question dialogs are told by their key hint (the question itself may be worded any way), which sits at the bottom
+// of a bordered box: the question to show is searched up to that box's top.
+const DIALOG_HINT_RE = /Enter confirm · Esc deny|\d select · Enter \w+ · Esc cancel/;
+
+// MiniMax's input box: two indented rules around the '›' row(s), then only its status bar. -> the lower rule's index, or -1
+const MM_RULE = /^\s*─{20,}\s*$/;
+function minimaxBoxBottom(lines) {
+  const rules = lines.flatMap((l, i) => (MM_RULE.test(l) ? [i] : []));
+  const [top, bottom] = rules.slice(-2);
+  const prompt = lines[top + 1] || '';
+  return rules.length > 1 && bottom > top + 1 && lines.length - bottom <= 3 && /^\s*›(?:\s|$)/.test(prompt) && !/^\s*›\s*\d+\.\s/.test(prompt) ? bottom : -1;
+}
+
+// All three agents draw a dialog IN PLACE of their input box: with the box on screen, all above it is conversation, however it is worded
 // (owner 2026-12-01: a finished reply quoting a login screen turned the row red). -> the rows a dialog could be on: those under the box,
-// else all. A menu cursor between two rules ("❯ 1. Yes") is not the box. MiniMax keeps every row: its dialogs' layout is not established.
+// else all. A menu cursor between two rules ("❯ 1. Yes") is not the box. MiniMax's status bar is left out too: it carries the session title.
 export function dialogRows(lines, agent) {
   if (agent === 'claude') {
     const box = liveBox(lines);
@@ -32,6 +45,9 @@ export function dialogRows(lines, agent) {
     const top = codexBoxStart(lines);
     const i = top < 0 ? -1 : lines.findIndex((l, n) => n >= top && /^›(?:\s|$)/.test(l));
     if (i >= 0 && !/^›\s*\d+\.\s/.test(lines[i])) return lines.slice(i + 1);
+  } else if (agent === 'minimax') {
+    const bottom = minimaxBoxBottom(lines);
+    if (bottom >= 0) return lines.slice(bottom + 1).filter((l) => !/│\s*✦/.test(l));
   }
   return lines;
 }
@@ -42,7 +58,9 @@ export function findWaitReason(lines) {
     if (asksOn(lines[i])) { idx = i; break; }
   }
   if (idx < 0) return null;
-  for (let i = idx; i >= Math.max(0, idx - 6); i--) {
+  const dialog = DIALOG_HINT_RE.test(lines[idx]);
+  for (let i = idx; i >= Math.max(0, dialog ? 0 : idx - 6); i--) {
+    if (dialog && /^\s*╭/.test(lines[i])) break;
     const l = lines[i].replace(TRIM_RE, '');
     if (/\?$/.test(l) && !/^\d+\./.test(l)) return l.slice(0, 120);
   }

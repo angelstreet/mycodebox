@@ -129,6 +129,10 @@ export function chipModel(holdings) {
   return { text: `\u{1F512} ${shortResource(first)}${t ? ` · ${t}` : ''}${more}${blocks ? ' · blocks deploy' : ''}`, blocks, env: first.env, resource: first.resource };
 }
 
+// 'waiting_deploy' is the rules' name for every other STATUS waiting too (a quota reset, a peer, a named time): words say "deploy" only when
+// the stop does (2026-12-01: a quota-reset wait read "waits for a deploy"). A stop with no text keeps the case's word.
+export const saysDeploy = (stall) => !!stall?.deployHint?.id || !stall?.question || /deploy|restart|update_core/i.test(stall.question);
+
 // Is this session blocked on a deploy? null, or { kind: requested|waiter|said, id, state, env, blocking[], text }.
 export function deployWaitOf(session, { deploys = [], waiters = [], stall = null, sessionNames, machines }) {
   const mine = (a) => agentSession(a, sessionNames, machines) === session;
@@ -145,6 +149,6 @@ export function deployWaitOf(session, { deploys = [], waiters = [], stall = null
     return { kind: 'waiter', id: d?.id || w.deployId || '', state: d?.state || '', env: d?.env || w.env, blocking: [],
       text: d ? `waiting on deploy #${d.id}` : 'waiting on a deploy' };
   }
-  if (stall && stall.case === 'waiting_deploy') return { kind: 'said', id: '', state: '', env: '', blocking: [], text: 'said it waits for a deploy' };
+  if (stall && stall.case === 'waiting_deploy' && saysDeploy(stall)) return { kind: 'said', id: '', state: '', env: '', blocking: [], text: 'said it waits for a deploy' };
   return null;
 }

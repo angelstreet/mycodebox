@@ -77,3 +77,9 @@ test('lease store: injected registry, cached, kind defaults to run, failure repo
   const bad = await createLeaseStore({ run: async () => ({ code: 255, stdout: '', stderr: 'down' }) }).get();
   assert.deepEqual(bad, { ok: false, error: 'down' });
 });
+
+test('deployWaitOf: a STATUS waiting that names no deploy is not shown as a deploy wait', () => {
+  const said = (question, deployHint = {}) => deployWaitOf('other', { stall: { case: 'waiting_deploy', question, deployHint }, deploys: [], sessionNames: ['other'], machines: [] });
+  assert.equal(said('MiniMax reset at 11:00 Paris. manager-wait.sh (bqxtpau74) and the 09:27 Paris check are still running.'), null);
+  for (const q of ['deploy d-1234', 'the lane to redeploy the host', 'a restart of vpt-host']) assert.equal(said(q)?.kind, 'said', q);
+});
