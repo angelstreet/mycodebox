@@ -4,6 +4,7 @@
 // the dashboard does not show it as done (public/state.js), no "is done" push goes out, and nothing answers for the owner (manager.js, server.js).
 // Items leave only by the owner's answer: a session that drops the list, or writes `no suggestions` later, clears nothing.
 // State: <state>/suggestions.json, journal suggestions.jsonl.
+import { plainGaps } from './suggestion-plain.js';
 import { readFileSync, writeFileSync, renameSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -541,9 +542,10 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     return { answered };
   }
   const toRejudge = () => Object.entries(st.s).map(([session, r]) => ({ session, items: [...ownerOf(r), ...managerOf(r)].filter((i) => i.rule !== RULE && !hiddenNo(i)).map((i) => ({ n: i.n, text: i.text, tier: i.tier })) })).filter((x) => x.items.length);
-  // The owner's items with no everyday-words text yet (suggestion-plain.js), each tried at most PLAIN_TRIES times: [{ session, items: [{ n, text }] }]
+  // The owner's items with no everyday-words text yet, or a saved one the word check now refuses (it got stricter), each tried at most
+  // PLAIN_TRIES times (suggestion-plain.js): [{ session, items: [{ n, text }] }]
   // Both groups of the owner's list: parked with the owner, and approved for a Mac session with no delivery confirmed (also one whose session is gone).
-  const wantsPlain = (i) => !i.plain && (i.plainTries || 0) < PLAIN_TRIES;
+  const wantsPlain = (i) => (!i.plain || !!plainGaps(i.plain)) && (i.plainTries || 0) < PLAIN_TRIES;
   function toPlain() {
     const rows = Object.entries(st.s).flatMap(([session, r]) => ownerOf(r).filter((i) => !hiddenNo(i)).map((i) => ({ session, i })))
       .concat(waiting()).filter(({ i }) => wantsPlain(i));
@@ -560,7 +562,10 @@ export function createSuggestions({ stateDir, now = Date.now, active = () => tru
     for (const n of asked) {
       const i = shown.find((x) => x.n === n && wantsPlain(x));
       if (!i) continue;
-      if (texts[i.n]) i.plain = texts[i.n]; else i.plainTries = (i.plainTries || 0) + 1;
+      // a saved text now refused stays on the row while tries remain (closer to everyday words than the original), then goes
+      if (texts[i.n]) { i.plain = texts[i.n]; delete i.plainTries; continue; }
+      i.plainTries = (i.plainTries || 0) + 1;
+      if (i.plainTries >= PLAIN_TRIES) delete i.plain;
     }
     note({ session, plain: Object.keys(texts).map(Number), asked });
     save();

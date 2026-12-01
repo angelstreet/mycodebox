@@ -151,3 +151,25 @@ test('rows that join while a rewrite runs are taken by it, and a failing writer 
   await settle();
   assert.equal(down.calls.length, 1);
 });
+
+// suggestion 1 of plain-words-fast-20261201: a text saved under an older, looser word check is held to the current one
+test('a saved text the word check now refuses is rewritten; it shows until replaced, and goes after 3 failed tries', async (t) => {
+  const OLD = 'Make the film player use the GPUs less so films play smoothly.';   // passed before plurals were refused
+  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const first = createSuggestions({ stateDir: dir });
+  for (const name of ['zz-fixed', 'zz-stuck', 'zz-good']) { listIn(first, name); first.triaged(name, [{ n: 1, decision: 'owner', why: 'new', proposed: 'yes' }]); }
+  first.setPlain('zz-fixed', [1], {}); first.setPlain('zz-fixed', [1], {});   // two earlier failures do not use up the new tries
+  first.setPlain('zz-fixed', [1], { 1: OLD }); first.setPlain('zz-stuck', [1], { 1: OLD }); first.setPlain('zz-good', [1], { 1: PLAIN });
+  const ledger = createSuggestions({ stateDir: dir });   // the restart that brings the stricter check
+  const row = (s) => ledger.ownerItems().find((i) => i.session === s);
+  assert.deepEqual(ledger.toPlain().map((x) => x.session).sort(), ['zz-fixed', 'zz-stuck']);
+  for (let i = 0; i < 2; i++) { ledger.setPlain('zz-fixed', [1], {}); ledger.setPlain('zz-stuck', [1], {}); }
+  assert.equal(row('zz-stuck').plain, OLD);
+  ledger.setPlain('zz-fixed', [1], { 1: PLAIN }); ledger.setPlain('zz-stuck', [1], {});
+  assert.equal(row('zz-fixed').plain, PLAIN);
+  assert.equal(row('zz-stuck').plain, undefined);
+  assert.equal(row('zz-stuck').unsimplified, true);
+  assert.equal(row('zz-good').plain, PLAIN);
+  assert.equal(ledger.toPlain().length, 0);
+});
