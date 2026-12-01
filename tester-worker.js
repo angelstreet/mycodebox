@@ -870,7 +870,8 @@ export function createTesterWorker({
       const base = { tester: name, request: run.request, task: run.task, developer: run.developer || null, idleSince: new Date(idle).toISOString() };
       if (!rows.some((x) => x.kind === 'silent' && x.tester === name && x.request === run.request)) {
         try {
-          await sendToSession(name, `You have been idle ${Math.round((now() - idle) / 60e3)} min without a verdict for ${run.request}. Give it now (pass or reopen with your evidence, as your brief says), or say in one line what stops you. With no verdict ${TESTER_RUNS_MS / 3600e3} h after your start, the harness closes this session and tells the manager the code is unjudged.`);
+          const told = await nobodyHeld(run.repo, run.developer) ? 'the code stays recorded as not judged' : 'tells the manager the code is unjudged';
+          await sendToSession(name, `You have been idle ${Math.round((now() - idle) / 60e3)} min without a verdict for ${run.request}. Give it now (pass or reopen with your evidence, as your brief says), or say in one line what stops you. With no verdict ${TESTER_RUNS_MS / 3600e3} h after your start, the harness closes this session and ${told}.`);
         } catch (e) { log.error?.('[tester] silent nudge', e.message); }
         try { if (!await nobodyHeld(run.repo, run.developer)) await onSilent({ ...base, closed: false }); write({ kind: 'silent', ...base }); } catch (e) { log.error?.('[tester] silent', e.message); }
         continue;

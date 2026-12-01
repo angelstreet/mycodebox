@@ -2299,7 +2299,8 @@ close has cleared the current one.
 The brief tells the tester it is closed.
 A tester that goes quiet with no verdict (`closeSilent`, 2026-11-30): idle `SETTLE_MAX_MS` (1 h) on its latest run, it gets one nudge and the manager one
 event `tester-silent:<tester>:<request>` (a `silent` row); still idle with no verdict 6 h after the run (`TESTER_RUNS_MS`), it is closed
-(`closed` how `silent`) and the manager is told its code is unjudged. A working tester is left alone.
+(`closed` how `silent`) and the manager is told its code is unjudged. A working tester is left alone. Neither manager event is sent when
+nobody is held (`nobodyHeld`, below); the nudge then says only that the code stays recorded as not judged.
 
 **Testers do not test testers, except new code** (owner-approved 2026-11-30). A request whose developer is a `tester-*` session
 gets no tester, unless its task has a goal event of source `suggestions` from that same session: what a tester ships from its own
