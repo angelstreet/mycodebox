@@ -52,7 +52,7 @@ The phone dashboard opens one session card at a time. Tap **Sessions** to choose
 Use a trusted HTTPS URL for installation, microphone and Web Push. Install from your browser's app menu when supported.
 On iOS/iPadOS, use Add to Home Screen and open the installed app before enabling notifications where required by the OS.
 Tap the bell to subscribe and use the notification test. The phone must be able to reach the tailnet endpoint when fetching notification details.
-Voice requires the optional local transcription dependency; attaching images or text files (.md, .txt, .csv, .json, .yaml, .log) stores them in `~/.ghosty/uploads/` under their own name after a unique prefix.
+Voice requires the optional local transcription dependency; attaching images or text files (.md, .txt, .csv, .json, .yaml, .log) stores them in `~/.ghosty/uploads/` under their own name after a unique prefix. On a cloud session (New session > cloud, or a cloud card) a picture is shrunk to a small JPEG and sent inside the message as text (60 KB over all files); the cloud session decodes and reads it.
 Browser and OS support varies; accepting a certificate warning is not a reliable secure-context setup.
 
 ## Upload problems

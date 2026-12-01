@@ -22,7 +22,7 @@ export function checkCloudStart(b = {}, { home = homedir(), exists = existsSync 
   if (!att.ok) return { ok: false, status: 400, error: att.error };
   prompt = att.text;
   // any other path mention is a file on codebox
-  if (/(^|\s)@\//.test(prompt.split('\n\n----- attached file: ')[0])) return { ok: false, status: 400, error: 'attached files stay on codebox: the cloud session cannot read them' };
+  if (/(^|\s)@\//.test(prompt.split('\n\n----- attached ')[0])) return { ok: false, status: 400, error: 'attached files stay on codebox: the cloud session cannot read them' };
   const model = b.model == null || b.model === '' ? 'sonnet' : String(b.model);
   if (!MODEL.test(model)) return { ok: false, status: 400, error: 'bad model name' };
   const label = cloudLabel(b.label);

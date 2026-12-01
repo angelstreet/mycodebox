@@ -173,7 +173,7 @@ own branch and codebox missed it (2026-11-28). Run it once per task for parallel
 `claude --cloud "task"` in a terminal. From a phone or browser: claude.ai/code on the default login.
 
 From the dashboard (owner 2026-11-30): **New session > cloud** (Claude only) starts the same thing for the chosen project and model; the first
-message is the task (required; an attached text file goes inside the message, 60 KB over all files, here and on a cloud card; pictures and other binaries are refused: the Claude program sends text only, `cloud-attach.js`), the name becomes the label, the project's current branch must be
+message is the task (required; an attached text file goes inside the message, 60 KB over all files, here and on a cloud card; a picture is shrunk to a small JPEG and goes in as a base64 block the cloud session decodes and reads; other binaries are refused, `cloud-attach.js`), the name becomes the label, the project's current branch must be
 pushed as is. `POST /api/cloud-sessions` (`cloud-launch.js`) runs `cloud-start` and logs `by: dialog`, and the dashboard opens the new
 session's card. The hand-off to the lane is still by hand.
 
@@ -186,11 +186,12 @@ for anyone signed in to another of the logins).
 
 - **No terminal.** The account cannot attach one to a cloud session, so the card is always the chat view and has no quick keys, rename,
   priority or pause. Same as a `mac:` card.
-- **Text only.** A message goes to the session through `claude -p --cloud <id>` (stdin). The VM cannot read a file on codebox, so an
-  attached text file goes inside the message (60 KB over all files); a picture or other binary is refused. A long paste is sent as
-  text, not as a file. Decided 2026-12-01 (manager; the owner may change it): it stays text only. Sending pictures would need codebox
-  to write to the Claude account with the owner's sign-in through an unofficial route, a credentials floor item, so the default is no.
-  For a picture, attach it in the Claude app or use a local session.
+- **Text only, pictures as text.** A message goes to the session through `claude -p --cloud <id>` (stdin): the Claude program sends text only. The VM
+  cannot read a file on codebox, so an attached text file goes inside the message (60 KB over all files). A picture is shrunk on codebox
+  (ImageMagick `convert`: longest side 1000 px, then smaller steps, JPEG quality 70 down to 35) and goes in as a base64 block with one line
+  telling the session to `base64 -d` it to `/tmp/<name>.jpg` and open it with its Read tool. Pictures share the 60 KB cap; one that
+  does not fit even at 320 px is refused with that reason. Nothing writes to the Claude account outside `claude` itself (no sign-in token
+  use). Other binaries are refused. A long paste is sent as text, not as a file.
 - **Remove** takes the card off this dashboard only; the session stays on the Claude account.
 - **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.
 
