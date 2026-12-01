@@ -547,6 +547,8 @@ test('a silent tester wakes nobody only when the repo\'s testers are off and its
     x.tick(RUNS_MS);
     await x.w.onClose();
     assert.ok(x.closes.includes(x.row.tester), JSON.stringify(o));
+    const nudge = x.sent.find(([n, text]) => n === x.row.tester && /without a verdict/.test(text))[1];
+    assert.match(nudge, told.length ? /tells the manager the code is unjudged/ : /stays recorded as not judged/);
     assert.deepEqual(x.silent.filter((s) => s.tester === x.row.tester).map((s) => s.closed), told, JSON.stringify(o));
     assert.deepEqual(x.runs().filter((r) => ['silent', 'closed'].includes(r.kind)).map((r) => r.kind), ['silent', 'closed']);
   }
