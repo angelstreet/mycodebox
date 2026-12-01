@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **New session is compact on a phone** — the agents and a single priority button (tap: P0, P1, P2) share one line, the models fit on one line, and the cloud option is a tick box under them for Claude. · area: dashboard
+
 - **MiniMax sessions turn red only for their real dialogs, and a wait is no longer called a deploy wait by default** — words in a MiniMax reply or typed draft no longer read as a prompt, its file-write approval and question dialogs are now detected, and a session waiting on a time, a quota or its own job is no longer shown as waiting on a deploy · area: dashboard
 
 - **A reply that only quotes a prompt no longer turns a session red** — a Claude or Codex session whose input box is on screen is not read as waiting on words in its reply, and a quoted prompt phrase never counts, so its closing STATUS line is read again. Real prompt screens are detected as before. · area: dashboard
