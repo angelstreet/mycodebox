@@ -2312,6 +2312,10 @@ closed after a later `round-done`, or 1 h after the last verdict on its code (th
 verdict on the request, none from a tester started later for this developer's work on the task. The manager gets one event
 `tester-unjudged:<request>`: at once when the tester failed to start, after 6 h when it says nothing. Any session but the developer
 can post that verdict; the manager closes the developer itself if the code needs no test.
+**Not when nobody is held** (bug-7732fd41, `nobodyHeld`): testers are now off for the run's repo (`offRepos`) and the developer
+session is closed. No `tester-unjudged` event and no `tester-silent` event (the silent tester is still nudged and closed). The
+`unjudged` row is still written, with `quiet`, and no verdict: the code stays not judged. If that developer is back (tmux
+restored), the next pass tells the manager. An open developer, and any repo with testers on, are told as above.
 
 A request filed on an earlier task of a developer now on another one (`--follow-up`) is tested against that task's own lines (its
 last tester's; with no earlier tester, the "Done when" lines in the task's goal row, else its goal), never the current task's. A lane retry after a red main and a

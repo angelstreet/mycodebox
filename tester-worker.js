@@ -804,14 +804,21 @@ export function createTesterWorker({
   // a tester of this session's own code waits for a restart, or its code is unjudged
   const underTest = (name, rows) => pendingLoads(rows).some((w) => (w.lane?.forSession || w.lane?.session) === name) || unjudged(name, rows).length > 0;
 
-  // the manager hears once per request: at once for a tester that did not start, after TESTER_RUNS_MS for one that says nothing
+  // testers are off for the repo now (the agent reviews its own code) and the developer is closed: no wake to judge it (bug-7732fd41)
+  const nobodyHeld = async (repo, dev) => !!dev && mode(repo) === 'off' && !!(await sessionGone(dev));
+
+  // the manager hears once per request: at once for a tester that did not start, after TESTER_RUNS_MS for one that says nothing.
+  // With nobodyHeld the `unjudged` row is only recorded (`quiet`); a developer that is back is held again, so it is told then
   async function flagUnjudged(rows) {
     for (const dev of new Set(rows.filter((x) => x.kind === 'run' && String(x.developer || '').startsWith(TESTER_PREFIX)).map((x) => x.developer))) {
       for (const u of unjudged(dev, rows)) {
-        if (rows.some((y) => y.kind === 'unjudged' && y.request === u.request) || (!u.error && now() - Date.parse(u.at) < TESTER_RUNS_MS)) continue;
+        const had = rows.filter((y) => y.kind === 'unjudged' && y.request === u.request);
+        if (had.some((y) => !y.quiet) || (!u.error && now() - Date.parse(u.at) < TESTER_RUNS_MS)) continue;
         try {
+          const row = { kind: 'unjudged', request: u.request, task: u.task, developer: dev };
+          if (had.length ? await sessionGone(dev) : await nobodyHeld(u.repo, dev)) { if (!had.length) write({ ...row, quiet: 'testers off for the repo, developer closed' }); continue; }
           await onUntested({ developer: dev, request: u.request, task: u.task, tester: u.tester, promptFile: u.promptFile || null, why: u.error ? `the tester did not start: ${u.error}` : 'the tester gave no verdict' });
-          write({ kind: 'unjudged', request: u.request, task: u.task, developer: dev });
+          write(row);
         } catch (e) { log.error?.('[tester] unjudged', e.message); }   // next tick
       }
     }
@@ -865,7 +872,7 @@ export function createTesterWorker({
         try {
           await sendToSession(name, `You have been idle ${Math.round((now() - idle) / 60e3)} min without a verdict for ${run.request}. Give it now (pass or reopen with your evidence, as your brief says), or say in one line what stops you. With no verdict ${TESTER_RUNS_MS / 3600e3} h after your start, the harness closes this session and tells the manager the code is unjudged.`);
         } catch (e) { log.error?.('[tester] silent nudge', e.message); }
-        try { await onSilent({ ...base, closed: false }); write({ kind: 'silent', ...base }); } catch (e) { log.error?.('[tester] silent', e.message); }
+        try { if (!await nobodyHeld(run.repo, run.developer)) await onSilent({ ...base, closed: false }); write({ kind: 'silent', ...base }); } catch (e) { log.error?.('[tester] silent', e.message); }
         continue;
       }
       if (now() - Date.parse(run.at) < TESTER_RUNS_MS) continue;
@@ -873,7 +880,7 @@ export function createTesterWorker({
       try { if (await sessionGone(name)) how = 'gone'; else { await closeSession(name); how = 'silent'; } }
       catch (e) { if (e?.status === 404) how = 'gone'; else { log.error?.('[tester] silent close', name, e?.message); continue; } }
       write({ kind: 'closed', tester: name, request: run.request, task: run.task, how });
-      if (how === 'silent') { try { await onSilent({ ...base, closed: true }); } catch (e) { log.error?.('[tester] silent', e.message); } }
+      if (how === 'silent') { try { if (!await nobodyHeld(run.repo, run.developer)) await onSilent({ ...base, closed: true }); } catch (e) { log.error?.('[tester] silent', e.message); } }
     }
   }
 
