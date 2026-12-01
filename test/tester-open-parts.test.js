@@ -2,7 +2,7 @@
 // they reopen nothing, the developer is told, and they are tested once everything has landed.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createTesterWorker, openParts, abandonedWhy, testerBrief, testerName } from '../tester-worker.js';
+import { createTesterWorker, openParts, partSince, abandonedWhy, testerBrief, testerName } from '../tester-worker.js';
 import { createTasks, pendingHolds } from '../tasks.js';
 import { checkDated } from '../scripts/dated-tasks-check.js';
 import { tmp } from './helpers-tmp.js';
@@ -86,6 +86,44 @@ test('a part that landed while the tester worked still needs the reason: the tes
   lane.unshift(req(2, { branch: 'feat/part-0', state: 'merged', deployScope: null }));
   assert.equal((await say(req(1), { verdict: 'reopen', line: '3' })).status, 409);
   assert.equal((await say(req(1), { verdict: 'pass', waiting: '3' })).status, 200);
+});
+
+// 2026-11-30: the refusal quoted "returned, tests red" from the brief while integrate status said "marked landed"
+test('a brief part that changed since is named with its state of today, never the saved reason; what is refused stays the same', async () => {
+  const red = { state: 'returned', reason: 'returned, tests red' };
+  const cleared = { state: 'deployed', reason: null, clearedBy: { id: 'int-x' } };
+  const cases = [
+    ['marked landed', (lane) => Object.assign(lane.find((x) => x.id === DOCS(0).id), cleared), /counted because your brief listed it as not landed: int-1a2290000000abcd0 \(mycodebox feat\/part-0\): has landed since your brief \(now deployed, marked landed\)/],
+    ['requested again and landed', (lane) => lane.unshift(req(2, { branch: 'feat/part-0' })), /abcd0 .*has landed since your brief as int-1a2290000000abcd2 \(now deployed\)/],
+    ['merged, deploy asked', (lane) => Object.assign(lane.find((x) => x.id === DOCS(0).id), { state: 'merged', reason: null, deployScope: 'server' }), /merged since your brief, deploy server not confirmed \(now merged\)/],
+    ['cancelled', (lane) => Object.assign(lane.find((x) => x.id === DOCS(0).id), { state: 'cancelled' }), /abcd0 .*: cancelled since your brief/],
+  ];
+  for (const [name, change, said] of cases) {
+    const { land, say, lane, sent, w } = world();
+    lane.unshift(DOCS(0, red));
+    await land(req(1));
+    change(lane);
+    const no = await say(req(1), { verdict: 'reopen', line: '3' });
+    assert.equal(no.status, 409, name);
+    assert.match(no.body.error, said, name);
+    assert.doesNotMatch(no.body.error, /tests red|not landed yet/, name);
+    assert.deepEqual(no.body.unlanded.map((p) => [p.id, p.reason]), [[DOCS(0).id, undefined]], name);
+    assert.equal(w.read().filter((x) => x.kind === 'verdict').length, 0, name);
+    assert.equal((await say(req(1), { verdict: 'pass', waiting: '3' })).status, 200, name);
+    const note = sent.find(([n, t]) => n === 'dev-1' && /did not judge/.test(t))[1];
+    assert.match(note, /had not landed when it was briefed/, name);
+    assert.doesNotMatch(note, /tests red/, name);
+  }
+  assert.equal(partSince({ id: 'gone', state: 'returned', reason: 'tests red' }, []).sinceBrief, 'the lane does not list it now');
+  // still open: today's reason, not the brief's; requested again and not landed: the newer request is what counts as open
+  const a = world();
+  a.lane.unshift(DOCS(0, red));
+  await a.land(req(1));
+  a.lane[a.lane.findIndex((x) => x.id === DOCS(0).id)].reason = 'merge conflict now';
+  assert.match((await a.say(req(1), { verdict: 'reopen', line: '3' })).body.error, /^not landed yet: int-1a2290000000abcd0 .*returned, merge conflict now\. If line 3/);
+  a.lane.unshift(req(2, { branch: 'feat/part-0', state: 'queued', mergeSha: null }));
+  assert.match((await a.say(req(1), { verdict: 'reopen', line: '3' })).body.error,
+    /^not landed yet: int-1a2290000000abcd2 .*queued\. counted because your brief listed it as not landed: int-1a2290000000abcd0 .*requested again since your brief as int-1a2290000000abcd2 \(now queued\)/);
 });
 
 test('--waiting: refused with nothing unlanded, a bad number, or a line that is also judged', async () => {

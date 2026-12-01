@@ -5,7 +5,8 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
-import { loginOf, reap, parseArgs, checkSeed, start, PREFIX } from '../scripts/test-dashboard.js';
+import { loginOf, reap, parseArgs, checkSeed, checkScreen, start, PREFIX } from '../scripts/test-dashboard.js';
+import { testPaceMs } from '../done-check.js';
 import { typedDraft } from '../send-journal.js';
 
 const cfg = { active: 'default', accounts: [{ id: 'default' }, { id: 'a', configDir: '/x/a' }, { id: 'b', configDir: '/x/b' }] };
@@ -26,6 +27,16 @@ test('arguments', () => {
   assert.throws(() => parseArgs(['--seed']), /unknown argument/);
   assert.equal(parseArgs(['--idle-host']).idleHost, true);
   assert.equal(parseArgs([]).idleHost, undefined);
+  const o = parseArgs(['--stops', '--done-check', '5', '--screen', 'a=menu', '--screen', 'b=ask a = b?']);
+  assert.deepEqual([o.stops, o.doneCheckSec, o.screens, o.sessions], [true, 5, { a: 'menu', b: 'ask a = b?' }, ['a', 'b']]);
+  for (const bad of [['--done-check', '0'], ['--done-check', 'soon'], ['--done-check'], ['--screen', 'menu'], ['--screen']]) assert.throws(() => parseArgs(bad), /unknown argument/, bad.join(' '));
+  assert.throws(() => parseArgs(['--screen', 'a=popup']), /unknown screen "popup"/);
+  assert.throws(() => checkScreen('ask'), /needs its text/);
+});
+
+test('the done check keeps its usual times unless the test setting names seconds', () => {
+  for (const v of [undefined, '', '0', '-5', 'soon']) assert.equal(testPaceMs({ GHOSTY_TEST_DONE_CHECK_SEC: v }), null, String(v));
+  assert.equal(testPaceMs({ GHOSTY_TEST_DONE_CHECK_SEC: '3' }), 3000);
 });
 
 test('reap removes only the dirs of dead runs', () => {
@@ -126,5 +137,46 @@ test('the stand-in shows typed text inside its input box, where the draft checks
       assert.doesNotMatch(body, /stuck|mixed|queued|unsent/, body);
       await reads(null, `sent: ${keys.slice(0, 20)}`);
     }
+  } finally { d.stop(); }
+});
+
+const CLOSE = { connection: 'close' };
+const until = async (ok, what, ms = 60_000) => {
+  let last;
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) { last = await ok(); if (last) return last; }
+  throw new Error(`timed out: ${what}`);
+};
+
+test('stand-in screens: a permission menu, a plan prompt and a confirm stop refuse an agent; a turn ends with the chosen question', { timeout: 150_000 }, async () => {
+  const question = 'which of the two layouts should I keep?';
+  const d = await start({ model: false, env: { TICK_MS: '500', STALL_SETTLE_MS: '1000' }, screens: { menu: 'menu', plan: 'plan', confirm: 'confirm', ask: `ask ${question}` } });
+  try {
+    const get = async (p) => (await fetch(d.url + p, { headers: CLOSE })).json();
+    const send = async (name, keys) => { const r = await fetch(`${d.url}/api/send/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...CLOSE }, body: JSON.stringify({ keys, by: 'manager-agent' }) }); return { status: r.status, text: await r.text() }; };
+    const items = await until(async () => { const q = (await get('/api/voice/queue')).items; return q.length === 4 && q; }, 'four stops in the voice queue');
+    const of = Object.fromEntries(items.map((x) => [x.session, x]));
+    for (const n of ['menu', 'plan']) assert.equal(of[n].questionKind, 'menu', JSON.stringify(of[n]));
+    assert.match(of.ask.question, /which of the two layouts should I keep/);
+    assert.equal((await get('/api/sessions')).status.ask.stall.status, 'needs-owner');
+    for (const [n, what] of [['menu', /at a permission prompt/], ['plan', /at a permission prompt/], ['confirm', /at a person-only confirm/]]) {
+      const r = await send(n, 'yes');
+      assert.equal(r.status, 409, `${n}: ${r.text}`);
+      assert.match(r.text, what, n);
+      assert.equal(d.typed(n), '', `${n}: nothing was typed`);
+    }
+    assert.equal((await send('ask', 'keep the first')).status, 200);
+    await until(() => d.typed('ask') === 'keep the first\n', 'the answer is in the typed log');
+    // changed while running: the same session turns to another screen
+    d.show('ask', 'menu');
+    await until(async () => (await send('ask', 'yes')).status === 409, 'the new screen is a permission menu');
+    assert.throws(() => d.show('ask', 'popup'), /unknown screen/);
+  } finally { d.stop(); }
+});
+
+test('doneCheckSec: the done check messages a session within seconds', { timeout: 100_000 }, async () => {
+  const d = await start({ model: false, idleHost: true, doneCheckSec: 3, env: { TICK_MS: '500', STALL_SETTLE_MS: '1000' }, screens: { box: 'end Shipped it.\n\nSTATUS: done — shipped' } });
+  try {
+    // the usual first run is after 4 minutes
+    await until(() => /^Done check: /m.test(d.typed('box')), `a done check message; typed: ${d.typed('box')}`, 60_000);
   } finally { d.stop(); }
 });
