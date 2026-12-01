@@ -66,3 +66,11 @@ test('a needs-manager menu with a recommended option and no floor word still rou
   assert.equal(s.systemWait, undefined);
   assert.equal(opsAsk(s), 'lease');
 });
+
+test('a waiting line on an owner floor decision with no ask in the ledger is not a system wait (unused-tables-integrate, 2026-12-01)', () => {
+  const s = classify("Backup checked.\nSTATUS: waiting: the owner's decision on the 15-table deletion, which the manager is taking to the owner; the branch is ready");
+  assert.equal(s.systemWait, 'owner-answer');
+  assert.ok(s.floorOwner, 'the deletion is an owner floor');
+  assert.equal(systemWaitKind(s), null, 'nobody filed it: it must reach the manager as an item to file, or the owner');
+  assert.equal(systemWaitKind({ ...s, ownerAskOpen: true }), 'deploy', 'filed in the ledger: a wait again');
+});

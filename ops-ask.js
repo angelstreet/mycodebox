@@ -66,5 +66,9 @@ export function systemWaitKind(final) {
   const sw = final?.systemWait;
   if (!sw) return null;
   if (sw === 'owner-answer' && String(final.status || '').toLowerCase() !== 'waiting' && !final.ownerAskOpen) return null;
+  // a `waiting` line on an owner decision that hits an owner floor (deleting data, money ...) and has no open ask in the ledger is a question nobody
+  // has filed, not a wait: it stays a real stop, so it reaches the manager as an item to file (manager-ask.js) or the owner's NEEDS YOU
+  // (2026-12-01: unused-tables-integrate waited on "the owner's decision on the 15-table deletion" and showed nowhere).
+  if (sw === 'owner-answer' && !final.ownerAskOpen && final.floorOwner && /\bdecision\b/i.test(String(final.question || ''))) return null;
   return sw === 'lease' ? 'lease' : 'deploy';
 }
