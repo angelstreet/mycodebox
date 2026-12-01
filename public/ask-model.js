@@ -39,6 +39,8 @@ export function isOwnersTurn(st) {
   if (st.stall?.escalatedTo === 'manager') return false;   // a lease or deploy stop is the manager's, never the owner's (ops-ask.js)
   if (st.state === 'waiting') return true;
   if (st.state !== 'done' || !needsOwner(st)) return false;
+  // `STATUS: waiting: ... Q373` / "waiting: owner's decision" (stall.js waitsOnOwnerQuestion): the wait is the owner's answer (owner 2026-12-01)
+  if (st.stall?.status === 'waiting' && st.stall.case === 'owner_decision' && !st.stall.systemWait) return true;
   // "STATUS: needs-owner" is the agent's own word: no AI reviewer has to confirm it (there is none after a restart, or with triage off).
   // A needs-owner line that is really a merge or system wait stays with the manager's rules above.
   if ((st.stall?.status === 'needs-owner' || st.stall?.status === 'needs-starter') && st.stall.case !== 'merge_wait' && !st.stall.systemWait) return true;

@@ -1104,6 +1104,14 @@ export function stripSeparator(text) {
 // state = ghosty state ('waiting' | 'done' | 'idle' | ...). readDraft(rows) -> string|null: what is typed in the box. The server passes
 // send-journal.js typedDraft (it imports this file, so it is handed in): inputBox() reads 14 lines and missed a draft above Claude's command list.
 // Returns { case, source: 'rule'|'ambiguous', answer, question, forbidden, draft, suggestion, excerpt }.
+// a `STATUS: waiting:` line that names an owner question (a ledger id such as Q373) or the owner's decision, and no job, deploy, integration or lease
+const OWNER_Q_ID = /(?<![A-Za-z0-9])Q\d{2,5}(?![A-Za-z0-9])/;
+const OWNER_WORDS = /\bowner(?:'s|\u2019s)?\s+(?:decision|answer|reply|choice)\b|\bwaiting (?:for|on) (?:the )?owner\b/i;
+export function waitsOnOwnerQuestion(text) {
+  const t = String(text || '');
+  return (OWNER_Q_ID.test(t) || OWNER_WORDS.test(t)) && !/\b(?:deploy|integration|int-[0-9a-f]+|lease|ticket|pid)\b/i.test(t);
+}
+
 export function classifyStall({ plain, raw = null, state, fromReport = false, scriptBusy = false, elsewhere = null, readDraft = null, peers = [] }) {
   plain = stripSurvey(plain);
   raw = raw ? stripSurvey(raw) : null;
@@ -1176,6 +1184,8 @@ export function classifyStall({ plain, raw = null, state, fromReport = false, sc
     // escalated; a pid / log / run id makes it a watched own job, else a plain background wait that the parked wake follows like `waiting`.
     else if (st.kind === 'running') { if (hasRef(jobRefs(st.text, st.kind))) { out.case = 'own_job_wait'; out.ownJob = jobRefs(st.text, st.kind); } else out.case = 'background_wait'; out.answer = null; out.autoCase = undefined; out.forbidden = null; }
     else if (st.kind === 'blocked') { out.case = 'owner_decision'; out.blocked = st.text; if (waitsOnOwnJob(st.text, st.kind)) out.jobNoun = true; }
+    // `waiting: ... Q373` / `waiting: owner's decision` (owner 2026-12-01): it waits on a question only the owner can answer, so it is the owner's turn, never a lane wait
+    else if (st.kind === 'waiting' && waitsOnOwnerQuestion(st.text)) { out.case = 'owner_decision'; out.answer = null; out.autoCase = undefined; out.ownerQuestion = (OWNER_Q_ID.exec(st.text) || [])[0] || ''; }
     else if (st.kind === 'waiting') { out.case = 'waiting_deploy'; out.deployHint = deployHint(st.text); const id = /\bdeploy\s+(\S+)/i.exec(st.text); if (id) out.deployHint.id = id[1]; if (queuedWait(st.text)) out.queued = true; }
     else if (st.kind === 'handoff') { out.case = 'done'; out.handoff = st.text; }
     else out.case = 'done';

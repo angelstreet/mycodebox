@@ -2,18 +2,20 @@
 // prompts (click: the reader moves there), the session's files (click: the file panel, as in the reader) and its links.
 // It closes to a thin strip. What is open is remembered in this browser.
 import { icon } from './icons.js';
+import { askSummary, askOptions } from '/manager-ask.js';
 import { kindOf, fileUrl } from './media-links.js';
 import { panelTarget, newerSameAs, promptBefore, shortPrompt, whenLabel, splitPath } from './side-panel-model.js';
 
 const LS = 'ghosty.sidePanel';
 const PANEL_MS = 8000, DECISIONS_MS = 30000, PAGE = 40;
-const SECTIONS = [['sum', 'Summary', 'note'], ['dec', 'Manager decisions', 'scale'], ['pr', 'My prompts', 'user'], ['fi', 'Files', 'file'], ['li', 'Links', 'link']];
-const DEFAULT_FOLDS = { sum: false, dec: true, pr: true, fi: true, li: true };   // the summary starts folded (owner)
+const SECTIONS = [['sum', 'Summary', 'note'], ['q', 'Questions', 'help'], ['dec', 'Manager decisions', 'scale'], ['pr', 'My prompts', 'user'], ['fi', 'Files', 'file'], ['li', 'Links', 'link']];
+const DEFAULT_FOLDS = { sum: false, q: true, dec: true, pr: true, fi: true, li: true };   // the summary starts folded (owner)
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const none = (t) => `<div class="sp-none">${t}</div>`;
 const getJson = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); };
 
-// ctx: { main, target() -> the args of panelTarget, onJump(session, text, newerSame), openFile(session, path), label(session) }
+// ctx: { main, target() -> the args of panelTarget, onJump(session, text, newerSame), openFile(session, path), label(session),
+//        asks(session) -> its open questions for the owner, onAsk(session, ask) -> the reader moves to where it was asked }
 export function mountSidePanel(ctx) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(LS) || '{}') || {}; } catch { /* a fresh browser */ }
@@ -42,6 +44,12 @@ export function mountSidePanel(ctx) {
     const own = reply?.summary || [], lines = own.length ? own : data?.summary?.lines || [];
     const label = own.length ? 'last reply' : lines.length ? whenLabel(data.summary.at) : '';
     paint('sum', lines.length ? `<ul class="sp-sum">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : none(reply && data ? 'No summary yet.' : 'Loading…'), label);
+  }
+  // each open question of this session (the ledger's asks): its words and its options, the recommended one outlined (no extra line: the outline says it)
+  function paintQuestions() {
+    const qs = session ? ctx.asks(session) : [];
+    paint('q', qs.map((q, i) => { const s = askSummary(q), opts = askOptions(q);
+      return `<button type="button" class="sp-it sp-ask" data-i="${i}" title="Show where it was asked"><b>${esc(s.id)}</b> <span>${esc(s.what)}</span>${opts.length ? `<ul class="sp-opts">${opts.map((o) => `<li${o.rec ? ' class="rec"' : ''}><i>${esc(o.n)}</i> ${esc(o.label)}</li>`).join('')}</ul>` : ''}</button>`; }).join('') || none('No open question.'), qs.length);
   }
   function paintLists() {
     if (!data) { for (const k of ['pr', 'fi', 'li']) paint(k, none('Loading…'), ''); return; }
@@ -73,7 +81,7 @@ export function mountSidePanel(ctx) {
     const first = !data;
     if (panel) data = panel;
     if (rep) reply = rep;
-    paintSummary(); paintLists();
+    paintSummary(); paintQuestions(); paintLists();
     if (first && dec) paintDecisions();   // "show in the conversation" needs the prompts
   }
   async function loadDecisions() {
@@ -101,7 +109,7 @@ export function mountSidePanel(ctx) {
     session = next;
     data = reply = dec = other = null; limit = PAGE; scope = 'one'; openRows = new Set(); seq++; decSeq++;
     if (!session) return;
-    paintSummary(); paintLists(); paintDecisions();
+    paintSummary(); paintQuestions(); paintLists(); paintDecisions();
     el.querySelector('.sp-scroll').scrollTop = 0;
     load(); loadDecisions();
   }
@@ -113,7 +121,7 @@ export function mountSidePanel(ctx) {
   }, true);
   el.addEventListener('change', (e) => { if (e.target.matches('[data-auto]')) { auto = e.target.checked; limit = PAGE; loadDecisions(); } });
   el.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-act], .sp-tab, .sp-older, .sp-show, .sp-dec, .sp-prompt, .sp-file');
+    const t = e.target.closest('[data-act], .sp-tab, .sp-older, .sp-show, .sp-dec, .sp-prompt, .sp-file, .sp-ask');
     if (!t) return;
     if (t.dataset.act === 'close') setOpen(false);
     else if (t.dataset.act === 'open') {
@@ -133,6 +141,9 @@ export function mountSidePanel(ctx) {
     } else if (t.classList.contains('sp-prompt')) {
       const i = Number(t.dataset.i);
       ctx.onJump(session, data.prompts[i].text, newerSameAs(data.prompts, i));
+    } else if (t.classList.contains('sp-ask')) {
+      const q = ctx.asks(session)[Number(t.dataset.i)];
+      if (q) ctx.onAsk(session, q);
     } else if (t.classList.contains('sp-file')) {
       const f = data.files[Number(t.dataset.i)];
       const url = kindOf(f.path) ? fileUrl(f.path, session) : '';   // a picture, page, PDF or video: a new tab, as its tile in the reader
@@ -150,5 +161,5 @@ export function mountSidePanel(ctx) {
   window.addEventListener('resize', sync);
   // the session file was just written: follow it, at most once a second
   const poke = (s) => { if (s !== session || pokeTimer) return; pokeTimer = setTimeout(() => { pokeTimer = 0; if (session === s) load(); }, 1000); };
-  return { sync, poke };
+  return { sync, poke, asksChanged: () => { if (session) paintQuestions(); } };
 }
