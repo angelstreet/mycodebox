@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A tester no longer takes a merge without its deploy as live** — a request that ended merged while the deploy it asked for never ran now counts as not landed, so its test lines wait. Docs-only changes count as before · area: tester
+
 - **Testers can check more on the throwaway dashboard without their own helpers** — its stand-in session can show a permission menu, plan prompt or confirm stop, or end a turn with a chosen question; the done check can run within seconds; and the rule that test sessions named zz- send no notices is written down. The tester verdict's refusal now says what each listed request is today instead of repeating an old state · area: tester
 
 - **A report on a finished suggestion is no longer read as a new one** — a line like "Suggestion 1 is now live: ..." in a session's report adds nothing to the suggestion list · area: needs-you

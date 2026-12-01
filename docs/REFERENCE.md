@@ -2450,7 +2450,10 @@ no dashboard start their tester at once. Test: `test/tester-after-load.test.js`.
 
 **A task that lands in several requests (2026-11-30).** While another request of the same task has not landed, the tester judges only
 what has landed. Unlanded: the newest request of a branch (cancelled ones aside) is `queued`, `running`, `returned`,
-`returned_after_deploy`, `deploy_failed`, or `merged_ci_red` with a deploy asked.
+`returned_after_deploy`, `deploy_failed`, or `merged` / `merged_ci_red` with a deploy asked (2026-12-01: a "deploy pending" repeat
+of a merged branch and a lane error after the push end `merged` with nothing deployed). A docs-only `merged` is landed, and so is a
+repeat of a commit of that branch with a recorded deploy of that scope. A later deploy of another request does not change a
+`merged` one: request its branch again with `--deploy <scope>`, or release it (below).
 
 - The brief lists those requests with their state and reason.
 - The tester holds a line that needs one of them: `--waiting <n,n>`, next to any verdict. The pass covers the other lines only, an
@@ -2461,7 +2464,7 @@ what has landed. Unlanded: the newest request of a branch (cancelled ones aside)
   that is the tester's call; the reason is kept on the verdict row and sent to the developer.
 - The messages never repeat the state or reason saved in the brief (2026-12-01): a request listed there that is no longer open is
   named as counted for that reason, with what the lane says now (landed since the brief, marked landed, requested again under which
-  id, merged with a deploy not confirmed, or cancelled). What counts and what is refused did not change.
+  id, or cancelled). What counts and what is refused did not change.
 - Held lines are judged once nothing of the task is unlanded. A deploy of the last part starts its tester as always. When none
   started (docs only, a cancel, a release) the server starts one `<request>-parts` tester, on the next final lane notice or the
   hourly tick; a tester of the task still without a verdict is waited for up to 6 h.
