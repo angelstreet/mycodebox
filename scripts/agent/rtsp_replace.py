@@ -1335,8 +1335,10 @@ def main(argv):
             print(f"note: {r['host']}/{r['device']} - {r['note']}")
     # A suggestion is not an action either: an empty slot with a channel proposed for it, never applied.
     for s in rep.get('suggestions') or []:
+        held = s.get('held_nights') or 1
         print(f"suggestion: {s['host']}/{s['device']} - {s['name']} ({s['url']}), probed from {s['from']}: plays"
               f" (not applied: an empty source is the owner's call)"
+              + (f", the same channel for {held} night(s)" if held > 1 else '')
               + (', kept from the last night' if s.get('sticky') else ''))
     d = rep.get('delta') or {}
     if d.get('since'):

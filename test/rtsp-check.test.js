@@ -1465,3 +1465,28 @@ test('the noise floor of a host is the median of the last nights, not of the las
   assert.equal(rep.drift.count, 1, `the drift of 0.2 s is warned about: ${JSON.stringify(rep.drift)}`);
 });
 
+test('the proposal says on the printed line how many nights it has been proposed (owner 2026-12-01)', async () => {
+  // The report carries the streak of the proposal; the printed line did not, so a proposal that never moves was only
+  // seen by opening the report. The line says it.
+  const inf = (name, group, url) => `#EXTINF:-1 tvg-id="${name.replace(/\W/g, '')}.fr" group-title="${group}",${name}\n${url}\n`;
+  const w = await world({ pool: POOL, devices: { DEVICE1: { ...dev('', ''), DEVICE_MODEL: 'rtsp_video' } } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  writeFileSync(path.join(dir, 'repo.m3u'), '#EXTM3U\n'
+    + inf('Kept FM (720p)', 'Music', 'https://cdn.example/good/kept.m3u8')
+    + inf('Other FM (720p)', 'Music', 'https://cdn.example/dead/other.m3u8'));
+  w.E.RTSP_CHANNEL_LISTS = path.join(dir, 'repo.m3u');
+  const day = new Date().toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const row = { host: 'h1', device: 'DEVICE1', kind: 'no_source', status: 'no_source', capture: 'ok',
+    suggestion: { name: 'Kept FM (720p)', url: 'https://cdn.example/good/kept.m3u8', probed: 'ok', from: 'h1' } };
+  for (const back of [1, 2]) {
+    const d = new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+    writeFileSync(path.join(state, `report-${d}.json`), JSON.stringify({ mode: 'live', streams: [row] }));
+  }
+  const r = await py(REPLACE, [], w.E);
+  w.close();
+  assert.match(r.stdout, /suggestion: h1\/DEVICE1 - Kept FM/, r.stdout);
+  assert.match(r.stdout, /the same channel for 2 night\(s\)/, `the printed line carries the streak: ${r.stdout}`);
+});
+

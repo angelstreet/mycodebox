@@ -160,7 +160,9 @@ first (our verified copy first inside each group, so the order stays stable). Th
 there — it is probed even when the limit of tried candidates is spent, so a slot never loses its proposal because the list
 rotated — but it comes last, and the row says how many nights it was offered (`offered_nights`). The row also says
 how many consecutive nights that slot held the same channel (`held_nights`), so a proposal that never moves is seen at
-a glance. Nothing is applied
+a glance. The **printed line** carries it too (*"suggestion: vpt-nipogi/DEVICE4 - <channel> (<url>), probed from
+vpt-nipogi: plays (not applied: an empty source is the owner's call), the same channel for 3 night(s)"*), so a stuck
+proposal is seen without opening the report. Nothing is applied
 either way: an empty source is the owner's call.
 
 ## What the app shows: the tile snapshot and black pictures (owner, 2026-11-11)
