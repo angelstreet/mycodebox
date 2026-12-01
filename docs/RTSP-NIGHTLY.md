@@ -382,12 +382,12 @@ device's name and the title of last night's card.
 that ran the night. The night now writes its own section — the format this doc uses — to `night-<day>.md` in its state
 folder. The numbers of a night are never re-typed by hand again.
 
-**And the night ships it into this doc (owner, 2026-12-01).** The paste was the last manual step, so the night does it
-too: it opens a worktree of the docs repo (`worktree-night-<day>` in its state folder), writes its section after the last
-night of this doc, commits it on `feat/rtsp-nightly-history-<day>`, pushes it and asks the integration lane to merge it
-(`integrate request <branch> --repo mycodebox`). The checkout of the session is never written to, and the worktree is
-removed again when the night is done. The report says what happened (`history.shipped`, `history.branch`,
-`history.request`) and the night prints one line about it.
+**And the night ships it into this doc (owner, 2026-12-01).** The paste was the last manual step, so **the tool** does it
+too (`scripts/agent/rtsp_replace.py`, not the session): it opens a worktree of the docs repo (`worktree-night-<day>` in
+its state folder), writes its section after the last night of this doc, commits it on `feat/rtsp-nightly-history-<day>`,
+pushes it and asks the integration lane to merge it (`integrate request <branch> --repo mycodebox`). The checkout of the
+session is never written to, and the worktree is removed again when the night is done. The report says what happened
+(`history.shipped`, `history.branch`, `history.request`) and the night prints one line about it.
 
 - a **dry run ships nothing** (the section is still written in the state folder);
 - `RTSP_NIGHTLY_SHIP_HISTORY=off` turns the shipping off entirely: a night of a lab must not push;
