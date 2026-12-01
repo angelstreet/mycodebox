@@ -47,6 +47,10 @@ function browserNames(file, browser, all, read) {
   return tops.length && tops.every(named) ? [...chain].map((f) => path.basename(f)) : null;
 }
 
+// In every changed-only run, whatever changed: a test that starts a private tmux server without reapTmuxWhenGone leaves it running after
+// a cut-off run (2026-12-01: one such file stayed unseen until a full run). Reads the test files only, under a second.
+const EVERY_RUN = ['test/tmux-reap-guard.test.js'];
+
 // The same for command-line scripts: a new one is named by no test, and the forced-exit check reads them all.
 const WITH_ANY_SCRIPT = { re: /^(scripts|agent|usage)\//, tests: ['test/forced-exit.test.js'] };
 
@@ -63,6 +67,7 @@ export function select(changed, all, read, browser = []) {
   }
   const picked = new Set(changed.filter((f) => all.includes(f)));
   if (picked.size) for (const t of WITH_ANY_TEST) picked.add(t);
+  for (const t of EVERY_RUN) if (all.includes(t)) picked.add(t);
   if (changed.some((f) => WITH_ANY_SCRIPT.re.test(f))) for (const t of WITH_ANY_SCRIPT.tests) picked.add(t);
   // A test covers a file when it names it: ESM imports carry the extension, so `name.js` is precise enough.
   const needles = [...changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)), ...through].filter((b) => b.length > 3);
