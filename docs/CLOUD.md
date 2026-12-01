@@ -32,6 +32,10 @@ with `cloud-start`.
 | Push its own `claude/<slug>` branch | Push `main` (branch-protected) or anyone else's branch |
 | Answer follow-up messages; be taken over locally (`claude --teleport`) | Tests that need a live service, a device, a GPU or a real key: run those on codebox after the hand-off |
 
+`cloud-start` finds `claude` itself (`CLAUDE_BIN`, else the PATH, else `~/.local/bin/claude`: the dashboard service has no
+such folder on its PATH, so until 2026-12-01 no start from the New session window worked), passes it no API key, and when
+`claude` quits without a session link it stops at once with what `claude` said.
+
 ## How secrets stay out
 
 - **Nothing secret is in git.** `.env`, `certs/*.pem`, the state dir and logs are never tracked (AGENTS.md "never leak"),
