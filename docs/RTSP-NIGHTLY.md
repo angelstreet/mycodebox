@@ -253,6 +253,14 @@ night). Such a row carries the warning in its `note` field (*"warn: the host's r
 (`a/v drift warning: 1 device(s) drift before their tile goes black`). The fault is still the capture side's and
 nothing is still changed: the warning says it early, it does not repair it.
 
+**The line follows the host (owner, 2026-12-01).** A fixed line cried wolf on the hosts whose clock is noisy and said
+too late on the clean ones. The line of a host is now **its own noise floor** — the median of the absolute offsets its
+devices showed the night before — times `RTSP_AV_NOISE_FACTOR` (6), held between `RTSP_AV_WARN_MIN` (0.1 s) and
+`RTSP_AV_WARN_MAX` (2 s). A host that normally jitters 0.4 s is not warned about at 0.6 s; a host that jitters 0.016 s
+is warned about from 0.1 s. The report carries the floor and the line of every host (`drift.floors`, `drift.lines`),
+so a warning is read against the host it comes from, and the row's note says which line it was compared with. A host
+with no history keeps the fixed line.
+
 ### The browser layer: what the app really shows (owner, 2026-11-27)
 
 `rtsp_replace.py --tiles` (or `RTSP_TILE_SWEEP=on`) opens every tile of the device-control grid **once** in a headless

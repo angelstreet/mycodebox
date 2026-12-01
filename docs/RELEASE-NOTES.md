@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The nightly RTSP drift warning follows the noise floor of the host (owner 2026-12-01)** — a fixed line cried wolf on the hosts whose clock is noisy and said too late on the clean ones; the line of a host is now its own jitter (what its devices showed the night before) times a factor, and the report says the floor and the line of every host · area: rtsp-nightly
 - **The nightly RTSP night warns about a drifting tile before it goes black (owner 2026-12-01)** — the night already measured how far the host's audio and video sit apart; it now names the devices that are heading for a black tile (over 0.5 s apart, or growing faster than 5 s/h) while the tile still plays, so the drift is heard days before the black picture · area: rtsp-nightly
 - **The nightly RTSP night offers the empty slots a channel nobody has offered yet (owner 2026-12-01)** — the same five channels were proposed every night and the owner stopped reading the list; the proposal now walks over the free list (the candidates nobody has been offered come first), and the row says how many nights each one was offered · area: rtsp-nightly
 - **The nightly RTSP night re-opens the tiles that were black the night before (owner 2026-12-01)** — a recovery is read in the browser instead of guessed: the report says which of last night's black tiles play now and which are still black · area: rtsp-nightly

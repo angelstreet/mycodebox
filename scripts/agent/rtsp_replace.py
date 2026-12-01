@@ -48,6 +48,12 @@ AV_DRIFT_SECONDS = float(os.environ.get('RTSP_AV_DRIFT_SECONDS', '1'))
 # that grows faster than the rate line crosses the 1 s line inside the night.
 AV_WARN_SECONDS = float(os.environ.get('RTSP_AV_WARN_SECONDS', '0.5'))
 AV_WARN_RATE = float(os.environ.get('RTSP_AV_WARN_RATE_SPH', '5'))
+# The noise floor (owner 2026-12-01): the warning line follows what the host normally shows. A host whose devices sit
+# 0.4 s apart is not warned about at 0.5 s, and a clean host is warned about earlier than the fixed line. The line of
+# a host is NOISE_FACTOR times its own jitter, held between the min and the max.
+AV_NOISE_FACTOR = float(os.environ.get('RTSP_AV_NOISE_FACTOR', '6'))
+AV_WARN_MIN = float(os.environ.get('RTSP_AV_WARN_MIN', '0.1'))
+AV_WARN_MAX = float(os.environ.get('RTSP_AV_WARN_MAX', '2'))
 # The empty-slot proposals rotate (owner 2026-12-01): the same five channels were proposed every night, so the
 # candidates nobody has been offered come first. How many nights of proposals count as "offered".
 SUGGESTION_HISTORY_NIGHTS = int(os.environ.get('RTSP_SUGGESTION_HISTORY_NIGHTS', '7'))
@@ -456,6 +462,9 @@ def run(mode, timeout=10, tiles=False):
         return res['outcome']
     # The A/V drift rate needs the offsets of the last night: they are read before the rows are built.
     prev_av, prev_hours = previous_av_offsets(today)
+    # The noise floor of each host (owner 2026-12-01): the warning line follows what that host normally shows, so a
+    # noisy host is not warned about at the fixed line and a clean host is warned about earlier.
+    floors = host_noise_floors(prev_av)
     for e, r, cap in zip(entries, results, caps):
         row = rc.public_entry(e, r)
         row.update({k: v for k, v in cap.items() if k != 'detail'})
@@ -479,9 +488,11 @@ def run(mode, timeout=10, tiles=False):
                 av['rate'] = rate
         drift = bool(av) and abs(av['offset']) >= AV_DRIFT_SECONDS
         # The early warning (owner 2026-12-01): a drift that is close to the line, or that grows fast, is named
-        # while the tile still plays: the owner hears it before the black tile, not after it.
+        # while the tile still plays: the owner hears it before the black tile, not after it. The line is the one of
+        # that host (its own jitter), not a fixed number for every host (owner 2026-12-01, the noise floor).
+        line = warn_line(e['host'], floors)
         warn = bool(av) and av.get('offset') is not None and (
-            abs(av['offset']) >= AV_WARN_SECONDS
+            abs(av['offset']) >= line
             or (av.get('rate') is not None and abs(av['rate']) >= AV_WARN_RATE))
         file_black = src_ok and cap['capture'] == 'black' and e['kind'] == 'file'
         if src_ok and cap['capture'] == 'black' and e['kind'] == 'hls':
@@ -644,7 +655,7 @@ def run(mode, timeout=10, tiles=False):
                     installed.append((e, s, row))
         if warn and row.get('action') == 'none':
             # A drifting tile that still plays: the note says it before it goes black (owner 2026-12-01).
-            row['note'] = ((row.get('note') + '; ') if row.get('note') else '') + drift_note(av)
+            row['note'] = ((row.get('note') + '; ') if row.get('note') else '') + drift_note(av, line)
         rows.append(row)
         journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     # The night is over: retry the repairs the host lease blocked, with the long wait.
@@ -706,7 +717,7 @@ def run(mode, timeout=10, tiles=False):
         for e, s, row in installed:
             journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     return {'mode': mode, 'streams': rows, 'errors': errors, 'hosts': hosts, 'pool': pool_state, 'tiles': tiles_block,
-            'suggestions': suggestions, 'drift': drift_warnings(rows), 'recheck': recheck,
+            'suggestions': suggestions, 'drift': drift_warnings(rows, floors), 'recheck': recheck,
             'delta': delta_since_last_night(rows, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'))}
 
 
@@ -888,7 +899,32 @@ def av_drift_rate(now, was, hours):
     return round((now - was) / hours, 1)
 
 
-def drift_note(av):
+def host_noise_floors(prev_offsets):
+    """-> {host: the jitter that host normally shows} (the median of the absolute offsets of its devices).
+
+    The floor is read from the last night, not from the night being judged: a device cannot raise its own line, and
+    a host whose clock is noisy must not cry wolf (owner 2026-12-01: a fixed line cried wolf on the noisy hosts and
+    said too late on the clean ones). It is a median, so one drifting device does not raise the floor of its host.
+    A host with no history has no floor: it keeps the fixed line."""
+    per = {}
+    for (host, _device), off in (prev_offsets or {}).items():
+        if off is None:
+            continue
+        per.setdefault(host, []).append(abs(off))
+    return {h: sorted(v)[len(v) // 2] for h, v in per.items() if v}
+
+
+def warn_line(host, floors):
+    """-> the offset line of that host (s): its own jitter times the factor, held between the min and the max.
+
+    A host with no measurement keeps the fixed line."""
+    floor = floors.get(host)
+    if not floor:
+        return AV_WARN_SECONDS
+    return min(max(AV_NOISE_FACTOR * floor, AV_WARN_MIN), AV_WARN_MAX)
+
+
+def drift_note(av, line=None):
     """-> the sentence a drifting row carries: the capture side republishes the audio off the video."""
     off = av['offset']
     rate = av.get('rate')
@@ -896,16 +932,20 @@ def drift_note(av):
          f"{'behind' if off > 0 else 'ahead of'} the video")
     if rate is not None:
         s += f", and the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night"
+    if line is not None:
+        s += f" (the line of that host is {line:g} s)"
     return s + (f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart"
                 " (the browser's player cannot sync them)")
 
 
-def drift_warnings(rows):
+def drift_warnings(rows, floors=None):
     """-> the devices whose A/V drift is heading for a black tile, before it is black (owner 2026-12-01).
 
     The night already reads the offset of every capture; this says which of them are drifting, so the owner hears it
-    while the tile still plays instead of after it went black. A device is warned when its offset is already above
-    the warning line, or when it grows faster than the rate line (it crosses the drift line inside the night)."""
+    while the tile still plays instead of after it went black. A device is warned when its offset is above the line of
+    its host (that host's own jitter, owner 2026-12-01: the noise floor), or when it grows faster than the rate line
+    (it crosses the drift line inside the night)."""
+    floors = floors if floors is not None else {}
     devices = []
     for r in rows or []:
         av = r.get('av') or {}
@@ -913,7 +953,8 @@ def drift_warnings(rows):
         if off is None:
             continue
         rate = av.get('rate')
-        near = abs(off) >= AV_WARN_SECONDS
+        line = warn_line(r.get('host'), floors)
+        near = abs(off) >= line
         fast = rate is not None and abs(rate) >= AV_WARN_RATE
         if not (near or fast):
             continue
@@ -923,11 +964,14 @@ def drift_warnings(rows):
         if fast:
             why.append(f"the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night")
         devices.append({'host': r.get('host'), 'device': r.get('device'), 'name': r.get('name'),
-                        'offset': off, 'rate': rate,
+                        'offset': off, 'rate': rate, 'line': round(line, 3),
                         'warning': ('the host republishes the audio off the video: ' + ' and '.join(why)
                                     + f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart")})
     return {'count': len(devices), 'offset_threshold': AV_WARN_SECONDS, 'rate_threshold_sph': AV_WARN_RATE,
-            'drift_threshold': AV_DRIFT_SECONDS, 'devices': devices}
+            'drift_threshold': AV_DRIFT_SECONDS, 'noise_factor': AV_NOISE_FACTOR,
+            'lines': {h: round(warn_line(h, floors), 3) for h in floors},
+            'floors': {h: round(f, 4) for h, f in floors.items()},
+            'devices': devices}
 
 
 def delta_since_last_night(rows, today):
