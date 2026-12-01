@@ -282,6 +282,7 @@ import { createMockups } from './mockups.js';
 import { PAGE_CSP, indexHtml, listPages, pagePathOf, resolvePageFile } from './pages.js';
 import { readCloudSessions, cloudBranchLabel } from './cloud-sessions.js';
 import { checkCloudStart, startCloud } from './cloud-launch.js';
+import { inlineAttachments } from './cloud-attach.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts } from './stop-state.js';
@@ -1966,9 +1967,10 @@ async function sendCloud(session, by, payload) {
   if (payload.key !== undefined) throw httpError(409, 'a cloud session has no terminal: keys cannot be pressed, send a message');
   const text = typeof payload.keys === 'string' ? payload.keys.trim() : '';
   if (!text) throw httpError(400, 'keys (string) required');
-  if (/(^|\s)@?\/home\/\S+\/\.ghosty\/(uploads|inputs)\//.test(text)) throw httpError(409, 'attached files stay on codebox: the cloud session cannot read them');
-  await cloudRemote.send(session, text);
-  console.log(`[cloud] message sent to ${session} by ${by} (${text.length} chars)`);
+  const att = inlineAttachments(text);
+  if (!att.ok) throw httpError(409, att.error);
+  await cloudRemote.send(session, att.text);
+  console.log(`[cloud] message sent to ${session} by ${by} (${att.text.length} chars, ${att.files} file(s))`);
   return { ok: true, session, cloud: true };
 }
 // A Mac row has no pane to type into: the owner's yes / no is recorded here and the manager passes it to the session. Nothing else can be sent.
