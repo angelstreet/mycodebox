@@ -1,9 +1,10 @@
 // New-session dialog "cloud" switch (owner 2026-11-30: "add a parameter in new to toggle cloud so that i can test progressively"):
 // POST /api/cloud-sessions starts one Claude Code cloud session through scripts/cloud-start (docs/CLOUD.md) instead of a tmux card.
 // The VM clones the project's current branch as pushed; cloud-start refuses a branch that is not pushed as is.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
+import { makeTmp } from './scripts/tmp-mark.js';
 
 const MODEL = /^[A-Za-z0-9._-]{1,40}$/;
 export const cloudLabel = (s) => String(s || '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
@@ -25,7 +26,7 @@ export function checkCloudStart(b = {}, { home = homedir(), exists = existsSync 
 
 // run(file, args, opts) -> Promise<{ stdout, stderr }> (promisified execFile). -> { ok, url, branch } | { ok: false, status, error }
 export async function startCloud(c, { script, run }) {
-  const dir = mkdtempSync(join(tmpdir(), 'cloud-launch-'));
+  const dir = makeTmp('cloud-launch-');   // marked: the health watch removes one a crash left behind
   try {
     const f = join(dir, 'task');
     writeFileSync(f, c.prompt, { mode: 0o600 });

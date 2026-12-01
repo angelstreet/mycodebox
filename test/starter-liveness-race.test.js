@@ -12,6 +12,7 @@ import { tmp } from './helpers-tmp.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
+import { NEXT_MESSAGE } from './helpers/stand-in.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -37,10 +38,11 @@ test('server: priority changes on the starter while its child stops: the stop st
   const kidLog = join(base, 'kid.log'), leadLog = join(base, 'lead.log');
   // one stand-in agent: $1 = the file of what was typed into it; kid's turns: 1 and 3 end needs-owner, 2 lists suggestions; lead only listens
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
+${NEXT_MESSAGE}
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
 n=0
 box
-while read -r line; do
+while next_message; do
   [ -z "$line" ] && continue
   printf '%s\\n' "$line" >> "$1"
   [ "$2" = listen ] && continue

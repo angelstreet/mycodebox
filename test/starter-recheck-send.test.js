@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
+import { NEXT_MESSAGE } from './helpers/stand-in.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -40,8 +41,9 @@ exec ${realTmux} -L ${socket} "$@"
   writeFileSync(join(lead, 'claude'), `#!/bin/bash\necho $$ > ${pidFile}\n${BOX}\nwhile read -r line; do printf '%s\\n' "$line" >> ${leadLog}; done\n`); chmodSync(join(lead, 'claude'), 0o755);
   // the child: one turn that ends on a question
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
+${NEXT_MESSAGE}
 ${BOX}
-while read -r line; do
+while next_message; do
   [ -z "$line" ] && continue
   clear
   for i in 1 2 3 4 5 6; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done

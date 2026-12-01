@@ -26,6 +26,14 @@ test('select: an added or changed test file also runs the temp folder prefix che
   assert.ok(readdirSync(new URL('.', import.meta.url)).includes(path.basename(check)), 'the check file exists under this name');
 });
 
+test('select: every changed-only run runs the tmux cleanup check, whatever changed', () => {
+  const check = 'test/tmux-reap-guard.test.js', list = [...all, check];
+  for (const changed of [[], ['README.md'], ['lane.js'], ['test/c.test.js'], [check]]) {
+    assert.ok(select(changed, list, (t) => src[t] || '').files.includes(check), JSON.stringify(changed));
+  }
+  assert.ok(readdirSync(new URL('.', import.meta.url)).includes(path.basename(check)), 'the check file exists under this name');
+});
+
 test('select: lockfile, package.json, helpers and fixtures, or an unknown diff mean the full suite', () => {
   for (const f of ['package.json', 'package-lock.json', 'test/helpers-git.js', 'test/fixtures/x.json']) assert.ok(select([f], all, read).full, f);
   assert.ok(select(null, all, read).full);

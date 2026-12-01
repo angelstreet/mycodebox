@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkCloudStart, startCloud, cloudLabel } from '../cloud-launch.js';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { cleanTmp, TMP_MAX_AGE_MS } from '../scripts/health-watch.js';
+import { TMP_MARK } from '../scripts/tmp-mark.js';
+import { tmp } from './helpers-tmp.js';
 
 const home = '/home/u', exists = () => true;
 const ok = (b) => checkCloudStart(b, { home, exists });
@@ -27,6 +32,16 @@ test('startCloud passes the task as a file, tags by=dialog, reads the link and b
   assert.deepEqual(r, { ok: true, url: 'https://claude.ai/code/session_abc123', branch: 'claude/t1' });
   assert.deepEqual(seen.args.slice(0, 4), ['-C', '/home/u/r', '-m', 'sonnet']);
   assert.equal(seen.task, 'do it'); assert.equal(seen.by, 'dialog'); assert.ok(seen.args.includes('-l'));
+});
+test('startCloud: its temp folder carries the cleanup mark, so the health watch removes one a crash left, and no look-alike', async () => {
+  let dir;
+  await startCloud({ cwd: '/home/u/r', prompt: 'p', model: 'sonnet', label: '' }, { script: 's', run: async (f, args) => { dir = dirname(args[args.indexOf('-f') + 1]); return { stdout: '', stderr: '' }; } });
+  assert.ok(basename(dir).startsWith(`${TMP_MARK}cloud-launch-`), dir);
+  assert.ok(!existsSync(dir), 'removed after the start');
+  const root = tmp('cloud-left-'), left = join(root, basename(dir)), unmarked = join(root, 'cloud-launch-abc');
+  mkdirSync(left); mkdirSync(unmarked);
+  assert.equal(cleanTmp({ root, now: Date.now() + TMP_MAX_AGE_MS + 1000 }).removed, 1);
+  assert.deepEqual(readdirSync(root), ['cloud-launch-abc']);
 });
 test('startCloud reports cloud-start\'s own last error line', async () => {
   const run = async () => { throw Object.assign(new Error('x'), { stderr: 'cloud-start: main is not pushed as is (origin abc): git push -u origin main first\n' }); };
