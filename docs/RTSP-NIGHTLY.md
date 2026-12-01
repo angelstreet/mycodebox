@@ -160,7 +160,9 @@ first (our verified copy first inside each group, so the order stays stable). Th
 there — it is probed even when the limit of tried candidates is spent, so a slot never loses its proposal because the list
 rotated — but it comes last, and the row says how many nights it was offered (`offered_nights`). The row also says
 how many consecutive nights that slot held the same channel (`held_nights`), so a proposal that never moves is seen at
-a glance. Nothing is applied
+a glance. The **printed line** carries it too (*"suggestion: vpt-nipogi/DEVICE4 - <channel> (<url>), probed from
+vpt-nipogi: plays (not applied: an empty source is the owner's call), the same channel for 3 night(s)"*), so a stuck
+proposal is seen without opening the report. Nothing is applied
 either way: an empty source is the owner's call.
 
 ## What the app shows: the tile snapshot and black pictures (owner, 2026-11-11)
@@ -262,6 +264,13 @@ devices showed the night before — times `RTSP_AV_NOISE_FACTOR` (6), held betwe
 is warned about from 0.1 s. The report carries the floor and the line of every host (`drift.floors`, `drift.lines`),
 so a warning is read against the host it comes from, and the row's note says which line it was compared with. A host
 with no history keeps the fixed line.
+
+**The floor is read over several nights (owner, 2026-12-01).** One night is a small sample: a host whose jitter moves
+from night to night got a floor that moved with it, so the warning was early on one night and late on the next. The floor
+is now the **median of the offsets of the last seven nights** (`RTSP_AV_NOISE_NIGHTS`), the devices of the host together.
+It is a median, so one noisy night does not move the floor and one drifting device does not raise it. The nights read
+are the ones **before** the night being judged: a device cannot raise the line of the night it is judged in. The report
+says how many nights were read (`drift.noise_nights`), next to the floors and the lines.
 
 ### The browser layer: what the app really shows (owner, 2026-11-27)
 
@@ -371,7 +380,22 @@ device's name and the title of last night's card.
 **The night writes its own history section (owner, 2026-12-01).** The history was missing four nights in a row
 (2026-11-28 to 2026-12-01): the numbers were in the reports, and writing them into the doc was left to the session
 that ran the night. The night now writes its own section — the format this doc uses — to `night-<day>.md` in its state
-folder, and the session pastes it into the history. The numbers of a night are never re-typed by hand again.
+folder. The numbers of a night are never re-typed by hand again.
+
+**And the night ships it into this doc (owner, 2026-12-01).** The paste was the last manual step, so the night does it
+too: it opens a worktree of the docs repo (`worktree-night-<day>` in its state folder), writes its section after the last
+night of this doc, commits it on `feat/rtsp-nightly-history-<day>`, pushes it and asks the integration lane to merge it
+(`integrate request <branch> --repo mycodebox`). The checkout of the session is never written to, and the worktree is
+removed again when the night is done. The report says what happened (`history.shipped`, `history.branch`,
+`history.request`) and the night prints one line about it.
+
+- a **dry run ships nothing** (the section is still written in the state folder);
+- `RTSP_NIGHTLY_SHIP_HISTORY=off` turns the shipping off entirely: a night of a lab must not push;
+- `RTSP_NIGHTLY_SHIP_HISTORY=doc` prepares the branch and the commit only, without the push and without the lane: a hand
+  merges it;
+- `RTSP_NIGHTLY_DOCS_REPO` says which repo the doc is in (by default the repo the tool itself lives in).
+
+Anything that goes wrong is said and never hidden: the section stays in the state folder and the night goes on.
 
 **The sweep says how much of the grid it read (bug-81def50d, owner 2026-12-01).** On 2026-12-01 the sweep opened **70 of
 the pi4 grid's 113 cards** and the report still said `status ok` with an empty `not_checked`: a short sweep was

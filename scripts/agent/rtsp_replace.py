@@ -54,6 +54,9 @@ AV_WARN_RATE = float(os.environ.get('RTSP_AV_WARN_RATE_SPH', '5'))
 AV_NOISE_FACTOR = float(os.environ.get('RTSP_AV_NOISE_FACTOR', '6'))
 AV_WARN_MIN = float(os.environ.get('RTSP_AV_WARN_MIN', '0.1'))
 AV_WARN_MAX = float(os.environ.get('RTSP_AV_WARN_MAX', '2'))
+# How many nights the floor is read over (owner 2026-12-01): one night was too small a sample for a host whose
+# jitter moves from night to night.
+AV_NOISE_NIGHTS = int(os.environ.get('RTSP_AV_NOISE_NIGHTS', '7'))
 # The empty-slot proposals rotate (owner 2026-12-01): the same five channels were proposed every night, so the
 # candidates nobody has been offered come first. How many nights of proposals count as "offered".
 SUGGESTION_HISTORY_NIGHTS = int(os.environ.get('RTSP_SUGGESTION_HISTORY_NIGHTS', '7'))
@@ -474,7 +477,7 @@ def run(mode, timeout=10, tiles=False):
     prev_av, prev_hours = previous_av_offsets(today)
     # The noise floor of each host (owner 2026-12-01): the warning line follows what that host normally shows, so a
     # noisy host is not warned about at the fixed line and a clean host is warned about earlier.
-    floors = host_noise_floors(prev_av)
+    floors = host_noise_floors(host_offsets_over_nights(today))
     for e, r, cap in zip(entries, results, caps):
         row = rc.public_entry(e, r)
         row.update({k: v for k, v in cap.items() if k != 'detail'})
@@ -957,18 +960,34 @@ def av_drift_rate(now, was, hours):
     return round((now - was) / hours, 1)
 
 
-def host_noise_floors(prev_offsets):
-    """-> {host: the jitter that host normally shows} (the median of the absolute offsets of its devices).
+def host_offsets_over_nights(today, nights=None):
+    """-> {(host, device): the offsets of that device over the last nights}.
 
-    The floor is read from the last night, not from the night being judged: a device cannot raise its own line, and
-    a host whose clock is noisy must not cry wolf (owner 2026-12-01: a fixed line cried wolf on the noisy hosts and
-    said too late on the clean ones). It is a median, so one drifting device does not raise the floor of its host.
-    A host with no history has no floor: it keeps the fixed line."""
+    The floor of a host is what it shows over several nights, not on one (owner 2026-12-01): a host whose jitter
+    moves from night to night must neither cry wolf nor be warned too late. Only the nights before the one being
+    judged are read: a device cannot raise the line of the night it is judged in."""
+    out = {}
+    for _path, rows in recent_reports(today, nights or AV_NOISE_NIGHTS):
+        for r in rows:
+            av = r.get('av') or {}
+            off = av.get('offset')
+            if off is None:
+                continue
+            out.setdefault((r.get('host'), r.get('device')), []).append(off)
+    return out
+
+
+def host_noise_floors(measurements):
+    """-> {host: the jitter that host normally shows} (the median of the offsets of its devices over the nights).
+
+    The floor is read from the nights before the one being judged: a device cannot raise its own line, and a host
+    whose clock is noisy must not cry wolf (owner 2026-12-01: a fixed line cried wolf on the noisy hosts and said
+    too late on the clean ones). It is a median, so one drifting device does not raise the floor of its host, and
+    one noisy night does not move the floor of the nights around it. A host with no history has no floor: it keeps
+    the fixed line."""
     per = {}
-    for (host, _device), off in (prev_offsets or {}).items():
-        if off is None:
-            continue
-        per.setdefault(host, []).append(abs(off))
+    for (host, _device), vals in (measurements or {}).items():
+        per.setdefault(host, []).extend(abs(v) for v in vals)
     return {h: sorted(v)[len(v) // 2] for h, v in per.items() if v}
 
 
@@ -1027,6 +1046,7 @@ def drift_warnings(rows, floors=None):
                                     + f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart")})
     return {'count': len(devices), 'offset_threshold': AV_WARN_SECONDS, 'rate_threshold_sph': AV_WARN_RATE,
             'drift_threshold': AV_DRIFT_SECONDS, 'noise_factor': AV_NOISE_FACTOR,
+            'noise_nights': AV_NOISE_NIGHTS,
             'lines': {h: round(warn_line(h, floors), 3) for h in floors},
             'floors': {h: round(f, 4) for h, f in floors.items()},
             'devices': devices}
@@ -1159,6 +1179,107 @@ def night_section(rep, day):
     return '\n'.join(out)
 
 
+def history_insert_at(text):
+    """-> where the night's section goes in the history doc: right after the last night of the history."""
+    lines = text.split('\n')
+    last = None
+    for i, l in enumerate(lines):
+        if l.startswith('### Night of '):
+            last = i
+    if last is None:
+        return None
+    end = last
+    for j in range(last + 1, len(lines)):
+        l = lines[j]
+        if l.startswith('#'):        # the next section of the doc
+            break
+        if l.strip():
+            end = j
+            continue
+        k = j + 1                    # a blank line: the night goes on only when what follows is one of its lines
+        while k < len(lines) and not lines[k].strip():
+            k += 1
+        if k >= len(lines) or lines[k].startswith('#'):
+            break
+        if not (lines[k].startswith('-') or lines[k].startswith('*') or lines[k].startswith(' ')):
+            break
+    return sum(len(l) + 1 for l in lines[:end + 1])
+
+
+def ship_history_section(section, day, mode):
+    """-> the night's section, shipped into the history doc through the lane (owner 2026-12-01).
+
+    The night writes its section; pasting it into the doc was the last manual step. The night now opens a branch on
+    the docs repo, inserts the section after the last night of the history, commits it, pushes it and asks the lane to
+    merge it. The live checkout is never touched: the work happens in a worktree of its own, which is removed again.
+    A dry run ships nothing. Anything that goes wrong is said, never hidden: the section stays in the state folder
+    either way and the night goes on."""
+    how = (os.environ.get('RTSP_NIGHTLY_SHIP_HISTORY', 'on') or 'on').strip().lower()
+    if mode != 'live':
+        return {'shipped': False, 'why': 'a dry run ships nothing'}
+    if how in ('', 'off', '0', 'no'):
+        return {'shipped': False, 'why': 'the shipping of the history is off (RTSP_NIGHTLY_SHIP_HISTORY)'}
+    repo = os.environ.get('RTSP_NIGHTLY_DOCS_REPO') or os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    doc = 'docs/RTSP-NIGHTLY.md'
+    if not os.path.isdir(os.path.join(repo, '.git')):
+        return {'shipped': False, 'why': 'the docs repo is not a git checkout'}
+    branch = 'feat/rtsp-nightly-history-%s' % day
+    work = os.path.join(STATE, 'worktree-night-%s' % day)
+
+    def git(*args):
+        return subprocess.run(('git', '-C', repo) + args, capture_output=True, text=True)
+
+    git('worktree', 'remove', '--force', work)      # a leftover of a night that did not finish
+    git('branch', '-D', branch)                      # a branch of a night that is retried
+    r = git('worktree', 'add', '-b', branch, work, 'origin/main')
+    if r.returncode != 0:
+        r = git('worktree', 'add', '-b', branch, work, 'HEAD')
+        if r.returncode != 0:
+            return {'shipped': False, 'why': 'the worktree could not be opened: %s' % (r.stderr or '')[-200:]}
+    pushed = False
+    try:
+        path = os.path.join(work, doc)
+        if not os.path.isfile(path):
+            return {'shipped': False, 'why': 'the history doc is not in the repo'}
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        at = history_insert_at(text)
+        if at is None:
+            return {'shipped': False, 'why': 'the history doc has no night to insert after'}
+        rest = text[at:].lstrip('\n')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text[:at] + '\n' + section.rstrip('\n') + '\n\n' + rest)
+        subprocess.run(('git', '-C', work, 'add', doc), capture_output=True, text=True)
+        r = subprocess.run(('git', '-C', work, 'commit', '-m',
+                            'docs: the night of %s in the RTSP history' % day,
+                            '-m', 'The nightly writes its own section of the night; this is the merge of it.'),
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            return {'shipped': False, 'why': 'the commit failed: %s' % (r.stderr or '')[-200:]}
+        if how == 'doc':              # the branch and the commit only: no push, no lane
+            return {'shipped': False, 'prepared': True, 'branch': branch,
+                    'why': 'the branch is ready; the push was not asked for (RTSP_NIGHTLY_SHIP_HISTORY=doc)'}
+        r = subprocess.run(('git', '-C', work, 'push', '-u', 'origin', branch), capture_output=True, text=True)
+        if r.returncode != 0:
+            return {'shipped': False, 'prepared': True, 'branch': branch,
+                    'why': 'the push failed: %s' % (r.stderr or '')[-200:]}
+        pushed = True
+        r = subprocess.run(('integrate', 'request', branch, '--repo', 'mycodebox',
+                            '--note', 'The night of %s in the RTSP history: the nightly writes its own section.' % day),
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            return {'shipped': False, 'prepared': True, 'branch': branch,
+                    'why': 'the lane refused the request: %s' % (r.stdout + r.stderr)[-200:]}
+        request = next((w for w in (r.stdout or '').split() if w.startswith('int-')), None)
+        return {'shipped': True, 'prepared': True, 'branch': branch, 'request': request}
+    finally:
+        git('worktree', 'remove', '--force', work)
+        if pushed:
+            git('branch', '-D', branch)       # the remote has it; the lane merges it there
+        # a branch that was not pushed is kept: its commit is the night, a hand can push it
+
+
 def main(argv):
     # A real parser: an unknown flag used to be ignored and the night ran anyway (bug: `--help` ran a
     # dry pass and overwrote the day's live report). Now `--help` prints the usage and exits, and an
@@ -1179,16 +1300,27 @@ def main(argv):
     rep['summary'] = summary(rep['streams'])
     os.makedirs(STATE, exist_ok=True)
     day = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
-    with open(report_path(day, mode), 'w') as f:
-        f.write(rc.redact(json.dumps(rep, indent=2)))
-    # The night's history section (owner 2026-12-01): the night writes it, so the history never needs a manual
-    # backfill (it was missing four nights in a row).
     os.makedirs(STATE, exist_ok=True)
+    # The night's history section (owner 2026-12-01): the night writes it, so the history never needs a manual
+    # backfill (it was missing four nights in a row), and it ships it into the doc itself (owner 2026-12-01: the
+    # paste was the last manual step).
+    section = night_section(rep, day)
     # the section follows the report's name: a dry run never overwrites the live night's section
     night_path = report_path(day, mode).replace('report-', 'night-').replace('.json', '.md')
     with open(night_path, 'w', encoding='utf-8') as f:
-        f.write(night_section(rep, day) + '\n')
+        f.write(section + '\n')
+    # The report is written before the shipping: the night's evidence is there even when the shipping hangs.
+    with open(report_path(day, mode), 'w') as f:
+        f.write(rc.redact(json.dumps(rep, indent=2)))
+    shipped = ship_history_section(section, day, mode)
+    rep['history'] = {'section': night_path, **shipped}
+    with open(report_path(day, mode), 'w') as f:
+        f.write(rc.redact(json.dumps(rep, indent=2)))
     print(f"the night's history section: {night_path}")
+    if shipped.get('shipped'):
+        print(f"the history of the night is on its way to the doc: {shipped.get('branch')} ({shipped.get('request')})")
+    elif shipped.get('why'):
+        print(f"the history of the night was not shipped: {shipped['why']}")
     print(f"mode={mode}\n" + rc.table([{**r, 'status': f"{r['status']} -> {r['action']}"} for r in rep['streams']]) + ''.join(f'\nERROR {e}' for e in rep['errors']))
     s = rep['summary']
     print(f"{s['streams']} streams, {s['down']} down, {s['no_source']} without a source, {s['not_managed']} not managed,"
@@ -1203,8 +1335,10 @@ def main(argv):
             print(f"note: {r['host']}/{r['device']} - {r['note']}")
     # A suggestion is not an action either: an empty slot with a channel proposed for it, never applied.
     for s in rep.get('suggestions') or []:
+        held = s.get('held_nights') or 1
         print(f"suggestion: {s['host']}/{s['device']} - {s['name']} ({s['url']}), probed from {s['from']}: plays"
               f" (not applied: an empty source is the owner's call)"
+              + (f", the same channel for {held} night(s)" if held > 1 else '')
               + (', kept from the last night' if s.get('sticky') else ''))
     d = rep.get('delta') or {}
     if d.get('since'):
