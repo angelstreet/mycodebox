@@ -158,7 +158,9 @@ morning and stopped reading it. The proposal now **walks over the free list**: t
 was proposed in the last seven nights (`RTSP_SUGGESTION_HISTORY_NIGHTS`) and the candidates nobody has been offered come
 first (our verified copy first inside each group, so the order stays stable). The channel of the last night is still
 there — it is probed even when the limit of tried candidates is spent, so a slot never loses its proposal because the list
-rotated — but it comes last, and the row says how many nights it was offered (`offered_nights`). Nothing is applied
+rotated — but it comes last, and the row says how many nights it was offered (`offered_nights`). The row also says
+how many consecutive nights that slot held the same channel (`held_nights`), so a proposal that never moves is seen at
+a glance. Nothing is applied
 either way: an empty source is the owner's call.
 
 ## What the app shows: the tile snapshot and black pictures (owner, 2026-11-11)
@@ -252,6 +254,14 @@ night). Such a row carries the warning in its `note` field (*"warn: the host's r
 0.600 s behind the video: the tile reads black once the two are more than 1 s apart"*) and the night prints it
 (`a/v drift warning: 1 device(s) drift before their tile goes black`). The fault is still the capture side's and
 nothing is still changed: the warning says it early, it does not repair it.
+
+**The line follows the host (owner, 2026-12-01).** A fixed line cried wolf on the hosts whose clock is noisy and said
+too late on the clean ones. The line of a host is now **its own noise floor** — the median of the absolute offsets its
+devices showed the night before — times `RTSP_AV_NOISE_FACTOR` (6), held between `RTSP_AV_WARN_MIN` (0.1 s) and
+`RTSP_AV_WARN_MAX` (2 s). A host that normally jitters 0.4 s is not warned about at 0.6 s; a host that jitters 0.016 s
+is warned about from 0.1 s. The report carries the floor and the line of every host (`drift.floors`, `drift.lines`),
+so a warning is read against the host it comes from, and the row's note says which line it was compared with. A host
+with no history keeps the fixed line.
 
 ### The browser layer: what the app really shows (owner, 2026-11-27)
 
@@ -351,6 +361,17 @@ others had gone black. The night now reads the black and broken tiles of the **l
 cards again in the browser (a second, short sweep of those cards only). The report carries a `recheck` block — the tiles
 it re-checked (`plan`), how many of them play now (`recovered`) and how many are still black (`still_black`) — and the
 row of a device that was black last night carries the new verdict (`tile_recheck`).
+
+**It runs on every night (owner, 2026-12-01).** A recovery was read on no night at all, because the re-check waited
+for the full sweep. It is a handful of cards, so it now runs even when the night does not sweep the whole grid, and
+without a browser it says why instead of staying silent. The card is opened by its title, and the title is not always
+the device's name (a device named "PD Movie 12 — The Golem (1920)" shows as "Samsung TV"), so the plan carries both the
+device's name and the title of last night's card.
+
+**The night writes its own history section (owner, 2026-12-01).** The history was missing four nights in a row
+(2026-11-28 to 2026-12-01): the numbers were in the reports, and writing them into the doc was left to the session
+that ran the night. The night now writes its own section — the format this doc uses — to `night-<day>.md` in its state
+folder, and the session pastes it into the history. The numbers of a night are never re-typed by hand again.
 
 **The sweep says how much of the grid it read (bug-81def50d, owner 2026-12-01).** On 2026-12-01 the sweep opened **70 of
 the pi4 grid's 113 cards** and the report still said `status ok` with an empty `not_checked`: a short sweep was

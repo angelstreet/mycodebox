@@ -48,6 +48,12 @@ AV_DRIFT_SECONDS = float(os.environ.get('RTSP_AV_DRIFT_SECONDS', '1'))
 # that grows faster than the rate line crosses the 1 s line inside the night.
 AV_WARN_SECONDS = float(os.environ.get('RTSP_AV_WARN_SECONDS', '0.5'))
 AV_WARN_RATE = float(os.environ.get('RTSP_AV_WARN_RATE_SPH', '5'))
+# The noise floor (owner 2026-12-01): the warning line follows what the host normally shows. A host whose devices sit
+# 0.4 s apart is not warned about at 0.5 s, and a clean host is warned about earlier than the fixed line. The line of
+# a host is NOISE_FACTOR times its own jitter, held between the min and the max.
+AV_NOISE_FACTOR = float(os.environ.get('RTSP_AV_NOISE_FACTOR', '6'))
+AV_WARN_MIN = float(os.environ.get('RTSP_AV_WARN_MIN', '0.1'))
+AV_WARN_MAX = float(os.environ.get('RTSP_AV_WARN_MAX', '2'))
 # The empty-slot proposals rotate (owner 2026-12-01): the same five channels were proposed every night, so the
 # candidates nobody has been offered come first. How many nights of proposals count as "offered".
 SUGGESTION_HISTORY_NIGHTS = int(os.environ.get('RTSP_SUGGESTION_HISTORY_NIGHTS', '7'))
@@ -366,6 +372,7 @@ def run(mode, timeout=10, tiles=False):
     today = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
     sticky = previous_suggestions(today)   # the proposal of the last night: it stays as long as it plays
     proposed = suggestion_history(today)   # how often each candidate was offered the last nights: the rotation
+    streaks = sticky_streaks(today)        # how many consecutive nights a slot held the same channel
     for e in entries:
         if e.get('kind') != 'no_source':
             continue
@@ -375,7 +382,8 @@ def run(mode, timeout=10, tiles=False):
         used = [x.get('url') for x in entries if x.get('host') == e['host']]
         used += [s['url'] for s in suggestions if s['host'] == e['host']]
         s = suggest_channel(e, slot_catalog or [], used, ssh_map, timeout, probed=probed,
-                            sticky=sticky.get((e['host'], e['device'])), proposed=proposed)
+                            sticky=sticky.get((e['host'], e['device'])), proposed=proposed,
+                            held=streaks.get((e['host'], e['device'])))
         if s:
             s.update({'host': e['host'], 'device': e['device']})
             suggestions.append(s)
@@ -399,16 +407,24 @@ def run(mode, timeout=10, tiles=False):
     verdicts = rc.tile_verdicts(tiles_block, entries)
     # The re-check of the tiles that were black the night before (owner 2026-12-01): a short second sweep of those
     # cards only, so a recovery is read and not guessed (on 2026-12-01 one of the two black tiles had recovered
-    # while two others had gone black).
+    # while two others had gone black). It runs even when the night does not sweep the whole grid (owner 2026-12-01:
+    # a recovery was read on no night at all, because the re-check waited for the full sweep): it is a handful of
+    # cards, and without a browser it says why instead of staying silent.
     recheck = {'since': None, 'plan': [], 'checked': 0, 'playing': 0, 'recovered': [], 'still_black': [], 'why': None}
     recheck_verdicts = {}
     prev_path, prev_rows = previous_report(today)
     plan = black_tiles_of(prev_rows)
+    titles = previous_tile_titles(today)
+    cap_paths = {(e.get('host'), e.get('device')): e.get('capture') for e in entries}
+    for p in plan:
+        p['capture'] = cap_paths.get((p['host'], p['device']))
+        p['card'] = titles.get((p['host'], p['capture'])) if p.get('capture') else None
     recheck['plan'] = plan
     if prev_path:
         recheck['since'] = os.path.basename(prev_path)
-    if plan and tiles:
-        names = [p['name'] for p in plan if p.get('name')]
+    if plan:
+        # the card is opened by its title: the device's name and, when it differs, the title of last night's card
+        names = [n for p in plan for n in (p.get('name'), p.get('card')) if n]
         if names:
             blk2 = rc.tile_sweep(entries, servers, enabled=True, evidence_dir=None, proof=[], only=names)
             recheck['why'] = blk2.get('why')
@@ -456,6 +472,9 @@ def run(mode, timeout=10, tiles=False):
         return res['outcome']
     # The A/V drift rate needs the offsets of the last night: they are read before the rows are built.
     prev_av, prev_hours = previous_av_offsets(today)
+    # The noise floor of each host (owner 2026-12-01): the warning line follows what that host normally shows, so a
+    # noisy host is not warned about at the fixed line and a clean host is warned about earlier.
+    floors = host_noise_floors(prev_av)
     for e, r, cap in zip(entries, results, caps):
         row = rc.public_entry(e, r)
         row.update({k: v for k, v in cap.items() if k != 'detail'})
@@ -479,9 +498,11 @@ def run(mode, timeout=10, tiles=False):
                 av['rate'] = rate
         drift = bool(av) and abs(av['offset']) >= AV_DRIFT_SECONDS
         # The early warning (owner 2026-12-01): a drift that is close to the line, or that grows fast, is named
-        # while the tile still plays: the owner hears it before the black tile, not after it.
+        # while the tile still plays: the owner hears it before the black tile, not after it. The line is the one of
+        # that host (its own jitter), not a fixed number for every host (owner 2026-12-01, the noise floor).
+        line = warn_line(e['host'], floors)
         warn = bool(av) and av.get('offset') is not None and (
-            abs(av['offset']) >= AV_WARN_SECONDS
+            abs(av['offset']) >= line
             or (av.get('rate') is not None and abs(av['rate']) >= AV_WARN_RATE))
         file_black = src_ok and cap['capture'] == 'black' and e['kind'] == 'file'
         if src_ok and cap['capture'] == 'black' and e['kind'] == 'hls':
@@ -644,7 +665,7 @@ def run(mode, timeout=10, tiles=False):
                     installed.append((e, s, row))
         if warn and row.get('action') == 'none':
             # A drifting tile that still plays: the note says it before it goes black (owner 2026-12-01).
-            row['note'] = ((row.get('note') + '; ') if row.get('note') else '') + drift_note(av)
+            row['note'] = ((row.get('note') + '; ') if row.get('note') else '') + drift_note(av, line)
         rows.append(row)
         journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     # The night is over: retry the repairs the host lease blocked, with the long wait.
@@ -706,11 +727,36 @@ def run(mode, timeout=10, tiles=False):
         for e, s, row in installed:
             journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     return {'mode': mode, 'streams': rows, 'errors': errors, 'hosts': hosts, 'pool': pool_state, 'tiles': tiles_block,
-            'suggestions': suggestions, 'drift': drift_warnings(rows), 'recheck': recheck,
+            'suggestions': suggestions, 'drift': drift_warnings(rows, floors), 'recheck': recheck,
             'delta': delta_since_last_night(rows, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'))}
 
 
-def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed=None, sticky=None, proposed=None):
+def sticky_streaks(today, nights=None):
+    """-> {(host, device): (url, the number of consecutive nights the same channel was proposed for that slot)}.
+
+    The streak stops at the first night that proposed something else (owner 2026-12-01: the owner sees at a glance a
+    proposal that never moves, and a slot that has held the same channel for a week says so)."""
+    streaks = {}
+    broken = set()
+    for _path, rows in recent_reports(today, nights or SUGGESTION_HISTORY_NIGHTS):
+        for r in rows:
+            sug = r.get('suggestion') or {}
+            key = (r.get('host'), r.get('device'))
+            if key in broken:
+                continue
+            url = sc.base_url(sug['url']) if sug.get('url') else None
+            if key not in streaks:
+                if url:
+                    streaks[key] = [url, 1]
+            elif url == streaks[key][0]:
+                streaks[key][1] += 1
+            else:
+                broken.add(key)      # an older night proposed another channel: the streak is broken there
+    return {k: (v[0], v[1]) for k, v in streaks.items()}
+
+
+def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed=None, sticky=None, proposed=None,
+                    held=None):
     """A channel an EMPTY slot could take, from the free lists: the first that plays, probed from the host.
 
     Suggested only, never applied: an empty source is the owner's call (owner 2026-11-27). The owner was picking
@@ -721,7 +767,9 @@ def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed
     proposed: how many of the last nights each candidate was proposed (the rotation, owner 2026-12-01: the same
     five channels were proposed every night, so the candidates nobody has been offered come first and the proposal
     walks over the free list). The sticky channel stays available, but it comes last: it is tried even when the
-    limit of tried candidates is spent, so a slot never loses its proposal because the list rotated."""
+    limit of tried candidates is spent, so a slot never loses its proposal because the list rotated.
+    held: the streak of that slot ((url, the number of consecutive nights)), so the row says how long the channel it
+    proposes has been proposed for that slot."""
     ssh = ssh_map.get(entry['host'])
     used = {sc.base_url(u) for u in used_urls if u}
     pool = [c for c in catalog if not c.get('ua') and sc.base_url(c['url']) not in used]
@@ -745,7 +793,8 @@ def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed
             return {'name': c['name'], 'url': c['url'], 'group': c.get('group', ''), 'how': 'suggest',
                     'probed': 'ok', 'from': entry['host'], 'list': c.get('list', ''),
                     'sticky': bool(sticky) and sc.base_url(c['url']) == sc.base_url(sticky),
-                    'offered_nights': (proposed or {}).get(sc.base_url(c['url']), 0)}
+                    'offered_nights': (proposed or {}).get(sc.base_url(c['url']), 0),
+                    'held_nights': (held[1] if held and held[0] == sc.base_url(c['url']) else 1)}
     return None
 
 
@@ -758,6 +807,26 @@ def row_state(row):
     if tile.get('plays') is False:
         return 'broken'
     return 'ok'
+
+
+def previous_tile_titles(today):
+    """-> {(host, capture): the title of the card} of the last night before today.
+
+    The card's title is not always the device's name (a device named "PD Movie 12 - The Golem (1920)" shows as
+    "Samsung TV"), so the re-check of a black tile needs both (owner 2026-12-01)."""
+    path, _prev = previous_report(today)
+    if path is None:
+        return {}
+    try:
+        with open(path, encoding='utf-8') as f:
+            rep = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for t in (rep.get('tiles') or {}).get('tiles') or []:
+        if t.get('host') and t.get('capture') and t.get('name'):
+            out[(t['host'], t['capture'])] = t['name']
+    return out
 
 
 def black_tiles_of(rows):
@@ -888,7 +957,32 @@ def av_drift_rate(now, was, hours):
     return round((now - was) / hours, 1)
 
 
-def drift_note(av):
+def host_noise_floors(prev_offsets):
+    """-> {host: the jitter that host normally shows} (the median of the absolute offsets of its devices).
+
+    The floor is read from the last night, not from the night being judged: a device cannot raise its own line, and
+    a host whose clock is noisy must not cry wolf (owner 2026-12-01: a fixed line cried wolf on the noisy hosts and
+    said too late on the clean ones). It is a median, so one drifting device does not raise the floor of its host.
+    A host with no history has no floor: it keeps the fixed line."""
+    per = {}
+    for (host, _device), off in (prev_offsets or {}).items():
+        if off is None:
+            continue
+        per.setdefault(host, []).append(abs(off))
+    return {h: sorted(v)[len(v) // 2] for h, v in per.items() if v}
+
+
+def warn_line(host, floors):
+    """-> the offset line of that host (s): its own jitter times the factor, held between the min and the max.
+
+    A host with no measurement keeps the fixed line."""
+    floor = floors.get(host)
+    if not floor:
+        return AV_WARN_SECONDS
+    return min(max(AV_NOISE_FACTOR * floor, AV_WARN_MIN), AV_WARN_MAX)
+
+
+def drift_note(av, line=None):
     """-> the sentence a drifting row carries: the capture side republishes the audio off the video."""
     off = av['offset']
     rate = av.get('rate')
@@ -896,16 +990,20 @@ def drift_note(av):
          f"{'behind' if off > 0 else 'ahead of'} the video")
     if rate is not None:
         s += f", and the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night"
+    if line is not None:
+        s += f" (the line of that host is {line:g} s)"
     return s + (f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart"
                 " (the browser's player cannot sync them)")
 
 
-def drift_warnings(rows):
+def drift_warnings(rows, floors=None):
     """-> the devices whose A/V drift is heading for a black tile, before it is black (owner 2026-12-01).
 
     The night already reads the offset of every capture; this says which of them are drifting, so the owner hears it
-    while the tile still plays instead of after it went black. A device is warned when its offset is already above
-    the warning line, or when it grows faster than the rate line (it crosses the drift line inside the night)."""
+    while the tile still plays instead of after it went black. A device is warned when its offset is above the line of
+    its host (that host's own jitter, owner 2026-12-01: the noise floor), or when it grows faster than the rate line
+    (it crosses the drift line inside the night)."""
+    floors = floors if floors is not None else {}
     devices = []
     for r in rows or []:
         av = r.get('av') or {}
@@ -913,7 +1011,8 @@ def drift_warnings(rows):
         if off is None:
             continue
         rate = av.get('rate')
-        near = abs(off) >= AV_WARN_SECONDS
+        line = warn_line(r.get('host'), floors)
+        near = abs(off) >= line
         fast = rate is not None and abs(rate) >= AV_WARN_RATE
         if not (near or fast):
             continue
@@ -923,11 +1022,14 @@ def drift_warnings(rows):
         if fast:
             why.append(f"the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night")
         devices.append({'host': r.get('host'), 'device': r.get('device'), 'name': r.get('name'),
-                        'offset': off, 'rate': rate,
+                        'offset': off, 'rate': rate, 'line': round(line, 3),
                         'warning': ('the host republishes the audio off the video: ' + ' and '.join(why)
                                     + f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart")})
     return {'count': len(devices), 'offset_threshold': AV_WARN_SECONDS, 'rate_threshold_sph': AV_WARN_RATE,
-            'drift_threshold': AV_DRIFT_SECONDS, 'devices': devices}
+            'drift_threshold': AV_DRIFT_SECONDS, 'noise_factor': AV_NOISE_FACTOR,
+            'lines': {h: round(warn_line(h, floors), 3) for h in floors},
+            'floors': {h: round(f, 4) for h, f in floors.items()},
+            'devices': devices}
 
 
 def delta_since_last_night(rows, today):
@@ -990,6 +1092,70 @@ def summary(rows):
             'by_kind': by}
 
 
+def night_section(rep, day):
+    """-> the night's history section, in the doc's format (the nightly history, owner 2026-12-01).
+
+    The history was missing four nights (2026-11-28 to 2026-12-01): the numbers were in the reports, and writing
+    them into the doc was left to the session that ran the night. The night writes its own section now, so the
+    history never needs a manual backfill."""
+    s = rep.get('summary') or {}
+    t = rep.get('tiles') or {}
+    cov = t.get('coverage') or {}
+    hosts = rep.get('hosts') or {}
+    rows = rep.get('streams') or []
+    ok = sum(1 for r in rows if r.get('status') in rc.OK_STATES)
+    replaced = sum(1 for r in rows if str(r.get('action') or '').startswith('replaced'))
+    rolled = sum(1 for r in rows if str(r.get('action') or '').startswith('rolled_back'))
+    cams = sum(1 for r in rows if 'camera down' in str(r.get('action') or ''))
+    capc = {}
+    for r in rows:
+        k = r.get('capture', 'unknown')
+        capc[k] = capc.get(k, 0) + 1
+    errs = rep.get('errors') or []
+    inv = 'no inventory error' if not errs else f"{len(errs)} inventory error(s)"
+    out = [f"### Night of {day} ({rep.get('mode')}, run by the nightly session)", '',
+           f"{s.get('streams', 0)} streams checked, **{ok} ok, {s.get('down', 0)} down**, {replaced} replaced, "
+           f"{rolled} rolled back, {cams} cameras down, {s.get('unverified', 0)} unverified. "
+           f"{hosts.get('walked', 0)} hosts walked, {hosts.get('read', 0)} read, **{inv}**.", '',
+           f"- What the app shows (tile snapshots): {json.dumps(capc)}.", '']
+    if t.get('status') == 'skipped':
+        out += [f"- The browser layer did not run: {t.get('why')}", '']
+    else:
+        out += [f"- The browser layer: {cov.get('cards_seen', 0)} card(s) of {cov.get('pages_walked', 0)} page(s) "
+                f"walked, {t.get('checked', 0)} tiles checked, {t.get('playing', 0)} play, "
+                f"{t.get('not_playing', 0)} do not, {t.get('no_video', 0)} card(s) without a live player (never "
+                "judged).", '']
+    broken = ['%s/%s (%s)' % (r['host'], r['device'], r.get('name') or 'a device')
+              for r in rows if (r.get('tile') or {}).get('plays') is False]
+    if broken:
+        out += ["- The tiles that do not play: " + ', '.join(broken) + " (the capture side's fault, nothing replaced).", '']
+    notes = ['%s/%s: %s' % (r['host'], r['device'], r['note']) for r in rows if r.get('note')]
+    if notes:
+        out += ['- The notes:'] + ['  - ' + n for n in notes] + ['']
+    dw = rep.get('drift') or {}
+    if dw.get('count'):
+        names = ', '.join('%s/%s' % (d['host'], d['device']) for d in dw.get('devices') or [])
+        out += [f"- The drift warning: {dw['count']} device(s) drift before their tile goes black ({names}).", '']
+    rk = rep.get('recheck') or {}
+    if rk.get('plan'):
+        why = f" ({rk['why']})" if rk.get('why') else ''
+        out += [f"- The re-check of the tiles that were black on {rk.get('since')}: {rk.get('checked', 0)} checked, "
+                f"{len(rk.get('recovered') or [])} play now, {len(rk.get('still_black') or [])} still black{why}.", '']
+    sug = rep.get('suggestions') or []
+    if sug:
+        out += ['- The empty slots (proposed, nothing applied):']
+        for x in sug:
+            out += [f"  - {x['host']}/{x['device']}: {x.get('name')} "
+                    f"(held for {x.get('held_nights', 1)} night(s))"]
+        out += ['']
+    d = rep.get('delta') or {}
+    if d:
+        out += [f"- The delta: since {d.get('since') or 'the last night'}: "
+                f"{len(d.get('newly_broken') or [])} newly broken, {len(d.get('recovered') or [])} recovered, "
+                f"{len(d.get('still_broken') or [])} still black.", '']
+    return '\n'.join(out)
+
+
 def main(argv):
     # A real parser: an unknown flag used to be ignored and the night ran anyway (bug: `--help` ran a
     # dry pass and overwrote the day's live report). Now `--help` prints the usage and exits, and an
@@ -1012,6 +1178,13 @@ def main(argv):
     day = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
     with open(report_path(day, mode), 'w') as f:
         f.write(rc.redact(json.dumps(rep, indent=2)))
+    # The night's history section (owner 2026-12-01): the night writes it, so the history never needs a manual
+    # backfill (it was missing four nights in a row).
+    os.makedirs(STATE, exist_ok=True)
+    night_path = os.path.join(STATE, f'night-{day}.md')
+    with open(night_path, 'w', encoding='utf-8') as f:
+        f.write(night_section(rep, day) + '\n')
+    print(f"the night's history section: {night_path}")
     print(f"mode={mode}\n" + rc.table([{**r, 'status': f"{r['status']} -> {r['action']}"} for r in rep['streams']]) + ''.join(f'\nERROR {e}' for e in rep['errors']))
     s = rep['summary']
     print(f"{s['streams']} streams, {s['down']} down, {s['no_source']} without a source, {s['not_managed']} not managed,"

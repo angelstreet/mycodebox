@@ -162,7 +162,8 @@ async function world({ devices, pool, leaseBusy = false, leaseMissing = false, l
     RTSP_CHECK_SERVERS: `envA=http://127.0.0.1:${server.address().port}`, RTSP_SETTLE_SECONDS: '0', RTSP_CONFIRM_SECONDS: '0', RTSP_API_RETRY_SECONDS: '0', RTSP_BLACK_RESAMPLE_SECONDS: '0',
     RTSP_SOURCE_LUMA_RESAMPLE_SECONDS: '0', RTSP_CHECK_SSH: 'h1=local', RTSP_LOOPBACK_HOSTS: 'h1',
     RTSP_INSTALL_VERIFY_SECONDS: '0', RTSP_TITLE_CHECK_SECONDS: '0', RTSP_TILE_RECHECK_SECONDS: '0',   // the night verifies what it installed: no wait in the tests
-    RTSP_CHANNEL_LISTS: path.join(dir, 'none.m3u') };   // never the iptv-org list online nor ~/virtualpytest: a test that wants a list sets its own
+    RTSP_CHANNEL_LISTS: path.join(dir, 'none.m3u'),      // never the iptv-org list online nor ~/virtualpytest: a test that wants a list sets its own
+    RTSP_PLAYWRIGHT_PATH: path.join(dir, 'no-playwright-here') };  // no browser in the tests: the sweep says it is skipped
   writeFileSync(path.join(dir, 'none.m3u'), '#EXTM3U\n');
   // the ssh alias must not run ssh in tests: the probe goes through a fake ssh that runs the command locally
   sh(dir, 'ssh', 'shift 5 2>/dev/null; eval "$*"');
@@ -1254,4 +1255,113 @@ test('the tile sweep says when it did not walk the whole grid (bug-81def50d)', (
   assert.equal(sweepCoverage({ pagesWalked: 5, pagesTotal: 5 }).status, 'ok', 'the whole grid was walked');
   assert.equal(sweepCoverage({ pagesWalked: 3, pagesTotal: null }).status, 'ok',
     'a grid with no pagination has no page to have missed');
+});
+
+test('the drift warning follows the noise floor of the host: a noisy host is not warned about (owner 2026-12-01)', async () => {
+  // The host normally jitters 0.4 s: its line is six times that, so 0.6 s is what this host always looks like, not a
+  // drift. A fixed line cried wolf on the hosts whose clock is noisy.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const ffprobe = sh(dir, 'ffprobe-noisy', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.600000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const prev = path.join(state, `report-${yesterday}.json`);
+  writeFileSync(prev, JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', capture: 'ok', av: { offset: 0.4 } }] }));
+  utimesSync(prev, new Date(Date.now() - 86400000), new Date(Date.now() - 86400000));   // the night before, 24 h ago
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  await py(REPLACE, [], E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.drift.floors.h1, 0.4, 'the floor of the host is what it showed the night before');
+  assert.equal(rep.drift.lines.h1, 2, 'the line of a noisy host is held at the max');
+  assert.equal(rep.drift.count, 0, `a host that jitters 0.4 s is not warned about at 0.6 s: ${JSON.stringify(rep.drift)}`);
+});
+
+test('the drift warning follows the noise floor of the host: a clean host is warned about earlier (owner 2026-12-01)', async () => {
+  // The host normally jitters 0.016 s (mux jitter): its line is 0.1 s, so 0.2 s is already worth saying, where the
+  // old fixed line of 0.5 s said nothing.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const ffprobe = sh(dir, 'ffprobe-clean', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.200000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const prev = path.join(state, `report-${yesterday}.json`);
+  writeFileSync(prev, JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', capture: 'ok', av: { offset: 0.016 } }] }));
+  utimesSync(prev, new Date(Date.now() - 86400000), new Date(Date.now() - 86400000));
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  await py(REPLACE, [], E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.drift.lines.h1, 0.1, 'a clean host is warned about from 0.1 s');
+  assert.equal(rep.drift.count, 1, `the drift is warned about: ${JSON.stringify(rep.drift)}`);
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.match(one.note, /the line of that host is 0\.1 s/, one.note);
+});
+
+test('the re-check of last night\'s black tiles runs even without the full sweep (owner 2026-12-01)', async () => {
+  // A recovery was read on no night at all, because the re-check waited for the full sweep. It is a handful of cards:
+  // it runs on every night, and without a browser it says why instead of staying silent.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  writeFileSync(path.join(state, `report-${yesterday}.json`), JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', name: 'BFM2', capture: 'black' }] }));
+  await py(REPLACE, [], w.E);          // no --tiles: the night does not sweep the whole grid
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.deepEqual(rep.recheck.plan.map((p) => `${p.host}/${p.device}`), ['h1/DEVICE1'],
+    'the tile that was black last night is the one that is re-checked');
+  assert.match(rep.recheck.why, /playwright is not installed/, 'the re-check ran and says why it could not read the tiles');
+});
+
+test('the night writes its own history section (owner 2026-12-01)', async () => {
+  // The history was missing four nights in a row: the numbers were in the reports and writing them into the doc was
+  // left to the session that ran the night. The night writes its section now.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const day = new Date().toISOString().slice(0, 10);
+  await py(REPLACE, [], w.E);
+  const night = path.join(w.state, 'rtsp-nightly', `night-${day}.md`);
+  w.close();
+  assert.ok(existsSync(night), 'the night wrote its section');
+  const txt = readFileSync(night, 'utf8');
+  assert.match(txt, new RegExp(`^### Night of ${day}`), txt.slice(0, 200));
+  assert.match(txt, /1 streams checked, \*\*1 ok, 0 down\*\*/, txt.slice(0, 400));
+  assert.match(txt, /What the app shows \(tile snapshots\)/, txt);
+});
+
+test('the proposal says how long the slot held the same channel (owner 2026-12-01)', async () => {
+  // The owner sees at a glance a proposal that never moves: the row says how many consecutive nights the channel it
+  // proposes has been proposed for that slot.
+  const inf = (name, group, url) => `#EXTINF:-1 tvg-id="${name.replace(/\W/g, '')}.fr" group-title="${group}",${name}\n${url}\n`;
+  const w = await world({ pool: POOL, devices: { DEVICE1: { ...dev('', ''), DEVICE_MODEL: 'rtsp_video' } } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  writeFileSync(path.join(dir, 'repo.m3u'), '#EXTM3U\n'
+    + inf('Kept FM (720p)', 'Music', 'https://cdn.example/good/kept.m3u8')
+    + inf('Other FM (720p)', 'Music', 'https://cdn.example/dead/other.m3u8'));   // only the first one plays
+  w.E.RTSP_CHANNEL_LISTS = path.join(dir, 'repo.m3u');
+  const day = new Date().toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const row = { host: 'h1', device: 'DEVICE1', kind: 'no_source', status: 'no_source', capture: 'ok',
+    suggestion: { name: 'Kept FM (720p)', url: 'https://cdn.example/good/kept.m3u8', probed: 'ok', from: 'h1' } };
+  for (const back of [1, 2]) {
+    const d = new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+    writeFileSync(path.join(state, `report-${d}.json`), JSON.stringify({ mode: 'live', streams: [row] }));
+  }
+  const r = await py(REPLACE, [], w.E);
+  const repPath = path.join(state, `report-${day}.json`);
+  assert.ok(existsSync(repPath), `the night wrote its report: ${r.stdout}\n${r.stderr}`);
+  const rep = JSON.parse(readFileSync(repPath, 'utf8'));
+  w.close();
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.equal(one.suggestion.url, 'https://cdn.example/good/kept.m3u8', 'the channel that plays is proposed');
+  assert.equal(one.suggestion.held_nights, 2, 'the row says for how many nights that slot held the same channel');
 });
