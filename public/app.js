@@ -3636,6 +3636,8 @@ function mountPanel() {
     target: () => ({ phone: phoneView.matches, width: innerWidth, mode: state.mode, active: state.active && state.sessions.some((s) => s.name === state.active) ? state.active : null,
       gridNames: [...els.gridPane.querySelectorAll(':scope > .cell')].map((c) => c.dataset.session), reading: state.reading }),
     onJump: jumpToPromptIn,
+    asks: (session) => (state.ownerAsks || []).filter((q) => (q.session || '').replace(/^manager:/, '') === session),
+    onAsk: (session, q) => openAtQuestion(session, [q]),
     openFile: (session, path) => openFilePanel({ session, path }),
     label: displayName,
   });
@@ -5989,7 +5991,7 @@ async function pollOwnerAsks() {
     state.ownerAsksKey = key; state.ownerAsks = j.asks || [];
     els.attention.dataset.key = '';   // force the strip to redraw
     renderAll();   // the manager's dot and the filter counts follow its open questions
-    renderAttention(); renderSummary();
+    renderAttention(); renderSummary(); sidePanel?.asksChanged();
   } catch { /* offline: keep what we had */ }
 }
 setInterval(pollOwnerAsks, 15000);
