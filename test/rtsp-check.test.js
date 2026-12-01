@@ -1220,3 +1220,23 @@ test('a healthy capture is not warned about: the offset of mux jitter says nothi
   assert.equal(rep.drift.count, 0, `mux jitter is not a drift: ${JSON.stringify(rep.drift)}`);
 });
 
+test('the night re-checks the tiles that were black the night before (owner 2026-12-01)', async () => {
+  // On 2026-12-01 one of the two black tiles had recovered while two others had gone black: a recovery has to be
+  // read, not guessed. The night names the tiles of the last night that were black and opens them again.
+  const w = await world({ pool: POOL, devices: {
+    DEVICE1: dev('a', 'rtsp://test.example/good-pub'), DEVICE2: dev('b', 'rtsp://test.example/good-pub') } });
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  writeFileSync(path.join(state, `report-${yesterday}.json`), JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', capture: 'black' }, { host: 'h1', device: 'DEVICE2', capture: 'ok' }] }));
+  await py(REPLACE, [], w.E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.recheck.since, `report-${yesterday}.json`);
+  assert.deepEqual(rep.recheck.plan.map((p) => `${p.host}/${p.device}`), ['h1/DEVICE1'],
+    'the tile that was black last night is the one that is re-checked');
+  assert.equal(rep.recheck.plan[0].state, 'black');
+});
+

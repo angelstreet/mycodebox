@@ -345,6 +345,13 @@ old ffmpeg command keeps running. Check `journalctl -u vpt-stream` for the new l
 else restart it under the lease: `vpt-lease run node1-vpt <host> --kind host -- ...` with `systemctl restart vpt-stream`
 over ssh, or the server's `/server/system/controlHostService` (what `rtsp_replace.py` uses) for a host ssh does not reach.
 
+**The re-check of the tiles that were black the night before (owner, 2026-12-01).** A black tile that plays again the next
+night is a fact the night should read, not guess: on 2026-12-01 one of the two black tiles had recovered while two
+others had gone black. The night now reads the black and broken tiles of the **last night's report** and opens those
+cards again in the browser (a second, short sweep of those cards only). The report carries a `recheck` block — the tiles
+it re-checked (`plan`), how many of them play now (`recovered`) and how many are still black (`still_black`) — and the
+row of a device that was black last night carries the new verdict (`tile_recheck`).
+
 ## Schedule and mode
 
 `rtsp-nightly.timer`: **05:45 UTC** daily (`Persistent=true`). After the nightly fleet validation (leases 23:58, runs from 00:30, morning

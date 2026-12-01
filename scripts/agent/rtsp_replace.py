@@ -397,6 +397,30 @@ def run(mode, timeout=10, tiles=False):
              if cap.get('capture') == 'ok' and cap.get('luma') is not None and cap['luma'] < rc.BLACK_LUMA]
     tiles_block = rc.tile_sweep(entries, servers, enabled=tiles, evidence_dir=evidence_dir, proof=proof)
     verdicts = rc.tile_verdicts(tiles_block, entries)
+    # The re-check of the tiles that were black the night before (owner 2026-12-01): a short second sweep of those
+    # cards only, so a recovery is read and not guessed (on 2026-12-01 one of the two black tiles had recovered
+    # while two others had gone black).
+    recheck = {'since': None, 'plan': [], 'checked': 0, 'playing': 0, 'recovered': [], 'still_black': [], 'why': None}
+    recheck_verdicts = {}
+    prev_path, prev_rows = previous_report(today)
+    plan = black_tiles_of(prev_rows)
+    recheck['plan'] = plan
+    if prev_path:
+        recheck['since'] = os.path.basename(prev_path)
+    if plan and tiles:
+        names = [p['name'] for p in plan if p.get('name')]
+        if names:
+            blk2 = rc.tile_sweep(entries, servers, enabled=True, evidence_dir=None, proof=[], only=names)
+            recheck['why'] = blk2.get('why')
+            recheck_verdicts = rc.tile_verdicts(blk2, entries)
+            for p in plan:
+                v = recheck_verdicts.get((p['host'], p['device']))
+                if not v or not isinstance(v.get('plays'), bool):
+                    continue
+                p['plays'] = v['plays']
+                (recheck['recovered'] if v['plays'] else recheck['still_black']).append(f"{p['host']}/{p['device']}")
+            recheck['checked'] = sum(1 for p in plan if 'plays' in p)
+            recheck['playing'] = len(recheck['recovered'])
 
     def choose(e, exclude=()):
         """The source this device could get tonight: the same channel under a new URL, else another channel of the
@@ -441,6 +465,11 @@ def run(mode, timeout=10, tiles=False):
         if tile:
             row['tile'] = tile
         tile_bad = bool(tile) and tile.get('plays') is False
+        # The re-check of the night before (owner 2026-12-01): this tile was black last night, and this is what the
+        # browser says about it now.
+        rc2 = recheck_verdicts.get((e['host'], e['device']))
+        if rc2:
+            row['tile_recheck'] = rc2
         av = cap.get('av')
         if av and av.get('offset') is not None:
             # The drift rate: how fast the offset grows since the last night (the capture side republishes with a
@@ -677,7 +706,7 @@ def run(mode, timeout=10, tiles=False):
         for e, s, row in installed:
             journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     return {'mode': mode, 'streams': rows, 'errors': errors, 'hosts': hosts, 'pool': pool_state, 'tiles': tiles_block,
-            'suggestions': suggestions, 'drift': drift_warnings(rows),
+            'suggestions': suggestions, 'drift': drift_warnings(rows), 'recheck': recheck,
             'delta': delta_since_last_night(rows, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'))}
 
 
@@ -729,6 +758,19 @@ def row_state(row):
     if tile.get('plays') is False:
         return 'broken'
     return 'ok'
+
+
+def black_tiles_of(rows):
+    """-> the tiles that were black or broken in those rows (the re-check of the night before, owner 2026-12-01).
+
+    A tile that was black last night is opened again tonight, so a recovery is read and not guessed: on 2026-12-01
+    one of the two black tiles had recovered while two others had gone black."""
+    out = []
+    for r in rows or []:
+        state = row_state(r)
+        if state in ('black', 'broken'):
+            out.append({'host': r.get('host'), 'device': r.get('device'), 'name': r.get('name'), 'state': state})
+    return out
 
 
 def previous_report(today):
@@ -1006,6 +1048,15 @@ def main(argv):
         print(f"a/v drift warning: {dw['count']} device(s) drift before their tile goes black")
         for d in dw.get('devices') or []:
             print(f"  {d['host']}/{d['device']} - {d['warning']}")
+    # The re-check of the tiles that were black the night before (owner 2026-12-01): a recovery is read, not guessed.
+    rk = rep.get('recheck') or {}
+    if rk.get('checked'):
+        print(f"re-check of the tiles that were black on {rk.get('since')}: {rk['checked']} checked,"
+              f" {len(rk.get('recovered') or [])} play now, {len(rk.get('still_black') or [])} still black")
+        for name in rk.get('recovered') or []:
+            print(f"  {name} - plays now")
+        for name in rk.get('still_black') or []:
+            print(f"  {name} - still black")
     tb = rep.get('tiles') or {}
     # The cards that carry no live player (a drone, a PC screen) are named apart: they are not stream tiles.
     extra = (f", {tb.get('no_video', 0)} card(s) without a live player (not stream tiles)"

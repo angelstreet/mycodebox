@@ -36,10 +36,12 @@ async function readStdin() {
 }
 
 const payload = JSON.parse((await readStdin()) || '{}');
-const { app, token, servers = [], platformServers = [], perCardTimeoutMs = 8000, budgetSeconds = 1800, evidenceDir = null, proof: proofList = [] } = payload;
+const { app, token, servers = [], platformServers = [], perCardTimeoutMs = 8000, budgetSeconds = 1800, evidenceDir = null, proof: proofList = [], onlyNames = [] } = payload;
 // the tiles whose frame is kept even when they play (the night's rows need the proof: a dark snapshot, a live video)
 const proofTiles = new Set((proofList || []).map((p) => `${p.host}/${p.capture}`));
 const proof = { has: (key) => proofTiles.has(key) };
+// The re-check of the tiles that were black the night before (owner 2026-12-01): only these cards are opened.
+const only = new Set((onlyNames || []).map((n) => String(n || '').trim()).filter(Boolean));
 const req = createRequire(import.meta.url);
 let chromium;
 try {
@@ -152,6 +154,7 @@ for (const srv of servers) {
       for (let i = 0; i < names.length; i++) {
         const name = names[i];
         if (!name) continue;
+        if (only.size && !only.has(name)) continue;   // the re-check opens only the tiles it was asked about
         if (Date.now() > deadline) { out.not_checked.push({ name, why: "the sweep's time budget ran out" }); continue; }
         const card = page.locator('.MuiCard-root').nth(i);
         let r = null;
