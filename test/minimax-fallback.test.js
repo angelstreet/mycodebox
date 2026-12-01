@@ -107,6 +107,14 @@ test('three failures in a row pause the fallback; a missing binary is an error, 
   assert.equal(none.skipped, 'mcode without lightweight mode', 'a binary that cannot be probed is refused');
 });
 
+test('a plan usage limit pauses the fallback at once, not after three failures (2026-12-01)', async () => {
+  const d = decider('fail');   // the fake prints "plan usage limit reached"
+  assert.ok((await d.choice(BODY)).error);
+  const n = calls().length;
+  assert.match((await d.choice(BODY)).error, /paused/);
+  assert.equal(calls().length, n, 'no process started after the first limit error');
+});
+
 // ---- the manager: credits down -> fallback; switch off; cap; a 402 found by the call itself ----
 let primary = 0, primaryMode = 'ok';
 const srv = http.createServer((req, res) => {

@@ -26,6 +26,8 @@ export const CLAUDE_FALLBACK_MODEL = 'claude-haiku-5-5';
 export const CLAUDE_FALLBACK_TIMEOUT_MS = 45000;   // `claude -p` start-up plus a short answer: the 20 s MiniMax limit timed out 10% of calls
 const MAX_CONFIDENCE = 0.95;   // a self-reported confidence from a cheaper path never reaches certainty
 const MAX_OUT = 200000;
+export const LIMIT_RE = /usage limit reached/i;
+export const LIMIT_PAUSE_MS = 30 * 60e3;
 
 // the final text of an `mcode exec --output-format stream-json` run (0.6.3 and 0.6.5 shapes, docs/v2/RUNTIME_FORMATS.md) or an error message
 export function parseExecOutput(stdout) {
@@ -108,7 +110,10 @@ export function createFallbackDecider(opts = {}) {
         if (done) return; done = true; clearTimeout(timer); busy = false;
         if (child?.pid) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* group already gone */ } }   // reap anything it started
         if (root) { try { rmSync(root, { recursive: true, force: true }); } catch { /* best effort */ } }
-        if (r.error) { fails += 1; if (fails >= 3) { downUntil = Date.now() + 10 * 60e3; fails = 0; } } else fails = 0;
+        // The plan itself is exhausted ("Token Plan usage limit reached", 2026-12-01: 16 more calls went into it between 07:19 and 09:55): every
+        // further call fails and is billed against the window, so stop for 30 min at once instead of after three failures and 10 min.
+        if (r.error && LIMIT_RE.test(r.error)) { downUntil = Date.now() + LIMIT_PAUSE_MS; fails = 0; }
+        else if (r.error) { fails += 1; if (fails >= 3) { downUntil = Date.now() + 10 * 60e3; fails = 0; } } else fails = 0;
         resolve({ ...r, ms: Date.now() - started });
       };
       try {
