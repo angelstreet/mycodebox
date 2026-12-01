@@ -60,6 +60,7 @@ Origin checks protect browser requests but are not user authentication. Any allo
 | "Disk full" answer for a failed send or upload (507 `disk_full`) | `disk-error.js`, `server.js`, `public/app.js` (`sendError`) |
 | Disk-space safety policy (banner, 409 `disk_low`, top consumers) | `disk-guard.js`, `server.js` (`GET /api/disk`, the start/resume refusals), `orchestration/worktrees.js` (`admission`), `orchestration/goal-loop.js` (the `disk_low` wait) | `test/disk-guard.test.js`, `test/disk-guard-server.test.js` |
 | OpenCode agent: free models, key, config | `scripts/opencode-agent`, `opencode-config.js`; screen rules in `pane-state.js` and `send-journal.js` `opencodeBox` | `test/opencode.test.js` |
+| "Open" on a Needs-you item: jump to where the question was asked | `public/ask-place.js`, `public/app.js` `openAtQuestion` | `test/ask-place.test.js` |
 | New session dialog (model picker, first prompt, project filter, last choice preselected) | `public/app.js` `openNewSession`, `new-session.js`, `dirs-scan.js` (project list scan), `server.js` (`createSession`, `GET /api/new-session/models`, `POST /api/new-session/name`) | `test/new-session.test.js`, `test/dirs-scan.test.js` |
 | Project of a session whose folder was deleted (merged worktree) | `cwd-gone.js`, `server.js` `gitInfo` | `test/cwd-gone.test.js` |
 | Repo / branch / dirty / project in the session list (display only, re-read every 30 s) | `git-info.js`, `server.js` `getMeta` | `test/git-info.test.js` |
