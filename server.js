@@ -209,6 +209,7 @@ import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
+import { MINIMAX_RECORDS, readMinimaxLog, minimaxSessionFiles } from './minimax-log.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
 import { readViewFile } from './file-view.js';
 import { uploadTarget } from './upload-kind.js';
@@ -497,6 +498,7 @@ const transcriptShared = createFileCache({ stat });
 const panelReader = createPanelReader();   // the single card's right panel: prompts, files, links (session-panel.js)
 const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
 const codexReader = createConversationReader(CODEX_RECORDS);
+const minimaxReader = createConversationReader(MINIMAX_RECORDS);   // a MiniMax session's own messages.jsonl (minimax-log.js)
 
 const lastSendAt = new Map();    // session -> ms epoch
 let lastSend;                    // the same, kept across restarts for the summary reminder's hold (last-send.js)
@@ -648,6 +650,17 @@ async function codexLogOf(session) {
   const pane = (await listPanes()).get(session);
   const codex = await codexIn(session, pane, await processTable(), lines);
   return codex?.file ? { file: codex.file, lines } : null;
+}
+
+// A MiniMax session's own file, when its text is on that pane (minimax-log.js): { file, lines } else null (the reader then reads the terminal).
+async function minimaxLogOf(session) {
+  if ((latest || lastPolled)?.status?.[session]?.agent !== 'minimax') return null;
+  const lines = plainLines(await capturePaneShared(session));
+  const pane = (await listPanes()).get(session);
+  const mm = minimaxOfPane(pane?.pid || 0, await processTable(), pane?.cwd || HOME);
+  if (!mm) return null;
+  const file = await findMinimaxLog({ key: `${session}|${mm.pid}|${await processStart(mm.pid)}`, cwd: mm.cwd, screen: lines.join('\n') }).catch(() => null);
+  return file ? { file, lines } : null;
 }
 
 // The Codex of a session with the log proven to be its own: the one lookup of the reader, the usage line and resume.
@@ -3006,6 +3019,7 @@ const claudeIndex = createClaudeIndex({ dir: process.env.CLAUDE_SESSIONS_DIR || 
 // Codex keeps one rollout per session under ~/.codex/sessions/YYYY/MM/DD (no per-pane file); CODEX_SESSIONS_DIR overrides the root.
 const codexSessionsDir = process.env.CODEX_SESSIONS_DIR || join(homedir(), '.codex', 'sessions');
 const findCodexLog = createCodexLogFinder({ list: (cwd) => codexRolloutsOf(codexSessionsDir, cwd), store: join(STATE_DIR, 'codex-logs.json') });
+const findMinimaxLog = createCodexLogFinder({ list: () => minimaxSessionFiles(), read: readMinimaxLog, store: join(STATE_DIR, 'minimax-logs.json') });
 const parking = createParking({
   file: join(STATE_DIR, 'parked-sessions.json'),
   tmux: {
@@ -3800,6 +3814,8 @@ async function handleHttp(req, res) {
         if (menu >= 0) text += menuBlock(log.lines, menu, end);   // an open question is only on the terminal
         if (text) return send(text, 'codex-log', max ? { partial } : {});
       }
+      const mlog = await minimaxLogOf(session);
+      if (mlog) { const text = await minimaxReader.read(mlog.file, max ? { maxChars: max } : {}); if (text) return send(text, 'minimax-log', max ? { partial: text.length >= max } : {}); }
       const lines = plainLines(await capturePaneShared(session));
       return send(transcriptOf(lines, bodyEnd(lines)), 'pane');
     } catch (e) {

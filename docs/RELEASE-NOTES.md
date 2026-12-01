@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The chat reader shows a MiniMax session's conversation, not its terminal (owner 2026-12-01)** — a MiniMax card showed the raw screen ("Loading 12min44s ... Alt+Enter queue") in the reader because only Claude and Codex sessions had a file to read. The reader now reads mcode's own session file, found by the text on the pane (the Codex way) and kept through restarts; prompts, replies and tool lines show, spinner and dock text do not. Code: `minimax-log.js`; test `test/minimax-log.test.js` · area: reader
 - **The nightly RTSP drift warning follows the noise floor of the host (owner 2026-12-01)** — a fixed line cried wolf on the hosts whose clock is noisy and said too late on the clean ones; the line of a host is now its own jitter (what its devices showed the night before) times a factor, and the report says the floor and the line of every host · area: rtsp-nightly
 - **The nightly RTSP night re-checks last night's black tiles on every night (owner 2026-12-01)** — a recovery was read on no night at all, because the re-check waited for the full sweep; it is a handful of cards, so it runs on every night and opens the card by its title, which is not always the device's name · area: rtsp-nightly
 - **The nightly RTSP night writes its own history section (owner 2026-12-01)** — the history of the nights was missing four nights in a row because the numbers had to be re-typed by hand; the night now writes its own section, in the doc's format, next to its report · area: rtsp-nightly
