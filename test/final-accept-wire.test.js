@@ -10,6 +10,7 @@ import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
+import { NEXT_MESSAGE } from './helpers/stand-in.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -32,16 +33,15 @@ test('server: accept_final on the manager send keeps the session quiet, a later 
   const socket = `finalwire${process.pid}`, tmuxBin = join(bin, 'tmux');
   reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
-  // each message typed to the stand-in agent starts a turn; it works for 4 s and ends on a question for the owner that names the turn. Like a real
-  // agent it takes a message of several lines as one: a turn per line ran a harness notice past the pauses below, over the stop under test
+  // each message typed to the stand-in agent starts a turn; it works for 4 s and ends on a question for the owner that names the turn (helpers/stand-in.js)
   const turns = join(base, 'turns');
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
+${NEXT_MESSAGE}
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
 n=0
 box
-while read -r line; do
+while next_message; do
   [ -z "$line" ] && continue
-  while read -r -t 1 more; do line="$line $more"; done
   echo start >> '${turns}'
   n=$((n+1))
   clear

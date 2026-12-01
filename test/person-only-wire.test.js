@@ -10,6 +10,7 @@ import { createServer } from 'node:net';
 import { tmp } from './helpers-tmp.js';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
+import { NEXT_MESSAGE } from './helpers/stand-in.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -100,6 +101,7 @@ test('server: an automatic send to a pane at a permission prompt waits in the qu
   const kidLog = join(base, 'kid.log'), leadLog = join(base, 'lead.log'), flag = join(base, 'menu');
   // lead: a permission menu while the flag file exists (checked twice a second), else an empty box; kid: any line ends its turn on a needs-owner stop
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
+${NEXT_MESSAGE}
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
 menu() { printf '● I will run the deploy.\\n\\n Bash command\\n   ./deploy.sh --prod\\n\\n Do you want to proceed?\\n   1. Yes\\n ❯ 2. Yes, and don'"'"'t ask again for ./deploy.sh commands\\n   3. No, and tell Claude what to do differently (esc)\\n'; }
 if [ "$2" = lead ]; then
@@ -110,7 +112,7 @@ if [ "$2" = lead ]; then
   done
 fi
 box
-while read -r line; do
+while next_message; do
   [ -z "$line" ] && continue
   printf '%s\\n' "$line" >> "$1"
   clear

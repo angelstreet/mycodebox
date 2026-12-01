@@ -14,6 +14,7 @@ import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
+import { NEXT_MESSAGE } from './helpers/stand-in.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -46,10 +47,11 @@ test('server: a spawned session asks its live spawner, never the owner or the ma
   const kidLog = join(base, 'kid.log'), leadLog = join(base, 'lead.log');
   // one stand-in agent: $1 = the file of what was typed into it; kid's turns: 1 and 3 end needs-owner, 2 lists suggestions; lead only listens
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
+${NEXT_MESSAGE}
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
 n=0
 box
-while read -r line; do
+while next_message; do
   [ -z "$line" ] && continue
   printf '%s\\n' "$line" >> "$1"
   [ "$2" = listen ] && continue
@@ -156,10 +158,11 @@ test('server: a starter that does not answer, a restart and a failed delivery: t
   writeFileSync(tmuxBin, `#!/bin/sh\nif [ -f ${failFlag} ] && [ "$1" = send-keys ] && echo "$*" | grep -q lead; then echo "no pane" >&2; exit 1; fi\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   const kidLog = join(base, 'kid.log'), leadLog = join(base, 'lead.log');
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
+${NEXT_MESSAGE}
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
 n=0
 box
-while read -r line; do
+while next_message; do
   [ -z "$line" ] && continue
   printf '%s\\n' "$line" >> "$1"
   [ "$2" = listen ] && continue

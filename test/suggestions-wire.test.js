@@ -14,6 +14,7 @@ import { hashToken } from '../lease-routes.js';
 import { waitServer } from './helpers/wait-server.js';
 import { dashboardHeaders } from './helpers/dashboard.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
+import { NEXT_MESSAGE } from './helpers/stand-in.js';
 
 const MAC = 'tok-wire-0123456789abcdef';   // leak-scan: allow (fake test token)
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,10 +35,11 @@ test('server: a listed suggestion keeps a done session out of done; only the own
   // every typed line is echoed to a file; the first turn ends on a list above a done line, later turns on a plain done line
   const got = join(base, 'typed.log');
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
+${NEXT_MESSAGE}
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
 n=0
 box
-while read -r line; do
+while next_message; do
   [ -z "$line" ] && continue
   printf '%s\\n' "$line" >> ${got}
   case "$line" in *mycodebox:*) continue;; esac
