@@ -1103,7 +1103,10 @@ def night_section(rep, day):
     cov = t.get('coverage') or {}
     hosts = rep.get('hosts') or {}
     rows = rep.get('streams') or []
-    ok = sum(1 for r in rows if r.get('status') in rc.OK_STATES)
+    # the ok streams of the report: a device the nightly does not manage (a YouTube device) is not one of them, and
+    # a stream that could not be probed is not ok either
+    ok = sum(1 for r in rows if r.get('status') in rc.OK_STATES
+             and r.get('status') not in ('not_managed', 'unverified'))
     replaced = sum(1 for r in rows if str(r.get('action') or '').startswith('replaced'))
     rolled = sum(1 for r in rows if str(r.get('action') or '').startswith('rolled_back'))
     cams = sum(1 for r in rows if 'camera down' in str(r.get('action') or ''))
