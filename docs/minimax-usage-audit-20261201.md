@@ -65,3 +65,22 @@ not done by this audit). Nothing was paused here.
 
 Not verified: that the player's calls count against the same plan window as the sessions (the plan text says Flash is on the flat plan; the early limit hit
 fits it but is not proof). Next check: after the pause, compare the window's fill on a day with and without the three phones.
+
+## Done (2026-12-01, owner answer to Q370: "only keep S21x + tab")
+
+Paused with the MCP tool `pause_deployment` (nothing deleted), checked with `list_deployments` afterwards: only **Tab** (c6381488, vpt-mf1/device8) and
+**albin** (889e2b86, vpt-nipogi/device50) are still `active`.
+
+| Phone | Deployment id | Was | Now |
+|---|---|---|---|
+| Galaxy A57 (vpt-pi3/device6) | 407bc491-5a4c-4186-baab-4e217ed93b79 | active, `30 */2 * * *` | paused; it has no `coc-run-lease` timer |
+| S7 (vpt-pi1/device6) | 8818f0e9-a58c-4d5c-90a2-e17767c2f7dd | active, `50 */2 * * *` | paused; `coc-run-lease.timer` already disabled and inactive |
+| Galaxy A52 (vpt-mf1/device7) | 0bcc4212-3e96-4fdd-aa3c-d52724fac41f | active, `10 */2 * * *` | paused; `coc-run-lease-a52.timer` already disabled and inactive |
+
+No lease was claimed: pausing a schedule does not touch a device. The A52's 10:10 run still held its own scheduled-deployment lease (86f17fbb, 9 min left) and ends by itself.
+The timers of S7 and A52 were already off, so no `systemctl` change was needed. Tab and albin and their timers were not touched.
+
+Re-enable (one phone at a time; the owner decides): MCP `resume_deployment` with the deployment id above (call at `https://rpitest.angelstreet.io/server/mcp`,
+key `MCP_SECRET_KEY` from `~/virtualpytest/.env`, never printed); for S7 and A52 also `systemctl --user enable --now coc-run-lease.timer` /
+`coc-run-lease-a52.timer`. Expected effect: about 1 850 Flash calls a day off the plan (the three phones were 72 % of the player's steps).
+Check tomorrow: the 05:00 to 10:00 UTC window should no longer fill before 10:00.
