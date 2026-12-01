@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A cloud session also starts when the local copy is a little behind** — a start was refused whenever a change had just been merged; now only unpushed local work stops it. · area: cloud
+
 - **Starting a cloud session from New session works** — the dashboard could not find the claude program, so every start waited two minutes and failed with a misleading message. It now finds it, and if a start does fail it stops at once and says why. · area: cloud
 
 - **The cloud tick box in New session is dark** — it was a white box; it now uses the dialog's colours, and its label is just "cloud". · area: dashboard

@@ -31,7 +31,10 @@ CLAUDE=${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}
 cd "$DIR"
 BR=$(git rev-parse --abbrev-ref HEAD)
 REM=$(git ls-remote origin "refs/heads/$BR" | cut -f1)
-[ "$REM" = "$(git rev-parse HEAD)" ] || { echo "cloud-start: $BR is not pushed as is (origin ${REM:-none}): git push -u origin $BR first" >&2; exit 1; }
+# A checkout only behind the pushed branch is fine (a merge just landed): the VM has everything it has. Local-only commits are not.
+HEAD_ID=$(git rev-parse HEAD)
+[ "$REM" = "$HEAD_ID" ] || { [ -n "$REM" ] && git fetch -q origin "$BR" 2>/dev/null && git merge-base --is-ancestor "$HEAD_ID" "$REM" 2>/dev/null; } \
+  || { echo "cloud-start: $BR is not pushed as is (origin ${REM:-none}): git push -u origin $BR first" >&2; exit 1; }
 STATE=${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"; tmux -L cloud-start kill-session -t "$name" 2>/dev/null || true' EXIT
 printf '%s' "$TASK" > "$tmp/task"

@@ -36,6 +36,9 @@ with `cloud-start`.
 such folder on its PATH, so until 2026-12-01 no start from the New session window worked), passes it no API key, and when
 `claude` quits without a session link it stops at once with what `claude` said.
 
+A checkout that is only behind its pushed branch starts (the VM gets the newer pushed code); one with commits that are not
+pushed is refused.
+
 ## How secrets stay out
 
 - **Nothing secret is in git.** `.env`, `certs/*.pem`, the state dir and logs are never tracked (AGENTS.md "never leak"),
