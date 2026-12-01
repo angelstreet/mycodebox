@@ -3170,6 +3170,8 @@ body.rows-folded .rows-toggle{ width:24px; height:22px; margin:2px 8px; }
 .needslist .nlhead span{ color:var(--ink-3); font-size:12px; }
 .needslist .nlopen{ margin-left:auto; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:7px; padding:3px 10px; font:inherit; font-size:12px; cursor:pointer; }
 .needslist .nlstop{ color:var(--ink-2); white-space:pre-line; }
+.needslist .nldetail{ display:flex; flex-direction:column; gap:3px; white-space:normal; }
+.needslist .nld b{ color:var(--ink-3); font-weight:600; margin-right:4px; }
 .needslist .nlfilter{ margin-top:6px; padding:7px 4px; background:none; border:0; border-top:1px solid var(--line); color:var(--ink-2); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
 .needslist .nlfilter:hover{ color:var(--ink); }
 /* Integration view, readable (owner 2026-11-29): a sentence per request, the picked request with its steps */

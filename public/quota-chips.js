@@ -1,0 +1,24 @@
+// Top-bar quota chips (owner 2026-12-01): RunPod credit, and "full" for a plan with a used-up window. Pure strings; tested in node.
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const usd = (x) => `${x < 0 ? '-' : ''}$${Math.abs(x).toFixed(2)}`;
+export const RUNPOD_LOW_USD = 5;
+
+// Without a key it says "no key" (a known open item until the owner supplies one); '' before the first reading or after a failed first pull
+export function runpodChip(c) {
+  if (c?.noKey) return '<span class="qg" title="RunPod credit: no API key yet. Put RUNPOD_API_KEY in ~/.config/runpod/api.env on the box"><b>runpod</b><span class="qi na">no key</span></span>';
+  if (!c?.ok || c.balance == null) return '';
+  const lv = c.balance <= 0 ? 'crit' : c.balance <= RUNPOD_LOW_USD ? 'warn' : 'ok';
+  const tip = [`RunPod credit left ${usd(c.balance)}`, c.spendPerHr > 0 ? `spending ${usd(c.spendPerHr)} per hour${c.hoursLeft != null ? `, about ${Math.floor(c.hoursLeft)} h left` : ''}` : 'nothing running now', c.stale ? `not live: ${c.stale}` : ''].filter(Boolean).join(' · ');
+  return `<span class="qg" title="${esc(tip)}"><b>runpod</b><span class="qi ${lv}${c.stale ? ' old' : ''}">${usd(c.balance)}</span></span>`;
+}
+
+// A plan whose window is used up (100 %) is full, whatever its other windows say: "0 % 5h, 100 % wk" blocked the owner's Codex
+// while reading as free. Returns the chip, or '' when no window is at 100 %. An unlimited window never counts.
+export function fullPlanChip(windows, plan, now = Date.now()) {
+  const full = (windows || []).filter((w) => !w.unlimited && w.usedPercent != null && w.usedPercent >= 100);
+  if (!full.length) return '';
+  const resets = full.map((w) => (w.resetsAt ? w.resetsAt * 1000 : 0)).filter((t) => t > now);
+  const back = resets.length ? new Date(Math.max(...resets)).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '') : '';
+  const tip = `${plan}: ${full.map((w) => w.name).join(' and ')} used up${back ? `, back ${back}` : ''}`;
+  return `<span class="qi crit" title="${esc(tip)}">full${back ? `<small class="qback">until ${esc(back)}</small>` : ''}</span>`;
+}

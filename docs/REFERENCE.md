@@ -3502,6 +3502,7 @@ The quota button opens a centred dialog (`.sheet-back.center`, `.quota-sheet`), 
   file. Pulled at most every 15 min (the popup's **refresh** button sends `GET /api/api-credit?force=1`, which pulls now unless the last pull is under a minute old, so a new key shows at once), cached in `<state>/api-credit.json` (a restart reads it); a failure keeps the
   last figure with `stale` + `error`. `GET /api/api-credit`, pushed as `apiCredit` on `/ws/status`. No local estimate: the usage ledger has no
   billing field, so API-key (`cbsession -b`) spend cannot be told apart from subscription use.
+- **RunPod credit** (top bar, owner 2026-12-01): `GET /api/runpod-credit` is the RunPod prepaid balance, `{ok, balance, spendPerHr, hoursLeft, at}`, from RunPod's GraphQL API. The key is `RUNPOD_API_KEY` in the service environment or in `~/.config/runpod/api.env` (never in a response); `ok:false, noKey:true` without one, which shows the chip as "no key". Cached 10 min, a failed pull keeps the last figure with `stale`; pushed as `runpod` on `/ws/status`. In the top bar a quota plan with a window at 100% reads `full`.
 - **Claude accounts**: one block per account of `claude-accounts.json` (`claudeAccounts.view()`, now with `mark: {until, reason}`): 5h and week
   bars with reset times, `● active` on the active one, `limit until <time> — <reason>` while a mark is live.
 - **Plans**: Codex, MiniMax (and the Claude plan when there is a single account).
