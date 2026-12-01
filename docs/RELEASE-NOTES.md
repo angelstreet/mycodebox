@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The cloud tick box in New session is dark** — it was a white box; it now uses the dialog's colours, and its label is just "cloud". · area: dashboard
+
 - **New session is compact on a phone** — the agents and a single priority button (tap: P0, P1, P2) share one line, the models fit on one line, and the cloud option is a tick box under them for Claude. · area: dashboard
 
 - **MiniMax sessions turn red only for their real dialogs, and a wait is no longer called a deploy wait by default** — words in a MiniMax reply or typed draft no longer read as a prompt, its file-write approval and question dialogs are now detected, and a session waiting on a time, a quota or its own job is no longer shown as waiting on a deploy · area: dashboard
