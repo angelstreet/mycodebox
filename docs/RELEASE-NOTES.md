@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A finished session is no longer kept open for a check that will never come** — with testers off for a repo, a change nobody judged (or a tester still queued) no longer holds the session that made it, and no verdict is asked for, also while that session is open · area: tester
+
 - **No more requests to judge mycodebox changes nobody is waiting on** — with testers off for a repo and the developer session closed, a tester that ends with no verdict no longer wakes the manager; the change stays recorded as not judged. A developer still open is reported as before · area: tester
 
 - **A tester no longer takes a merge without its deploy as live** — a request that ended merged while the deploy it asked for never ran now counts as not landed, so its test lines wait. Docs-only changes count as before. The notice about waiting lines no longer asks for a fix when nothing is open · area: tester

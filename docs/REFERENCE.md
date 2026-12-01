@@ -2177,7 +2177,7 @@ Optional `"fixWindow": {"from": 1, "to": 6, "tz": "Europe/Zurich"}` (owner, 2026
 
 ## Tester after the deploy (owner 2026-11-29)
 
-**No tester on mycodebox (owner 2026-11-30).** manager.json `testerWorker.offRepos` lists repos that get no tester at all (`mode(repo)` answers `off`); set to `["mycodebox"]`. The developing session reviews its own diff before `integrate request` instead (AGENTS.md). Testers already open finish and close as before.
+**No tester on mycodebox (owner 2026-11-30).** manager.json `testerWorker.offRepos` lists repos that get no tester at all (`mode(repo)` answers `off`); set to `["mycodebox"]`. The developing session reviews its own diff before `integrate request` instead (AGENTS.md). Testers already open finish and close as usual; unjudged code of such a repo holds no developer and wakes nobody (below, "Not with testers off").
 
 **Closing a tester reopen with evidence (manager 2026-11-30).** A tester reopen made before a repo's testers were switched off has no tester left to clear it, and a deploy alone never clears one. The owner or the manager closes it: `POST /api/tasks/<task>/close-reopen` `{"by":"manager-agent","evidence":"<what shows the line holds now: a run, a check, a URL>","line":"<n>"}` (loopback or dashboard; `line` optional = every open tester reopen of the task; evidence 20 characters at least). It records `reopen-closed` in `tasks.jsonl` (`tasks.closeReopen`); a later reopen stays open.
 
@@ -2299,8 +2299,8 @@ close has cleared the current one.
 The brief tells the tester it is closed.
 A tester that goes quiet with no verdict (`closeSilent`, 2026-11-30): idle `SETTLE_MAX_MS` (1 h) on its latest run, it gets one nudge and the manager one
 event `tester-silent:<tester>:<request>` (a `silent` row); still idle with no verdict 6 h after the run (`TESTER_RUNS_MS`), it is closed
-(`closed` how `silent`) and the manager is told its code is unjudged. A working tester is left alone. Neither manager event is sent when
-nobody is held (`nobodyHeld`, below); the nudge then says only that the code stays recorded as not judged.
+(`closed` how `silent`) and the manager is told its code is unjudged. A working tester is left alone. Neither manager event is sent with
+testers off for the run's repo (`testersOff`, below); the nudge then says only that the code stays recorded as not judged.
 
 **Testers do not test testers, except new code** (owner-approved 2026-11-30). A request whose developer is a `tester-*` session
 gets no tester, unless its task has a goal event of source `suggestions` from that same session: what a tester ships from its own
@@ -2313,10 +2313,11 @@ closed after a later `round-done`, or 1 h after the last verdict on its code (th
 verdict on the request, none from a tester started later for this developer's work on the task. The manager gets one event
 `tester-unjudged:<request>`: at once when the tester failed to start, after 6 h when it says nothing. Any session but the developer
 can post that verdict; the manager closes the developer itself if the code needs no test.
-**Not when nobody is held** (bug-7732fd41, `nobodyHeld`): testers are now off for the run's repo (`offRepos`) and the developer
-session is closed. No `tester-unjudged` event and no `tester-silent` event (the silent tester is still nudged and closed). The
-`unjudged` row is still written, with `quiet`, and no verdict: the code stays not judged. If that developer is back (tmux
-restored), the next pass tells the manager. An open developer, and any repo with testers on, are told as above.
+**Not with testers off** (bug-7732fd41, `testersOff`): when testers are now off for the run's repo (`offRepos`), its unjudged code,
+or a tester of it still queued for a restart, holds no developer: a finished one closes (an open reopen, an open suggestion or an
+unaccepted done still keep it). No `tester-unjudged` event and no `tester-silent` event (the silent tester is still nudged and
+closed). The `unjudged` row is still written, with `quiet`, and no verdict: the code stays not judged. Testers switched on again,
+a developer still open is held again and the next pass tells the manager. Repos with testers on are held and told as above.
 
 A request filed on an earlier task of a developer now on another one (`--follow-up`) is tested against that task's own lines (its
 last tester's; with no earlier tester, the "Done when" lines in the task's goal row, else its goal), never the current task's. A lane retry after a red main and a
