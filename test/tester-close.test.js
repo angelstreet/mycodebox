@@ -492,7 +492,7 @@ test('underway(): a queued tester of a repo switched off since is not listed as 
   assert.deepEqual(x.w.underway().waiting, []);
 });
 
-// bug-7732fd41: testers switched off for the repo since the run started, and nobody is left held by it
+// bug-7732fd41: testers switched off for the repo since the run started
 async function offRepoWorld({ repo = 'mycodebox', devOpen = false } = {}) {
   let off = false;
   const x = await world({ mode: (r) => (off && r === 'mycodebox' ? 'off' : 'live') });
@@ -506,40 +506,73 @@ async function offRepoWorld({ repo = 'mycodebox', devOpen = false } = {}) {
   return { ...x, built, row, runs, switchOn: () => { off = false; } };
 }
 
-test('testers off for the repo and the developer closed: no unjudged wake; the run is recorded as not judged, never as passed', async () => {
+test('testers off for the repo: no unjudged wake, open or closed developer; the run is recorded as not judged, never as passed', async () => {
+  for (const devOpen of [false, true]) {
+    const x = await offRepoWorld({ devOpen });
+    x.tick(RUNS_MS);
+    await x.w.onClose();
+    await x.w.onClose();
+    assert.deepEqual(x.untested, []);
+    const rows = x.runs();
+    assert.deepEqual(rows.filter((r) => r.kind === 'unjudged').map((r) => [r.developer, !!r.quiet]), [[x.name, true]]);
+    assert.ok(!rows.some((r) => r.kind === 'verdict'));
+    assert.ok(!x.tasks.history(x.built.task).some((e) => e.kind === 'tested'));
+  }
+});
+
+test('testers switched on again: a closed developer stays quiet; an open one is held again, so the manager is told once', async () => {
   const x = await offRepoWorld();
   x.tick(RUNS_MS);
   await x.w.onClose();
-  await x.w.onClose();
-  assert.deepEqual(x.untested, []);
-  const rows = x.runs();
-  assert.deepEqual(rows.filter((r) => r.kind === 'unjudged').map((r) => [r.developer, !!r.quiet]), [[x.name, true]]);
-  assert.ok(!rows.some((r) => r.kind === 'verdict'));
-  assert.ok(!x.tasks.history(x.built.task).some((e) => e.kind === 'tested'));
-  // testers switched on again: a developer that is still closed stays quiet
   x.switchOn();
   await x.w.onClose();
   assert.deepEqual(x.untested, []);
-  // the developer is back (restored after a restart): it is held again, so the manager is told, once
   x.open.add(x.name);
   await x.w.onClose();
   await x.w.onClose();
   assert.deepEqual(x.untested.map((u) => u.request), [x.built.id]);
 });
 
-test('the unjudged wake stays for virtualpytest, and for an open developer of a repo with testers off', async () => {
-  for (const o of [{ repo: 'virtualpytest' }, { devOpen: true }]) {
-    const x = await offRepoWorld(o);
-    x.tick(RUNS_MS);
-    await x.w.onClose();
-    await x.w.onClose();
-    assert.deepEqual(x.untested.map((u) => [u.request, u.developer]), [[x.built.id, x.name]], JSON.stringify(o));
-    assert.ok(!x.closes.includes(x.name));
-  }
+test('testers off for the repo: unjudged code does not hold a finished developer open; an unfinished one stays', async () => {
+  const x = await offRepoWorld({ devOpen: true });
+  x.openSugg[x.name] = 1;
+  x.w.roundDone(x.name);
+  x.tick(CLOSE_AFTER_MS);
+  await x.w.onClose();
+  assert.ok(!x.closes.includes(x.name));
+  x.openSugg[x.name] = 0;
+  await x.w.onClose();
+  assert.ok(x.closes.includes(x.name));
+  assert.deepEqual(x.untested, []);
 });
 
-test('a silent tester wakes nobody only when the repo\'s testers are off and its developer is closed; it is still closed', async () => {
-  for (const [o, told] of [[{}, []], [{ devOpen: true }, [false, true]], [{ repo: 'virtualpytest' }, [false, true]]]) {
+test('testers off for the repo: a tester still queued for a restart does not hold its developer', async () => {
+  let off = false;
+  const x = await world({ mode: () => (off ? 'off' : 'live') });
+  const dir = join(x.stateDir, 'tester', 'runs.jsonl');
+  appendFileSync(dir, JSON.stringify({ at: x.iso(), kind: 'wait-load', request: 'int-2b3300000000bbbbb', task: 'T-261130-cccccc',
+    lane: { id: 'int-2b3300000000bbbbb', repo: 'mycodebox', session: x.name } }) + '\n');
+  x.w.roundDone(x.name);
+  x.tick(CLOSE_AFTER_MS);
+  await x.w.onClose();
+  assert.ok(!x.closes.includes(x.name));                           // testers on: it waits for its tester
+  off = true;
+  await x.w.onClose();
+  assert.ok(x.closes.includes(x.name));
+});
+
+test('the unjudged wake and the hold stay for virtualpytest', async () => {
+  const x = await offRepoWorld({ repo: 'virtualpytest', devOpen: true });
+  x.w.roundDone(x.name);
+  x.tick(RUNS_MS);
+  await x.w.onClose();
+  await x.w.onClose();
+  assert.deepEqual(x.untested.map((u) => [u.request, u.developer]), [[x.built.id, x.name]]);
+  assert.ok(!x.closes.includes(x.name));
+});
+
+test('a silent tester of a repo with testers off wakes nobody and is still closed; virtualpytest tells the manager', async () => {
+  for (const [o, told] of [[{}, []], [{ devOpen: true }, []], [{ repo: 'virtualpytest' }, [false, true]]]) {
     const x = await offRepoWorld(o);
     x.idle[x.row.tester] = x.now();
     x.tick(SETTLE_MAX_MS);
