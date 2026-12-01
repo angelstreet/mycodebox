@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Starting a cloud session from New session works** — the dashboard could not find the claude program, so every start waited two minutes and failed with a misleading message. It now finds it, and if a start does fail it stops at once and says why. · area: cloud
+
 - **The cloud tick box in New session is dark** — it was a white box; it now uses the dialog's colours, and its label is just "cloud". · area: dashboard
 
 - **New session is compact on a phone** — the agents and a single priority button (tap: P0, P1, P2) share one line, the models fit on one line, and the cloud option is a tick box under them for Claude. · area: dashboard

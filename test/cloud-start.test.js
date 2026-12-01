@@ -3,19 +3,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/cloud-start', import.meta.url));
 
-function run(t, args) {
+function run(t, args, { says = 'View: https://claude.ai/code/session_FAKE1', env = {}, path = null } = {}) {
   const dir = makeTmp('cloud-start-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const stub = (name, body) => writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   stub('git', 'case "$1 $2" in "rev-parse --abbrev-ref") echo b ;; "rev-parse HEAD") echo abc ;; "ls-remote origin") printf "abc\\tr\\n" ;; *) echo https://example.invalid/repo.git ;; esac');
-  stub('tmux', 'case "$3" in new-session) for a; do last=$a; done; printf "%s" "$last" > "$STUB_DIR/cmd"; f=$(printf "%s" "$last" | sed -n "s/.*cat .\\([^ ]*\\/task\\).*/\\1/p"); [ -n "$f" ] && cp "$f" "$STUB_DIR/task.txt" ;; capture-pane) echo "View: https://claude.ai/code/session_FAKE1" ;; esac');
-  const r = spawnSync('bash', [SCRIPT, '-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, STUB_DIR: dir, GHOSTY_STATE_DIR: dir, MYCODEBOX_SESSION: 'test' } });
+  stub('tmux', 'case "$3" in new-session) for a; do last=$a; done; printf "%s" "$last" > "$STUB_DIR/cmd"; f=$(printf "%s" "$last" | sed -n "s/.*cat .\\([^ ]*\\/task\\).*/\\1/p"); [ -n "$f" ] && cp "$f" "$STUB_DIR/task.txt" ;; capture-pane) cat "$STUB_DIR/says" ;; esac');
+  writeFileSync(join(dir, 'says'), `${says}\n`);
+  const r = spawnSync('bash', [SCRIPT, '-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, STUB_DIR: dir, GHOSTY_STATE_DIR: dir, MYCODEBOX_SESSION: 'test', ...env, PATH: path ? path(dir) : `${dir}:${process.env.PATH}` } });
   let cmd = null;
   try { cmd = readFileSync(join(dir, 'cmd'), 'utf8'); } catch { /* refused before a start */ }
   let task = null;
@@ -26,11 +27,11 @@ function run(t, args) {
 test('cloud-start starts on Sonnet by default', (t) => {
   const r = run(t, ['-t', 'task']);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.cmd, /^claude --model sonnet --cloud /);
+  assert.match(r.cmd, /claude' --model sonnet --cloud /);
 });
 
 test('cloud-start -m wins', (t) => {
-  assert.match(run(t, ['-m', 'opus', '-t', 'task']).cmd, /^claude --model opus --cloud /);
+  assert.match(run(t, ['-m', 'opus', '-t', 'task']).cmd, /claude' --model opus --cloud /);
 });
 
 test('cloud-start refuses a model name that is not an id', (t) => {
@@ -74,4 +75,22 @@ test('cloud-start tells the session its exact branch claude/<label>, logs it and
   const l2 = JSON.parse(readFileSync(join(d.dir, 'cloud-sessions.jsonl'), 'utf8').trim());
   assert.match(l2.label, /^c-\d{8}-\d{6}$/);
   assert.equal(l2.branch, `claude/${l2.label}`);
+});
+
+// 2026-12-01: the dashboard service's PATH has no ~/.local/bin; every start from New session waited 120 s on "command not found".
+test('cloud-start finds claude in ~/.local/bin when the PATH has none, and sends no API key', (t) => {
+  const home = makeTmp('cloud-home-');
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const path = (dir) => `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`;
+  const r = run(t, ['-t', 'task'], { env: { HOME: home, CLAUDE_BIN: '' }, path });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.cmd.startsWith(`env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN '${home}/.local/bin/claude' --model sonnet --cloud `), r.cmd);
+});
+
+test('cloud-start stops at once when claude quits, and its last line says why', (t) => {
+  const began = Date.now();
+  const r = run(t, ['-t', 'task'], { says: 'bash: line 1: claude: command not found\ncloud-start-ended' });
+  assert.equal(r.status, 1);
+  assert.ok(Date.now() - began < 20_000, 'no 120 s wait');
+  assert.match(r.stderr.trim().split('\n').at(-1), /^cloud-start: no cloud session link; claude said: bash: line 1: claude: command not found/);
 });

@@ -26,6 +26,8 @@ PUSH=claude/$LABEL
 TASK="$TASK
 
 Push your work to exactly this branch, no other name: $PUSH (git push -u origin HEAD:$PUSH). Codebox looks for that name."
+# The dashboard service's PATH has no ~/.local/bin (2026-12-01: every start from New session said "claude: command not found").
+CLAUDE=${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}
 cd "$DIR"
 BR=$(git rev-parse --abbrev-ref HEAD)
 REM=$(git ls-remote origin "refs/heads/$BR" | cut -f1)
@@ -34,13 +36,19 @@ STATE=${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"; tmux -L cloud-start kill-session -t "$name" 2>/dev/null || true' EXIT
 printf '%s' "$TASK" > "$tmp/task"
 name=cs-$$
-tmux -L cloud-start new-session -d -s "$name" -x 220 -y 50 -c "$PWD" "claude --model $MODEL --cloud \"\$(cat '$tmp/task')\"; sleep 30"
-url=
+# No API key goes along (as cbsession): a cloud session is on the account's own plan. The marker says claude has quit.
+tmux -L cloud-start new-session -d -s "$name" -x 220 -y 50 -c "$PWD" "env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN '$CLAUDE' --model $MODEL --cloud \"\$(cat '$tmp/task')\"; echo cloud-start-ended; sleep 30"
+url= said=
 for _ in $(seq 1 60); do
-  url=$(tmux -L cloud-start capture-pane -p -t "$name" 2>/dev/null | tr -d '\n' | grep -o 'https://claude.ai/code/session_[A-Za-z0-9]*' | head -n 1) || true
-  [ -n "$url" ] && break; sleep 2
+  now=$(tmux -L cloud-start capture-pane -p -t "$name" 2>/dev/null) || break
+  said=$now
+  url=$(printf '%s' "$now" | tr -d '\n' | grep -o 'https://claude.ai/code/session_[A-Za-z0-9]*' | head -n 1) || true
+  [ -n "$url" ] && break
+  case $now in *cloud-start-ended*) break ;; esac
+  sleep 2
 done
-[ -n "$url" ] || { echo "cloud-start: no session URL after 120 s; the pane said:" >&2; tmux -L cloud-start capture-pane -p -t "$name" >&2 || true; exit 1; }
+# One line, the reason last: the New session window shows the last line only.
+[ -n "$url" ] || { why=$(printf '%s\n' "$said" | grep -v -e '^[[:space:]]*$' -e '^cloud-start-ended$' | tail -n 3 | tr '\n' ' ') || true; echo "cloud-start: no cloud session link; claude said: ${why:-nothing within 120 s}" >&2; exit 1; }
 id=${url##*/}
 repo=$(basename "$(git remote get-url origin)" .git)
 mkdir -p "$STATE"
