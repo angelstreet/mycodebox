@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmp } from './helpers-tmp.js';
 import { join } from 'node:path';
 import { renderMinimaxRecord, readMinimaxLog, minimaxSessionFiles } from '../minimax-log.js';
 import { createCodexLogFinder } from '../codex-log.js';
@@ -19,7 +19,7 @@ test('a prompt, a reply and a tool call become reader text; notices, thinking an
 });
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'mmx-'));
+  const root = tmp('mmx-');
   const mk = (day, name, lines) => { const d = join(root, '2026', '12', day, name); mkdirSync(d, { recursive: true }); writeFileSync(join(d, 'messages.jsonl'), lines.join('\n') + '\n'); return join(d, 'messages.jsonl'); };
   return { root, mk };
 }
