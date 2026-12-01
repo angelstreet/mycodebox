@@ -7,7 +7,7 @@ const H = '/home/u';
 test('picker keeps repos under home and drops tmp, scratchpad, lane and hidden-folder ones', () => {
   for (const p of ['/home/u/voicebox', '/home/u/voicebox-core', '/home/u/src/app', '/home/u/template']) assert.equal(pickableProject(p, H), true, p);
   for (const p of ['/home/u', '/tmp/claude-1000/x/scratchpad/wt', '/home/u/tmp-tests/lane-1/dev', '/home/u/tmp/x', '/home/u/temp',
-    '/home/u/.local/state/ghosty/integration/wt/int-1', '/home/u/.local/share/game-dispatch/repo', '/home/u/.claude/worktrees/a', '/home/uv/x'])
+    '/home/u/.local/state/ghosty/integration/wt/int-1', '/home/u/.local/share/game-dispatch/repo', '/home/u/.claude/worktrees/a', '/home/u/integration-lane/mycodebox', '/home/uv/x'])
     assert.equal(pickableProject(p, H), false, p);
 });
 

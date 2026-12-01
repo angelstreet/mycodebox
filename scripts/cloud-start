@@ -30,6 +30,7 @@ Push your work to exactly this branch, no other name: $PUSH (git push -u origin 
 CLAUDE=${CLAUDE_BIN:-$(command -v claude || echo "$HOME/.local/bin/claude")}
 cd "$DIR"
 BR=$(git rev-parse --abbrev-ref HEAD)
+[ "$BR" != HEAD ] || { echo "cloud-start: this folder is not on a branch, so a cloud session cannot use it: pick the project's main folder" >&2; exit 1; }
 REM=$(git ls-remote origin "refs/heads/$BR" | cut -f1)
 # A checkout only behind the pushed branch is fine (a merge just landed): the VM has everything it has. Local-only commits are not.
 HEAD_ID=$(git rev-parse HEAD)

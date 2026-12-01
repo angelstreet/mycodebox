@@ -72,7 +72,9 @@ export async function scanDirs({ home, paneCwds = async () => [], git, pool }) {
     try { const b = (await git(['-C', path, 'rev-parse', '--abbrev-ref', 'HEAD'])).trim(); if (b !== 'HEAD') branch = b; } catch { /* not a repo, or no commit yet */ }
     let wt = false;   // a linked worktree has a .git file, a main checkout a .git folder
     try { wt = (await stat(join(path, '.git'))).isFile(); } catch { /* no .git */ }
-    list.push({ path, name: basename(path), branch, mtime, git: existsSync(join(path, '.git')), worktree: wt });
+    // the product's checkout still has its old folder name; the picker says the product (a folder named so is the lane's, hidden)
+    const name = basename(path) === 'ghosty-sessions' && !wt ? 'mycodebox' : basename(path);
+    list.push({ path, name, branch, mtime, git: existsSync(join(path, '.git')), worktree: wt });
   });
   list.sort((a, b) => b.mtime - a.mtime);
   return list.map(({ path, name, branch, git: isGit, worktree }) => ({ path, name, branch, git: isGit, worktree }));

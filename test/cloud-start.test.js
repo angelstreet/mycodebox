@@ -9,11 +9,11 @@ import { makeTmp } from '../scripts/tmp-mark.js';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/cloud-start', import.meta.url));
 
-function run(t, args, { says = 'View: https://claude.ai/code/session_FAKE1', env = {}, path = null, tip = 'abc', ancestor = false } = {}) {
+function run(t, args, { says = 'View: https://claude.ai/code/session_FAKE1', env = {}, path = null, tip = 'abc', ancestor = false, branch = 'b' } = {}) {
   const dir = makeTmp('cloud-start-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const stub = (name, body) => writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-  stub('git', `case "$1 $2" in "rev-parse --abbrev-ref") echo b ;; "rev-parse HEAD") echo abc ;; "ls-remote origin") printf "${tip}\\tr\\n" ;; "fetch -q") ;; "merge-base --is-ancestor") exit ${ancestor ? 0 : 1} ;; *) echo https://example.invalid/repo.git ;; esac`);
+  stub('git', `case "$1 $2" in "rev-parse --abbrev-ref") echo ${branch} ;; "rev-parse HEAD") echo abc ;; "ls-remote origin") printf "${tip}\\tr\\n" ;; "fetch -q") ;; "merge-base --is-ancestor") exit ${ancestor ? 0 : 1} ;; *) echo https://example.invalid/repo.git ;; esac`);
   stub('tmux', 'case "$3" in new-session) for a; do last=$a; done; printf "%s" "$last" > "$STUB_DIR/cmd"; f=$(printf "%s" "$last" | sed -n "s/.*cat .\\([^ ]*\\/task\\).*/\\1/p"); [ -n "$f" ] && cp "$f" "$STUB_DIR/task.txt" ;; capture-pane) cat "$STUB_DIR/says" ;; esac');
   writeFileSync(join(dir, 'says'), `${says}\n`);
   const r = spawnSync('bash', [SCRIPT, '-C', dir, ...args], { encoding: 'utf8', env: { ...process.env, STUB_DIR: dir, GHOSTY_STATE_DIR: dir, MYCODEBOX_SESSION: 'test', ...env, PATH: path ? path(dir) : `${dir}:${process.env.PATH}` } });
@@ -102,4 +102,12 @@ test('cloud-start starts from a checkout that is only behind, and refuses local 
   assert.equal(r.status, 1);
   assert.equal(r.cmd, null);
   assert.match(r.stderr, /is not pushed as is/);
+});
+
+// 2026-12-01: the project list offered the lane's own checkout, on no branch; the owner got "git push -u origin HEAD first".
+test('cloud-start says in plain words that a folder on no branch cannot be used', (t) => {
+  const r = run(t, ['-t', 'task'], { branch: 'HEAD' });
+  assert.equal(r.status, 1);
+  assert.equal(r.cmd, null);
+  assert.match(r.stderr.trim(), /^cloud-start: this folder is not on a branch.*pick the project's main folder$/);
 });

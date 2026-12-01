@@ -15,6 +15,8 @@ test('scanDirs lists repos and worktrees, asking each repository for its worktre
   const home = realpathSync(makeTmp('dirs-scan-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   repo(join(home, 'solo'));
+  repo(join(home, 'ghosty-sessions'));
+  repo(join(home, 'integration-lane', 'mycodebox'));   // the lane's own checkout is never offered
   repo(join(home, 'main'));
   sh('-C', join(home, 'main'), 'worktree', 'add', '-q', '-b', 'feat/a', join(home, 'main-a'));
   sh('-C', join(home, 'main'), 'worktree', 'add', '-q', '--detach', join(home, 'deep/er/than/the/walk'));
@@ -26,11 +28,13 @@ test('scanDirs lists repos and worktrees, asking each repository for its worktre
   const scan = () => scanDirs({ home, pool, paneCwds: async () => [join(home, 'main', 'sub'), '/etc'], git: async (a) => { calls.push(a.slice(2).join(' ') + ' @ ' + a[1]); return sh(...a); } });
   const got = Object.fromEntries((await scan()).map((x) => [x.path.slice(home.length + 1), [x.branch, x.git, x.worktree]]));
   assert.deepEqual(got, {
-    solo: ['main', true, false], main: ['main', true, false], 'main-a': ['feat/a', true, true],
+    solo: ['main', true, false], 'ghosty-sessions': ['main', true, false], main: ['main', true, false], 'main-a': ['feat/a', true, true],
     'deep/er/than/the/walk': [null, true, true], 'a/b/c/real': ['feat/b', true, true], 'main/sub': ['main', false, false],
   });
   assert.equal(calls.filter((c) => c.startsWith('worktree list')).length, 2);   // main and hidden-main, none for solo, fixture or a linked checkout
   assert.ok(calls.every((c) => /^(worktree list|rev-parse --abbrev-ref HEAD) /.test(c)), calls.join('\n'));
+
+  assert.equal((await scan()).find((x) => x.path === join(home, 'ghosty-sessions')).name, 'mycodebox');
 
   sh('-C', join(home, 'solo'), 'worktree', 'add', '-q', '-b', 'feat/new', join(home, 'solo-new'));   // a first worktree shows on the next scan
   assert.ok((await scan()).some((x) => x.path === join(home, 'solo-new')));

@@ -5692,7 +5692,7 @@ const LS_NEW_LAST = 'ghosty.newLast';
 // Projects the picker offers: repos and worktrees under the home folder, no tmp / scratchpad / hidden-folder ones (same rule as the server).
 function pickableDir(p) {
   const m = /^(\/home\/[^/]+|\/Users\/[^/]+|\/root)\/(.+)$/.exec(String(p || ''));
-  return !!m && !m[2].split('/').some((x) => x.startsWith('.') || /^te?mp(?:$|[-_.])/i.test(x));
+  return !!m && !m[2].startsWith('integration-lane/') && !m[2].split('/').some((x) => x.startsWith('.') || /^te?mp(?:$|[-_.])/i.test(x));
 }
 
 // Two clicks (owner 2026-11-12): every choice of the last create is preselected, so "+" then "create" starts the same kind of session.
