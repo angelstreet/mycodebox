@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { finding, shipOfferOf, shipOfferMessage, message, uncommittedOf, namedRefs, othersBranches, createDoneCheck } from '../done-check.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('finding: commits not on main and uncommitted files disagree with done; a clean checkout agrees', () => {
   assert.equal(finding({ branch: 'main', notOnMain: [], uncommitted: [] }), null);
@@ -40,7 +40,7 @@ function fakeGit(calls) {
 }
 
 function harness(t, { sessions, mode = 'live', pressure }) {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-'));
+  const dir = makeTmp('done-check-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [], events = [], calls = [];
   const w = createDoneCheck({ stateDir: dir, git: fakeGit(calls), listDone: async () => sessions(), mode: () => mode, log: { error() {} },
@@ -84,7 +84,7 @@ test('namedRefs: branches and worktree paths in a closing text, main/master skip
 });
 
 test('tick: a session on main whose STATUS names a branch with unmerged commits is caught (TASK59, 2026-10-15)', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-'));
+  const dir = makeTmp('done-check-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const git = async (cwd, args) => {
     if (args[0] === 'rev-parse' && args[1] === '--path-format=absolute') return args[2] === '--git-dir' ? '/r/.git/worktrees/w\n' : '/r/.git\n';
@@ -104,7 +104,7 @@ test('tick: a session on main whose STATUS names a branch with unmerged commits 
 });
 
 test('tick: commits whose content is already on main (clean trial merge, no change) are not a finding', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-'));
+  const dir = makeTmp('done-check-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const mk = (clean) => async (cwd, args) => {
     if (args[0] === 'rev-parse' && args[1] === '--path-format=absolute') return args[2] === '--git-dir' ? '/r/.git/worktrees/w\n' : '/r/.git\n';
@@ -204,7 +204,7 @@ test('othersBranches: a branch only other sessions sent to the lane; one this se
 
 // 2026-11-30: a tester's screen listed the developer's cancelled request, and the done check told the tester to merge that branch.
 test('a branch or worktree on screen that is another session\'s is not this session\'s unfinished work; its own still is', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'done-check-own-'));
+  const root = makeTmp('done-check-own-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const run = (cwd, args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const main = join(root, 'repo'), mine = join(root, 'mine'), theirs = join(root, 'theirs'), side = join(root, 'side');
@@ -218,7 +218,7 @@ test('a branch or worktree on screen that is another session\'s is not this sess
   run(main, ['branch', 'fix/their-queued', 'fix/their-work']);
   const text = `listed fix/their-work and fix/their-queued in ${theirs} ; I also used feat/my-side. STATUS: done`;
   const check = async (others) => {
-    const sent = [], stateDir = mkdtempSync(join(root, 'state-'));
+    const sent = [], stateDir = makeTmp('state-', root);
     const w = createDoneCheck({ stateDir, git: async (cwd, args) => run(cwd, args), log: { error() {} }, mode: () => 'live',
       pressure: () => ({ loadPerCore: 0, ramAvailPct: 90 }), listDone: async () => [{ name: 'me', cwd: mine, text }],
       othersOf: others, send: async (n, m) => { sent.push(m); } });

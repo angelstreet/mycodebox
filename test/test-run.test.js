@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
-import os from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { makeTmp } from '../scripts/tmp-mark.js';
 import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, allPlugins, findClaude, runPlugins } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -156,7 +156,7 @@ test('ticket: between two lane runs the kept slot is marked so that an older che
 
 // 2026-11-30: with no order, whoever polled first after a slot was freed took it, and one run waited 2 h while later ones got in.
 test('ticket: waiting runs get the freed slot in the order they came, a newcomer does not pass them', async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'test-run-queue-'));
+  const dir = makeTmp('test-run-queue-');
   const quiet = () => {};
   const holder = await ticket({ dir, slots: 2, log: quiet });
   const order = [];
@@ -173,7 +173,7 @@ test('ticket: waiting runs get the freed slot in the order they came, a newcomer
 });
 
 test('ticket: the place of a run that died waiting is dropped, and the lane takes no place', async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'test-run-queue-'));
+  const dir = makeTmp('test-run-queue-');
   const quiet = () => {};
   const dead = path.join(dir, 'wait-000000000000001-999999999');
   writeFileSync(dead, '');
@@ -365,7 +365,7 @@ test('plugins: claude is found on PATH or in ~/.local/bin; without it the lane f
 test('npm test runs the plugin tests when a plugin file changes, also with no node test picked, and a red one fails the run', () => {
   const d = tmp('slow-pipe-');
   const put = (f, text = '') => { mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); writeFileSync(path.join(d, f), text); };
-  for (const f of ['test-run.js', 'test-blocking-stdio.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['test-run.js', 'test-blocking-stdio.js', 'tmp-mark.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
   put('package.json', '{"type":"module"}');
   put('test/none.test.js');
   put('claude-plugin/one/one.test.ts');
@@ -398,7 +398,7 @@ test('npm test runs the plugin tests when a plugin file changes, also with no no
 test('TEST_ALSO: the named test files run besides the changed-only pick, and the run says so when it ends (lane-red-run.js)', () => {
   const d = tmp('also-');
   const put = (f, text = '') => { mkdirSync(path.join(d, path.dirname(f)), { recursive: true }); writeFileSync(path.join(d, f), text); };
-  for (const f of ['test-run.js', 'test-blocking-stdio.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['test-run.js', 'test-blocking-stdio.js', 'tmp-mark.js']) put(`scripts/${f}`, readFileSync(new URL(`../scripts/${f}`, import.meta.url), 'utf8'));
   put('package.json', '{"type":"module"}');
   put('test/earlier.test.js', "import { test } from 'node:test';\ntest('failed earlier', () => {});\n");
   const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { cwd: d, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();

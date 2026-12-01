@@ -757,7 +757,7 @@ Thresholds live in
 `worktreeActiveMin` 30, `worktreeRepos`, `worktreeRoots`).
 **Investigation cooldown (2026-11-24).** A tripped check whose issue keys were all in the last investigation, not worse by more than 1 point (disk / ram / inode) or 10 % (others) and not due a manager wake (6 h debounce) skips the INVESTIGATE for 30 min (`lastInvestigation` in `health-watch-state.json`; `investigateDecision`) and prints one line; a worse value, a new key, `--force` or the elapsed 30 min investigates. The du walks, `ps`, `journalctl` and `docker` run under `nice -n 19 ionice -c3`; the unit has `CPUWeight=20` and `IOSchedulingClass=idle`: on an installed box re-`sudo cp systemd/ghosty-health-watch.service` (with your user/path) to `/etc/systemd/system` and `daemon-reload`. Reports older than 7 days are pruned each investigation.
 
-Every tick (also healthy ones) it first removes stale test leftovers: directories directly in `os.tmpdir()` owned by the service uid, named with one of `TMP_PREFIXES` (every test/script `mkdtemp` prefix; `test/health-watch.test.js` fails when a new one is missing), `lstat`-checked (symlinks never followed) and with mtime older than 2 h, at most 2000 per tick and 20 s (the backlog goes on next tick); it never throws and logs one line with the count when it removed something. Next to the disk check it reads inode use of `/` (`statfs` files/ffree) and trips an `inode` issue at `inodePct` (85 %) with the same report / debounce / manager-wake path (2026-10-20: 186k leaked tmp dirs exhausted the inodes).
+Every tick (also healthy ones) it first removes stale test leftovers: directories directly in `os.tmpdir()` owned by the service uid, with a name that starts with `TMP_MARK` (`ghtmp-`, `scripts/tmp-mark.js`), `lstat`-checked (symlinks never followed) and with mtime older than 2 h, at most 2000 per tick and 20 s (the backlog goes on next tick); it never throws and logs one line with the count when it removed something. That mark is all it removes: there is no list of prefixes (2026-12-01; a missing entry had turned main red several times). Tests and test harnesses make temp folders with `tmp()` (`test/helpers-tmp.js`) or `makeTmp` / `makeTmpAsync` (`scripts/tmp-mark.js`), and `test/health-watch.test.js` refuses any other `mkdtemp`, or `mkdir` straight under `tmpdir()`, in `test/` (Python too) and in the Node files of `scripts/`. A folder made under an older name is not this sweep's to remove. Next to the disk check it reads inode use of `/` (`statfs` files/ffree) and trips an `inode` issue at `inodePct` (85 %) with the same report / debounce / manager-wake path (2026-10-20: 186k leaked tmp dirs exhausted the inodes).
 
 **Nightly RTSP check (owner, 2026-11-11).** `systemd/rtsp-nightly.timer` (05:45 UTC) starts a MiniMax session through `scripts/rtsp-nightly/run.sh`
 that runs `scripts/agent/rtsp_replace.py`: every rtsp `DEVICE<n>_VIDEO` is probed (`rtsp_check.py`); a dead public test stream or loopback
@@ -3420,7 +3420,7 @@ repository, run by the server in its own clone, one request at a time per repo (
   of the target's, matched by full text only (never by id), each once; a branch that edits, removes or moves a line, adds anything but whole `- ` entries
   (with indented continuations), or changes the text above `## Unreleased` is returned with `release note conflict with main: ...`.
   **Marked name lists** (`union-list-merge.js`; no lane setting): a file whose target version holds one array of quoted names, one per line,
-  between `// lane:union-list` and `// lane:union-list-end` (`TMP_PREFIXES` in `scripts/health-watch.js`) merges that block as a set: both sides'
+  between `// lane:union-list` and `// lane:union-list-end` (no file has one today: its one user, the temp folder prefix list, is gone since 2026-12-01) merges that block as a set: both sides'
   additions are kept, a removal stays removed and each name appears once, also after a clean merge. It applies only when every line in the block is a
   plain entry (no comment, no code) in the base, the target and the branch, and the rest of the file merges cleanly; any other conflict returns the
   request. The check while queued, the merge floor and the merge step use the same rule; the merge commit says `resolved <file> (union list)`. The file
@@ -4178,8 +4178,8 @@ Changed-only selection (`scripts/test-run.js`): a change to `test/browser/*.py` 
 it, followed upwards. It runs the full suite when the file is gone or a script at the top of that chain is named by no test, so a test names
 each script it runs by its file name. Non-Python files there, sub-folders and every other non-test file under `test/` still run the full suite.
 A change that adds or edits any `test/*.test.js` also runs `test/health-watch.test.js` (owner-approved 2026-11-30): it reads every test and
-script for temp folder prefixes missing from `TMP_PREFIXES` (`scripts/health-watch.js`) and no test names it, so a new prefix passed its own
-run and turned main red for the next branch.
+script for a temp folder made without the shared mark (`scripts/tmp-mark.js`) and no test names it, so such a folder would pass its own
+run and turn main red for the next branch.
 **Plugin tests** (2026-11-30): a changed file under `claude-plugin/<name>/`, in a folder with its own `*.test.ts`, also runs
 `claude plugin test claude-plugin/<name>` after the node tests, in sessions and in the integration lane; a failure makes
 `npm test` fail (180 s limit per plugin). Node cannot run them, and nothing did, so a test that times out reached main. `claude`

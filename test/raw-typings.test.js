@@ -1,12 +1,12 @@
 // Raw tmux typing by another session is read from its session file and never shown as the owner's (owner 2026-11-30, third report).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { typedTexts, createRawTypingScanner } from '../raw-typings.js';
 import { createPromptSenders } from '../prompt-senders.js';
 import { aiSenderOf, senderLabel } from '../public/prompt-sig.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('typedTexts: send-keys -l, plain words, set-buffer + paste-buffer; keys and private servers are not text', () => {
   assert.deepEqual(typedTexts(`tmux send-keys -t demo-mgr -l "[fake-sender] Thanks, both items go to the other one"; tmux send-keys -t demo-mgr Enter`),
@@ -19,7 +19,7 @@ test('typedTexts: send-keys -l, plain words, set-buffer + paste-buffer; keys and
 });
 
 test('scanner: a Claude Bash call and a Codex shell call that typed into a pane are recorded for that pane, also when appended later', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'raw-typings-'));
+  const root = makeTmp('raw-typings-');
   try {
     mkdirSync(join(root, 'claude', '-home-u-repo-fake-typer'), { recursive: true });
     mkdirSync(join(root, 'codex', '2026', '01', '02'), { recursive: true });
@@ -67,7 +67,7 @@ test('the start brief of cbsession is not the owner\'s', () => {
 });
 
 test('seed: an owner send counts as proof only when it came from the owner\'s screen', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'senders-seed-'));
+  const dir = makeTmp('senders-seed-');
   try {
     const f = join(dir, 'stalls.jsonl');
     writeFileSync(f, [

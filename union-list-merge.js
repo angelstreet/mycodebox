@@ -1,4 +1,4 @@
-// A marked list of quoted names, one per line (scripts/health-watch.js TMP_PREFIXES). Two branches that add at the same spot
+// A marked list of quoted names, one per line (between the lane:union-list markers). Two branches that add at the same spot
 // conflict although both sides belong in the list, so the integration lane merges the marked block as a set. Only that block:
 // every line in it must be a plain quoted entry on all sides, and the rest of the file must merge cleanly, else the conflict
 // stays the session's. The target opts a file in by carrying the markers.

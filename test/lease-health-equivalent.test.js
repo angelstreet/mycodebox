@@ -4,7 +4,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
@@ -16,11 +15,12 @@ import { planNudges } from '../lease-nudge.js';
 import { refusal, applyEquivalence, equivalenceReader } from '../lease-equivalence.js';
 import { mergedHealth } from '../scripts/lease-serve.js';
 import { acceptedWaitReason, waitingOnLeaseStatus, equivalentWaitMessage, createDoneCheck } from '../done-check.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const CLIENT = path.join(ROOT, 'scripts', 'vpt-lease');
 const INV = { 'env-a': { stb: ['pi-1/device4', 'pi-3/device4', 'pi-5/device4'] } };
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-health-'));
+const tmp = makeTmp('lease-health-');
 const health = { hosts: {}, devices: {} };
 let server, base, service;
 const home = path.join(tmp, 'home');
@@ -174,7 +174,7 @@ test('done-check: STATUS waiting on a lease while an equivalent is free: one pus
   assert.ok(waitingOnLeaseStatus('x\nSTATUS: waiting: lease on pi-1/device4 (queued ticket t-a0a129b3)'));
   assert.ok(!waitingOnLeaseStatus('STATUS: waiting: integration int-123'));
   assert.ok(!waitingOnLeaseStatus('STATUS: done — x'));
-  const dir = fs.mkdtempSync(path.join(tmp, 'dc-'));
+  const dir = makeTmp('dc-', tmp);
   let text = 'STATUS: waiting: lease on pi-1/device4 (queued ticket t-1)', eq = { ticketId: 't-1', env: 'e', resources: ['pi-1/device4'], agent: 'codebox:s', equivalents: ['pi-3/device4'], group: 'stb' };
   const sent = [], events = [];
   const git = async () => '';
@@ -196,7 +196,7 @@ test('done-check: STATUS waiting on a lease while an equivalent is free: one pus
 });
 
 test('single-member group (the only Android TV box with the app): no equivalent exists, no push of any kind, however long it waits', async () => {
-  const svc = createLeaseService({ dir: fs.mkdtempSync(path.join(tmp, 'one-')), config: { envs: ['env-a'], inventory: { 'env-a': { 'tv-only': ['mi-1/device5'], other: ['pi-1/device1', 'pi-3/device1'] } }, health: () => ({ hosts: {}, devices: {} }) } });
+  const svc = createLeaseService({ dir: makeTmp('one-', tmp), config: { envs: ['env-a'], inventory: { 'env-a': { 'tv-only': ['mi-1/device5'], other: ['pi-1/device1', 'pi-3/device1'] } }, health: () => ({ hosts: {}, devices: {} }) } });
   await svc.claim({ env: 'env-a', resources: ['mi-1/device5'], agent: 'holder', kind: 'host' });
   const tk = (await svc.claim({ env: 'env-a', resources: ['mi-1/device5'], agent: 'codebox:kpi-androidtv', kind: 'host', wait: 'ticket' })).ticket;
   assert.equal(tk.equivalents_free, undefined, 'the group has no other member');
@@ -204,7 +204,7 @@ test('single-member group (the only Android TV box with the app): no equivalent 
   const view = { ok: true, leases: [], tickets: [{ id: tk.id, env: 'env-a', resources: ['mi-1/device5'], agent: 'codebox:kpi-androidtv', createdMs: Date.now() - 3 * 3600000, holderIds: [], holders: ['holder'], equivalents: [], groups: [], any: null, hint: '' }] };
   assert.equal(planNudges({ now: Date.now(), view, sessionOf: (a) => a.slice(8) }).length, 0, 'nudge: nothing');
   let sent = 0;
-  const w = createDoneCheck({ stateDir: fs.mkdtempSync(path.join(tmp, 'dc1-')), git: async () => '', log: { error() {} }, pressure: () => ({ loadPerCore: 0, ramAvailPct: 90 }),
+  const w = createDoneCheck({ stateDir: makeTmp('dc1-', tmp), git: async () => '', log: { error() {} }, pressure: () => ({ loadPerCore: 0, ramAvailPct: 90 }),
     listDone: async () => [{ name: 'kpi-androidtv', cwd: '/w/k', text: 'STATUS: waiting: lease on mi-1/device5 (ticket ' + tk.id + ')' }],
     equivalentOf: async () => null, send: async () => { sent++; }, record: async () => {} });
   await w.tick();
@@ -235,7 +235,7 @@ test('service: known-broken list and server registration (equivalence.json) keep
   const f = path.join(tmp, 'equivalence.json');
   fs.writeFileSync(f, JSON.stringify({ 'env-a': DATA }));
   const inv = { 'env-a': { stb: ['pi-1/device4', 'pi-1/device3', 'pi-3/device4', 'mf-1/device2'] } };
-  const svc = createLeaseService({ dir: fs.mkdtempSync(path.join(tmp, 'eq-')), config: { envs: ['env-a'], inventory: inv, health: mergedHealth(() => ({ hosts: {}, devices: {} }), equivalenceReader(f, { error() {} })) } });
+  const svc = createLeaseService({ dir: makeTmp('eq-', tmp), config: { envs: ['env-a'], inventory: inv, health: mergedHealth(() => ({ hosts: {}, devices: {} }), equivalenceReader(f, { error() {} })) } });
   await svc.claim({ env: 'env-a', resources: ['pi-1/device4'], agent: 'holder', kind: 'host' });
   const tk = (await svc.claim({ env: 'env-a', resources: ['pi-1/device4'], agent: 'w', kind: 'host', wait: 'ticket' })).ticket;
   assert.deepEqual(tk.equivalents_free.map((e) => e.legacy), ['mf-1/device2'], 'only the healthy same-server box');
@@ -269,7 +269,7 @@ test('done-check: a waiting line that names a real difference is accepted; "need
   assert.match(equivalentWaitMessage(eq), /Not offered, and why: pi-3\/device4 \(host pi-3 is off the network\)/);
   for (const [text, expectSent] of [['STATUS: waiting: lease t-1 on pi-1/device4: needs exactly it, other box is a different model', 0], ['STATUS: waiting: lease t-1 on pi-1/device4', 1]]) {
     let sent = 0;
-    const w = createDoneCheck({ stateDir: fs.mkdtempSync(path.join(tmp, 'dcr-')), git: async () => '', log: { error() {} }, pressure: () => ({ loadPerCore: 0, ramAvailPct: 90 }),
+    const w = createDoneCheck({ stateDir: makeTmp('dcr-', tmp), git: async () => '', log: { error() {} }, pressure: () => ({ loadPerCore: 0, ramAvailPct: 90 }),
       listDone: async () => [{ name: 's', cwd: '/w/s', text }], equivalentOf: async () => eq, send: async () => { sent++; }, record: async () => {} });
     await w.tick();
     assert.equal(sent, expectSent, text);

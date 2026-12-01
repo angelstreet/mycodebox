@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { plan, message, stamp, createRulesWatch } from '../rules-watch.js';
 import { createSessionNotes } from '../session-notes.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const H = 'a'.repeat(40), H2 = 'b'.repeat(40);
 const T = Date.parse('2026-10-14T12:00:00Z');
@@ -29,7 +29,7 @@ test('message: names the commit and the precedence rule, and never asks the owne
 });
 
 function harness(t, { targets, mode = 'live' }) {
-  const dir = mkdtempSync(join(tmpdir(), 'rules-watch-'));
+  const dir = makeTmp('rules-watch-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [], events = [], gitCalls = [], logs = [];
   const w = createRulesWatch({
@@ -64,7 +64,7 @@ test('tick: notes each stale session once, fetches each repo once, records one f
 
 // 2026-11-26: ci-main-red-20261126 had finished and was woken 3 times in 30 min to answer `STATUS: acknowledged`.
 test('tick: a rule change starts no turn in an idle, done, waiting, needs-* or accepted session; each learns of it once with its next real turn', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rules-watch-'));
+  const dir = makeTmp('rules-watch-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const names = ['idle', 'done', 'waiting', 'needs-owner', 'needs-manager', 'accepted', 'working'];
   const notes = createSessionNotes({ stateDir: dir });
@@ -134,7 +134,7 @@ test('tick: the same unchanged commit re-delivered to a restarted pair is a byte
 });
 
 test('tick: two repos with two different AGENTS.md commits cite both, one entry each', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rules-watch-'));
+  const dir = makeTmp('rules-watch-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const repos = {
     '/w/a': { key: '/r1/.git', rules: { hash: H, at: T, subject: 'docs: one' } },

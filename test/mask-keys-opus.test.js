@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { maskKeys, maskedJson } from '../mask-keys.js';
 import { createReporter } from '../reporter.js';
 import { buildScorecard } from '../scorecard.js';
 import { opusSummary, managerBlockHtml } from '../public/usage.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 // built at run time so no key-shaped literal sits in the repo
 const fake = (head, n = 40) => head + 'fakeFAKE0'.repeat(12).slice(0, n);
@@ -32,7 +32,7 @@ test('maskedJson: a key after a newline or nested in a record is masked, and the
 });
 
 test('reporter-sessions.json is written masked', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mask-rep-'));
+  const dir = makeTmp('mask-rep-');
   try {
     const rep = createReporter({ stateDir: dir });
     await rep.init();

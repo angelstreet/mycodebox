@@ -30,9 +30,10 @@ after(() => cleanups.forEach((f) => { try { f(); } catch { /* gone */ } }));
 // live server and DIGEST_TICK_MS here, so a queued item leaves within about 5 s (3 s between digests plus a tick).
 const ALWAYS_AWAKE = { pushAwakeFrom: '00:00', pushAwakeTo: '24:00', pushDigestMinutes: 0.05 };
 const DIGEST_TICK_MS = '2000';
-// How long the owner must hear nothing after the last ask. Far longer than the digest needs: it also lets the server's 15 s and 30 s timers run,
-// so a notice one of them sends late is still heard.
-const QUIET_MS = 35_000;
+// How long the owner must hear nothing after the last ask, with the spawner still alive. Far longer than the digest needs: a notice the server sends
+// late (a 15 s, 30 s or 60 s timer) is still heard. It cannot be a look at the end instead: once the spawner is gone, a notice about an earlier stop
+// is expected, and a late leak would look the same. 35 s let a notice 45 s late pass (suggestion 1, 2026-11-30).
+const QUIET_MS = 65_000;
 
 test('server: a spawned session asks its live spawner, never the owner or the manager; the spawner answers its suggestions; spawner gone: today\'s route', { timeout: 360_000, skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');

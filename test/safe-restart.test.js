@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = 1791201600000;
-const tempDir = (t) => { const d = mkdtempSync(join(tmpdir(), 'mycodebox-restart-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+const tempDir = (t) => { const d = makeTmp('mycodebox-restart-'); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
 const snapshot = (patch = {}) => ({
   ok: true, error: '', at: NOW, deploys: [], enabled: false, running: {}, envs: ['test'], ...patch,
 });

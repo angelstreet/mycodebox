@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createReporter } from '../reporter.js';
 import { createDoneCheck, summaryGapOf, summaryMessage, summaryModeOf, MESSAGE_HOLD_MS } from '../done-check.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const WITH = 'answer\n\nSummary:\n- It works now.\n\nVerification:\n1. pass\n\nSTATUS: done — fixed';
 const done = (x) => `answer\n\nSTATUS: done — ${x}`;
 
 function harness(t, { sessions, summary = 'live', listDone = async () => [], replyTextOf, now, lastMessageAt }) {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-summary-'));
+  const dir = makeTmp('done-check-summary-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [];
   const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone, listSessions: async () => sessions(), summaryMode: () => summary, replyTextOf, now, lastMessageAt,
@@ -137,7 +137,7 @@ test('tick (R): a reminder waits after another message, and is sent later', asyn
 });
 
 test('tick (R): a job notice or a peer message holds the reminder too, also after a dashboard restart', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-heard-'));
+  const dir = makeTmp('done-check-heard-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let clock = Date.parse('2026-01-10T12:00:00Z');
   const make = async () => { const r = createReporter({ stateDir: dir, now: () => clock }); await r.init(); return r; };
@@ -170,7 +170,7 @@ test('tick (R): a job notice or a peer message holds the reminder too, also afte
 });
 
 test('a message told late as `heard` counts from when it arrived, changes nothing else and survives a restart', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-heard-'));
+  const dir = makeTmp('done-check-heard-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let clock = Date.parse('2026-01-10T12:00:00Z');
   const r = createReporter({ stateDir: dir, now: () => clock }); await r.init();
@@ -196,7 +196,7 @@ test('a message told late as `heard` counts from when it arrived, changes nothin
 });
 
 test('the reporter counts no headless child prompt and nothing for a session it never heard from', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-heard-'));
+  const dir = makeTmp('done-check-heard-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const r = createReporter({ stateDir: dir }); await r.init();
   r.ingest({ v: 1, session: 'a', sessionId: 'child', event: 'prompt', text: 'ask', headless: true });

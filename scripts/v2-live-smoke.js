@@ -22,6 +22,7 @@ import { createGoalLoop } from '../orchestration/goal-loop.js';
 import { createIntake } from '../orchestration/intake.js';
 import { route as realRoute } from '../orchestration/router.js';
 import { createAdapter as fakeAdapter } from '../orchestration/adapters/fake.js';
+import { makeTmp } from './tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WHICH = process.env.V2_LIVE_SMOKE;
@@ -41,7 +42,7 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-live-smoke-')));
+  const tmp = fs.realpathSync(makeTmp('v2-live-smoke-'));
   if (!path.relative(ROOT, tmp).startsWith('..')) throw new Error('refusing to run inside the repository');
   const started = Date.now();
   const out = { schema: 'mycodebox.v2.live-smoke/1', runtime: WHICH, model: p.passModel ? p.model : 'cli default', effort: p.effort, reviewer: 'fake scripted (approve)',

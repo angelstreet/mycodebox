@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { checkDated, loadTasks, zurichDay } from '../scripts/dated-tasks-check.js';
 import { run } from '../scripts/daily-checks.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const task = { id: 'count', due: '2026-12-06', title: 'Count the replies', body: 'Name the cause.', command: ['x'] };
 
@@ -22,14 +22,14 @@ test('a task waits before its date, is due on it and stays due until removed', (
 test('the date is the Zurich date, and a bad row is reported, not dropped', () => {
   assert.equal(zurichDay(Date.parse('2026-12-05T23:30:00Z')), '2026-12-06');
   assert.equal(checkDated({ tasks: [{ ...task, due: '6 December' }] }).findings[0].key, 'dated:invalid:0');
-  const f = join(mkdtempSync(join(tmpdir(), 'dated-')), 'dated-tasks.json');
+  const f = join(makeTmp('dated-'), 'dated-tasks.json');
   assert.deepEqual(loadTasks(f), []);
   writeFileSync(f, '{}');
   assert.throws(() => loadTasks(f), /tasks/);
 });
 
 test('the daily runner runs it with no config entry and wakes the manager for a due task', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'dated-home-')), state = join(home, '.local/state/ghosty');
+  const home = makeTmp('dated-home-'), state = join(home, '.local/state/ghosty');
   mkdirSync(state, { recursive: true });
   writeFileSync(join(state, 'daily-checks.json'), '{"checks":[]}');
   writeFileSync(join(state, 'dated-tasks.json'), JSON.stringify({ tasks: [{ ...task, due: '2026-01-01', command: undefined }] }));

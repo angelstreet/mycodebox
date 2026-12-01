@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dist, baseline, run } from '../scripts/harness-baseline.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = Date.parse('2026-11-29T12:00:00Z');
 const at = (min) => new Date(NOW - min * 60e3).toISOString();
@@ -45,7 +45,7 @@ test('baseline: one repo, window only, scope waits, unknowns named', () => {
 });
 
 test('run: writes one dated file under harness-v2 in a temp state dir', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'hv2-base-'));
+  const dir = makeTmp('hv2-base-');
   mkdirSync(join(dir, 'integration'));
   writeFileSync(join(dir, 'integration', 'requests.jsonl'), JSON.stringify({ id: 'i1', repo: 'virtualpytest', state: 'queued', createdAt: at(1) }) + '\n'
     + JSON.stringify({ of: 'i1', set: { state: 'deployed', startedAt: at(0.5) } }) + '\n');

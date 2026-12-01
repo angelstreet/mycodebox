@@ -17,8 +17,9 @@ import { createVerifier } from '../orchestration/verifier.js';
 import { createGoalLoop, pidAlive } from '../orchestration/goal-loop.js';
 import { createIntake } from '../orchestration/intake.js';
 import { clock } from './fixtures/v2-task.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-glv6-')));
+const TMP = fs.realpathSync(makeTmp('v2-glv6-'));
 const children = [];
 after(() => {
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }

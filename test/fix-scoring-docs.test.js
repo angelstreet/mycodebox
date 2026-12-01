@@ -2,11 +2,12 @@
 // opsToManager, shadow log rotation, security_reviewer validation. Fake data; temp dirs under the home directory.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const dir = mkdtempSync(join(homedir(), 'fixscore-'));
+const dir = makeTmp('fixscore-', homedir());
 process.env.GHOSTY_STATE_DIR = dir;
 const { validatePolicy, policyWarnings, checkAction, loadPolicy } = await import('../orchestration/policy.js');
 const { summarize } = await import('../scripts/v2-ledger.js');
@@ -56,7 +57,7 @@ test('attribute: an unpriced row makes cost unknown, not a partial sum', () => {
 });
 
 test('routing shadow log rotates at maxBytes', () => {
-  const sd = mkdtempSync(join(homedir(), 'fixscore-sh-'));
+  const sd = makeTmp('fixscore-sh-', homedir());
   try {
     const s = createRoutingShadow({ stateDir: sd, home: sd, maxBytes: 300 });
     for (let i = 0; i < 6; i++) s.note({ task_id: `t${i}`, entry: { id: 'a:b', model: 'b', runtime: 'a' } });

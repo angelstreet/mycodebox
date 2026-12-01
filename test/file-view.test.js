@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync, chmodSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { readViewFile } from '../file-view.js';
 import { filePathSpans, linkFilePaths, linkMdFileLinks, viewUrl } from '../public/file-links.js';
 import { textLinksOf } from '../public/term-links.js';
 import { fileBodyHtml, linkedBodyHtml, shortPath } from '../public/file-panel.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('file-links: paths with a folder anywhere, bare names in code or with a non-word extension, :line kept apart', () => {
   const p = (t, o) => filePathSpans(t, o).map((x) => [x.path, x.line, x.line2]);
@@ -29,7 +29,7 @@ test('linkFilePaths: wraps paths in text and code, never inside a link; the href
 });
 
 test('readViewFile: text under home, relative in the session folder, never a dot folder, a secret name, binary or outside', () => {
-  const home = mkdtempSync(join(tmpdir(), 'file-view-'));
+  const home = makeTmp('file-view-');
   try {
     const repo = join(home, 'repo');
     mkdirSync(join(repo, 'docs', 'sub'), { recursive: true });
@@ -64,7 +64,7 @@ test('readViewFile: text under home, relative in the session folder, never a dot
 });
 
 test('readViewFile: a file this user owns in /tmp opens; private, secret-named, hidden or someone else\'s ones do not', () => {
-  const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-tmp-')));
+  const tmp = realpathSync(makeTmp('file-view-tmp-'));
   try {
     const put = (rel, mode = 0o644) => { const f = join(tmp, rel); writeFileSync(f, 'hello'); chmodSync(f, mode); return f; };
     mkdirSync(join(tmp, '.cache'));
@@ -97,7 +97,7 @@ test('links inside an open file: markdown links to files and paths, resolved bes
 });
 
 test('readViewFile: a link beside the open document wins over the session folder', () => {
-  const home = mkdtempSync(join(tmpdir(), 'file-view-'));
+  const home = makeTmp('file-view-');
   try {
     mkdirSync(join(home, 'r', 'docs'), { recursive: true });
     writeFileSync(join(home, 'r', 'GAPS.md'), 'top'); writeFileSync(join(home, 'r', 'docs', 'GAPS.md'), 'beside');

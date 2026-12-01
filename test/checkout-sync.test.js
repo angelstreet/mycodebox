@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'checkout-sync.sh');
 const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd, encoding: 'utf8' }).trim();
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), 'cosync-'));
+  const root = makeTmp('cosync-');
   const origin = join(root, 'origin'), work = join(root, 'work'), clone = join(root, 'clone');
   git(root, 'init', '-q', '-b', 'main', origin);
   writeFileSync(join(origin, 'a.txt'), '1\n'); git(origin, 'add', '.'); git(origin, 'commit', '-qm', 'c1');
@@ -40,6 +40,6 @@ test('a dirty tree, an untracked file, another branch and local commits are skip
   assert.equal(git(s.clone, 'log', '-1', '--format=%s'), 'local');
 });
 test('a missing checkout is skipped with exit 0', () => {
-  const r = spawnSync('bash', [SCRIPT, '/nonexistent/x'], { encoding: 'utf8', env: { ...process.env, GHOSTY_STATE_DIR: mkdtempSync(join(tmpdir(), 'cs-')) } });
+  const r = spawnSync('bash', [SCRIPT, '/nonexistent/x'], { encoding: 'utf8', env: { ...process.env, GHOSTY_STATE_DIR: makeTmp('cs-') } });
   assert.equal(r.status, 0); assert.match(r.stdout, /not a git checkout/);
 });

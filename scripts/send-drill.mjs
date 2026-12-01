@@ -11,6 +11,7 @@ import path from 'node:path';
 import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { makeTmp } from './tmp-mark.js';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf(`--${name}`); return i < 0 ? dflt : args[i + 1]; };
@@ -22,7 +23,7 @@ const { boxContent } = await import(path.join(ROOT, 'send-journal.js'));
 // one fixed, empty folder for Claude, so its folder-trust answer is asked once and not once per run
 const WORK = path.join(os.homedir(), '.cache', 'mycodebox-send-drill');
 fs.mkdirSync(WORK, { recursive: true });
-const RUN = fs.mkdtempSync(path.join(os.tmpdir(), 'send-drill-'));
+const RUN = makeTmp('send-drill-');
 fs.mkdirSync(path.join(RUN, 'state')); fs.mkdirSync(path.join(RUN, 'home'));
 const SOCK = `zz-send-drill-${process.pid}`, SESSION = 'zz-send-drill';
 const TMUX = path.join(RUN, 'tmux.sh');

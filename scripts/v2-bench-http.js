@@ -29,6 +29,7 @@ import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SUITE_ID, SUITE_VERSION, policyFor, noopFiles } from '../test/fixtures/v2-bench/tasks.js';
 import { parseArgs, planRuns, runLimitsFor, checkRunLimitsFit, spendOfRecords, recordBilling, writeReport, createSuiteLedger, refuseOutDir, notRunOutcome, classify, summarize, entryOf, MANIFEST_SCHEMA, NO_PROGRESS, DEFAULTS, validateOptions } from './v2-bench.js';
+import { makeTmp } from './tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const STOP_STATES = ['accepted', 'failed_unrecoverable', 'cancelled'];
@@ -144,10 +145,10 @@ export async function runBenchHttp(opts) {
   checkRunLimitsFit(o, planned);
   const ledger = createSuiteLedger({ max_usd: o.max_usd });
   const log = o.log || (() => {});
-  const outDir = path.resolve(o.out || fs.mkdtempSync(path.join(os.tmpdir(), 'v2-bench-out-')));
+  const outDir = path.resolve(o.out || makeTmp('v2-bench-out-'));
   refuseOutDir(outDir);
   fs.mkdirSync(outDir, { recursive: true });
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-bench-http-')));
+  const tmp = fs.realpathSync(makeTmp('v2-bench-http-'));
   if (!path.relative(ROOT, tmp).startsWith('..')) throw new Error('refusing to run inside the repository');
   const stateDir = path.join(outDir, 'state');
   const manifestPath = path.join(outDir, 'manifest.json');

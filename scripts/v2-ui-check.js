@@ -8,12 +8,13 @@
 // GHOSTY_STATE_DIR seeded with synthetic V2 tasks, and TMUX_BIN pointing at a wrapper for a private tmux server
 // (`tmux -L v2ui-<random>`). Both are stopped at the end. It never touches the live socket or live state.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir, homedir } from 'node:os';
+import { mkdirSync, writeFileSync, chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeTmp } from './tmp-mark.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // the service worker's current shell cache: read, not hardcoded, so a cache bump never breaks this check
@@ -21,9 +22,9 @@ const SHELL_CACHE = readFileSync(join(ROOT, 'public', 'sw.js'), 'utf8').match(/S
 const pwPath = process.env.PLAYWRIGHT_CORE;
 if (!pwPath) { console.log('SKIPPED: set PLAYWRIGHT_CORE to a playwright-core directory to run the browser check'); process.exit(0); }
 
-const out = process.argv[2] || mkdtempSync(join(tmpdir(), 'v2-ui-shots-'));
+const out = process.argv[2] || makeTmp('v2-ui-shots-');
 mkdirSync(out, { recursive: true });
-const work = mkdtempSync(join(tmpdir(), 'v2-ui-work-'));
+const work = makeTmp('v2-ui-work-');
 const stateDir = join(work, 'state'), home = join(work, 'home');
 mkdirSync(stateDir, { recursive: true }); mkdirSync(home, { recursive: true });
 const sock = `v2ui-${randomBytes(4).toString('hex')}`;

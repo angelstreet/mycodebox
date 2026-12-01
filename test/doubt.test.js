@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, chmod } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, chmod } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { jevDoubt, eventDoubt, ownerOnly, shellQuote } from '../doubt.js';
 import { createManagerEvents } from '../manager-events.js';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const UNSURE = { session: 's1', case: 'owner_decision', closing_text: "Should the new filter sit left or right? I can't tell." };
@@ -59,7 +59,7 @@ test('event doubt: a session question carries the hint, other events and owner-f
 });
 
 test('the manager feed line carries askOpus, with the right session', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'doubt-ev-'));
+  const stateDir = await makeTmpAsync('doubt-ev-');
   const feed = createManagerEvents({ stateDir });
   await feed.record({ key: 'web:asks', title: 'web asks you', body: 'tabs or a dropdown?' });
   await feed.record({ key: 'lease:manager-item', session: 'api', title: 'api: lease stop', body: 'api asks: which free box?' });
@@ -70,7 +70,7 @@ test('the manager feed line carries askOpus, with the right session', async () =
 });
 
 async function askOpus(args, reply) {
-  const stateDir = await mkdtemp(join(tmpdir(), 'doubt-cli-'));
+  const stateDir = await makeTmpAsync('doubt-cli-');
   const bin = join(stateDir, 'claude'), called = join(stateDir, 'called');
   await writeFile(bin, `#!/bin/sh\necho "$@" > '${called}'\ncat >/dev/null\nprintf '%s\\n' ${shellQuote(reply)}\n`);
   await chmod(bin, 0o755);
@@ -109,7 +109,7 @@ test('ask-opus: an unreadable reply is an error, bad usage exits 2', async () =>
 });
 
 test('ask-opus: the output and the record name the Claude account it ran on (2026-11-28)', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'doubt-cli-'));
+  const stateDir = await makeTmpAsync('doubt-cli-');
   const dir = join(stateDir, 'team1');
   await mkdir(dir, { recursive: true }); await writeFile(join(dir, '.credentials.json'), '{}');
   await writeFile(join(stateDir, 'claude-accounts.json'), JSON.stringify({ auto: true, active: 'team1', accounts: [{ id: 'default' }, { id: 'team1', configDir: dir }] }));

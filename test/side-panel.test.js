@@ -1,13 +1,13 @@
 // The single card's right panel: what is read from a session file, which decisions are listed, and the front-end's pure rules.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, appendFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, appendFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createPanelReader, emptyState, addLine, panelView } from '../session-panel.js';
 import { allDecisions, pickDecisions } from '../session-decisions.js';
 import { createDecisionStore } from '../session-decision-store.js';
 import { panelTarget, findPrompt, newerSameAs, promptBefore, shortPrompt, whenLabel, splitPath } from '../public/side-panel-model.js';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 const line = (type, content, extra = {}) => JSON.stringify({ type, timestamp: '2030-01-01T10:00:00Z', message: { content }, ...extra });
 const text = (t) => [{ type: 'text', text: t }];
@@ -28,7 +28,7 @@ test('prompts, files, links and the last summary come out of the session file', 
 });
 
 test('the reader takes only what was appended, and a half-written line waits', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'side-panel-'));
+  const dir = await makeTmpAsync('side-panel-');
   const file = join(dir, 's.jsonl'), r = createPanelReader();
   await writeFile(file, `${line('user', 'one')}\n`);
   assert.equal((await r.read(file)).prompts.length, 1);
@@ -60,7 +60,7 @@ test('every decision is listed newest first; routine ones only when asked', () =
 });
 
 test('the store reads the records and survives missing and broken files', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'side-panel-'));
+  const dir = await makeTmpAsync('side-panel-');
   await writeFile(join(dir, 'manager-actions.jsonl'), `${JSON.stringify(records.actions[0])}\n{broken\n`);
   const store = createDecisionStore({ stateDir: dir, stallRecs: async () => [], readJournal: async () => [] });
   const got = await store.get({ session: 'beta' });

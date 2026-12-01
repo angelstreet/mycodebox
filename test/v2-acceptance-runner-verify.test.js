@@ -5,14 +5,14 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { fileGaps, classify } from '../scripts/v2-acceptance.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-acc-runner-')));
+const TMP = fs.realpathSync(makeTmp('v2-acc-runner-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 test('acceptance runner guard: files whose tests vanished (early exit, no tests, exit inside a test) are reported as gaps; a healthy file is not', () => {

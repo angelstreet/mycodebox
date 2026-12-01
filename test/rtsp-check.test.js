@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFile, spawnSync } from 'node:child_process';
 import { tileVerdict } from '../scripts/agent/rtsp_tile_verdict.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, readdirSync, statSync, existsSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, chmodSync, readFileSync, readdirSync, statSync, existsSync, utimesSync } from 'node:fs';
 import path from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const CHECK = path.resolve('scripts/agent/rtsp_check.py');
 const REPLACE = path.resolve('scripts/agent/rtsp_replace.py');
@@ -17,7 +17,7 @@ const py = (file, args, env) => new Promise((res) => execFile('python3', ['-I', 
   (err, stdout, stderr) => res({ code: err ? err.code : 0, stdout, stderr })));
 
 function fakes() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'rtsp-'));
+  const dir = makeTmp('rtsp-');
   // url containing "dead": refuses; "novideo": no streams; "still": identical frames; else 12 moving frames
   const ffprobe = sh(dir, 'ffprobe', `case "$*" in *stream=index,codec_type*) for a; do f=$a; done; n=$(cat "$f" | tr -dc 0-9); n=\${n:-1}; for pass in program streams; do echo 0,video; i=1; while [ $i -le $n ]; do echo $i,audio; i=$((i+1)); done; done; exit 0;; esac
 for a; do u=$a; done\ncase "$u" in http*) for a; do [ "$a" = -rtsp_transport ] && { echo 'Option rtsp_transport not found' >&2; exit 1; }; done;; esac\ncase "$u" in *dead*) echo "$u: Connection refused" >&2; exit 1;; *novideo*) echo '{"streams":[]}';; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
@@ -145,7 +145,7 @@ async function world({ devices, pool, leaseBusy = false, leaseMissing = false, l
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const state = mkdtempSync(path.join(tmpdir(), 'rtsp-state-'));
+  const state = makeTmp('rtsp-state-');
   const poolFile = path.join(dir, 'pool.json'); writeFileSync(poolFile, JSON.stringify(pool));
   if (!leaseMissing) sh(dir, 'vpt-lease', leaseBusy ? 'echo BUSY >&2; exit 1'
     // leaseBusyFirst: the host is busy for the first (short) wait and free for the end-of-night retry
@@ -949,7 +949,7 @@ test('the tile verdict: a black picture, a frozen clock, a failed request of its
 test('the browser layer: the auto-sign token never leaves the sweep (Playwright quotes the URL it was given)', () => {
   // Playwright's own error text quotes the URL it was given, and that URL carries the auto-sign token. The report is
   // read by the owner and pasted into the docs, so the token is masked out of every message the sweep leaves.
-  const dir = mkdtempSync(path.join(tmpdir(), 'rtsp-tiles-'));
+  const dir = makeTmp('rtsp-tiles-');
   const secret = 'tok-abc123SECRET';
   const stub = path.join(dir, 'fake-playwright.cjs');
   writeFileSync(stub, `module.exports = { chromium: { launch: async () => ({
@@ -990,7 +990,7 @@ test('the browser layer: the page load is retried once before the layer gives up
   // One slow page cost the night its whole browser layer (2026-11-27: the device-control page did not answer within
   // 30 s at 17:26, while the same code swept the full grid at 17:03): the page is opened once more before the layer
   // says it could not run.
-  const dir = mkdtempSync(path.join(tmpdir(), 'rtsp-tiles-'));
+  const dir = makeTmp('rtsp-tiles-');
   const stub = path.join(dir, 'fake-playwright.cjs');
   writeFileSync(stub, `let n = 0;
 module.exports = { chromium: { launch: async () => ({

@@ -3,7 +3,6 @@
 // fake identity; runtimes are the scriptable fake adapter or stub CLIs behind the real adapters.
 import { after } from 'node:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createTaskStore } from '../../orchestration/store.js';
@@ -18,6 +17,7 @@ import { createIntegrationQueue } from '../../orchestration/integration-queue.js
 import { createIntegrationController, createGitRunner } from '../../orchestration/integration-controller.js';
 import { createDelivery } from '../../orchestration/delivery.js';
 import { clock } from './v2-task.js';
+import { makeTmp } from '../../scripts/tmp-mark.js';
 
 // ---- synthetic project ------------------------------------------------------------------------------
 export const MATH_TEST = "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { add } from '../src/math.js';\n"
@@ -73,7 +73,7 @@ export function roleAdapter({ wtRoot, reviewRoot, dev = [], rev = [], probe = nu
 
 // ---- sandbox -------------------------------------------------------------------------------------------
 export function sandbox(prefix) {
-  const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const TMP = fs.realpathSync(makeTmp(prefix));
   after(() => fs.rmSync(TMP, { recursive: true, force: true }));
   const HOME = path.join(TMP, 'home');
   fs.mkdirSync(HOME);

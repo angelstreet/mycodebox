@@ -7,9 +7,9 @@
 // a known-defect (todo) test mapped to a row makes it FAIL; T16 additionally needs every pre-V2 test file green.
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeTmp } from './tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -94,7 +94,7 @@ export function unmapped(results) {
 
 function main() {
   const files = args.includes('--files') ? args.slice(args.indexOf('--files') + 1) : fs.readdirSync(path.join(ROOT, 'test')).filter((f) => f.endsWith('.test.js')).sort().map((f) => path.join('test', f));
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-acceptance-'));
+  const tmp = makeTmp('v2-acceptance-');
   const jsonl = path.join(tmp, 'results.jsonl');
   const state = path.join(tmp, 'state');
   fs.mkdirSync(state);

@@ -6,16 +6,17 @@
 // Read-only on the dashboard: /api/tts (captured, never synthesised), /api/resize and every non-GET /api/layout are answered in the
 // browser, so the check never resizes a live pane, never writes layout.json and never spends a TTS call. Desktop width only (a phone-width
 // card resizes the real tmux pane). Exit 0 = PASS, 1 = FAIL.
-import { mkdtempSync, mkdirSync, readdirSync } from 'node:fs';
-import { tmpdir, homedir } from 'node:os';
+import { mkdirSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { makeTmp } from './tmp-mark.js';
 
 const [base, session, outArg] = process.argv.slice(2);
 if (!base || !session) { console.error('usage: node scripts/reader-audio-check.js <baseUrl> <session> [outDir]'); process.exit(2); }
 const pwPath = process.env.PLAYWRIGHT_CORE;
 if (!pwPath) { console.log('SKIPPED: set PLAYWRIGHT_CORE to a playwright-core directory'); process.exit(0); }
-const out = outArg || mkdtempSync(join(tmpdir(), 'reader-audio-'));
+const out = outArg || makeTmp('reader-audio-');
 mkdirSync(out, { recursive: true });
 const { spokenSummaryOf } = await import(pathToFileURL(join(fileURLToPath(new URL('..', import.meta.url)), 'public', 'reader-summary.js')));
 

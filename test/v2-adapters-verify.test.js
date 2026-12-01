@@ -2,14 +2,14 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createAdapter as claude } from '../orchestration/adapters/claude.js';
 import { createAdapter as codex } from '../orchestration/adapters/codex.js';
 import { createAdapter as opencode } from '../orchestration/adapters/opencode.js';
 import { findBypass, normalizeError, parseRetryAfterMs } from '../orchestration/adapters/common.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-adverify-')));
+const tmp = fs.realpathSync(makeTmp('v2-adverify-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const mk = (n) => { const d = path.join(tmp, n); fs.mkdirSync(d, { recursive: true }); return d; };
 const root = mk('root');

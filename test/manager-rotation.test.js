@@ -2,17 +2,17 @@
 // Temp state dir and fake config dirs; restart() is a stub: never the live manager, never a real login.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createClaudeAccounts, rateFile, weekLeft } from '../claude-accounts.js';
 import { createManagerRotation, RETRY_MS, BUSY_RETRY_MS } from '../manager-rotation.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = Date.parse('2026-11-26T11:00:00Z');
 const WEEK_RESET = (NOW + 2 * 86400e3) / 1000;
 
 async function setup(t, { week = {}, logins = ['team1', 'team2'], exit = () => 0, said = '', set = {} } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'mgr-rot-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = makeTmp('mgr-rot-'); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const accounts = ['default', 'team1', 'team2'].map((id) => ({ id, label: id, ...(id === 'default' ? {} : { configDir: join(dir, id) }) }));
   for (const id of ['team1', 'team2']) { mkdirSync(join(dir, id)); if (logins.includes(id)) writeFileSync(join(dir, id, '.credentials.json'), '{}'); }
   writeFileSync(join(dir, 'claude-accounts.json'), JSON.stringify({ accounts, active: 'default', ...set }));

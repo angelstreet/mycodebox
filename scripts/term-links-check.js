@@ -4,20 +4,21 @@
 //   PLAYWRIGHT_CORE=/path/to/playwright-core [APP_ROOT=/checkout/to/test] node scripts/term-links-check.js [outDir] [label]
 // Isolation: server.js child on a free loopback port, temp HOME and GHOSTY_STATE_DIR, private tmux socket. Never touches live state.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
-import { tmpdir, homedir } from 'node:os';
+import { mkdirSync, writeFileSync, chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeTmp } from './tmp-mark.js';
 
 const ROOT = process.env.APP_ROOT || join(dirname(fileURLToPath(import.meta.url)), '..');
 const pwPath = process.env.PLAYWRIGHT_CORE;
 if (!pwPath) { console.log('SKIPPED: set PLAYWRIGHT_CORE to a playwright-core directory'); process.exit(0); }
-const out = process.argv[2] || mkdtempSync(join(tmpdir(), 'send-ui-shots-'));
+const out = process.argv[2] || makeTmp('send-ui-shots-');
 const label = process.argv[3] || 'run';
 mkdirSync(out, { recursive: true });
-const work = mkdtempSync(join(tmpdir(), 'send-ui-work-'));
+const work = makeTmp('send-ui-work-');
 const stateDir = join(work, 'state'), home = join(work, 'home');
 mkdirSync(stateDir, { recursive: true }); mkdirSync(home, { recursive: true });
 const sock = `sendui-${randomBytes(4).toString('hex')}`;

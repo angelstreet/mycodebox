@@ -2,12 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { createLeaseService } from '../lease-service.js';
 import { createLeaseRoutes, hashToken, readClients, PREFIX, READ_ONLY_ROUTES } from '../lease-routes.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const RO = 'tok-ro-0123456789abcdef';   // leak-scan: allow (fake test token)
 const RW = 'tok-rw-0123456789abcdef';   // leak-scan: allow (fake test token)
@@ -16,7 +16,7 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const EXPECTED_READ = ['GET /check', 'GET /list', 'GET /status', 'GET /inventory', 'GET /leases/([^/]+)', 'GET /events', 'GET /deploy/list', 'GET /deploy/last'].sort();
 
 async function boot() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-ro-'));
+  const dir = makeTmp('lease-ro-');
   fs.writeFileSync(path.join(dir, 'clients.json'), JSON.stringify({ clients: [{ name: 'ro', sha256: hashToken(RO), scope: 'read' }, { name: 'rw', sha256: hashToken(RW) }] }));
   const service = createLeaseService({ dir, config: { envs: ['env-a'] } });
   const routes = createLeaseRoutes({ service, dir });
@@ -87,11 +87,11 @@ test('an ordinary token (no scope) is unchanged: it claims, checks and releases'
 });
 
 test('readClients keeps scope "read" only for that exact value; lease-token.js add --read-only stores it', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-ro-tok-'));
+  const dir = makeTmp('lease-ro-tok-');
   const h = hashToken('x-x-x-x-x-x-x-x');
   fs.writeFileSync(path.join(dir, 'clients.json'), JSON.stringify({ clients: [{ name: 'a', sha256: h, scope: 'read' }, { name: 'b', sha256: h, scope: 'READ' }, { name: 'c', sha256: h }] }));
   assert.deepEqual(readClients(path.join(dir, 'clients.json')).map((c) => c.scope), ['read', undefined, undefined]);
-  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-ro-tok2-'));
+  const d2 = makeTmp('lease-ro-tok2-');
   const add = spawnSync('node', [path.join(ROOT, 'scripts/lease-token.js'), 'add', 'looker', '--read-only', '--dir', d2], { encoding: 'utf8' });
   assert.equal(add.status, 0, add.stderr);
   const saved = JSON.parse(fs.readFileSync(path.join(d2, 'clients.json'), 'utf8')).clients[0];
@@ -101,7 +101,7 @@ test('readClients keeps scope "read" only for that exact value; lease-token.js a
 });
 
 test('lease-token.js refuses an unknown flag or extra word instead of issuing a token', () => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lt-unknown-'));
+  const d = makeTmp('lt-unknown-');
   for (const extra of [['--read-0nly'], ['--readonly'], ['extra']]) {
     const r = spawnSync('node', [path.join(ROOT, 'scripts/lease-token.js'), 'add', 'looker', ...extra, '--dir', d], { encoding: 'utf8' });
     assert.equal(r.status, 1, extra.join(' '));

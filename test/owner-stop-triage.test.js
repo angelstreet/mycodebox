@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createOwnerStopTriage, ownerKeeps, labPublish, parseVerdict, proceedText, SYSTEM, FILE_NAME } from '../owner-stop-triage.js';
 import { isOwnersTurn } from '../public/ask-model.js';
@@ -11,7 +10,7 @@ const PUBLISH = 'reply with stb-orchtnet to confirm publishing the node settings
 const tick = () => new Promise((r) => setImmediate(r));
 
 function harness({ reply = { ok: true, text: 'MANAGER - a retry choice with a recommendation' }, second, mode = 'live', proceedMode = 'live', timeoutMs = 240000 } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'owner-stop-'));
+  const dir = makeTmp('owner-stop-');
   const calls = { ask: 0, second: 0, manager: [], decided: [], proceed: [] };
   const t = createOwnerStopTriage({ stateDir: dir, mode: () => mode, proceedMode: () => proceedMode, proceed: (e) => calls.proceed.push(e), timeoutMs,
     askSecond: second === undefined ? null : async () => { calls.second++; return typeof second === 'function' ? second() : second; },
@@ -178,6 +177,7 @@ test('a dev -> prod userinterface publish goes to the manager with no model call
 
 // ---- the manager's own asks (scripts/manager-ask.js, owner 2026-11-28) ----
 import { routeAsk } from '../owner-stop-triage.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 const Q310 = 'Publish the 2 menu-language items of stb-orchtnet to production? The server only accepts this confirmation from a person.\nAdds 1 screen and 1 path to the production navigation map; 10 other changes stay out.\nit changes the production navigation map of a customer (the operator), and a wrong publish could break that customer\'s test runs; the tool accepts the confirm only from a person';
 
 test('Q310 wording is a lab publish (the operator\'s tree is not a customer action), other customer wording still keeps it', () => {

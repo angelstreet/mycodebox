@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { normalizeExtra, createAnthropicSpend, HOUR } from '../anthropic-spend.js';
 import { apiCreditChips } from '../public/anthropic-chips.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const usage = { extra_usage: { is_enabled: false, monthly_limit: 20000, used_credits: 2008, currency: 'EUR', decimal_places: 2, disabled_reason: 'out_of_credits' } };
-const creds = () => { const d = mkdtempSync(join(tmpdir(), 'ghosty-ds-')); const f = join(d, 'c.json'); writeFileSync(f, JSON.stringify({ claudeAiOauth: { accessToken: 'fake-token', expiresAt: 9e15 } })); return { d, f }; };
+const creds = () => { const d = makeTmp('ghosty-ds-'); const f = join(d, 'c.json'); writeFileSync(f, JSON.stringify({ claudeAiOauth: { accessToken: 'fake-token', expiresAt: 9e15 } })); return { d, f }; };
 const resp = (j, ok = true, status = 200) => ({ ok, status, json: async () => j });
 
 test('extra usage: minor units become money, left = limit - used', () => {
@@ -38,7 +38,7 @@ test('a failed pull keeps the last good figure, marked stale', async () => {
   assert.equal(r.extra.left, 179.92); assert.equal(r.extra.stale, 'http 500');
 });
 test('an expired or missing Claude login is an error, never a fetch', async () => {
-  const d = mkdtempSync(join(tmpdir(), 'ghosty-ds-')), f = join(d, 'c.json'); writeFileSync(f, JSON.stringify({ claudeAiOauth: { accessToken: 'x', expiresAt: 1 } }));
+  const d = makeTmp('ghosty-ds-'), f = join(d, 'c.json'); writeFileSync(f, JSON.stringify({ claudeAiOauth: { accessToken: 'x', expiresAt: 1 } }));
   let calls = 0; const s = createAnthropicSpend({ stateDir: d, credentialsFile: f, fetchFn: async () => { calls++; return resp(usage); } });
   assert.equal((await s.get()).extra.error, 'Claude login expired'); assert.equal(calls, 0);
 });

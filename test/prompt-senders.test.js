@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { promptSig, aiSenderOf, senderLabel, foldsPrompt } from '../public/prompt-sig.js';
 import { tintOwnerPrompts, OWNER_BG } from '../public/pane-hints.js';
 import { createPromptSenders } from '../prompt-senders.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const GOAL = 'Goal check: No goal was recorded for this session: state it from your first prompt or task doc.';
 test('promptSig / aiSenderOf: an AI prompt is matched by the start of its text, the owner\'s is not', () => {
@@ -38,7 +38,7 @@ test('tintOwnerPrompts: the owner\'s past prompt turns blue, the AI\'s stays gra
 });
 
 test('createPromptSenders: the owner\'s sends are not recorded; the log tail seeds the AI side\'s', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'senders-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = makeTmp('senders-'); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const f = join(dir, 'stalls.jsonl');
   writeFileSync(f, [
     JSON.stringify({ type: 'send', session: 's1', by: 'owner', text: 'my own words, please do this' }),

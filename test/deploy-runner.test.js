@@ -703,14 +703,15 @@ test('a failed auto-approve is logged with its exit and stderr, and the approval
 
 // ---- hold clock: the timeout measures the lease HOLD, not the wait in the registry queue ----------------------------------
 import { followDetached } from '../deploy-runner.js';
-import { mkdtempSync as mkd, writeFileSync as wf, appendFileSync as af } from 'node:fs';
+import { makeTmp } from '../scripts/tmp-mark.js';
+import { writeFileSync as wf, appendFileSync as af } from 'node:fs';
 import { tmpdir as tmp } from 'node:os';
 import { join as pj } from 'node:path';
 
 const follow = (dir, opts) => { const lines = []; const p = followDetached(dir, 'd1', { onLine: (l) => lines.push(l), pollMs: 10, pid: process.pid, ...opts }); return { p, lines }; };
 
 test('queued deploy is not killed by the hold timeout; killed maxMs after start when never granted', async () => {
-  const dir = mkd(pj(tmp(), 'dr-'));
+  const dir = makeTmp('dr-', tmp());
   wf(pj(dir, 'd1.run'), 'busy: queueing for the lease (vpt-lease claim --wait)\n');
   // pid = this test process: followDetached would SIGTERM -pid on a timeout; use a pid whose group kill fails harmlessly
   const { p } = follow(dir, { timeoutMs: 50, maxMs: 400, pid: 2 ** 22 + 1 });
@@ -719,7 +720,7 @@ test('queued deploy is not killed by the hold timeout; killed maxMs after start 
 });
 
 test('hold clock starts at the "holding lease" line', async () => {
-  const dir = mkd(pj(tmp(), 'dr-'));
+  const dir = makeTmp('dr-', tmp());
   wf(pj(dir, 'd1.run'), 'busy: queueing\n');
   const killed = [];
   const orig = process.kill;
@@ -735,7 +736,7 @@ test('hold clock starts at the "holding lease" line', async () => {
 });
 
 test('overall cap ends a deploy that stays queued', async () => {
-  const dir = mkd(pj(tmp(), 'dr-'));
+  const dir = makeTmp('dr-', tmp());
   wf(pj(dir, 'd1.run'), 'busy: queueing\n');
   const orig = process.kill;
   process.kill = (pid, sig) => { if (pid < 0) { wf(pj(dir, 'd1.exit'), '143'); return true; } return orig(pid, sig); };

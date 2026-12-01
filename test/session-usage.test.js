@@ -1,19 +1,19 @@
 // The usage line under the dock input: context window, whole-conversation tokens with subagents, cache.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, appendFileSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createSessionUsage, codexUsageOf } from '../session-usage.js';
 import { dockUsageHtml } from '../public/usage.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const SID = '00000000-1111-2222-3333-444444444444';
 const line = (id, input, output, read, write, extra = {}) => JSON.stringify({ sessionId: SID, timestamp: '2026-11-28T10:00:00Z', ...extra,
   message: { id, model: 'claude-x', usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: write } } }) + '\n';
 
 test('claude: totals include subagent files, a repeated message counts once, the context is the last main call', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ghosty-sessusage-'));
+  const dir = makeTmp('ghosty-sessusage-');
   try {
     const proj = join(dir, 'projects', 'p');
     mkdirSync(join(proj, SID, 'subagents'), { recursive: true });
@@ -52,7 +52,7 @@ test('codex: the newest token_count record gives totals and window', () => {
 });
 
 test('the status line keeps the context window size per conversation', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ghosty-sessusage-sl-'));
+  const dir = makeTmp('ghosty-sessusage-sl-');
   try {
     const run = (input) => spawnSync('bash', ['scripts/claude-statusline-ratelimits.sh'], { input: JSON.stringify(input), env: { ...process.env, GHOSTY_STATE_DIR: dir }, encoding: 'utf8' });
     assert.match(run({ session_id: SID, context_window: { context_window_size: 1000000 }, model: { display_name: 'X' } }).stdout, /X/);
@@ -63,7 +63,7 @@ test('the status line keeps the context window size per conversation', () => {
 });
 
 test('the status line starts jq once, and one field of an unexpected shape or an empty name does not disturb the others', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ghosty-sessusage-jq-'));
+  const dir = makeTmp('ghosty-sessusage-jq-');
   try {
     const bin = join(dir, 'bin'); mkdirSync(bin);
     const jq = spawnSync('sh', ['-c', 'command -v jq'], { encoding: 'utf8' }).stdout.trim();

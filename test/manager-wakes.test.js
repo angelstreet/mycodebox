@@ -1,7 +1,7 @@
 // manager-wakes.js: splitting a (synthetic) Claude transcript into wakes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { splitWakes, parseJsonl, summarizeWakes, wakesOfDay, classifyTrigger, findManagerTranscripts, computeWakes, writeWakesFile, createWakesView } from '../manager-wakes.js';
@@ -112,7 +112,7 @@ test('finds the transcript through the ledger label, writes the day file idempot
 });
 
 test('writeWakesFile with a day keeps other days; startWakesLogger refreshes today', async () => {
-  const { mkdtempSync, writeFileSync, readFileSync } = await import('node:fs');
+  const { writeFileSync, readFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { writeWakesFile, startWakesLogger } = await import('../manager-wakes.js');

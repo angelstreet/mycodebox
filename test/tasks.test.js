@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTasks, newTaskId, isTaskId, summarize } from '../tasks.js';
 import { createGoalStore } from '../goal-check.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = () => mkdtempSync(join(tmpdir(), 'tasks-'));
+const tmp = () => makeTmp('tasks-');
 const NOW = Date.parse('2026-11-29T12:00:00Z');
 
 test('newTaskId: dated, short, valid', () => {

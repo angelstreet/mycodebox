@@ -1,22 +1,22 @@
 // Live truth of a deploy (deploy-live.js, owner 2026-11-25): "deployed" is not "live" while a leased host's restart waits for its catch-up.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { recordSkipped, readSkipped, liveTruth, pendingText, claimsLive, claimMessage, createDeployLive, GRACE_MS, renewing, waitLine } from '../deploy-live.js';
 import { jobRefs, waitsOnOwnJob } from '../job-refs.js';
 import { createIntegrationNotify, integrationText, integrationNotice } from '../integration-notify.js';
 import { createOwnJobs } from '../own-jobs.js';
 import { createDoneCheck } from '../done-check.js';
 import { createIntegrationRoutes } from '../integration-routes.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = 1_800_000_000_000;
 const catchUp = (over = {}) => ({ id: 'cu1', env: 'node1-vpt', purpose: 'catch-up for d1: skipped vpt-pi1', state: 'queued', hosts: ['vpt-pi1'],
   blocking: [{ agent: 'codebox:TASK-9', expires_at: new Date(NOW + 40 * 60000).toISOString() }], ...over });
 const rec = (over = {}) => ({ env: 'node1-vpt', hosts: ['vpt-pi1'], at: NOW - 10 * 60000, ...over });
 const REQ0 = { id: 'int-7', session: 'w1', branch: 'feat/x', target: 'main', state: 'deployed', sha: 'a'.repeat(40), deployId: 'd1', deployed: { id: 'd1', version: 'v9', env: 'node1-vpt', scope: 'host' } };
-const tmpDir = (t) => { const d = mkdtempSync(join(tmpdir(), 'deploy-live-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+const tmpDir = (t) => { const d = makeTmp('deploy-live-'); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
 
 test('a deploy that skipped nothing is live; a skipped host with an active catch-up is pending with its holder and end time', () => {
   assert.equal(liveTruth({ records: [], deploys: [], now: NOW }).state, 'live');

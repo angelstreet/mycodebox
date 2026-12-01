@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { prune } from '../scripts/prune-daily-worktrees.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const g = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8' });
 test('keeps the newest 3 daily worktrees per game; skips dirty, unmerged and in-use; other games untouched', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-daily-')), repo = path.join(tmp, 'repo');
+  const tmp = makeTmp('prune-daily-'), repo = path.join(tmp, 'repo');
   fs.mkdirSync(repo); g(repo, 'init', '-q', '-b', 'main'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i');
   const add = (name) => { const wt = path.join(tmp, `repo-${name}`); g(repo, 'worktree', 'add', '-q', wt, '-b', `feat/${name}`, 'main'); return wt; };
   const days = ['20261101', '20261102', '20261103', '20261104', '20261105', '20261106'].map((d) => add(`coc-daily-${d}`));

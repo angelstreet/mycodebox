@@ -4,7 +4,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { validateRunLimits, validateLimits, resolveRunLimits, runOptions, engineLimits } from '../orchestration/run-limits.js';
 import { createRegistry, loadRegistry, validateRegistryDoc, RUNTIME_EFFORTS, checkEffort } from '../orchestration/model-registry.js';
@@ -19,10 +18,11 @@ import { historyProvider, withHistory, pinnedRoute } from '../orchestration/v2-r
 import { normalizeUsage } from '../orchestration/store.js';
 import { parseReviewerVerdict, parseFeasibility, parseImpossibleClaim, developerPrompt, jsonObjectsIn } from '../orchestration/roles.js';
 import { createVerifier } from '../orchestration/verifier.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = Date.parse('2026-10-12T08:00:00Z');
 const now = () => NOW;
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-r4-')));
+const TMP = fs.realpathSync(makeTmp('v2-r4-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 // ---------- run limits ----------

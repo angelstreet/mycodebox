@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { callerOf, closeCaller, deleteVerdict } from '../session-delete-guard.js';
 import { recordedSender } from '../sender-verify.js';
 import { appendJsonLine, oneJsonLine } from '../jsonl-append.js';
 import { classifyTrigger } from '../manager-wakes.js';
 import { ownerStepIns } from '../scorecard.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('caller defaults to unknown, header is a fallback', () => {
   assert.equal(callerOf(null, null), 'unknown');
@@ -49,7 +49,7 @@ test('a generic starter label never counts as the spawner', () => {
 });
 
 test('appendJsonLine: valid object lines only, repairs a torn tail', () => {
-  const f = join(mkdtempSync(join(tmpdir(), 'jl-')), 'a.jsonl');
+  const f = join(makeTmp('jl-'), 'a.jsonl');
   writeFileSync(f, '{"a":1}\n{"torn":');
   appendJsonLine(f, { b: 2 });
   appendJsonLine(f, '{"c":3}');

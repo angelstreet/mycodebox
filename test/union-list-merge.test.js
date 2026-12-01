@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createIntegrationLane } from '../integration-lane.js';
 import { dedupeList, mergeUnionList, splitList } from '../union-list-merge.js';
-import { readFileSync } from 'node:fs';
 import { makeWorld } from './helpers-lane.js';
 import { git } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
@@ -26,12 +25,6 @@ test('only a list of plain entry lines is merged', async () => {
     assert.equal(await mergeUnionList(bad, ok, ok, clean), null);
   }
   assert.equal(await mergeUnionList(ok, ok, ok, async () => null), null, 'a conflict outside the list');
-});
-
-test('TMP_PREFIXES carries the markers the lane needs and has no repeated name', () => {
-  const text = readFileSync(new URL('../scripts/health-watch.js', import.meta.url), 'utf8');
-  assert.ok(splitList(text), 'one well-formed lane:union-list block');
-  assert.equal(dedupeList(text), text, 'remove the repeated name from TMP_PREFIXES');
 });
 
 const run = async (w, branch, o = {}) => {

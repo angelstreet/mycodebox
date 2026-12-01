@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCostReport, normalizeBudgets, createApiCredit, monthStart, keyHint, POLL_MS, FORCE_MIN_MS } from '../api-credit.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const fx = (n) => JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', n), 'utf8'));
 const NOW = Date.UTC(2026, 10, 28, 10, 0);
@@ -12,7 +12,7 @@ const resp = (j, ok = true, status = 200) => ({ ok, status, json: async () => j 
 const made = [];
 test.after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const dirs = (keys = {}) => {
-  const state = mkdtempSync(join(tmpdir(), 'ghosty-ac-')), keyDir = join(state, 'keys');
+  const state = makeTmp('ghosty-ac-'), keyDir = join(state, 'keys');
   made.push(state);
   mkdirSync(keyDir);
   for (const [org, k] of Object.entries(keys)) writeFileSync(join(keyDir, `${org}.admin.key`), `${k}\n`);

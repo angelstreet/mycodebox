@@ -1,12 +1,12 @@
 // The week's count of the plain-words rule, fed by what the real checker logs (suggestion 1, 2026-11-30).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createOwnerStopTriage, FILE_NAME, PLAIN_FILE } from '../owner-stop-triage.js';
 import { fileAsk } from '../owner-asks.js';
 import { count, report } from '../scripts/plain-words-count.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const PLAIN = `Summary:
 What happened: the four checks passed, but we still do not know why the picture freezes.
@@ -19,7 +19,7 @@ STATUS: needs-owner: accept the report?`;
 const rowsOf = (dir, file = PLAIN_FILE) => readFileSync(join(dir, file), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
 test('a good rewrite counts as fixed also when the new turn cleared the stop; the third send-back is shown as written', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'plain-ask-count-'));
+  const dir = makeTmp('plain-ask-count-');
   const t = createOwnerStopTriage({ stateDir: dir, ask: async () => ({ ok: true, text: 'OWNER - x' }), rewrite: async () => {} });
   const stop = (name, question, context) => { t.check(name, { question, context, direct: true }); };
   stop('good', 'first wording', 'technical');
@@ -45,7 +45,7 @@ test('a good rewrite counts as fixed also when the new turn cleared the stop; th
 });
 
 test('a manager question refused for its wording is counted; one refused for another rule is not logged', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'plain-ask-count-'));
+  const dir = makeTmp('plain-ask-count-');
   const file = join(dir, 'manager-owner-asks.jsonl');
   const ask = { session: 'manager', question: 'Pay the hosting invoice or let it lapse?', what: 'The hosting invoice is overdue today.', options: ['1 pay the invoice now', '2 let the account lapse'], recommend: '1', floor: 'money', why: 'It spends the owner money.' };
   assert.equal((await fileAsk(file, { ...ask, why: '' })).ok, false);
@@ -69,7 +69,7 @@ test('the first line of a manager question must make sense on its own', async ()
 });
 
 test('a rewrite that goes to the manager is counted on its own, also over a restart; the day limit stays (suggestion 1)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'plain-ask-count-'));
+  const dir = makeTmp('plain-ask-count-');
   let reply = 'OWNER - x';
   const make = () => createOwnerStopTriage({ stateDir: dir, ask: async () => ({ ok: true, text: reply }), rewrite: async () => {} });
   let t = make();

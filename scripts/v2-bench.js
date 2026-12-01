@@ -51,6 +51,7 @@ import { route as realRoute } from '../orchestration/router.js';
 import { createAdapter as fakeAdapter } from '../orchestration/adapters/fake.js';
 import { SUITE_ID, SUITE_VERSION, TASKS, policyFor, noopFiles } from '../test/fixtures/v2-bench/tasks.js';
 import { EXPECTED_OUTCOMES, NOT_RUN_OUTCOMES } from '../orchestration/scorecard.js';
+import { makeTmp } from './tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const MANIFEST_SCHEMA = 'mycodebox.v2.bench-run/1';
@@ -338,10 +339,10 @@ export async function runBench(opts) {
   const ledger = createSuiteLedger({ max_usd: o.max_usd });
   const log = o.log || (() => {});
 
-  const outDir = path.resolve(o.out || fs.mkdtempSync(path.join(os.tmpdir(), 'v2-bench-out-')));
+  const outDir = path.resolve(o.out || makeTmp('v2-bench-out-'));
   refuseOutDir(outDir);
   fs.mkdirSync(outDir, { recursive: true });
-  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-bench-')));
+  const tmp = fs.realpathSync(makeTmp('v2-bench-'));
   if (!path.relative(ROOT, tmp).startsWith('..')) throw new Error('refusing to run inside the repository');
   const manifest = { schema: MANIFEST_SCHEMA, suite_id: SUITE_ID, suite_version: SUITE_VERSION, started_at: new Date().toISOString(), finished_at: null,
     mode: o.fake ? 'fake' : 'real', store_dir: 'store', reps: o.reps, runs: [], budget_policy: { mode: 'cap', max_usd: o.max_usd, per_task_usd: taskUsd },

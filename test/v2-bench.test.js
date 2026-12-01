@@ -3,7 +3,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { runBench, createSuiteLedger, parseArgs, selectTasks, classify, MANIFEST_SCHEMA, profileFor, sameModel, refuseOutDir, minViableTaskUsd, notRunOutcome, DEFAULTS, STALLS_TO_NO_PROGRESS } from '../scripts/v2-bench.js';
@@ -14,8 +13,9 @@ import { validateManifest, toolScore } from '../orchestration/scorecard.js';
 import { reviewerPrompt, EVIDENCE_NOTE, REVIEW_RUBRIC } from '../orchestration/roles.js';
 import { createVerifier } from '../orchestration/verifier.js';
 import { scorecardOf, scoreStore } from '../scripts/v2-score.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-bench-test-')));
+const TMP = fs.realpathSync(makeTmp('v2-bench-test-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 let n = 0;
 const outDir = () => path.join(TMP, `out-${n++}`);

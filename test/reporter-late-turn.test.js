@@ -1,13 +1,12 @@
 // A lost end-of-turn report arrives as `late`: applied only while it is still the newest thing known about the session.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { createReporter } from '../reporter.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 async function world(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-heard-'));
+  const dir = makeTmp('done-check-heard-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const w = { clock: Date.parse('2026-01-10T12:00:00Z') };
   const r = await (async () => { const x = createReporter({ stateDir: dir, now: () => w.clock }); await x.init(); return x; })();

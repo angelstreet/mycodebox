@@ -2,14 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const BASE = 'claude --dangerously-skip-permissions --model sonnet --remote-control manager -n manager';
 
 test('manager launch command per active account', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'mgr-acct-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = makeTmp('mgr-acct-'); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const cfgDir = (id) => join(dir, 'cfg', id);
   for (const id of ['team1', 'team2', 'nologin']) mkdirSync(cfgDir(id), { recursive: true });
   for (const id of ['team1', 'team2']) writeFileSync(join(cfgDir(id), '.credentials.json'), '{}');
@@ -24,7 +24,7 @@ test('manager launch command per active account', (t) => {
 });
 
 test('MANAGER_FRESH_ACCOUNT wins over the active account', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'mgr-acct-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = makeTmp('mgr-acct-'); t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'team2')); writeFileSync(join(dir, 'team2', '.credentials.json'), '{}');
   writeFileSync(join(dir, 'claude-accounts.json'), JSON.stringify({ active: 'default', accounts: [{ id: 'team2', configDir: join(dir, 'team2') }] }));
   const out = execFileSync(process.execPath, ['scripts/manager-command.js'], { env: { HOME: dir, GHOSTY_STATE_DIR: dir, MANAGER_FRESH_ACCOUNT: 'team2' }, encoding: 'utf8' });

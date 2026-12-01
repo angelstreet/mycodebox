@@ -2,11 +2,11 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createAdapter } from '../orchestration/adapters/minimax.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-mcode-node-')));
+const tmp = fs.realpathSync(makeTmp('v2-mcode-node-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 // Stub mcode: version 24.0.0 when the first PATH entry (where `#!/usr/bin/env node` looks first) is the node dir.
 const bin = path.join(tmp, 'mcode');

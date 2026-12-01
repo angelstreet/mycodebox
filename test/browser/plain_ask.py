@@ -186,7 +186,7 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
 
 # the manager's own question, in the shape the server stores it: "what happens if you do nothing" is on the card and in the Needs you list
 ASK = {'id': 'zz-ask', 'state': 'open', 'source': 'manager', 'question': 'Should we pay the open hosting invoice?', 'what': 'The hosting invoice is unpaid.\nIf you do nothing: the site goes offline next week',
-       'ifNothing': 'the site goes offline next week', 'why': 'It spends your money', 'options': ['1 pay the invoice now', '2 let the account lapse'], 'recommendation': '1', 'floor': 'money', 'at': '2026-11-30T14:47:32.275Z'}
+       'ifNothing': 'the site goes offline next week', 'why': 'It spends your money', 'options': ['1 pay the invoice now', '2 let the account lapse'], 'recommendation': '1 - it keeps the shop online', 'floor': 'money', 'at': '2026-11-30T14:47:32.275Z'}
 for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
     with watched(base, viewport=size, status={}) as c:
         c.fake('/api/sessions', {'sessions': [], 'status': {}})
@@ -200,9 +200,11 @@ for label, size in (('desktop', (1440, 900)), ('phone', (390, 844))):
             line = 'If you do nothing: the site goes offline next week'
             assert wait_for(c, lambda: popup.is_visible() and line in popup.inner_text()), f'popup: {popup.inner_text()[:300]}'
             assert 'You decide: Should we pay the open hosting invoice?' in popup.inner_text(), popup.inner_text()[:300]
-            # the recommended choice is marked, in the stored shape of a real question (suggestion 2, 2026-11-30)
+            # the recommended choice is marked, in the stored shape of a real question: a choice number, then the reason (suggestion 2, 2026-11-30)
             marked = popup.locator('button.ap-b.isrec').all_inner_texts()
             assert len(marked) == 1 and 'pay the invoice now' in marked[0] and '\u2605' in marked[0], f'recommended mark: {marked}'
+            assert popup.locator('button.ap-b.isrec').get_attribute('title') == 'it keeps the shop online', 'the reason is on the marked button'
+            assert 'Recommends:' not in popup.inner_text(), 'a recommendation that points at a choice is not repeated as a note'
             shot(c, f'{label}-manager-question')
             if label == 'desktop':   # the phone has no Needs you tile
                 popup.evaluate('(e) => e.classList.add("hidden")')

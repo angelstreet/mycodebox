@@ -1,13 +1,13 @@
 // The reader of a Codex session reads Codex's own log, so a table stays a table (owner 2026-11-30: "codex reader display is still broken").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, appendFile, mkdir, rm, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile, appendFile, mkdir, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { renderCodexRecord, CODEX_RECORDS, lastCodexReply, screenScore, createCodexLogFinder, processStart } from '../codex-log.js';
 import { createConversationReader } from '../conversation.js';
 import { codexRolloutsOf } from '../parking.js';
 import { renderMd } from '../public/md.js';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 const msg = (role, text, kinds) => ({ type: 'response_item', payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }], ...(kinds ? { internal_chat_message_metadata_passthrough: { content_item_kinds: kinds } } : {}) } });
 const TABLE = ['| Session | Actual status | Why still open |', '|---|---|---|', '| `zz-one` | Working | Running the made-up checks; no verdict has arrived for them yet. |', '| `zz-two` | Idle, reports running | A newer made-up checker is working, but an older one has no live session. |'].join('\n');
@@ -26,7 +26,7 @@ test('only typed prompts, replies, commands and the limit notice are read', () =
 });
 
 test('a table is read as written and the reader draws every row in one table', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'codex-log-'));
+  const dir = await makeTmpAsync('codex-log-');
   try {
     const file = join(dir, 'rollout-a.jsonl');
     await writeFile(file, lines(meta(dir), msg('user', 'why are they open', ['user.text']), msg('assistant', ANSWER)));
@@ -44,7 +44,7 @@ test('a table is read as written and the reader draws every row in one table', a
 });
 
 test('a log is used only for the pane that shows its text, also with two sessions in one folder', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'codex-log-'));
+  const dir = await makeTmpAsync('codex-log-');
   try {
     const day = join(dir, '2026', '01', '01');
     await mkdir(day, { recursive: true });
@@ -75,7 +75,7 @@ test('a screen scrolled into the middle of a table still proves its log; short l
 });
 
 test('a proven match is kept through a dashboard restart', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'codex-log-'));
+  const dir = await makeTmpAsync('codex-log-');
   try {
     const day = join(dir, '2026', '01', '01'), store = join(dir, 'codex-logs.json');
     await mkdir(day, { recursive: true });
@@ -96,7 +96,7 @@ test('a proven match is kept through a dashboard restart', async () => {
 });
 
 test('two logs that match the screen equally prove nothing, unless one was proven before', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'codex-log-'));
+  const dir = await makeTmpAsync('codex-log-');
   try {
     const a = join(dir, 'a.jsonl'), b = join(dir, 'b.jsonl');
     await writeFile(a, lines(msg('assistant', ANSWER)));

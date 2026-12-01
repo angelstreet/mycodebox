@@ -1,11 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { problemsOf, signatureOf, message, expandHome, createSharedCheckoutGuard } from '../shared-checkout-guard.js';
 import { classifyKey } from '../manager-events.js';
 import { WORKTREE_NOTE } from '../orchestration/roles.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const clean = { branch: 'main', ahead: 0, status: new Map() };
 
@@ -22,7 +21,7 @@ test('problemsOf: clean, dirty, off-main and ahead', () => {
 });
 
 function setup(facts, over = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'scg-'));
+  const dir = makeTmp('scg-');
   const events = [], sent = [];
   const git = async (cwd, args) => {
     if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return cwd + '\n';

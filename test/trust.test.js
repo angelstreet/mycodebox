@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { trustClaude, trustCodex } from '../trust.js';
 import { tmp as mkTmp } from './helpers-tmp.js';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 const tmp = async () => mkTmp('trust-');
 
@@ -37,11 +37,10 @@ test('trustCodex appends a trusted block once', async () => {
 });
 
 test('trustCodex refuses control characters in the folder and writes atomically', async () => {
-  const { mkdtemp, writeFile, readFile, readdir, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
+  const { writeFile, readFile, readdir, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { trustCodex } = await import('../trust.js');
-  const root = await mkdtemp(join(tmpdir(), 'trust-ctl-'));
+  const root = await makeTmpAsync('trust-ctl-');
   try {
     const f = join(root, 'config.toml');
     await writeFile(f, 'model = "x"\n');

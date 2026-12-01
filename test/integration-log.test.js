@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { readRequests, createRequestWriter, compactRequests } from '../integration-log.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'intlog-')), 'integration', 'requests.jsonl');
+const tmp = () => path.join(makeTmp('intlog-'), 'integration', 'requests.jsonl');
 const lines = (f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean);
 const rebuilt = (f, id = 'int-a') => readRequests(lines(f)).get(id);
 const plain = (x) => JSON.parse(JSON.stringify(x));

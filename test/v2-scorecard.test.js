@@ -2,9 +2,9 @@
 // stores only. Unknown stays unknown; tool scores of different suite versions are never compared; proposals never apply.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, readdirSync, statSync, existsSync, writeFileSync } from 'node:fs';
+import { rmSync, readFileSync, readdirSync, statSync, existsSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir, hostname } from 'node:os';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createTaskStore } from '../orchestration/store.js';
@@ -19,10 +19,11 @@ import { buildScorecard, toolScore, compareToolScores, validateManifest, taskSpe
 import { generateProposals, recordProposals, shadowDiff } from '../orchestration/proposals.js';
 import { readStoreLogs, scoreStore } from '../scripts/v2-score.js';
 import { spec, SHA_A, SHA_B } from './fixtures/v2-task.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 // Every temp store is removed after the file (they used to pile up in /tmp).
 const made = [];
-const tmp = (prefix) => { const d = mkdtempSync(join(tmpdir(), prefix)); made.push(d); return d; };
+const tmp = (prefix) => { const d = makeTmp(prefix); made.push(d); return d; };
 test.after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }); });
 
 const SCRIPT = new URL('../scripts/v2-score.js', import.meta.url).pathname;

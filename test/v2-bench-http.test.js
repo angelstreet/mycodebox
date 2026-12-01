@@ -3,7 +3,6 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -12,9 +11,10 @@ import { spendOf, registryDoc, realEnv } from '../scripts/v2-bench-http.js';
 import { validateManifest } from '../orchestration/scorecard.js';
 import { profileFor, entryOf } from '../scripts/v2-bench.js';
 import { tmp } from './helpers-tmp.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-bench-http-test-')));
+const TMP = fs.realpathSync(makeTmp('v2-bench-http-test-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 

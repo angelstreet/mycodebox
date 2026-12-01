@@ -4,13 +4,13 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createTaskStore } from '../orchestration/store.js';
 import { spec, clock, SHA_A } from './fixtures/v2-task.js';
 import { sandbox, world, loopDecisions } from './fixtures/v2-world.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-acc-fx-')));
+const TMP = fs.realpathSync(makeTmp('v2-acc-fx-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const sb = sandbox('v2-acc-fx-world-');
 let n = 0;

@@ -2,14 +2,14 @@
 import { readRequests } from '../integration-log.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createIntegrationLane, createTestLog, validateConfig, normalizeRemoteUrl, buildNumber, restamp, FINAL } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
 import { git, commit } from './helpers-git.js';
 import { tmp } from './helpers-tmp.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const mk = (w, o = {}) => {
   const stateDir = o.stateDir || tmp('lane-state-');
@@ -97,7 +97,7 @@ test('a test run saves its whole output to a file and the returned request names
 });
 
 test('test logs: a run that streamed nothing still gets its output, old files are pruned, an unwritable place is not an error', () => {
-  const d = mkdtempSync(join(tmpdir(), 'tlog-'));
+  const d = makeTmp('tlog-');
   for (let i = 0; i < 5; i++) { writeFileSync(join(d, `old${i}.log`), 'x'); utimesSync(join(d, `old${i}.log`), 1000 + i, 1000 + i); }
   const t = createTestLog(join(d, 'new.log'), { keep: 3 });
   assert.equal(t.end({ out: 'only-in-result', code: 2 }), join(d, 'new.log'));

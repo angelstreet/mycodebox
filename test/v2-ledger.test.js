@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { buildLedger, summarize } from '../scripts/v2-ledger.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const jl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const T0 = Date.parse('2026-01-01T00:00:00Z');
@@ -12,7 +13,7 @@ const step = (name, ok) => ({ name, ok });
 const green = [step('merge', true), step('test', true), step('push', true)];
 
 function fixture() {
-  const root = mkdtempSync(join(homedir(), 'v2ledger-'));
+  const root = makeTmp('v2ledger-', homedir());
   const state = join(root, 'state'), home = join(root, 'home');
   mkdirSync(join(state, 'integration'), { recursive: true }); mkdirSync(join(home, '.cache', 'game-dispatch'), { recursive: true });
   const req = (id, branch, state_, min, extra = {}) => ({ id, repo: 'fake-repo', branch, session: 'sess-a', state: state_, createdAt: at(min), endedAt: at(min + 2), steps: green, pushed: true, ...extra });
@@ -65,7 +66,7 @@ test('ledger: per-source verification, rework, attribution', () => {
 });
 
 test('ledger: missing sources are skipped, --since filters', () => {
-  const root = mkdtempSync(join(homedir(), 'v2ledger-'));
+  const root = makeTmp('v2ledger-', homedir());
   try {
     const r = buildLedger({ stateDir: join(root, 'none'), home: join(root, 'nohome') });
     assert.deepEqual(r.records, []);

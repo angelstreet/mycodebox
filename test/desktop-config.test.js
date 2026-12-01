@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const { parseServerUrl, sameOrigin, loadConfig, saveConfig, sanitizeBounds } =
   createRequire(import.meta.url)('../desktop/lib/config.cjs');
@@ -29,7 +29,7 @@ test('sameOrigin is exact on scheme, host and port', () => {
 });
 
 test('config round-trips and tolerates missing or corrupt files', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-cfg-'));
+  const dir = makeTmp('desktop-cfg-');
   const file = path.join(dir, 'sub', 'config.json');
   assert.deepEqual(loadConfig(file), {});
   saveConfig(file, { serverUrl: 'https://box.example:7443/', bounds: { width: 900, height: 700 } });

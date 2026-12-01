@@ -2,14 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 test('cloud-setup refuses npm ci when node_modules is a symlink, and leaves the target alone', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-guard-'));
+  const dir = makeTmp('cloud-guard-');
   fs.mkdirSync(path.join(dir, 'scripts'));
   fs.copyFileSync(path.join(root, 'scripts/cloud-setup.sh'), path.join(dir, 'scripts/cloud-setup.sh'));
   fs.writeFileSync(path.join(dir, 'package-lock.json'), '{}');

@@ -4,9 +4,9 @@
 // Runs in a throwaway worktree with its own state dir; red = one finding naming the failing tests.
 //   node scripts/full-suite-check.js            (daily-checks.json: "command": ["/usr/local/bin/node", "<checkout>/scripts/full-suite-check.js"], "timeoutSec": 2400)
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import os from 'node:os';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
+import { makeTmp } from './tmp-mark.js';
 
 const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
@@ -35,8 +35,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const g = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   g('fetch', '-q', 'origin', 'main');
   const sha = g('rev-parse', '--short=8', 'origin/main');
-  const wt = mkdtempSync(path.join(os.tmpdir(), 'full-suite-'));
-  const state = mkdtempSync(path.join(os.tmpdir(), 'full-suite-state-'));
+  const wt = makeTmp('full-suite-');
+  const state = makeTmp('full-suite-state-');
   let res;
   try {
     g('worktree', 'add', '-q', '--detach', wt, 'origin/main');

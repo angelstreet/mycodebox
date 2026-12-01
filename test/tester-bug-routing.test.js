@@ -1,13 +1,13 @@
 // A tester never gets its own filed bug back: it goes through the bug drain to another session, else to the manager. Temp state only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createFoundBugs, sendBackOf, sweepGroups, followUpLapsed } from '../found-bugs.js';
 import { cannotStart, plan, skipReason, tick } from '../scripts/bug-drain-tick.js';
 import { doneWithOpenMessage } from '../status-honesty.js';
 import { testerBrief } from '../tester-worker.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = Date.parse('2026-11-30T12:00:00Z');
 const bug = (o = {}) => ({ id: 'bug-00000001', at: new Date(NOW - 5000).toISOString(), session: 'tester-abc', title: 'endpoint returns 500', endpoint: 'GET /api/x', repro: 'curl the endpoint twice in a row', error: 'HTTP 500 internal', blocking: false, why: 'other-area', state: 'open', ...o });
@@ -24,7 +24,7 @@ test('no send-back, sweep or fixing-now follow-up asks a tester; another filer s
 });
 
 test('the store tells the caller a tester filed it', async () => {
-  const store = createFoundBugs({ stateDir: mkdtempSync(path.join(tmpdir(), 'ghosty-tbr-')) });
+  const store = createFoundBugs({ stateDir: makeTmp('ghosty-tbr-') });
   assert.equal((await store.add({ session: 'tester-abc', title: 'one thing broke' })).tester, true);
   assert.equal((await store.add({ session: 'tester-abc', title: 'one thing broke' })).tester, true);
   assert.equal((await store.add({ session: 'dev-abc', title: 'one thing broke' })).tester, undefined);
@@ -50,7 +50,7 @@ test('the run for that filing reaches the manager when no worker starts, unless 
 });
 
 test('a dry tick for a tester filing writes one manager line that says not to hand it back', async () => {
-  const stateDir = mkdtempSync(path.join(tmpdir(), 'ghosty-tbr-'));
+  const stateDir = makeTmp('ghosty-tbr-');
   const fetchJson = async (_u, p) => (p.startsWith('/api/bugs') ? { bugs: [bug()] } : p === '/api/sessions' ? { sessions: [{ name: 'tester-abc' }] } : { plans: [] });
   const r = await tick({ only: 'bug-00000001', url: '', stateDir, mode: 'dry', now: NOW, diskPct: 50, reachable: () => null, fetchJson });
   assert.deepEqual(r.escalated, ['bug-00000001']);

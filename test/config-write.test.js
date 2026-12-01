@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { keepDiskKeys, writeFileAtomic } from '../config-write.js';
-import { chmodSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, lstatSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('a later settings save does not undo a hand edit made since the server read the file', () => {
   const memory = { autoSend: true, delayMs: 5, switchKey: { on: true }, handKey: 1 };   // as read at start
@@ -15,7 +15,7 @@ test('a later settings save does not undo a hand edit made since the server read
 });
 
 test('a reader never sees a half-written file while it is saved, also with two saves at once', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'zz-config-write-'));
+  const dir = makeTmp('zz-config-write-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'manager.json'), body = JSON.stringify({ diskGuard: { holdPct: 0 }, pad: 'x'.repeat(20000) });
   writeFileSync(file, body);
@@ -31,7 +31,7 @@ test('a reader never sees a half-written file while it is saved, also with two s
 });
 
 test('the atomic save keeps the file mode and a link, and creates a missing file', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'zz-config-write-'));
+  const dir = makeTmp('zz-config-write-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const real = join(dir, 'real.json'), link = join(dir, 'manager.json');
   writeFileSync(real, '{}'); chmodSync(real, 0o600); symlinkSync(real, link);

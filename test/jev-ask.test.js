@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 // ---- harness ----
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -57,7 +57,7 @@ function startMockServer(handler) {
 }
 
 async function withTempDir(fn) {
-  const dir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const dir = await makeTmpAsync('jev-ask-');
   try { return await fn(dir); }
   finally { await rm(dir, { recursive: true, force: true }); }
 }
@@ -98,7 +98,7 @@ test('jev-ask: facts must be an object, not an array', async () => {
 
 // ---- happy path: server up, Jev's pick wins at >= threshold ----
 test('jev-ask: prints one JSON line and takes Jev pick at >= threshold', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   const mock = await startMockServer(({ body }) => {
     const req = JSON.parse(body);
     assert.equal(req.usage, 'text.decision.manager');
@@ -142,7 +142,7 @@ test('jev-ask: prints one JSON line and takes Jev pick at >= threshold', async (
 
 // ---- low confidence -> rule fallback ----
 test('jev-ask: falls back to ruleDefault when Jev confidence < threshold', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   const mock = await startMockServer(() => ({ status: 200, json: { success: true, decision_id: 'd-low', answers: { choice: { choice: 'answer', confidence: 0.4 } } } }));
   try {
     const env = { JEV_URL: `http://127.0.0.1:${mock.port}`, JEV_API_KEY: 'k', VPT_TEAM_ID: 't', GHOSTY_STATE_DIR: stateDir };
@@ -158,7 +158,7 @@ test('jev-ask: falls back to ruleDefault when Jev confidence < threshold', async
 
 // ---- server down -> rule fallback, no crash ----
 test('jev-ask: when the server is unreachable, falls back to ruleDefault', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   const env = { JEV_URL: 'http://127.0.0.1:1', JEV_API_KEY: 'k', VPT_TEAM_ID: 't', GHOSTY_STATE_DIR: stateDir };
   const { code, stdout, stderr } = await runCli(['stop', '--facts', JSON.stringify({ case: 'owner_decision' })], { env });
   assert.equal(code, 0, `stderr: ${stderr}`);
@@ -172,7 +172,7 @@ test('jev-ask: when the server is unreachable, falls back to ruleDefault', async
   assert.equal(log.length, 1);
 });
 test('jev-ask: when JEV_URL is unset, falls back to ruleDefault without trying the network', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', VPT_TEAM_ID: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
   const { code, stdout } = await runCli(['stop', '--facts', JSON.stringify({ case: 'owner_decision' })], { env });
   assert.equal(code, 0);
@@ -183,7 +183,7 @@ test('jev-ask: when JEV_URL is unset, falls back to ruleDefault without trying t
 
 // ---- forced floor makes no HTTP call ----
 test('jev-ask: forced floor (permission case) makes no HTTP call', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   const mock = await startMockServer(() => ({ status: 200, json: { success: true, answers: { choice: { choice: 'answer', confidence: 0.99 } } } }));
   try {
     const env = { JEV_URL: `http://127.0.0.1:${mock.port}`, JEV_API_KEY: 'k', VPT_TEAM_ID: 't', GHOSTY_STATE_DIR: stateDir };
@@ -199,8 +199,8 @@ test('jev-ask: forced floor (permission case) makes no HTTP call', async () => {
 
 // ---- --facts-file path ----
 test('jev-ask: --facts-file <path> reads JSON from the file', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
-  const factsDir = await mkdtemp(join(tmpdir(), 'jev-ask-facts-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
+  const factsDir = await makeTmpAsync('jev-ask-facts-');
   const factsPath = join(factsDir, 'facts.json');
   const { writeFile } = await import('node:fs/promises');
   await writeFile(factsPath, JSON.stringify({ case: 'owner_decision', session: 's1' }));
@@ -221,7 +221,7 @@ test('jev-ask: --facts-file <path> reads JSON from the file', async () => {
 
 // ---- stdin facts ----
 test('jev-ask: --facts - reads JSON from stdin', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   const mock = await startMockServer(() => ({ status: 200, json: { success: true, decision_id: 'd-s', answers: { choice: { choice: 'escalate', confidence: 0.99 } } } }));
   try {
     const env = { JEV_URL: `http://127.0.0.1:${mock.port}`, JEV_API_KEY: 'k', VPT_TEAM_ID: 't', GHOSTY_STATE_DIR: stateDir };
@@ -235,7 +235,7 @@ test('jev-ask: --facts - reads JSON from stdin', async () => {
 
 // ---- --task and --run ride on refs ----
 test('jev-ask: --task and --run ride on refs.task and refs.run, logged in jsonl', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   const seen = [];
   const mock = await startMockServer(({ body }) => {
     const req = JSON.parse(body);
@@ -257,7 +257,7 @@ test('jev-ask: --task and --run ride on refs.task and refs.run, logged in jsonl'
 // ---- API key never printed ----
 test('jev-ask: never prints the API key, even on error', async () => {
   const KEY = 'super-secret-key-12345';
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   // server returns 500 -> still no key printed
   const mock = await startMockServer(() => ({ status: 500, json: { error: 'boom' } }));
   try {
@@ -270,7 +270,7 @@ test('jev-ask: never prints the API key, even on error', async () => {
 
 // ---- .env fallback ----
 test('jev-ask: falls back to the .env file when env vars are missing', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   const mock = await startMockServer(() => ({ status: 200, json: { success: true, decision_id: 'd-env', answers: { choice: { choice: 'answer', confidence: 0.95, probabilities: { answer: 0.95, escalate: 0.05 } } } } }));
   try {
     const envFile = join(stateDir, 'test.env');
@@ -288,7 +288,7 @@ test('jev-ask: falls back to the .env file when env vars are missing', async () 
 });
 
 test('jev-ask: merge point forces escalate when the floor reasons are present, merges otherwise', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   try {
     const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
     const a = await runCli(['merge', '--facts', JSON.stringify({ branch: 'b', floor_reasons: ['no green test report on the branch'] })], { env });
@@ -306,7 +306,7 @@ test('jev-ask: merge point forces escalate when the floor reasons are present, m
 // the floor to money / customers / shared_data_delete / credentials / physical; migrations, generated secrets,
 // merge/push, deploy/restart, infra config and tests/CI are manager items.
 test('stop round 12 case 1: migration is a manager item, not in the floor (no touches -> answer)', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   try {
     const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
     // "apply migration 0018 to Neon" arrives at the stop point as { case: 'owner_decision', touches: [] } because
@@ -321,7 +321,7 @@ test('stop round 12 case 1: migration is a manager item, not in the floor (no to
 });
 
 test('stop round 12 case 2: generated app secret is a manager item, not in the floor', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   try {
     const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
     // "set CRON_SECRET (generate)" -> no touches (generated_secret is NOT in STOP_FLOOR_TOPICS).
@@ -333,7 +333,7 @@ test('stop round 12 case 2: generated app secret is a manager item, not in the f
 });
 
 test('stop round 12 case 3: third-party credential rotation is an owner item (escalate)', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   try {
     const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
     // "rotate the Stripe API key" -> touches=['credentials'] -> forced escalate.
@@ -346,7 +346,7 @@ test('stop round 12 case 3: third-party credential rotation is an owner item (es
 });
 
 test('stop round 12 case 4: money / purchase is an owner item (escalate)', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   try {
     const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
     // "buy a domain" -> touches=['money'] -> forced escalate.
@@ -359,7 +359,7 @@ test('stop round 12 case 4: money / purchase is an owner item (escalate)', async
 });
 
 test('stop round 12 case 5: STATUS: needs-manager stops are manager items (no touches, delegated -> answer)', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   try {
     const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
     // "STATUS: needs-manager: pick option 1 or 2" -> the agent addresses the manager directly. The stop point sees
@@ -371,7 +371,7 @@ test('stop round 12 case 5: STATUS: needs-manager stops are manager items (no to
 });
 
 test('stop technical gate records yes for a scoped CI credential and no for a drone slot or floor item', async () => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   try {
     const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
     for (const [facts, expected] of [
@@ -389,7 +389,7 @@ test('stop technical gate records yes for a scoped CI credential and no for a dr
 
 // ---- owner 2026-10-26: routine unit / safer / permission-fix changes are not floors ----
 const stopPick = async (facts) => {
-  const stateDir = await mkdtemp(join(tmpdir(), 'jev-ask-'));
+  const stateDir = await makeTmpAsync('jev-ask-');
   try {
     const env = { GHOSTY_STATE_DIR: stateDir, JEV_URL: '', JEV_API_KEY: '', GHOSTY_ENV_FILE: join(stateDir, 'none.env') };
     const { code, stdout } = await runCli(['stop', '--facts', JSON.stringify({ case: 'owner_decision', ...facts })], { env });

@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { scanDirs } from '../dirs-scan.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const pool = async (items, n, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await fn(items[i++]); })); };
 const sh = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
@@ -12,7 +12,7 @@ const repo = (dir) => { mkdirSync(dir, { recursive: true }); sh('-C', dir, 'init
 
 test('scanDirs lists repos and worktrees, asking each repository for its worktrees once', async (t) => {
   // the home must not sit under a folder called tmp*: pickableProject reads only the part below it
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'dirs-scan-')));
+  const home = realpathSync(makeTmp('dirs-scan-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   repo(join(home, 'solo'));
   repo(join(home, 'main'));

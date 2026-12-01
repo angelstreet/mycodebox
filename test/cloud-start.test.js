@@ -2,15 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/cloud-start', import.meta.url));
 
 function run(t, args) {
-  const dir = mkdtempSync(join(tmpdir(), 'cloud-start-'));
+  const dir = makeTmp('cloud-start-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const stub = (name, body) => writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   stub('git', 'case "$1 $2" in "rev-parse --abbrev-ref") echo b ;; "rev-parse HEAD") echo abc ;; "ls-remote origin") printf "abc\\tr\\n" ;; *) echo https://example.invalid/repo.git ;; esac');

@@ -79,9 +79,9 @@ test('optionsOf and floorOf', () => {
 // The watcher wiring (server.js passes this classify) and the feed record.
 import { createLeftovers, pushableItems, IDLE_MS } from '../done-leftovers.js';
 import { createManagerEvents, FILE_NAME } from '../manager-events.js';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const classify = (text) => {
   const items = pushableItems(text);
@@ -109,7 +109,7 @@ test('watcher: a push stop emits one `<session>:push` event with pushKind and re
 });
 
 test('feed: push events pass with items, pushKind and reply', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'owner-push-'));
+  const dir = makeTmp('owner-push-');
   const ev = createManagerEvents({ stateDir: dir });
   assert.equal(await ev.record({ key: 'ft:push', title: 'ft: push (routine-ask)', body: 'x', items: ['x'], pushKind: 'routine-ask', reply: 'Yes, option 1: x.' }), true);
   const r = JSON.parse(readFileSync(join(dir, FILE_NAME), 'utf8').trim());

@@ -174,6 +174,7 @@ import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { needsOwner } from '../public/buttons.js';
 import { parkedChipHtml, parkedRowsHtml } from '../public/parked-view.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('Opus reads the closing text the suggestions came from', async () => {
   const r = rig();
@@ -388,8 +389,7 @@ test('already parked proposed-no items disappear at start, the record stays, an 
 });
 
 test('the triage record names the Claude account Opus answered on, also on an error (2026-11-28)', async () => {
-  const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
-  const stateDir = mkdtempSync(join(tmpdir(), 'triage-acct-'));
+  const stateDir = makeTmp('triage-acct-');
   const items = [{ n: 1, text: 'Add a unit test for the parser' }];
   const mk = (r) => createSuggestionTriage({ stateDir, ledger: { openOf: () => items }, ask: async () => r, apply: async () => {}, send: async () => {} });
   await mk({ ok: false, error: "exit 1: You've hit your weekly limit", account: 'team1' }).triage('s1');
