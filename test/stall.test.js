@@ -666,3 +666,13 @@ test('mergeWaitOf: "the X branch is merged" names X, never "is" (bug-9d0ba0cb)',
   assert.deepEqual(mergeWaitOf('blocked: the branch is merged but not deployed'), { pr: null, branch: null });
   assert.deepEqual(mergeWaitOf('needs-manager: merge feat/a-b into main?'), { pr: null, branch: 'feat/a-b' });
 });
+
+test('STATUS: waiting on an owner question (Q id or owner decision) is the owner_decision case, not a deploy wait', () => {
+  for (const line of ['STATUS: waiting: owner answer on Q373', "STATUS: waiting: owner's decision", 'STATUS: waiting: Q373 (which option?)']) {
+    const s = classify(claude(`Asked.\n${line}`));
+    assert.equal(s.case, 'owner_decision', line);
+  }
+  for (const line of ['STATUS: waiting: integration int-1a23 for Q373', 'STATUS: waiting: deploy d-42', 'STATUS: waiting: lease ticket t-4c1']) {
+    assert.notEqual(classify(claude(`Queued.\n${line}`)).case, 'owner_decision', line);
+  }
+});

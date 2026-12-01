@@ -90,6 +90,8 @@ shows that session. The `»` button closes it to a thin strip with counts; `«` 
 opens it again. Each section folds, and the dashboard remembers what you left open. It is hidden on phones and in full-screen reading.
 
 - **Summary** (folded at first): the `Summary:` lines of the last reply, or of the latest reply that had one while the next is being written.
+- **Questions**: the open questions this session raised for you, with their options and the recommended one outlined; a click moves the
+  conversation to the message where it was asked.
 - **Manager decisions**: what was asked, the result, who decided (Opus, Fable, the manager, the lane rules), when and, on a click, why.
   Tabs show this session or all sessions. Automatic merges, deploys and "continue" replies are hidden until you tick "show automatic".
 - **My prompts**: newest first; a click moves the conversation to that prompt.

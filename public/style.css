@@ -3235,6 +3235,11 @@ body:has(.main.sp-closed) #askPopupPill{ right:62px; }
 #sidePanel .sp-more{ margin-top:6px; padding-left:8px; border-left:2px solid var(--line); font-size:12.5px; } #sidePanel .sp-more p{ margin:0 0 5px; }
 #sidePanel .sp-show, #sidePanel .sp-older{ background:none; border:0; color:var(--accent); text-decoration:underline dotted; cursor:pointer; padding:0; font:inherit; }
 #sidePanel .sp-older{ display:block; padding:9px 12px; }
+#sidePanel .sp-ask b{ color:var(--accent); font-weight:600; }
+#sidePanel .sp-opts{ list-style:none; margin:5px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; }
+#sidePanel .sp-opts li{ border:1px solid var(--line); border-radius:7px; padding:3px 8px; font-size:12.5px; color:var(--ink-2); }
+#sidePanel .sp-opts li.rec{ border-color:var(--accent); color:var(--ink); }
+#sidePanel .sp-opts i{ font-style:normal; color:var(--ink-3); margin-right:4px; }
 
 /* one project at a time in the top-row lists and the lane view (owner 2026-11-30) */
 .pfbar{ display:flex; flex-wrap:wrap; gap:4px; flex:0 0 auto; padding:2px 2px 6px; }
