@@ -78,6 +78,11 @@ its timing tables always show every project. An item whose project is unknown is
 
 An Integration row shows the **session name** first in bold, the branch under it.
 
+## Opening a question
+
+**Open** in the Needs-you list (on a phone: the title of the red popup) shows that chat at the message that first names the
+question; scroll up for what led to it. For a stop with no filed question it shows the start of the last reply.
+
 ## The session panel (one card, on a computer)
 
 With one card on screen (the card view, or a grid that holds one card) on a computer at least 960 px wide, a panel on the right

@@ -26,6 +26,7 @@ import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
 import { renderMd } from '/md.js';
+import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
@@ -1896,7 +1897,7 @@ function showNeedsList(anchor) {
     const head = els.attention.querySelector('.th');
     if (head) { showNeedsList(head); head.setAttribute('aria-expanded', 'true'); }
   });
-  for (const b of pop.querySelectorAll('.nlopen')) b.onclick = (e) => { e.stopPropagation(); done(); openCard(b.dataset.session); };
+  for (const b of pop.querySelectorAll('.nlopen')) b.onclick = (e) => { e.stopPropagation(); done(); openAtQuestion(b.dataset.session, secs.find((x) => x.sess === b.dataset.session)?.qs); };
   pop.querySelector('[data-needs-filter]').onclick = (e) => { e.stopPropagation(); done(); setFilter(toggleIn(state.filter, 'waiting')); };
   wireAskOptions(pop, all, { statuses: () => state.status, sent: askSent, send: (t, text) => postSend(t, { keys: sanitizeForAgent(text) }),
     onSent: (t, q) => { toast(`${q.id} sent \u2192 ${displayName(t)}`, 1500); setTimeout(pollOwnerAsks, 1500); } });
@@ -1925,7 +1926,7 @@ function showOwnerAsks(anchor, sess, qs, presetAudioText) {
   const r = anchor.getBoundingClientRect();
   pop.style.top = `${r.bottom + 4}px`; pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 440))}px`;
   document.body.appendChild(pop);
-  pop.querySelector('.qgo')?.addEventListener('click', () => { pop.remove(); openCard(sess); });
+  pop.querySelector('.qgo')?.addEventListener('click', () => { pop.remove(); openAtQuestion(sess, qs); });
   // postSend throws when the server refuses; unlike askSend it does not move the view away from what the owner reads
   wireAskOptions(pop, qs, { statuses: () => state.status, sent: askSent, send: (n, text) => postSend(n, { keys: sanitizeForAgent(text) }),
     onSent: (n, q) => { toast(`${q.id} sent \u2192 ${displayName(n)}`, 1500); setTimeout(pollOwnerAsks, 1500); } });
@@ -2822,7 +2823,7 @@ function ownerChoicePost({ name, id, kind, button, text, aiButtonId, aiConfidenc
   fetch('/api/manager/choice', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 }
 function mountPopup() {
-  popupApi = mountAskPopup({ state, openCard, prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost });
+  popupApi = mountAskPopup({ state, openCard: (n, qs) => openAtQuestion(n, qs || (n === 'manager' ? state.needs?.mgrAsks : state.needs?.groups.get(n))), prefillDock, askSend, confirmThen, onAnswer: ownerChoicePost });
 }
 
 function syncCell(cell) {
@@ -3596,6 +3597,38 @@ async function jumpToPromptIn(n, text, newerSame) {
   el._busyUntil = Date.now() + 2500;   // no repaint under the jump
   el.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 8) });
   target.classList.remove('rq-flash'); void target.offsetWidth; target.classList.add('rq-flash');
+}
+// "Open" on a Needs-you item (ask-place.js): the card's conversation at the question, not wherever it was scrolled to
+async function openAtQuestion(n, qs) {
+  const ask = oldestAsk(qs);
+  openCard(n);
+  if (state.active !== n) return;   // a locked card kept the focus
+  if (!readerOn(n)) toggleReader();
+  const wait = async (ok, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (ok()) return true; return false; };
+  if (!await wait(() => state.replies.get(n) && cardCell(n)?.querySelector('.reader'))) return;
+  const c = state.replies.get(n);
+  if (c.full == null) await switchReaderMode(n, 'more');
+  if (!await wait(() => c.full != null)) return;
+  await new Promise((r) => setTimeout(r, 400));   // the first load of a conversation ends by going to the bottom: after that
+  if (state.active !== n || state.mode !== 'card') return;   // the owner moved on meanwhile
+  const el = cardCell(n)?.querySelector('.reader');
+  if (!el) return;
+  paintReader(cardCell(n), n);
+  const mine = () => [...el.querySelectorAll('.rq.me')];
+  let target = null;
+  if (ask) {
+    const prompts = (await fetch(`/api/session-panel/${encodeURIComponent(n)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null))?.prompts || [];
+    const before = () => promptBlockBefore(prompts, mine().map((x) => x.textContent), ask.at);
+    const mention = (after) => [...el.querySelectorAll('p, li, tr, h1, h2, h3, h4, .rq')].find((x) => !x.closest('.rd-tools') && (!after || after.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) && namesAsk(x.textContent, ask.id));
+    let i = before();
+    if ((i === null || (i < 0 && !mention())) && c.fullPartial) { await loadOlderConversation(n); i = before(); }
+    const after = i >= 0 ? mine()[i] : null;
+    target = mention(after) || after || [...el.querySelectorAll('.rq')].at(-1);
+  } else target = [...el.querySelectorAll('.rq')].at(-1) || null;
+  for (let d = target?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+  el._busyUntil = Date.now() + 2500;   // no repaint under the jump
+  el.scrollTop = target ? Math.max(0, target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 60) : 0;
+  if (target) { target.classList.remove('rq-flash'); void target.offsetWidth; target.classList.add('rq-flash'); }
 }
 function mountPanel() {
   sidePanel = mountSidePanel({

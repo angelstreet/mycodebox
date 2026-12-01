@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **"Open" on a Needs-you item goes to where the question was asked (owner 2026-12-01)** — it showed the chat wherever it was last scrolled. It now puts the message that first names the question at the top, so what led to it is right there; a stop with no filed question opens at the start of its last reply. In the phone popup the title of a manager question opens it too · area: dashboard
 - **OpenCode can be picked for a new session (owner 2026-12-01)** — the new session window has OpenCode with four free OpenRouter models from four different companies, one preselected; paid models are refused. The session shows working / idle like the others. Free providers may keep what is sent to them · area: sessions
 - **One way less to open the session panel (owner 2026-12-01)** — the panel button in the card header is gone: the icon column at the right edge already opens the panel and its arrow closes it · area: dashboard
 - **Text files can be sent to a cloud session (owner 2026-12-01)** — an attached text file (60 KB over all files) now goes inside the message, on a cloud card and in the first task of a new cloud session. Only files attached in codebox are read. Pictures and other binary files are still refused, with the reason: Claude's send command takes text only · area: dashboard, cloud

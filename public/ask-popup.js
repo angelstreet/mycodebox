@@ -249,7 +249,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     if (renderedKey === sig && body.firstChild) return;   // the 1 s tick must not wipe what the owner is typing
     body.innerHTML = `<div class="ap-head">
         <span class="ap-prio P2">manager</span>
-        <span class="ap-name ap-from">${esc([s.from, a.id || 'question'].filter(Boolean).join(' \u00b7 '))}</span>
+        <button class="ap-name ap-from" data-act="ask-card" title="Open the chat where this was asked">${esc([s.from, a.id || 'question'].filter(Boolean).join(' \u00b7 '))}</button>
         ${q.items.length > 1 ? `<span class="ap-cnt">${idx + 1}/${q.items.length}</span>
         <button class="ap-nav" data-act="prev" aria-label="Previous">\u2039</button>
         <button class="ap-nav" data-act="next" aria-label="Next">\u203a</button>` : ''}
@@ -453,6 +453,7 @@ export function mountAskPopup({ state, openCard, prefillDock, askSend, confirmTh
     if (t.dataset.act === 'msend') return sendForm(t);
     if (t.dataset.act === 'sug') { const sg = ctx?.suggestion; if (sg) pick({ id: 'sug', text: sg.text, confirm: sg.confirm }); return; }
     if (t.dataset.act === 'card') { const i = cur(); if (i) openCard(i.name); return; }
+    if (t.dataset.act === 'ask-card') { const a = cur()?.ask; if (a) openCard(a.session && state.status[a.session] ? a.session : 'manager', [a]); return; }
     if (t.dataset.act === 'prev') return move(-1);
     if (t.dataset.act === 'next') return move(+1);
     if (t.dataset.act === 'expand') return setExpanded(!expanded);
