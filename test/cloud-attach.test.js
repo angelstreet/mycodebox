@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { inlineAttachments, CLOUD_ATTACH_MAX } from '../cloud-attach.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
@@ -29,10 +30,24 @@ test('an attached text file goes inside the message, once, and its path does not
   assert.equal(r.text, 'read [attached file: 1-ab-notes.md] and again [attached file: 1-ab-notes.md]\n\n----- attached file: 1-ab-notes.md -----\nline one\nline two\n----- end of 1-ab-notes.md -----');
 });
 
-test('a picture, a binary and a file over the limit are refused with the reason', (t) => {
+test('a picture is shrunk and goes in as a base64 block that decodes to a JPEG', (t) => {
+  const b = box(t);
+  const png = join(b.up, '1-ab-shot.png');
+  execFileSync('convert', ['-size', '1600x1200', 'gradient:red-blue', png]);
+  const r = b.run('look at @UP/1-ab-shot.png please');
+  assert.equal(r.ok, true);
+  assert.match(r.text, /^look at \[attached picture: 1-ab-shot.png\] please/);
+  const m = r.text.match(/<<'EOF_PICTURE'\n([\s\S]*?)\nEOF_PICTURE/);
+  const jpg = Buffer.from(m[1].replace(/\n/g, ''), 'base64');
+  assert.deepEqual([...jpg.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.ok(r.text.length < CLOUD_ATTACH_MAX);
+  assert.match(r.text, /Read tool/);
+});
+
+test('a picture that cannot fit, a binary and a file over the limit are refused with the reason', (t) => {
   const b = box(t);
   b.put('shot.jpg', 'x'); b.put('blob.bin', Buffer.from([0, 1, 2, 255])); b.put('big.log', 'a'.repeat(CLOUD_ATTACH_MAX + 1));
-  assert.match(b.run('@UP/shot.jpg').error, /picture cannot be sent/);
+  assert.match(b.run('@UP/shot.jpg').error, /too large for a cloud message even shrunk/);   // not an image: nothing to shrink
   assert.match(b.run('@UP/blob.bin').error, /only text files/);
   assert.match(b.run('@UP/big.log').error, /too large/);
 });

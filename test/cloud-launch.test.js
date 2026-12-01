@@ -19,7 +19,7 @@ test('checkCloudStart refuses: outside home, traversal, no git, no task, -task, 
   assert.equal(checkCloudStart({ cwd: '/home/u/r', prompt: 'x' }, { home, exists: () => false }).ok, false);
   assert.match(ok({ cwd: '/home/u/r', prompt: '  ' }).error, /first message/);
   assert.equal(ok({ cwd: '/home/u/r', prompt: '--help' }).ok, false);
-  assert.match(ok({ cwd: '/home/u/r', prompt: 'see @/home/u/.ghosty/uploads/a.png' }).error, /picture cannot be sent/);
+  assert.match(ok({ cwd: '/home/u/r', prompt: 'see @/home/u/.ghosty/uploads/a.png' }).error, /only a file attached here/);
   assert.match(ok({ cwd: '/home/u/r', prompt: 'see @/home/u/r/a.txt' }).error, /attached files stay/);
   assert.equal(ok({ cwd: '/home/u/r', prompt: 'x', model: 'a b' }).ok, false);
 });

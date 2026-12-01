@@ -1,5 +1,7 @@
 // A file attached in codebox is a path here, which a cloud VM cannot read. The Claude program sends text only to a cloud session,
-// so a text file goes inside the message; a picture or other binary is refused with the reason.
+// so a text file goes inside the message; a picture is shrunk (ImageMagick) to a small JPEG and goes in as a base64 block the cloud
+// session decodes and reads (owner 2026-12-01); another binary is refused with the reason.
+import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -7,6 +9,19 @@ import { basename, dirname, join } from 'node:path';
 export const CLOUD_ATTACH_MAX = 60_000;   // bytes over all files: cloud-start passes the first message as one argument
 const MENTION = /(^|\s)(@?(\/(?!\/)[^\s@]*?\/\.ghosty\/(?:uploads|inputs)\/[^\s]+))/g;
 const PICTURE = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
+
+// Shrink a picture until its base64 fits `room` bytes: longest side 1000 px, then smaller, quality 70 down to 35. -> base64 string | null
+function shrinkPicture(real, room) {
+  for (const [side, q] of [[1000, 70], [1000, 50], [800, 50], [640, 45], [480, 40], [320, 35]]) {
+    let out;
+    try {
+      out = execFileSync('convert', [`${real}[0]`, '-auto-orient', '-background', 'white', '-flatten', '-resize', `${side}x${side}>`, '-strip', '-quality', String(q), 'jpeg:-'], { maxBuffer: 8 << 20, timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch { return null; }
+    const b64 = out.toString('base64');
+    if (b64.length <= room) return b64;
+  }
+  return null;
+}
 
 // -> { ok: true, text, files } | { ok: false, error }
 export function inlineAttachments(text, { home = homedir() } = {}) {
@@ -18,13 +33,22 @@ export function inlineAttachments(text, { home = homedir() } = {}) {
     const path = m[3];
     if (found.has(path)) continue;
     const name = basename(path);
-    if (PICTURE.test(name)) return { ok: false, error: `${name}: a picture cannot be sent to a cloud session (Claude's send command takes text only). Remove it, or use a local session` };
+    const picture = PICTURE.test(name);
     let body;
     try {
       // only a file that really sits in an upload folder: this server has no login, and what it reads here leaves codebox
       const real = realpathSync(path);
       if (!roots.includes(dirname(path)) || !roots.some((r) => { try { return dirname(real) === realpathSync(r); } catch { return false; } }) || !statSync(real).isFile()) throw new Error('outside');
-      if (statSync(real).size > left) return { ok: false, error: `${name}: too large for a cloud message (${CLOUD_ATTACH_MAX / 1000} KB over all files)` };
+      if (!picture && statSync(real).size > left) return { ok: false, error: `${name}: too large for a cloud message (${CLOUD_ATTACH_MAX / 1000} KB over all files)` };
+      if (picture) {
+        const b64 = shrinkPicture(real, left - 400);
+        if (!b64) return { ok: false, error: `${name}: too large for a cloud message even shrunk (${CLOUD_ATTACH_MAX / 1000} KB over all files, pictures included). Use a smaller picture or fewer files` };
+        left -= b64.length + 400;
+        found.set(path, name);
+        const jpg = `/tmp/${name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.[^.]*$/, '')}.jpg`;
+        blocks.push(`----- attached picture: ${name} (shrunk to a JPEG, base64) -----\nSave this block to ${jpg} with: base64 -d > ${jpg} <<'EOF_PICTURE'\n${b64.replace(/(.{76})/g, '$1\n').replace(/\n$/, '')}\nEOF_PICTURE\nthen open ${jpg} with your Read tool (it shows images) and look at it.\n----- end of ${name} -----`);
+        continue;
+      }
       body = readFileSync(real);
     } catch { return { ok: false, error: `${name}: only a file attached here can be sent to a cloud session` }; }
     left -= body.length;
@@ -35,6 +59,6 @@ export function inlineAttachments(text, { home = homedir() } = {}) {
     blocks.push(`----- attached file: ${name} -----\n${s.replace(/\n$/, '')}\n----- end of ${name} -----`);
   }
   if (!found.size) return { ok: true, text, files: 0 };
-  const said = String(text).replace(MENTION, (all, gap, whole, path) => `${gap}[attached file: ${found.get(path)}]`);
+  const said = String(text).replace(MENTION, (all, gap, whole, path) => `${gap}[attached ${PICTURE.test(found.get(path)) ? "picture" : "file"}: ${found.get(path)}]`);
   return { ok: true, text: `${said}\n\n${blocks.join('\n\n')}`, files: found.size };
 }
