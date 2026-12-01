@@ -39,12 +39,9 @@ const AGENT_BINS = [
   [/^codex(?:-cli)?$/, 'codex', 'codex'],
   [/^minimax-code$/, 'minimax', 'minimax-code'],
   [/^mcode$/, 'minimax', 'mcode'],
+  [/^opencode$/, 'opencode', 'opencode'],
 ];
 const WRAPPERS = new Set(['node', 'nodejs', 'bun', 'python', 'python3', 'bash', 'sh', 'env']);
-
-// OpenCode is an agent that can start sessions and take their questions; the send guard and the cards do not know it.
-const STARTER_BINS = [...AGENT_BINS, [/^opencode$/, 'opencode', 'opencode']];
-export const starterAgentFromArgs = (argline) => agentFromArgs(argline, STARTER_BINS);
 
 export function agentFromArgs(argline, bins = AGENT_BINS) {
   const toks = argline.split(/\s+/).filter(Boolean);
@@ -121,6 +118,7 @@ export function paneBackgroundOf(plain, { shell = true } = {}) {
 const BASH_BIN = /^(?:\/usr)?(?:\/bin)?\/(?:bash|sh)\b|^(?:bash|sh)\b/;
 const CLAUDE_PRINT = /(?:^|\/)claude(?:-code)?\s+(?:-p\b|--print\b)/;
 const MCODE_PRINT = /(?:^|\/)mcode\s+(?:-p\b|--print\b|exec\b)/;
+const OPENCODE_PRINT = /(?:^|\/)opencode\s+run(?:\s|$)/;   // a one-shot: no input box to type into
 const SLEEP_RE = /^(?:\/usr)?(?:\/bin)?\/sleep\s+\d|^sleep\s+\d/;
 
 export function scriptBusyOf(panePid, table) {
@@ -139,7 +137,7 @@ export function scriptBusyOf(panePid, table) {
         // a non-interactive `claude -p` / `claude --print` turn (printed output, not REPL)
         if (CLAUDE_PRINT.test(a)) return true;
         // a MiniMax one-shot: `mcode -p`, `mcode exec ...`, or `mcode --print`
-        if (MCODE_PRINT.test(a)) return true;
+        if (MCODE_PRINT.test(a) || OPENCODE_PRINT.test(a)) return true;
         // a `sleep N` under a bash script ancestor (a script's `do_wait` step)
         if (SLEEP_RE.test(a) && underBash) return true;
       }
@@ -175,7 +173,7 @@ export function interactiveAgentOf(panePid, table) {
         // print/exec patterns scriptBusyOf uses, so the two helpers agree on what counts as
         // "non-interactive" (scriptBusyOf would flag the same line as busy).
         const agent = agentFromArgs(a);
-        if (agent && !CLAUDE_PRINT.test(a) && !MCODE_PRINT.test(a)) return true;
+        if (agent && !CLAUDE_PRINT.test(a) && !MCODE_PRINT.test(a) && !OPENCODE_PRINT.test(a)) return true;
       }
       const kids = table.children.get(pid) || [];
       for (const c of kids) next.push(c);

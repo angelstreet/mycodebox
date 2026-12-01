@@ -141,7 +141,7 @@ PUBLIC_URL=https://<machine>.<tailnet>.ts.net     # notification tap opens /?s=<
 | `GHOSTY_STATE_DIR` | `~/.local/state/ghosty` | manager config, `stalls.jsonl` log, Jev budget |
 | `GHOSTY_FORBIDDEN_EXTRA` | unset | extra regex of never-auto-answer words (customer names etc. — keep them out of the public repo) |
 | `DONE_IDLE_HOURS` | `6` | a finished agent session turns `done` -> `idle` after this long, unless its screen still ends on a hand-over STATUS line (`done`, `needs-owner`, `needs-manager`, `blocked`, `failed`, `handoff`) |
-| `AGENT_CMD_CLAUDE` / `_CODEX` / `_MINIMAX` / `_BASH` | `claude --dangerously-skip-permissions` / `codex --dangerously-bypass-approvals-and-sandbox` / `PATH=$HOME/.local/node-v24.21.0-linux-x64/bin:$PATH mcode` / (none) | create/resume launch commands (owner's default 2026-10-11: prompts skipped, folder trust pre-accepted via `trust.js`); Claude also configures manager-fresh; an override wins verbatim, even empty. Only a non-loopback `HOST` warns |
+| `AGENT_CMD_CLAUDE` / `_CODEX` / `_MINIMAX` / `_OPENCODE` / `_BASH` | `claude --dangerously-skip-permissions` / `codex --dangerously-bypass-approvals-and-sandbox` / `PATH=$HOME/.local/node-v24.21.0-linux-x64/bin:$PATH mcode` / `scripts/opencode-agent` / (none) | create/resume launch commands (owner's default 2026-10-11: prompts skipped, folder trust pre-accepted via `trust.js`); Claude also configures manager-fresh; an override wins verbatim, even empty. Only a non-loopback `HOST` warns |
 | `MANAGER_MODEL` | `sonnet` | Model of the Claude manager (`managerCommand` in `launch-config.js`, used by `manager-fresh.sh` and `manager-watch.sh`); owner decision 2026-10-21: Sonnet, not Opus. A model alias or id; anything else falls back to `sonnet`. |
 | `MANAGER_DIR` | `~/ghosty-sessions-manager` (else `~/ghosty-sessions`) | Directory `manager-fresh.sh --now` creates a missing `manager` tmux session in. |
 | `TLS_KEY` / `TLS_CERT` | `certs/key.pem` / `certs/cert.pem` under checkout | native TLS starts only when both exist; same HOST as HTTP |
@@ -4513,4 +4513,18 @@ still shown blue although another session typed them raw (counts only, no text).
 
 The Claude footer's shell count is also read as part of a list (`1 shell, 1 monitor`, `2 shells, 1 local agent`), 2026-11-30
 (`PANE_SHELL_RE`, `api-extras.js`). A monitor with no shell beside it is not read from the pane.
+
+## OpenCode sessions (owner 2026-12-01)
+
+`opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it reads only `OPENROUTER_API_KEY` (from the
+environment, else `GHOSTY_ENV_FILE`, default the live checkout's `.env`), so the key is never on a command line, and passes the
+config of `opencode-config.js` in `OPENCODE_CONFIG_CONTENT`. That config enables only OpenRouter, whitelists four `:free` models
+from four providers (`OPENCODE_MODELS`; the first is preselected and is also `small_model`), turns sharing and updates off and
+allows edit, bash, web fetch and outside folders without a prompt, like the other dashboard agents. `launchArgs` answers 400 for any
+other model. `OPENCODE_DISABLE_CLAUDE_CODE=1` keeps OpenCode from reading `CLAUDE.md`: free providers may keep what is sent.
+An `AGENT_CMD_OPENCODE` override gets no default model. `opencode run` counts as a script, not an agent pane.
+
+Screen reading: working while `esc interrupt` shows; only the rows under the input box's `╹▀▀▀` foot count as a dialog, so a reply
+that quotes "Press Enter to continue" is not "needs you"; an unsent draft is the `┃` rows above that foot, without the model line.
+Not covered: park / resume of an OpenCode session, a transcript reader view and Claude hooks (rules, done check by hook).
 

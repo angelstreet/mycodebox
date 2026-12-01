@@ -1,0 +1,84 @@
+// OpenCode as a dashboard agent (owner 2026-12-01): free OpenRouter models only. The screens are made up, in the shape OpenCode 1.18.32 draws.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { tmp } from './helpers-tmp.js';
+import { launchArgs, startModel, OPENCODE_MODELS, DEFAULT_MODELS } from '../new-session.js';
+import { launchConfig, hasBypass } from '../launch-config.js';
+import { opencodeConfig } from '../opencode-config.js';
+import { agentFromArgs, interactiveAgentOf, scriptBusyOf, shouldRefuse } from '../api-extras.js';
+import { typedDraft, promptDraft } from '../send-journal.js';
+import { findWaitReason, dialogRows, liveState } from '../pane-state.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const FOOT = '▀'.repeat(60);
+const box = (typed, under) => [...['', ...typed, '', 'Build · Demo (free) OpenRouter'].map((l) => `  ┃  ${l}`), `  ╹${FOOT}`, ...under].join('\n');
+const keys = ['            tab agents  ctrl+p commands', '  /tmp/demo   1.0'];
+const reply = ['  ┃  Say what the old screen said: Press Enter to', '  ┃  continue.', '', '     Press Enter to continue is what the old screen said.', '     ▣  Build · Demo (free) · 3s', ''];
+const SCREENS = {
+  idle: box(['Ask anything… "A question"'], keys),
+  draft: box(['Run the demo, then', 'say hello.'], keys),
+  working: [...reply, box([''], ['   ⬝⬝⬝  esc interrupt        ctrl+p commands'])].join('\n'),
+  done: [...reply, box([''], ['   /tmp/demo      8K (1%)  ctrl+p commands'])].join('\n'),
+};
+const screen = (n) => SCREENS[n];
+const tail = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-15);
+
+test('four free models from four providers, the first preselected', () => {
+  assert.equal(OPENCODE_MODELS.length, 4);
+  assert.ok(OPENCODE_MODELS.every((m) => m.endsWith(':free')));
+  assert.equal(new Set(OPENCODE_MODELS.map((m) => m.split('/')[0])).size, 4);
+  assert.equal(startModel('opencode', null), DEFAULT_MODELS.opencode);
+  assert.equal(startModel('opencode', null, 'my-opencode'), null);
+  const cfg = opencodeConfig();
+  assert.deepEqual(cfg.enabled_providers, ['openrouter']);
+  assert.deepEqual(cfg.provider.openrouter.whitelist, OPENCODE_MODELS);
+  assert.ok(OPENCODE_MODELS.includes(cfg.small_model.replace('openrouter/', '')));
+});
+
+test('the launch line carries a listed model and the prompt file, never a key; a paid model is refused', () => {
+  const cmd = launchConfig({}).commands.opencode;
+  assert.ok(cmd.endsWith('/scripts/opencode-agent'));
+  assert.equal(hasBypass(cmd), false);
+  assert.equal(launchArgs('opencode', { model: OPENCODE_MODELS[1], promptFile: '/s/p.txt' }), ` -m 'openrouter/${OPENCODE_MODELS[1]}' --prompt "$(cat '/s/p.txt')"`);
+  for (const model of ['z-ai/glm-5.2', 'anthropic/claude-opus', 'openrouter/auto', "x'; rm -rf /"]) assert.throws(() => launchArgs('opencode', { model }), /invalid model/);
+});
+
+test('the launcher takes only the OpenRouter key from the env file and holds OpenCode to the listed models', () => {
+  const dir = tmp('oc-');
+  writeFileSync(join(dir, 'env'), 'OTHER_SECRET=nope\nOPENROUTER_API_KEY="fake-key-123"\n');
+  writeFileSync(join(dir, 'bin'), '#!/bin/sh\nprintf "%s|%s|%s|%s\\n" "$OPENROUTER_API_KEY" "${OTHER_SECRET:-unset}" "$OPENCODE_DISABLE_CLAUDE_CODE" "$*"\nprintf "%s\\n" "$OPENCODE_CONFIG_CONTENT"\n');
+  chmodSync(join(dir, 'bin'), 0o755);
+  const env = { PATH: process.env.PATH, HOME: dir, GHOSTY_ENV_FILE: join(dir, 'env'), OPENCODE_BIN: join(dir, 'bin') };
+  const [first, cfg] = execFileSync(join(root, 'scripts/opencode-agent'), ['-m', 'x'], { env, encoding: 'utf8' }).split('\n');
+  assert.equal(first, 'fake-key-123|unset|1|-m x');
+  assert.deepEqual(JSON.parse(cfg), opencodeConfig());
+  assert.throws(() => execFileSync(join(root, 'scripts/opencode-agent'), [], { env: { ...env, GHOSTY_ENV_FILE: join(dir, 'none') }, stdio: 'pipe' }), /OPENROUTER_API_KEY is not set/);
+});
+
+test('an OpenCode pane is an agent pane; `opencode run` is a script', () => {
+  assert.equal(agentFromArgs('/home/u/.local/bin/opencode -m openrouter/a/b:free')?.agent, 'opencode');
+  const table = (args) => ({ children: new Map([[1, [2]]]), args: new Map([[1, '-bash'], [2, args]]) });
+  assert.equal(interactiveAgentOf(1, table('opencode --prompt hi')), true);
+  assert.equal(shouldRefuse({ by: 'manager-agent', live: agentFromArgs('opencode') }), null);
+  assert.equal(scriptBusyOf(1, table('opencode run hello')), true);
+  assert.equal(interactiveAgentOf(1, table('opencode run hello')), false);
+});
+
+test('working while "esc interrupt" shows; a reply quoting a prompt is not a question', () => {
+  const state = (n) => liveState({ offline: false, agent: 'opencode', tail: tail(screen(n)), now: 1e12 }).state;
+  assert.equal(state('working'), 'working');
+  assert.equal(state('idle'), 'idle');
+  assert.match(screen('done'), /Press Enter to continue/);
+  assert.equal(state('done'), 'idle');
+  assert.equal(findWaitReason(dialogRows(tail(screen('done')), 'opencode')), null);
+});
+
+test('the input box: unsent words are a draft, the placeholder and the earlier turns are not', () => {
+  for (const n of ['idle', 'working', 'done']) assert.equal(typedDraft(screen(n)), null, n);
+  assert.match(typedDraft(screen('draft')), /^Run the demo, then\nsay hello\.$/);
+  assert.equal(promptDraft(screen('done')), '');
+});

@@ -1,3 +1,7 @@
+import { fileURLToPath } from 'node:url';
+
+const OPENCODE_LAUNCHER = fileURLToPath(new URL('./scripts/opencode-agent', import.meta.url));
+
 // Pure launch configuration: safe to inspect without starting the server.
 export function launchConfig(env = process.env) {
   return {
@@ -6,6 +10,8 @@ export function launchConfig(env = process.env) {
       claude: env.AGENT_CMD_CLAUDE ?? 'claude --dangerously-skip-permissions',
       codex: env.AGENT_CMD_CODEX ?? 'codex --dangerously-bypass-approvals-and-sandbox',
       minimax: env.AGENT_CMD_MINIMAX ?? 'PATH=$HOME/.local/node-v24.21.0-linux-x64/bin:$PATH mcode',
+      // OpenRouter, free models only; the script reads the key, so it never shows on the command line (scripts/opencode-agent).
+      opencode: env.AGENT_CMD_OPENCODE ?? OPENCODE_LAUNCHER,
       bash: env.AGENT_CMD_BASH ?? '',
     },
   };

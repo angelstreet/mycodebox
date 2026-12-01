@@ -286,9 +286,10 @@ function agentOf(name) {
   if (cmd.includes('claude')) return 'claude';
   if (cmd.includes('codex'))  return 'codex';
   if (cmd.includes('minimax') || cmd.includes('mcode')) return 'minimax';
+  if (cmd.includes('opencode')) return 'opencode';
   return 'bash';
 }
-const AGENT_LABEL = { claude: 'claude', codex: 'codex', minimax: 'minimax', bash: 'bash', other: 'sh' };
+const AGENT_LABEL = { claude: 'claude', codex: 'codex', minimax: 'minimax', opencode: 'opencode', bash: 'bash', other: 'sh' };
 
 function fmtDur(sec) {
   sec = Math.max(0, Math.floor(sec));
@@ -2051,7 +2052,7 @@ function renderQuickRow() {
   const cnt = (pred) => all.filter(pred).length;
   const chip = (g, v, inner, n) => `<button class="qchip${(state[g] || []).includes(v) ? ' on' : ''}" data-g="${g}" data-v="${escapeHtml(v)}">${inner}${n != null ? `<span class="n">${n}</span>` : ''}</button>`;
   const states = ['waiting', 'manager', 'starter', 'deploy', 'done', 'working', 'idle', 'offline', 'paused'].filter((k) => cnt((n) => filterStateOf(n) === k));
-  const agents = ['claude', 'codex', 'minimax'].filter((x) => all.some((n) => agentOf(n) === x));
+  const agents = ['claude', 'codex', 'minimax', 'opencode'].filter((x) => all.some((n) => agentOf(n) === x));
   const projects = [...new Set(all.map(projectOf))].sort((x, y) => (x === '') - (y === '') || x.localeCompare(y));
   const html = `<button class="qchip${anyFilter() ? '' : ' on'}" data-g="" data-v="">all</button>` +
     states.map((k) => chip('filter', k, `<i class="dot ${k}"></i>${escapeHtml(STATE_LABEL[k] || k)}`, cnt((n) => filterStateOf(n) === k))).join('') +
@@ -2085,7 +2086,7 @@ function renderFilterBar() {
   // while its status has deployWait (and the raw state isn't waiting/offline). 'manager' is a STATUS needs-manager stop.
   const states = ['waiting', 'manager', 'starter', 'deploy', 'done', 'working', 'idle', 'offline'];
   const projects = [...new Set(all.map(projectOf))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
-  const agents = ['claude', 'codex', 'minimax'].filter((a) => all.some((n) => agentOf(n) === a));
+  const agents = ['claude', 'codex', 'minimax', 'opencode'].filter((a) => all.some((n) => agentOf(n) === a));
   // fTask is a single boolean, not a multi-select group; render its own chip with data-g='fTask' and no data-v.
   // QF-10 — only render the tasks chip when at least one session matches /^TASK[-_]/i;
   // a "tasks 0" chip is dead UI and the user reported it as clutter.
@@ -2564,7 +2565,6 @@ function buildCell(s) {
       <button class="rd" aria-label="Toggle reader" title="Reader / terminal"></button>
       <button class="lk" aria-label="Lock card" aria-pressed="false" title="Lock this card so nav taps keep it focused">${icon('lock', 14)}</button>
       <button class="fsz" aria-label="Text size: medium" title="Text size: S / M / L">M</button>
-      <button class="spb" aria-label="Session panel" title="Open or close the session panel">${icon('panel-right', 14)}</button>
       <button class="open" aria-label="Open full screen" title="Open">${icon('expand', 14)}</button>
     </div>
     <div class="ask hidden"></div>
@@ -2579,7 +2579,6 @@ function buildCell(s) {
       <button data-j="bottom" aria-label="Jump to newest output" title="Bottom (newest)">${icon('arrow-down-to-line', 15)}</button>
     </div>`;
   cell.querySelector('.rd').onclick = (e) => { e.stopPropagation(); cell.classList.remove('doc-on'); toggleReader(); };
-  cell.querySelector('.spb').onclick = (e) => { e.stopPropagation(); sidePanel?.toggle(); };
   cell.querySelector('.td').onclick = (e) => { e.stopPropagation(); toggleTaskDoc(cell, s.name); };
   // QF-12: lock the card so nav taps keep it focused. Click toggles n in state.lockedSessions;
   // the actual focus guard lives in focusSession() so every entry point (list row, tab,
@@ -5371,7 +5370,7 @@ function syncDock() {
 }
 
 // provider · model of the send target, bottom right under the input like the Claude Code app (owner 2026-11-06)
-const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', minimax: 'MiniMax' };
+const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode' };
 function syncDockModel(n) {
   const a = n ? agentOf(n) : '', st = n ? state.status[n] || {} : {}, m = [st.model, st.effort].filter(Boolean).join(' \u00b7 ');   // "Fable 5.2 · medium"
   // the reader's mode switch, left of the model label where it is always in reach (owner 2026-11-28)
@@ -5652,8 +5651,9 @@ function recentDirs() { try { return JSON.parse(lsGet(LS_RECENT, '[]')) || []; }
 function addRecentDir(d) { lsSet(LS_RECENT, JSON.stringify([d, ...recentDirs().filter((x) => x !== d)].slice(0, 12))); }
 function baseName(p) { return String(p || '').replace(/\/+$/, '').split('/').pop() || ''; }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32); }
-const NEW_AGENTS = ['claude', 'codex', 'minimax'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
-const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' } };
+const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
+const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' },
+  opencode: { models: ['particle-ai/particle-1:free', 'nvidia/nemotron-3.5-super-vl:free', 'baidu/ernie-5.5-flash-preview:free', 'liquid/lfm-3-1.7b:free'], default: 'particle-ai/particle-1:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)
 const LS_NEW_LAST = 'ghosty.newLast';
 // Projects the picker offers: repos and worktrees under the home folder, no tmp / scratchpad / hidden-folder ones (same rule as the server).
@@ -5705,7 +5705,8 @@ function openNewSession() {
       nameIn.value = n;
     };
     const modelOf = (a) => { const c = catalog[a] || { models: [] }; return c.models.includes(models[a]) ? models[a] : (c.default || c.models[0] || null); };
-    const modelLabel = (m) => escapeHtml(m).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>');   // a phone hides the prefix: one line
+    // a phone hides the prefix: one line. OpenCode's free ids are long: the model's first two words, the full id in the tooltip
+    const modelLabel = (m) => (m.endsWith(':free') ? escapeHtml(m.slice(m.indexOf('/') + 1, -5).split('-').slice(0, 2).join('-')) : escapeHtml(m).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>'));
     const drawModels = () => {
       const c = catalog[agent] || { models: [] }, cur = modelOf(agent);
       modelSeg.innerHTML = c.models.map((m) => `<button data-m="${escapeHtml(m)}" title="${escapeHtml(m)}" class="${m === cur ? 'on' : ''}">${modelLabel(m)}</button>`).join('');

@@ -106,7 +106,6 @@ export function mountSidePanel(ctx) {
     load(); loadDecisions();
   }
   const setOpen = (open) => { prefs.open = open; keep(); layout(!!session); };
-  const toggle = () => setOpen(!prefs.open);
 
   el.addEventListener('toggle', (e) => {
     const k = e.target.dataset?.sec;
@@ -151,5 +150,5 @@ export function mountSidePanel(ctx) {
   window.addEventListener('resize', sync);
   // the session file was just written: follow it, at most once a second
   const poke = (s) => { if (s !== session || pokeTimer) return; pokeTimer = setTimeout(() => { pokeTimer = 0; if (session === s) load(); }, 1000); };
-  return { sync, toggle, poke };
+  return { sync, poke };
 }

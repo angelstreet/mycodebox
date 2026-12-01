@@ -98,10 +98,25 @@ export async function tellUnsent(r, outcome, { managers = [], exists, feed, even
   return told;
 }
 
+// OpenCode's box: rows behind '┃' closed by a '╹▀▀▀' foot whose width bounds them (a wide pane has a sidebar to its right). The last row
+// with text names the model, not the draft. '' = nothing typed; null = no such box.
+export function opencodeBox(rawLines) {
+  const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
+  const bottom = plain.findLastIndex((l) => /^\s*╹▀{10,}/.test(l));
+  if (bottom < 0 || plain.slice(bottom + 1).filter((l) => l.trim()).length > 4) return null;
+  const [, indent, foot] = /^(\s*)╹(▀+)/.exec(plain[bottom]);
+  const rows = [];
+  for (let i = bottom - 1; i >= 0 && plain[i][indent.length] === '┃'; i--) rows.unshift(plain[i].slice(indent.length + 1, indent.length + 1 + foot.length).trim());
+  while (rows.length && !rows.at(-1)) rows.pop();
+  rows.pop();
+  const text = rows.filter(Boolean).join('\n');
+  return /^Ask anything(?:…|\.\.\.)/.test(text) ? '' : text;
+}
+
 // What the Enter check reads: the whole box ('' = empty, so the text left it), else stall.js's one-row reading; null = cannot tell.
 export function promptDraft(pane) {
   const rows = String(pane).split('\n');
-  return boxContent(rows) ?? inputBox(rows).draft;
+  return boxContent(rows) ?? opencodeBox(rows) ?? inputBox(rows).draft;
 }
 
 // In a Codex or MiniMax input box the prompt mark's style ENDS right after it and the typed words are plain; a menu's cursor row keeps one
@@ -157,7 +172,7 @@ function typedLookalike(rawLines) {
 export function typedDraft(pane) {
   const rows = String(pane).split('\n');
   const live = liveBox(rows), box = live?.text ?? null;
-  const own = live ? null : codexBox(rows) ?? mcodeBox(rows);
+  const own = live ? null : codexBox(rows) ?? mcodeBox(rows) ?? opencodeBox(rows);
   if (own !== null) return own || null;
   // shell mode first: inputBox() does not know its prompt and would read an older row
   if (live?.shell) return box;
