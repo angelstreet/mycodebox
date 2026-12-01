@@ -186,8 +186,11 @@ for anyone signed in to another of the logins).
 
 - **No terminal.** The account cannot attach one to a cloud session, so the card is always the chat view and has no quick keys, rename,
   priority or pause. Same as a `mac:` card.
-- **Text only.** A message goes to the session through `claude -p --cloud <id>` (stdin). A file attached on codebox is refused: the VM
-  cannot read it. A long paste is sent as text, not as a file.
+- **Text only.** A message goes to the session through `claude -p --cloud <id>` (stdin). The VM cannot read a file on codebox, so an
+  attached text file goes inside the message (60 KB over all files); a picture or other binary is refused. A long paste is sent as
+  text, not as a file. Decided 2026-12-01 (manager; the owner may change it): it stays text only. Sending pictures would need codebox
+  to write to the Claude account with the owner's sign-in through an unofficial route, a credentials floor item, so the default is no.
+  For a picture, attach it in the Claude app or use a local session.
 - **Remove** takes the card off this dashboard only; the session stays on the Claude account.
 - **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.
 
