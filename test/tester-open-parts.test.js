@@ -51,6 +51,24 @@ test('open parts: the newest request of a branch counts; landed, cancelled, rele
   assert.deepEqual(openParts([{ id: 'b', repo: 'm', branch: 'x', state: 'cancelled' }, { id: 'a', repo: 'm', branch: 'x', state: 'returned' }]).map((p) => p.id), ['a']);
 });
 
+test('open parts: merged with a deploy asked and none recorded is not landed; docs only, no deploy, or a repeat of a deployed commit are', () => {
+  const m = (id, x = {}) => ({ id, repo: 'm', branch: id, state: 'merged', deployScope: 'server', ...x });
+  const rows = [m('pending', { alreadyMerged: true, branchSha: 'b1', reason: 'deploy pending: server' }), m('error', { warning: 'lane error after push: boom' }),
+    m('docs', { docsOnly: true }), m('none', { deployScope: null })];
+  const open = openParts(rows);
+  assert.deepEqual(open.map((p) => p.id), ['pending', 'error']);
+  assert.match(open[0].reason, /^no server deploy recorded \(request the branch again with --deploy server\): deploy pending/);
+  assert.match(open[1].reason, /lane error after push: boom/);
+  // the newer "deploy pending" request no longer hides the failed deploy under it
+  const again = { repo: 'm', branch: 'x', branchSha: 'b2', deployScope: 'server' };
+  assert.deepEqual(openParts([m('new', { ...again, alreadyMerged: true }), { id: 'old', ...again, state: 'deploy_failed' }]).map((p) => p.id), ['new']);
+  for (const scope of ['server', 'full']) assert.deepEqual(openParts([m('new', { ...again, alreadyMerged: true }), { id: 'old', ...again, state: 'deployed', deployScope: scope }]), [], scope);
+  // another commit, or a deploy that does not cover the scope asked, proves nothing
+  for (const other of [{ branchSha: 'b0' }, { deployScope: 'frontend' }]) {
+    assert.deepEqual(openParts([m('new', { ...again, alreadyMerged: true }), { id: 'old', ...again, state: 'deployed', ...other }]).map((p) => p.id), ['new']);
+  }
+});
+
 test('brief: lists the unlanded requests and how to hold a line; without one it says nothing about holding', async () => {
   const plain = testerBrief(req(1), { goal: 'G', parts: LINES });
   assert.doesNotMatch(plain, /NOT LANDED|--waiting/);
@@ -95,7 +113,7 @@ test('a brief part that changed since is named with its state of today, never th
   const cases = [
     ['marked landed', (lane) => Object.assign(lane.find((x) => x.id === DOCS(0).id), cleared), /counted because your brief listed it as not landed: int-1a2290000000abcd0 \(mycodebox feat\/part-0\): has landed since your brief \(now deployed, marked landed\)/],
     ['requested again and landed', (lane) => lane.unshift(req(2, { branch: 'feat/part-0' })), /abcd0 .*has landed since your brief as int-1a2290000000abcd2 \(now deployed\)/],
-    ['merged, deploy asked', (lane) => Object.assign(lane.find((x) => x.id === DOCS(0).id), { state: 'merged', reason: null, deployScope: 'server' }), /merged since your brief, deploy server not confirmed \(now merged\)/],
+    ['docs only, its deploy skipped', (lane) => Object.assign(lane.find((x) => x.id === DOCS(0).id), { state: 'merged', reason: 'docs-only: deploy server skipped', deployScope: 'server', docsOnly: true }), /has landed since your brief \(now merged\)/],
     ['cancelled', (lane) => Object.assign(lane.find((x) => x.id === DOCS(0).id), { state: 'cancelled' }), /abcd0 .*: cancelled since your brief/],
   ];
   for (const [name, change, said] of cases) {
@@ -112,9 +130,25 @@ test('a brief part that changed since is named with its state of today, never th
     assert.equal((await say(req(1), { verdict: 'pass', waiting: '3' })).status, 200, name);
     const note = sent.find(([n, t]) => n === 'dev-1' && /did not judge/.test(t))[1];
     assert.match(note, /had not landed when it was briefed/, name);
+    assert.match(note, /The server tests these lines in a later run\.$/, name);
+    assert.doesNotMatch(note, /returned or failed one is yours/, name);
     assert.doesNotMatch(note, /tests red/, name);
   }
   assert.equal(partSince({ id: 'gone', state: 'returned', reason: 'tests red' }, []).sinceBrief, 'the lane does not list it now');
+  // an old returned request whose branch landed since raises no new work; while something is open the sentence stays
+  const work = [], sentTo = [];
+  const c = world({ newWork: (n, why) => work.push(why), sendToSession: async (n, t) => { sentTo.push(t); } });
+  c.lane.unshift(DOCS(0, red));
+  await c.land(req(1));
+  c.lane.unshift(req(2, { branch: 'feat/part-0' }));
+  assert.equal((await c.say(req(1), { verdict: 'pass', waiting: '3' })).status, 200);
+  assert.deepEqual(work, []);
+  assert.doesNotMatch(sentTo.at(-1), /is yours/);
+  const e = world();
+  e.lane.unshift(DOCS(0, red));
+  await e.land(req(1));
+  assert.equal((await e.say(req(1), { verdict: 'pass', waiting: '3' })).status, 200);
+  assert.match(e.sent.at(-1)[1], /A returned or failed one is yours: fix it and integrate request the same branch again/);
   // still open: today's reason, not the brief's; requested again and not landed: the newer request is what counts as open
   const a = world();
   a.lane.unshift(DOCS(0, red));

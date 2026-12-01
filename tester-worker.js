@@ -51,6 +51,14 @@ export const SETTLE_MAX_MS = 60 * 60e3;
 export const HANDBACK_MS = 2 * 3600e3;   // a pushed branch waits in the lane up to about 2 h: not a leftover before that
 const OPEN_STATES = new Set(['queued', 'running', 'returned', 'returned_after_deploy', 'deploy_failed']);
 
+// Merged, but the deploy it asked for never ran or is not recorded: merged_ci_red, a re-request of a merged branch that ends
+// "deploy pending", a lane error after the push. A docs-only merge skips its deploy on purpose: landed.
+const undeployed = (x) => (x.state === 'merged' || x.state === 'merged_ci_red') && !!x.deployScope && !x.docsOnly;
+const isOpen = (x) => OPEN_STATES.has(x.state) || undeployed(x);
+// a repeat of a branch whose same commit has a recorded deploy of that scope changed nothing
+const deployedBefore = (x, requests) => !!x.alreadyMerged && !!x.branchSha && requests.some((o) => o.state === 'deployed' && o.repo === x.repo
+  && o.branch === x.branch && o.branchSha === x.branchSha && (o.deployScope === x.deployScope || o.deployScope === 'full'));
+
 // Pure: the task's lane requests, newest first -> the parts that have not landed. A branch counts by its newest request that was not
 // cancelled, so a returned one that was requested again and landed is gone. `except`: the request under test.
 export function openParts(requests = [], { except = null, released = [] } = {}) {
@@ -59,9 +67,11 @@ export function openParts(requests = [], { except = null, released = [] } = {}) 
     const key = `${x.repo}|${x.branch}`;
     if (x.state === 'cancelled' || seen.has(key)) return [];
     seen.add(key);
-    const open = OPEN_STATES.has(x.state) || (x.state === 'merged_ci_red' && !!x.deployScope);   // merged, but its deploy never ran
-    return open && x.id !== except && !released.includes(x.id)
-      ? [{ id: x.id, repo: x.repo, branch: x.branch, state: x.state, ...(x.reason ? { reason: String(x.reason).replace(/\s+/g, ' ').slice(0, 160) } : {}) }] : [];
+    // a merged one says how it gets out: nothing else will deploy it under this id
+    const why = x.state === 'merged' && undeployed(x)
+      ? [`no ${x.deployScope} deploy recorded (request the branch again with --deploy ${x.deployScope})`, x.reason || x.warning].filter(Boolean).join(': ') : x.reason;
+    return isOpen(x) && !(x.state === 'merged' && deployedBefore(x, requests)) && x.id !== except && !released.includes(x.id)
+      ? [{ id: x.id, repo: x.repo, branch: x.branch, state: x.state, ...(why ? { reason: String(why).replace(/\s+/g, ' ').slice(0, 160) } : {}) }] : [];
   });
 }
 const partText = (p) => `${p.id} (${p.repo} ${p.branch || ''}): ${p.sinceBrief || `${p.state}${p.reason ? `, ${p.reason}` : ''}`}`;
@@ -75,9 +85,7 @@ export function partSince(part, requests = []) {
   const last = requests.find((r) => r.repo === x.repo && r.branch === x.branch && r.state !== 'cancelled');
   if (!last) return { ...p, state: x.state, sinceBrief: 'cancelled since your brief' };
   const now = `now ${last.state}${last.clearedBy ? ', marked landed' : ''}`;
-  // merged with a deploy asked for is not "deployed": say only what the lane knows
-  const verb = OPEN_STATES.has(last.state) || (last.state === 'merged_ci_red' && last.deployScope) ? 'requested again since your brief'
-    : last.state === 'merged' && last.deployScope ? `merged since your brief, deploy ${last.deployScope} not confirmed` : 'has landed since your brief';
+  const verb = isOpen(last) && !deployedBefore(last, requests) ? 'requested again since your brief' : 'has landed since your brief';
   return { ...p, state: last.state, sinceBrief: `${verb}${last.id === x.id ? '' : ` as ${last.id}`} (${now})` };
 }
 
@@ -677,11 +685,12 @@ export function createTesterWorker({
       record(run.task, 'held', { session: by, request, lines: waiting, parts: unlanded });
       // parts only on their way make the notice information; a returned or failed one is work for the developer
       // a return waiting on the session named for a shared red test run asks this developer for nothing (lane-red-run.js)
-      const theirRows = requestsOf(run.task).filter((x) => unlanded.some((p) => p.id === x.id));
+      // only what is open today: an old returned request whose branch landed since is nobody's work
+      const theirRows = requestsOf(run.task).filter((x) => open.some((p) => p.id === x.id));
       const redo = theirRows.filter((x) => laneAsksWork(x) && !waitsOnOther(x)), theirs = theirRows.filter(waitsOnOther);
       if (redo.length) newWork(run.developer, `task ${run.task}: tester holds lines on ${redo.map((x) => x.id).join(', ')}, to be fixed`);
       try {
-        await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that ${since.length && !open.length ? 'had not landed when it was briefed' : 'have not landed'} (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\n${theirs.length ? `${theirs.map((x) => `${x.id} waits on ${x.redRun.fixer}, named to fix its red test run: do not fix it or request it again.`).join(' ')}\n` : ''}A${theirs.length ? 'ny other' : ''} returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
+        await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that ${since.length && !open.length ? 'had not landed when it was briefed' : 'have not landed'} (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\n${theirs.length ? `${theirs.map((x) => `${x.id} waits on ${x.redRun.fixer}, named to fix its red test run: do not fix it or request it again.`).join(' ')}\n` : ''}${open.length ? `A${theirs.length ? 'ny other' : ''} returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.` : 'The server tests these lines in a later run.'}`);
       } catch (e) { log.error?.('[tester] held', e.message); }
     }
     const closed = links.filter((l) => confirms.includes(l.fixes));
