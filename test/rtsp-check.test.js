@@ -1337,3 +1337,31 @@ test('the night writes its own history section (owner 2026-12-01)', async () => 
   assert.match(txt, /What the app shows \(tile snapshots\)/, txt);
 });
 
+test('the proposal says how long the slot held the same channel (owner 2026-12-01)', async () => {
+  // The owner sees at a glance a proposal that never moves: the row says how many consecutive nights the channel it
+  // proposes has been proposed for that slot.
+  const inf = (name, group, url) => `#EXTINF:-1 tvg-id="${name.replace(/\W/g, '')}.fr" group-title="${group}",${name}\n${url}\n`;
+  const w = await world({ pool: POOL, devices: { DEVICE1: { ...dev('', ''), DEVICE_MODEL: 'rtsp_video' } } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  writeFileSync(path.join(dir, 'repo.m3u'), '#EXTM3U\n'
+    + inf('Kept FM (720p)', 'Music', 'https://cdn.example/good/kept.m3u8')
+    + inf('Other FM (720p)', 'Music', 'https://cdn.example/dead/other.m3u8'));   // only the first one plays
+  w.E.RTSP_CHANNEL_LISTS = path.join(dir, 'repo.m3u');
+  const day = new Date().toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const row = { host: 'h1', device: 'DEVICE1', kind: 'no_source', status: 'no_source', capture: 'ok',
+    suggestion: { name: 'Kept FM (720p)', url: 'https://cdn.example/good/kept.m3u8', probed: 'ok', from: 'h1' } };
+  for (const back of [1, 2]) {
+    const d = new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
+    writeFileSync(path.join(state, `report-${d}.json`), JSON.stringify({ mode: 'live', streams: [row] }));
+  }
+  const r = await py(REPLACE, [], w.E);
+  const repPath = path.join(state, `report-${day}.json`);
+  assert.ok(existsSync(repPath), `the night wrote its report: ${r.stdout}\n${r.stderr}`);
+  const rep = JSON.parse(readFileSync(repPath, 'utf8'));
+  w.close();
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.equal(one.suggestion.url, 'https://cdn.example/good/kept.m3u8', 'the channel that plays is proposed');
+  assert.equal(one.suggestion.held_nights, 2, 'the row says for how many nights that slot held the same channel');
+});

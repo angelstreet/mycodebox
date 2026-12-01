@@ -158,7 +158,9 @@ morning and stopped reading it. The proposal now **walks over the free list**: t
 was proposed in the last seven nights (`RTSP_SUGGESTION_HISTORY_NIGHTS`) and the candidates nobody has been offered come
 first (our verified copy first inside each group, so the order stays stable). The channel of the last night is still
 there — it is probed even when the limit of tried candidates is spent, so a slot never loses its proposal because the list
-rotated — but it comes last, and the row says how many nights it was offered (`offered_nights`). Nothing is applied
+rotated — but it comes last, and the row says how many nights it was offered (`offered_nights`). The row also says
+how many consecutive nights that slot held the same channel (`held_nights`), so a proposal that never moves is seen at
+a glance. Nothing is applied
 either way: an empty source is the owner's call.
 
 ## What the app shows: the tile snapshot and black pictures (owner, 2026-11-11)

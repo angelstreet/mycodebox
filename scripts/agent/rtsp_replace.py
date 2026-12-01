@@ -372,6 +372,7 @@ def run(mode, timeout=10, tiles=False):
     today = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
     sticky = previous_suggestions(today)   # the proposal of the last night: it stays as long as it plays
     proposed = suggestion_history(today)   # how often each candidate was offered the last nights: the rotation
+    streaks = sticky_streaks(today)        # how many consecutive nights a slot held the same channel
     for e in entries:
         if e.get('kind') != 'no_source':
             continue
@@ -381,7 +382,8 @@ def run(mode, timeout=10, tiles=False):
         used = [x.get('url') for x in entries if x.get('host') == e['host']]
         used += [s['url'] for s in suggestions if s['host'] == e['host']]
         s = suggest_channel(e, slot_catalog or [], used, ssh_map, timeout, probed=probed,
-                            sticky=sticky.get((e['host'], e['device'])), proposed=proposed)
+                            sticky=sticky.get((e['host'], e['device'])), proposed=proposed,
+                            held=streaks.get((e['host'], e['device'])))
         if s:
             s.update({'host': e['host'], 'device': e['device']})
             suggestions.append(s)
@@ -729,7 +731,32 @@ def run(mode, timeout=10, tiles=False):
             'delta': delta_since_last_night(rows, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'))}
 
 
-def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed=None, sticky=None, proposed=None):
+def sticky_streaks(today, nights=None):
+    """-> {(host, device): (url, the number of consecutive nights the same channel was proposed for that slot)}.
+
+    The streak stops at the first night that proposed something else (owner 2026-12-01: the owner sees at a glance a
+    proposal that never moves, and a slot that has held the same channel for a week says so)."""
+    streaks = {}
+    broken = set()
+    for _path, rows in recent_reports(today, nights or SUGGESTION_HISTORY_NIGHTS):
+        for r in rows:
+            sug = r.get('suggestion') or {}
+            key = (r.get('host'), r.get('device'))
+            if key in broken:
+                continue
+            url = sc.base_url(sug['url']) if sug.get('url') else None
+            if key not in streaks:
+                if url:
+                    streaks[key] = [url, 1]
+            elif url == streaks[key][0]:
+                streaks[key][1] += 1
+            else:
+                broken.add(key)      # an older night proposed another channel: the streak is broken there
+    return {k: (v[0], v[1]) for k, v in streaks.items()}
+
+
+def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed=None, sticky=None, proposed=None,
+                    held=None):
     """A channel an EMPTY slot could take, from the free lists: the first that plays, probed from the host.
 
     Suggested only, never applied: an empty source is the owner's call (owner 2026-11-27). The owner was picking
@@ -740,7 +767,9 @@ def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed
     proposed: how many of the last nights each candidate was proposed (the rotation, owner 2026-12-01: the same
     five channels were proposed every night, so the candidates nobody has been offered come first and the proposal
     walks over the free list). The sticky channel stays available, but it comes last: it is tried even when the
-    limit of tried candidates is spent, so a slot never loses its proposal because the list rotated."""
+    limit of tried candidates is spent, so a slot never loses its proposal because the list rotated.
+    held: the streak of that slot ((url, the number of consecutive nights)), so the row says how long the channel it
+    proposes has been proposed for that slot."""
     ssh = ssh_map.get(entry['host'])
     used = {sc.base_url(u) for u in used_urls if u}
     pool = [c for c in catalog if not c.get('ua') and sc.base_url(c['url']) not in used]
@@ -764,7 +793,8 @@ def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed
             return {'name': c['name'], 'url': c['url'], 'group': c.get('group', ''), 'how': 'suggest',
                     'probed': 'ok', 'from': entry['host'], 'list': c.get('list', ''),
                     'sticky': bool(sticky) and sc.base_url(c['url']) == sc.base_url(sticky),
-                    'offered_nights': (proposed or {}).get(sc.base_url(c['url']), 0)}
+                    'offered_nights': (proposed or {}).get(sc.base_url(c['url']), 0),
+                    'held_nights': (held[1] if held and held[0] == sc.base_url(c['url']) else 1)}
     return None
 
 
