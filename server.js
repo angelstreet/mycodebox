@@ -40,7 +40,7 @@
 //   POST /api/manager/choice    → {id, session, kind:<yesno|menu|either|open>, owner:<button|reply>, ownerText?, ai:<button|null>, aiConfidence?, jev?:<choice>, jevProbabilities?}
 //                                 the owner answered a stop from the popup (one-tap; records owner vs AI vs Jev agreement in stalls.jsonl for the scorecard)
 //   POST /api/manager/unlabel   → {id} withdraw the newest label of a stall (swipe page undo)
-//   GET  /api/runpod-credit    → {ok, balance, spendPerHr, hoursLeft, at} RunPod prepaid balance (key from RUNPOD_API_KEY or ~/.config/runpod/api.env; ok:false noKey without one; 10 min cache); pushed as runpod on /ws/status
+//   GET  /api/runpod-credit    → {ok, balance, spendPerHr, hoursLeft, at} RunPod prepaid balance (key from RUNPOD_API_KEY, ~/.config/runpod/api.env or ~/.env; ok:false noKey without one; 10 min cache); pushed as runpod on /ws/status
 //   GET  /api/credits           → OpenRouter credit from the VPT server's /server/ai/credits (cached 10 min; ok:false when the server is older)
 //   GET  /api/jev-ai            → the "Jev & AI" usage tab: manager Jev + AI reviewer per day (local logs), the product's Jev uses (server summary, when it has it)
 //   GET  /api/decisions?usage=&ok=&has_outcome=&min_conf=&limit=&offset= → Jev decisions, newest first (the server's log, else the manager's own; /?decisions=1)
