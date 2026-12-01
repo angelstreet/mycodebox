@@ -331,11 +331,11 @@ test('footerModelOf: finds the Claude footer model line under many subagent line
 });
 
 import { effortOf, taskDocsWritten, timelineOf } from '../conversation.js';
-import { writeFileSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join as pjoin } from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 test('effortOf: the last "effort" in the session file tail, null without one', async () => {
-  const d = mkdtempSync(pjoin(tmpdir(), 'eff-')), f = pjoin(d, 's.jsonl');
+  const d = makeTmp('eff-'), f = pjoin(d, 's.jsonl');
   writeFileSync(f, '{"type":"x","effort":"low"}\n{"shape":{"effort":"high"}}\n{"type":"y"}\n');
   assert.equal(await effortOf(f), 'high');
   writeFileSync(f, '{"type":"y"}\n');
@@ -344,7 +344,7 @@ test('effortOf: the last "effort" in the session file tail, null without one', a
 });
 
 test('taskDocsWritten: docs/tasks/*.md the session wrote, unique, other paths ignored', async () => {
-  const d = mkdtempSync(pjoin(tmpdir(), 'td-')), f = pjoin(d, 's.jsonl');
+  const d = makeTmp('td-'), f = pjoin(d, 's.jsonl');
   writeFileSync(f, ['{"input":{"file_path":"/x/wt/docs/tasks/TASK-9-a.md"}}', '{"input":{"file_path":"/x/wt/src/a.js"}}', '{"input":{"file_path":"/x/wt/docs/tasks/TASK-9-a.md"}}', '{"input":{"file_path":"/x/wt/docs/tasks/b.md"}}'].join('\n'));
   assert.deepEqual(await taskDocsWritten(f), ['/x/wt/docs/tasks/TASK-9-a.md', '/x/wt/docs/tasks/b.md']);
   assert.deepEqual(await taskDocsWritten(pjoin(d, 'none.jsonl')), []);
@@ -358,7 +358,7 @@ test('paneShellOf: the Claude shell footer is its own signal, not paneBackground
 });
 
 test('timelineOf: the owner\'s prompts and STATUS lines with their times, tool results and meta turns left out', async () => {
-  const d = mkdtempSync(pjoin(tmpdir(), 'tl-')), f = pjoin(d, 's.jsonl');
+  const d = makeTmp('tl-'), f = pjoin(d, 's.jsonl');
   const L = (o) => JSON.stringify(o);
   writeFileSync(f, [
     L({ type: 'user', timestamp: '2026-11-26T09:00:00.000Z', message: { content: 'do the 4' } }),

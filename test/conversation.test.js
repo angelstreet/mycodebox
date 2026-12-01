@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs';  import path from 'node:path';
 import { renderConversation, findSessionFile, readConversation } from '../conversation.js';
 
 const L = (o) => JSON.stringify(o);
@@ -22,7 +22,7 @@ test('renderConversation: prompts quoted, replies and tool lines kept, terminal 
   assert.equal(renderConversation(sample), '> fix the bug\n> please\n\nLooking.\n\n`Bash npm test`\n\nWave 1 holds. · summary\n\nDone.');
 });
 test('findSessionFile finds <id>.jsonl under any project dir, refuses a bad id', async () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'convo-')));
+  const root = fs.realpathSync(makeTmp('convo-'));
   fs.mkdirSync(path.join(root, '-proj-a')); fs.writeFileSync(path.join(root, '-proj-a', 'abcdef12-3456.jsonl'), sample);
   assert.equal(await findSessionFile('abcdef12-3456', [root]), path.join(root, '-proj-a', 'abcdef12-3456.jsonl'));
   assert.equal(await findSessionFile('../etc/passwd', [root]), null);
@@ -33,7 +33,7 @@ test('findSessionFile finds <id>.jsonl under any project dir, refuses a bad id',
 });
 
 test('a prompt sent while the agent worked (queued_command) is the owner\'s; big tool results are skipped unparsed', async () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'convo-')));
+  const root = fs.realpathSync(makeTmp('convo-'));
   const f = path.join(root, 's.jsonl');
   const big = 'x'.repeat(5 * 1024 * 1024);   // bigger than one read chunk: the backwards reader must carry it across chunks
   fs.writeFileSync(f, [
@@ -48,6 +48,7 @@ test('a prompt sent while the agent worked (queued_command) is the owner\'s; big
 });
 
 import { tailChars, MAX_CHARS as MAXC } from '../conversation.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 test('tailChars: absent or junk = everything (0); else clamped between 5000 and MAX_CHARS', () => {
   assert.equal(tailChars(undefined), 0); assert.equal(tailChars(null), 0); assert.equal(tailChars('abc'), 0); assert.equal(tailChars('-5'), 0); assert.equal(tailChars('0'), 0);
   assert.equal(tailChars('40000'), 40000); assert.equal(tailChars('100'), 5000); assert.equal(tailChars('99999999'), MAXC);
@@ -71,7 +72,7 @@ test('lastReplyOf: the assistant text since the last owner prompt; tool results,
 });
 
 test('findSessionFile remembers a found path, searches again once it is gone, and never remembers a miss', async () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'convo-')));
+  const root = fs.realpathSync(makeTmp('convo-'));
   const id = 'abcdef12-9999', at = (d) => path.join(root, d, `${id}.jsonl`);
   const put = (d) => { fs.mkdirSync(path.join(root, d), { recursive: true }); fs.writeFileSync(at(d), sample); };
   assert.equal(await findSessionFile(id, [root]), null);

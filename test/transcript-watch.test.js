@@ -1,13 +1,13 @@
 // The reader follows the session file, not the next pane tick (owner 2026-11-29: reader 2 s+ behind the terminal).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, appendFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTranscriptWatch } from '../transcript-watch.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('an append to a viewed session file is announced within 200 ms (real inotify)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'transcript-watch-')), file = join(dir, 'abc.jsonl');
+  const dir = makeTmp('transcript-watch-'), file = join(dir, 'abc.jsonl');
   writeFileSync(file, '{}\n');
   let resolve; const seen = new Promise((r) => { resolve = r; });
   const w = createTranscriptWatch({ findFile: async (sid) => (sid === 'abc' ? file : null), onChange: (s) => resolve(s) });

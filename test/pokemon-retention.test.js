@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { plan, apply, purge, writePlan, report, sha256 } from '../scripts/pokemon-retention.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const mk = () => fs.mkdtempSync(path.join(os.tmpdir(), 'poke-ret-'));
+const mk = () => makeTmp('poke-ret-');
 const OLD = Date.now() - 5 * 36e5;
 // One segment: <id>.json (+ .webm). start/end = summary milestones; ms = milestone ids done in it.
 function seg(runs, id, save, { game, start = 'x', end = 'x', ms = [], badges = 0, done = true, old = true, size = 100 } = {}) {

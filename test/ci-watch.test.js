@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { inFixWindow, verdictRun, decide, brief, createCiWatch, mergePlatformVerdict, MAX_ATTEMPTS } from '../ci-watch.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const T0 = Date.parse('2026-10-15T06:00:00Z');
 const at = (min) => new Date(T0 + min * 60000).toISOString();
@@ -71,7 +71,7 @@ test('mergePlatformVerdict: success + platform failures -> failure (with the job
 });
 
 function harness(t, { runs, jobs = ['Frontend Lint'], fixer = { exists: false, alive: false, working: false }, mode = 'live', cfg = true, fixWindow, platformJobs = [], platformError = null, log = { error() {} } }) {
-  const dir = mkdtempSync(join(tmpdir(), 'ci-watch-'));
+  const dir = makeTmp('ci-watch-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   if (cfg) writeFileSync(join(dir, 'ci-watch.json'), JSON.stringify({ repo: 'org/fake', workflow: 'ci.yml', cwd: '/w/fake', ...(fixWindow !== undefined ? { fixWindow } : {}) }));
   const calls = { started: [], sent: [], events: [], alerts: [], platformQueries: [] };

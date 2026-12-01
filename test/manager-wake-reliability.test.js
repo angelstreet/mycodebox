@@ -3,19 +3,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createManagerEvents } from '../manager-events.js';
 import { findUnanswered } from '../stop-answer.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const FILTER = fileURLToPath(new URL('../scripts/manager-event-filter.sh', import.meta.url));
 const T0 = Date.parse('2026-11-13T09:00:00Z');
 const at = (sec) => new Date(T0 + sec * 1000).toISOString();
 
 function chain({ turns = {} } = {}) {
-  const stateDir = mkdtempSync(join(tmpdir(), 'ghosty-wake-'));
+  const stateDir = makeTmp('ghosty-wake-');
   const events = createManagerEvents({ stateDir, turnOf: (s) => turns[s] ?? null });
   let read = 0;
   // record one stop, then run the filter on the lines the feed gained: the number of events that wake the manager

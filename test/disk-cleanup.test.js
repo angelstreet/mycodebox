@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runCleanup, planCleanup, isLive, truncateLog, protector, report, journalText, diskUsedPct, checkArgs } from '../scripts/disk-cleanup.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const OLDISO = new Date(Date.now() - 96 * 36e5).toISOString();
 const ENV = { ...process.env, GIT_COMMITTER_DATE: OLDISO, GIT_AUTHOR_DATE: OLDISO };
@@ -16,7 +16,7 @@ const OLD = (Date.now() - 96 * 36e5) / 1e3;
 const age = (dir) => { for (const f of fs.readdirSync(dir)) if (f !== '.git') fs.utimesSync(path.join(dir, f), OLD, OLD); fs.utimesSync(dir, OLD, OLD); };
 
 function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dcl-'));
+  const root = makeTmp('dcl-');
   const origin = path.join(root, 'origin.git'), repo = path.join(root, 'repo'), state = path.join(root, 'state');
   fs.mkdirSync(state);
   sh(root, 'init', '-q', '--bare', '-b', 'main', origin);

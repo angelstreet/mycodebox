@@ -2,11 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { validateStop } from '../remote-stops.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const HOOK = path.join(ROOT, 'scripts', 'mac-stop-hook.sh');
@@ -40,7 +40,7 @@ async function fake(mode) {
 }
 
 function setup({ url, token = TOKEN, mode = 0o600, transcript = FIXTURE, extraIn = {} } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-hook-'));
+  const home = makeTmp('mac-hook-');
   const cfg = path.join(home, '.config', 'mycodebox');
   fs.mkdirSync(cfg, { recursive: true });
   if (url) fs.writeFileSync(path.join(cfg, 'config'), `# test\nurl = ${url}\nwait = 6\n`);
@@ -191,7 +191,7 @@ test('the payload carries the sha256 of the hook script', { skip }, async () => 
 });
 
 test('the payload carries the last Remote Control URL from the transcript (archive-sync matches the archive by its id)', { skip }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-hook-rc-'));
+  const dir = makeTmp('mac-hook-rc-');
   const tp = path.join(dir, 't.jsonl');
   const rc = (id) => `{"type":"system","subtype":"bridge_status","content":"/remote-control is active · Continue here, on your phone, or at https://claude.ai/code/session_${id}","url":"https://claude.ai/code/session_${id}","isMeta":false}\n`;
   fs.writeFileSync(tp, rc('01AAAAAAAAAAAAAAAAAAAAAAAA') + fs.readFileSync(FIXTURE, 'utf8') + rc('01BBBBBBBBBBBBBBBBBBBBBBBB'));
@@ -204,7 +204,7 @@ test('the payload carries the last Remote Control URL from the transcript (archi
 
 test('the typed prompt is marked interactive only for an interactive entrypoint: never for claude -p, the SDK or an unknown one', { skip }, async () => {
   for (const [entrypoint, want] of [['cli', true], ['claude-desktop', true], ['sdk-cli', undefined], ['sdk-ts', undefined], [undefined, undefined]]) {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-hook-ep-'));
+    const d = makeTmp('mac-hook-ep-');
     const t = path.join(d, 'transcript.jsonl');
     const row = (o) => JSON.stringify({ ...o, ...(entrypoint ? { entrypoint } : {}), timestamp: '2026-10-15T08:30:00.000Z' });
     fs.writeFileSync(t, `${row({ type: 'user', message: { role: 'user', content: 'yes 1' } })}\n${row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } })}\n`);
@@ -216,7 +216,7 @@ test('the typed prompt is marked interactive only for an interactive entrypoint:
   }
   // an interactive session's scheduled, system or non-human prompt is not typed either
   for (const [extra, want] of [[{ isMeta: true }, undefined], [{ promptSource: 'system' }, undefined], [{ origin: { kind: 'task-notification' } }, undefined], [{ origin: { kind: 'human' }, promptSource: 'typed' }, true]]) {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-hook-src-'));
+    const d = makeTmp('mac-hook-src-');
     const t = path.join(d, 'transcript.jsonl');
     fs.writeFileSync(t, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'yes 1' }, entrypoint: 'cli', ...extra, timestamp: '2026-10-15T08:30:00.000Z' })}\n${JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } })}\n`);
     const r = await run(['--dry-run'], setup({ url: 'http://127.0.0.1:1', transcript: t }));

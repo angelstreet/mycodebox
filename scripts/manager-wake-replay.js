@@ -5,11 +5,12 @@
 // baseline delivered to it. A removed wake that acted (nothing=false) is a LOST ACTION; the run exits 1 if there is one.
 //   node scripts/manager-wake-replay.js [--day 2026-11-11] [--state DIR] [--base-owner-policy FILE|none] [--allow-lost <HH:MM,...>] [--json]
 // Pure part (replay) is exported for tests. Nothing here writes the live state dir; filters run against a temp state dir.
-import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { tmpdir, homedir } from 'node:os';
+import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeTmp } from './tmp-mark.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const lines = (f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n') : []).flatMap((l) => { try { return l.startsWith('{') ? [JSON.parse(l)] : []; } catch { return []; } });
@@ -47,7 +48,7 @@ export function replay({ wakes, events, baseKeys, candKeys, urgentKeys = new Set
 }
 
 function runFilter(script, policyFiles, evFile) {
-  const st = mkdtempSync(join(tmpdir(), 'wakereplay-'));
+  const st = makeTmp('wakereplay-');
   mkdirSync(join(st, 'manager-reports'));
   const tmpScript = join(st, 'filter.sh'); copyFileSync(script, tmpScript);
   copyFileSync(policyFiles.def, join(st, 'manager-event-policy.default.json'));
@@ -69,7 +70,7 @@ function main(argv) {
   const events = [...lines(join(state, 'manager-events.jsonl.1')), ...lines(join(state, 'manager-events.jsonl'))].filter((e) => String(e.at).startsWith(day));
   const wk = lines(join(state, 'manager-wakes.jsonl')).filter((w) => String(w.start).startsWith(day));
   const wakes = wk.filter((w) => w.trigger === 'task_done').sort((a, b) => (a.start < b.start ? -1 : 1));
-  const tmp = mkdtempSync(join(tmpdir(), 'wakeev-')); const evFile = join(tmp, 'ev.jsonl');
+  const tmp = makeTmp('wakeev-'); const evFile = join(tmp, 'ev.jsonl');
   writeFileSync(evFile, events.map((e) => JSON.stringify(e)).join('\n') + '\n');
   const git = (p) => { const f = join(tmp, p.replace(/\//g, '_')); writeFileSync(f, execFileSync('git', ['show', `origin/main:${p}`], { cwd: join(HERE, '..') })); return f; };
   const base = runFilter(git('scripts/manager-event-filter.sh'), { def: git('scripts/manager-event-policy.json'), owner: baseOwner === 'none' ? null : baseOwner }, evFile);

@@ -3,10 +3,9 @@
 // the lane merged it at 09:49:59, and the manager and the session then said different things).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { createDoneCheck } from '../done-check.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 // One worktree /w/feat on branch feat/x. `repo.merged` flips what `git log base...HEAD` shows; a fetch can flip it (the lane merged meanwhile).
 function fakeRepo(repo) {
@@ -23,7 +22,7 @@ function fakeRepo(repo) {
 }
 
 function harness(t, repo, { lane = [], clock }) {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-fresh-'));
+  const dir = makeTmp('done-check-fresh-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [], events = [];
   const w = createDoneCheck({ stateDir: dir, git: fakeRepo(repo), mode: () => 'live', log: { error() {} }, now: () => clock.t,

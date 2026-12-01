@@ -3,13 +3,13 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import Module, { createRequire } from 'node:module';
 import { registerUrlLinks } from '../public/term-links.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const SERVER = 'https://box.example:7443/';
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-links-'));
+const dir = makeTmp('desktop-links-');
 fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ serverUrl: SERVER }));
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 

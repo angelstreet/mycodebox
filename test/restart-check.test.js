@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRestartCheck, unitsFor, verdict, FILE_NAME } from '../restart-check.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const T0 = Date.parse('2026-11-28T12:00:00Z');
 
@@ -29,7 +29,7 @@ test('verdict: started after the restart = ok; before = stale; not installed = s
 });
 
 function harness({ reqs, exits = {}, starts = {}, changed = [], now = T0 + 600e3, extra = {} }) {
-  const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
+  const dir = makeTmp('restart-check-');
   const items = [], calls = { exit: 0 };
   const rc = createRestartCheck({ stateDir: dir,
     listDeployed: async () => reqs,
@@ -104,7 +104,7 @@ test('tick: a waiter that exited before this process started is recorded unwatch
     { id: 'int-old', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-old.exit' }) },
     { id: 'int-new', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-new.exit', restartAt: new Date(T0 + 10e3).toISOString() }) },
   ];
-  const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
+  const dir = makeTmp('restart-check-');
   const items = [], logged = [];
   const startedAt = T0 + 60e3;
   const exits = { '/r/int-old.exit': { code: 0, at: T0 + 30e3 }, '/r/int-new.exit': { code: 0, at: T0 + 90e3 } };
@@ -131,7 +131,7 @@ test('tick: a waiter that gave up is retried, no item and judged again; when ret
   const reqs = [{ id: 'int-r', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-r.exit' }) }];
   const exits = { '/r/int-r.exit': 1 }, asked = [], items = [];
   let answer = { retried: false, wait: true };
-  const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
+  const dir = makeTmp('restart-check-');
   const rc = createRestartCheck({ stateDir: dir, listDeployed: async () => reqs, changedPaths: async () => [], unitStartMs: async () => T0 - 60e3,
     readExit: async (f) => (f in exits ? exits[f] : null), retry: async (id) => { asked.push(id); return answer; },
     managerItem: (e) => { items.push(e); }, now: () => T0 + 600e3, log: { log() {}, error() {} } });
@@ -152,7 +152,7 @@ test('tick: a waiter that gave up is retried, no item and judged again; when ret
 test('tick: no retry when a later restart already made the units live', async () => {
   const reqs = [{ id: 'int-s', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-s.exit' }) }];
   let asked = 0;
-  const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
+  const dir = makeTmp('restart-check-');
   const rc = createRestartCheck({ stateDir: dir, listDeployed: async () => reqs, changedPaths: async () => [], unitStartMs: async () => T0 + 60e3,
     readExit: async () => 1, retry: async () => { asked++; return { retried: true, attempt: 1 }; }, now: () => T0 + 600e3, log: { log() {}, error() {} } });
   try { await rc.tick(); assert.equal(asked, 0); } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -189,7 +189,7 @@ test('tick: LIVE_CHECK_DRILL added by the merged commit fails this one check on 
 
 test('tick: an unwatched restart with a unit still on old code is one not-live item: no retry, never logged live', async () => {
   const reqs = [{ id: 'int-u', selfDeploy: sd({ restart: 'scheduled', exit: '/r/int-u.exit' }) }];
-  const dir = mkdtempSync(join(tmpdir(), 'restart-check-'));
+  const dir = makeTmp('restart-check-');
   const items = [], logged = [], results = [];
   let retries = 0;
   const rc = createRestartCheck({ stateDir: dir, startedAt: T0 + 60e3, listDeployed: async () => reqs, changedPaths: async () => ['usage/loops.js'],

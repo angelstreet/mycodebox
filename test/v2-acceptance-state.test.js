@@ -4,7 +4,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -16,9 +15,10 @@ import { createAdmissionController } from '../orchestration/system-ops.js';
 import { createIntegrationQueue } from '../orchestration/integration-queue.js';
 import { createLayoutStore } from '../layout.js';
 import { spec, clock, SHA_A } from './fixtures/v2-task.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-acc-state-')));
+const TMP = fs.realpathSync(makeTmp('v2-acc-state-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 // ---- T16 ----------------------------------------------------------------------------------------------
@@ -60,7 +60,7 @@ test('T16: server.js loads no V2 module at startup: none in its static import gr
 });
 
 test('T16: every V2 module is importable without side effects: no timers, listeners, child processes or files', () => {
-  const state = fs.mkdtempSync(path.join(TMP, 'inert-'));
+  const state = makeTmp('inert-', TMP);
   const mods = [];
   for (const d of ['orchestration', 'orchestration/adapters']) for (const f of fs.readdirSync(path.join(ROOT, d))) if (f.endsWith('.js')) mods.push(path.join(ROOT, d, f));
   // A child imports them all and must exit on its own: a timer, server or poller would keep it alive.
@@ -106,7 +106,7 @@ const hashTree = (dir) => {
 };
 
 test('T19: V2 state lives under $GHOSTY_STATE_DIR/v2 only; legacy files stay byte-identical; removing v2/ restores the old tree exactly', async () => {
-  const state = fs.mkdtempSync(path.join(TMP, 'legacy-'));
+  const state = makeTmp('legacy-', TMP);
   for (const [f, c] of Object.entries(LEGACY)) { fs.mkdirSync(path.dirname(path.join(state, f)), { recursive: true }); fs.writeFileSync(path.join(state, f), c); }
   fs.writeFileSync(path.join(state, 'reporter-token'), 'fake-token-for-tests', { mode: 0o600 });
   const old = new Date('2026-01-01T00:00:00Z');

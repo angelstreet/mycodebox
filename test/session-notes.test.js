@@ -1,14 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { createSessionNotes, carriesNotes, withNotes, carryNotes, hookDelivers } from '../session-notes.js';
 import { createReporter } from '../reporter.js';
 import { informsOnly } from '../lease-source.js';
 import { aiSenderOf, promptSig } from '../public/prompt-sig.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-function tmp(t) { const d = mkdtempSync(join(tmpdir(), 'session-notes-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; }
+function tmp(t) { const d = makeTmp('session-notes-'); t.after(() => rmSync(d, { recursive: true, force: true })); return d; }
 
 test('notes: kept over a restart, one per key, delivered once; ack never removes the newer note that replaced the one taken', (t) => {
   const dir = tmp(t);

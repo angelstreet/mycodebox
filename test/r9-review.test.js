@@ -1,11 +1,11 @@
 // Round 9 review probes (Fable probe-r9.mjs / probe-sql.mjs, Opus p3-p5): every BYPASS / UNSAFE row ends escalated or not-additive.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'ghosty-r9review-'));
+const dir = makeTmp('ghosty-r9review-');
 Object.assign(process.env, { GHOSTY_STATE_DIR: dir, STALL_SETTLE_MS: '1000' });
 delete process.env.JEV_URL; delete process.env.JEV_API_KEY;
 const m = await import('../manager.js');

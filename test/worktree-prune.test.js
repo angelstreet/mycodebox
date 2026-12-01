@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { plan, apply, writePlan, inUse, dirtyFiles } from '../scripts/worktree-prune.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const OLDISO = new Date(Date.now() - 72 * 36e5).toISOString();
 const ENV = { ...process.env, GIT_COMMITTER_DATE: OLDISO, GIT_AUTHOR_DATE: OLDISO };
@@ -16,7 +16,7 @@ const age = (dir) => { for (const f of fs.readdirSync(dir)) if (f !== '.git') fs
 
 // origin (bare) + main clone `repo`; worktrees are added as siblings.
 function fixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-prune-'));
+  const root = makeTmp('wt-prune-');
   const origin = path.join(root, 'origin.git'), repo = path.join(root, 'repo');
   sh(root, 'init', '-q', '--bare', '-b', 'main', origin);
   sh(root, 'clone', '-q', origin, repo);

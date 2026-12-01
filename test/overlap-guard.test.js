@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseNameStatus, parseStatus, mergeChanges, findOverlaps, ignorer, message, createOverlapGuard, DEFAULT_IGNORE } from '../overlap-guard.js';
 import { classifyKey } from '../manager-events.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const F = 'scripts/agent/vod_radio_offline_check.py';
 const S = (name, startedAt, changes, checkout = `/w/${name}`, repo = '/r/.git') => ({ name, startedAt, repo, checkout, changes: new Map(Object.entries(changes)) });
@@ -56,7 +56,7 @@ test('message names the other session and paths, and the later one waits', () =>
 test('classifyKey: <a>+<b>:overlap is kind overlap', () => assert.equal(classifyKey('a+b:overlap').kind, 'overlap'));
 
 function harness(over = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'og-'));
+  const dir = makeTmp('og-');
   const sent = [], events = [];
   const diffs = { '/w/a': ` M ${F}\n`, '/w/b': ` M ${F}\n`, '/w/c': ' M other.js\n' };
   const g = createOverlapGuard({

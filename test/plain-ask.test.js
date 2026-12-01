@@ -1,14 +1,13 @@
 // What reaches the owner is in plain words (owner 2026-11-30). The first text is the owner's own example of what could not be answered.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { checkPlainAsk, jargonIn, plainAskText, rewriteMessage } from '../public/plain-ask.js';
 import { checkAsk } from '../owner-asks.js';
 import { askSummary, askLine } from '../public/manager-ask.js';
 import { createOwnerStopTriage } from '../owner-stop-triage.js';
 import { isOwnersTurn } from '../public/ask-model.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const OWNERS_EXAMPLE = 'needs-manager: the four checks pass; decide whether to accept the report on the added freeze bug and keep bug-1c1220ef open until a long freeze is recorded (recommended) · bugs: reported bug-1c1220ef (cause not proven; claim released)';
 const PLAIN = `Summary:
@@ -57,7 +56,7 @@ test('each part is needed, a choice says what it does, and a wrapped pane line i
 
 const triage = (o = {}) => {
   const sent = [];
-  const t = createOwnerStopTriage({ stateDir: mkdtempSync(join(tmpdir(), 'plain-ask-')), mode: () => 'live', ask: async () => ({ verdict: 'OWNER', why: 'x' }),
+  const t = createOwnerStopTriage({ stateDir: makeTmp('plain-ask-'), mode: () => 'live', ask: async () => ({ verdict: 'OWNER', why: 'x' }),
     askSecond: async () => ({ verdict: 'OWNER', why: 'x' }), toManager: () => {}, rewrite: async (name, text) => { sent.push({ name, text }); }, log: { error() {} }, ...o });
   return { t, sent };
 };

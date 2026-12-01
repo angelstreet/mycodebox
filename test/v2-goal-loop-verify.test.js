@@ -4,7 +4,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn as nodeSpawn } from 'node:child_process';
 import { createTaskStore } from '../orchestration/store.js';
@@ -16,8 +15,9 @@ import { createVerifier } from '../orchestration/verifier.js';
 import { createGoalLoop } from '../orchestration/goal-loop.js';
 import { createIntake } from '../orchestration/intake.js';
 import { clock } from './fixtures/v2-task.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-glv-')));
+const TMP = fs.realpathSync(makeTmp('v2-glv-'));
 const children = [];
 after(() => {
   for (const c of children) { try { process.kill(-c.pid, 'SIGKILL'); } catch { /* gone */ } }

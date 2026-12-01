@@ -1,13 +1,12 @@
 // Suggestions left to the owner are shown in everyday words (suggestion 1 of tester-7e196cb92e, 2026-11-30). All names are fakes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { plainGaps, writePlain } from '../suggestion-plain.js';
 import { createSuggestions } from '../suggestions.js';
 import { createSuggestionTriage } from '../suggestion-triage.js';
 import { parkedRowsHtml, parkedNoteHtml, undeliveredRowsHtml } from '../public/parked-view.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const TECH = 'add a --json switch to server.js so the harness reads ownerStop from the lane';
 const PLAIN = 'Add a button that shows what the system decided for you today.';
@@ -28,7 +27,7 @@ test('a refused text is sent back to its writer once, with what was wrong', asyn
 });
 
 test('an owner item gets its everyday text in the ledger and in the list; its own words stay in the hover text', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  const dir = makeTmp('plain-sugg-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const ledger = createSuggestions({ stateDir: dir });
   ledger.observe('zz-a', `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
@@ -56,7 +55,7 @@ test('a list still being sorted does not promise that nothing is built', () => {
 });
 
 test('after the last failed try the row says it was not simplified; before that it says nothing', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  const dir = makeTmp('plain-sugg-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const ledger = createSuggestions({ stateDir: dir });
   ledger.observe('zz-hard', `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
@@ -70,7 +69,7 @@ test('after the last failed try the row says it was not simplified; before that 
 });
 
 test('an undelivered approval gets everyday text too, also once its session is gone, and its row says what no answer does', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  const dir = makeTmp('plain-sugg-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const ledger = createSuggestions({ stateDir: dir });
   for (const name of ['mac:zz-a', 'mac:zz-gone']) {
@@ -93,7 +92,7 @@ test('an undelivered approval gets everyday text too, also once its session is g
 });
 
 test('an approval not delivered whose text stayed technical says it was not simplified', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  const dir = makeTmp('plain-sugg-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const ledger = createSuggestions({ stateDir: dir });
   ledger.observe('mac:zz-hard', `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
@@ -107,7 +106,7 @@ test('an approval not delivered whose text stayed technical says it was not simp
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
 const listIn = (ledger, name) => ledger.observe(name, `Suggestions:\nWorth doing:\n1. ${TECH}\n\nSTATUS: needs-owner: improvement suggestions above, nothing built`);
 function watched(t, askPlain) {
-  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  const dir = makeTmp('plain-sugg-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const ledger = createSuggestions({ stateDir: dir });
   const calls = [];
@@ -155,7 +154,7 @@ test('rows that join while a rewrite runs are taken by it, and a failing writer 
 // suggestion 1 of plain-words-fast-20261201: a text saved under an older, looser word check is held to the current one
 test('a saved text the word check now refuses is rewritten; it shows until replaced, and goes after 3 failed tries', async (t) => {
   const OLD = 'Make the film player use the GPUs less so films play smoothly.';   // passed before plurals were refused
-  const dir = mkdtempSync(join(tmpdir(), 'plain-sugg-'));
+  const dir = makeTmp('plain-sugg-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const first = createSuggestions({ stateDir: dir });
   for (const name of ['zz-fixed', 'zz-stuck', 'zz-good']) { listIn(first, name); first.triaged(name, [{ n: 1, decision: 'owner', why: 'new', proposed: 'yes' }]); }

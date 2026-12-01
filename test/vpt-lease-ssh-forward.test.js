@@ -8,9 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const CLIENT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'vpt-lease');
-const tmp = fs.mkdtempSync(path.join(os.homedir(), 'vpt-lease-ssh-test-'));
+const tmp = makeTmp('vpt-lease-ssh-test-', os.homedir());
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin);
 const sshLog = path.join(tmp, 'ssh.log'), remoteLog = path.join(tmp, 'remote.log'), order = path.join(tmp, 'order.log');
 

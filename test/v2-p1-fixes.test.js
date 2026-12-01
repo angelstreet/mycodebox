@@ -2,17 +2,17 @@
 // Fake tmux/curl/claude in a temp PATH, temp dirs only, no server import.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { classifyStall, wouldSend, forbiddenMatch } from '../stall.js';
 import { hasBypass } from '../launch-config.js';
 import { createParking } from '../parking.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = new URL('..', import.meta.url);
 const src = (p) => readFileSync(new URL(p, ROOT), 'utf8');
-const tmp = (t, prefix) => { const d = mkdtempSync(join(tmpdir(), prefix)); t.after(() => rmSync(d, { recursive: true, force: true })); return realpathSync(d); };
+const tmp = (t, prefix) => { const d = makeTmp(prefix); t.after(() => rmSync(d, { recursive: true, force: true })); return realpathSync(d); };
 
 // ---- F1: forbidden-topic paraphrases ------------------------------------------------------------------------------
 const RULE = '─'.repeat(60);
@@ -92,7 +92,7 @@ test('F4: the name is validated before lookup and prototype names are never reco
 
 // ---- F3: manager-fresh script + unit ------------------------------------------------------------------------------
 function freshRun(t, { env = {}, withClaude = true, pane = '', args = [] } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'p1fix-fresh-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = makeTmp('p1fix-fresh-'); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, 'bin'); const home = join(dir, 'home'); mkdirSync(bin); mkdirSync(home);
   const fake = `#!${process.execPath}
 const fs = require('node:fs'); const path = require('node:path');

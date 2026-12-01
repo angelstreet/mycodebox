@@ -3,8 +3,7 @@
 // T21 additions live in safe-restart.test.js (same fake-command harness). No server import, no tmux, temp dirs only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, symlinkSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { launchConfig, launchWarnings, managerCommand } from '../launch-config.js';
@@ -13,6 +12,7 @@ import { sessionDirectory } from '../session-directory.js';
 import { isLoopback, createReporter } from '../reporter.js';
 import { createAlertApi } from '../api-extras.js';
 import { classifyStall, applyJev, wouldSend, forbiddenMatch } from '../stall.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = new URL('..', import.meta.url);
 const src = (p) => readFileSync(new URL(p, ROOT), 'utf8');
@@ -21,7 +21,7 @@ const BYPASS_RE = /--dangerously-skip-permissions|--dangerously-bypass-approvals
 const FLAGS = ['--dangerously-skip-permissions', '--dangerously-bypass-approvals-and-sandbox', '--yolo', '--permission-mode bypassPermissions',
   '--permission-mode=bypassPermissions', '--sandbox danger-full-access', '-a never', '--ask-for-approval=never', '--full-auto'];
 
-const tmp = (t, prefix) => { const d = mkdtempSync(join(tmpdir(), prefix)); t.after(() => rmSync(d, { recursive: true, force: true })); return realpathSync(d); };
+const tmp = (t, prefix) => { const d = makeTmp(prefix); t.after(() => rmSync(d, { recursive: true, force: true })); return realpathSync(d); };
 
 // ---------------------------------------------------------------------------
 // T03 — launch defaults, resume reconstruction, cwd validation

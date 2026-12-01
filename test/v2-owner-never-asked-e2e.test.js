@@ -2,11 +2,12 @@
 // (manager.observe -> classify -> escalate), asserting where each one lands. Hosts, paths, ids and amounts are fakes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const dir = mkdtempSync(join(homedir(), 'ghosty-e2e-never-asked-'));
+const dir = makeTmp('ghosty-e2e-never-asked-', homedir());
 Object.assign(process.env, { GHOSTY_STATE_DIR: dir, STALL_SETTLE_MS: '1000', JEV_URL: '', JEV_API_KEY: '' });
 const m = await import('../manager.js');
 const pushes = [], items = [];

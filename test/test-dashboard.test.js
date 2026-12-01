@@ -2,12 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, rmSync } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { loginOf, reap, parseArgs, checkSeed, checkScreen, start, PREFIX } from '../scripts/test-dashboard.js';
 import { testPaceMs } from '../done-check.js';
 import { typedDraft } from '../send-journal.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const cfg = { active: 'default', accounts: [{ id: 'default' }, { id: 'a', configDir: '/x/a' }, { id: 'b', configDir: '/x/b' }] };
 
@@ -40,7 +40,7 @@ test('the done check keeps its usual times unless the test setting names seconds
 });
 
 test('reap removes only the dirs of dead runs', () => {
-  const root = mkdtempSync(join(tmpdir(), 'testdash-reap-'));
+  const root = makeTmp('testdash-reap-');
   const mk = (n, pid) => { const d = join(root, PREFIX + n); mkdirSync(d); writeFileSync(join(d, 'owner.json'), JSON.stringify({ pid, serverPid: null })); return d; };
   const dead = mk('dead', 2 ** 22 + 5), live = mk('live', process.pid);
   assert.deepEqual(reap(root), [dead]);
@@ -72,7 +72,7 @@ test('with a command: it gets the dashboard, its exit code comes back and nothin
 });
 
 test('a seed is loaded before the server starts, and its manager.json turns on only what it names', async () => {
-  const seed = mkdtempSync(join(tmpdir(), 'testdash-seed-'));
+  const seed = makeTmp('testdash-seed-');
   writeFileSync(join(seed, 'suggestions.json'), JSON.stringify({ since: 1, backlog: [], s: { 'mac:zz-seed-aaaaaa': { items: [{ n: 1, text: 'fake seeded item', answer: 'yes', by: 'owner', answeredAt: 1 }] } } }));
   writeFileSync(join(seed, 'manager.json'), JSON.stringify({ ownerStopProceed: 'off', aiTriage: 'dry' }));
   const dash = await start({ model: false, seed });
@@ -87,7 +87,7 @@ test('a seed is loaded before the server starts, and its manager.json turns on o
 });
 
 test('a seed that is missing, a file, linked or overlapping a live state dir is refused', () => {
-  const root = mkdtempSync(join(tmpdir(), 'testdash-bad-')), live = join(root, 'state', 'ghosty'), ok = join(root, 'ok');
+  const root = makeTmp('testdash-bad-'), live = join(root, 'state', 'ghosty'), ok = join(root, 'ok');
   for (const d of [join(live, 'sub'), ok]) mkdirSync(d, { recursive: true });
   writeFileSync(join(ok, 'a.json'), '{}');
   assert.ok(checkSeed(ok, [live]));

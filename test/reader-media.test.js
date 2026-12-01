@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { kindOf, fileUrl, mediaPathsIn, mediaHtml, mediaRowHtml, MEDIA_LINE } from '../public/media-links.js';
 import { findInFolder, resolveServedFile } from '../files-route.js';
 import { fileLinksOf } from '../public/term-links.js';
 import { renderRecord } from '../conversation.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('media-links: kinds, urls, paths named in text, html', () => {
   assert.equal(kindOf('/a/b.PNG'), 'image'); assert.equal(kindOf('/a/m.html'), 'page'); assert.equal(kindOf('/a/r.pdf'), 'pdf'); assert.equal(kindOf('/a/x.txt'), null);
@@ -29,7 +29,7 @@ test('conversation: a SendUserFile call adds one ![](path) line per file', () =>
 });
 
 test('files route: media under home or the scratchpad only, never a dot folder, HTML sandboxed', () => {
-  const root = mkdtempSync(join(tmpdir(), 'files-route-'));
+  const root = makeTmp('files-route-');
   const home = join(root, 'home'); mkdirSync(join(home, 'out'), { recursive: true }); mkdirSync(join(home, '.ssh')); mkdirSync(join(home, '.ghosty', 'uploads'), { recursive: true });
   writeFileSync(join(home, 'out', 'a.png'), 'x'); writeFileSync(join(home, 'out', 'm.html'), '<p>'); writeFileSync(join(home, 'out', 'k.txt'), 'x');
   writeFileSync(join(home, '.ssh', 'k.png'), 'x'); writeFileSync(join(home, '.ghosty', 'uploads', 'u.png'), 'x');
@@ -65,7 +65,7 @@ test('relative media paths: terminal links and reader tiles go through /files-in
 });
 
 test('findInFolder: <cwd>/<rel> first, else a bounded search for a file ending in /<rel>; never up or into dot folders', () => {
-  const d = mkdtempSync(join(tmpdir(), 'files-route-'));
+  const d = makeTmp('files-route-');
   try {
     mkdirSync(join(d, 'scripts', 'video', 'out'), { recursive: true });
     writeFileSync(join(d, 'scripts', 'video', 'out', 'ep.mp4'), 'v');
@@ -83,7 +83,7 @@ test('findInFolder: <cwd>/<rel> first, else a bounded search for a file ending i
 });
 
 test('files route: a media file this user owns under /tmp is served; a hidden folder, another owner and a non-media type are not', () => {
-  const tmp = mkdtempSync(join(tmpdir(), 'reader-media-t-')), home = mkdtempSync(join(tmpdir(), 'reader-media-h-'));
+  const tmp = makeTmp('reader-media-t-'), home = makeTmp('reader-media-h-');
   mkdirSync(join(tmp, 'vpt-shots')); mkdirSync(join(tmp, '.secret'));
   writeFileSync(join(tmp, 'vpt-shots', 'a.jpg'), 'x'); writeFileSync(join(tmp, '.secret', 'b.png'), 'x'); writeFileSync(join(tmp, 'vpt-shots', 'c.txt'), 'x');
   const opt = { home, tmpDir: tmp };

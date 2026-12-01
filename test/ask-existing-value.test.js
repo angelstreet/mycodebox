@@ -3,11 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FLOORS, checkAsk, asksOwnerForValue, looksLikeValue, fileAsk } from '../owner-asks.js';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ASK = {
@@ -34,7 +34,7 @@ test('an ask for a value with no search is refused, and the refusal says what to
 
 test('with the search and the reason it passes, and both are kept in the ledger', async () => {
   assert.deepEqual(checkAsk({ ...ASK, ...FOUND }), { ok: true });
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-'));
+  const dir = await makeTmpAsync('owner-ask-');
   try {
     const file = join(dir, 'asks.jsonl');
     assert.equal((await fileAsk(file, { ...ASK, ...FOUND })).ok, true);
@@ -177,7 +177,7 @@ test('other credentials asks and other floors need no search', () => {
 });
 
 test('both commands take the two flags', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-'));
+  const dir = await makeTmpAsync('owner-ask-');
   const flags = ['ask', '--session', 's1', '--question', ASK.question, '--what', ASK.what, '--options', ASK.options.join('|'), '--recommend', '1', '--floor', 'credentials', '--why', ASK.why, '--if-nothing', ASK.ifNothing];
   const run = (extra) => new Promise((done) => execFile(process.execPath, [join(ROOT, 'scripts', 'owner-ask.js'), ...flags, ...extra],
     { env: { ...process.env, GHOSTY_STATE_DIR: dir, CBSESSION_PARENT: '' } }, (err, stdout, stderr) => done({ code: err ? err.code : 0, stdout, stderr })));

@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readCloudSessions, handoffOf, CLOUD_LOG } from '../cloud-sessions.js';
 import { viewHtml, rowHtml, handoffHtml, fmtAgo } from '../public/cloud-view.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = Date.UTC(2026, 10, 28, 16, 0, 0);
 const line = (o) => JSON.stringify({ at: '2026-11-28T15:00:00Z', id: 'session_A1', url: 'https://claude.ai/code/session_A1', repo: 'demo', base: 'feat/x', label: 'fix-a', by: 'dev1', task: 'Fix the <b>thing</b>', ...o });
 
 test('the log is read newest first; a torn or foreign line is skipped; only a claude.ai session URL is kept', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cloud-'));
+  const dir = makeTmp('cloud-');
   writeFileSync(join(dir, CLOUD_LOG), [line({}), '{"torn', line({ id: 'session_B2', at: '2026-11-28T15:30:00Z', label: 'fix-b', url: 'javascript:alert(1)' }), '[]', ''].join('\n'));
   const out = readCloudSessions(dir);
   assert.deepEqual(out.map((c) => c.id), ['session_B2', 'session_A1']);
@@ -24,7 +24,7 @@ test('the hand-off is the newest lane request queued with --mac cloud-<label>', 
   const reqs = [{ id: 'int-2', externalLabel: 'cloud-fix-a', state: 'merged', branch: 'claude/fix-a', repo: 'demo' }, { id: 'int-1', externalLabel: 'cloud-fix-a', state: 'returned' }, { id: 'int-0', externalLabel: 'cloud-other', state: 'merged' }];
   assert.equal(handoffOf({ label: 'fix-a' }, reqs).id, 'int-2');
   assert.equal(handoffOf({ label: 'fix-z' }, reqs), null);
-  const dir = mkdtempSync(join(tmpdir(), 'cloud-'));
+  const dir = makeTmp('cloud-');
   writeFileSync(join(dir, CLOUD_LOG), line({}) + '\n');
   assert.equal(readCloudSessions(dir, { requests: reqs })[0].handoff.state, 'merged');
 });
@@ -49,7 +49,7 @@ test('the view: an error, an empty log and a list', () => {
 test('cloudBranchLabel: the label logged for a pushed branch, null otherwise', async () => {
   const { cloudBranchLabel } = await import('../cloud-sessions.js');
   const fsm = await import('node:fs'), pm = await import('node:path'), os = await import('node:os');
-  const d = fsm.mkdtempSync(pm.join(os.tmpdir(), 'cloud-log-'));
+  const d = makeTmp('cloud-log-');
   fsm.writeFileSync(pm.join(d, 'cloud-sessions.jsonl'), '{"id":"a","label":"fix-x","branch":"claude/fix-x"}\n{torn\n');
   assert.equal(cloudBranchLabel(d, 'claude/fix-x'), 'fix-x');
   assert.equal(cloudBranchLabel(d, 'feat/other'), null);

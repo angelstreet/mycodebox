@@ -1,14 +1,15 @@
 // Round 15: shadow scoring into routing + daily digest. Fake data only, temp state dirs under the home directory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { classifyTaskType, recommend, buildDigest, parseSince, shadowThresholds } from '../scripts/v2-ledger.js';
 import { createRoutingShadow } from '../routing-shadow.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = () => mkdtempSync(join(homedir(), 'v2shadow-'));
+const tmp = () => makeTmp('v2shadow-', homedir());
 const jl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const TH = { minVerified: 3, minAttempts: 4, regressionDrop: 0.2 };
 const rec = (type, model, verified, tokens = 100, runtime = 'rt') => ({ type, model, runtime, verified, tokens, outcome: verified ? 'merged' : 'returned' });

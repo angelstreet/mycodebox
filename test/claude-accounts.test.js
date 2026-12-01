@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readlink, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile, readlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { normalize, scanClaudeLimit, pickAccount, accountState, launchPrefix, accountOfPid, setupConfigDir, windowsOf, rateFile, createClaudeAccounts, LIMIT_PCT } from '../claude-accounts.js';
 import { readClaude } from '../quota.js';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 const NOW = 1_800_000_000_000;
 const sec = (ms) => Math.round(ms / 1000);
@@ -112,7 +112,7 @@ test('launchPrefix / accountOfPid', () => {
 });
 
 test('setupConfigDir links the shared parts of ~/.claude, never the login', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'cacct-'));
+  const home = await makeTmpAsync('cacct-');
   try {
     await mkdir(join(home, '.claude', 'projects'), { recursive: true });
     await mkdir(join(home, '.claude', 'sessions'), { recursive: true });
@@ -128,7 +128,7 @@ test('setupConfigDir links the shared parts of ~/.claude, never the login', asyn
 });
 
 test('manager: add, rotate on a full window, mark a limit stop, go back after the reset', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'cacct-'));
+  const home = await makeTmpAsync('cacct-');
   const state = join(home, 'state');
   let now = NOW;
   try {
@@ -174,7 +174,7 @@ test('manager: add, rotate on a full window, mark a limit stop, go back after th
 });
 
 test('quota: the claude plan follows the active account and lists every account', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'cacct-q-'));
+  const dir = await makeTmpAsync('cacct-q-');
   try {
     await writeFile(join(dir, 'claude-rate-limits.team1.json'), JSON.stringify(rl(12, 30)));
     const view = { accounts: [{ id: 'default', label: 'Max', active: false }, { id: 'team1', label: 'Team 1', active: true }] };
@@ -205,7 +205,7 @@ test('resumeCommand: a model override replaces the recorded --model (fable swap 
 });
 
 test('false stop: a limit stop seen in a pane does not exhaust an account whose own windows have room; a stale mark is cleared', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'cacct-f-'));
+  const home = await makeTmpAsync('cacct-f-');
   const state = join(home, 'state');
   let now = NOW;
   try {
@@ -232,7 +232,7 @@ test('false stop: a limit stop seen in a pane does not exhaust an account whose 
 });
 
 test('view: three accounts each read from their own rate file, the active one flagged, a limit mark carried with until + reason', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'cacct-v-'));
+  const dir = await makeTmpAsync('cacct-v-');
   try {
     const file = join(dir, 'claude-accounts.json');
     const until = NOW + 2 * 3600e3;

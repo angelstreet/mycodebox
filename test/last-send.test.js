@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createLastSend, KEEP_MS } from '../last-send.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = () => join(mkdtempSync(join(tmpdir(), 'last-send-')), 'last-send.json');
+const tmp = () => join(makeTmp('last-send-'), 'last-send.json');
 
 test('a send time survives a restart; a deleted session and old rows are dropped', () => {
   const file = tmp(); let t = 1_000_000_000;

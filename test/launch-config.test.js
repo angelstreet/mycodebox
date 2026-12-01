@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { launchConfig, launchWarnings, managerCommand, hasBypass } from '../launch-config.js';
 import { resumeCommand } from '../parking.js';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 test('listener and create/manager/resume command defaults skip permission prompts (owner decision 2026-10-11)', () => {
   const { host, commands } = launchConfig({});
@@ -55,11 +56,10 @@ test('server create/resume use the launch config and pre-accept folder trust (be
 });
 
 test('trustFolder pre-accepts claude and codex trust in temp config files, minimax is a no-op', async () => {
-  const { mkdtemp, writeFile, readFile, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
+  const { writeFile, readFile, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { trustFolder } = await import('../trust.js');
-  const root = await mkdtemp(join(tmpdir(), 'trust-'));
+  const root = await makeTmpAsync('trust-');
   const keep = { c: process.env.CLAUDE_JSON_FILE, x: process.env.CODEX_CONFIG_FILE };
   try {
     process.env.CLAUDE_JSON_FILE = join(root, 'claude.json');
@@ -93,11 +93,10 @@ test('resume rejects shell and option injection in saved conversation ids', () =
 });
 
 test('directory validation rejects traversal and symlink escapes', async () => {
-  const { mkdtemp, mkdir, symlink, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
+  const { mkdir, symlink, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');
   const { sessionDirectory } = await import('../session-directory.js');
-  const root = await mkdtemp(join(tmpdir(), 'launch-path-'));
+  const root = await makeTmpAsync('launch-path-');
   try {
     const home = join(root, 'home');
     const outside = join(root, 'outside');

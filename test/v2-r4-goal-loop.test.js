@@ -6,7 +6,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createTaskStore } from '../orchestration/store.js';
@@ -20,8 +19,9 @@ import { createIntake } from '../orchestration/intake.js';
 import { route as realRoute } from '../orchestration/router.js';
 import { pinnedRoute } from '../orchestration/v2-runtime.js';
 import { clock } from './fixtures/v2-task.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-r4gl-')));
+const TMP = fs.realpathSync(makeTmp('v2-r4gl-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const GIT_ENV = { PATH: process.env.PATH, HOME: TMP, GIT_CONFIG_NOSYSTEM: '1', LANG: 'C' };
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: GIT_ENV }).trim();

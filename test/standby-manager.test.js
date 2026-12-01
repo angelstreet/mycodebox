@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createFailoverState, standbyNames, standbyFlags, STANDBY_DEFAULT } from '../standby-manager.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 test('state file: claude, minimax, missing and garbage count as claude; cached for the ttl', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ghosty-autonomy-')), file = join(dir, 'st');
+  const dir = makeTmp('ghosty-autonomy-'), file = join(dir, 'st');
   let t = 0; const st = createFailoverState({ file, now: () => t, ttlMs: 5000 });
   assert.equal(st(), 'claude');                       // missing
   writeFileSync(file, 'minimax\n');

@@ -3,7 +3,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createTaskStore } from '../orchestration/store.js';
@@ -13,8 +12,9 @@ import { createIntegrationQueue } from '../orchestration/integration-queue.js';
 import { createCiGates, gatesFromPolicy, normalizeCiStatus, remoteStatus } from '../orchestration/ci-gates.js';
 import { createIntegrationController, createGitRunner, redact } from '../orchestration/integration-controller.js';
 import { spec, clock } from './fixtures/v2-task.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-int-')));
+const tmp = fs.realpathSync(makeTmp('v2-int-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const HOME = path.join(tmp, 'home');
 fs.mkdirSync(HOME);

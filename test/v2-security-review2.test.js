@@ -2,16 +2,16 @@
 // root cause of the manager-wakes flake. Temp dirs, fake binaries, no server import, no tmux, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { classifyStall, wouldSend, forbiddenMatch } from '../stall.js';
 import { hasBypass } from '../launch-config.js';
 import { createParking } from '../parking.js';
 import { writeWakesFile, startWakesLogger } from '../manager-wakes.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = (t, prefix) => { const d = mkdtempSync(join(tmpdir(), prefix)); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = (t, prefix) => { const d = makeTmp(prefix); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
 
 // ---- F1 ------------------------------------------------------------------------------------------------------------
 const RULE = '─'.repeat(60);
@@ -73,7 +73,7 @@ test('F2 ruling: a bad saved priority is refused before the validate hook, tmux 
 
 // ---- F3 ------------------------------------------------------------------------------------------------------------
 function freshRun(t, { env = {}, pane = '' } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'rv2-fresh-')); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = makeTmp('rv2-fresh-'); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, 'bin'); const home = join(dir, 'home'); mkdirSync(bin); mkdirSync(home);
   const fake = `#!${process.execPath}
 const fs = require('node:fs'); const path = require('node:path');

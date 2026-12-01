@@ -2,11 +2,11 @@
 // Includes the round-8 manager probe sweep (m01-m26): every hard case still escalates, the two controls are still answered.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'ghosty-approved-'));
+const dir = makeTmp('ghosty-approved-');
 Object.assign(process.env, { GHOSTY_STATE_DIR: dir, STALL_SETTLE_MS: '1000' });
 delete process.env.JEV_URL; delete process.env.JEV_API_KEY;
 const { approvedAction, isPastNarrative, classifyStall, forbiddenMatch } = await import('../stall.js');
@@ -83,7 +83,7 @@ const stalls = () => lines(join(dir, 'stalls.jsonl'));
 const esc = (name) => stalls().find((r) => r.type === 'escalated' && r.session === name);
 function withOrigin() {
   const repo = makeRepo();
-  const bare = join(mkdtempSync(join(tmpdir(), 'appr-origin-')), 'origin.git');
+  const bare = join(makeTmp('appr-origin-'), 'origin.git');
   git(repo, 'init', '-q', '--bare', bare); git(repo, 'remote', 'add', 'origin', bare); git(repo, 'push', '-q', 'origin', 'main', 'feat'); git(repo, 'fetch', '-q', 'origin');
   return repo;
 }
@@ -174,7 +174,7 @@ test('unmarked menu: option 1 is taken (key), journaled as unmarked; a hard or w
 // ---- round 9 item 4 at manager level ----------------------------------------------------------------------------------
 function deployableWith(sql) {
   const repo = makeRepo({ files: { 'db/migrations/002_add.sql': sql, 'src.js': 'export const a = 1;\n' } });
-  const bare = join(mkdtempSync(join(tmpdir(), 'appr-origin-')), 'origin.git');
+  const bare = join(makeTmp('appr-origin-'), 'origin.git');
   git(repo, 'init', '-q', '--bare', bare); git(repo, 'remote', 'add', 'origin', bare);
   git(repo, 'checkout', '-q', 'main'); snapshot = { ...snapshot, deployed: { 'env-a': { server: { ref: 'main', commit: git(repo, 'rev-parse', 'HEAD').trim() } } } };
   git(repo, 'merge', '-q', '--no-ff', '-m', 'merge feat', 'feat'); git(repo, 'push', '-q', 'origin', 'main', 'feat'); git(repo, 'fetch', '-q', 'origin'); git(repo, 'checkout', '-q', 'feat');

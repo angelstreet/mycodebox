@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A new test folder can no longer be missed by the cleanup** — tests and test scripts make temp folders one shared way (`scripts/tmp-mark.js`), every name starts with `ghtmp-`, and the health watch removes only that mark, so the hand-kept prefix list is gone. A test refuses any other way. A branch that still calls `mkdtemp` in `test/` or `scripts/` must switch after merging main. The test dashboard's folders and each test run's TMPDIR carry the mark too · area: tests
+
+- **Two tests now cover what they claim** — the browser test's sample question saves a choice number followed by a reason, as real questions do, and checks the recommended mark; the spawned-session test again waits long enough (65 s) to hear an owner notice that is sent late · area: tests
+
 - **A finished session is no longer kept open for a check that will never come** — with testers off for a repo, a change nobody judged (or a tester still queued) no longer holds the session that made it, and no verdict is asked for, also while that session is open · area: tester
 
 - **No more requests to judge mycodebox changes nobody is waiting on** — with testers off for a repo and the developer session closed, a tester that ends with no verdict no longer wakes the manager; the change stays recorded as not judged. A developer still open is reported as before · area: tester

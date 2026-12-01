@@ -2,15 +2,15 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createAdapter as claude } from '../orchestration/adapters/claude.js';
 import { findBypass, normalizeError, parseRetryAfterMs } from '../orchestration/adapters/common.js';
 import { createWorktrees } from '../orchestration/worktrees.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-verify2-')));
+const tmp = fs.realpathSync(makeTmp('v2-verify2-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const mk = (n) => { const d = path.join(tmp, n); fs.mkdirSync(d, { recursive: true }); return d; };
 const root = mk('root');

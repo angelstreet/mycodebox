@@ -9,11 +9,12 @@
 // never touches the live socket, layout or sessions. Output: PASS/FAIL lines, then ONE JSON line { summary, report, findings }
 // (the daily-checks.js result shape). Exit 1 when a page overflows.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync } from 'node:fs';
-import { tmpdir, homedir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, chmodSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeTmp } from './tmp-mark.js';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const loadMap = () => JSON.parse(readFileSync(join(ROOT, 'scripts/ui-pages.json'), 'utf8'));
@@ -68,7 +69,7 @@ async function main() {
   const pwPath = findPw();
   if (!pwPath) { console.log('SKIPPED: set PLAYWRIGHT_CORE to a playwright-core directory to run the 390 px overflow check'); emit({ summary: 'skipped: no playwright-core on this host', report: '', findings: [] }); return 0; }
   const map = loadMap();
-  const work = mkdtempSync(join(tmpdir(), 'ui-overflow-')), stateDir = join(work, 'state'), home = join(work, 'home');
+  const work = makeTmp('ui-overflow-'), stateDir = join(work, 'state'), home = join(work, 'home');
   mkdirSync(stateDir, { recursive: true }); mkdirSync(home, { recursive: true });
   writeFileSync(join(stateDir, 'usage-summary.json'), JSON.stringify(syntheticSummary(Date.now())));
   // the Waste tab's advisory lines read the manager feed: a long session name on one kind, none on the others

@@ -1,13 +1,13 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createWorktrees } from '../orchestration/worktrees.js';
 import { createLeaseAuthority, fileBackend } from '../orchestration/lease-authority.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-wt-')));
+const tmp = fs.realpathSync(makeTmp('v2-wt-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: tmp, GIT_CONFIG_NOSYSTEM: '1' } }).trim();
 

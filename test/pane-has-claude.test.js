@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, symlinkSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { symlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const LIB = new URL('../scripts/pane-has-claude.sh', import.meta.url).pathname;
 
 // pane -> bash -c -> launch script -> claude: the manager's real shape. A direct-child check (pgrep -P) misses it and
 // the watchdog typed the launch command into the live session every 5 min.
 test('pane_has_claude finds claude as a grandchild, and none under an unrelated shell', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pane-claude-'));
+  const dir = makeTmp('pane-claude-');
   const fake = join(dir, 'claude');
   symlinkSync('/bin/sleep', fake);
   const pane = spawn('bash', ['-c', `bash -c '${fake} 30; true'; true`], { stdio: 'ignore', detached: false });

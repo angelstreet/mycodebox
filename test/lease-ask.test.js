@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { leaseAsk, mentionsOf, answerLeaseAsk, idleHoldEvent, LEASE_RULE, touches } from '../lease-ask.js';
 import { hardMatch } from '../stall.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'ghosty-leaseask-'));
+const dir = makeTmp('ghosty-leaseask-');
 Object.assign(process.env, { GHOSTY_STATE_DIR: dir, STALL_SETTLE_MS: '1000' });
 delete process.env.JEV_URL; delete process.env.JEV_API_KEY;
 const m = await import('../manager.js');

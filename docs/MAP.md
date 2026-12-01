@@ -82,7 +82,8 @@ Origin checks protect browser requests but are not user authentication. Any allo
 | A shared red test run after a deploy: one named fixer; a later green run that ran the failed files marks the returns landed | `lane-red-run.js` | `test/lane-red-run.test.js` |
 | Format of `integration/requests.jsonl` (full and change lines; writer and the one reader for all consumers) | `integration-log.js` | `test/integration-log.test.js` |
 | Lane release-note merge (target's file + branch's added Unreleased entries) | `release-note-merge.js`, hook in `integration-lane.js` `resolveUnion` | `test/release-note-merge.test.js`, `test/integration-lane.test.js` |
-| Lane merge of a marked name list (`TMP_PREFIXES`): both sides kept, repeats dropped | `union-list-merge.js`, `listMerge` / `dedupeLists` in `integration-lane.js` | `test/union-list-merge.test.js` |
+| Test temp folders: one shared mark (`ghtmp-`), the only names the health watch removes; guard against any other way | `scripts/tmp-mark.js`, `cleanTmp` in `scripts/health-watch.js`, `test/helpers-tmp.js` | `test/health-watch.test.js`, `test/tmp-cleanup.test.js` |
+| Lane merge of a marked name list: both sides kept, repeats dropped | `union-list-merge.js`, `listMerge` / `dedupeLists` in `integration-lane.js` | `test/union-list-merge.test.js` |
 | Docs side lane and doc-read absorb (which docs a lane test really opens) | `scripts/doc-reads.py`, `kickSide` / `unreadDocs` in `integration-lane.js` | `test/integration-docs-side.test.js` |
 | Worktree cleanup after a lane merge (guards, journal, `worktreeCleanup` switch) | `worktree-cleanup.js`, hook in `integration-lane.js`, wiring in `server.js` | `test/worktree-cleanup.test.js` |
 | Worktree cleanup when a session is closed (background, same guards plus process / request / unit / parked) | `close-cleanup.js`, `killSession` in `server.js` | `test/close-cleanup.test.js` |

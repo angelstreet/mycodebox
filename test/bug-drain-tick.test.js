@@ -3,10 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { cannotStart, plan, rank, stats, skipReason, isSmall, impactOf, isOwnerOnly, tick, brief, hostsOf, reachableFrom } from '../scripts/bug-drain-tick.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = Date.parse('2026-11-11T12:00:00Z');
 const ago = (h) => new Date(NOW - h * 3600e3).toISOString();
@@ -87,7 +87,7 @@ function fakeServer(bugs, { sessions = [], q = quota(), claimStatus = 200 } = {}
 test('tick: dry starts and claims nothing, writes journal, scorecard and one manager event; live claims, writes the brief and starts the worker', async () => {
   const bugs = [bug({ title: 'ui page small', blocking: false }), bug({ why: 'large', title: 'rework lane merge' }), bug({ why: 'owner-floor' })];
   const f = await fakeServer(bugs);
-  const state = mkdtempSync(path.join(tmpdir(), 'bd-')), fake = path.join(state, 'cbsession'), log = path.join(state, 'cb.log');
+  const state = makeTmp('bd-'), fake = path.join(state, 'cbsession'), log = path.join(state, 'cb.log');
   writeFileSync(fake, `#!/bin/sh\nprintf "%s\\n" "$*" >> ${log}\n`); chmodSync(fake, 0o755);
   try {
     const dry = await tick({ reachable: () => new Set(), url: f.url, stateDir: state, mode: 'dry', now: NOW, cbsession: fake, dir: '/x', diskPct: 50 });
@@ -111,7 +111,7 @@ test('tick: dry starts and claims nothing, writes journal, scorecard and one man
 
 test('tick: a refused claim starts no worker; sessions API down starts nothing', async () => {
   const f = await fakeServer([bug()], { claimStatus: 409 });
-  const state = mkdtempSync(path.join(tmpdir(), 'bd-')), fake = path.join(state, 'cbsession'), log = path.join(state, 'cb.log');
+  const state = makeTmp('bd-'), fake = path.join(state, 'cbsession'), log = path.join(state, 'cb.log');
   writeFileSync(fake, `#!/bin/sh\nprintf "%s\\n" "$*" >> ${log}\n`); chmodSync(fake, 0o755);
   try {
     const r = await tick({ reachable: () => new Set(), url: f.url, stateDir: state, mode: 'live', now: NOW, cbsession: fake, dir: '/x', diskPct: 50 });
@@ -157,7 +157,7 @@ test('hosts: a bug about a host with no healthy lease-inventory entry is never s
 
 test('tick journal lists owner-only and unreachable ids', async () => {
   const f = await fakeServer([bug(B1490), bug(B79A8), bug({ id: 'bug-aaaaaaaa', title: 'vpt-lenovo9 tile blank' })]);
-  const state = mkdtempSync(path.join(tmpdir(), 'bd-'));
+  const state = makeTmp('bd-');
   try {
     const r = await tick({ reachable: () => new Set(['host-clone-1']), url: f.url, stateDir: state, mode: 'dry', now: NOW, cbsession: 'x', dir: '/x', diskPct: 50 });
     assert.deepEqual(r.line.ownerOnly, ['bug-1490e2fe']); assert.deepEqual(r.line.unreachable, ['bug-aaaaaaaa']);

@@ -5,13 +5,13 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const tmp = mkdtempSync(join(tmpdir(), 'pipeout-'));
+const tmp = makeTmp('pipeout-');
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const BIG = 128 * 1024;
 

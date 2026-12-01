@@ -2,19 +2,18 @@
 // reporter plugin, so ghosty gets no `stop` event. This replays what such a session does send and checks the done check still works.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { createReporter } from '../reporter.js';
 import { createDoneCheck } from '../done-check.js';
 import { isSynthetic, payload } from '../claude-plugin/ghosty-reporter/hooks/report.ts';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const LINE = 'STATUS: done — pong · closing review: docs none needed · leftovers none · unverified none · bugs: none';
 // the notice the engine queues for a skipped hook, as captured from a team session (2.1.332)
 const NOTICE = '<task-notification>\nghosty-reporter: its classic.PostToolUse hook was skipped. "cc-plugin-sec-default" runs first and sent the event on past it.\n</task-notification>';
 
 async function teamTurn(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'team-reporter-'));
+  const dir = makeTmp('team-reporter-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let clock = Date.now();
   const reporter = createReporter({ stateDir: dir, now: () => clock, saveMs: 1 });

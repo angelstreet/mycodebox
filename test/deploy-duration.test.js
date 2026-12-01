@@ -2,12 +2,12 @@
 // queues a catch-up for the hosts it had not finished (owner 2026-11-01, deploys a56db33f / d726cee5 hit the 10/11 min cap).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, appendFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createLeaseService } from '../lease-service.js';
 import { createDeployRunner, followDetached, isHostDone, leaseCheckHosts } from '../deploy-runner.js';
 import { tmp } from './helpers-tmp.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const MIN = 60000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,7 +82,7 @@ function fakeKill(dir) {
 }
 
 test('hold clock restarts at each finished host; stalls still time out', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dd-'));
+  const dir = makeTmp('dd-');
   writeFileSync(join(dir, 'd1.run'), 'holding lease abc on e (server) for the deploy\n');
   const k = fakeKill(dir);
   try {
@@ -95,7 +95,7 @@ test('hold clock restarts at each finished host; stalls still time out', async (
 });
 
 test('hard ceiling kills a deploy that keeps reporting progress', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'dd-'));
+  const dir = makeTmp('dd-');
   writeFileSync(join(dir, 'd1.run'), 'holding lease abc on e (server) for the deploy\n');
   const k = fakeKill(dir);
   try {
@@ -123,7 +123,7 @@ function reg() {
   return st;
 }
 function runner(r, run) {
-  return createDeployRunner({ stateDir: mkdtempSync(join(tmpdir(), 'dd-st-')), registry: r.fn, isEnabled: () => true, alert: () => {}, log: { error() {}, warn() {}, info() {}, log() {} }, run });
+  return createDeployRunner({ stateDir: makeTmp('dd-st-'), registry: r.fn, isEnabled: () => true, alert: () => {}, log: { error() {}, warn() {}, info() {}, log() {} }, run });
 }
 
 for (const [name, result] of [['update_core lease guard (exit 6)', { code: 6 }], ['hold timeout', { code: 143, timedOut: 'hold' }], ['ceiling', { code: 143, timedOut: 'ceiling' }]]) {

@@ -14,14 +14,16 @@
 // With a command: runs it with TEST_DASHBOARD_URL / _STATE / _TMUX / _SCREENS set, then removes everything and exits with its code. Without:
 // prints those and stays until Ctrl-C / SIGTERM, or until the shell that started it is gone.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, renameSync, rmSync, openSync, cpSync, lstatSync, statSync, realpathSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, renameSync, rmSync, openSync, cpSync, lstatSync, statSync, realpathSync, existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir, homedir } from 'node:os';
 import { join, basename, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalize, hasLogin } from '../claude-accounts.js';
+import { TMP_MARK, makeTmp } from './tmp-mark.js';
 
-export const PREFIX = 'ghosty-testdash-';
+const NAME = 'testdash-run-';   // no test folder starts with this, so reap() looks at dashboards only
+export const PREFIX = TMP_MARK + NAME;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
@@ -150,7 +152,7 @@ export async function start({ sessions = ['box'], account = null, model = true, 
     let cfg = {}; try { cfg = JSON.parse(readFileSync(join(liveState, 'claude-accounts.json'), 'utf8')); } catch { /* default account only */ }
     login = loginOf(cfg, { id: account });
   }
-  const dir = mkdtempSync(join(tmpdir(), PREFIX));
+  const dir = makeTmp(NAME);
   let serverPid = null, child = null;
   const stop = () => { child?.kill('SIGKILL'); cleanup(dir, serverPid); };
   try {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { pinOverrideNote, createLiveness, requestIdentity, createLeaseSource, centralRegistry, createSessionTracker, normLease, normTicket, legacyRows, fromLegacyRows, legacyResource, summarize, eventRecord, eventNote, eventSession, isNoteEvent, noteAllowed, activeHolds, parseArgs, exitOf, renewalIdleMin, LEGACY_REFUSAL } from '../lease-source.js';
 import { createLeaseWatch } from '../lease-watch.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = Date.UTC(2026, 9, 14, 12, 0, 0);
 const rows = [{ id: 'a1', env: 'env-a', resource: 'frontend', agent: 'codebox:dev1', purpose: 'ui', kind: 'host', ttlLeftMin: 50 }];
@@ -261,7 +262,7 @@ test('pins overridden by a deploy are listed in that deploy\'s log (item 5)', as
   assert.equal(normLease({ ...svcLease, deploy_id: 'abc123' }, NOW).deployId, 'abc123');
   // the runner appends it to the log the deploy log route serves
   const { createDeployRunner } = await import('../deploy-runner.js');
-  const dir = (await import('node:fs')).mkdtempSync((await import('node:path')).join((await import('node:os')).tmpdir(), 'pinlog-'));
+  const dir = makeTmp('pinlog-');
   const r = createDeployRunner({ stateDir: dir, registry: async () => ({ code: 1, stdout: '', stderr: '' }), log: { log() {}, error() {}, info() {} } });
   assert.equal(await r.note('abc123', 'pin overridden: env-a/host:host-1 pinned by mac:x (lease LP)'), true);
   assert.equal(await r.note('abc123', 'pin overridden: env-a/host:host-1 pinned by mac:x (lease LP)'), false);   // once

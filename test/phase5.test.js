@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { byPriority, prioRank, DEFAULT_PRIORITY } from '../public/prio.js';
 import { createSessionMeta } from '../session-meta.js';
 import { readClaude, createQuotaAlerts } from '../quota.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const dir = mkdtempSync(join(tmpdir(), 'ghosty-p5-'));
+const dir = makeTmp('ghosty-p5-');
 
 // ---- priority ----
 test('priority: default P2, sorts P0 first, unknown value counts as P2', () => {
@@ -46,7 +46,7 @@ test('priority: entries of sessions gone for more than 7 days are dropped', () =
 });
 
 // ---- pause / resume ----
-const gdir = mkdtempSync(join(tmpdir(), 'ghosty-p5mgr-'));
+const gdir = makeTmp('ghosty-p5mgr-');
 Object.assign(process.env, { GHOSTY_STATE_DIR: gdir, STALL_SETTLE_MS: '1000', JEV_URL: '', JEV_API_KEY: '' });
 const mgr = await import('../manager.js');
 const meta = createSessionMeta({ file: join(gdir, 'sessions.json') });

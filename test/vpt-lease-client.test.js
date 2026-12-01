@@ -4,13 +4,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const CLIENT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'vpt-lease');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vpt-lease-test-'));
+const tmp = makeTmp('vpt-lease-test-');
 const tokenFile = path.join(tmp, 'token');
 fs.writeFileSync(tokenFile, 'test-token\n', { mode: 0o600 });
 fs.chmodSync(tokenFile, 0o600);
@@ -401,7 +401,7 @@ test('token file: mode other than 0600 is refused (exit 1, no request sent); mis
 });
 
 test('default token path is ~/.config/vpt-lease/token', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   fs.mkdirSync(path.join(home, '.config', 'vpt-lease'), { recursive: true });
   fs.writeFileSync(path.join(home, '.config', 'vpt-lease', 'token'), 'home-token', { mode: 0o600 });
   setup(() => ({ ok: true, free: true }));
@@ -425,7 +425,7 @@ test('legacy mode (default): execs the legacy CLI with the same argv, output and
 const shadowEnv = (extra = {}) => ({ VPT_LEASE_MODE: 'shadow', VPT_LEASE_LEGACY: legacyCli, VPT_LEASE_MACHINE: 'machine-1', ...extra });
 
 test('shadow: the legacy result is what the caller sees; agreement sends shadow:true and no report', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   setup((c) => (c.path === '/claim' ? { ok: true, lease: lease({ id: 'CENTRAL1' }) } : { ok: true, free: true, released: ['CENTRAL1'] }));
   let r = await run(['check', 'env-a', 'host-1'], { home, env: shadowEnv() });
   assert.deepEqual([r.code, r.out], [0, 'legacy check env-a host-1\n']);
@@ -439,7 +439,7 @@ test('shadow: the legacy result is what the caller sees; agreement sends shadow:
 });
 
 test('shadow: lease ids are mapped in ~/.cache/vpt-lease/shadow-map.json and used for release', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   const fakeClaim = path.join(tmp, 'legacy-claim');
   fs.writeFileSync(fakeClaim, '#!/bin/sh\n[ "$1" = claim ] && echo legacyid1 || echo "released 1"\n', { mode: 0o755 });
   setup((c) => (c.path === '/claim' ? { ok: true, lease: lease({ id: 'CENTRALID' }) } : { ok: true, released: ['CENTRALID'] }));
@@ -457,7 +457,7 @@ test('shadow: lease ids are mapped in ~/.cache/vpt-lease/shadow-map.json and use
 });
 
 test('shadow: a disagreement is posted to /shadow-report and does not change the caller result', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   setup((c) => (c.path === '/check' ? { ok: true, free: false, holders: [lease()] } : { ok: true }));
   const r = await run(['check', 'env-a', 'host-1'], { home, env: shadowEnv({ FAKE_LEGACY_CODE: '0' }) });
   assert.equal(r.code, 0); assert.equal(r.out, 'legacy check env-a host-1\n');
@@ -469,7 +469,7 @@ test('shadow: a disagreement is posted to /shadow-report and does not change the
 });
 
 test('shadow: a failing or unreachable service never changes the caller result', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   const url = await deadUrl();
   let r = await run(['claim', 'env-a', 'host-1', '--agent', 'a'], { home, url, env: shadowEnv({ FAKE_LEGACY_CODE: '3', FAKE_LEGACY_ERR: 'BUSY' }) });
   assert.deepEqual([r.code, r.out, r.err], [3, 'legacy claim env-a host-1 --agent a\n', 'BUSY\n']);
@@ -481,7 +481,7 @@ test('shadow: a failing or unreachable service never changes the caller result',
 });
 
 test('claim sends a request_id that is stable across retries (idempotent claim) and cleared after the answer', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   let n = 0;
   setup(() => (++n <= 2 ? { ok: false, status: 503, code: 'E_UNAVAILABLE', error: 'down' } : { ok: true, lease: lease({ id: 'IDEM' }) }));
   const r = await run(['claim', 'env-a', 'frontend', '--agent', 'codebox:x', '--wait'], { home });
@@ -509,7 +509,7 @@ test('claim: E_HELD with reason queued says the resource is free but others wait
 });
 
 test('config file ~/.config/vpt-lease/config supplies mode and url; the environment overrides it', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   fs.mkdirSync(path.join(home, '.config', 'vpt-lease'), { recursive: true });
   fs.writeFileSync(path.join(home, '.config', 'vpt-lease', 'config'), `# test\nVPT_LEASE_MODE=central\nVPT_LEASE_URL=${base}\nVPT_LEASE_TOKEN_FILE=${tokenFile}\n`);
   setup(() => ({ ok: true, free: true }));
@@ -547,7 +547,7 @@ test('run: an unreachable service during the run is not a lost lease (keeps goin
 });
 
 test('ticket --wait queues again with the original priority when the grant was missed', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   setup((c) => (c.path === '/claim' ? { ok: true, ticket: { id: 'TM', position: 3, holders: [] } } : { ok: true }));
   await run(['claim', 'env-a', 'host-1', '--agent', 'codebox:x', '--ticket', '--purpose', 'later'], { home });
   const first = calls[0].body;
@@ -563,7 +563,7 @@ test('ticket --wait queues again with the original priority when the grant was m
   const re = calls.find((c) => c.path === '/claim').body;
   assert.equal(re.priority_since, iso(1760000000)); assert.equal(re.purpose, 'later'); assert.deepEqual(re.resources, first.resources);
   // without a stored claim a missed ticket is an error
-  const r2 = await run(['ticket', 'UNKNOWN', '--wait'], { home: fs.mkdtempSync(path.join(tmp, 'home-')) });
+  const r2 = await run(['ticket', 'UNKNOWN', '--wait'], { home: makeTmp('home-', tmp) });
   void r2;
 });
 
@@ -586,7 +586,7 @@ test('shadow: a hung service costs at most the shadow timeout and never changes 
   const hung = http.createServer(() => {});
   await new Promise((r) => hung.listen(0, '127.0.0.1', r));
   const t0 = Date.now();
-  const r = await run(['check', 'env-a'], { url: `http://127.0.0.1:${hung.address().port}`, home: fs.mkdtempSync(path.join(tmp, 'home-')), env: shadowEnv() });
+  const r = await run(['check', 'env-a'], { url: `http://127.0.0.1:${hung.address().port}`, home: makeTmp('home-', tmp), env: shadowEnv() });
   hung.closeAllConnections?.(); hung.close();
   assert.deepEqual([r.code, r.out], [0, 'legacy check env-a\n']);
   assert.ok(Date.now() - t0 < 6000);
@@ -691,7 +691,7 @@ test('R5 check reads pending / pending_deploys: BUSY lists them, FREE prints the
 });
 
 test('R6 shadow: an unwritable cache never changes the legacy result; deploy ids and VPT_DEPLOY_ID claims are skipped', async () => {
-  const home = fs.mkdtempSync(path.join(tmp, 'home-'));
+  const home = makeTmp('home-', tmp);
   fs.writeFileSync(path.join(home, '.cache'), 'a file, not a directory');       // ~/.cache/vpt-lease cannot be created
   const fakeClaim = path.join(tmp, 'legacy-claim2');
   fs.writeFileSync(fakeClaim, '#!/bin/sh\n[ "$1" = claim ] && echo legacyid9 || echo "released 1"\n', { mode: 0o755 });
@@ -735,7 +735,7 @@ test('priority: --priority is passed in the claim body; a codebox session withou
   let r = await run(['claim', 'env-a', 'host-1/stb-1', '--agent', 'codebox:x', '--ttl', '110', '--priority', 'P2']);
   assert.equal(r.code, 0); assert.equal(calls[0].body.priority, 'P2'); assert.match(r.err, /clamped to 10 min/);
   setup(() => ({ ok: true, lease: lease({ id: 'PR2' }) }));
-  const state = fs.mkdtempSync(path.join(tmp, 'prio-'));
+  const state = makeTmp('prio-', tmp);
   fs.writeFileSync(path.join(state, 'sessions.json'), JSON.stringify({ 'coc-hourly-run': { priority: 'P2' } }));
   r = await run(['claim', 'env-a', 'host-1/stb-1', '--agent', 'codebox:coc-hourly-run'], { env: { GHOSTY_STATE_DIR: state } });
   assert.equal(calls.at(-1).body.priority, 'P2', 'from the session meta');

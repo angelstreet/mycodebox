@@ -5,7 +5,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
@@ -14,9 +13,10 @@ import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'viewersnap-')));
+const TMP = fs.realpathSync(makeTmp('viewersnap-'));
 const SOCK = `viewersnap-${randomBytes(4).toString('hex')}`;
 reapTmuxWhenGone(SOCK);   // a cut-off run never reaches after(): the server is ended once this process is gone
 const REAL_TMUX = ['/usr/bin/tmux', '/usr/local/bin/tmux', '/bin/tmux'].find((p) => fs.existsSync(p)) || 'tmux';

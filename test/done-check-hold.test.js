@@ -1,17 +1,17 @@
 // suggestion 1 (2026-11-30): every done-check message waits MESSAGE_HOLD_MS after another message reached the session, not only the summary reminder.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDoneCheck, unacceptedBody, MESSAGE_HOLD_MS } from '../done-check.js';
 import { createGoalGate } from '../goal-check.js';
 import { createSuggestions } from '../suggestions.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const REVIEW = 'closing review: docs none needed · leftovers none · unverified none';
 const quiet = { error() {} };
 function harness(t, extra, fixture) {
-  const dir = mkdtempSync(join(tmpdir(), 'done-check-hold-'));
+  const dir = makeTmp('done-check-hold-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sent = [], clock = { at: Date.parse('2026-01-10T12:00:00Z'), heard: null };
   const make = (more) => createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone: async () => [], listSessions: async () => [], now: () => clock.at,
@@ -202,7 +202,7 @@ test('hold: a pending hold retry never pushes a sooner early check back', async 
 });
 
 test('a hold for a busy host is kept per session, journalled when it starts, and said in the unaccepted alert', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'dc-busy-'));
+  const dir = makeTmp('dc-busy-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let at = 1_800_000_000_000, load = 4;
   const sent = [], evaluated = [];

@@ -13,11 +13,12 @@
 // exit, taken over when that pid is dead. Waiting runs other than the lane's take turns in the order they came. The last ticket is the integration lane's (TEST_LANE=1, set by the lane for the
 // run of a request's turn): every other run shares the first TEST_SLOTS-1, so the lane never waits behind one (2026-11-30:
 // it waited up to 481 s a run). The cap on big runs is unchanged.
-// Each run gets its own TMPDIR, removed on exit: the tests' mkdtemp dirs were never cleaned and ~99k piled up in /tmp.
+// Each run gets its own TMPDIR, removed on exit: the tests' temp dirs were never cleaned and ~99k piled up in /tmp.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync, openSync, closeSync, readSync, unlinkSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { makeTmp } from './tmp-mark.js';
 
 export const BIG_RUN = 40;
 // A change to these can break any test: run everything.
@@ -306,7 +307,7 @@ async function main() {
   // not handed on: a run started from inside a test is not the lane's turn
   const { TEST_LANE, TEST_ALSO, ...env } = process.env;
   const release = files.length >= BIG_RUN ? await ticket({ lane: laneRun(process.env) }) : () => {};
-  const tmp = mkdtempSync(path.join(os.tmpdir(), 'gtr-'));   // short: unix socket paths under it must stay < 104 chars; distinct so health-watch can sweep it
+  const tmp = makeTmp('r-');   // short: unix socket paths under it must stay < 104 chars; marked, so health-watch sweeps a leftover
   let code = files.length && !cut.aborted ? await runNode(root, files, { ...env, TMPDIR: tmp }, tmp, cut) : 0;
   if (plugins.length && await runPlugins(root, plugins, { env: { ...env, TMPDIR: tmp }, lane: laneRun(process.env), signal: cut })) code ||= 1;
   const left = await endLeftovers(tmp);

@@ -10,10 +10,11 @@ import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { createLeaseService } from '../lease-service.js';
 import { createLeaseRoutes } from '../lease-routes.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const CLIENT = path.join(ROOT, 'scripts', 'vpt-lease');
-const tmp = fs.mkdtempSync(path.join(os.homedir(), 'vpt-lease-noeq-'));
+const tmp = makeTmp('vpt-lease-noeq-', os.homedir());
 const home = path.join(tmp, 'home'), bin = path.join(tmp, 'bin');
 let server, base;
 

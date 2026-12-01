@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { clientOf, logUpload, readUploadLog, cleanReport, MAX_LINES } from '../upload-log.js';
 import { uploadOne, reportUploadFailure } from '../public/upload.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36';
 const PHONE = 'Mozilla/5.0 (Linux; Android 15; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36';
@@ -17,7 +17,7 @@ test('clientOf: browser and system, enough to tell the Mac from the phone app', 
 });
 
 test('the ledger: appended, read newest last, trimmed to MAX_LINES, a torn line skipped', () => {
-  const f = join(mkdtempSync(join(tmpdir(), 'upload-log-')), 'uploads.jsonl');
+  const f = join(makeTmp('upload-log-'), 'uploads.jsonl');
   assert.deepEqual(readUploadLog(f), [], 'no file yet');
   for (let i = 0; i < 3; i++) logUpload(f, { side: 'server', ok: i !== 1, status: i === 1 ? 415 : 200, name: `f${i}.png` });
   assert.deepEqual(readUploadLog(f, 2).map((r) => r.name), ['f1.png', 'f2.png']);

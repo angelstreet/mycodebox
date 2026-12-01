@@ -2,13 +2,13 @@
 // Runs the real CLI in a child process with GHOSTY_STATE_DIR in a temp dir: the live state dir is never touched.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { decidedItems } from '../decided.js';
 import { appendRecord, openAsks, readOpenAsks, readOpenAsksReport, supersedeOlder } from '../owner-asks.js';
+import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'scripts', 'owner-ask.js');
@@ -25,7 +25,7 @@ const GOOD = {
 
 // run: the CLI with a temp state dir -> { code, stdout, stderr }
 async function run(args, stateDir) {
-  const dir = stateDir || await mkdtemp(join(tmpdir(), 'owner-ask-'));
+  const dir = stateDir || await makeTmpAsync('owner-ask-');
   const { stdout, stderr, code } = await new Promise((res) => {
     execFile(process.execPath, [CLI, ...args], { env: { ...process.env, GHOSTY_STATE_DIR: dir } },
       (e, so, se) => res({ stdout: so, stderr: se, code: e ? e.code ?? 1 : 0 }));
@@ -44,7 +44,7 @@ test('no floor -> refused, nothing written', async () => {
 });
 
 test('floor not in the list -> refused', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-badfloor-'));
+  const dir = await makeTmpAsync('owner-ask-badfloor-');
   const bad = await run(['ask', '--session', 'manager:test', ...Object.entries({ ...GOOD, '--floor': 'merge' }).flat()], dir);
   assert.equal(bad.code, 2, bad.stderr);
   assert.match(bad.stderr, /--floor must be one of/);
@@ -84,7 +84,7 @@ test('a recommended option that changes nothing -> refused', async () => {
     ['1 no change|2 pay the invoice now', '1'],
     ['1 do nothing|2 pay the invoice now', '1'],
     ['1 pay the invoice now|2 keep as it is', '2']]) {
-    const dir = await mkdtemp(join(tmpdir(), 'owner-ask-noop-'));
+    const dir = await makeTmpAsync('owner-ask-noop-');
     const r = await run(['ask', '--session', 'manager:test', ...Object.entries({ ...GOOD, '--options': option, '--recommend': rec }).flat()], dir);
     assert.equal(r.code, 2, `${option} -> ${r.stderr}`);
     assert.match(r.stderr, /changes nothing/);
@@ -97,14 +97,14 @@ test('a recommended option that changes nothing -> refused', async () => {
 // recommendation that changes nothing is refused as well.
 test('a free-text recommendation is read as the option it points at', async () => {
   const without = (o, k) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-rec-'));
+  const dir = await makeTmpAsync('owner-ask-rec-');
   const ok = await run(['ask', '--session', 'manager:test', ...Object.entries(without(GOOD, '--recommend')).flat(),
     '--recommendation', '1 - pay it now, the account stays alive'], dir);
   assert.equal(ok.code, 0, ok.stderr);
   const rec = (await ledgerOf(dir))[0];
   assert.equal(rec.recommendation, '1 - pay it now, the account stays alive');
 
-  const dir2 = await mkdtemp(join(tmpdir(), 'owner-ask-rec2-'));
+  const dir2 = await makeTmpAsync('owner-ask-rec2-');
   const noop = await run(['ask', '--session', 'manager:test', ...Object.entries(without(GOOD, '--recommend')).flat(),
     '--recommendation', '1 - I would keep it as it is'], dir2);
   assert.equal(noop.code, 2, noop.stderr);
@@ -135,14 +135,14 @@ test('a why of more than one line -> refused', async () => {
 });
 
 test('a why that names the risk in plain words -> accepted', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-why-'));
+  const dir = await makeTmpAsync('owner-ask-why-');
   const r = await run(['ask', '--session', 'manager:test', ...Object.entries({ ...GOOD, '--why': "Paying spends the owner's money, so the account could be suspended and the work stops." }).flat()], dir);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^Q1$/);
 });
 
 test('valid ask -> one ledger line with floor, what and why', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-ok-'));
+  const dir = await makeTmpAsync('owner-ask-ok-');
   const r = await run(['ask', '--session', 'manager:runner', ...Object.entries(GOOD).flat()], dir);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /^Q1$/);
@@ -161,7 +161,7 @@ test('valid ask -> one ledger line with floor, what and why', async () => {
 });
 
 test('a second ask continues the numbering and appends', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-2-'));
+  const dir = await makeTmpAsync('owner-ask-2-');
   const first = await run(['ask', '--session', 'a', ...Object.entries(GOOD).flat()], dir);
   const second = await run(['ask', '--session', 'b', ...Object.entries(GOOD).flat()], dir);
   assert.equal(first.stdout, 'Q1');
@@ -170,7 +170,7 @@ test('a second ask continues the numbering and appends', async () => {
 });
 
 test('decide -> a "Decided for you" entry with the why and the undo', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-d-'));
+  const dir = await makeTmpAsync('owner-ask-d-');
   const r = await run(['decide', '--session', 'manager:runner', '--decision', 'Paused the runner deploy until the invoice is paid',
     '--why', 'Paying is a money floor item, so it waits for you rather than being answered by the manager',
     '--undo', 'Say "resume the runner deploy" in the manager session and the deploy queue takes it again'], dir);
@@ -226,7 +226,7 @@ const askRec = (n, { at = `2026-10-2${n}T10:0${n}:00.000Z`, session = `manager:s
 });
 
 const ledgerIn = async (tag, lines) => {
-  const file = join(await mkdtemp(join(tmpdir(), `owner-ask-${tag}-`)), 'manager-owner-asks.jsonl');
+  const file = join(await makeTmpAsync(`owner-ask-${tag}-`), 'manager-owner-asks.jsonl');
   await writeFile(file, lines.join('\n') + '\n');
   return file;
 };
@@ -297,7 +297,7 @@ test('damaged lines are surfaced with a count and line numbers, not their conten
 });
 
 test('an unreadable ledger is reported, not mistaken for an empty one', { skip: process.getuid?.() === 0 && 'root reads and writes past chmod (the Claude Code cloud VM runs as root)' }, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'owner-ask-unreadable-'));
+  const dir = await makeTmpAsync('owner-ask-unreadable-');
   const file = join(dir, 'manager-owner-asks.jsonl');
   await writeFile(file, JSON.stringify(askRec(1)) + '\n');
   const { chmod } = await import('node:fs/promises');
@@ -339,7 +339,7 @@ test('concurrent writes leave a file where every line parses', async () => {
   assert.equal(new Set(ids).size, 40, 'every record is whole');
 
   // the same through the public writer, two asks in flight at once
-  const two = join(await mkdtemp(join(tmpdir(), 'owner-ask-pair-')), 'manager-owner-asks.jsonl');
+  const two = join(await makeTmpAsync('owner-ask-pair-'), 'manager-owner-asks.jsonl');
   const { fileAsk } = await import('../owner-asks.js');
   const ask = { question: 'Pay the synthetic invoice or cancel the synthetic subscription?', what: 'A synthetic invoice is due.', options: ['1 pay it now', '2 cancel it today'], recommend: '1', floor: 'money', ifNothing: 'Nothing changes until you answer.', why: 'It spends the owner money.' };
   await Promise.all([fileAsk(two, { ...ask, session: 'manager:a' }), fileAsk(two, { ...ask, session: 'manager:b' })]);
@@ -364,7 +364,7 @@ test('happy path: the newest open ask of a session stands, an ask that was never
 });
 
 test('a missing ledger returns no asks instead of throwing', async () => {
-  const missing = join(await mkdtemp(join(tmpdir(), 'owner-ask-missing-')), 'manager-owner-asks.jsonl');
+  const missing = join(await makeTmpAsync('owner-ask-missing-'), 'manager-owner-asks.jsonl');
   assert.deepEqual(await readOpenAsks(missing), []);
   const rep = await readOpenAsksReport(missing);
   assert.deepEqual(rep.asks, []);

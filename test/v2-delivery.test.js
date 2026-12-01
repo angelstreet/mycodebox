@@ -3,13 +3,13 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { createTaskStore } from '../orchestration/store.js';
 import { createDelivery, approvalKey } from '../orchestration/delivery.js';
 import { spec, clock, SHA_A, SHA_B } from './fixtures/v2-task.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'v2-delivery-')));
+const TMP = fs.realpathSync(makeTmp('v2-delivery-'));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const SHA_M = 'c3d4e5f60718293a4b5c6d7e8f9012345678a1b2';
 let n = 0;

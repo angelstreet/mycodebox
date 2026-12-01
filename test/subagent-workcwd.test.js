@@ -5,15 +5,16 @@
 // during ingestion, and the lane matches the worktree against `workCwd || cwd`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseClaudeLine, workCwdOfSubagent } from '../usage/ingest.js';
 import { attribute, rowCwdMatchesWorktree } from '../usage-window.js';
 import { sessionUsage } from '../integration-lane.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
-const tmp = () => mkdtempSync(join(homedir(), 'subagent-workcwd-'));
+const tmp = () => makeTmp('subagent-workcwd-', homedir());
 const jl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
 // A Claude Code subagent transcript line: each entry has its own cwd (= where the tool actually ran); the

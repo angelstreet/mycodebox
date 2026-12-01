@@ -1,7 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createAdapter as claude } from '../orchestration/adapters/claude.js';
@@ -10,8 +9,9 @@ import { createAdapter as minimax } from '../orchestration/adapters/minimax.js';
 import { createAdapter as opencode } from '../orchestration/adapters/opencode.js';
 import { createAdapter as fake } from '../orchestration/adapters/fake.js';
 import { findBypass, normalizeError, createLineParser } from '../orchestration/adapters/common.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-adapters-'));
+const tmp = makeTmp('v2-adapters-');
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const mk = (n) => { const d = path.join(tmp, n); fs.mkdirSync(d, { recursive: true }); return fs.realpathSync(d); };
 const binDir = mk('bin');

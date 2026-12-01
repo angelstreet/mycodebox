@@ -1,7 +1,7 @@
 // Pure parts of scripts/health-watch.js: thresholds, owner resolution, scratch eligibility, worktree class, debounce, event shape.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TMP_PREFIXES, cleanTmp, readInodes, DEFAULT_CONFIG, evalLoad, evaluate, findRunaways, resolveOwner, ownerLabel, scratchEligible, classifyWorktree, shouldWake, buildEvent, isStuckNodeTest, parsePs, scanWorktrees, worktreeIsLive, worktreeReport, runOptionalFixes, stripDeletedSuffix, readProcCwds, readProcFds, mergeTarget, parseWorktreePorcelain, configRepos, configRoots, readCpuPressure300 } from '../scripts/health-watch.js';
+import { cleanTmp, readInodes, DEFAULT_CONFIG, evalLoad, evaluate, findRunaways, resolveOwner, ownerLabel, scratchEligible, classifyWorktree, shouldWake, buildEvent, isStuckNodeTest, parsePs, scanWorktrees, worktreeIsLive, worktreeReport, runOptionalFixes, stripDeletedSuffix, readProcCwds, readProcFds, mergeTarget, parseWorktreePorcelain, configRepos, configRoots, readCpuPressure300 } from '../scripts/health-watch.js';
 
 const cfg = DEFAULT_CONFIG;
 const base = { diskPct: 50, diskFreeGB: 30, load1: 0.5, load5: 0.5, cores: 6, ramAvailPct: 50, runaways: [], stuck: [], defunct: 0 };
@@ -162,48 +162,91 @@ test('findTestLeftovers: orphaned test runs older than the limit, with their who
 });
 
 // ---- tmp auto-clean + inode check
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, utimesSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync, utimesSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { TMP_MARK, makeTmp, makeTmpAsync } from '../scripts/tmp-mark.js';
+import { PREFIX } from '../scripts/test-dashboard.js';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 
-test('TMP_PREFIXES covers every mkdtemp(join(tmpdir(), prefix)) in test/ and scripts/', () => {
-  const re = /mkdtemp(?:Sync)?\(\s*(?:path\.)?join\(\s*(?:os\.)?tmpdir\(\)\s*,\s*(['"`])([^'"`$]*)/g;
-  const found = new Set();
-  for (const d of ['test', 'scripts']) for (const f of readdirSync(new URL(`../${d}`, import.meta.url))) {
-    if (!/\.m?js$/.test(f)) continue;
-    for (const m of readFileSync(new URL(`../${d}/${f}`, import.meta.url), 'utf8').matchAll(re)) found.add(m[2]);
+// Every file under test/ and scripts/, sub-folders too, that makes a temp folder some other way than tmp-mark.js. The node call is
+// refused by name, so an aliased import or a call on `fs.promises` is seen as well as a plain one. Comment lines do not count.
+const RAW_TMP = new RegExp([`\\bmkd${'temp'}(Sync)?\\b`, `\\bmkdir(Sync)?\\(\\s*(path\\.)?(join|resolve)\\(\\s*(os\\.)?tmp${'dir'}\\(\\)`].join('|'));
+const RAW_TMP_PY = new RegExp(`\\bmkd${'temp'}\\b|\\bTemporary${'Directory'}\\b`);
+function rawTmpUses(root) {
+  const hits = []; let seen = 0;
+  for (const d of ['test', 'scripts']) for (const e of readdirSync(join(root, d), { recursive: true, withFileTypes: true })) {
+    const rel = relative(root, join(e.parentPath ?? e.path, e.name));
+    // python outside test/ is tooling, not a test
+    const re = /\.[cm]?[jt]s$/.test(rel) ? RAW_TMP : /^test\/.*\.py$/.test(rel) ? RAW_TMP_PY : null;
+    if (!e.isFile() || !re || rel === 'scripts/tmp-mark.js' || rel.includes('node_modules')) continue;
+    seen++;
+    readFileSync(join(root, rel), 'utf8').split('\n').forEach((line, i) => { if (!/^\s*(\/\/|#)/.test(line) && re.test(line)) hits.push(`${rel}:${i + 1}`); });
   }
-  // Enough to prove the scan still matches, not a fixed count: tests that create dirs via helpers-tmp.js
-  // contribute no mkdtemp prefix, so this shrinks as the leak fix lands.
-  assert.ok(found.size > 20, `scan only found ${found.size} prefixes; expected the regex to still match`);
-  const missing = [...found].filter((p) => !TMP_PREFIXES.some((q) => p.startsWith(q)));
-  assert.deepEqual(missing, [], 'add these prefixes to TMP_PREFIXES in scripts/health-watch.js');
+  return { hits, seen };
+}
+
+test('every temp folder of test/ and scripts/ is made with the shared mark (scripts/tmp-mark.js)', () => {
+  const { hits, seen } = rawTmpUses(fileURLToPath(new URL('..', import.meta.url)));
+  assert.ok(seen > 300, `the scan read only ${seen} files`);
+  assert.deepEqual(hits, [], 'make these with tmp() (test/helpers-tmp.js) or makeTmp / makeTmpAsync (scripts/tmp-mark.js), else the cleanup never removes them');
 });
 
-test('cleanTmp: removes only old, own, known-prefix real dirs; never follows symlinks; bounded', () => {
-  const root = mkdtempSync(join(homedir(), 'tmpclean-test-'));
+test('a new test folder cannot be missed: the other ways to make one are refused, and every shared way is cleaned', async () => {
+  const root = makeTmp('guard-');
+  try {
+    const call = `mkd${'temp'}`, td = `tmp${'dir'}()`;
+    const planted = {
+      'test/plain.test.js': `const d = ${call}Sync(join(${td}, 'brand-new-'));`,
+      'test/alias.test.js': `import { ${call}Sync as make } from 'node:fs';`,
+      'test/deep/nested/async.mjs': `const d = await fs.promises.${call}(base);`,
+      'test/fixed-name.test.js': `mkdirSync(path.join(os.${td}, 'brand-new'));`,
+      'scripts/new-harness.js': `const d = fs.${call}Sync(prefix);`,
+      'test/browser/new.py': `d = tempfile.${call}()`,
+      'test/ok.test.js': `// ${call} in a comment\nconst d = makeTmp('brand-new-');`,
+    };
+    for (const [f, text] of Object.entries(planted)) { mkdirSync(join(root, f, '..'), { recursive: true }); writeFileSync(join(root, f), `${text}\n`); }
+    assert.deepEqual(rawTmpUses(root).hits.sort(), Object.keys(planted).filter((f) => f !== 'test/ok.test.js').map((f) => `${f}:1`).sort());
+    // a name nobody has seen before, made each shared way, is removed once old; the same name without the mark stays
+    const box = join(root, 'box'); mkdirSync(box);
+    const made = [makeTmp('never-seen-', box), await makeTmpAsync('never-seen-async-', box)];
+    assert.ok(made.every((d) => basename(d).startsWith(TMP_MARK)));
+    mkdirSync(join(box, 'never-seen-unmarked'));
+    assert.equal(cleanTmp({ root: box, now: Date.now() + 3 * 3600e3 }).removed, 2);
+    assert.deepEqual(readdirSync(box), ['never-seen-unmarked']);
+    assert.ok(basename(tmp('never-seen-helper-')).startsWith(TMP_MARK), 'the tracked helper marks too');
+    assert.ok(PREFIX.startsWith(TMP_MARK), 'so does the test dashboard, which reaps by that prefix');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('cleanTmp: removes only old, own, marked real dirs; never follows symlinks; bounded', () => {
+  const root = makeTmp('tmpclean-test-', homedir());
   try {
     const now = Date.now(), old = new Date(now - 3 * 3600e3), fresh = new Date(now - 600e3);
     const mk = (name, t) => { const p = join(root, name); mkdirSync(join(p, 'sub'), { recursive: true }); writeFileSync(join(p, 'sub', 'f'), 'x'); utimesSync(p, t, t); return p; };
-    mk('cbs-old1', old); mk('cbs-old2', old); mk('cbs-fresh', fresh); mk('other-old', old);
-    writeFileSync(join(root, 'cbs-file'), 'x');
-    const victim = mk('victim', old);
-    symlinkSync(victim, join(root, 'cbs-link'));
+    const m = (name) => `${TMP_MARK}${name}`;
+    mk(m('old1'), old); mk(m('old2'), old); mk(m('fresh'), fresh);
+    // names the old prefix list matched, and the mark anywhere but at the start: not the cleanup's to remove
+    const kept = ['other-old', 'dd-old', 'tasks-old', 'cbs-old', 'gtr-old', `x-${TMP_MARK}old`, 'ghtmp', 'victim'];
+    for (const k of kept) mk(k, old);
+    writeFileSync(join(root, m('file')), 'x');
+    const victim = join(root, 'victim');
+    symlinkSync(victim, join(root, m('link')));
     const uid = process.getuid();
-    const r0 = cleanTmp({ root, uid: uid + 1, now, prefixes: ['cbs-'] });
+    const r0 = cleanTmp({ root, uid: uid + 1, now });
     assert.equal(r0.removed, 0, 'other owner untouched');
-    const r1 = cleanTmp({ root, uid, now, prefixes: ['cbs-'], maxRemovals: 1 });
+    const r1 = cleanTmp({ root, uid, now, maxRemovals: 1 });
     assert.deepEqual([r1.removed, r1.truncated], [1, true], 'bounded by count');
-    const r2 = cleanTmp({ root, uid, now, prefixes: ['cbs-'] });
+    const r2 = cleanTmp({ root, uid, now });
     assert.equal(r2.removed, 1);
-    assert.deepEqual(readdirSync(root).sort(), ['cbs-file', 'cbs-fresh', 'cbs-link', 'other-old', 'victim']);
+    assert.deepEqual(readdirSync(root).sort(), [m('file'), m('fresh'), m('link'), ...kept].sort());
     assert.ok(existsSync(join(victim, 'sub', 'f')), 'symlink target intact');
     // time budget: a clock that jumps stops the sweep without throwing
-    mk('cbs-old3', old);
-    let t = 0; const r3 = cleanTmp({ root, uid, now, prefixes: ['cbs-'], budgetMs: 10, clock: () => (t += 100) });
+    mk(m('old3'), old);
+    let t = 0; const r3 = cleanTmp({ root, uid, now, budgetMs: 10, clock: () => (t += 100) });
     assert.deepEqual([r3.removed, r3.truncated], [0, true]);
-    assert.equal(cleanTmp({ root, uid, now, prefixes: ['cbs-'], dryRun: true }).removed, 1);
-    assert.ok(existsSync(join(root, 'cbs-old3')), 'dry run deletes nothing');
+    assert.equal(cleanTmp({ root, uid, now, dryRun: true }).removed, 1);
+    assert.ok(existsSync(join(root, m('old3'))), 'dry run deletes nothing');
     assert.doesNotThrow(() => cleanTmp({ root: join(root, 'missing'), uid }));
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

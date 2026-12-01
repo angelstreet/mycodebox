@@ -3,12 +3,12 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { createGitInfo } from '../git-info.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
 
-const base = realpathSync(mkdtempSync(join(tmpdir(), 'git-info-')));
+const base = realpathSync(makeTmp('git-info-'));
 after(() => rmSync(base, { recursive: true, force: true }));
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C' };
 const sh = (cwd, ...a) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...a], { env });
