@@ -173,7 +173,7 @@ own branch and codebox missed it (2026-11-28). Run it once per task for parallel
 `claude --cloud "task"` in a terminal. From a phone or browser: claude.ai/code on the default login.
 
 From the dashboard (owner 2026-11-30): **New session > cloud** (Claude only) starts the same thing for the chosen project and model; the first
-message is the task (required; attached files stay on codebox and are refused), the name becomes the label, the project's current branch must be
+message is the task (required; an attached text file goes inside the message, 60 KB over all files, here and on a cloud card; pictures and other binaries are refused: the Claude program sends text only, `cloud-attach.js`), the name becomes the label, the project's current branch must be
 pushed as is. `POST /api/cloud-sessions` (`cloud-launch.js`) runs `cloud-start` and logs `by: dialog`, and the dashboard opens the new
 session's card. The hand-off to the lane is still by hand.
 

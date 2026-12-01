@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Text files can be sent to a cloud session (owner 2026-12-01)** — an attached text file (60 KB over all files) now goes inside the message, on a cloud card and in the first task of a new cloud session. Only files attached in codebox are read. Pictures and other binary files are still refused, with the reason: Claude's send command takes text only · area: dashboard, cloud
 - **MiniMax limit: nightly RTSP on Flash, fallback stops at the plan limit (2026-12-01 audit)** — the RTSP night ran on the heavy M3 model (1 673 calls in 7 days, one night 1 104) and now runs on Flash with a 120-call stop; the manager's AI fallback pauses 30 min on the first "usage limit reached" answer instead of hammering the plan. Report: docs/minimax-usage-audit-20261201.md · area: manager, rtsp-nightly
 - **Chat pictures open full screen and zoom (owner 2026-12-01)** — on a phone a screenshot in the reader was too small to read. A tap now opens it full screen: pinch or tap to zoom, drag to move; Back, Esc or × closes, and a button still opens it in a new tab. Shell cache `ghosty-shell-v252` · area: dashboard
 - **The Cloud list always gets its "open" button (2026-12-01)** — a list that loaded before the page knew the cards stayed without the button until reopened; it now redraws when a card appears · area: dashboard
