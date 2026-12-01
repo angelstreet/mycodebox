@@ -5663,8 +5663,15 @@ dk.tchip.onclick = openPicker;
 
 // The box grows with its text, up to 30% of the screen. Phones keep it on its own row (style.css), so the buttons never move.
 function autoGrow() {
-  els.sendInput.style.height = 'auto';
-  els.sendInput.style.height = `${Math.min(els.sendInput.scrollHeight, window.innerHeight * 0.3)}px`;
+  const el = els.sendInput;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.3)}px`;
+  // Typing a longer text: the target / size / mode controls on the left step aside and the box takes their room (owner 2026-12-01).
+  // In on a second line, out only when the box is empty (a send or a delete): no flicker as the wider box rewraps the text.
+  const dk = el.closest('.dock'); if (!dk) return;
+  const cs = getComputedStyle(el), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4;
+  const multi = el.scrollHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) > lh * 1.5;
+  if (multi) dk.classList.add('ml'); else if (!el.value) dk.classList.remove('ml');
 }
 
 // ----- new session -----
