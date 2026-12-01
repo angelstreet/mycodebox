@@ -39,3 +39,29 @@ About 1 650 M3 calls a week (rtsp-nightly) off the heavy model, about 16 to 20 f
 
 - The plan's real weights per model are inferred from two windows; MiniMax does not publish them. Next check: after tomorrow's 05:45 run on Flash, see whether the window still fills before 10:00.
 - Calls outside the ledger (Mac, other users of the key) were not measured.
+
+## Correction (2026-12-01, same day): the CoC player's own calls are the top consumer
+
+The ranking above covers only agent sessions, the rows in `usage-ledger.jsonl`. The Clash of Clans player calls MiniMax Flash once per step
+(a screenshot in, one tap out) and **none of those calls are in the ledger**. That is why the plan's limit was hit on 12-01 after only 308 ledgered
+calls, and why the "coc-daily session is 58 %" figure is a share of ledgered calls only, not of the plan.
+
+Source: `~/.local/share/vpt-coc-review/runs.jsonl` (one row per run: host, device, steps; steps = model calls), 2026-11-29 to 12-01. `scores.jsonl` shows
+46 to 77 runs and 1 400 to 2 500 steps a day since 11-24, so the player makes about 2 000 calls a day against about 600 for the coc-daily session.
+
+| Device (host) | Runs | Steps (calls) | Share | Cadence |
+|---|---|---|---|---|
+| S7 (vpt-pi1/device6) | 32 | 964 | 38 % | every 15 min |
+| Galaxy A57 (vpt-pi3) | 20 | 493 | 19 % | not in the `coc-run-lease` timers |
+| Galaxy Tab A11+ (vpt-mf1/device8) | 17 | 488 | 19 % | every 2 h (timer) |
+| Galaxy A52 (vpt-mf1/device7) | 21 | 379 | 15 % | hourly (:10) |
+| S21x "albin" (vpt-nipogi/device50) | 14 | 219 | 9 % | every 2 h (timer) |
+
+Waste: yes, in part. Five phones play, but the data the owner needs comes from a village or two; the S7 alone makes more than a third of all calls.
+
+Recommendation: keep **S21x + Galaxy Tab** (28 % of the steps: about 550 calls a day instead of about 2 000, a cut of about 70 %). Keeping three
+(adding the A52) cuts about 55 %. The manager filed the pause of S7, A57 and A52 with the owner (production schedules and the owner's bot data:
+not done by this audit). Nothing was paused here.
+
+Not verified: that the player's calls count against the same plan window as the sessions (the plan text says Flash is on the flat plan; the early limit hit
+fits it but is not proof). Next check: after the pause, compare the window's fill on a day with and without the three phones.
