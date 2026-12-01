@@ -163,7 +163,7 @@ import { createSuggestionSweep, SWEEP_START_MS } from './suggestion-sweep.js';
 import { CLOSE_WHY_MAX, createSuggestions, doneSince, markDone, recallNotice, createTypedLog, isOwnerTyped, answersOf, ambiguousAnswer, bareNumbersOk, plainSuggestionAsk, fromPerson } from './suggestions.js';
 import { permissionPrompt, answersConfirm, personOnlyRefusal } from './person-only.js';
 import { createManagerOwned, forManagerSession, forStarterSession, starterAskText, MANAGER_ACTOR, starterCloses } from './manager-owned.js';
-import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork } from './final-accept.js';
+import { createFinalAccept, isTaskActor, isTaskMessage, acceptHint, acceptedLine, unrecordedAnswerOf, unmuteOnReopen, laneAsksWork, acceptNoticeOf, shouldTellAccepted } from './final-accept.js';
 import { claimedElsewhere } from './handoff.js';
 import { createDoneCheck, testPaceMs, unacceptedBody, summaryModeOf, closingTextOf, DEFAULT_IGNORE_BRANCHES, shipOfferOf, unconfirmedStatusOf, waitingOnLeaseStatus, othersBranches } from './done-check.js';
 import { createLeftovers, pushableItems } from './done-leftovers.js';
@@ -4314,8 +4314,14 @@ async function handleHttp(req, res) {
       const body = await readJsonBody(req);
       if (typeof body.by !== 'string') throw httpError(400, 'by is required: "manager-agent" or "owner"');
       if (!remote.owns(session) && !(await sessionExists(session))) throw httpError(404, 'no such session');
-      const accepted = acceptFinal(session, actorOf(body), body.note);
+      const acceptBy = actorOf(body), already = finalAccept.has(session);
+      const accepted = acceptFinal(session, acceptBy, body.note);
       afterSend(session, () => noteReadyToClose(session));
+      // the session sees an answer to its request, not only a record it cannot read (final-accept.js acceptNoticeOf)
+      try {
+        const remoteSession = remote.owns(session) || String(session).startsWith('mac:');
+        if (shouldTellAccepted({ by: acceptBy, already, remote: remoteSession, draft: remoteSession ? false : await boxHasText(session), notify: body.notify })) await sendKeys(session, acceptNoticeOf(accepted), true, { by: acceptBy });
+      } catch (e) { console.error('[accept-final] notice not typed:', e.message); }
       return json(res, 200, { ok: true, session, accepted });
     } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
