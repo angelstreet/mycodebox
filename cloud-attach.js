@@ -6,13 +6,14 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
+export const CLOUD_PICTURE_MAX = 8_000;   // base64 per picture: the cloud session has to write the block into a file itself (25 KB it refused to retype, 2026-12-01)
 export const CLOUD_ATTACH_MAX = 60_000;   // bytes over all files: cloud-start passes the first message as one argument
 const MENTION = /(^|\s)(@?(\/(?!\/)[^\s@]*?\/\.ghosty\/(?:uploads|inputs)\/[^\s]+))/g;
 const PICTURE = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
 
-// Shrink a picture until its base64 fits `room` bytes: longest side 1000 px, then smaller, quality 70 down to 35. -> base64 string | null
+// Shrink a picture until its base64 fits `room` bytes: longest side 800 px down to 200, quality 50 down to 30. -> base64 string | null
 function shrinkPicture(real, room) {
-  for (const [side, q] of [[1000, 70], [1000, 50], [800, 50], [640, 45], [480, 40], [320, 35]]) {
+  for (const [side, q] of [[800, 50], [640, 45], [480, 40], [400, 35], [320, 35], [260, 30], [200, 30]]) {
     let out;
     try {
       out = execFileSync('convert', [`${real}[0]`, '-auto-orient', '-background', 'white', '-flatten', '-resize', `${side}x${side}>`, '-strip', '-quality', String(q), 'jpeg:-'], { maxBuffer: 8 << 20, timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -41,8 +42,8 @@ export function inlineAttachments(text, { home = homedir() } = {}) {
       if (!roots.includes(dirname(path)) || !roots.some((r) => { try { return dirname(real) === realpathSync(r); } catch { return false; } }) || !statSync(real).isFile()) throw new Error('outside');
       if (!picture && statSync(real).size > left) return { ok: false, error: `${name}: too large for a cloud message (${CLOUD_ATTACH_MAX / 1000} KB over all files)` };
       if (picture) {
-        const b64 = shrinkPicture(real, left - 400);
-        if (!b64) return { ok: false, error: `${name}: too large for a cloud message even shrunk (${CLOUD_ATTACH_MAX / 1000} KB over all files, pictures included). Use a smaller picture or fewer files` };
+        const b64 = shrinkPicture(real, Math.min(left - 400, CLOUD_PICTURE_MAX));
+        if (!b64) return { ok: false, error: `${name}: too large for a cloud message even shrunk to ${CLOUD_PICTURE_MAX / 1000} KB (the cloud session writes the picture out itself; ${CLOUD_ATTACH_MAX / 1000} KB over all files). Use a simpler picture or fewer files` };
         left -= b64.length + 400;
         found.set(path, name);
         const jpg = `/tmp/${name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/\.[^.]*$/, '')}.jpg`;

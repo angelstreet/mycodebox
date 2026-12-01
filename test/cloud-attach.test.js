@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { inlineAttachments, CLOUD_ATTACH_MAX } from '../cloud-attach.js';
+import { inlineAttachments, CLOUD_ATTACH_MAX, CLOUD_PICTURE_MAX } from '../cloud-attach.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
 function box(t) {
@@ -40,7 +40,7 @@ test('a picture is shrunk and goes in as a base64 block that decodes to a JPEG',
   const m = r.text.match(/<<'EOF_PICTURE'\n([\s\S]*?)\nEOF_PICTURE/);
   const jpg = Buffer.from(m[1].replace(/\n/g, ''), 'base64');
   assert.deepEqual([...jpg.subarray(0, 3)], [0xff, 0xd8, 0xff]);
-  assert.ok(r.text.length < CLOUD_ATTACH_MAX);
+  assert.ok(r.text.length < CLOUD_PICTURE_MAX + 1500);
   assert.match(r.text, /Read tool/);
 });
 

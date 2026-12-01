@@ -193,10 +193,12 @@ for anyone signed in to another of the logins).
   priority or pause. Same as a `mac:` card.
 - **Text only, pictures as text.** A message goes to the session through `claude -p --cloud <id>` (stdin): the Claude program sends text only. The VM
   cannot read a file on codebox, so an attached text file goes inside the message (60 KB over all files). A picture is shrunk on codebox
-  (ImageMagick `convert`: longest side 1000 px, then smaller steps, JPEG quality 70 down to 35) and goes in as a base64 block with one line
-  telling the session to `base64 -d` it to `/tmp/<name>.jpg` and open it with its Read tool. Pictures share the 60 KB cap; one that
-  does not fit even at 320 px is refused with that reason. Nothing writes to the Claude account outside `claude` itself (no sign-in token
-  use). Other binaries are refused. A long paste is sent as text, not as a file.
+  (ImageMagick `convert`: longest side 800 px, then smaller steps down to 200 px, JPEG quality 50 down to 30) until its base64 is at most
+  8 KB (`CLOUD_PICTURE_MAX`), and goes in as a base64 block with one line telling the session to `base64 -d` it to `/tmp/<name>.jpg`
+  and open it with its Read tool. The cap is low on purpose: the cloud session has to write the block into a file itself, and it
+  refused to retype 25 KB (2026-12-01); at 8 KB it did and read the picture (proof: zz-pic-test8). So a picture arrives small (fine for
+  a layout, a colour or a big word, not for small print). Pictures share the 60 KB cap; one that does not fit at 200 px is refused with
+  that reason. Nothing writes to the Claude account outside `claude` itself (no sign-in token use). Other binaries are refused. A long paste is sent as text, not as a file.
 - **Remove** takes the card off this dashboard only; the session stays on the Claude account.
 - **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.
 
