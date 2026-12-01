@@ -39,7 +39,7 @@ export function withoutCommandList(pane) {
   return box?.far ? lines.slice(0, box.bottom + 1).join('\n') : pane;
 }
 // -> { text, prompt: the box's first row as drawn (colour codes removed), shell, bottom, far } or null
-function liveBox(rawLines) {
+export function liveBox(rawLines) {
   const plain = rawLines.map((l) => stripAnsi(l).replace(/\s+$/, ''));
   while (plain.length && !plain[plain.length - 1]) plain.pop();
   const rules = [];

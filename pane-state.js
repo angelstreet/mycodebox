@@ -2,6 +2,8 @@
 // subagents spin under a hand-over STATUS turn. Pure, so the stop rules are tested directly (test/pane-state.test.js); the later idle -> done
 // guess (turn markers, the done clock) stays in server.js.
 import { stoppedBehindAgents } from './stall.js';
+import { liveBox } from './send-journal.js';
+import { codexBoxStart } from './codex-pane.js';
 
 // Explicit permission / question prompts only; tested against the LAST lines.
 export const WAIT_RE = /Do you want to |Would you like to (?:proceed|allow|run)|^\W*(?:1\.\s*)?Yes,? (?:allow|and|proceed)|^\s*[❯>›]\s*1\.\s*Yes\b|\(y\/n\)|\[y\/n\]|\(y\/N\)|\[Y\/n\]|Allow (?:command|this|once|always)|Allow\?|Approve\?|Esc to cancel|Enter to confirm|Press Enter to (?:continue|confirm|approve)|Run this command\?|Apply (?:this )?(?:patch|changes)\?|Proceed\?/i;
@@ -10,10 +12,34 @@ export const WORK_RE = /esc to interrupt|ctrl\+c to interrupt|Working \(|Thinkin
 export const WORKING_HOLD_MS = 4000;   // a pane that changed this recently still reads as working
 
 const TRIM_RE = /^[\s│┃|╭╰─╮╯>❯›]+|[\s│┃|╮╯]+$/g;
+// A reply that quotes a prompt ('If it still shows "Press Enter to continue", ...') asks nothing: a match that starts inside quotes or
+// backticks does not count. An opening quote left open counts too (the quote wraps onto the next row).
+const WAIT_ALL = new RegExp(WAIT_RE.source, 'gi');
+const quotedAt = (line, at) => {
+  const before = line.slice(0, at);
+  return before.split('"').length % 2 === 0 || before.split('`').length % 2 === 0 || before.lastIndexOf('“') > before.lastIndexOf('”');
+};
+const asksOn = (line) => [...line.matchAll(WAIT_ALL)].some((m) => !quotedAt(line, m.index));
+
+// Claude and Codex draw a dialog IN PLACE of their input box: with the box on screen, all above it is conversation, however it is worded
+// (owner 2026-12-01: a finished reply quoting a login screen turned the row red). -> the rows a dialog could be on: those under the box,
+// else all. A menu cursor between two rules ("❯ 1. Yes") is not the box. MiniMax keeps every row: its dialogs' layout is not established.
+export function dialogRows(lines, agent) {
+  if (agent === 'claude') {
+    const box = liveBox(lines);
+    if (box && /^[❯!](?:\s|$)/.test(box.prompt) && !/^\d+\.\s/.test(box.text)) return lines.slice(box.bottom + 1);
+  } else if (agent === 'codex') {
+    const top = codexBoxStart(lines);
+    const i = top < 0 ? -1 : lines.findIndex((l, n) => n >= top && /^›(?:\s|$)/.test(l));
+    if (i >= 0 && !/^›\s*\d+\.\s/.test(lines[i])) return lines.slice(i + 1);
+  }
+  return lines;
+}
+
 export function findWaitReason(lines) {
   let idx = -1;
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (WAIT_RE.test(lines[i])) { idx = i; break; }
+    if (asksOn(lines[i])) { idx = i; break; }
   }
   if (idx < 0) return null;
   for (let i = idx; i >= Math.max(0, idx - 6); i--) {
@@ -31,7 +57,7 @@ export function findWaitReason(lines) {
 export function liveState({ offline, agent, tail, changeAt = 0, now, reportedWait = () => null, handedTurn = () => null, runningAgents = () => 0 }) {
   const out = { state: 'idle', waitReason: null, spinning: false, behindAgents: false, doneGuess: null };
   if (offline) { out.state = 'offline'; return out; }
-  if (agent !== 'bash' && (out.waitReason = findWaitReason(tail)) !== null) { out.state = 'waiting'; return out; }
+  if (agent !== 'bash' && (out.waitReason = findWaitReason(dialogRows(tail, agent))) !== null) { out.state = 'waiting'; return out; }
   // Claude with a live reporter: a permission request / notification it reported still stands (the pane has been still since)
   // even when the pane regex above missed it.
   const rw = agent === 'claude' ? reportedWait() : null;
