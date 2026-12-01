@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Older everyday-word suggestions are checked again** — when the plain-words check gets stricter, a saved text it now refuses is rewritten (3 tries; after that the row shows the original and says it was not simplified) · area: needs-you
+
 - **Suggestions are in everyday words sooner, with fewer technical terms left in** — a new row is rewritten as soon as it joins your list (also an approval for a Mac session), and waiting ones about 30 s after a dashboard restart; the check now also refuses plurals such as "GPUs" or "PNGs", and "ffmpeg", "ADB" and "H264" · area: needs-you
 
 - **A manager message sent the instant a session stops is checked too** — a message to a session that just ended "done" with open items could be typed without saying whether it accepts the result, because the dashboard's status was one check behind. · area: sessions
