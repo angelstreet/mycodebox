@@ -1357,7 +1357,7 @@ carry `worktree: true` and the dialog hides them), without tmp*, scratchpad or h
 without picking it. Starred projects are listed first, then recently used ones, then the rest by name. They are `favDirs` in
 `layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
 Compact on a phone (owner 2026-12-01): the models stay on one line and, at 720 px or less, drop the `gpt-` / `MiniMax-` prefix (the tooltip keeps the full name).
-**Cloud** (Claude only) is a tick box under the models; ticked, the create button reads "start in cloud", the priority button is greyed out and the first message is the task ([CLOUD.md](CLOUD.md)).
+**cloud** (Claude only) is a dark tick box under the models; ticked, the create button reads "start in cloud", the priority button is greyed out and the first message is the task ([CLOUD.md](CLOUD.md)).
 
 **Project of a session** (owner 2026-11-12). A session is grouped and filtered by the git project of its pane's folder; one in no
 repo belongs to virtualpytest (it used to show its agent name, which read as a fake "claude" project), and the GitHub name
