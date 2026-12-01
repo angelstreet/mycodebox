@@ -1181,7 +1181,8 @@ def main(argv):
     # The night's history section (owner 2026-12-01): the night writes it, so the history never needs a manual
     # backfill (it was missing four nights in a row).
     os.makedirs(STATE, exist_ok=True)
-    night_path = os.path.join(STATE, f'night-{day}.md')
+    # the section follows the report's name: a dry run never overwrites the live night's section
+    night_path = report_path(day, mode).replace('report-', 'night-').replace('.json', '.md')
     with open(night_path, 'w', encoding='utf-8') as f:
         f.write(night_section(rep, day) + '\n')
     print(f"the night's history section: {night_path}")
