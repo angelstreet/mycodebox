@@ -791,6 +791,7 @@ body{ display:flex; flex-direction:column; }
   background:var(--bg-3); color:var(--ink); border:1px solid var(--line); text-align:left; font-size:13px;
 }
 .prow-s.on{ border-color:var(--accent); }
+.pick-grp{ color:var(--ink-3); font-size:11px; letter-spacing:.12em; text-transform:uppercase; padding:6px 2px 4px; }
 .prow-s .pn{ flex:1; min-width:0; display:flex; flex-direction:column; }
 .prow-s .pn b{ font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .prow-s .pn small{ color:var(--ink-3); font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -2042,6 +2043,8 @@ body.side-docked #tabs{ display:none; }
 .session-list li.grp .grow{ flex:1; }
 .session-list li.grp .gx{ background:transparent; border:0; color:var(--ink-3); padding:2px; display:inline-flex; opacity:0; }
 .session-list li.grp:hover .gx{ opacity:1; }
+/* touch: the invisible x still took taps and removed the group unasked, and a tap's sticky hover showed it (owner 2026-12-01) */
+@media (hover:none){ .session-list li.grp .gx{ display:none; } }
 .session-list li .edit.pin{ opacity:0; } .session-list li:hover .edit.pin{ opacity:1; }
 .session-list li.pinned .edit.pin{ opacity:1; color:var(--accent); }
 .session-list li[draggable="true"]{ cursor:grab; }

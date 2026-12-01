@@ -6,6 +6,9 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The Cloud list always gets its "open" button (2026-12-01)** — a list that loaded before the page knew the cards stayed without the button until reopened; it now redraws when a card appears · area: dashboard
+- **No hidden "remove group" button on touch screens (owner 2026-12-01)** — in the phone side panel a hand-made group's header had an invisible × that a tap made visible, and a tap on it removed the group with no question. It is now shown only where there is a mouse · area: dashboard
+- **"Send to" shows pinned sessions first (owner 2026-12-01).** The session selector under the message box now opens with a Pinned group, in the side panel's order; the other sessions follow, sorted by need as before.
 - **Cloud sessions open inside the dashboard** — tapping one jumped to claude.ai and could end on "This session couldn't be found". It is now a normal card: you read the conversation, send it messages and see whether it is working, without leaving the dashboard. · area: cloud
 - **Mac sessions are visible again in the phone's session list** — the separate Cloud list took half the drawer and pushed them out of sight. · area: dashboard
 - **On a phone, send, mic and attach stay beside the session selector** — they used to sit beside the text box and jump up once a message grew past one line. · area: dashboard

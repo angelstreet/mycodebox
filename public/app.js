@@ -1149,6 +1149,7 @@ function connectStatus() {
 
 function onStatus() {
   state.statusAt = Date.now();
+  state.cloudViewSync?.();
   // Session set comes from the status keys; keep our stable order.
   const names = Object.keys(state.status);
   const known = state.sessions.map((s) => s.name);
@@ -5004,8 +5005,11 @@ async function openCloudView() {
     body.closest('.sheet').classList.add('history');
     foot.classList.remove('hidden');
     foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
-    let data = null;
-    const paint = () => { body.innerHTML = data ? cv.viewHtml(data, { now: Date.now(), cardOf: cloudNameOf }) : '<div class="sheet-empty">loading…</div>'; };
+    let data = null, shownCards = '';
+    const cardsNow = () => (data?.sessions || []).map((c) => (c.url && cloudNameOf(c.url)) || '').join(',');
+    const paint = () => { shownCards = cardsNow(); body.innerHTML = data ? cv.viewHtml(data, { now: Date.now(), cardOf: cloudNameOf }) : '<div class="sheet-empty">loading…</div>'; };
+    // the list can arrive before the status knows the cards: redraw then, or a row stays without its "open" button
+    state.cloudViewSync = () => { if (!body.isConnected) state.cloudViewSync = null; else if (data && cardsNow() !== shownCards) paint(); };
     const load = async () => {
       try { const r = await fetch('/api/cloud-sessions'); data = await r.json(); } catch (e) { data = { ok: false, error: `cloud sessions unavailable: ${e.message}` }; }
       if (body.isConnected) paint();
@@ -5586,14 +5590,21 @@ function openPicker() {
     };
     const draw = () => {
       titleEl.textContent = dock.multi ? `Send to · ${dock.sel.size} selected` : 'Send to';
-      api.body.innerHTML = matches().map((s) => {
+      // pinned sessions lead, in the side panel's order (owner 2026-12-01: "i should see pin session here"); the rest stay sorted by need
+      const found = matches(), hit = new Set(found.map((s) => s.name));
+      const pins = state.sessions.filter((s) => hit.has(s.name) && state.layout.pins.includes(s.name));
+      const rest = found.filter((s) => !state.layout.pins.includes(s.name));
+      const head = (t, list) => (pins.length && list.length ? `<div class="pick-grp">${t}</div>` : '');
+      const row = (s) => {
         const n = s.name, on = dock.multi ? dock.sel.has(n) : n === state.active;
         const rb = repoBranch(n);
         return `<button class="prow-s${on ? ' on' : ''}" data-n="${escapeHtml(n)}">${agentDotHtml(n)}
           <span class="pn"><b>${escapeHtml(displayName(n))}</b>${rb ? `<small>${escapeHtml(rb)}</small>` : ''}</span>
           <span class="state ${listStateOf(n)}"><i class="dot ${listStateOf(n)}"></i>${escapeHtml(listStateOf(n) === 'waiting' ? STATE_LABEL.waiting : stateText(n).split(' ')[0])}</span>
           ${dock.multi ? `<span class="chk">${on ? '✓' : ''}</span>` : ''}</button>`;
-      }).join('') || `<div class="sheet-empty">${q ? 'no sessions match.' : 'no sessions'}</div>`;
+      };
+      api.body.innerHTML = head('Pinned', pins) + pins.map(row).join('') + head('Other', rest) + rest.map(row).join('')
+        || `<div class="sheet-empty">${q ? 'no sessions match.' : 'no sessions'}</div>`;
     };
     searchEl.addEventListener('input', () => { q = searchEl.value; draw(); });
     draw();
