@@ -244,6 +244,15 @@ prints a line per device (`a/v drift: vpt-lenovo5/DEVICE1 - the offset is 6591.3
 night`). A rate needs two measurements, so there is none on the first night, and a device whose offset was not read
 last night has none either. A growing rate points at the capture side: it republishes with a delay that grows.
 
+**The warning before the tile goes black (owner, 2026-12-01).** The offset was read for every capture, but the night
+only spoke about it once the tile was already black. The report now carries a **`drift` block** that names the devices
+whose drift is heading for a black tile: an offset above `RTSP_AV_WARN_SECONDS` (0.5 s, well above the +0.016 s of mux
+jitter) or a distance that grows faster than `RTSP_AV_WARN_RATE_SPH` (5 s/h, so it crosses the 1 s drift line inside the
+night). Such a row carries the warning in its `note` field (*"warn: the host's republished segment carries the audio
+0.600 s behind the video: the tile reads black once the two are more than 1 s apart"*) and the night prints it
+(`a/v drift warning: 1 device(s) drift before their tile goes black`). The fault is still the capture side's and
+nothing is still changed: the warning says it early, it does not repair it.
+
 ### The browser layer: what the app really shows (owner, 2026-11-27)
 
 `rtsp_replace.py --tiles` (or `RTSP_TILE_SWEEP=on`) opens every tile of the device-control grid **once** in a headless

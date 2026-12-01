@@ -43,6 +43,12 @@ TILE_RECHECK = int(os.environ.get('RTSP_TILE_RECHECK_SECONDS', '120'))
 # this many seconds apart on the timeline (bug-c54ea30f on BFM2: the audio 5572 s away from the video). Below it,
 # the offset is mux jitter and says nothing (TV3V measured +0.016 s on 2026-11-27 while it played).
 AV_DRIFT_SECONDS = float(os.environ.get('RTSP_AV_DRIFT_SECONDS', '1'))
+# The early warning (owner 2026-12-01: the drift is caught before the tile goes black). Below 1 s the offset is mux
+# jitter (TV3V measured +0.016 s on 2026-11-27 while it played), so the warning starts well above that. A drift
+# that grows faster than the rate line crosses the 1 s line inside the night.
+AV_WARN_SECONDS = float(os.environ.get('RTSP_AV_WARN_SECONDS', '0.5'))
+AV_WARN_RATE = float(os.environ.get('RTSP_AV_WARN_RATE_SPH', '5'))
+# The empty-slot proposals rotate (owner 2026-12-01): the same five channels were proposed every night, so the
 AGENT = 'codebox:rtsp-nightly'
 
 
@@ -440,6 +446,11 @@ def run(mode, timeout=10, tiles=False):
             if rate is not None:
                 av['rate'] = rate
         drift = bool(av) and abs(av['offset']) >= AV_DRIFT_SECONDS
+        # The early warning (owner 2026-12-01): a drift that is close to the line, or that grows fast, is named
+        # while the tile still plays: the owner hears it before the black tile, not after it.
+        warn = bool(av) and av.get('offset') is not None and (
+            abs(av['offset']) >= AV_WARN_SECONDS
+            or (av.get('rate') is not None and abs(av['rate']) >= AV_WARN_RATE))
         file_black = src_ok and cap['capture'] == 'black' and e['kind'] == 'file'
         if src_ok and cap['capture'] == 'black' and e['kind'] == 'hls':
             # Judge the channel over a WINDOW of frames, not on its first frame (2026-11-14): the first frame of a
@@ -599,6 +610,9 @@ def run(mode, timeout=10, tiles=False):
                     deferred.append((e, s, row))
                 elif outcome == 'replaced':
                     installed.append((e, s, row))
+        if warn and row.get('action') == 'none':
+            # A drifting tile that still plays: the note says it before it goes black (owner 2026-12-01).
+            row['note'] = ((row.get('note') + '; ') if row.get('note') else '') + drift_note(av)
         rows.append(row)
         journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     # The night is over: retry the repairs the host lease blocked, with the long wait.
@@ -660,7 +674,7 @@ def run(mode, timeout=10, tiles=False):
         for e, s, row in installed:
             journal({'event': 'check', 'host': row['host'], 'device': row['device'], 'kind': row['kind'], 'status': row['status'], 'capture': row.get('capture'), 'luma': row.get('luma'), 'action': row['action'], 'note': row.get('note'), 'source': row['source']})
     return {'mode': mode, 'streams': rows, 'errors': errors, 'hosts': hosts, 'pool': pool_state, 'tiles': tiles_block,
-            'suggestions': suggestions,
+            'suggestions': suggestions, 'drift': drift_warnings(rows),
             'delta': delta_since_last_night(rows, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'))}
 
 
@@ -782,6 +796,48 @@ def av_drift_rate(now, was, hours):
     return round((now - was) / hours, 1)
 
 
+def drift_note(av):
+    """-> the sentence a drifting row carries: the capture side republishes the audio off the video."""
+    off = av['offset']
+    rate = av.get('rate')
+    s = (f"warn: the host's republished segment carries the audio {abs(off):.3f} s "
+         f"{'behind' if off > 0 else 'ahead of'} the video")
+    if rate is not None:
+        s += f", and the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night"
+    return s + (f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart"
+                " (the browser's player cannot sync them)")
+
+
+def drift_warnings(rows):
+    """-> the devices whose A/V drift is heading for a black tile, before it is black (owner 2026-12-01).
+
+    The night already reads the offset of every capture; this says which of them are drifting, so the owner hears it
+    while the tile still plays instead of after it went black. A device is warned when its offset is already above
+    the warning line, or when it grows faster than the rate line (it crosses the drift line inside the night)."""
+    devices = []
+    for r in rows or []:
+        av = r.get('av') or {}
+        off = av.get('offset')
+        if off is None:
+            continue
+        rate = av.get('rate')
+        near = abs(off) >= AV_WARN_SECONDS
+        fast = rate is not None and abs(rate) >= AV_WARN_RATE
+        if not (near or fast):
+            continue
+        why = []
+        if near:
+            why.append(f"the audio and the video sit {abs(off):.3f} s apart")
+        if fast:
+            why.append(f"the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night")
+        devices.append({'host': r.get('host'), 'device': r.get('device'), 'name': r.get('name'),
+                        'offset': off, 'rate': rate,
+                        'warning': ('the host republishes the audio off the video: ' + ' and '.join(why)
+                                    + f": the tile reads black once the two are more than {AV_DRIFT_SECONDS:g} s apart")})
+    return {'count': len(devices), 'offset_threshold': AV_WARN_SECONDS, 'rate_threshold_sph': AV_WARN_RATE,
+            'drift_threshold': AV_DRIFT_SECONDS, 'devices': devices}
+
+
 def delta_since_last_night(rows, today):
     """What changed since the last night: the devices that became black, that recovered, that stay black, and the
     ones whose own player in the app stopped (or started) playing. The nightly session reads a table of a hundred
@@ -894,6 +950,12 @@ def main(argv):
         if av.get('rate') is not None and abs(av['rate']) >= 1:
             print(f"a/v drift: {r['host']}/{r['device']} - the offset is {av['offset']:.3f} s and"
                   f" {'grows' if av['rate'] > 0 else 'shrinks'} {abs(av['rate']):.1f} s/h since the last night")
+    # The early warning (owner 2026-12-01): the drift that is heading for a black tile, said while it still plays.
+    dw = rep.get('drift') or {}
+    if dw.get('count'):
+        print(f"a/v drift warning: {dw['count']} device(s) drift before their tile goes black")
+        for d in dw.get('devices') or []:
+            print(f"  {d['host']}/{d['device']} - {d['warning']}")
     tb = rep.get('tiles') or {}
     # The cards that carry no live player (a drone, a PC screen) are named apart: they are not stream tiles.
     extra = (f", {tb.get('no_video', 0)} card(s) without a live player (not stream tiles)"

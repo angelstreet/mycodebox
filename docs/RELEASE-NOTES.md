@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The nightly RTSP night warns about a drifting tile before it goes black (owner 2026-12-01)** — the night already measured how far the host's audio and video sit apart; it now names the devices that are heading for a black tile (over 0.5 s apart, or growing faster than 5 s/h) while the tile still plays, so the drift is heard days before the black picture · area: rtsp-nightly
 - **A cloud start no longer offers a folder that cannot work (owner 2026-12-01)** — the project list showed a "mycodebox" that was the deploy lane's own copy; it is never on a branch, so every cloud start from it failed with a git message. It is hidden, the real mycodebox folder is listed under that name, and a folder with no branch now says so in plain words · area: sessions
 - **"Open" on a Needs-you item goes to where the question was asked (owner 2026-12-01)** — it showed the chat wherever it was last scrolled. It now puts the message that first names the question at the top, so what led to it is right there; a stop with no filed question opens at the start of its last reply. In the phone popup the title of a manager question opens it too · area: dashboard
 - **OpenCode can be picked for a new session (owner 2026-12-01)** — the new session window has OpenCode with four free OpenRouter models from four different companies, one preselected; paid models are refused. The session shows working / idle like the others. Free providers may keep what is sent to them · area: sessions

@@ -1182,3 +1182,38 @@ test('the report says what changed since the last night', async () => {
   assert.equal(rep.delta.changed_rows, 2);
   assert.match(r.stdout, /since report-\d{4}-\d{2}-\d{2}\.json: 1 newly black, 1 recovered, 0 still black/, r.stdout);
 });
+
+test('the night warns about a drift before the tile goes black (owner 2026-12-01)', async () => {
+  // The capture side republishes the audio off the video: the browser's player cannot sync two streams that are
+  // apart, so the tile reads black when they are more than a second apart. The night reads the offset of every
+  // capture, so it can say "this one is drifting" while the tile still plays: the owner hears it days early.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  // 0.6 s apart: above the warning line (0.5 s), below the drift line (1 s): the tile plays, the drift is warned about.
+  const ffprobe = sh(dir, 'ffprobe-warn', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.600000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  const r = await py(REPLACE, [], E);
+  const day = new Date().toISOString().slice(0, 10);
+  const rep = JSON.parse(readFileSync(path.join(w.state, 'rtsp-nightly', `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.drift.count, 1, `the drift is warned about: ${JSON.stringify(rep.drift)}`);
+  assert.equal(rep.drift.devices[0].device, 'DEVICE1');
+  assert.match(rep.drift.devices[0].warning, /the audio and the video sit 0\.600 s apart/, rep.drift.devices[0].warning);
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.match(one.note, /warn: the host's republished segment carries the audio 0\.600 s/, one.note);
+  assert.match(r.stdout, /a\/v drift warning: 1 device\(s\) drift before their tile goes black/, r.stdout);
+});
+
+test('a healthy capture is not warned about: the offset of mux jitter says nothing', async () => {
+  // TV3V measured +0.016 s on 2026-11-27 while it played: below the warning line, so the night says nothing.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const ffprobe = sh(dir, 'ffprobe-jitter', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.016000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  await py(REPLACE, [], E);
+  const day = new Date().toISOString().slice(0, 10);
+  const rep = JSON.parse(readFileSync(path.join(w.state, 'rtsp-nightly', `report-${day}.json`), 'utf8'));
+  w.close();
+  assert.equal(rep.drift.count, 0, `mux jitter is not a drift: ${JSON.stringify(rep.drift)}`);
+});
+
