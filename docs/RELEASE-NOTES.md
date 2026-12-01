@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A health report no longer holds a secret of a process command line** — the process tables of the report, the manager alert and the log line are masked before they are written, so a token that came as a JSON argument (`{"token": "..."}`), as a flag (`--api-key=...`) or as an environment assignment (`TOKEN=...`) is gone from the report, and the report of 2026-12-01 was masked in place · area: harness
+
 - **Fewer random test failures, and one more crash leftover is cleaned up** — the stand-in agents of six more server tests take a message of several lines as one turn (one shared helper), every changed-only test run now includes the tmux cleanup check, and the folder the dashboard makes to start a cloud session carries the cleanup mark, so the health watch removes one a crash left · area: tests
 
 - **Two tests that could turn the check after a deploy red are fixed** — the accepted-result test no longer lets a late multi-line message run over the step it checks (its stand-in agent takes one message as one turn and the test waits for it to go quiet), and the suggestion-sweep test ends its private tmux server when a run is cut off · area: tests
