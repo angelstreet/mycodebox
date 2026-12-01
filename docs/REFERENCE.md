@@ -315,7 +315,7 @@ manager ignored a dozen Mac asks for a day because an old title said "cannot ans
 | case | what it is | would answer / escalation |
 |---|---|---|
 | `stopped_short` | the agent says what it will do next ("I'll start adding X", "Next I'll ...", "Once it is built I'll rerun ...") and stops, no question, no blocker (a wait, "I'm stopping here", "say the word", a running background job all rule it out) | "Yes, continue." (auto case, off by default) |
-| `waiting_deploy` | waiting for leases, live runs or a go-ahead to deploy / restart | never answered; escalated "deploy waiting — queue it (Phase 7)"; the log record carries `deployHint: {scope?, ref?}` (`--host` / `--server` / `--frontend`, `update_core <ref>`, `main`) |
+| `waiting_deploy` | waiting for leases, live runs or a go-ahead to deploy / restart; also the rules' fallback for any other `STATUS: waiting` line, so the row, the reason and the manager item say "deploy" only when the line names one (`public/platforms.js` `saysDeploy`) | never answered; escalated "deploy waiting — queue it (Phase 7)"; the log record carries `deployHint: {scope?, ref?}` (`--host` / `--server` / `--frontend`, `update_core <ref>`, `main`) |
 | `owner_action` | the agent asks the owner for a small manual thing (reload a page, plug a device, press a button, check the phone) | never answered; escalated "needs you: <short action>" |
 
 Any finished-turn stall also carries `no_status`: the closing text (the agent's own words, not tool
@@ -1478,9 +1478,12 @@ decision source). A reported turn with background work in flight and no hand-ove
 escalated or answered. The pane is still read for the owner's unsent draft and for waiting menus / permission dialogs.
 
 **What counts as a prompt on the screen** (`pane-state.js`, 2026-12-01: a reply quoting a login's "Press Enter to continue" turned a row
-red, and the `waiting` state skipped its `STATUS: waiting` line). Claude and Codex draw a dialog in place of their input box, so while that box
-is drawn only the rows under it are matched (`dialogRows`; a menu cursor between two rules is not the box). On every agent a phrase that starts
-inside quotes or backticks does not count. MiniMax rows are all still matched, so an unquoted prompt phrase in its reply can still read `waiting`.
+red, and the `waiting` state skipped its `STATUS: waiting` line). Claude, Codex and MiniMax draw a dialog in place of their input box, so while that
+box is drawn only the rows under it are matched (`dialogRows`; a menu cursor between two rules is not the box). MiniMax's box is a `›` row between
+two rules with one status bar under it; that bar is not matched either, since it holds the session title. On every agent a phrase that starts
+inside quotes or backticks does not count. MiniMax's dialogs (checked on `mcode` 0.6.3: file-write and command approval, its question dialog, the
+permission-mode picker) are recognised by their key hints (`Enter confirm · Esc deny`, `1-3 select · Enter send · Esc cancel`), whatever their
+question says; the reason shown is the box's own question line. The mode picker's hint (`Enter apply`) reads `waiting` too.
 A Claude permission request the reporter heard still stands whatever the screen rows say.
 
 **A hand-over line outranks every background count** (owner 2026-11-26): a turn that ends on `STATUS: done`, `needs-owner`, `needs-manager`,

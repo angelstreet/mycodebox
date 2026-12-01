@@ -177,7 +177,7 @@ import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
 import { checksSkip, noticeSkip, itemSession, managerSkip, managerSkipEvent } from './check-guard.js';
-import { machinesOf, holdingsOf, deployWaitOf, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
+import { machinesOf, holdingsOf, deployWaitOf, saysDeploy, agentSession, agentSessionCandidates, holderSession } from './public/platforms.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -4988,7 +4988,7 @@ server.listen(PORT, HOST, async () => {
       const key = it.kind === 'manager-item' ? `${it.session}:needs-manager` : it.kind === 'deploy' ? `deploy:${String(it.id || 'ask').replace(/[^\w-]/g, '').slice(0, 24)}:manager-item` : it.kind === 'fix' ? 'lease:manager-fix' : 'lease:manager-item';
       const hint = ` [${acceptHint(it.session)} or "accept_final":true on your send; a typed OK records nothing]`;   // the manager reads the exact call with the ask: a decision only typed is not recorded
       const body = it.kind === 'manager-item' ? `${`${it.session} needs the manager: ${it.question || it.reason}`.slice(0, 300 - hint.length)}${hint}`
-        : `${it.session} ${it.case === 'waiting_deploy' ? 'waits for a deploy' : 'asks'}: ${it.question || it.reason}`.slice(0, 300);
+        : `${it.session} ${it.case !== 'waiting_deploy' ? 'asks' : saysDeploy(it) ? 'waits for a deploy' : 'is waiting'}: ${it.question || it.reason}`.slice(0, 300);
       // a wait the lease queue or the deploy runner resolves on its own (a live ticket, a running deploy) is journaled, never a wake
       // (owner 2026-10-31); the lease watchdog (lease-nudge.js) tells the session about a free equivalent
       const resolvable = (it.kind === 'lease' || it.kind === 'deploy')
@@ -5002,7 +5002,7 @@ server.listen(PORT, HOST, async () => {
           .catch((e) => console.error('[manager-item]', e.message));
         return;
       }
-      managerEvents.record({ key, title: `${it.session}: ${it.kind === 'manager-item' ? 'needs the manager' : `${it.kind} stop for the manager`}`, body: it.kind === 'manager-item' && managerOwned(it.session) ? managerAskBody(it.session, it.question || it.reason) : body, url: `/?s=${encodeURIComponent(it.session)}`, priority: 'default', session: it.session })
+      managerEvents.record({ key, title: `${it.session}: ${it.kind === 'manager-item' ? 'needs the manager' : `${it.case === 'waiting_deploy' && !saysDeploy(it) ? 'waiting' : it.kind} stop for the manager`}`, body: it.kind === 'manager-item' && managerOwned(it.session) ? managerAskBody(it.session, it.question || it.reason) : body, url: `/?s=${encodeURIComponent(it.session)}`, priority: 'default', session: it.session })
         .catch((e) => console.error('[manager-item]', e.message));
     },
   });

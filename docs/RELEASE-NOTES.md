@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **MiniMax sessions turn red only for their real dialogs, and a wait is no longer called a deploy wait by default** — words in a MiniMax reply or typed draft no longer read as a prompt, its file-write approval and question dialogs are now detected, and a session waiting on a time, a quota or its own job is no longer shown as waiting on a deploy · area: dashboard
+
 - **A reply that only quotes a prompt no longer turns a session red** — a Claude or Codex session whose input box is on screen is not read as waiting on words in its reply, and a quoted prompt phrase never counts, so its closing STATUS line is read again. Real prompt screens are detected as before. · area: dashboard
 
 - **The top boxes show device names, and your own approvals leave the Suggestions box** — a device id inside a job's title or a purpose line now reads as the device's name, and an item you already approved is no longer listed while it waits to reach its Mac session. · area: dashboard

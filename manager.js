@@ -58,6 +58,7 @@ import { createFallbackDecider, FALLBACK_MODES, FALLBACK_SOURCE } from './minima
 import { createRoundtrips, roundtripRecord, summarizeRoundtrips, FILE_NAME as ROUNDTRIPS_FILE } from './roundtrips.js';
 import { createDecisionsClient, createOutcomeQueue, outcomeFromLabel, outcomeFromReplyKind, outcomeBody, jevRequestBody, effectiveLabels, effectiveAiVerdicts, tabData, decisionsPage, MANAGER_USAGE, FALLBACK_USAGE } from './decisions.js';
 import { technicalStop } from './router.js';
+import { saysDeploy } from './public/platforms.js';
 import { managerSkip } from './check-guard.js';
 
 const STATE_DIR = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty');
@@ -345,7 +346,7 @@ const hourCount = (name) => {
 function humanWhy(final, ws) {
   const w = String(ws.why || '');
   if (final.case === 'merge_wait') return 'merge decision — the manager decides, not the owner';
-  if (final.case === 'waiting_deploy') return 'deploy waiting — queue it (Phase 7)';
+  if (final.case === 'waiting_deploy') return saysDeploy(final) ? 'deploy waiting — queue it (Phase 7)' : 'waiting — no deploy named';
   if (final.case === 'owner_action') return `needs you: ${final.action || 'a manual step'}`;
   if (w.startsWith('forbidden: ')) return `the topic is "${w.slice(11)}" — needs you`;
   if (w.includes('draft')) return 'you have a draft in the input box';
