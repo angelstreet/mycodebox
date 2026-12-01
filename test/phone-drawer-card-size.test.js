@@ -48,7 +48,7 @@ test('back on a phone: a card opens the drawer, the drawer is home (press twice 
     const did = [];
     const state = { side, mode, prevMode, reading: false };
     const handled = runInNewContext(`${app.slice(app.indexOf('const drawerIsHome ='), app.indexOf('\n', app.indexOf('const drawerIsHome =')))}\n${fn('handleBack')}\nhandleBack()`, {
-      state, phoneView: { matches: phone }, dockMQ: { matches: dockable }, sheetEl: null, closeFilePanel: () => false, $: () => null,
+      state, phoneView: { matches: phone }, dockMQ: { matches: dockable }, sheetEl: null, closeFilePanel: () => false, closeImageViewer: () => false, $: () => null,
       document: { querySelector: () => null }, openSide: () => did.push('open'), closeSide: () => did.push('close'), setMode: (m) => did.push(m),
     });
     return [handled, ...did];

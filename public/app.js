@@ -5,6 +5,7 @@
 
 import { icon, hydrateIcons } from '/icons.js';
 import { byPriority, PRIORITIES, DEFAULT_PRIORITY } from '/prio.js';
+import { wireImageViewer, closeImageViewer } from '/image-viewer.js';
 import { limitStopNote } from '/policy.js';
 import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
@@ -6496,6 +6497,7 @@ function wireFontUi() {
   syncFontUi();
 }
 wireFontUi();
+wireImageViewer();
 
 // ---------- Android back button ----------
 // The app is one page, so back would leave it. Keep a sentinel history entry and use each back press
@@ -6503,6 +6505,7 @@ wireFontUi();
 // Phones: the top level is the card with the Sessions drawer open, which is how the owner moves between cards (owner 2026-11-30).
 const drawerIsHome = () => phoneView.matches && !dockMQ.matches;
 function handleBack() {
+  if (closeImageViewer()) return true;
   if (closeFilePanel()) return true;
   if (sheetEl) { closeSheet(); return true; }
   const mp = $('#morePop');

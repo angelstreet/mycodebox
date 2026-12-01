@@ -2990,6 +2990,14 @@ body.reading #diskBanner{ display:none !important; }
 .reader .rd-media{ display:flex; flex-direction:column; gap:4px; max-width:min(100%, 420px); text-decoration:none; color:var(--ink-3); font-size:11px; }
 .reader .rd-media img{ display:block; max-width:100%; max-height:300px; object-fit:contain; border:1px solid var(--line-2); border-radius:6px; background:#111; }
 .reader .rd-media.rd-gone{ display:none; }
+/* full-screen picture viewer (image-viewer.js): always dark, the picture is the content */
+.imgview{ position:fixed; inset:0; z-index:10000; display:flex; flex-direction:column; background:#0c0c0c; color:#eee; padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom); }
+.imgview .iv-bar{ display:flex; align-items:center; gap:8px; padding:8px 10px; }
+.imgview .iv-name{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.imgview .iv-btn{ display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; background:#222; color:#eee; border:1px solid #444; border-radius:8px; cursor:pointer; }
+.imgview .iv-stage{ flex:1; min-height:0; overflow:auto; display:flex; touch-action:pan-x pan-y; overscroll-behavior:contain; }
+.imgview .iv-stage img{ width:100%; height:auto; max-width:none; margin:auto; flex:none; cursor:zoom-in; user-select:none; }
+.imgview .iv-stage.zoomed img{ cursor:zoom-out; }
 .reader .rd-media:hover img{ border-color:var(--accent); }
 .reader .rd-media span{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .reader .rd-file{ display:inline-flex; align-items:center; gap:4px; padding:6px 10px; border:1px solid var(--line-2); border-radius:8px; background:var(--bg-2); color:var(--ink); text-decoration:none; font-size:12px; }
