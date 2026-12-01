@@ -366,6 +366,11 @@ without a browser it says why instead of staying silent. The card is opened by i
 the device's name (a device named "PD Movie 12 — The Golem (1920)" shows as "Samsung TV"), so the plan carries both the
 device's name and the title of last night's card.
 
+**The night writes its own history section (owner, 2026-12-01).** The history was missing four nights in a row
+(2026-11-28 to 2026-12-01): the numbers were in the reports, and writing them into the doc was left to the session
+that ran the night. The night now writes its own section — the format this doc uses — to `night-<day>.md` in its state
+folder, and the session pastes it into the history. The numbers of a night are never re-typed by hand again.
+
 **The sweep says how much of the grid it read (bug-81def50d, owner 2026-12-01).** On 2026-12-01 the sweep opened **70 of
 the pi4 grid's 113 cards** and the report still said `status ok` with an empty `not_checked`: a short sweep was
 indistinguishable from a full one, so the night's numbers looked like a fleet that plays while most of the grid was

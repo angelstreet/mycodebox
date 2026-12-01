@@ -1322,3 +1322,18 @@ test('the re-check of last night\'s black tiles runs even without the full sweep
   assert.match(rep.recheck.why, /playwright is not installed/, 'the re-check ran and says why it could not read the tiles');
 });
 
+test('the night writes its own history section (owner 2026-12-01)', async () => {
+  // The history was missing four nights in a row: the numbers were in the reports and writing them into the doc was
+  // left to the session that ran the night. The night writes its section now.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const day = new Date().toISOString().slice(0, 10);
+  await py(REPLACE, [], w.E);
+  const night = path.join(w.state, 'rtsp-nightly', `night-${day}.md`);
+  w.close();
+  assert.ok(existsSync(night), 'the night wrote its section');
+  const txt = readFileSync(night, 'utf8');
+  assert.match(txt, new RegExp(`^### Night of ${day}`), txt.slice(0, 200));
+  assert.match(txt, /1 streams checked, \*\*1 ok, 0 down\*\*/, txt.slice(0, 400));
+  assert.match(txt, /What the app shows \(tile snapshots\)/, txt);
+});
+

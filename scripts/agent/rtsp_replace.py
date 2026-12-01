@@ -1062,6 +1062,70 @@ def summary(rows):
             'by_kind': by}
 
 
+def night_section(rep, day):
+    """-> the night's history section, in the doc's format (the nightly history, owner 2026-12-01).
+
+    The history was missing four nights (2026-11-28 to 2026-12-01): the numbers were in the reports, and writing
+    them into the doc was left to the session that ran the night. The night writes its own section now, so the
+    history never needs a manual backfill."""
+    s = rep.get('summary') or {}
+    t = rep.get('tiles') or {}
+    cov = t.get('coverage') or {}
+    hosts = rep.get('hosts') or {}
+    rows = rep.get('streams') or []
+    ok = sum(1 for r in rows if r.get('status') in rc.OK_STATES)
+    replaced = sum(1 for r in rows if str(r.get('action') or '').startswith('replaced'))
+    rolled = sum(1 for r in rows if str(r.get('action') or '').startswith('rolled_back'))
+    cams = sum(1 for r in rows if 'camera down' in str(r.get('action') or ''))
+    capc = {}
+    for r in rows:
+        k = r.get('capture', 'unknown')
+        capc[k] = capc.get(k, 0) + 1
+    errs = rep.get('errors') or []
+    inv = 'no inventory error' if not errs else f"{len(errs)} inventory error(s)"
+    out = [f"### Night of {day} ({rep.get('mode')}, run by the nightly session)", '',
+           f"{s.get('streams', 0)} streams checked, **{ok} ok, {s.get('down', 0)} down**, {replaced} replaced, "
+           f"{rolled} rolled back, {cams} cameras down, {s.get('unverified', 0)} unverified. "
+           f"{hosts.get('walked', 0)} hosts walked, {hosts.get('read', 0)} read, **{inv}**.", '',
+           f"- What the app shows (tile snapshots): {json.dumps(capc)}.", '']
+    if t.get('status') == 'skipped':
+        out += [f"- The browser layer did not run: {t.get('why')}", '']
+    else:
+        out += [f"- The browser layer: {cov.get('cards_seen', 0)} card(s) of {cov.get('pages_walked', 0)} page(s) "
+                f"walked, {t.get('checked', 0)} tiles checked, {t.get('playing', 0)} play, "
+                f"{t.get('not_playing', 0)} do not, {t.get('no_video', 0)} card(s) without a live player (never "
+                "judged).", '']
+    broken = ['%s/%s (%s)' % (r['host'], r['device'], r.get('name') or 'a device')
+              for r in rows if (r.get('tile') or {}).get('plays') is False]
+    if broken:
+        out += ["- The tiles that do not play: " + ', '.join(broken) + " (the capture side's fault, nothing replaced).", '']
+    notes = ['%s/%s: %s' % (r['host'], r['device'], r['note']) for r in rows if r.get('note')]
+    if notes:
+        out += ['- The notes:'] + ['  - ' + n for n in notes] + ['']
+    dw = rep.get('drift') or {}
+    if dw.get('count'):
+        names = ', '.join('%s/%s' % (d['host'], d['device']) for d in dw.get('devices') or [])
+        out += [f"- The drift warning: {dw['count']} device(s) drift before their tile goes black ({names}).", '']
+    rk = rep.get('recheck') or {}
+    if rk.get('plan'):
+        why = f" ({rk['why']})" if rk.get('why') else ''
+        out += [f"- The re-check of the tiles that were black on {rk.get('since')}: {rk.get('checked', 0)} checked, "
+                f"{len(rk.get('recovered') or [])} play now, {len(rk.get('still_black') or [])} still black{why}.", '']
+    sug = rep.get('suggestions') or []
+    if sug:
+        out += ['- The empty slots (proposed, nothing applied):']
+        for x in sug:
+            out += [f"  - {x['host']}/{x['device']}: {x.get('name')} "
+                    f"(held for {x.get('held_nights', 1)} night(s))"]
+        out += ['']
+    d = rep.get('delta') or {}
+    if d:
+        out += [f"- The delta: since {d.get('since') or 'the last night'}: "
+                f"{len(d.get('newly_broken') or [])} newly broken, {len(d.get('recovered') or [])} recovered, "
+                f"{len(d.get('still_broken') or [])} still black.", '']
+    return '\n'.join(out)
+
+
 def main(argv):
     # A real parser: an unknown flag used to be ignored and the night ran anyway (bug: `--help` ran a
     # dry pass and overwrote the day's live report). Now `--help` prints the usage and exits, and an
@@ -1084,6 +1148,13 @@ def main(argv):
     day = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
     with open(report_path(day, mode), 'w') as f:
         f.write(rc.redact(json.dumps(rep, indent=2)))
+    # The night's history section (owner 2026-12-01): the night writes it, so the history never needs a manual
+    # backfill (it was missing four nights in a row).
+    os.makedirs(STATE, exist_ok=True)
+    night_path = os.path.join(STATE, f'night-{day}.md')
+    with open(night_path, 'w', encoding='utf-8') as f:
+        f.write(night_section(rep, day) + '\n')
+    print(f"the night's history section: {night_path}")
     print(f"mode={mode}\n" + rc.table([{**r, 'status': f"{r['status']} -> {r['action']}"} for r in rep['streams']]) + ''.join(f'\nERROR {e}' for e in rep['errors']))
     s = rep['summary']
     print(f"{s['streams']} streams, {s['down']} down, {s['no_source']} without a source, {s['not_managed']} not managed,"
