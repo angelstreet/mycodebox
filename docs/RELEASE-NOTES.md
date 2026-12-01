@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The input bar moves left of the session panel (owner, 2026-12-01)** — with the panel open (or its thin strip) the bar at the bottom ran under it; it now ends where the panel starts · area: dashboard
 - **The nightly RTSP night ships its own history section into the doc (owner, 2026-12-01)** — the paste into the doc was the last manual step of the night; the night now opens a branch on the docs repo, writes its section after the last night, commits it and asks the lane to merge it, and it never writes in the checkout of the session · area: rtsp-nightly
 - **The nightly RTSP noise floor is the median of the last seven nights (owner, 2026-12-01)** — one night was a small sample: a host whose jitter moves from night to night got a floor that moved with it, so the drift warning was early on one night and late on the next; the floor is now the median of the nights, and the report says how many nights were read · area: rtsp-nightly
 - **The nightly RTSP proposal says on the printed line for how many nights it was proposed (owner, 2026-12-01)** — the report carried the streak of a proposal but the printed line did not, so a proposal that never moves was only seen by opening the report · area: rtsp-nightly

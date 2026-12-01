@@ -3193,6 +3193,9 @@ p.iv-why{ margin:-4px 0 10px; font-size:12.5px; } .iv-earlier{ font-size:12px; m
 /* the "need you" pill stays left of the panel, never over its rows */
 body:has(.main.sp-open) #askPopupPill{ right:336px; }
 body:has(.main.sp-closed) #askPopupPill{ right:62px; }
+/* the dock (input bar) stays left of the panel too, so the panel never covers it (owner 2026-12-01) */
+body:has(.main.sp-open) #dock{ margin-right:320px; }
+body:has(.main.sp-closed) #dock{ margin-right:46px; }
 #sidePanel .sp-full{ display:flex; flex-direction:column; min-height:0; flex:1; }
 #sidePanel.closed .sp-full, #sidePanel .sp-strip{ display:none; }
 #sidePanel.closed .sp-strip{ display:flex; flex-direction:column; align-items:center; gap:6px; padding:8px 0; }
