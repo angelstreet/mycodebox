@@ -49,6 +49,8 @@ AV_DRIFT_SECONDS = float(os.environ.get('RTSP_AV_DRIFT_SECONDS', '1'))
 AV_WARN_SECONDS = float(os.environ.get('RTSP_AV_WARN_SECONDS', '0.5'))
 AV_WARN_RATE = float(os.environ.get('RTSP_AV_WARN_RATE_SPH', '5'))
 # The empty-slot proposals rotate (owner 2026-12-01): the same five channels were proposed every night, so the
+# candidates nobody has been offered come first. How many nights of proposals count as "offered".
+SUGGESTION_HISTORY_NIGHTS = int(os.environ.get('RTSP_SUGGESTION_HISTORY_NIGHTS', '7'))
 AGENT = 'codebox:rtsp-nightly'
 
 
@@ -363,6 +365,7 @@ def run(mode, timeout=10, tiles=False):
     probed = {}          # what a candidate answered on a host: probed once, not once per slot
     today = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
     sticky = previous_suggestions(today)   # the proposal of the last night: it stays as long as it plays
+    proposed = suggestion_history(today)   # how often each candidate was offered the last nights: the rotation
     for e in entries:
         if e.get('kind') != 'no_source':
             continue
@@ -372,7 +375,7 @@ def run(mode, timeout=10, tiles=False):
         used = [x.get('url') for x in entries if x.get('host') == e['host']]
         used += [s['url'] for s in suggestions if s['host'] == e['host']]
         s = suggest_channel(e, slot_catalog or [], used, ssh_map, timeout, probed=probed,
-                            sticky=sticky.get((e['host'], e['device'])))
+                            sticky=sticky.get((e['host'], e['device'])), proposed=proposed)
         if s:
             s.update({'host': e['host'], 'device': e['device']})
             suggestions.append(s)
@@ -678,26 +681,30 @@ def run(mode, timeout=10, tiles=False):
             'delta': delta_since_last_night(rows, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d'))}
 
 
-def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed=None, sticky=None):
+def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed=None, sticky=None, proposed=None):
     """A channel an EMPTY slot could take, from the free lists: the first that plays, probed from the host.
 
     Suggested only, never applied: an empty source is the owner's call (owner 2026-11-27). The owner was picking
     the same seven slots by hand every night; the night can propose one that plays, from the same lists the
     replacement path uses. Our verified list comes first, so the proposal is the same from one night to the next.
     probed: what an earlier slot already probed on that host (a candidate is probed once, not once per slot).
-    sticky: the channel proposed for this slot the last night. It is tried first and kept as long as it plays, so the
-    proposal does not move from night to night (owner 2026-11-27: a proposal that changes every night is not a
-    decision aid). A sticky channel that stopped playing is dropped like any other candidate."""
+    sticky: the channel proposed for this slot the last night.
+    proposed: how many of the last nights each candidate was proposed (the rotation, owner 2026-12-01: the same
+    five channels were proposed every night, so the candidates nobody has been offered come first and the proposal
+    walks over the free list). The sticky channel stays available, but it comes last: it is tried even when the
+    limit of tried candidates is spent, so a slot never loses its proposal because the list rotated."""
     ssh = ssh_map.get(entry['host'])
     used = {sc.base_url(u) for u in used_urls if u}
     pool = [c for c in catalog if not c.get('ua') and sc.base_url(c['url']) not in used]
     pool.sort(key=lambda c: c.get('list') != 'repo')      # verified list first, then the upstream: stable
+    if proposed:
+        pool.sort(key=lambda c: proposed.get(sc.base_url(c['url']), 0))   # the least offered first: stable
+    head, tail = pool, []
     if sticky:
-        # The proposal of the last night comes first. The sort is stable, so the verified list stays first inside it.
-        pool.sort(key=lambda c: sc.base_url(c['url']) != sc.base_url(sticky))
-    for n, c in enumerate(pool):
-        if n >= tries:
-            break
+        base = sc.base_url(sticky)
+        head = [c for c in pool if sc.base_url(c['url']) != base]
+        tail = [c for c in pool if sc.base_url(c['url']) == base]
+    for n, c in enumerate(list(head[:tries]) + tail):
         key = (entry['host'], c['url'])
         if probed is not None and key in probed:
             ok = probed[key]
@@ -708,7 +715,8 @@ def suggest_channel(entry, catalog, used_urls, ssh_map, timeout, tries=8, probed
         if ok:
             return {'name': c['name'], 'url': c['url'], 'group': c.get('group', ''), 'how': 'suggest',
                     'probed': 'ok', 'from': entry['host'], 'list': c.get('list', ''),
-                    'sticky': bool(sticky) and sc.base_url(c['url']) == sc.base_url(sticky)}
+                    'sticky': bool(sticky) and sc.base_url(c['url']) == sc.base_url(sticky),
+                    'offered_nights': (proposed or {}).get(sc.base_url(c['url']), 0)}
     return None
 
 
@@ -764,6 +772,48 @@ def previous_suggestions(today):
         if sug.get('url'):
             out[(r.get('host'), r.get('device'))] = sug['url']
     return out
+
+
+def recent_reports(today, nights=7):
+    """-> [(path, rows)] of the last nights before today, the newest first.
+
+    The dry reports of a day are ignored: a dry run must not become the night the next one is compared to."""
+    cands = []
+    try:
+        names = os.listdir(STATE)
+    except OSError:
+        return []
+    for f in names:
+        if not (f.startswith('report-') and f.endswith('.json')):
+            continue
+        day = f[len('report-'):-len('.json')]
+        if len(day) == 10 and day < today:
+            cands.append((day, os.path.join(STATE, f)))
+    cands.sort(reverse=True)
+    out = []
+    for _day, path in cands[:nights]:
+        try:
+            with open(path, encoding='utf-8') as f:
+                rows = json.load(f).get('streams') or []
+        except (OSError, ValueError):
+            rows = []
+        out.append((path, rows))
+    return out
+
+
+def suggestion_history(today, nights=None):
+    """-> {url: the number of nights it was proposed for an empty slot}.
+
+    The rotation (owner 2026-12-01): the same five channels were proposed every night, so the candidates nobody has
+    been offered come first and the proposal walks over the free list instead of repeating itself."""
+    counts = {}
+    for _path, rows in recent_reports(today, nights or SUGGESTION_HISTORY_NIGHTS):
+        for r in rows:
+            sug = r.get('suggestion') or {}
+            if sug.get('url'):
+                u = sc.base_url(sug['url'])
+                counts[u] = counts.get(u, 0) + 1
+    return counts
 
 
 def previous_av_offsets(today):

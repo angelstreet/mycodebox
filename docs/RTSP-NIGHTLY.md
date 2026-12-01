@@ -152,14 +152,14 @@ written in the report (the row's `suggestion` field, and the report's `suggestio
 (`suggestion: vpt-nipogi/DEVICE4 - <channel> (<url>), probed from vpt-nipogi: plays`), never applied: the night writes
 nothing for an empty slot, and the owner decides. A slot with no candidate that plays gets no suggestion.
 
-**The proposal sticks (owner, 2026-11-27).** The same slot was proposed one night as Africa 24 Sport and the next as
-ADN TV+ (a candidate flaked), so the proposal moved from night to night and stopped being a stable decision aid. The
-proposal of the **last night** is now tried first for that slot and kept as long as it plays: the night reads it from
-the last night's report (`suggestion.url` of the same host and device), probes it from the host like any other
-candidate, and writes it again with `sticky: true` (the stdout line says *kept from the last night*). A kept channel that
-stopped playing is dropped like any other candidate and the proposal moves on — the proposal never sits on a dead
-channel. The other candidates keep their order (our verified copy first), so a slot with no proposal yet behaves exactly as
-before.
+**The proposal rotates (owner, 2026-12-01).** The proposal of the last night used to be tried first and kept (owner,
+2026-11-27), and from then on the same five channels were proposed every night: the owner read the same list every
+morning and stopped reading it. The proposal now **walks over the free list**: the night counts how often each candidate
+was proposed in the last seven nights (`RTSP_SUGGESTION_HISTORY_NIGHTS`) and the candidates nobody has been offered come
+first (our verified copy first inside each group, so the order stays stable). The channel of the last night is still
+there — it is probed even when the limit of tried candidates is spent, so a slot never loses its proposal because the list
+rotated — but it comes last, and the row says how many nights it was offered (`offered_nights`). Nothing is applied
+either way: an empty source is the owner's call.
 
 ## What the app shows: the tile snapshot and black pictures (owner, 2026-11-11)
 

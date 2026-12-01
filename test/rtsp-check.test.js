@@ -1085,9 +1085,10 @@ test('an empty slot gets a channel suggested from the free lists, and nothing is
   assert.match(r.stdout, /suggestion: h1\/DEVICE1 - Suggest FM/, r.stdout);
 });
 
-test('the suggestion of an empty slot stays the one of the last night, as long as it plays', async () => {
-  // The same slot was proposed one night as Africa 24 Sport and the next as ADN TV+ (2026-11-27): a proposal that
-  // moves from night to night is not a decision aid. The proposal of the last night is tried first and kept.
+test('the proposal of an empty slot rotates: a candidate nobody has been offered comes first (owner 2026-12-01)', async () => {
+  // The same five channels were proposed every night (2026-12-01): the owner saw the same list every morning and
+  // stopped reading it. The proposal now walks over the free list: the candidates nobody has been offered come
+  // first, and the one of the last night is still there as a fallback.
   const inf = (name, group, url) => `#EXTINF:-1 tvg-id="${name.replace(/\W/g, '')}.fr" group-title="${group}",${name}\n${url}\n`;
   const w = await world({ pool: POOL, devices: { DEVICE1: { ...dev('', ''), DEVICE_MODEL: 'rtsp_video' } } });
   const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
@@ -1106,9 +1107,11 @@ test('the suggestion of an empty slot stays the one of the last night, as long a
   const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
   w.close();
   const one = rep.streams.find((s) => s.device === 'DEVICE1');
-  assert.equal(one.suggestion.url, 'https://cdn.example/good/kept.m3u8', 'the proposal of the last night is kept');
-  assert.equal(one.suggestion.sticky, true);
-  assert.match(r.stdout, /suggestion: h1\/DEVICE1 - Kept FM .*kept from the last night/, r.stdout);
+  assert.equal(one.suggestion.url, 'https://cdn.example/good/first.m3u8',
+    'the channel nobody has been offered comes first');
+  assert.equal(one.suggestion.sticky, false, 'the one of the last night is not proposed again');
+  assert.equal(one.suggestion.offered_nights, 0, 'the new proposal was never offered before');
+  assert.equal(rep.suggestions.length, 1);
 });
 
 test('the suggestion of an empty slot moves on when the kept channel stopped playing', async () => {
