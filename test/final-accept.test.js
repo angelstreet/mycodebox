@@ -207,3 +207,14 @@ test('server.js: every harness reopen of a task goes through unmuteOnReopen', ()
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.equal(src.match(/tasks\.reopen\(/g).length, 1, 'only the wrapped one');
 });
+
+import { acceptNoticeOf, shouldTellAccepted } from '../final-accept.js';
+test('the manager\'s recorded acceptance is told to the session once, never over a draft, never to a remote session', () => {
+  assert.match(acceptNoticeOf({ by: 'manager-agent' }), /accepted as final by the manager.*no reply/);
+  assert.equal(shouldTellAccepted({ by: 'manager-agent' }), true);
+  assert.equal(shouldTellAccepted({ by: 'manager-agent', already: true }), false, 'a second record types nothing more');
+  assert.equal(shouldTellAccepted({ by: 'manager-agent', draft: true }), false, 'a person\'s unsent text is never typed over');
+  assert.equal(shouldTellAccepted({ by: 'manager-agent', remote: true }), false);
+  assert.equal(shouldTellAccepted({ by: 'manager-agent', notify: false }), false);
+  assert.equal(shouldTellAccepted({ by: 'owner' }), false, 'the owner sees their own click');
+});

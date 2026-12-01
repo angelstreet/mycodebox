@@ -18,6 +18,11 @@ export function unrecordedAnswerOf({ session, by, payload = {}, stop = null, liv
 }
 // The card line of an accepted session: its own last STATUS line ("record your acceptance") read as a wait nobody answered (owner, 2026-11-29).
 export const acceptedLine = (rec) => `accepted as final by the ${rec?.by === 'manager-agent' ? 'manager' : 'owner'} (the result is not marked passed)`;
+// The reply the session sees when the manager records its acceptance (2026-12-01: sessions that wrote "needs-manager: record the accepted final result" sat
+// with their own request on screen, because the record alone types nothing). One short line, typed once per acceptance, never over a person's draft, never to a
+// remote (Mac) session. It is typed straight to the pane, not through the send route, so it never counts as a task message that reopens the acceptance.
+export const acceptNoticeOf = (rec) => `${acceptedLine(rec)}. Nothing more is needed from you: no reply.`;
+export const shouldTellAccepted = ({ by, already = false, remote = false, draft = false, notify } = {}) => notify !== false && by === 'manager-agent' && !already && !remote && !draft;
 // Who may accept, and whose text reopens: the owner (the dashboard sends no `by`), the owner's relayed words, the manager. Harness actors never do.
 export const isTaskActor = (by) => by === 'owner' || by === 'manager-agent' || /^owner-/.test(String(by || ''));
 // A harness reopen of a task (tester, failed deploy, not live) is new work for its developer: its record goes before the wake is typed, else the stop on
