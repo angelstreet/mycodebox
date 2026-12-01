@@ -889,6 +889,105 @@ suggestion and the pool-candidate skip stay with the owner).
   healthy). Waiting for `readyState 2` and reading the last two seconds of the clock read healthy tiles as broken, so
   the tile is watched over the whole time it was read and its picture is hashed twice (see the browser layer above).
 
+### Night of 2026-11-28 (live, run by the nightly session)
+
+103 streams checked, **95 ok, 0 down**, 0 replaced, 0 rolled back, 0 cameras down, 0 unverified. 16 hosts walked, 16 read,
+**no inventory error**. The journal holds 103 `check` events for this night and nothing else.
+
+- **Nothing was really down**, so nothing had to be replaced and the pool was never used. The 103 devices are 67 files,
+  28 HLS channels, 7 devices with an empty source (`vpt-nipogi` DEVICE4, 5, 6, 17, 22, 23, 24) and 1 YouTube device
+  (`vpt-pi4/DEVICE2`, not managed, not down). The fleet carries **no IP camera device** tonight, so no camera is down.
+- What the app shows (tile snapshots): 96 ok, 6 unknown, 1 missing — the 6 `unknown` are the empty slots (no capture
+  path) and the 1 `missing` is an empty slot with no snapshot at all.
+- **The browser layer**: 108 cards read, 101 stream tiles checked, **99 play**, 2 do not, and 7 cards carry no live player
+  at all (the PC hosts, the two drones): they are counted apart, never judged, never a fault of a device.
+  - The 2 that do not play are browser-layer faults, not dead streams (the nightly read both as `ok`, and their sources
+    play): **`vpt-nipogi/DEVICE33`** ("FR Regional 2 — ILTV": `readyState` 1, a black picture, the clock moves) — the
+    host's republished segment carries the audio **89569.581 s** away from the video, the drift family of bug-c54ea30f
+    (an offset read every night: this one would have been warned about days before it went black, see the drift warning
+    above) — and **`lenovo-local-hd/DEVICE12`** ("PD Movie 12 — The Golem (1920)", whose card shows as "Samsung TV":
+    `readyState` 4, the clock moves, the picture changes but its brightest pixel is 24), which is a **file**: its own dark
+    frame, never blamed on the capture side (bug-59664715).
+- **The empty slots**: the same seven proposals as the night before (20 Minutes TV, ADN TV+, Africa 24 Sport, Alerte a
+  Malibu, BFM2, Canal+ Sport, Cine Action by Pluto TV), each probed from the host, **nothing applied**. The same five
+  channels every night is what made the owner ask for the rotation (owner, 2026-12-01).
+- **The pool**: the loopback source read `frozen` that night (its picture does not move), the three public candidates
+  stay `skipped` with their reason (they are not probed any more).
+- **The delta** (since the report of 2026-11-27): `newly_broken: [lenovo-local-hd/DEVICE12, vpt-nipogi/DEVICE33]`
+  (the browser's own player stopped on the two devices the sweep read broken), 0 newly black, 0 recovered, 2 rows changed.
+
+### Night of 2026-11-29 (live, run by the nightly session)
+
+103 streams checked, **95 ok, 1 down**, **1 replaced**, 0 rolled back, 0 cameras down, 0 unverified. 17 hosts walked, 17
+read, **no inventory error**. The journal holds 103 `check` events, 1 `replace` and 2 `verify` for this night.
+
+- **The 1 down, replaced**: `vpt-nipogi/DEVICE20` ("FR Anime 2 — viaTelePaese"), an HLS channel that did not answer
+  (`no_connect`), was replaced by another channel of the same group, "France 3 Cote d'Azur" (720p), and the device was
+  renamed: full host-config payload, a 0600 backup, a read-back diff and a `vpt-stream` restart, all under the host
+  lease. The night verified what it installed before it ended (`verify`: the new source still plays) and read the title
+  the app shows for the renamed device ("FR Anime 2 — France 3 Cote d'Azur (720p)").
+- What the app shows (tile snapshots): 95 ok, 6 unknown, 1 stale, 1 missing. The 1 `stale` is the device that was
+  replaced: its host had not written a new snapshot yet.
+- **The browser layer**: 109 cards read, 102 stream tiles checked, **99 play**, 3 do not, 7 cards with no live player.
+  - The 2 that belong to the night's devices: **BFM2** (`vpt-lenovo5/DEVICE1`: `readyState` 1, a black picture, the clock
+    moves; the offset 651.1 s and **shrinking** 284.8 s/h) and the device that was replaced, whose tile had not come back
+    yet (`readyState` 0, no clock). The third broken card ("Fire TV Vega .53") belongs to a device the night does not
+    manage.
+  - **The drift moves**: BFM2's offset was 5572.473 s on 2026-11-27, 651.1 s tonight and 2623.697 s on 2026-11-30 — the
+    distance grows and shrinks, and the tile stays black.
+- The 1 note: `lenovo-local-low/DEVICE36` ("Low 360p Clip 36"): the snapshot was dark but the live video plays (snapshot
+  luma 11, live luma 127), not changed.
+- **The pool**: the loopback source plays (`ok`, from `vpt-pi4`), the three public candidates stay `skipped`.
+- **The delta** (since the report of 2026-11-28): `newly_broken: [vpt-lenovo5/DEVICE1, vpt-nipogi/DEVICE20]`,
+  `recovered_broken: [lenovo-local-hd/DEVICE12, vpt-nipogi/DEVICE33]` — the two tiles of the night before play again.
+
+### Night of 2026-11-30 (live, run by the nightly session)
+
+103 streams checked, **95 ok, 0 down**, 0 replaced, 0 rolled back, 0 cameras down, 0 unverified. 16 hosts walked, 16 read,
+**no inventory error**. The journal holds 103 `check` events for this night and nothing else.
+
+- **Nothing was really down**, so nothing had to be replaced and the pool was never used: 67 files, 28 HLS channels,
+  7 empty slots, 1 YouTube device; no IP camera device in the fleet.
+- What the app shows (tile snapshots): 95 ok, 7 unknown, 1 missing.
+- **The browser layer**: the whole grid that night (**113 cards**), 101 stream tiles checked, **99 play**, 2 do not, and
+  12 cards carry no live player (the PC hosts, the two drones, the Lenovo hosts and the pi4).
+  - The 2 that do not play: **BFM2** (`vpt-lenovo5/DEVICE1`: `readyState` 1, a black picture, the clock moves; the offset
+    2623.697 s, **growing** 82.4 s/h) and **`vpt-nipogi/DEVICE7`** ("FR Movie 1 — Cine 666 by Pluto TV": `readyState` 1,
+    the brightest pixel 238, the clock does not move): the host capture side, and the night replaces nothing.
+- The 1 note: `lenovo-local-low/DEVICE36` ("Low 360p Clip 36"): the snapshot was dark, the live video plays (snapshot
+  luma 9, live luma 127).
+- **The pool**: the loopback source read `frozen` again, the three public candidates stay `skipped`.
+- **The delta** (since the report of 2026-11-29): `newly_broken: [vpt-nipogi/DEVICE7]`, `still_broken:
+  [vpt-lenovo5/DEVICE1]`, `recovered_broken: [vpt-nipogi/DEVICE20]` (the replaced device's tile plays again).
+
+### Night of 2026-12-01 (live, run by the nightly session) — and the sweep that read half the grid
+
+103 streams checked, **95 ok, 0 down**, 0 replaced, 0 rolled back, 0 cameras down, 0 unverified. 16 hosts walked, 16 read,
+**no inventory error**. The journal holds 103 `check` events for this night and nothing else.
+
+- **Nothing was really down**, so nothing had to be replaced and the pool was never used: 67 files, 28 HLS channels, 7
+  empty slots, 1 YouTube device; no IP camera device in the fleet.
+- What the app shows (tile snapshots): 96 ok, 6 unknown, 1 missing. **No `multi_audio` tile**, so no `vpt-stream` restart
+  was needed tonight.
+- **The browser layer read only part of the grid, and did not say so** (bug-81def50d): the report says `status ok`,
+  58 checked, 56 playing, 2 not playing, 12 cards without a live player — but the sweep opened **70 of the pi4 grid's
+  113 cards** and stopped there, with an empty `not_checked`. A full sweep of the same code path at 07:18 read **113
+  rows, 101 checked, 98 playing, 3 not playing**: the grid is fully readable, the night stopped early. Until the sweep
+  says how much of the grid it read (owner, 2026-12-01), the tile numbers of that night are read with that in mind.
+  - The 2 the night itself read broken: **BFM2** (`vpt-lenovo5/DEVICE1`: `readyState` 1, a black picture, the clock
+    moves; the offset 890.113 s, shrinking 72.4 s/h) and **`vpt-nipogi/DEVICE7`** ("FR Movie 1 — Cine 666 by Pluto TV":
+    `readyState` 1, a black picture, the clock moves). Both were already broken the night before (`still_broken`, 0
+    changed rows), both are the capture side's fault, and neither was changed.
+  - The full sweep at 07:18 read two more as broken: **`vpt-nipogi/DEVICE25`** and **`vpt-nipogi/DEVICE26`** — the same
+    drift family, and the set moves from night to night (DEVICE7 had recovered by then). The evidence was added to the
+    known records (bug-3954b7de, bug-16d06d74).
+- The 1 note: `lenovo-local-low/DEVICE23` ("Low 360p Clip 23"): the snapshot was dark but the live video plays (snapshot
+  luma 0, live luma 113), not changed.
+- **The pool**: the loopback source plays (`ok`, from `vpt-pi4`), the three public candidates stay `skipped` with their
+  reason.
+- **The delta** (since the report of 2026-11-30): `still_broken: [vpt-lenovo5/DEVICE1, vpt-nipogi/DEVICE7]`, 0 newly
+  broken, 0 recovered, 0 changed rows.
+
 
 
 `~/.config/rtsp-nightly/env`, sourced by the session: `RTSP_CHECK_SERVERS="<label>=<server url>,..."` (one per backend server), `RTSP_LEASE_ENV` (the `vpt-lease` environment of the hosts, default
