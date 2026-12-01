@@ -1,0 +1,148 @@
+// Cloud sessions as dashboard cards (cloud-remote.js). Fakes only: no network, no real login, no claude run.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
+import { parseItem, stateOfItem, sendWithCli, createCloudRemote, urlOf, HIDDEN_FILE } from '../cloud-remote.js';
+import { panelOfText } from '../session-panel.js';
+import { CLOUD_LOG } from '../cloud-sessions.js';
+import { makeTmp } from '../scripts/tmp-mark.js';
+
+const NOW = Date.parse('2026-01-10T12:00:00Z');
+const item = (over = {}) => ({
+  id: 'cse_FAKE0000000001', title: 'Fix the thing', environment_kind: 'anthropic_cloud', status: 'active', worker_status: 'idle', status_bucket: 'completed',
+  created_at: '2026-01-10T10:00:00Z', last_event_at: '2026-01-10T11:00:00Z',
+  config: { model: 'haiku', sources: [{ url: 'https://example.invalid/org/demo.git', revision: 'main' }] },
+  external_metadata: { current_branches: { demo: 'claude/fix' }, context_usage: { used_tokens: 25, max_tokens: 100 } }, ...over,
+});
+const rec = (type, text) => ({ type, timestamp: '2026-01-10T11:00:00Z', message: { role: type, content: [{ type: 'text', text }] } });
+
+test('only live cloud VM sessions of the last week become cards', () => {
+  const p = parseItem(item(), NOW);
+  assert.deepEqual([p.state, p.repo, p.branch, p.contextLeft, p.model], ['done', 'demo', 'claude/fix', 75, 'haiku']);
+  for (const bad of [{ environment_kind: 'bridge' }, { status: 'archived' }, { id: '../x' }, { last_event_at: '2025-12-01T00:00:00Z' }]) assert.equal(parseItem(item(bad), NOW), null, JSON.stringify(bad));
+});
+
+test('state: running is working, a request for the user is waiting, a finished turn is done', () => {
+  assert.equal(stateOfItem({ worker_status: 'running', status_bucket: 'completed' }), 'working');
+  assert.equal(stateOfItem({ worker_status: 'requires_action' }), 'waiting');
+  assert.equal(stateOfItem({ worker_status: 'idle', status_bucket: 'blocked' }), 'waiting');
+  assert.equal(stateOfItem({ worker_status: 'idle', status_bucket: 'working' }), 'working');
+  assert.equal(stateOfItem({ worker_status: 'idle', status_bucket: 'completed' }), 'done');
+  assert.equal(stateOfItem({}), 'idle');
+});
+
+function setup({ items = [item()], pages, send = async () => {} } = {}) {
+  const stateDir = makeTmp('cloud-remote-');
+  const calls = [];
+  let t = NOW;
+  const data = { items };
+  const fetchImpl = async (url, opt) => {
+    calls.push({ url, opt });
+    if (!url.includes('teleport-events')) return { ok: true, json: async () => ({ data: data.items }) };
+    const cursor = new URL(url).searchParams.get('cursor');
+    const all = pages || [[rec('user', 'hello cloud'), rec('assistant', 'hello back')]];
+    const n = Number(cursor || 0);
+    return { ok: true, json: async () => ({ data: all[n].map((payload) => ({ payload })), ...(n + 1 < all.length ? { next_cursor: String(n + 1) } : {}) }) };
+  };
+  const deps = { stateDir, accounts: () => [{ id: 'one', configDir: '/nonexistent/one' }], fetchImpl, send, token: () => 'fake-token', now: () => t, log: () => {} };
+  return { stateDir, calls, data, deps, cloud: createCloudRemote(deps), tick: (ms) => { t += ms; } };
+}
+
+test('rows: named after the logged label, else the title; equal names stay apart; the list is not refetched at once', async () => {
+  const s = setup({ items: [item(), item({ id: 'cse_FAKE0000000002', created_at: '2026-01-10T10:30:00Z' }), item({ id: 'cse_FAKE0000000003', title: 'Other words' })] });
+  writeFileSync(join(s.stateDir, CLOUD_LOG), JSON.stringify({ id: 'session_FAKE0000000003', label: 'fix-a', url: 'https://claude.ai/code/session_FAKE0000000003', at: '2026-01-10T10:00:00Z', repo: 'demo' }) + '\n');
+  await s.cloud.refresh();
+  await s.cloud.refresh();
+  assert.equal(s.calls.length, 1);
+  const rows = s.cloud.rows();
+  const names = Object.keys(rows);
+  assert.equal(names.length, 3);
+  assert.ok(names.includes('cloud:fix-a'), names.join());
+  assert.equal(new Set(names).size, 3);
+  assert.ok(names.every((n) => s.cloud.owns(n)));
+  const row = rows['cloud:fix-a'];
+  assert.deepEqual([row.state, row.agent, row.project, row.cols, row.cloud.url], ['done', 'claude', 'demo', 0, urlOf('cse_FAKE0000000003')]);
+  assert.equal(row.cloud.account, 'one');
+  assert.ok(!JSON.stringify(rows).includes('fake-token'));
+  assert.equal(s.calls[0].opt.method, undefined, 'GET only');
+});
+
+test('conversation: every page, the same renderer as a local session, cached until a new event; last reply and side panel', async () => {
+  const s = setup({ pages: [[rec('user', 'hello cloud')], [rec('assistant', 'hello back')]] });
+  await s.cloud.refresh();
+  const [name] = s.cloud.names();
+  const { text, partial } = await s.cloud.transcript(name);
+  assert.ok(text.indexOf('hello cloud') >= 0 && text.indexOf('hello back') > text.indexOf('hello cloud'), text);
+  assert.equal(partial, false);
+  const n = s.calls.length;
+  await s.cloud.transcript(name);
+  assert.equal(s.calls.length, n, 'cached');
+  assert.equal((await s.cloud.transcript(name, 12)).partial, true);
+  assert.match(JSON.stringify(await s.cloud.lastReply(name)), /hello back/);
+  assert.equal(typeof panelOfText((await s.cloud.records(name)).jsonl), 'object');
+  await assert.rejects(s.cloud.transcript('cloud:nobody'), (e) => e.status === 404);
+});
+
+test('send: in order, working until the cloud reports, a failure says so', async () => {
+  const got = [];
+  const s = setup({ send: async ({ text, id, account }) => { await new Promise((ok) => setImmediate(ok)); got.push([id, account.id, text]); if (text === 'bad') throw new Error('refused'); } });
+  await s.cloud.refresh();
+  const [name] = s.cloud.names();
+  s.tick(1000);
+  await Promise.all([s.cloud.send(name, 'first'), s.cloud.send(name, 'second')]);
+  assert.deepEqual(got.map((g) => g[2]), ['first', 'second']);
+  assert.equal(s.cloud.rows()[name].state, 'working');
+  assert.ok(s.cloud.rows()[name].lastSendAck);
+  s.tick(25e3);
+  assert.equal(s.cloud.rows()[name].state, 'done', 'the hold ends');
+  await assert.rejects(s.cloud.send(name, 'bad'), (e) => e.status === 502 && /refused/.test(e.message));
+});
+
+test('remove: off the dashboard and remembered over a restart', async () => {
+  const s = setup();
+  await s.cloud.refresh();
+  const [name] = s.cloud.names();
+  await s.cloud.hide(name);
+  assert.deepEqual(s.cloud.names(), []);
+  assert.deepEqual(JSON.parse(readFileSync(join(s.stateDir, HIDDEN_FILE), 'utf8')), ['cse_FAKE0000000001']);
+  const again = createCloudRemote(s.deps);
+  await again.refresh();
+  assert.deepEqual(again.names(), []);
+});
+
+test('the claude run: text on stdin, no API key, success only on its confirmation', async () => {
+  const run = async (out, code, text = '-x\nsecond line') => {
+    const seen = {};
+    const spawnImpl = (bin, args, opt) => {
+      Object.assign(seen, { bin, args, env: opt.env });
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+      child.stdin = Object.assign(new EventEmitter(), { end: (t) => { seen.stdin = t; setImmediate(() => { child.stdout.emit('data', out); child.emit('close', code); }); } });
+      return child;
+    };
+    process.env.ANTHROPIC_API_KEY = 'fake-key';
+    try { await sendWithCli({ id: 'cse_FAKE0000000001', text, account: { id: 'one', configDir: '/nonexistent/one' }, bin: 'claude-fake', spawnImpl }); }
+    finally { delete process.env.ANTHROPIC_API_KEY; }
+    return seen;
+  };
+  const ok = await run('Sent to cloud session.\n', 0);
+  assert.deepEqual(ok.args, ['-p', '--cloud', 'session_FAKE0000000001']);
+  assert.equal(ok.stdin, '-x\nsecond line');
+  assert.equal(ok.env.ANTHROPIC_API_KEY, undefined);
+  await assert.rejects(run('Error: not allowed\n', 1), /not allowed/);
+  await assert.rejects(run('something else\n', 0), /something else/);
+});
+
+test('wiring: cloud rows reach the page only, and the page never links a cloud card to claude.ai', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const server = read('server.js'), app = read('public/app.js');
+  assert.match(server, /const cloudCards = process\.env\.GHOSTY_CLOUD_CARDS !== '0' && !process\.env\.NODE_TEST_CONTEXT;/);
+  assert.doesNotMatch(server, /Object\.assign\(status, cloudRemote\.rows\(\)\)/, 'never in the poll status the harness acts on');
+  assert.match(server, /if \(cloudRemote\.owns\(session\)\) return json\(res, 200, await sendCloud\(session, by, payload\)\);/);
+  assert.match(app, /fetch\('\/api\/sessions\?cloud=1'\)/);
+  assert.match(app, /classList\.toggle\('target-cloud', !!n && !dock\.multi && isCloud\(n\)\)/);
+  assert.match(read('public/style.css'), /\.dock\.target-cloud \.keys\{ display:none; \}/);
+  assert.doesNotMatch(app + read('public/cloud-view.js') + read('public/index.html'), /href="\$\{[^}]*c\.url|cloudSideList/);
+});

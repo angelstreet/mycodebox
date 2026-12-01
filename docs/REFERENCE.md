@@ -3125,7 +3125,17 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   Claude Code cloud session to `<state>/cloud-sessions.jsonl` (`at, id, url, repo, base, label, branch, by, task`; `branch` = `claude/<label>`, the name the session is told to push). `GET /api/cloud-sessions[?limit=n]` returns
   them newest first (`{ sessions }`; a torn line is skipped; `url` kept only when it is a `https://claude.ai/code/session_…` link) with `handoff`:
   the newest lane request whose `externalLabel` is `cloud-<label>` (`{ id, state, branch, repo, sha }`, else null). The Cloud view (More menu,
-  `/?cloud=1`) lists them read-only. `scripts/cloud-setup.sh` switches the VM to Node 24 (codebox's major) from the `node-linux-<arch>` npm package.
+  `/?cloud=1`) lists them, with "open" for one that has a card. `scripts/cloud-setup.sh` switches the VM to Node 24 (codebox's major) from the `node-linux-<arch>` npm package.
+- **Cloud session cards** (`cloud-remote.js`, owner 2026-12-01; behaviour [CLOUD](CLOUD.md#in-the-dashboard-owner-2026-12-01-never-redirected)):
+  rows `cloud:<label>` (fields of a tmux row, plus `cloud: { id, url, account, title }`) are added to what the page gets only: `/ws/status` and
+  `GET /api/sessions?cloud=1`. They are never in the poll's status, so no harness rule can act on one. Source: `GET /v1/code/sessions` per
+  login with its own OAuth token (read only, never refreshed or logged; a login without a current token keeps its last list), at most every 8 s and
+  only while a page asks. Kept: `environment_kind: anthropic_cloud`, not archived, an event in the last 7 days. `/api/transcript`, `/api/reply`
+  and `/api/session-panel` read `.../<id>/teleport-events` (all pages, up to 30 x 1000; read again on a new event, every 6 s while working).
+  `POST /api/send/cloud:<label>` `{ keys }` is refused for key presses (`keys: true`), `accept_final`, empty text and codebox upload paths; else
+  it runs `claude -p --cloud <session_id>` with the text on stdin and no API key (502 with what `claude` said; no confirmation in 120 s is a
+  failure). `DELETE /api/sessions/cloud:<label>?confirm=…&by=owner` and park add the id to `<state>/cloud-hidden.json`: hidden here, untouched
+  on the account. `GHOSTY_CLOUD_CARDS=0` turns the cards off; they are always off under `node --test`.
 - **Shared pages** (`pages.js`, `scripts/page`, owner 2026-11-28): claude.ai Artifacts and Claude Docs are private to the Claude account that made
   them (three logins), so agents publish pages here instead and the Artifact tool is off for the three logins (`"enableArtifact": false` in each
   `settings.json`). `page publish <file.html|file.md|folder> [--slug s] [--title t] [--asset f ...]` copies the page into

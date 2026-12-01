@@ -29,12 +29,13 @@ test('the hand-off is the newest lane request queued with --mac cloud-<label>', 
   assert.equal(readCloudSessions(dir, { requests: reqs })[0].handoff.state, 'merged');
 });
 
-test('a row shows label, repo, task (escaped), age, starter, base, link and hand-off; no link without a valid URL', () => {
+test('a row shows label, repo, task (escaped), age, starter, base, link and hand-off; an open button only for one with a card', () => {
   const c = { id: 'session_A1', url: 'https://claude.ai/code/session_A1', repo: 'demo', base: 'feat/x', label: 'fix-a', by: 'dev1', task: 'Fix the <b>thing</b>', at: '2026-11-28T15:00:00Z', handoff: { id: 'int-2', state: 'merged_ci_red', branch: 'claude/fix-a' } };
-  const h = rowHtml(c, { now: NOW });
-  for (const s of ['fix-a', 'demo', 'Fix the &lt;b&gt;thing&lt;/b&gt;', '1h00 ago', 'by dev1', 'from feat/x', 'href="https://claude.ai/code/session_A1"', 'int-2 · merged ci red', 'lv-amber']) assert.ok(h.includes(s), s);
+  const h = rowHtml(c, { now: NOW, cardOf: () => 'cloud:fix-a' });
+  for (const s of ['fix-a', 'demo', 'Fix the &lt;b&gt;thing&lt;/b&gt;', '1h00 ago', 'by dev1', 'from feat/x', 'data-cv-open="cloud:fix-a"', 'int-2 · merged ci red', 'lv-amber']) assert.ok(h.includes(s), s);
+  assert.doesNotMatch(h, /href=|claude\.ai/, 'opens in the dashboard, never on claude.ai');
   assert.doesNotMatch(h, /<b>thing/);
-  assert.doesNotMatch(rowHtml({ ...c, url: null }, { now: NOW }), /href=/);
+  assert.doesNotMatch(rowHtml(c, { now: NOW }), /data-cv-open/);   // no card (archived or old): no button
   assert.match(handoffHtml(null), /not handed back yet/);
   assert.equal(fmtAgo('bad', NOW), '—');
   assert.equal(fmtAgo('2026-11-25T16:00:00Z', NOW), '3d ago');

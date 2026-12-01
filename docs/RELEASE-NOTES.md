@@ -6,6 +6,10 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Cloud sessions open inside the dashboard** — tapping one jumped to claude.ai and could end on "This session couldn't be found". It is now a normal card: you read the conversation, send it messages and see whether it is working, without leaving the dashboard. · area: cloud
+- **Mac sessions are visible again in the phone's session list** — the separate Cloud list took half the drawer and pushed them out of sight. · area: dashboard
+- **On a phone, send, mic and attach stay beside the session selector** — they used to sit beside the text box and jump up once a message grew past one line. · area: dashboard
+
 - **A cloud session also starts when the local copy is a little behind** — a start was refused whenever a change had just been merged; now only unpushed local work stops it. · area: cloud
 
 - **Starting a cloud session from New session works** — the dashboard could not find the claude program, so every start waited two minutes and failed with a misleading message. It now finds it, and if a start does fail it stops at once and says why. · area: cloud

@@ -896,6 +896,7 @@ body{ display:flex; flex-direction:column; }
 
 /* ------------ Dock collapse: hide quick prompts + keys ------------ */
 .dock.collapsed .prompts, .dock.collapsed .keys{ display:none; }
+.dock.target-cloud .keys{ display:none; }   /* a cloud session takes text only: there is no terminal to press keys in */
 .dock .dtoggle{
   flex-shrink:0; width:34px; height:42px; border-radius:10px;
   background:var(--bg-2); color:var(--ink-2); border:1px solid var(--line);
@@ -2430,23 +2431,18 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 /* answer popup header: priority + name on the left, counter / arrows / hide / dismiss at the right edge */
 #askPopup .ap-name{ flex:1 1 auto; }
 
-/* phones: the send target gets its own wide slot (full session name) — QF-14 layout:
-   row 1 = [toggle] [tchip, fills the row, which forces the wrap]
-   row 2 = [sendInput] [send] [mic] [attach] (owner 2026-11-29; S / M / L is in the card header, owner 2026-11-30) */
+/* phones: the send target gets its own wide slot (full session name). The three buttons always sit to its right, whatever the box holds
+   (owner 2026-12-01; they used to drop beside a one-line box):
+   row 1 = [toggle] [tchip] [send] [mic] [attach]
+   row 2 = [sendInput] at full width (S / M / L is in the card header, owner 2026-11-30) */
 @media (max-width: 600px){
   .dock .row{ flex-wrap:wrap; align-items:center; }
   .dock .row > #dockToggle{ order:0; }
-  .dock .row > .tchip{ order:1; flex:1 0 calc(100% - 64px); width:auto; max-width:none; min-width:0; }
-  .dock .row > #sendInput{ order:3; flex:1 1 0; min-width:60px; }
-  .dock .row > #sendBtn{ order:4; }
-  .dock .row > #micBtn{ order:5; }
-  .dock .row > #attachBtn{ order:6; }
-  /* a message past one line: row 1 = [toggle] [tchip] [send] [mic] [attach], row 2 = the box at full width (owner 2026-11-30) */
-  .dock .row.tall > .tchip{ flex:1 1 0; }
-  .dock .row.tall > #sendBtn{ order:2; }
-  .dock .row.tall > #micBtn{ order:3; }
-  .dock .row.tall > #attachBtn{ order:4; }
-  .dock .row.tall > #sendInput{ order:5; flex:1 0 100%; }
+  .dock .row > .tchip{ order:1; flex:1 1 0; width:auto; max-width:none; min-width:0; }
+  .dock .row > #sendBtn{ order:2; }
+  .dock .row > #micBtn{ order:3; }
+  .dock .row > #attachBtn{ order:4; }
+  .dock .row > #sendInput{ order:5; flex:1 0 100%; }
   .tchip .tn{ flex:1; }
 }
 
@@ -2754,7 +2750,7 @@ body:not(.res-hidden) .fgrp{ display:none; }
 /* Cloud view (public/cloud-view.js): lv-row layout; meta lines keep their case (branch names) */
 .cv-meta{ color:var(--ink-3); font-size:11px; min-width:0; overflow-wrap:anywhere; } .cv-row .lv-res .lv-k{ flex:none; }
 .cv-row > .lv-c{ flex:1 1 100%; }
-.cv-open{ display:inline-flex; align-items:center; gap:5px; text-decoration:none; }
+.cv-open{ display:inline-flex; align-items:center; gap:5px; }
 
 .iv-tail{ flex:1 1 100%; margin:6px 0 0; padding:7px 9px; background:var(--bg-2, var(--bg-3)); border:1px solid var(--line-2); border-radius:8px; font:11px/1.35 ui-monospace, monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:200px; overflow:auto; }
 
@@ -3236,14 +3232,12 @@ body:has(.main.sp-closed) #askPopupPill{ right:62px; }
 .pfnone{ padding:8px; font-size:12px; color:var(--ink-3); }
 .tilepop .tw .tbr{ color:var(--ink-2); }
 
-/* New session cloud switch + the Cloud section of the left panel (owner 2026-11-30) */
+/* New session cloud switch (owner 2026-11-30) */
 .newsess .nscloud{ display:flex; align-items:center; gap:7px; align-self:flex-start; min-height:28px; font-size:12.5px; color:var(--ink-2); cursor:pointer; }
 .newsess .nscloud input{ appearance:none; -webkit-appearance:none; display:grid; place-content:center; width:18px; height:18px; margin:0; border-radius:5px; background:var(--bg-3); border:1px solid var(--line-2); cursor:pointer; }
 .newsess .nscloud input:checked{ background:rgba(232,154,74,.14); border-color:var(--accent); }
 .newsess .nscloud input:checked::after{ content:''; width:4px; height:9px; margin-top:-2px; border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg); }
 .newsess .nscloud.hidden{ display:none; }
-.cloud-side .cloudrow a{ display:flex; align-items:center; gap:8px; color:inherit; text-decoration:none; padding:6px 10px; }
-.cloud-side .cloudrow .dot{ background:#6aa8ff; }
-.cloud-side .cloudrow .meta{ min-width:0; flex:1 1 auto; }
-.cloud-side .cloudrow .name{ flex:1 1 auto; min-width:0; }
-body.side-docked .cloud-side .cloudrow .sub{ flex:0 1 auto; min-width:0; max-width:45%; text-overflow:ellipsis; }
+/* a cloud card has no terminal, rename, priority or pause (cloud-remote.js) */
+.cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio,
+[data-session^="cloud:"] .rn, [data-session^="cloud:"] .prio, [data-session^="cloud:"] .pz{ display:none !important; }

@@ -126,6 +126,7 @@ import { createLeaseService } from './lease-service.js';
 import { createLeaseRoutes, PREFIX as LEASE_API } from './lease-routes.js';
 import { createRemoteStops, PREFIX as REMOTE_API } from './remote-stops.js';
 import { fetchAll as fetchCloudSessions, archivedIds, macRowsToDrop, cseOf } from './archive-sync.js';
+import { createCloudRemote } from './cloud-remote.js';
 import * as managerApi from './manager.js';
 import { createStarterPending, STARTER_PENDING_FILE, STARTER_TIMEOUT_MS } from './starter-pending.js';
 import { createReadyStore } from './ready-window.js';
@@ -226,7 +227,7 @@ import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
 import { createRawTypingScanner } from './raw-typings.js';
-import { createPanelReader } from './session-panel.js';
+import { createPanelReader, panelOfText } from './session-panel.js';
 import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
 import { createTts, parseRange } from './tts.js';
@@ -1958,6 +1959,18 @@ function recordChoice(req, session, by, payload) {
   else if (by === MANAGER_ACTOR && managerOwned(session) && suggestions.openOf(session).length) ownerAnswered(session, String(payload.keys || ''), 'send', 'manager');
   else if (by && by === starterOf(session) && suggestions.openOf(session).length) ownerAnswered(session, String(payload.keys || ''), 'send', by);
 }
+// A message to a cloud card goes to its session through the Claude program. There is no terminal: no keys, no queue (the cloud takes
+// a message while it works), and a file attached here is not on that VM.
+async function sendCloud(session, by, payload) {
+  if (payload.accept_final) throw httpError(400, `${session} is a cloud session: nothing to record`);
+  if (payload.key !== undefined) throw httpError(409, 'a cloud session has no terminal: keys cannot be pressed, send a message');
+  const text = typeof payload.keys === 'string' ? payload.keys.trim() : '';
+  if (!text) throw httpError(400, 'keys (string) required');
+  if (/(^|\s)@?\/home\/\S+\/\.ghosty\/(uploads|inputs)\//.test(text)) throw httpError(409, 'attached files stay on codebox: the cloud session cannot read them');
+  await cloudRemote.send(session, text);
+  console.log(`[cloud] message sent to ${session} by ${by} (${text.length} chars)`);
+  return { ok: true, session, cloud: true };
+}
 // A Mac row has no pane to type into: the owner's yes / no is recorded here and the manager passes it to the session. Nothing else can be sent.
 function answerRemote(req, session, by, payload) {
   // Checked first: an acceptance sent with a message got "no such session", or a text about suggestions, and neither named the way in.
@@ -2252,6 +2265,10 @@ const credits = createCredits({ jevUrl: process.env.JEV_URL || '', apiKey: proce
 // Claude account rotation (claude-accounts.js, owner 2026-11-06): new Claude sessions start on the first account with headroom;
 // the `claude` quota plan shows that account, with every account listed under it.
 const claudeAccounts = createClaudeAccounts({ file: join(STATE_DIR, 'claude-accounts.json'), stateDir: STATE_DIR });
+// Cloud sessions as cards (cloud-remote.js). Their rows are added where the page is answered, never into the poll's status.
+const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts });
+const cloudCards = process.env.GHOSTY_CLOUD_CARDS !== '0' && !process.env.NODE_TEST_CONTEXT;   // a test server never reads the real account
+const pageStatus = (status) => (cloudCards ? { ...status, ...cloudRemote.rows() } : status);
 const quotaCfg = quotaDefaults();
 const defaultClaudeRateFile = quotaCfg.claudeFile;
 const quota = createQuota({
@@ -3698,8 +3715,15 @@ async function handleHttp(req, res) {
       status = {};
       for (const [k, v] of Object.entries(r.status)) status[k] = { ...v, reply: track.get(k)?.reply ?? null };
     }
+    let sessions = r.sessions;
+    if (cloudCards && url.searchParams.get('cloud') === '1') {   // asked by the page only: tools that list sessions keep seeing this host's
+      await Promise.race([cloudRemote.refresh(), new Promise((ok) => setTimeout(ok, 4000))]);
+      const rows = cloudRemote.rows();
+      status = { ...status, ...rows };
+      sessions = [...sessions, ...Object.keys(rows).map((name) => ({ name, cmd: 'claude', created: Math.floor(rows[name].cloud.createdAt / 1000) }))];
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ sessions: r.sessions, status, links: LINKS }));
+    res.end(JSON.stringify({ sessions, status, links: LINKS }));
     return;
   }
   if (p.startsWith('/api/voice/')) {
@@ -3757,12 +3781,14 @@ async function handleHttp(req, res) {
       // A Claude session: its own session file holds the whole conversation (the pane of a fullscreen session holds one screen).
       // `latest` is cleared after many actions: without an id the reader got the wrapped pane text (boxed lines, raw tables). The last poll
       // still knows it; only a session it never saw waits for a poll (several seconds on a loaded box).
-      const sid = ((latest || lastPolled)?.status?.[session] || (await poll().catch(() => null))?.status?.[session])?.claudeSessionId;
+      const cloud = cloudRemote.owns(session);
+      const sid = cloud ? null : ((latest || lastPolled)?.status?.[session] || (await poll().catch(() => null))?.status?.[session])?.claudeSessionId;
       const file = sid ? await findSessionFile(sid).catch(() => null) : null;
       // ?max=N: only about the newest N characters (the reader's first load); `partial` says older text exists
       const max = tailChars(url.searchParams.get('max'));
       // ?since=<hash>: the reader already holds that text, so the answer is only "unchanged"
       const send = (text, source, extra = {}) => { const hash = shortHash(text); return json(res, 200, url.searchParams.get('since') === hash ? { session, unchanged: true, hash, source } : { session, text, hash, source, ...extra }); };
+      if (cloud) { const c = await cloudRemote.transcript(session, max || 0); return send(c.text, 'cloud', max ? { partial: c.partial } : {}); }
       if (file) { const text = await transcriptShared.get(`${session}|${max || 0}`, file, () => conversationReader.read(file, max ? { maxChars: max } : {})); if (text) return send(text, 'session-file', max ? { partial: text.length >= max } : {}); }
       const log = await codexLogOf(session);
       if (log) {
@@ -3774,7 +3800,8 @@ async function handleHttp(req, res) {
       }
       const lines = plainLines(await capturePaneShared(session));
       return send(transcriptOf(lines, bodyEnd(lines)), 'pane');
-    } catch {
+    } catch (e) {
+      if (cloudRemote.owns(session)) return json(res, e.status || 502, { ok: false, error: `cloud conversation: ${e.message}` });
       return json(res, 404, { ok: false, error: 'no such session' });
     }
   }
@@ -3831,6 +3858,10 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p.startsWith('/api/session-panel/')) {   // the single card's right panel (session-panel.js)
     const session = decodeURIComponent(p.slice('/api/session-panel/'.length));
+    if (cloudRemote.owns(session)) {
+      try { return json(res, 200, { ok: true, session, source: 'cloud', ...panelOfText((await cloudRemote.records(session)).jsonl, promptSenders.shown(session)) }); }
+      catch (e) { return json(res, e.status || 502, { ok: false, error: e.message }); }
+    }
     const sid = (latest || lastPolled || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
     const file = sid ? await findSessionFile(sid).catch(() => null) : null;
     if (!file) return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // not a Claude session with a file here
@@ -3855,6 +3886,12 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p.startsWith('/api/reply/')) {
     const session = decodeURIComponent(p.slice('/api/reply/'.length));
+    if (cloudRemote.owns(session)) {
+      let reply = '';
+      try { reply = await cloudRemote.lastReply(session); } catch (e) { return json(res, e.status || 502, { ok: false, error: e.message }); }
+      const sum = summaryOf(reply), st = lastStatus(reply);
+      return json(res, 200, { session, reply: reply || null, replyHash: reply ? shortHash(reply) : null, summary: sum?.lines.length ? sum.lines : null, status: st ? { kind: st.kind, headline: headlineOf(st.text) } : null });
+    }
     const t = track.get(session);
     let reply = t ? t.reply : null;
     const log = remote.owns(session) ? null : await codexLogOf(session).catch(() => null);
@@ -3930,6 +3967,7 @@ async function handleHttp(req, res) {
       const { by, sender } = await whoSends(req, payload);
       const when = payload.when === undefined || payload.when === null ? null : String(payload.when);
       if (remote.owns(session)) return json(res, 200, answerRemote(req, session, by, payload));
+      if (cloudRemote.owns(session)) return json(res, 200, await sendCloud(session, by, payload));
       if (!(await sessionExists(session))) throw httpError(404, 'no such session');
       await assertAgentPane(session, by);
       await guardPersonOnly(req, session, by, payload);
@@ -4041,7 +4079,7 @@ async function handleHttp(req, res) {
     const session = decodeURIComponent(p.slice('/api/pane/'.length));
     const lines = Number(url.searchParams.get('lines') || PANE_LINES);
     if (!paneLinesOk(lines)) return json(res, 400, { ok: false, error: 'lines 1-10000 required' });
-    try { return json(res, 200, { ok: true, pane: remote.owns(session) ? remote.paneText(session) : await capturePane(session, lines), lines }); }
+    try { return json(res, 200, { ok: true, pane: cloudRemote.owns(session) ? cloudRemote.paneText(session) : remote.owns(session) ? remote.paneText(session) : await capturePane(session, lines), lines }); }
     catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
   }
   if (req.method === 'POST' && p === '/api/sessions') {
@@ -4121,6 +4159,7 @@ async function handleHttp(req, res) {
       try {
         // A resume starts a new agent and writes more to the disk: it is refused while the disk is low. Parking frees space.
         if (m[2] === 'resume') await diskGuard.assertStart('Resuming a session');
+        if (m[2] === 'park' && cloudRemote.owns(name)) { await cloudRemote.hide(name); return json(res, 200, { ok: true, removed: true, cloud: true }); }
         if (m[2] === 'park' && name.startsWith('mac:')) { const had = remote.drop(name); await dropAsksOfStopped(name, 'archived'); return json(res, 200, { ok: true, removed: true, remote: true, existed: had }); }   // a Mac session has no tmux pane: Park removes its row
         let force = false, ownerAsked = false;
         if (m[2] === 'park') { const b = await readJsonBody(req).catch(() => ({})); force = b?.force === true; ownerAsked = senderOf(req.headers, b) === 'owner'; }   // the dashboard button sends force (owner-initiated)
@@ -4137,6 +4176,12 @@ async function handleHttp(req, res) {
       // a local pane caller is recorded (and judged) as itself, never as the owner it may claim to be (codebox-storage's test closes, 2026-11-30)
       const who = closeCaller(callerOf(url.searchParams.get('by'), req.headers['x-ghosty-by']), await localSender(req.socket, { tmux: TMUX }),
         (c, f) => recordedSender(c, f, { managers: loadManagerSessions() }));
+      const closing = decodeURIComponent(p.slice('/api/sessions/'.length));
+      if (cloudRemote.owns(closing)) {
+        if (who.by !== DEFAULT_ACTOR || url.searchParams.get('confirm') !== closing) throw httpError(403, 'only the owner removes a cloud card, with ?confirm=<name>');
+        await cloudRemote.hide(closing);
+        return json(res, 200, { ok: true, removed: true, cloud: true });
+      }
       return json(res, 200, await killSession(decodeURIComponent(p.slice('/api/sessions/'.length)), url.searchParams.get('confirm'), { by: who.by,
         meta: { ip: req.socket?.remoteAddress || null, ua: String(req.headers['user-agent'] || '').slice(0, 80), ...(who.from ? { from: who.from } : {}), ...(who.claimed ? { claimed: who.claimed } : {}) } }));
     }
@@ -4766,7 +4811,7 @@ server.on('upgrade', (req, socket, head) => {
       statusSubs.add(ws);
       if (leaseSource.peek()?.ok) ws.send(JSON.stringify(leasesPayload(leaseSource.peek())));
       const known = latest || lastPolled;   // a dashboard that connects just after an action sees the last list, not an empty one until the next poll
-      if (known) ws.send(JSON.stringify({ type: 'status', status: known.status, build: frontendBuild.get() }));
+      if (known) ws.send(JSON.stringify({ type: 'status', status: pageStatus(known.status), build: frontendBuild.get() }));
       if (health) ws.send(JSON.stringify({ type: 'health', health }));
       ws.send(JSON.stringify({ type: 'deploys', deploys: deployRunner.snapshot() }));
       if (credits.peek()) ws.send(JSON.stringify({ type: 'credits', credits: credits.peek() }));
@@ -4787,7 +4832,8 @@ server.on('upgrade', (req, socket, head) => {
       // Send the cached snapshot on open so the pane is never blank.
       const send = (c) => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'snapshot', session, pane: c.pane, cols: c.cols, rows: c.rows, alt: !!c.alt }));
       const cache = lastSnapshots.get(session);
-      if (remote.owns(session)) send({ pane: remote.paneText(session) });   // a Mac session has no pane: its last stop (was a blank card)
+      if (cloudRemote.owns(session)) send({ pane: cloudRemote.paneText(session) });
+      else if (remote.owns(session)) send({ pane: remote.paneText(session) });   // a Mac session has no pane: its last stop (was a blank card)
       else if (cache && cache.depth >= PANE_LINES) send(cache);
       else if (cache) {
         // The cached capture is the short background one: paint it at once, then the full history.
@@ -4829,7 +4875,8 @@ async function tick() {
     }
     transcriptWatch.sync(new Map([...wsBySession.keys()].filter((n) => status[n]?.claudeSessionId).map((n) => [n, status[n].claudeSessionId]))).catch(() => {});
     // Status: always (it is small); working timers etc. need fresh values.
-    broadcastStatus({ type: 'status', status, build: frontendBuild.get() });   // build: an open tab reloads onto a deploy (frontend-build.js)
+    if (cloudCards && statusSubs.size) cloudRemote.refresh();   // not awaited: the next tick shows it
+    broadcastStatus({ type: 'status', status: pageStatus(status), build: frontendBuild.get() });   // build: an open tab reloads onto a deploy (frontend-build.js)
   } catch (err) {
     console.error('[poll]', err.message);
   }
