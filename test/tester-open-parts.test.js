@@ -130,9 +130,25 @@ test('a brief part that changed since is named with its state of today, never th
     assert.equal((await say(req(1), { verdict: 'pass', waiting: '3' })).status, 200, name);
     const note = sent.find(([n, t]) => n === 'dev-1' && /did not judge/.test(t))[1];
     assert.match(note, /had not landed when it was briefed/, name);
+    assert.match(note, /The server tests these lines in a later run\.$/, name);
+    assert.doesNotMatch(note, /returned or failed one is yours/, name);
     assert.doesNotMatch(note, /tests red/, name);
   }
   assert.equal(partSince({ id: 'gone', state: 'returned', reason: 'tests red' }, []).sinceBrief, 'the lane does not list it now');
+  // an old returned request whose branch landed since raises no new work; while something is open the sentence stays
+  const work = [], sentTo = [];
+  const c = world({ newWork: (n, why) => work.push(why), sendToSession: async (n, t) => { sentTo.push(t); } });
+  c.lane.unshift(DOCS(0, red));
+  await c.land(req(1));
+  c.lane.unshift(req(2, { branch: 'feat/part-0' }));
+  assert.equal((await c.say(req(1), { verdict: 'pass', waiting: '3' })).status, 200);
+  assert.deepEqual(work, []);
+  assert.doesNotMatch(sentTo.at(-1), /is yours/);
+  const e = world();
+  e.lane.unshift(DOCS(0, red));
+  await e.land(req(1));
+  assert.equal((await e.say(req(1), { verdict: 'pass', waiting: '3' })).status, 200);
+  assert.match(e.sent.at(-1)[1], /A returned or failed one is yours: fix it and integrate request the same branch again/);
   // still open: today's reason, not the brief's; requested again and not landed: the newer request is what counts as open
   const a = world();
   a.lane.unshift(DOCS(0, red));

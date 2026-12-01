@@ -2458,7 +2458,8 @@ repeat of a commit of that branch with a recorded deploy of that scope. A later 
 - The brief lists those requests with their state and reason.
 - The tester holds a line that needs one of them: `--waiting <n,n>`, next to any verdict. The pass covers the other lines only, an
   earlier reopen of a held line stays, a `held` task event is written and the developer is told which lines wait on which request
-  (the lane's own notice of a returned request is unchanged).
+  (the lane's own notice of a returned request is unchanged). When nothing listed is open any more, the notice asks for no fix and
+  no new work is raised (2026-12-01); it says the server tests the lines in a later run.
 - `reopen` is refused (409) while a request is unlanded, also one in the brief that landed during the test, unless
   `--landed-fault "<why>"` says what is wrong in the landed change itself. The server cannot tell which lines need which request:
   that is the tester's call; the reason is kept on the verdict row and sent to the developer.

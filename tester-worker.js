@@ -685,11 +685,12 @@ export function createTesterWorker({
       record(run.task, 'held', { session: by, request, lines: waiting, parts: unlanded });
       // parts only on their way make the notice information; a returned or failed one is work for the developer
       // a return waiting on the session named for a shared red test run asks this developer for nothing (lane-red-run.js)
-      const theirRows = requestsOf(run.task).filter((x) => unlanded.some((p) => p.id === x.id));
+      // only what is open today: an old returned request whose branch landed since is nobody's work
+      const theirRows = requestsOf(run.task).filter((x) => open.some((p) => p.id === x.id));
       const redo = theirRows.filter((x) => laneAsksWork(x) && !waitsOnOther(x)), theirs = theirRows.filter(waitsOnOther);
       if (redo.length) newWork(run.developer, `task ${run.task}: tester holds lines on ${redo.map((x) => x.id).join(', ')}, to be fixed`);
       try {
-        await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that ${since.length && !open.length ? 'had not landed when it was briefed' : 'have not landed'} (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\n${theirs.length ? `${theirs.map((x) => `${x.id} waits on ${x.redRun.fixer}, named to fix its red test run: do not fix it or request it again.`).join(' ')}\n` : ''}A${theirs.length ? 'ny other' : ''} returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.`);
+        await sendToSession(run.developer, `Task ${run.task}: its tester (${by}) did not judge "Done when" line(s) ${waiting.map((w) => w.line).join(', ')} after integration ${request}: they wait on requests of the task that ${since.length && !open.length ? 'had not landed when it was briefed' : 'have not landed'} (this is not a reopen of them):\n${unlanded.map((p) => `- ${partText(p)}`).join('\n')}\n${theirs.length ? `${theirs.map((x) => `${x.id} waits on ${x.redRun.fixer}, named to fix its red test run: do not fix it or request it again.`).join(' ')}\n` : ''}${open.length ? `A${theirs.length ? 'ny other' : ''} returned or failed one is yours: fix it and integrate request the same branch again. The lines are tested once everything has landed.` : 'The server tests these lines in a later run.'}`);
       } catch (e) { log.error?.('[tester] held', e.message); }
     }
     const closed = links.filter((l) => confirms.includes(l.fixes));
