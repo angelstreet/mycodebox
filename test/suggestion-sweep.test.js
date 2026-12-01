@@ -11,6 +11,7 @@ import { waitServer } from './helpers/wait-server.js';
 import { createSuggestions } from '../suggestions.js';
 import { createSuggestionTriage } from '../suggestion-triage.js';
 import { createSuggestionSweep, SWEEP_PERIOD_MS, SWEEP_START_MS } from '../suggestion-sweep.js';
+import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
 
 // a dashboard's timers on a fake clock: up(ms) runs what comes due in that uptime, then the process is gone with its timers
 function clock() {
@@ -113,6 +114,7 @@ test('server: the sweep runs at start; restarts repeat no reminder and no backlo
   writeFileSync(join(state, 'suggestions.json'), JSON.stringify({ since: at - 1000, s: {
     'mac:demo': { items: [yes(1, 'add a test for the menu')] }, 'gone-session': { items: [yes(2, 'log the retries')] } } }));
   const socket = `sweepwire${process.pid}`, tmuxBin = join(bin, 'tmux');
+  reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
   cleanups.push(() => execFileSync('tmux', ['-L', socket, 'kill-server'], { stdio: 'ignore' }));
   execFileSync(tmuxBin, ['new-session', '-d', '-s', 'zz-sweep-idle', 'sleep 600']);   // no tmux server reads as a failed list

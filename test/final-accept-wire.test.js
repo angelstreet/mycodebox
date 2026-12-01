@@ -3,7 +3,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { writeFileSync, appendFileSync, mkdirSync, readFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
+import { writeFileSync, appendFileSync, mkdirSync, readFileSync, chmodSync, existsSync, rmSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
@@ -32,13 +32,17 @@ test('server: accept_final on the manager send keeps the session quiet, a later 
   const socket = `finalwire${process.pid}`, tmuxBin = join(bin, 'tmux');
   reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
-  // each line typed to the stand-in agent starts a turn; it works for 4 s and ends on a question for the owner that names the turn
+  // each message typed to the stand-in agent starts a turn; it works for 4 s and ends on a question for the owner that names the turn. Like a real
+  // agent it takes a message of several lines as one: a turn per line ran a harness notice past the pauses below, over the stop under test
+  const turns = join(base, 'turns');
   writeFileSync(join(bin, 'claude'), `#!/bin/bash
 box() { printf '──────────────────────────────\\n❯ \\n──────────────────────────────\\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\\n'; }
 n=0
 box
 while read -r line; do
   [ -z "$line" ] && continue
+  while read -r -t 1 more; do line="$line $more"; done
+  echo start >> '${turns}'
   n=$((n+1))
   clear
   for i in 1 2 3 4 5 6 7 8; do printf '\\r\\033[K* Working... (%ss · esc to interrupt)' $i; sleep 0.5; done
@@ -48,6 +52,7 @@ while read -r line; do
     *) printf '● Turn %s is over.\\n\\n  STATUS: needs-owner: turn-%s needs a credential; 1 = give it / 2 = leave\\n\\n✻ Crunched for 4s\\n\\n' $n $n ;;
   esac
   box
+  echo end >> '${turns}'
 done
 `);
   chmodSync(join(bin, 'claude'), 0o755);
@@ -142,7 +147,9 @@ done
   await until(() => asks().length === askedBeforeHold + 1, 'the stop after the on-hold notice is a new ask');
 
   // 2026-11-29: a done line with open items. The manager's event names the call, and its typed answer must say whether it accepts.
+  // A notice still on its way would end a later turn over this stop: type only once the stand-in has had no turn for a while.
   await sleep(6000);
+  for (const t0 = Date.now(); Date.now() - statSync(turns).mtimeMs < 10_000; await sleep(500)) assert.ok(Date.now() - t0 < 60_000, 'the stand-in agent goes quiet');
   assert.equal((await post('/api/send/partial-session', { keys: 'open-done' })).status, 200);
   const openAsk = () => lines('manager-events.jsonl').find((e) => e.key === 'partial-session:needs-manager' && /unverified desktop app/.test(e.body));
   await until(() => openAsk(), 'the done-with-open stop is a manager item');

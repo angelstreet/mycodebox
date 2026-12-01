@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Two tests that could turn the check after a deploy red are fixed** — the accepted-result test no longer lets a late multi-line message run over the step it checks (its stand-in agent takes one message as one turn and the test waits for it to go quiet), and the suggestion-sweep test ends its private tmux server when a run is cut off · area: tests
+
 - **A new test folder can no longer be missed by the cleanup** — tests and test scripts make temp folders one shared way (`scripts/tmp-mark.js`), every name starts with `ghtmp-`, and the health watch removes only that mark, so the hand-kept prefix list is gone. A test refuses any other way. A branch that still calls `mkdtemp` in `test/` or `scripts/` must switch after merging main. The test dashboard's folders and each test run's TMPDIR carry the mark too · area: tests
 
 - **Two tests now cover what they claim** — the browser test's sample question saves a choice number followed by a reason, as real questions do, and checks the recommended mark; the spawned-session test again waits long enough (65 s) to hear an owner notice that is sent late · area: tests
