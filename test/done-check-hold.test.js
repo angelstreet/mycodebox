@@ -183,7 +183,8 @@ test('hold: a held message brings its own tick when the hold ends, not at the ne
   t.mock.timers.tick(MESSAGE_HOLD_MS - 1);
   assert.equal(h.sent.length, 0);
   t.mock.timers.tick(1);
-  for (let i = 0; i < 200 && !h.sent.length; i++) await new Promise((r) => setImmediate(r));
+  // the tick does real file work: wait on the clock, not a count of loop turns (200 turns passed in 3 ms on the lane, 2026-12-01)
+  for (const end = performance.now() + 5000; !h.sent.length && performance.now() < end;) await new Promise((r) => setImmediate(r));
   assert.equal(h.sent.length, 1);
   h.w.stop();
 });
