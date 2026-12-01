@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A report on a finished suggestion is no longer read as a new one** — a line like "Suggestion 1 is now live: ..." in a session's report adds nothing to the suggestion list · area: needs-you
+
 - **Older everyday-word suggestions are checked again** — when the plain-words check gets stricter, a saved text it now refuses is rewritten (3 tries; after that the row shows the original and says it was not simplified) · area: needs-you
 
 - **Suggestions are in everyday words sooner, with fewer technical terms left in** — a new row is rewritten as soon as it joins your list (also an approval for a Mac session), and waiting ones about 30 s after a dashboard restart; the check now also refuses plurals such as "GPUs" or "PNGs", and "ffmpeg", "ADB" and "H264" · area: needs-you

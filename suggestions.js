@@ -32,9 +32,11 @@ export const CLOSE_WHY_MAX = 300;   // the "why" of a closed approved item: long
 const BULLET = /^\s*(?:[-*•○]|\(?\d{1,2}[.)])\s+(.+)$/;
 const NUMBER = /^\s*\(?(\d{1,2})[.)]\s/;
 const NOTHING = /^(?:none|nothing|n\/a|-|no suggestions?)\b[.\s]*$/i;
-// "Suggestion 1: built and live." reports on one approved item: no list opens there (2026-11-30: a done report's lines became five new items).
-// Only an outcome word right after the number counts, so "Suggestion 1: fix the flaky test" is still read.
-const REPORTED = /^suggestion\s+\d{1,2}\s*:\s*(?:no (?:second )?(?:fix|build|copy)\b|(?:already |not )?(?:built|fixed|done|merged|deployed|shipped|covered|dropped)\b)/i;
+// "Suggestion 1: built and live." and "Suggestion 1 is now live: ..." report on approved items: no list opens there (2026-11-30: a done report's
+// lines became five new items; 2026-12-01: the second wording became one). Only an outcome word right after the number counts, so
+// "Suggestion 1: fix the flaky test" and "Suggestion 2 is not built yet: ..." are still read. "live" counts only after is / was, as
+// "Suggestion 1: live reload ..." is a suggestion.
+const REPORTED = /^suggestion\s+\d{1,2}\s*:\s*(?:no (?:second )?(?:fix|build|copy)\b|(?:already |not )?(?:built|fixed|done|merged|deployed|shipped|covered|dropped)\b)|^suggestions?\s+\d{1,2}(?:(?:\s*,|\s+and)\s*\d{1,2})*\s+(?:is|are|was|were|has been|have been)\s+(?:(?:now|already)\s+)?(?:built|fixed|done|merged|deployed|shipped|covered|dropped|live)\b/i;
 const END_HEAD = /^\s*(?:recommendation|should i\b|leftovers?\b|verification\b|status:|closing review)/i;
 
 // Pure. `no suggestions` on a line of its own (the only answer that leaves a session done).
