@@ -248,6 +248,7 @@ import { createAskReview, createAskRunner } from './ui-review-ask.js';   // roun
 import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integration-routes.js';
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
+import { createArchiveHold } from './archive-hold.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
@@ -3129,6 +3130,11 @@ async function archiveSyncTick() {
 
 // Archived in the Claude app (Remote Control ended, code 4090) -> park it when it is done and holds no lease. manager.json autoParkArchived (default on).
 const autoParkSeen = new Map();
+// A session the owner resumed is not parked again for the same archive (archive-hold.js)
+const archiveHold = createArchiveHold({
+  read: () => readFileSync(join(STATE_DIR, 'archive-hold.json'), 'utf8'),
+  write: (t) => { const f = join(STATE_DIR, 'archive-hold.json'); writeFileSync(`${f}.tmp`, t); renameSync(`${f}.tmp`, f); },
+});
 const autoParkEnabled = () => { try { return readManagerConfig().autoParkArchived !== false; } catch { return true; } };
 async function autoParkTick() {
   if (!autoParkEnabled()) return;
@@ -3141,8 +3147,10 @@ async function autoParkTick() {
     try { const { size } = await h.stat(); const len = Math.min(size, 262144); const b = Buffer.alloc(len); await h.read(b, 0, len, size - len); return b.toString('utf8'); } finally { await h.close(); }
   };
   const managers = new Set(loadManagerSessions());
+  const bridgeOf = new Map(rows.map((r) => [r.name, r.claude.info.bridgeSessionId || '']));
+  archiveHold.prune();
   await autoParkArchived({
-    panes: rows, tailOf: readTail, factsOf: parkFacts, checks: (f) => parking.checks(f), seen: autoParkSeen, skip: (n) => managers.has(n),
+    panes: rows, tailOf: readTail, factsOf: parkFacts, checks: (f) => parking.checks(f), seen: autoParkSeen, skip: (n) => managers.has(n) || archiveHold.blocks(n, bridgeOf.get(n)),
     park: async (n) => { const out = await parkSession(n); await dropAsksOfStopped(n, 'archived'); return out; }, cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
     notice: async ({ session, parked, reasons }) => push.record({ title: parked ? `Archived in Claude, parked: ${session}` : `Archived in Claude, not parked yet: ${session}`, body: parked ? 'Done and no lease: parked (Resume brings it back).' : reasons.join('; ').slice(0, 300), url: `/?s=${encodeURIComponent(session)}`, tag: 'auto-park' }),
   });
@@ -3175,6 +3183,7 @@ async function resumeSession(name, { claudeAccount, model } = {}) {
     },
   });
    latest = null;
+  archiveHold.resumed(name);
   return { ok: true, resumed: out, ...(acct ? { claudeAccount: acct } : {}) };
 }
 
