@@ -19,6 +19,7 @@ import { homedir, cpus, loadavg, tmpdir } from 'node:os';
 import { join, basename, resolve, dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TMP_MARK } from './tmp-mark.js';
+import { maskSecrets, maskedJson } from '../mask-keys.js';
 
 export const DEFAULT_CONFIG = {
   diskPct: 85,            // trip when / is at least this full
@@ -349,12 +350,13 @@ export function investigateDecision({ issues, last, state, now, force = false, d
 
 export function buildEvent(issue, fixedNote, reportPath, now) {
   const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-  const body = cut(`${issue.what}${fixedNote ? ' ' + fixedNote : ''} Report: ${reportPath}`, 300);
+  // The alert body is masked too: it is sent, not only written (2026-12-01).
+  const body = cut(maskSecrets(`${issue.what}${fixedNote ? ' ' + fixedNote : ''} Report: ${reportPath}`), 300);
   return {
     at: new Date(now).toISOString(),
     key: `health:${issue.key}`,
     kind: 'health',
-    title: cut(`Codebox health: ${issue.title}`, 80),
+    title: cut(maskSecrets(`Codebox health: ${issue.title}`), 80),
     body,
     url: '/',
     priority: issue.decision ? 'high' : 'default',
@@ -381,7 +383,7 @@ export function evaluate(m, cfg, loadTrip) {
   if (m.inodePct >= cfg.inodePct) issues.push({ type: 'inode', key: 'inode', severity: m.inodePct, title: `inodes ${m.inodePct}% used`, what: `Inodes on / are ${m.inodePct}% used (${m.inodeFree} free, limit ${cfg.inodePct}%).` });
   if (m.ramAvailPct < cfg.ramAvailPct) issues.push({ type: 'ram', key: 'ram', severity: 100 - m.ramAvailPct, decision: true, title: `RAM ${m.ramAvailPct.toFixed(0)}% available`, what: `Only ${m.ramAvailPct.toFixed(1)}% RAM available (limit ${cfg.ramAvailPct}%).` });
   for (const r of m.runaways) {
-    const lbl = ownerLabel(r.owner), name = basename(r.p.args.split(' ')[0]);
+    const lbl = ownerLabel(r.owner), name = basename(maskSecrets(String(r.p.args || '')).split(' ')[0]);
     issues.push({ type: 'runaway', key: `runaway:${lbl}:${name}`, severity: 0, decision: hasLiveOwner(r.owner), orphan: !hasLiveOwner(r.owner), pid: r.p.pid,
       title: `runaway ${name} (${lbl})`, what: `Runaway ${name} pid ${r.p.pid} in ${lbl}: ${(r.p.etimes / 3600).toFixed(1)} h old, ${Math.round(r.p.rssKB / 1024)} MB RSS, ${Math.round(r.p.cpu ?? 0)}% CPU.` });
   }
@@ -394,7 +396,7 @@ export function evaluate(m, cfg, loadTrip) {
     const n = m.leftovers.reduce((k, l) => k + l.pids.length, 0);
     issues.push({ type: 'test-leftover', key: 'test-leftover', severity: n, decision: false, leftovers: m.leftovers,
       title: `${m.leftovers.length} orphaned test run(s), ${n} processes`,
-      what: `${m.leftovers.length} test run(s) whose parent is gone, older than ${cfg.testLeftoverMin} min (${n} processes): ${m.leftovers.slice(0, 3).map((l) => `pid ${l.pid} ${basename(l.args.split(' ')[0])} ${(l.etimes / 3600).toFixed(1)} h`).join(', ')}.` });
+      what: `${m.leftovers.length} test run(s) whose parent is gone, older than ${cfg.testLeftoverMin} min (${n} processes): ${m.leftovers.slice(0, 3).map((l) => `pid ${l.pid} ${basename(maskSecrets(String(l.args || '')).split(' ')[0])} ${(l.etimes / 3600).toFixed(1)} h`).join(', ')}.` });
   }
   if (m.defunct > cfg.defunctMax) issues.push({ type: 'defunct', key: 'defunct', severity: m.defunct, decision: true, title: `${m.defunct} defunct processes`, what: `${m.defunct} defunct (zombie) processes, limit ${cfg.defunctMax}.` });
   return issues;
@@ -516,10 +518,24 @@ const saveState = (path, s) => writeFileSync(path, JSON.stringify(s) + '\n');
 
 // ---------------------------------------------------------------- investigation
 
-function topProcs(procs, owners, by, n = 15) {
+// The command line of a process is masked BEFORE it is cut to 90 chars: a secret that is cut in half (its token started
+// at char 85) would not match any pattern any more. 2026-12-01: a login token of a grid script
+// (`node /tmp/grid_all.mjs {"app": "...", "token": "..."}`) reached a health report through this table.
+export function topProcs(procs, owners, by, n = 15) {
   const sorted = [...procs].sort((a, b) => (by === 'cpu' ? b.pcpu - a.pcpu : b.rssKB - a.rssKB)).slice(0, n);
-  const rows = sorted.map((p) => `| ${p.pid} | ${p.pcpu} | ${Math.round(p.rssKB / 1024)} | ${(p.etimes / 3600).toFixed(1)} h | ${ownerLabel(owners(p.pid))} | \`${p.args.slice(0, 90).replace(/\|/g, '/')}\` |`);
+  const rows = sorted.map((p) => `| ${p.pid} | ${p.pcpu} | ${Math.round(p.rssKB / 1024)} | ${(p.etimes / 3600).toFixed(1)} h | ${ownerLabel(owners(p.pid))} | \`${maskSecrets(String(p.args || '')).slice(0, 90).replace(/\|/g, '/')}\` |`);
   return ['| pid | %CPU | RSS MB | elapsed | owner | command |', '|---|---|---|---|---|---|', ...rows].join('\n');
+}
+
+// The two process tables of the report. Exported so a test can render the report from a fake process list.
+export function processReport(procs, owners) {
+  return ['## Top 15 processes by CPU', '', topProcs(procs, owners, 'cpu'), '', '## Top 15 processes by RSS', '', topProcs(procs, owners, 'rss'), ''].join('\n');
+}
+
+// The report file. The text is masked on the way out, so no command line can put a secret in it (2026-12-01).
+export function writeReport(reportPath, lines) {
+  mkdirSync(join(reportPath, '..'), { recursive: true });
+  writeFileSync(reportPath, maskSecrets(lines.join('\n')) + '\n');
 }
 
 // ---------------------------------------------------------------- worktree scan
@@ -953,7 +969,7 @@ function scratchEntries(root) {
 function investigate(ctx) {
   const { home, procs, owners, wtScan, cloneScan } = ctx;
   const L = [];
-  L.push('## Top 15 processes by CPU', '', topProcs(procs, owners, 'cpu'), '', '## Top 15 processes by RSS', '', topProcs(procs, owners, 'rss'), '');
+  L.push(processReport(procs, owners), '');
   L.push('## Disk use of the usual suspects', '');
   // one `du -d1` per directory (children and total in a single walk), not one du per child
   const dirKids = (dir, n = 15) => cachedSize(`kids:${dir}`, () => {
@@ -1100,6 +1116,7 @@ export function gitHygiene({ cfg, state, now, dryRun = false, log = [], exec = s
 
 export async function run(opts) { realCache = new Map(); try { return await runTick(opts); } finally { realCache = null; } }
 async function runTick({ home = homedir(), argv = process.argv.slice(2), now = Date.now(), out = console.log } = {}) {
+  const say = (m) => out(maskSecrets(String(m)));   // a secret never reaches the log
   const force = argv.includes('--force'), dryRun = argv.includes('--dry-run');
   const stateDir = join(home, '.local/state/ghosty');
   mkdirSync(stateDir, { recursive: true });
@@ -1109,7 +1126,7 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
   const cores = cpus().length, [l1, , ] = loadavg();
   const load5 = loadavg()[1];
   const tmpClean = cleanTmp({ dryRun });   // before the inode read, so a freed backlog counts
-  if (tmpClean.removed || tmpClean.failed) out(`tmp auto-clean: ${dryRun ? 'would remove' : 'removed'} ${tmpClean.removed} stale test dirs${tmpClean.truncated ? ' (budget hit, rest next tick)' : ''}${tmpClean.failed ? `, ${tmpClean.failed} failed` : ''}`);
+  if (tmpClean.removed || tmpClean.failed) say(`tmp auto-clean: ${dryRun ? 'would remove' : 'removed'} ${tmpClean.removed} stale test dirs${tmpClean.truncated ? ' (budget hit, rest next tick)' : ''}${tmpClean.failed ? `, ${tmpClean.failed} failed` : ''}`);
   const mem = readMem(), disk = readDisk(), inodes = readInodes('/');
   const procs = readPs();
 
@@ -1141,7 +1158,7 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
   let issues = evaluate(metrics, cfg, loadTrip);
   const hygieneLog = [];
   gitHygiene({ cfg, state, now, dryRun, log: hygieneLog });
-  if (hygieneLog.length) out(hygieneLog.join('\n'));
+  if (hygieneLog.length) say(hygieneLog.join('\n'));
 
   if (!issues.length) {
     state.issues = {}; delete state.lastInvestigation;   // everything recovered: a recurrence wakes the manager again
@@ -1153,7 +1170,7 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
   const dec = investigateDecision({ issues, last: state.lastInvestigation, state, now, force, debounceHours: cfg.debounceHours });
   if (!dec.investigate) {
     if (!dryRun) saveState(statePath, state);
-    out(`health-watch: ${issues.length} tripped (${issues.map((i) => i.key).join(', ')}), unchanged: ${dec.why}, investigation skipped (cooldown ${INVESTIGATE_COOLDOWN_MIN} min)`);
+    say(`health-watch: ${issues.length} tripped (${issues.map((i) => i.key).join(', ')}), unchanged: ${dec.why}, investigation skipped (cooldown ${INVESTIGATE_COOLDOWN_MIN} min)`);
     return { status: 'problem', issues, remaining: issues, events: [], freedKB: 0, skipped: true };
   }
 
@@ -1216,18 +1233,18 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
     events.push(ev);
     R.push(`- ${i.key}: ${dryRun ? 'WOULD write' : 'wrote'} (${d.why}): \`${JSON.stringify(ev)}\``);
     if (!dryRun) {
-      await appendFile(join(stateDir, 'manager-events.jsonl'), JSON.stringify(ev) + '\n');
+      await appendFile(join(stateDir, 'manager-events.jsonl'), maskedJson(ev) + '\n');
       state.issues[ev.key] = { at: now, severity: i.severity };
     }
   }
   R.push('', '## Manager filter', '', 'monitor-filter.sh only drops kind "deploy" start/done and `jev.pick=="ignore"` deploy lines: kind "health" lines pass (no change needed).');
 
   mkdirSync(reportsDir, { recursive: true });
-  writeFileSync(reportPath, R.join('\n') + '\n');
+  writeReport(reportPath, R);
   // retention: 7 days
   try { for (const f of readdirSync(reportsDir)) { const p = join(reportsDir, f); if (f.endsWith('.md') && now - statSync(p).mtimeMs > 7 * 86400000) rmSync(p); } } catch {}
   if (!dryRun) { state.lastInvestigation = { at: now, issues: Object.fromEntries(remaining.map((i) => [i.key, Number(i.severity)])) }; saveState(statePath, state); } else saveState(statePath, { ...state, issues: loadState(statePath).issues });
-  out(`health-watch: ${issues.length} tripped (${issues.map((i) => i.key).join(', ') || 'none'}), ${dryRun ? 'would free' : 'freed'} ${human(freedKB)}, ${events.length} event(s) ${dryRun ? 'would be written' : 'written'}, report ${reportPath}`);
+  say(`health-watch: ${issues.length} tripped (${issues.map((i) => i.key).join(', ') || 'none'}), ${dryRun ? 'would free' : 'freed'} ${human(freedKB)}, ${events.length} event(s) ${dryRun ? 'would be written' : 'written'}, report ${reportPath}`);
   return { status: remaining.length ? 'problem' : 'fixed', issues, remaining, events, freedKB, reportPath };
 }
 

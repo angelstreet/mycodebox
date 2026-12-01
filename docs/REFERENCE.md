@@ -757,6 +757,14 @@ Thresholds live in
 `worktreeActiveMin` 30, `worktreeRepos`, `worktreeRoots`).
 **Investigation cooldown (2026-11-24).** A tripped check whose issue keys were all in the last investigation, not worse by more than 1 point (disk / ram / inode) or 10 % (others) and not due a manager wake (6 h debounce) skips the INVESTIGATE for 30 min (`lastInvestigation` in `health-watch-state.json`; `investigateDecision`) and prints one line; a worse value, a new key, `--force` or the elapsed 30 min investigates. The du walks, `ps`, `journalctl` and `docker` run under `nice -n 19 ionice -c3`; the unit has `CPUWeight=20` and `IOSchedulingClass=idle`: on an installed box re-`sudo cp systemd/ghosty-health-watch.service` (with your user/path) to `/etc/systemd/system` and `daemon-reload`. Reports older than 7 days are pruned each investigation.
 
+**A command line never carries a secret into a report** (2026-12-01): the process tables of the report, the manager alert
+(`manager-events.jsonl`) and the log line are masked before they are written (`mask-keys.js`). A secret is recognised by its
+shape (`sk-ant-`, a GitHub, Slack, AWS, Google or JWT key) or by the name of the field it sits in: `"token": "x"` (a JSON
+argument), `--api-key=x` (a flag) and `TOKEN=x` (an environment assignment) all lose their value. The masking happens
+before the 90-char cut of the table, so a token the cut would leave half of is already gone. A secret with no known shape
+and no name in it (a bare argument) is not covered, and neither is a report written before this date (the one of
+2026-12-01 was masked by hand, in place).
+
 Every tick (also healthy ones) it first removes stale test leftovers: directories directly in `os.tmpdir()` owned by the service uid, with a name that starts with `TMP_MARK` (`ghtmp-`, `scripts/tmp-mark.js`) (tests, and the dashboard's cloud-launch folder, `cloud-launch.js`), `lstat`-checked (symlinks never followed) and with mtime older than 2 h, at most 2000 per tick and 20 s (the backlog goes on next tick); it never throws and logs one line with the count when it removed something. That mark is all it removes: there is no list of prefixes (2026-12-01; a missing entry had turned main red several times). Tests and test harnesses make temp folders with `tmp()` (`test/helpers-tmp.js`) or `makeTmp` / `makeTmpAsync` (`scripts/tmp-mark.js`), and `test/health-watch.test.js` refuses any other `mkdtemp`, or `mkdir` straight under `tmpdir()`, in `test/` (Python too) and in the Node files of `scripts/`. A folder made under an older name is not this sweep's to remove. Next to the disk check it reads inode use of `/` (`statfs` files/ffree) and trips an `inode` issue at `inodePct` (85 %) with the same report / debounce / manager-wake path (2026-10-20: 186k leaked tmp dirs exhausted the inodes).
 
 **Nightly RTSP check (owner, 2026-11-11).** `systemd/rtsp-nightly.timer` (05:45 UTC) starts a MiniMax session through `scripts/rtsp-nightly/run.sh`
@@ -1535,8 +1543,11 @@ listens. Pending permission prompts and the subagent list are not restored. A sa
 dropped; a damaged file starts empty. An event sent while the server is down is still lost.
 
 **Keys are masked in this file and in `stalls.jsonl`** (2026-11-29, `mask-keys.js`): every string is written with known API key and token shapes
-(`sk-ant-`, `sk-proj-` and other `sk-` keys, GitHub, Slack, AWS key ids, Google, JWTs) cut to their prefix plus `***`. After a restart the restored
-texts are the masked ones. Known shapes only: other secrets, a key split over two terminal lines, other state files and lines written before are not covered.
+(`sk-ant-`, `sk-proj-` and other `sk-` keys, GitHub, Slack, AWS key ids, Google, JWTs) cut to their prefix plus `***`. A secret that has no
+known shape is masked by the name of the field it sits in: `"token": "x"` (a JSON key), `--api-key=x` (a flag) and `TOKEN=x` (an environment
+assignment) lose their value (2026-12-01; a login token of a grid script had reached a health report through the process list). After a restart the restored
+texts are the masked ones. Known shapes and secret names only: other secrets, a key split over two terminal lines, a bare argument with no
+name in it, other state files and lines written before are not covered.
 
 **Background count for readers:** `reporter.activityOf()` returns `backgroundWork` (own-jobs parked wake, stop facts), and it is 0 for a turn
 that ended on a hand-over STATUS line, so it cannot overrule that line. `summary()` keeps the raw count (the lease reaper's live-job check and
