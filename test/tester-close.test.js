@@ -4,7 +4,8 @@
 // still refused HANDBACK_MS later, raises one manager event. No finished tester stays open silently.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createTesterWorker, testerName, testerBrief, CLOSE_AFTER_MS, HANDBACK_MS, SETTLE_MAX_MS } from '../tester-worker.js';
 
 const RUNS_MS = 6 * 3600e3;   // tester-worker.js TESTER_RUNS_MS
@@ -489,4 +490,64 @@ test('underway(): a queued tester of a repo switched off since is not listed as 
   assert.deepEqual(x.w.underway().waiting.map((w) => w.request), ['int-queued']);
   off = true;
   assert.deepEqual(x.w.underway().waiting, []);
+});
+
+// bug-7732fd41: testers switched off for the repo since the run started, and nobody is left held by it
+async function offRepoWorld({ repo = 'mycodebox', devOpen = false } = {}) {
+  let off = false;
+  const x = await world({ mode: (r) => (off && r === 'mycodebox' ? 'off' : 'live') });
+  const built = req({ id: 'int-2b3300000000bbbbb', repo, task: 'T-261130-cccccc', session: x.name, mergeSha: 'b'.repeat(40) });
+  x.tasks.record(built.task, 'goal', { session: x.name, source: 'suggestions' });
+  x.tick(60e3);
+  const row = await x.w.onLane(built, { final: true });
+  off = true;
+  if (devOpen) x.open.add(x.name); else x.open.delete(x.name);
+  const runs = () => readFileSync(join(x.stateDir, 'tester', 'runs.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.request === built.id);
+  return { ...x, built, row, runs, switchOn: () => { off = false; } };
+}
+
+test('testers off for the repo and the developer closed: no unjudged wake; the run is recorded as not judged, never as passed', async () => {
+  const x = await offRepoWorld();
+  x.tick(RUNS_MS);
+  await x.w.onClose();
+  await x.w.onClose();
+  assert.deepEqual(x.untested, []);
+  const rows = x.runs();
+  assert.deepEqual(rows.filter((r) => r.kind === 'unjudged').map((r) => [r.developer, !!r.quiet]), [[x.name, true]]);
+  assert.ok(!rows.some((r) => r.kind === 'verdict'));
+  assert.ok(!x.tasks.history(x.built.task).some((e) => e.kind === 'tested'));
+  // testers switched on again: a developer that is still closed stays quiet
+  x.switchOn();
+  await x.w.onClose();
+  assert.deepEqual(x.untested, []);
+  // the developer is back (restored after a restart): it is held again, so the manager is told, once
+  x.open.add(x.name);
+  await x.w.onClose();
+  await x.w.onClose();
+  assert.deepEqual(x.untested.map((u) => u.request), [x.built.id]);
+});
+
+test('the unjudged wake stays for virtualpytest, and for an open developer of a repo with testers off', async () => {
+  for (const o of [{ repo: 'virtualpytest' }, { devOpen: true }]) {
+    const x = await offRepoWorld(o);
+    x.tick(RUNS_MS);
+    await x.w.onClose();
+    await x.w.onClose();
+    assert.deepEqual(x.untested.map((u) => [u.request, u.developer]), [[x.built.id, x.name]], JSON.stringify(o));
+    assert.ok(!x.closes.includes(x.name));
+  }
+});
+
+test('a silent tester wakes nobody only when the repo\'s testers are off and its developer is closed; it is still closed', async () => {
+  for (const [o, told] of [[{}, []], [{ devOpen: true }, [false, true]], [{ repo: 'virtualpytest' }, [false, true]]]) {
+    const x = await offRepoWorld(o);
+    x.idle[x.row.tester] = x.now();
+    x.tick(SETTLE_MAX_MS);
+    await x.w.onClose();
+    x.tick(RUNS_MS);
+    await x.w.onClose();
+    assert.ok(x.closes.includes(x.row.tester), JSON.stringify(o));
+    assert.deepEqual(x.silent.filter((s) => s.tester === x.row.tester).map((s) => s.closed), told, JSON.stringify(o));
+    assert.deepEqual(x.runs().filter((r) => ['silent', 'closed'].includes(r.kind)).map((r) => r.kind), ['silent', 'closed']);
+  }
 });
