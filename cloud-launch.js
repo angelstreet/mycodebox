@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { makeTmp } from './scripts/tmp-mark.js';
 import { inlineAttachments } from './cloud-attach.js';
+import { envFor } from './claude-accounts.js';
 
 const MODEL = /^[A-Za-z0-9._-]{1,40}$/;
 export const cloudLabel = (s) => String(s || '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
@@ -29,21 +30,33 @@ export function checkCloudStart(b = {}, { home = homedir(), exists = existsSync 
   return { ok: true, cwd, prompt, model, label };
 }
 
-// run(file, args, opts) -> Promise<{ stdout, stderr }> (promisified execFile). -> { ok, url, branch } | { ok: false, status, error }
-export async function startCloud(c, { script, run }) {
+// run(file, args, opts) -> Promise<{ stdout, stderr }> (promisified execFile). accounts: the logins to try, best first (claude-accounts.js
+// usableAccounts: the active one with headroom first); none given = the service's own login. A start that fails goes on to the next login (two tries).
+// -> { ok, url, branch, login } | { ok: false, status, error }. `login` is the account id (default: 'default').
+export async function startCloud(c, { script, run, accounts = [], onFail = () => {} }) {
   const dir = makeTmp('cloud-launch-');   // marked: the health watch removes one a crash left behind
   try {
     const f = join(dir, 'task');
     writeFileSync(f, c.prompt, { mode: 0o600 });
     const args = ['-C', c.cwd, '-m', c.model, '-f', f, ...(c.label ? ['-l', c.label] : [])];
-    // by=dialog in cloud-sessions.jsonl: the left panel lists the cloud sessions started from the dialog (not probes or scripted starts)
-    const { stdout, stderr } = await run(script, args, { timeout: 180_000, maxBuffer: 1 << 20, env: { ...process.env, MYCODEBOX_SESSION: 'dialog' } });
-    const url = (String(stdout).match(/https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+/) || [])[0];
-    if (!url) return { ok: false, status: 502, error: 'cloud-start printed no session link' };
-    const branch = (String(stderr).match(/pushes (claude\/[A-Za-z0-9._\/-]+)/) || [])[1] || null;
-    return { ok: true, url, branch };
-  } catch (e) {
-    const msg = String(e.stderr || e.message || 'cloud-start failed').trim().split('\n').filter(Boolean).at(-1) || 'cloud-start failed';
-    return { ok: false, status: 502, error: msg.replace(/^cloud-start: /, '').slice(0, 300) };
+    const list = accounts.length ? accounts.slice(0, 2) : [null];
+    let last = null;
+    for (const a of list) {
+      const login = a?.id || 'default';
+      // by=dialog in cloud-sessions.jsonl: the left panel lists the cloud sessions started from the dialog (not probes or scripted starts)
+      const env = { ...(a ? envFor(a) : process.env), MYCODEBOX_SESSION: 'dialog', GHOSTY_CLAUDE_ACCOUNT: login };
+      try {
+        const { stdout, stderr } = await run(script, args, { timeout: 180_000, maxBuffer: 1 << 20, env });
+        const url = (String(stdout).match(/https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+/) || [])[0];
+        if (!url) { last = { ok: false, status: 502, error: 'cloud-start printed no session link' }; onFail(a, last.error); continue; }
+        const branch = (String(stderr).match(/pushes (claude\/[A-Za-z0-9._\/-]+)/) || [])[1] || null;
+        return { ok: true, url, branch, login };
+      } catch (e) {
+        const msg = String(e.stderr || e.message || 'cloud-start failed').trim().split('\n').filter(Boolean).at(-1) || 'cloud-start failed';
+        last = { ok: false, status: 502, error: `${msg.replace(/^cloud-start: /, '')}${a ? ` (login ${login})` : ''}`.slice(0, 300) };
+        onFail(a, last.error);
+      }
+    }
+    return last;
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }

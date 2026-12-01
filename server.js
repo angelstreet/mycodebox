@@ -3831,7 +3831,7 @@ async function handleHttp(req, res) {
     let b; try { b = await readJsonBody(req); } catch (e) { return json(res, e.status || 400, { ok: false, error: e.message }); }
     const c = checkCloudStart(b);
     if (!c.ok) return json(res, c.status, c);
-    const r = await startCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cloud-start'), run: exec });
+    const r = await startCloud(c, { script: join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cloud-start'), run: exec, accounts: usableAccounts(STATE_DIR), onFail: (a, why) => recordSwitch(STATE_DIR, a, null, `cloud-start: ${why}`.slice(0, 120)) });
     return json(res, r.ok ? 200 : r.status, r);
   }
   if (req.method === 'GET' && p === '/api/cloud-sessions') {   // the Cloud view (cloud-sessions.js; More menu > Cloud): read-only, cloud-start's log + hand-off
