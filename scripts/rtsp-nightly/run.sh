@@ -22,4 +22,6 @@ PROMPT=$(mktemp "$STATE/prompt-XXXXXX.md")
 { sed "s/__MODE__/$MODE/g" "$HERE/prompt.md"; } > "$PROMPT"
 # Name with the time: a second run on one day (a retry, a manual trigger) found the morning session still open and cbsession
 # refused to start ("tmux session ... already exists").
-exec cbsession -n "rtsp-nightly-$(date -u +%Y%m%d-%H%M)" -d "$HOME/virtualpytest" -p minimax -A -f "$PROMPT"
+# Model (audit 2026-12-01): Flash, like coc-daily. The night runs one script and reads a report; on M3 it was 1673 calls in 7 days and the
+# plan window ran out at 07:19 after 308 M3 calls, while 859 Flash calls in a window did not. RTSP_NIGHTLY_MODEL=MiniMax-M3 puts it back.
+exec cbsession -n "rtsp-nightly-$(date -u +%Y%m%d-%H%M)" -d "$HOME/virtualpytest" -p minimax -m "${RTSP_NIGHTLY_MODEL:-MiniMax-M3.1-Flash}" -A -f "$PROMPT"

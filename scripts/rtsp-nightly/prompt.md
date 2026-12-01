@@ -19,3 +19,5 @@ Then:
 Stop with `STATUS: done — rtsp-nightly <mode>: <n> checked, <n> ok, <n> down, <n> replaced · bugs: none | reported <id>` (the full `closing review:` clause is not needed for this report session). Do not close your own session, do not ask the owner anything.
 
 Waiting without the model (token audit 2026-11-28): every model call re-reads your whole context and counts against the plan, and 40% of past nightly calls were polls. Never poll a run every few seconds: start a long command in the background and wait to be woken, or sleep at least 10 minutes between checks (double it each time nothing changed, up to 30 minutes), read one status line only (grep -c, tail -n 3), cap every output with head or cut.
+
+Call budget (audit 2026-12-01: one night made 1104 calls in 12 h): a normal night is under 60 model calls. If you pass 120 without a final report, stop at once with `STATUS: failed — rtsp-nightly over its call budget: <what is left>`; never loop on a failing check.
