@@ -7,6 +7,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The health watchdog now sweeps the workers a test leaves behind (owner, 2026-12-02)** — a fixture that leaks stayed alive forever: on codebox a fake `mcode` from a v2 bench run had been running since Nov 28 with its working directory already deleted, next to three private tmux servers of test runs. The old leftover rule only knew test command lines (`node --test`, vitest), so it never saw them. The watchdog now finds a worker whose parent is gone when it is a stub in a temp dir (with a temp or deleted working directory) or a private tmux server of a test run, and kills it at every cleanup level. A socket a person named (`tmux -L work`) and the dashboard's own tmux are never touched. Code: `scripts/health-watch.js`; test: `test/health-watch.test.js` · area: host
+
 - **Codex and OpenCode commands group in the reader (owner, 2026-12-02)** — their lower-case tool lines (`exec`, `bash`, `read`, `grep` …) showed one by one; they now collapse into the same group as Claude's · area: reader
 - **Docs: OpenCode database use (2026-12-02)** — REFERENCE lists what the reader and park/resume read from the OpenCode database and how a pane finds its session · area: docs
 - **The cloud card shows its Claude login under the input box (owner, 2026-12-02)** — the `login <name>` text from the entry below sat in the card header, which card view and the phone hide; it now ends the line under the input box (`cloudLoginText` in `public/cloud-note.js`; test `test/cloud-note.test.js`) · area: cloud

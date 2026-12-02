@@ -161,6 +161,99 @@ test('findTestLeftovers: orphaned test runs older than the limit, with their who
   assert.ok(!isTestArgs('node server.js --testing-mode'));
 });
 
+// ---- leftover fixture workers (2026-12-02: a fake `mcode` from a v2 bench run alive since Nov 28, plus three
+// private tmux servers from test runs; findTestLeftovers never saw them: their args carry no test marker)
+
+test('programPath: the binary, or the script an interpreter was given', async () => {
+  const { programPath } = await import('../scripts/health-watch.js');
+  assert.equal(programPath('/usr/bin/tmux -L s new-session'), '/usr/bin/tmux');
+  assert.equal(programPath('node /tmp/gtr-x/bin/mcode exec --cwd /tmp/gtr-x'), '/tmp/gtr-x/bin/mcode');
+  assert.equal(programPath('node server.js'), '', 'a relative script is not a path');
+  assert.equal(programPath('python3 -m http.server 8765'), '', '-m is not a script path');
+  assert.equal(programPath(''), '');
+});
+
+test('privateTmuxSocket: a private server of a test run only (the default server and a personal socket are not)', async () => {
+  const { privateTmuxSocket } = await import('../scripts/health-watch.js');
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L altscroll-7afe6b0e new-session -d -s mouse'), 'altscroll-7afe6b0e');
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L diskfull-eab843b8 new-session -d -s box'), 'diskfull-eab843b8');
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L starterwire1573321 new-session -d -s lead'), 'starterwire1573321');
+  assert.equal(privateTmuxSocket('/usr/bin/tmux --socket cmdlist31337 new-session -d'), 'cmdlist31337');
+  assert.equal(privateTmuxSocket('tmux new-session -d -A -s ghosty'), null, 'the default server is never a candidate');
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L work new-session -d'), null, 'a socket a person named is never touched');
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L altscroll-7afe6b0e list-sessions'), null, 'a client is not the server');
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L altscroll-7afe6b0e'), null, 'no new-session: not the server');
+});
+
+test('findFixtureLeftovers: an orphan stub in a temp dir and an orphan private tmux server, with their subtrees', async () => {
+  const { findFixtureLeftovers } = await import('../scripts/health-watch.js');
+  const H = 3600;
+  const cwds = new Map([[100, '/tmp/gtr-mBfkJ0/v2-r4-DwxY4O/root/w5 (deleted)'], [101, '/tmp/gtr-mBfkJ0/v2-r4-DwxY4O/root/w5 (deleted)']]);
+  const procs = [
+    // the fake `mcode` of a v2 bench run: parent gone, working directory already deleted
+    { pid: 100, ppid: 1, etimes: 85 * H, mine: true, args: 'node /tmp/gtr-mBfkJ0/v2-r4-DwxY4O/bin/mcode exec --cwd /tmp/gtr-mBfkJ0/v2-r4-DwxY4O/root/w5 --output-format stream-json --permission full --timeout 33s hi' },
+    { pid: 101, ppid: 100, etimes: 85 * H, mine: true, args: 'node /tmp/gtr-mBfkJ0/v2-r4-DwxY4O/bin/mcode child' },
+    // a private tmux server from a test run, with the fixture it runs
+    { pid: 200, ppid: 1, etimes: 69 * H, mine: true, args: '/usr/bin/tmux -L altscroll-7afe6b0e new-session -d -s mouse -x 80 -y 20 STRAY_LOG=/tmp/gtr-oFf9ij/stray.log /home/user/repo/test/fixtures/fake-fullscreen-tui.mjs' },
+    { pid: 201, ppid: 200, etimes: 69 * H, mine: true, args: '/home/user/.local/node/bin/node /home/user/repo/test/fixtures/fake-fullscreen-tui.mjs' },
+    // left alone: a live parent, a young orphan, the dashboard's own tmux server, a private client, another user's process
+    { pid: 300, ppid: 400, etimes: 20 * H, mine: true, args: 'node /tmp/gtr-x/bin/mcode exec' },
+    { pid: 310, ppid: 1, etimes: 10 * 60, mine: true, args: 'node /tmp/gtr-x/bin/mcode exec' },
+    { pid: 320, ppid: 1, etimes: 90 * H, mine: true, args: 'tmux new-session -d -A -s ghosty -c /home/user/ghosty-sessions exec claude' },
+    { pid: 330, ppid: 1, etimes: 90 * H, mine: true, args: '/usr/bin/tmux -L altscroll-7afe6b0e list-sessions' },
+    { pid: 340, ppid: 1, etimes: 90 * H, mine: false, args: 'node /tmp/gtr-x/bin/mcode exec' },
+    { pid: 350, ppid: 1, etimes: 90 * H, mine: true, args: 'node /home/user/ghosty-sessions/server.js' },
+    // a daemon someone started by hand from /tmp, with a real working directory: left alone
+    { pid: 360, ppid: 1, etimes: 90 * H, mine: true, args: 'node /tmp/mytool/serve.js --port 9000' },
+    // a personal private tmux session: left alone
+    { pid: 370, ppid: 1, etimes: 90 * H, mine: true, args: '/usr/bin/tmux -L work new-session -d -s mine' },
+  ];
+  const got = findFixtureLeftovers(procs, { minAgeMin: 30, tmpRoots: ['/tmp'], cwds });
+  assert.deepEqual(got.map((l) => [l.pid, l.kind, l.socket, l.pids.sort((a, b) => a - b)]), [
+    [100, 'stub', null, [100, 101]],
+    [200, 'private-tmux', 'altscroll-7afe6b0e', [200, 201]],
+  ]);
+  // a protected pid is never a candidate
+  assert.deepEqual(findFixtureLeftovers(procs, { minAgeMin: 30, tmpRoots: ['/tmp'], cwds, protectedPids: new Set([100]) }).map((l) => l.pid), [200]);
+  // the age limit is honored
+  assert.deepEqual(findFixtureLeftovers(procs, { minAgeMin: 100 * 60, tmpRoots: ['/tmp'], cwds }).map((l) => l.pid), []);
+  // a stub in a temp dir whose working directory is also in a temp dir is a leftover
+  const inTmp = findFixtureLeftovers([{ pid: 380, ppid: 1, etimes: 90 * H, mine: true, args: 'node /tmp/gtr-x/bin/mcode exec' }],
+    { minAgeMin: 30, tmpRoots: ['/tmp'], cwds: new Map([[380, '/tmp/gtr-x/work']]) });
+  assert.deepEqual(inTmp.map((l) => l.pid), [380]);
+});
+
+test('evaluate: a leftover fixture worker is an issue of its own', async () => {
+  const { evaluate } = await import('../scripts/health-watch.js');
+  const issues = evaluate({ ...base, fixtureLeftovers: [{ pid: 100, kind: 'stub', etimes: 85 * 3600, pids: [100, 101] }] }, cfg, false);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].type, 'fixture-leftover');
+  assert.equal(issues[0].decision, false, 'it needs no decision: it is nobody\'s work');
+  assert.match(issues[0].what, /pid 100 stub/);
+});
+
+test('runOptionalFixes: the leftover fixture workers are killed, and the log says which', async () => {
+  const { runOptionalFixes } = await import('../scripts/health-watch.js');
+  const { spawn } = await import('node:child_process');
+  const log = [];
+  const child = spawn('/bin/sleep', ['300'], { stdio: 'ignore' });
+  const issues = [{ type: 'fixture-leftover', leftovers: [{ pid: child.pid, kind: 'stub', socket: null, pids: [child.pid] }] }];
+  runOptionalFixes({ cfg: { fixLevel: 'cleanup' }, dryRun: false, wts: [], log }, issues);
+  assert.equal(issues[0].fixed, true);
+  assert.match(log.join('\n'), /kill 1 processes of 1 leftover fixture worker\(s\): pid \d+ \(stub\)/);
+  // a killed child stays a zombie until the parent reaps it: it must not be RUNNING any more
+  const running = (pid) => { try { const s = readFileSync(`/proc/${pid}/stat`, 'utf8'); return s.slice(s.lastIndexOf(')') + 2).split(' ')[0] !== 'Z'; } catch { return false; } };
+  assert.equal(running(child.pid), false, 'the process is not running any more');
+});
+
+test('runOptionalFixes: a dry run kills nothing', async () => {
+  const { runOptionalFixes } = await import('../scripts/health-watch.js');
+  const log = [];
+  const issues = [{ type: 'fixture-leftover', leftovers: [{ pid: 999999, kind: 'private-tmux', socket: 'x', pids: [999999] }] }];
+  runOptionalFixes({ cfg: { fixLevel: 'cleanup' }, dryRun: true, wts: [], log }, issues);
+  assert.match(log.join('\n'), /WOULD kill 1 processes/);
+});
+
 // ---- tmp auto-clean + inode check
 import { mkdirSync, writeFileSync, symlinkSync, utimesSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
