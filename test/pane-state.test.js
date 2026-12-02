@@ -56,3 +56,20 @@ test('codex / minimax never read the reporter', () => {
   const r = st({ agent: 'codex', tail: [...subagent, footer], handedTurn: () => { throw new Error('read'); }, reportedWait: () => { throw new Error('read'); } });
   assert.equal(r.state, 'working');
 });
+
+test('a tall question form shows its question as the reason, not the key hint (owner 2026-12-02)', async () => {
+  const { findWaitReason } = await import('../pane-state.js');
+  const rows = [
+    '← ☒ Mockup  ☒ History  □ On expiry  ✔ Submit →',
+    'What should happen when',
+    "a guest's expiry date passes?",
+    '❯ 1. Block, keep account (Recommended)',
+    '     Sign-in refused; an admin can extend the date in one click',
+    '  2. Delete the account',
+    '     The account is removed automatically; only the history row stays',
+    '  3. Type something.',
+    '  4. Chat about this',
+    'Enter to select · Tab/Arrow keys to navigate · Esc to cancel',
+  ];
+  assert.equal(findWaitReason(rows), "What should happen when a guest's expiry date passes?");
+});
