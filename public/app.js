@@ -27,6 +27,7 @@ import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
+import { cloudPictureNote, cloudLoginChip } from '/cloud-note.js';
 import { renderMd } from '/md.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
@@ -2901,6 +2902,8 @@ function leaseChipHtml(st, cls) {
 function headMetaHtml(n) {
   const st = state.status[n] || {};
   const parts = [];
+  const cl = cloudLoginChip(st, escapeHtml);
+  if (cl) parts.push(cl);
   const lc = leaseChipHtml(st, 'lease-chip');
   if (lc) parts.push(lc);
   const c = ctxHtml(st);
@@ -6444,6 +6447,8 @@ async function attachImages(files) {
     const cur = els.sendInput.value;
     els.sendInput.value = (cur && !/\s$/.test(cur) ? `${cur} ` : cur) + paths.join(' ') + ' ';
     autoGrow(); els.sendInput.focus();
+    const note = cloudPictureNote(dock.multi ? '' : state.active, paths);
+    if (note) topToast(note, 7000, 'info');
   } catch (err) {
     console.error('[attach] upload failed:', err);   // keep the browser console useful for diagnosing "second time fails"
     topToast(`upload failed: ${err.message || 'network error'}${err.status === 507 ? '' : ' — try again'}`, 8000, 'error');

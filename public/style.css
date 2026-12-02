@@ -631,6 +631,7 @@ body{ display:flex; flex-direction:column; }
 }
 .toast-top.on{ opacity:1; transform:translateX(-50%) translateY(0); }
 .toast-top.error{ border-color:var(--waiting); color:var(--ink); }
+.toast-top.info{ border-color:var(--accent, #d4a017); color:var(--ink); }
 
 /* Pinned voice-transcription loading bar: shows at the top of the screen while the
    /api/transcribe fetch is in flight (chat-raised 2026-10-08: 'we should add the

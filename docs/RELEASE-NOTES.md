@@ -6,6 +6,9 @@ The release note of this repo (owner 2026-11-13). Every merged code change (not 
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
+
+- **A cloud card names its Claude login and says a picture will be shrunk (owner, 2026-12-01)** — the card header of a cloud session now shows `login <name>` (which Claude login runs it, since a start picks one with headroom), and attaching a picture while a cloud card is the target shows a note that it is shrunk to about 8 KB, so a blurry answer is no surprise. Code: `public/cloud-note.js`; test `test/cloud-note.test.js`; options for bigger pictures in `docs/cloud-pictures-design.md` · area: cloud
+
 - MiniMax plan: the audit recounted served calls only (4 390 in 30 h, 1 331 on M3). `minimax-reset-watch.service` works again (the script was missing); the cuts to game_2048, the Sherlock shadow, banner reads and the fleet report are in VirtualPyTest (docs/minimax-usage-audit-20261201.md). · area: minimax
 
 - **`integrate wait` waits for the result, not for the deploy (owner, 2026-12-02)** — the lane tells the requester "deployed" and runs its test after the deploy in the background, so the wait used to return while that test was still to come: the session read the status again for the result (four times on 2026-12-02, each read a model call). A request that is deployed but whose test after the deploy has not run yet is now **not settled**: the wait holds until that result is known (`requestSettled`, the kv field `pending`), and the client keeps waiting while it is pending. Code: `integration-lane.js`, `integration-routes.js`, `scripts/integrate`; tests: `test/integrate-wait.test.js`, `test/integration-lane-wait.test.js` · area: integration-lane
