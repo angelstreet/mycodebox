@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The nightly RTSP night no longer blames the capture side for a tile it saw play itself (owner, 2026-12-02)** — the night can read the same tile twice (the re-check of last night's black tiles, then the sweep of the grid); when the two disagree the tile is **flaky**, and the row says so instead of naming the host's capture side as the fault. The report carries `tile_flaky` and the night's history lists those tiles apart. Code: `scripts/agent/rtsp_replace.py`; test: `test/rtsp-check.test.js` · area: rtsp-nightly
+
 - **The nightly RTSP drift warning no longer cries wolf on a host that is recovering (owner, 2026-12-02)** — the rule took the magnitude of the change of the A/V offset, so a distance that was shrinking was warned about as "the tile reads black once the two are more than 1 s apart" (on 2026-12-02 BFM2 recovered, 890.113 s → 0.003 s, the tile playing, and the night still warned). The rate is now the change of the distance and only a distance that grows is warned about. Code: `scripts/agent/rtsp_replace.py`; test: `test/rtsp-check.test.js` · area: rtsp-nightly
 
 - **RunPod chip finds the key the CoC training uses (owner, 2026-12-01)** — the chip said "no key" although the key was already in `~/.env`; it now reads `RUNPOD_API_KEY` from the service environment, then `~/.config/runpod/api.env`, then `~/.env` · area: dashboard
