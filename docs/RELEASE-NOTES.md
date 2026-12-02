@@ -7,6 +7,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The cloud card shows its Claude login under the input box (owner, 2026-12-02)** — the `login <name>` text from the entry below sat in the card header, which card view and the phone hide; it now ends the line under the input box (`cloudLoginText` in `public/cloud-note.js`; test `test/cloud-note.test.js`) · area: cloud
+
 - **A cloud card names its Claude login and says a picture will be shrunk (owner, 2026-12-01)** — the card header of a cloud session now shows `login <name>` (which Claude login runs it, since a start picks one with headroom), and attaching a picture while a cloud card is the target shows a note that it is shrunk to about 8 KB, so a blurry answer is no surprise. Code: `public/cloud-note.js`; test `test/cloud-note.test.js`; options for bigger pictures in `docs/cloud-pictures-design.md` · area: cloud
 
 - MiniMax plan: the audit recounted served calls only (4 390 in 30 h, 1 331 on M3). `minimax-reset-watch.service` works again (the script was missing); the cuts to game_2048, the Sherlock shadow, banner reads and the fleet report are in VirtualPyTest (docs/minimax-usage-audit-20261201.md). · area: minimax

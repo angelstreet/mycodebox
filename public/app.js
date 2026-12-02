@@ -27,7 +27,7 @@ import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
-import { cloudPictureNote, cloudLoginChip } from '/cloud-note.js';
+import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
 import { renderMd } from '/md.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
@@ -2902,8 +2902,6 @@ function leaseChipHtml(st, cls) {
 function headMetaHtml(n) {
   const st = state.status[n] || {};
   const parts = [];
-  const cl = cloudLoginChip(st, escapeHtml);
-  if (cl) parts.push(cl);
   const lc = leaseChipHtml(st, 'lease-chip');
   if (lc) parts.push(lc);
   const c = ctxHtml(st);
@@ -5416,7 +5414,7 @@ function syncDock() {
 // provider · model of the send target, bottom right under the input like the Claude Code app (owner 2026-11-06)
 const PROVIDER_LABEL = { claude: 'Claude', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode' };
 function syncDockModel(n) {
-  const a = n ? agentOf(n) : '', st = n ? state.status[n] || {} : {}, m = [st.model, st.effort].filter(Boolean).join(' \u00b7 ');   // "Fable 5.2 · medium"
+  const a = n ? agentOf(n) : '', st = n ? state.status[n] || {} : {}, m = [st.model, st.effort, cloudLoginText(st)].filter(Boolean).join(' \u00b7 ');   // "Fable 5.2 · medium"
   // the reader's mode switch, left of the model label where it is always in reach (owner 2026-11-28)
   const rc = n && !dock.multi && readerOn(n) ? state.replies.get(n) : null;
   const sw = rc ? `<button class="rd-mode" data-act="${rc.full != null ? 'less' : 'more'}" data-n="${escapeHtml(n)}">${rc.full != null ? 'last reply only' : '\u2191 earlier conversation'}</button>` : '';

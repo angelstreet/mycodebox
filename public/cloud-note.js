@@ -6,8 +6,5 @@ const IMAGE = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
 export function cloudPictureNote(target, paths) {
   return String(target || '').startsWith('cloud:') && (paths || []).some((p) => IMAGE.test(String(p))) ? CLOUD_PICTURE_NOTE : '';
 }
-// st: the session's status row; -> the chip html for a cloud card (the Claude login running it), else ''
-export function cloudLoginChip(st, esc = (s) => s) {
-  const id = st?.cloud?.account;
-  return id ? `<span class="chip-m cloud-login" title="The Claude login that runs this cloud session">login ${esc(id)}</span>` : '';
-}
+// st: the session's status row; -> "login team2" for a cloud card (the Claude login running it), else ''. Shown under the input box.
+export const cloudLoginText = (st) => (st?.cloud?.account ? `login ${st.cloud.account}` : '');
