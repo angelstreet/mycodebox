@@ -631,9 +631,9 @@ test('opencodeOfPane finds the opencode process and asks for the id of its folde
   const t = table([[10, 1, 'tmux pane shell'], [11, 10, 'bash -c opencode; exec bash -l'], [12, 11, '/home/u/.local/bin/opencode -m openrouter/x:free']]);
   assert.deepEqual(opencodePidsUnder(10, t), [12]);
   const asked = [];
-  const got = await opencodeOfPane(10, t, '/w', async (cwd) => { asked.push(cwd); return 'ses_abc123XYZ'; });
+  const got = await opencodeOfPane(10, t, '/w', async (cwd, who) => { asked.push([cwd, who.pid]); return 'ses_abc123XYZ'; });
   assert.deepEqual([got.pid, got.cwd, got.sessionId], [12, '/w', 'ses_abc123XYZ']);
-  assert.deepEqual(asked, ['/w']);
+  assert.deepEqual(asked, [['/w', 12]]);
   assert.equal((await opencodeOfPane(10, t, '/w', async () => { throw new Error('db'); })).sessionId, null);
   assert.equal(await opencodeOfPane(10, table([[10, 1, 'bash']]), '/w', async () => 'x'), null);
 });

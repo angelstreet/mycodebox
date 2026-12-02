@@ -209,7 +209,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
-import { findOpencodeSession, readOpencodeLog, lastOpencodeReply } from './opencode-log.js';
+import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
 import { MINIMAX_RECORDS, readMinimaxLog, minimaxSessionFiles } from './minimax-log.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
@@ -250,7 +250,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
@@ -668,10 +668,14 @@ async function minimaxLogOf(session) {
 }
 
 // An OpenCode session's id in OpenCode's own database (opencode-log.js): the newest session of the pane's folder, else null (the reader then reads the terminal).
+// the session of an OpenCode pane: its own process decides (start time, `-s`), not just the folder
+const findOpencodeSession = async (cwd, { pid, args } = {}) => findOpencodeIn(cwd, { args, startMs: pid ? await processStartMs(pid) : null });
 async function opencodeIdOf(session) {
   if ((latest || lastPolled)?.status?.[session]?.agent !== 'opencode') return null;
   const pane = (await listPanes()).get(session);
-  return pane?.cwd ? findOpencodeSession(pane.cwd).catch(() => null) : null;
+  if (!pane?.cwd) return null;
+  const pid = opencodePidsUnder(pane.pid || 0, await processTable())[0];
+  return findOpencodeSession(pane.cwd, { pid, args: pid ? (await processTable()).args.get(pid) : '' }).catch(() => null);
 }
 
 // The Codex of a session with the log proven to be its own: the one lookup of the reader, the usage line and resume.
