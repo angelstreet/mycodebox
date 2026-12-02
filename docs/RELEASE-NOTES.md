@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The nightly RTSP drift warning no longer cries wolf on a host that is recovering (owner, 2026-12-02)** — the rule took the magnitude of the change of the A/V offset, so a distance that was shrinking was warned about as "the tile reads black once the two are more than 1 s apart" (on 2026-12-02 BFM2 recovered, 890.113 s → 0.003 s, the tile playing, and the night still warned). The rate is now the change of the distance and only a distance that grows is warned about. Code: `scripts/agent/rtsp_replace.py`; test: `test/rtsp-check.test.js` · area: rtsp-nightly
+
 - **RunPod chip finds the key the CoC training uses (owner, 2026-12-01)** — the chip said "no key" although the key was already in `~/.env`; it now reads `RUNPOD_API_KEY` from the service environment, then `~/.config/runpod/api.env`, then `~/.env` · area: dashboard
 - **A session you resume is not parked again for the same archive (owner, 2026-12-01)** — a session archived in the Claude app came back on Resume and was parked again within 30 s, because `claude --resume` keeps the archived Remote Control id. Resume now holds the auto-park while that id stays the same (a new id, after you reconnect Remote Control, ends the hold). State in `archive-hold.json` · area: parking
 - **Desktop app: a page of your server opens in a new app window (owner, 2026-12-01)** — "open page", a shared page, a file or a picture clicked in the Mac app now opens in its own window of the app instead of your normal browser; a link to any other site still opens in the browser. This replaces the 0.1.1 rule. Needs the new app build (0.1.2) · area: desktop app

@@ -506,7 +506,7 @@ def run(mode, timeout=10, tiles=False):
         line = warn_line(e['host'], floors)
         warn = bool(av) and av.get('offset') is not None and (
             abs(av['offset']) >= line
-            or (av.get('rate') is not None and abs(av['rate']) >= AV_WARN_RATE))
+            or (av.get('rate') is not None and av['rate'] >= AV_WARN_RATE))
         file_black = src_ok and cap['capture'] == 'black' and e['kind'] == 'file'
         if src_ok and cap['capture'] == 'black' and e['kind'] == 'hls':
             # Judge the channel over a WINDOW of frames, not on its first frame (2026-11-14): the first frame of a
@@ -951,13 +951,16 @@ def previous_av_offsets(today):
 
 
 def av_drift_rate(now, was, hours):
-    """-> the A/V offset's change since the last night (s/h), or None when it cannot be said.
+    """-> the A/V distance's change since the last night (s/h), or None when it cannot be said.
 
-    A growing rate points at the capture side: it republishes with a delay that grows (the host's segment, not the
-    channel)."""
+    The distance is |offset|: how far the audio and the video sit apart. A growing rate points at the capture side (it
+    republishes with a delay that grows, the host's segment, not the channel); a shrinking one points at a host that is
+    healing. The change is read on the distance and not on the signed offset (bug-32b978da: the magnitude of the signed
+    offset read a recovering host as a drifting one, so BFM2 was warned about on the night it recovered, 890.113 s ->
+    0.003 s)."""
     if now is None or was is None or not hours or hours <= 0:
         return None
-    return round((now - was) / hours, 1)
+    return round((abs(now) - abs(was)) / hours, 1)
 
 
 def host_offsets_over_nights(today, nights=None):
@@ -1032,14 +1035,16 @@ def drift_warnings(rows, floors=None):
         rate = av.get('rate')
         line = warn_line(r.get('host'), floors)
         near = abs(off) >= line
-        fast = rate is not None and abs(rate) >= AV_WARN_RATE
+        # Only a distance that GROWS heads for a black tile (bug-32b978da): a host that recovers (the distance
+        # shrinking, BFM2 on 2026-12-02) moves away from the line, so it is not warned about.
+        fast = rate is not None and rate >= AV_WARN_RATE
         if not (near or fast):
             continue
         why = []
         if near:
             why.append(f"the audio and the video sit {abs(off):.3f} s apart")
         if fast:
-            why.append(f"the distance {'grows' if rate > 0 else 'shrinks'} {abs(rate):.1f} s/h since the last night")
+            why.append(f"the distance grows {rate:.1f} s/h since the last night")
         devices.append({'host': r.get('host'), 'device': r.get('device'), 'name': r.get('name'),
                         'offset': off, 'rate': rate, 'line': round(line, 3),
                         'warning': ('the host republishes the audio off the video: ' + ' and '.join(why)
