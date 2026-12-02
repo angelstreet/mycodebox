@@ -40,6 +40,7 @@
 //   POST /api/manager/choice    → {id, session, kind:<yesno|menu|either|open>, owner:<button|reply>, ownerText?, ai:<button|null>, aiConfidence?, jev?:<choice>, jevProbabilities?}
 //                                 the owner answered a stop from the popup (one-tap; records owner vs AI vs Jev agreement in stalls.jsonl for the scorecard)
 //   POST /api/manager/unlabel   → {id} withdraw the newest label of a stall (swipe page undo)
+//   GET  /api/runpod-credit    → {ok, balance, spendPerHr, hoursLeft, at} RunPod prepaid balance (key from RUNPOD_API_KEY, ~/.config/runpod/api.env or ~/.env; ok:false noKey without one; 10 min cache); pushed as runpod on /ws/status
 //   GET  /api/credits           → OpenRouter credit from the VPT server's /server/ai/credits (cached 10 min; ok:false when the server is older)
 //   GET  /api/jev-ai            → the "Jev & AI" usage tab: manager Jev + AI reviewer per day (local logs), the product's Jev uses (server summary, when it has it)
 //   GET  /api/decisions?usage=&ok=&has_outcome=&min_conf=&limit=&offset= → Jev decisions, newest first (the server's log, else the manager's own; /?decisions=1)
@@ -208,6 +209,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
+import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
 import { MINIMAX_RECORDS, readMinimaxLog, minimaxSessionFiles } from './minimax-log.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
@@ -219,6 +221,7 @@ import { createManagerRotation, restartResult, parisTime } from './manager-rotat
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
+import { createRunpodCredit } from './runpod-credit.js';
 import { createAnthropicSpend } from './anthropic-spend.js';
 import { createApiCredit } from './api-credit.js';
 import { createUsage, usageFile } from './usage-view.js';
@@ -246,7 +249,8 @@ import { createAskReview, createAskRunner } from './ui-review-ask.js';   // roun
 import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integration-routes.js';
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
+import { createArchiveHold } from './archive-hold.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
@@ -661,6 +665,17 @@ async function minimaxLogOf(session) {
   if (!mm) return null;
   const file = await findMinimaxLog({ key: `${session}|${mm.pid}|${await processStart(mm.pid)}`, cwd: mm.cwd, screen: lines.join('\n') }).catch(() => null);
   return file ? { file, lines } : null;
+}
+
+// An OpenCode session's id in OpenCode's own database (opencode-log.js): the newest session of the pane's folder, else null (the reader then reads the terminal).
+// the session of an OpenCode pane: its own process decides (start time, `-s`), not just the folder
+const findOpencodeSession = async (cwd, { pid, args } = {}) => findOpencodeIn(cwd, { args, startMs: pid ? await processStartMs(pid) : null });
+async function opencodeIdOf(session) {
+  if ((latest || lastPolled)?.status?.[session]?.agent !== 'opencode') return null;
+  const pane = (await listPanes()).get(session);
+  if (!pane?.cwd) return null;
+  const pid = opencodePidsUnder(pane.pid || 0, await processTable())[0];
+  return findOpencodeSession(pane.cwd, { pid, args: pid ? (await processTable()).args.get(pid) : '' }).catch(() => null);
 }
 
 // The Codex of a session with the log proven to be its own: the one lookup of the reader, the usage line and resume.
@@ -2277,11 +2292,16 @@ const anthropicSpend = createAnthropicSpend({ stateDir: STATE_DIR, onChange: (a)
 // API credit per Anthropic org this month vs its budget (api-credit.js): Admin API cost report, every 15 min, shown atop the quota popup.
 const apiCredit = createApiCredit({ stateDir: STATE_DIR, onChange: (c) => broadcastStatus({ type: 'apiCredit', apiCredit: c }) });
 const credits = createCredits({ jevUrl: process.env.JEV_URL || '', apiKey: process.env.JEV_API_KEY || '', alert, onChange: (c) => broadcastStatus({ type: 'credits', credits: c }) });
+const runpodCredit = createRunpodCredit({ onChange: (c) => broadcastStatus({ type: 'runpod', runpod: c }) });
 // Claude account rotation (claude-accounts.js, owner 2026-11-06): new Claude sessions start on the first account with headroom;
 // the `claude` quota plan shows that account, with every account listed under it.
 const claudeAccounts = createClaudeAccounts({ file: join(STATE_DIR, 'claude-accounts.json'), stateDir: STATE_DIR });
 // Cloud sessions as cards (cloud-remote.js). Their rows are added where the page is answered, never into the poll's status.
-const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts });
+const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts,
+  // a cloud session's `STATUS: needs-manager` reaches the manager like a local one (the harness cannot read its screen, cloud-remote.js scan)
+  onNeedsManager: ({ session, text }) => managerEvents.record({ key: `${session}:needs-manager`, title: `${session}: needs the manager`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default', session,
+    body: `${`${session} needs the manager: ${text}`.slice(0, 220)} [a cloud session: answer by POST /api/send/${session} {"by":"manager-agent","keys":"..."}; unanswered in 5 min it goes to the owner]` })
+    .catch((e) => console.error('[cloud] needs-manager event', e.message)) });
 const cloudCards = process.env.GHOSTY_CLOUD_CARDS !== '0' && !process.env.NODE_TEST_CONTEXT;   // a test server never reads the real account
 const pageStatus = (status) => (cloudCards ? { ...status, ...cloudRemote.rows() } : status);
 const quotaCfg = quotaDefaults();
@@ -3043,10 +3063,11 @@ async function parkFacts(name) {
   // MiniMax (minimax-code / mcode) and Codex (`codex`) have no per-pane session file: cwd comes from the pane, and Codex's
   // conversation id from the rollout proven to be this pane's (codexIn; a failed lookup never fails the poll loop).
   const codex = claude ? null : await codexIn(name, pane, table);
-  const minimax = (claude || codex) ? null : minimaxOfPane(pane?.pid || 0, table, pane?.cwd || HOME);
+  const opencode = (claude || codex) ? null : await opencodeOfPane(pane?.pid || 0, table, pane?.cwd || null, findOpencodeSession);
+  const minimax = (claude || codex || opencode) ? null : minimaxOfPane(pane?.pid || 0, table, pane?.cwd || HOME);
   // Dead session: the agent exited or crashed and the pane is a bare shell (bash/zsh/sh). Still parkable — its last
   // conversation id comes from the resolver (Claude's own project transcripts) and there is nothing to /exit.
-  const dead = !!pane && !claude && !minimax && !codex && !agentFromTree(pane.pid, table) && SHELLS.has(pane.cmd);
+  const dead = !!pane && !claude && !minimax && !codex && !opencode && !agentFromTree(pane.pid, table) && SHELLS.has(pane.cmd);
   let sessionId = null, sessionCwd = null;
   // The transcript's own directory: a dead pane is often not in it any more (shell back at $HOME, deleted worktree), and
   // parking that cwd would resume the conversation in the wrong place.
@@ -3057,14 +3078,14 @@ async function parkFacts(name) {
   let leases = null;
   if (lz?.ok) leases = leasesOfSession(lz.leases, [name, claude?.info?.name || '']);
   let rssMb = null;
-  const agentPid = claude?.pid || codex?.pid || minimax?.pid || (dead ? pane?.pid : null);
+  const agentPid = claude?.pid || codex?.pid || opencode?.pid || minimax?.pid || (dead ? pane?.pid : null);
   if (agentPid) { try { rssMb = Math.round(Number((await exec('ps', ['-o', 'rss=', '-p', String(agentPid)])).stdout.trim()) / 1024); } catch {} }
   const rw = reporter.detail(name);
   return {
-    claude, minimax, codex, dead, cwd: sessionCwd || pane?.cwd || null, sessionId,
+    claude, minimax, codex, opencode, dead, cwd: sessionCwd || pane?.cwd || null, sessionId,
     state: st?.state || null, attached: !!sess?.attached, reporterWaiting: !!(rw && reporter.waitingNow(name, 0)),
     backgroundWork: rw?.lastTurn?.backgroundWork || 0,
-    busy: claude ? busyChildren(claude.pid, table) : (codex ? busyChildren(codex.pid, table) : (minimax ? busyChildren(minimax.pid, table) : [])),
+    busy: claude ? busyChildren(claude.pid, table) : (codex ? busyChildren(codex.pid, table) : opencode ? busyChildren(opencode.pid, table) : (minimax ? busyChildren(minimax.pid, table) : [])),
     leases, rssMb, priority: sessionMeta.priority(name),
   };
 }
@@ -3126,6 +3147,11 @@ async function archiveSyncTick() {
 
 // Archived in the Claude app (Remote Control ended, code 4090) -> park it when it is done and holds no lease. manager.json autoParkArchived (default on).
 const autoParkSeen = new Map();
+// A session the owner resumed is not parked again for the same archive (archive-hold.js)
+const archiveHold = createArchiveHold({
+  read: () => readFileSync(join(STATE_DIR, 'archive-hold.json'), 'utf8'),
+  write: (t) => { const f = join(STATE_DIR, 'archive-hold.json'); writeFileSync(`${f}.tmp`, t); renameSync(`${f}.tmp`, f); },
+});
 const autoParkEnabled = () => { try { return readManagerConfig().autoParkArchived !== false; } catch { return true; } };
 async function autoParkTick() {
   if (!autoParkEnabled()) return;
@@ -3138,8 +3164,10 @@ async function autoParkTick() {
     try { const { size } = await h.stat(); const len = Math.min(size, 262144); const b = Buffer.alloc(len); await h.read(b, 0, len, size - len); return b.toString('utf8'); } finally { await h.close(); }
   };
   const managers = new Set(loadManagerSessions());
+  const bridgeOf = new Map(rows.map((r) => [r.name, r.claude.info.bridgeSessionId || '']));
+  archiveHold.prune();
   await autoParkArchived({
-    panes: rows, tailOf: readTail, factsOf: parkFacts, checks: (f) => parking.checks(f), seen: autoParkSeen, skip: (n) => managers.has(n),
+    panes: rows, tailOf: readTail, factsOf: parkFacts, checks: (f) => parking.checks(f), seen: autoParkSeen, skip: (n) => managers.has(n) || archiveHold.blocks(n, bridgeOf.get(n)),
     park: async (n) => { const out = await parkSession(n); await dropAsksOfStopped(n, 'archived'); return out; }, cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
     notice: async ({ session, parked, reasons }) => push.record({ title: parked ? `Archived in Claude, parked: ${session}` : `Archived in Claude, not parked yet: ${session}`, body: parked ? 'Done and no lease: parked (Resume brings it back).' : reasons.join('; ').slice(0, 300), url: `/?s=${encodeURIComponent(session)}`, tag: 'auto-park' }),
   });
@@ -3150,7 +3178,7 @@ async function resumeSession(name, { claudeAccount, model } = {}) {
   const rec = await parking.get(name);
   if (!rec) throw httpError(404, 'not parked');
   // Claude entries have no `agent` field (legacy); MiniMax entries store agent:'minimax', Codex agent:'codex'. Dispatch on that.
-  const agent = rec.agent === 'minimax' || rec.agent === 'codex' ? rec.agent : 'claude';
+  const agent = rec.agent === 'minimax' || rec.agent === 'codex' || rec.agent === 'opencode' ? rec.agent : 'claude';
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   const acct = agent === 'claude' ? (claudeAccount || claudeAccounts.config().active) : null;
   const base = acct ? claudeAccounts.commandFor(AGENT_CMDS[agent], acct) : AGENT_CMDS[agent];
@@ -3172,6 +3200,7 @@ async function resumeSession(name, { claudeAccount, model } = {}) {
     },
   });
    latest = null;
+  archiveHold.resumed(name);
   return { ok: true, resumed: out, ...(acct ? { claudeAccount: acct } : {}) };
 }
 
@@ -3816,6 +3845,8 @@ async function handleHttp(req, res) {
       }
       const mlog = await minimaxLogOf(session);
       if (mlog) { const text = await minimaxReader.read(mlog.file, max ? { maxChars: max } : {}); if (text) return send(text, 'minimax-log', max ? { partial: text.length >= max } : {}); }
+      const ocId = await opencodeIdOf(session);
+      if (ocId) { const text = await readOpencodeLog(ocId, { maxChars: max || 0 }); if (text) return send(text, 'opencode-db', max ? { partial: text.length >= max } : {}); }
       const lines = plainLines(await capturePaneShared(session));
       return send(transcriptOf(lines, bodyEnd(lines)), 'pane');
     } catch (e) {
@@ -3913,7 +3944,8 @@ async function handleHttp(req, res) {
     const t = track.get(session);
     let reply = t ? t.reply : null;
     const log = remote.owns(session) ? null : await codexLogOf(session).catch(() => null);
-    const logged = log ? await lastCodexReply(log.file).catch(() => '') : '';
+    const ocId = log || remote.owns(session) ? null : await opencodeIdOf(session);
+    const logged = log ? await lastCodexReply(log.file).catch(() => '') : ocId ? await lastOpencodeReply(ocId).catch(() => '') : '';
     if (remote.owns(session)) reply = remote.lastText(session);   // a Mac session: its last stop is the reply
     else if (logged) reply = logged;
     else if (!t) {
@@ -4353,6 +4385,7 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/jev-ai') return json(res, 200, { ...await jevAiTab(), credits: await credits.get() });
   if (req.method === 'GET' && p === '/api/credits') return json(res, 200, await credits.get());
+  if (req.method === 'GET' && p === '/api/runpod-credit') return json(res, 200, await runpodCredit.get());
   if (req.method === 'GET' && p === '/api/anthropic-spend') return json(res, 200, await anthropicSpend.get() || { ok: false });
   if (req.method === 'GET' && p === '/api/api-credit') return json(res, 200, await apiCredit.get({ force: url.searchParams.get('force') === '1' }) || { ok: false });
   if (req.method === 'GET' && p === '/api/decisions') {
@@ -4840,6 +4873,7 @@ server.on('upgrade', (req, socket, head) => {
       if (health) ws.send(JSON.stringify({ type: 'health', health }));
       ws.send(JSON.stringify({ type: 'deploys', deploys: deployRunner.snapshot() }));
       if (credits.peek()) ws.send(JSON.stringify({ type: 'credits', credits: credits.peek() }));
+      if (runpodCredit.peek()) ws.send(JSON.stringify({ type: 'runpod', runpod: runpodCredit.peek() }));
       if (anthropicSpend.peek()) ws.send(JSON.stringify({ type: 'anthropic', anthropic: anthropicSpend.peek() }));
       if (apiCredit.peek()) ws.send(JSON.stringify({ type: 'apiCredit', apiCredit: apiCredit.peek() }));
       if (quota.get().at) ws.send(JSON.stringify({ type: 'quota', quota: quota.get() }));
@@ -5150,6 +5184,7 @@ server.listen(PORT, HOST, async () => {
   // workerAutoClose is not started: a session is never auto-closed (owner rule 2026-10-30, bug-9e811bf0).
   setInterval(() => handoffs.tick().catch((e) => console.error('[handoffs] tick', e.message)), 60000).unref?.();
   credits.start();
+  runpodCredit.start();
   anthropicSpend.start();
   apiCredit.start();
   // Jev circuit breaker (jev-breaker.js): the 3rd error in a row opens it (also when scripts/jev-ask.js was the caller). Announce once:

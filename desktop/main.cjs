@@ -13,6 +13,29 @@ const save = () => saveConfig(cfgFile, cfg);
 function showSetup() { win?.loadFile(path.join(__dirname, 'pages', 'setup.html')); }
 function loadDashboard() { return cfg.serverUrl ? win.loadURL(cfg.serverUrl) : showSetup(); }
 
+// A page or file of the server opens in a new app window (no preload, sandboxed); any other site in the system browser.
+// The new window follows the same rule for the links it shows.
+function openAppWindow(url) {
+  const child = new BrowserWindow({ width: 1100, height: 800, backgroundColor: '#0f1014', webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  guardLinks(child.webContents);
+  child.loadURL(url);
+}
+function guardLinks(wc) {
+  wc.setWindowOpenHandler(({ url }) => {
+    const route = newWindowRoute(url, cfg.serverUrl);
+    if (route === 'window') openAppWindow(url);
+    else if (route === 'browser') shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (e, url) => {
+    const route = navigationRoute(url, cfg.serverUrl);
+    if (route === 'app') return;
+    e.preventDefault();
+    if (route === 'window') openAppWindow(url);
+    else if (route === 'browser') shell.openExternal(url);
+  });
+}
+
 function createWindow() {
   win = new BrowserWindow({
     ...sanitizeBounds(cfg.bounds),
@@ -33,17 +56,7 @@ function createWindow() {
   for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, remember);
   win.on('closed', () => { win = null; });
 
-  // Clicked web links open in the system browser, the server's own pages included; the window stays on the dashboard.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (newWindowRoute(url) === 'browser') shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  win.webContents.on('will-navigate', (e, url) => {
-    const route = navigationRoute(url, cfg.serverUrl);
-    if (route === 'app') return;
-    e.preventDefault();
-    if (route === 'browser') shell.openExternal(url);
-  });
+  guardLinks(win.webContents);
   win.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || code === -3) return;
     const msg = `Could not load ${url}\n${desc}\n\nCheck that Tailscale is connected and the address is right.`;

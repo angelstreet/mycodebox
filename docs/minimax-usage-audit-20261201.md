@@ -84,3 +84,71 @@ Re-enable (one phone at a time; the owner decides): MCP `resume_deployment` with
 key `MCP_SECRET_KEY` from `~/virtualpytest/.env`, never printed); for S7 and A52 also `systemctl --user enable --now coc-run-lease.timer` /
 `coc-run-lease-a52.timer`. Expected effect: about 1 850 Flash calls a day off the plan (the three phones were 72 % of the player's steps).
 Check tomorrow: the 05:00 to 10:00 UTC window should no longer fill before 10:00.
+
+## Second correction (2026-12-02): the plan is shared with every VirtualPyTest AI call, and `ai_calls` is the real ledger
+
+Why the plan was at 100 % again at 06:16 UTC (window 05:00 to 10:00): the ledger of this repo shows only 103 Flash calls in that window, so the bill
+is elsewhere. The VirtualPyTest server logs **every** MiniMax call of the platform in Supabase `public.ai_calls` (usage key, origin, script, host, ok / error).
+From 2026-12-01 00:00 to 12-02 06:20 UTC it holds **6 370 MiniMax calls, about 5 000 a day**, against about 600 a day in the session ledger.
+The first `no_credit` answer comes at 06:00:13 UTC; the plan stayed at 100 % until the 10:00 reset.
+
+| # | Consumer (`ai_calls`, 30 h) | Calls | Share | Failed | M3 | Waste? | Proposed cut |
+|---|---|---|---|---|---|---|---|
+| 1 | `monitoring` origin: `vision.alert_triage` (VLM) and `text.decision.sherlock` (M3), hosts vpt-mf1, pi1, pi3, wise1, pi4, nipogi | 1 878 | 29.5 % | 162 | 486 | Yes, in part: 60 to 100 calls every hour round the clock, 24/7 | Triage one alert once per 10 min per device; keep the M3 sherlock text step off the plan (rule or local model) |
+| 2 | CoC player (`game_clashofclans_llm`, `Play_ClashOfClan`), Flash vision | 1 775 | 27.9 % | 87 | 10 | Already cut | Three phones paused 12-01 10:30; hourly counts since: about 90 on even hours (Tab + albin), 10 on odd hours |
+| 3 | Banner detection on the stream wall and content suite (`banner-minimax-flash`) | 756 | 11.9 % | 147 | 0 | Yes: 1 call in 5 fails | Look at a stream once per minute, not each frame; fix the empty answers |
+| 4 | `api`: manual, MCP screenshot VLM, public Ask | 594 | 9.3 % | 326 | 218 | Yes: 55 % failed (retries into an exhausted plan) | Stop retrying on `no_credit` until the reset |
+| 5 | `game_2048` bot on **M3**, one burst at 00:00 UTC (313 on 12-01, 183 on 12-02) | 529 | 8.3 % | 0 | 529 | Yes: a game bot on the heavy model | Flash, or fewer moves per night |
+| 6 | other background and scripts | 471 | 7.4 % | 35 | 296 | Unknown | none yet |
+| 7 | Fleet health report, per-device AI (`text.report`, M3), burst at 06:00 UTC | 264 | 4.1 % | 139 | 264 | Yes: 129 calls in 2 min, all failed on 12-02 | One summary call, and skip when the plan is at 100 % |
+| 8 | TTS | 103 | 1.6 % | 34 | 0 | No | none |
+
+Failures: 934 of 6 370 calls (15 %) failed and still hit the plan or the retry path. The 00:00 hour is the biggest (713 on 12-01, 451 on 12-02: the 2048 bot).
+The plan's own endpoint (`coding_plan/remains`) gives only a percentage (0 % remaining), no counts, so the share of the limit per consumer is a share of calls.
+Not verified: whether the 5 h window is rolling or fixed at 05:00 (only about 270 calls were logged between 05:00 and 06:00, which does not fill a fixed window,
+so a rolling window or a weight per call is likely). Not done here: all of these are VirtualPyTest server and host settings, outside this repo.
+
+## Third correction (2026-12-02): count served calls only, and the five cuts
+
+**Correction of the table above.** `ai_calls` also holds rows that never reached MiniMax: `outcome = avoided` (answered without a model) and
+`outcome = skipped` (the no-credit pause refused the call locally). Counting only `outcome = served` MiniMax rows from 12-01 00:00 to 12-02 06:20 UTC:
+**4 390 calls** (3 412 on 12-01), of which **1 331 on the heavy M3**. This changes the ranking:
+
+| # | Consumer (served only) | Calls | Share | Model | Waste |
+|---|---|---|---|---|---|
+| 1 | CoC player (`vision.game_coc_flash`, Tab + albin since the pause) | 1 704 | 38.8 % | Flash | already cut 12-01 |
+| 2 | Banner reads on zaps (`vision.banner`, content suite and stream wall) | 720 | 16.4 % | Flash | the same channels read again and again |
+| 3 | `game_2048` bot (`text.game_2048`) | 529 | 12.1 % | **M3** | game bot on the heaviest model |
+| 4 | Sherlock Jev shadow (`text.decision.sherlock`) | 428 | 9.7 % | **M3** | shadow only: each of 461 Jev failures became an M3 call |
+| 5 | `analyzer.sherlock` (script-result classification) | 270 | 6.2 % | m2.7 | not touched |
+| 6 | Public Ask / plan (`text.plan`, `text.game_strategy`) | 274 | 6.2 % | M3 + Flash | not touched |
+| 7 | `vision.classify` | 142 | 3.2 % | Flash | not touched |
+| 8 | Fleet report, per device (`text.report`) | 126 | 2.9 % | **M3** | 129 M3 calls in two minutes at 06:00 UTC |
+| 9 | Alert triage (`vision.alert_triage`) | 45 | 1.0 % | VLM | **not a consumer**: the 1 211 rows I counted before are 1 170 `avoided` + 45 served |
+
+What this retracts from the second correction: monitoring is not 29.5 % of the plan (its triage is answered without a model, 1 170 times); the api "55 % failed"
+were 628 calls the pause refused locally (32 reached the provider, as the periodic probe), so the no-credit retry the manager asked to cut is already cut.
+
+**The five cuts (manager go, 2026-12-02), each its own commit on `fix/minimax-cuts-20261202` of VirtualPyTest, integration int-1a23572844ae506e4.**
+
+| Cut | What changed | Revert |
+|---|---|---|
+| Monitoring | Alert triage already runs on the cheapest model (VLM) and is capped, so nothing to cut there. The monitoring M3 spend was the Sherlock Jev shadow: route `text.decision.sherlock` to a copy of the `jev` profile with no M3 fallback (migration 20261202b). Triage stays on. | `docs/agent/ai/route_changes/20261202b_*_rollback.sql.txt` |
+| game_2048 | Route `text.game_2048` from `qwen3-vl-8b-text` (down, fell to M3) to `minimax-m3-1-flash` (20261202a) | `docs/agent/ai/route_changes/20261202a_*_rollback.sql.txt` |
+| Banner | A keyed zap (known channel number) on a box reuses its last good AI read for 10 min, no call (`BANNER_AI_REUSE_S`, 0 = off). Code, in the integration above; active after the next host and server deploy. | revert the commit, or `BANNER_AI_REUSE_S=0` |
+| 06:00 fleet report | Route `text.report` to `minimax-m3-1-flash` (20261202c) | `docs/agent/ai/route_changes/20261202c_*_rollback.sql.txt` |
+| API retries on no_credit | No change: already cut by the credit pause (628 refused locally, 32 probes reached the provider) | none |
+
+The three route migrations are applied on the live database (routes before: game_2048 on `qwen3-vl-8b-text`, the other two inherited; after: all three on the new profiles, checked by reading the routes back).
+
+**Before / after `ai_calls` figure.** Before (served MiniMax calls, 30 h): 4 390 calls, 1 331 on M3. Expected after, same load: **428 fewer calls (9.7 %)** from the Sherlock shadow
+and **1 083 fewer M3 calls (81 % of the M3 calls)**: 529 + 126 move to Flash, 428 disappear. The banner reuse cut is not measured yet (it depends on how often a night re-zaps the same channel).
+Re-measure after the 05:00 UTC window of 12-03, same query, `outcome = served`. This is an estimate, not a measurement.
+
+**Fixed: `minimax-reset-watch.service`.** `scripts/minimax-reset-watch.sh` never existed in the repo, so the unit failed every 15 min. Added: it reads the quota mirror, and on a real reset
+(5 h window exhausted at the last tick, back under 100 % now) writes one `quota` event so the manager is woken once per window; a stale mirror does nothing. 3 tests in `test/minimax-reset-watch.test.js`.
+
+**Unverified (does not block).** How the 5 h window weighs a call. Only about 270 calls were logged between 05:00 and 06:00 UTC on 12-02 and the plan still read 100 % at 06:16 UTC,
+so either the window is rolling or an M3 or vision call weighs several Flash calls. The plan's endpoint returns no counts, so the weighting cannot be read. The cuts above lower both the count and the M3 share, which helps under either reading.
+
+Merged in VirtualPyTest at e8b0ba91571e (int-1a235749d275ed74b). The route SQL is kept as `.sql.txt` files under `docs/agent/ai/route_changes/` in VirtualPyTest (the lane reads every `.sql` as a schema migration and refused the data rows); the routes themselves were applied live by hand. The banner reuse is merged, not deployed: it starts with the next host and server deploy.

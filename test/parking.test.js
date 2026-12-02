@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, existsSync, mkdirSync, utimesSync } from 'node:fs';
 
 import { join } from 'node:path';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, minimaxPidsUnder, codexOfPane, codexPidsUnder, codexMetaOf, codexRolloutsOf, codexResumeCommand, busyChildren, lastActivityOf, resumeCommand, leasesOfSession, capView, createParking, fmtIdle, readManualNotes, isWatcher, rcArchivedInTail, transcriptFile, autoParkArchived, ownChildTree, isDescendant } from '../parking.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, minimaxPidsUnder, codexOfPane, opencodePidsUnder, opencodeOfPane, codexPidsUnder, codexMetaOf, codexRolloutsOf, codexResumeCommand, busyChildren, lastActivityOf, resumeCommand, leasesOfSession, capView, createParking, fmtIdle, readManualNotes, isWatcher, rcArchivedInTail, transcriptFile, autoParkArchived, ownChildTree, isDescendant } from '../parking.js';
 import { spawn, execFileSync } from 'node:child_process';
 import { tmp } from './helpers-tmp.js';
 
@@ -170,7 +170,7 @@ test('dead park keeps the other refusals: lease held, busy children, no lease re
   assert.match(h.p.checks({ ...dead, busy: [{ pid: 1, args: 'sleep 9' }] })[0], /child process/);
   assert.match(h.p.checks({ ...dead, leases: null })[0], /vpt-lease/);
   assert.match(h.p.checks({ ...dead, attached: true })[0], /attached/);
-  assert.match(h.p.checks({ claude: null, minimax: null })[0], /no Claude, Codex or MiniMax/);   // no dead flag -> unchanged refusal
+  assert.match(h.p.checks({ claude: null, minimax: null })[0], /no Claude, Codex, MiniMax or OpenCode/);   // no dead flag -> unchanged refusal
   await assert.rejects(h.p.park('D', { ...dead, leases: [{ id: 'L' }] }, { claudeAlive: h.isAlive }), (e) => e.status === 409);
   assert.deepEqual(h.log, []);
 });
@@ -244,7 +244,7 @@ test('checks for a minimax session: busy / lease / attached / reporter refusals;
   const { p, facts } = mmHarness();
   assert.deepEqual(p.checks(facts), []);
   const bad = (patch) => p.checks({ ...facts, ...patch });
-  assert.match(bad({ minimax: null })[0], /no Claude, Codex or MiniMax/);
+  assert.match(bad({ minimax: null })[0], /no Claude, Codex, MiniMax or OpenCode/);
   assert.match(bad({ state: 'working' })[0], /board state/);
   assert.match(bad({ attached: true })[0], /attached/);
   assert.match(bad({ reporterWaiting: true })[0], /pending/);
@@ -485,7 +485,7 @@ test('checks for a codex session: ok when it has an id; a busy child, a held lea
   const { p, facts } = cxHarness();
   assert.deepEqual(p.checks(facts), []);
   const bad = (patch) => p.checks({ ...facts, ...patch });
-  assert.match(bad({ codex: null })[0], /no Claude, Codex or MiniMax/);
+  assert.match(bad({ codex: null })[0], /no Claude, Codex, MiniMax or OpenCode/);
   assert.match(bad({ codex: { ...facts.codex, sessionId: null } })[0], /no resumable codex session id/);
   assert.match(bad({ state: 'working' })[0], /board state/);
   assert.match(bad({ attached: true })[0], /attached/);
@@ -624,4 +624,32 @@ test('park: a pane that closed together with Claude is a successful park; a pane
   };
   assert.equal((await run(false)).sessionId, 'sid');
   await assert.rejects(run(true), /no such session/);
+});
+
+// OpenCode (owner 2026-12-02: "we need to be able to park opencode session"): quits on /exit, resumes with `opencode -s <id>`, the id from its own database.
+test('opencodeOfPane finds the opencode process and asks for the id of its folder', async () => {
+  const t = table([[10, 1, 'tmux pane shell'], [11, 10, 'bash -c opencode; exec bash -l'], [12, 11, '/home/u/.local/bin/opencode -m openrouter/x:free']]);
+  assert.deepEqual(opencodePidsUnder(10, t), [12]);
+  const asked = [];
+  const got = await opencodeOfPane(10, t, '/w', async (cwd, who) => { asked.push([cwd, who.pid]); return 'ses_abc123XYZ'; });
+  assert.deepEqual([got.pid, got.cwd, got.sessionId], [12, '/w', 'ses_abc123XYZ']);
+  assert.deepEqual(asked, [['/w', 12]]);
+  assert.equal((await opencodeOfPane(10, t, '/w', async () => { throw new Error('db'); })).sessionId, null);
+  assert.equal(await opencodeOfPane(10, table([[10, 1, 'bash']]), '/w', async () => 'x'), null);
+});
+
+test('opencode park: records agent + sessionId, /exit, kills tmux; resume runs `opencode -s <id>`; no id refuses; a tampered id is refused', async () => {
+  const h = cxHarness();
+  const facts = { ...h.facts, codex: null, opencode: { pid: 12, cwd: '/w', args: 'opencode -m m', sessionId: 'ses_abc123XYZ' } };
+  assert.match(h.p.checks({ ...facts, opencode: { ...facts.opencode, sessionId: null } })[0], /no resumable opencode session id/);
+  assert.deepEqual(h.p.checks(facts), []);
+  const rec = await h.p.park('S', facts, { claudeAlive: h.isAlive });
+  assert.deepEqual([rec.agent, rec.sessionId, rec.cwd], ['opencode', 'ses_abc123XYZ', '/w']);
+  assert.deepEqual(h.log, ['text /exit', 'enter', 'kill S']);
+  const started = [];
+  await h.p.resume('S', { base: 'opencode', start: async (n, r, cmd) => started.push([n, r.cwd, cmd]) });
+  assert.deepEqual(started, [['S', '/w', 'opencode -s ses_abc123XYZ']]);
+  const h2 = cxHarness();
+  await h2.p.park('T', { ...facts, opencode: { ...facts.opencode, sessionId: 'x; rm -rf /' } }, { claudeAlive: h2.isAlive });
+  await assert.rejects(h2.p.resume('T', { base: 'opencode', start: async () => {} }), (e) => e.status === 400 && /valid conversation id/.test(e.message));
 });

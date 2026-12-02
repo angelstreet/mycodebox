@@ -257,6 +257,13 @@ night). Such a row carries the warning in its `note` field (*"warn: the host's r
 (`a/v drift warning: 1 device(s) drift before their tile goes black`). The fault is still the capture side's and
 nothing is still changed: the warning says it early, it does not repair it.
 
+**A distance that shrinks is not a drift (bug-32b978da, 2026-12-02).** The rate is the change of the **distance** (how
+far the audio and the video sit apart), not of the signed offset, and only a distance that grows is warned about: a host
+that recovers (BFM2: 890.113 s on 2026-12-01, 0.003 s on 2026-12-02, the tile playing) moves away from the black line,
+so it is not warned about. The rule used to take the magnitude of the change, so a recovering host was warned about on
+the night it recovered, with the sentence "the distance shrinks" and the warning "the tile reads black once the two are
+more than 1 s apart" in the same line.
+
 **The line follows the host (owner, 2026-12-01).** A fixed line cried wolf on the hosts whose clock is noisy and said
 too late on the clean ones. The line of a host is now **its own noise floor** — the median of the absolute offsets its
 devices showed the night before — times `RTSP_AV_NOISE_FACTOR` (6), held between `RTSP_AV_WARN_MIN` (0.1 s) and
@@ -298,6 +305,13 @@ can read a playing tile as black (three tiles of the pi4 grid read broken and pl
 still does not play while its source plays is reported as a capture-side fault (`vpt-stream`), exactly like the A/V
 drift: the night **replaces nothing** for it. The frame of a tile that does not play is written in the night's evidence
 folder (`<state>/rtsp-nightly/evidence-<day>/tile-<host>-<capture>.png`).
+
+**A tile the night itself saw play is flaky, not a fault of the capture side (owner, 2026-12-02).** The night can read
+the same tile twice in one night: the re-check of the tiles that were black the night before opens those cards on their
+own, and the sweep of the whole grid opens every card. When the two disagree (on 2026-12-02 `vpt-nipogi/DEVICE7` played
+at the re-check and did not play again in the sweep), the tile is **flaky**: the row says so instead of blaming the
+host's capture side, the report carries `tile_flaky`, and the night's history lists those tiles apart from the ones that
+do not play every time. The night still replaces nothing for either.
 
 **Not every card of the grid is a stream tile.** The grid also shows the drones and the PC screens, and those cards
 carry no live player at all: the sweep has no verdict for them, so they are neither playing nor broken (the first whole
@@ -1006,6 +1020,37 @@ read, **no inventory error**. The journal holds 103 `check` events, 1 `replace` 
   [vpt-lenovo5/DEVICE1]`, `recovered_broken: [vpt-nipogi/DEVICE20]` (the replaced device's tile plays again).
 
 ### Night of 2026-12-01 (live, run by the nightly session) — and the sweep that read half the grid
+
+### Night of 2026-12-02 (live, run by the nightly session)
+
+103 streams checked, **95 ok, 0 down**, 0 replaced, 0 rolled back, 0 cameras down, 0 unverified. 16 hosts walked, 16 read, **no inventory error**.
+
+- What the app shows (tile snapshots): {"ok": 96, "unknown": 6, "missing": 1}.
+
+- The browser layer: 113 card(s) of 5 page(s) walked, 101 tiles checked, 100 play, 1 do not, 12 card(s) without a live player (never judged).
+
+- The tiles that do not play: vpt-nipogi/DEVICE7 (FR Movie 1 — Cine 666 by Pluto TV) (the capture side's fault, nothing replaced).
+
+- The notes:
+  - lenovo-local-low/DEVICE36: the tile's snapshot was dark but the live video plays (a dark moment of the clip), not changed (snapshot luma 22, live luma 55)
+  - vpt-lenovo5/DEVICE1: warn: the host's republished segment carries the audio 0.003 s behind the video, and the distance shrinks 37.0 s/h since the last night (the line of that host is 0.1 s): the tile reads black once the two are more than 1 s apart (the browser's player cannot sync them)
+  - vpt-nipogi/DEVICE10: the tile's snapshot was dark but the live video plays (a dark moment of the channel), not changed (snapshot luma 16, live luma 72)
+  - vpt-nipogi/DEVICE21: the tile's snapshot was dark but the live video plays (a dark moment of the channel), not changed (snapshot luma 20, live luma 186)
+
+- The drift warning: 1 device(s) drift before their tile goes black (vpt-lenovo5/DEVICE1).
+
+- The re-check of the tiles that were black on report-2026-12-01.json: 2 checked, 2 play now, 0 still black.
+
+- The empty slots (proposed, nothing applied):
+  - vpt-nipogi/DEVICE17: Cine d'Asie by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE22: Cine Horreur by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE23: Cine Nanar (held for 1 night(s))
+  - vpt-nipogi/DEVICE24: Cine Retro by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE4: Cine Thrillers by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE5: Cine Western by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE6: DBM TV (held for 1 night(s))
+
+- The delta: since report-2026-12-01.json: 0 newly broken, 0 recovered, 1 still black.
 
 103 streams checked, **95 ok, 0 down**, 0 replaced, 0 rolled back, 0 cameras down, 0 unverified. 16 hosts walked, 16 read,
 **no inventory error**. The journal holds 103 `check` events for this night and nothing else.

@@ -50,6 +50,31 @@ export function minimaxOfPane(panePid, table, cwd) {
   return null;
 }
 
+// OpenCode (`opencode`): pids under `root` whose args look like the opencode CLI.
+export function opencodePidsUnder(root, table) {
+  const out = [], seen = new Set();
+  let level = [root];
+  for (let d = 0; level.length && d < 8; d++) {
+    const next = [];
+    for (const p of level) {
+      if (seen.has(p)) continue;
+      seen.add(p);
+      if (/(?:^|\/)opencode(?:\s|$)/.test(table.args.get(p) || '')) out.push(p);
+      next.push(...(table.children.get(p) || []));
+    }
+    level = next;
+  }
+  return out;
+}
+
+// The OpenCode of a pane: the first opencode pid in its tree, its folder from the pane, its conversation id from OpenCode's own database
+// (opencode-log.js findOpencodeSession; `idOf(cwd, {pid, args})` is injected). sessionId null = none found (park then refuses, like Codex without a rollout).
+export async function opencodeOfPane(panePid, table, cwd, idOf) {
+  const pid = opencodePidsUnder(panePid, table)[0];
+  if (!pid) return null;
+  return { pid, cwd: cwd || null, args: table.args.get(pid) || '', sessionId: (cwd && idOf ? await idOf(cwd, { pid, args: table.args.get(pid) || '' }).catch(() => null) : null) || null };
+}
+
 // Claude's own session files, cached a few seconds: Map<pid, {pid, sessionId, cwd, name, status, statusUpdatedAt, ...}>.
 export function createClaudeIndex({ dir, now = Date.now, ttlMs = DIR_TTL_MS }) {
   let cache = { at: 0, map: new Map() };
@@ -350,10 +375,10 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
     // the session may not be parked (empty = ok).
     checks(facts) {
       const r = [];
-      const agent = facts.claude ? 'claude' : facts.codex ? 'codex' : facts.minimax ? 'minimax' : null;
+      const agent = facts.claude ? 'claude' : facts.codex ? 'codex' : facts.opencode ? 'opencode' : facts.minimax ? 'minimax' : null;
       // Dead session: no agent process left in the pane (it exited or crashed, the pane is a bare shell). Parkable
       // only when the caller says so with facts.dead — a pane we know nothing about is still refused.
-      if (!agent && !facts.dead) return ['no Claude, Codex or MiniMax process in this pane'];
+      if (!agent && !facts.dead) return ['no Claude, Codex, MiniMax or OpenCode process in this pane'];
       // Per-agent prerequisite checks (Claude and Codex know their own idle / sessionId; MiniMax is idle by the board's `state`).
       // "shell" = the turn is over and only background shells are left; they count below, so only watchers are forgiven.
       const work = (facts.busy || []).filter((c) => !(agent === 'claude' && isWatcher(c.args)));
@@ -364,6 +389,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       }
       // Codex has no idle stamp of its own (the board's `state` covers it), but resume needs its conversation id.
       if (agent === 'codex' && !facts.codex.sessionId) r.push('no resumable codex session id');
+      if (agent === 'opencode' && !facts.opencode.sessionId) r.push('no resumable opencode session id');
       // Shared checks (busy children / lease held / not idle).
       if (facts.state && !['idle', 'done'].includes(facts.state)) r.push(`board state is ${facts.state}`);
       if (facts.attached) r.push('a terminal is attached');
@@ -395,7 +421,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       // Dead session: the agent is already gone, so there is nothing to /exit and nothing to wait for. Record the
       // same shape as a Claude park (so resume is unchanged: new tmux + `claude --resume <id>`) with dead:true, then
       // kill the bare-shell pane. sessionId may be null when no conversation was found; resume then refuses.
-      if (facts.dead && !facts.claude && !facts.minimax && !facts.codex) {
+      if (facts.dead && !facts.claude && !facts.minimax && !facts.codex && !facts.opencode) {
         const rec = { session: name, cwd: facts.cwd || null, sessionId: facts.sessionId || null, claudeName: name, args: '', priority: facts.priority || null, rssMb: facts.rssMb ?? null, lastActivity: null, parkedAt: now(), dead: true };
         data.parked[name] = rec;
         await save();
@@ -446,9 +472,9 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       } else {
         // MiniMax and Codex: park = record {agent, cwd, args, priority, rssMb, parkedAt} (+ sessionId for Codex, which
         // resumes with `codex resume <id>`); the exit keystroke, the wait, the Ctrl-C fallback and the kill are the same.
-        const m = facts.codex || facts.minimax;
-        const agent = facts.codex ? 'codex' : 'minimax';
-        rec = { session: name, agent, cwd: m.cwd || null, ...(facts.codex ? { sessionId: m.sessionId } : {}), args: (m.args || '').slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, parkedAt: now() };
+        const m = facts.codex || facts.opencode || facts.minimax;
+        const agent = facts.codex ? 'codex' : facts.opencode ? 'opencode' : 'minimax';
+        rec = { session: name, agent, cwd: m.cwd || null, ...(facts.codex || facts.opencode ? { sessionId: m.sessionId } : {}), args: (m.args || '').slice(0, 400), priority: facts.priority || null, rssMb: facts.rssMb ?? null, parkedAt: now() };
         data.parked[name] = rec;
         await save();
         await tmux.sendText(name, agent === 'codex' ? '/quit' : '/exit');   // Codex quits on /quit, Claude on /exit
@@ -482,6 +508,7 @@ export function createParking({ file, tmux, exitWaitMs = 30000, pollMs = 500, sl
       if (await tmux.exists(name)) throw err(409, 'a tmux session with that name already exists');
       let cmd;
       if (rec.agent === 'minimax') cmd = `${base} -c`;
+      else if (rec.agent === 'opencode') { if (!/^ses_[A-Za-z0-9]{6,60}$/.test(rec.sessionId || '')) throw err(400, 'this parked OpenCode session has no valid conversation id to resume'); cmd = `${base} -s ${rec.sessionId}`; }
       else if (rec.agent === 'codex') cmd = codexResumeCommand({ base, sessionId: rec.sessionId });
       else if (!rec.sessionId) throw err(400, 'this parked session has no conversation id to resume (the agent had already died); start a new session in its folder instead');
       else cmd = resumeCommand({ base, args: rec.args, name: rec.claudeName, sessionId: rec.sessionId, model });

@@ -1329,6 +1329,31 @@ test('the drift warning follows the noise floor of the host: a clean host is war
   assert.match(one.note, /the line of that host is 0\.1 s/, one.note);
 });
 
+test('a distance that shrinks is not warned about: a host that recovers moves away from the black line (bug-32b978da)', async () => {
+  // On 2026-12-02 BFM2 recovered: the offset fell from 890.113 s to 0.003 s in a night (the distance shrank 37.0 s/h)
+  // and the tile played, yet the night warned "the tile reads black once the two are more than 1 s apart": the rule
+  // took the magnitude of the change, so a distance that shrinks was read as a distance that grows.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const ffprobe = sh(dir, 'ffprobe-shrinking', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.003000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const prev = path.join(state, `report-${yesterday}.json`);
+  writeFileSync(prev, JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', capture: 'ok', av: { audio: 48194.315233, video: 47304.202667, offset: 890.113 } }] }));
+  utimesSync(prev, new Date(Date.now() - 86400000), new Date(Date.now() - 86400000));   // the night before, 24 h ago
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  await py(REPLACE, [], E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.ok(one.av.rate < 0, `the distance shrinks: ${JSON.stringify(one.av)}`);
+  assert.equal(rep.drift.count, 0, `a shrinking distance is not a drift: ${JSON.stringify(rep.drift)}`);
+  assert.ok(!one.note, `the row carries no drift warning: ${one.note}`);
+});
+
 test('the re-check of last night\'s black tiles runs even without the full sweep (owner 2026-12-01)', async () => {
   // A recovery was read on no night at all, because the re-check waited for the full sweep. It is a handful of cards:
   // it runs on every night, and without a browser it says why instead of staying silent.
@@ -1345,6 +1370,46 @@ test('the re-check of last night\'s black tiles runs even without the full sweep
   assert.deepEqual(rep.recheck.plan.map((p) => `${p.host}/${p.device}`), ['h1/DEVICE1'],
     'the tile that was black last night is the one that is re-checked');
   assert.match(rep.recheck.why, /playwright is not installed/, 'the re-check ran and says why it could not read the tiles');
+});
+
+test('the night does not blame the capture side for a tile it saw play itself (owner 2026-12-02)', async () => {
+  // On 2026-12-02 the re-check of last night's black tiles said vpt-nipogi/DEVICE7 plays, and the sweep of the whole
+  // grid said it does not play. Two observations of the same tile that disagree make it flaky, not a firm fault of the
+  // host's capture side: the night blamed the capture side for a tile it had itself seen play.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const prev = path.join(state, `report-${yesterday}.json`);
+  writeFileSync(prev, JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', name: 'a', capture: 'black' }] }));
+  utimesSync(prev, new Date(Date.now() - 86400000), new Date(Date.now() - 86400000));   // the night before, 24 h ago
+  // The first sweep is the whole grid, the second is the re-check of the tiles that were black the night before.
+  const gridFile = path.join(dir, 'tiles-grid.json');
+  const recheckFile = path.join(dir, 'tiles-recheck.json');
+  writeFileSync(gridFile, JSON.stringify({ status: 'ok', checked: 1, playing: 0, not_playing: 1, why: null, not_checked: [],
+    tiles: [{ name: 'a', host: 'h1', capture: 'cap-a', readyState: 4, dt: 1.99, bright: 251, size: '320x180', plays: false, hls_failures: 1 }] }));
+  writeFileSync(recheckFile, JSON.stringify({ status: 'ok', checked: 1, playing: 1, not_playing: 0, why: null, not_checked: [],
+    tiles: [{ name: 'a', host: 'h1', capture: 'cap-a', readyState: 4, dt: 2.5, bright: 251, size: '320x180', plays: true, hls_failures: 0 }] }));
+  const counter = path.join(dir, 'sweeps.txt');
+  sh(dir, 'node', `n=$(cat "${counter}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${counter}"
+cat > /dev/null
+if [ "$n" = "1" ]; then cat "${gridFile}"; else cat "${recheckFile}"; fi`);
+  const E = { ...w.E, RTSP_PLAYWRIGHT_PATH: dir };
+  await py(REPLACE, ['--tiles'], E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  const night = readFileSync(path.join(state, `night-${day}.md`), 'utf8');
+  w.close();
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.equal(one.tile.plays, false, 'the sweep of the grid says the tile does not play');
+  assert.equal(one.tile_recheck.plays, true, 'the re-check of last night\'s black tile says it plays');
+  assert.equal(one.tile_flaky, true, 'the two observations disagree: the tile is flaky');
+  assert.match(one.action, /the tile is flaky \(it played at the re-check of last night's black tiles and did not play again in the sweep\)/, one.action);
+  assert.doesNotMatch(one.action, /host capture side \(vpt-stream\)/, one.action);
+  assert.match(night, /The tiles that do not play but that the night saw play at the re-check \(flaky, not a firm fault of the capture side\)/, night);
+  assert.doesNotMatch(night, /the capture side's fault, nothing replaced/, night);
 });
 
 test('the night writes its own history section (owner 2026-12-01)', async () => {
