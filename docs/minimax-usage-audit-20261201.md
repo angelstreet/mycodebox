@@ -84,3 +84,26 @@ Re-enable (one phone at a time; the owner decides): MCP `resume_deployment` with
 key `MCP_SECRET_KEY` from `~/virtualpytest/.env`, never printed); for S7 and A52 also `systemctl --user enable --now coc-run-lease.timer` /
 `coc-run-lease-a52.timer`. Expected effect: about 1 850 Flash calls a day off the plan (the three phones were 72 % of the player's steps).
 Check tomorrow: the 05:00 to 10:00 UTC window should no longer fill before 10:00.
+
+## Second correction (2026-12-02): the plan is shared with every VirtualPyTest AI call, and `ai_calls` is the real ledger
+
+Why the plan was at 100 % again at 06:16 UTC (window 05:00 to 10:00): the ledger of this repo shows only 103 Flash calls in that window, so the bill
+is elsewhere. The VirtualPyTest server logs **every** MiniMax call of the platform in Supabase `public.ai_calls` (usage key, origin, script, host, ok / error).
+From 2026-12-01 00:00 to 12-02 06:20 UTC it holds **6 370 MiniMax calls, about 5 000 a day**, against about 600 a day in the session ledger.
+The first `no_credit` answer comes at 06:00:13 UTC; the plan stayed at 100 % until the 10:00 reset.
+
+| # | Consumer (`ai_calls`, 30 h) | Calls | Share | Failed | M3 | Waste? | Proposed cut |
+|---|---|---|---|---|---|---|---|
+| 1 | `monitoring` origin: `vision.alert_triage` (VLM) and `text.decision.sherlock` (M3), hosts vpt-mf1, pi1, pi3, wise1, pi4, nipogi | 1 878 | 29.5 % | 162 | 486 | Yes, in part: 60 to 100 calls every hour round the clock, 24/7 | Triage one alert once per 10 min per device; keep the M3 sherlock text step off the plan (rule or local model) |
+| 2 | CoC player (`game_clashofclans_llm`, `Play_ClashOfClan`), Flash vision | 1 775 | 27.9 % | 87 | 10 | Already cut | Three phones paused 12-01 10:30; hourly counts since: about 90 on even hours (Tab + albin), 10 on odd hours |
+| 3 | Banner detection on the stream wall and content suite (`banner-minimax-flash`) | 756 | 11.9 % | 147 | 0 | Yes: 1 call in 5 fails | Look at a stream once per minute, not each frame; fix the empty answers |
+| 4 | `api`: manual, MCP screenshot VLM, public Ask | 594 | 9.3 % | 326 | 218 | Yes: 55 % failed (retries into an exhausted plan) | Stop retrying on `no_credit` until the reset |
+| 5 | `game_2048` bot on **M3**, one burst at 00:00 UTC (313 on 12-01, 183 on 12-02) | 529 | 8.3 % | 0 | 529 | Yes: a game bot on the heavy model | Flash, or fewer moves per night |
+| 6 | other background and scripts | 471 | 7.4 % | 35 | 296 | Unknown | none yet |
+| 7 | Fleet health report, per-device AI (`text.report`, M3), burst at 06:00 UTC | 264 | 4.1 % | 139 | 264 | Yes: 129 calls in 2 min, all failed on 12-02 | One summary call, and skip when the plan is at 100 % |
+| 8 | TTS | 103 | 1.6 % | 34 | 0 | No | none |
+
+Failures: 934 of 6 370 calls (15 %) failed and still hit the plan or the retry path. The 00:00 hour is the biggest (713 on 12-01, 451 on 12-02: the 2048 bot).
+The plan's own endpoint (`coding_plan/remains`) gives only a percentage (0 % remaining), no counts, so the share of the limit per consumer is a share of calls.
+Not verified: whether the 5 h window is rolling or fixed at 05:00 (only about 270 calls were logged between 05:00 and 06:00, which does not fill a fixed window,
+so a rolling window or a weight per call is likely). Not done here: all of these are VirtualPyTest server and host settings, outside this repo.
