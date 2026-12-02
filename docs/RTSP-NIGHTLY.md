@@ -1007,6 +1007,37 @@ read, **no inventory error**. The journal holds 103 `check` events, 1 `replace` 
 
 ### Night of 2026-12-01 (live, run by the nightly session) — and the sweep that read half the grid
 
+### Night of 2026-12-02 (live, run by the nightly session)
+
+103 streams checked, **95 ok, 0 down**, 0 replaced, 0 rolled back, 0 cameras down, 0 unverified. 16 hosts walked, 16 read, **no inventory error**.
+
+- What the app shows (tile snapshots): {"ok": 96, "unknown": 6, "missing": 1}.
+
+- The browser layer: 113 card(s) of 5 page(s) walked, 101 tiles checked, 100 play, 1 do not, 12 card(s) without a live player (never judged).
+
+- The tiles that do not play: vpt-nipogi/DEVICE7 (FR Movie 1 — Cine 666 by Pluto TV) (the capture side's fault, nothing replaced).
+
+- The notes:
+  - lenovo-local-low/DEVICE36: the tile's snapshot was dark but the live video plays (a dark moment of the clip), not changed (snapshot luma 22, live luma 55)
+  - vpt-lenovo5/DEVICE1: warn: the host's republished segment carries the audio 0.003 s behind the video, and the distance shrinks 37.0 s/h since the last night (the line of that host is 0.1 s): the tile reads black once the two are more than 1 s apart (the browser's player cannot sync them)
+  - vpt-nipogi/DEVICE10: the tile's snapshot was dark but the live video plays (a dark moment of the channel), not changed (snapshot luma 16, live luma 72)
+  - vpt-nipogi/DEVICE21: the tile's snapshot was dark but the live video plays (a dark moment of the channel), not changed (snapshot luma 20, live luma 186)
+
+- The drift warning: 1 device(s) drift before their tile goes black (vpt-lenovo5/DEVICE1).
+
+- The re-check of the tiles that were black on report-2026-12-01.json: 2 checked, 2 play now, 0 still black.
+
+- The empty slots (proposed, nothing applied):
+  - vpt-nipogi/DEVICE17: Cine d'Asie by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE22: Cine Horreur by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE23: Cine Nanar (held for 1 night(s))
+  - vpt-nipogi/DEVICE24: Cine Retro by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE4: Cine Thrillers by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE5: Cine Western by Pluto TV (held for 1 night(s))
+  - vpt-nipogi/DEVICE6: DBM TV (held for 1 night(s))
+
+- The delta: since report-2026-12-01.json: 0 newly broken, 0 recovered, 1 still black.
+
 103 streams checked, **95 ok, 0 down**, 0 replaced, 0 rolled back, 0 cameras down, 0 unverified. 16 hosts walked, 16 read,
 **no inventory error**. The journal holds 103 `check` events for this night and nothing else.
 
