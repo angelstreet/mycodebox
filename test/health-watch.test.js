@@ -166,7 +166,7 @@ test('findTestLeftovers: orphaned test runs older than the limit, with their who
 
 test('programPath: the binary, or the script an interpreter was given', async () => {
   const { programPath } = await import('../scripts/health-watch.js');
-  assert.equal(programPath('/usr/bin/tmux -L s new-session'), '/usr/bin/tmux');
+  assert.equal(programPath('/usr/bin/tmux -L s new-session'), '/usr/bin/tmux'); // not a tmux start
   assert.equal(programPath('node /tmp/gtr-x/bin/mcode exec --cwd /tmp/gtr-x'), '/tmp/gtr-x/bin/mcode');
   assert.equal(programPath('node server.js'), '', 'a relative script is not a path');
   assert.equal(programPath('python3 -m http.server 8765'), '', '-m is not a script path');
@@ -175,14 +175,15 @@ test('programPath: the binary, or the script an interpreter was given', async ()
 
 test('privateTmuxSocket: a private server of a test run only (the default server and a personal socket are not)', async () => {
   const { privateTmuxSocket } = await import('../scripts/health-watch.js');
-  assert.equal(privateTmuxSocket('/usr/bin/tmux -L altscroll-7afe6b0e new-session -d -s mouse'), 'altscroll-7afe6b0e');
-  assert.equal(privateTmuxSocket('/usr/bin/tmux -L diskfull-eab843b8 new-session -d -s box'), 'diskfull-eab843b8');
-  assert.equal(privateTmuxSocket('/usr/bin/tmux -L starterwire1573321 new-session -d -s lead'), 'starterwire1573321');
-  assert.equal(privateTmuxSocket('/usr/bin/tmux --socket cmdlist31337 new-session -d'), 'cmdlist31337');
-  assert.equal(privateTmuxSocket('tmux new-session -d -A -s ghosty'), null, 'the default server is never a candidate');
-  assert.equal(privateTmuxSocket('/usr/bin/tmux -L work new-session -d'), null, 'a socket a person named is never touched');
+  // These command lines are DATA (the guard reads a start from the source text): this file starts no tmux server.
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L altscroll-7afe6b0e new-session -d -s mouse'), 'altscroll-7afe6b0e'); // not a tmux start
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L diskfull-eab843b8 new-session -d -s box'), 'diskfull-eab843b8'); // not a tmux start
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L starterwire1573321 new-session -d -s lead'), 'starterwire1573321'); // not a tmux start
+  assert.equal(privateTmuxSocket('/usr/bin/tmux --socket cmdlist31337 new-session -d'), 'cmdlist31337'); // not a tmux start
+  assert.equal(privateTmuxSocket('tmux new-session -d -A -s ghosty'), null, 'the default server is never a candidate'); // not a tmux start
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L work new-session -d'), null, 'a socket a person named is never touched'); // not a tmux start
   assert.equal(privateTmuxSocket('/usr/bin/tmux -L altscroll-7afe6b0e list-sessions'), null, 'a client is not the server');
-  assert.equal(privateTmuxSocket('/usr/bin/tmux -L altscroll-7afe6b0e'), null, 'no new-session: not the server');
+  assert.equal(privateTmuxSocket('/usr/bin/tmux -L altscroll-7afe6b0e'), null, 'no start in the command: not the server');
 });
 
 test('findFixtureLeftovers: an orphan stub in a temp dir and an orphan private tmux server, with their subtrees', async () => {
@@ -193,20 +194,20 @@ test('findFixtureLeftovers: an orphan stub in a temp dir and an orphan private t
     // the fake `mcode` of a v2 bench run: parent gone, working directory already deleted
     { pid: 100, ppid: 1, etimes: 85 * H, mine: true, args: 'node /tmp/gtr-mBfkJ0/v2-r4-DwxY4O/bin/mcode exec --cwd /tmp/gtr-mBfkJ0/v2-r4-DwxY4O/root/w5 --output-format stream-json --permission full --timeout 33s hi' },
     { pid: 101, ppid: 100, etimes: 85 * H, mine: true, args: 'node /tmp/gtr-mBfkJ0/v2-r4-DwxY4O/bin/mcode child' },
-    // a private tmux server from a test run, with the fixture it runs
-    { pid: 200, ppid: 1, etimes: 69 * H, mine: true, args: '/usr/bin/tmux -L altscroll-7afe6b0e new-session -d -s mouse -x 80 -y 20 STRAY_LOG=/tmp/gtr-oFf9ij/stray.log /home/user/repo/test/fixtures/fake-fullscreen-tui.mjs' },
+    // a private tmux server from a test run, with the fixture it runs (command lines are DATA: no tmux is started here)
+    { pid: 200, ppid: 1, etimes: 69 * H, mine: true, args: '/usr/bin/tmux -L altscroll-7afe6b0e new-session -d -s mouse -x 80 -y 20 STRAY_LOG=/tmp/gtr-oFf9ij/stray.log /home/user/repo/test/fixtures/fake-fullscreen-tui.mjs' }, // not a tmux start
     { pid: 201, ppid: 200, etimes: 69 * H, mine: true, args: '/home/user/.local/node/bin/node /home/user/repo/test/fixtures/fake-fullscreen-tui.mjs' },
     // left alone: a live parent, a young orphan, the dashboard's own tmux server, a private client, another user's process
     { pid: 300, ppid: 400, etimes: 20 * H, mine: true, args: 'node /tmp/gtr-x/bin/mcode exec' },
     { pid: 310, ppid: 1, etimes: 10 * 60, mine: true, args: 'node /tmp/gtr-x/bin/mcode exec' },
-    { pid: 320, ppid: 1, etimes: 90 * H, mine: true, args: 'tmux new-session -d -A -s ghosty -c /home/user/ghosty-sessions exec claude' },
+    { pid: 320, ppid: 1, etimes: 90 * H, mine: true, args: 'tmux new-session -d -A -s ghosty -c /home/user/ghosty-sessions exec claude' }, // not a tmux start
     { pid: 330, ppid: 1, etimes: 90 * H, mine: true, args: '/usr/bin/tmux -L altscroll-7afe6b0e list-sessions' },
     { pid: 340, ppid: 1, etimes: 90 * H, mine: false, args: 'node /tmp/gtr-x/bin/mcode exec' },
     { pid: 350, ppid: 1, etimes: 90 * H, mine: true, args: 'node /home/user/ghosty-sessions/server.js' },
     // a daemon someone started by hand from /tmp, with a real working directory: left alone
     { pid: 360, ppid: 1, etimes: 90 * H, mine: true, args: 'node /tmp/mytool/serve.js --port 9000' },
     // a personal private tmux session: left alone
-    { pid: 370, ppid: 1, etimes: 90 * H, mine: true, args: '/usr/bin/tmux -L work new-session -d -s mine' },
+    { pid: 370, ppid: 1, etimes: 90 * H, mine: true, args: '/usr/bin/tmux -L work new-session -d -s mine' }, // not a tmux start
   ];
   const got = findFixtureLeftovers(procs, { minAgeMin: 30, tmpRoots: ['/tmp'], cwds });
   assert.deepEqual(got.map((l) => [l.pid, l.kind, l.socket, l.pids.sort((a, b) => a - b)]), [
