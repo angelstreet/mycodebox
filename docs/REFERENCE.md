@@ -1975,7 +1975,7 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
 | `USAGE_POLL_MS` / `USAGE_SUMMARY_MS` | `15000` / `60000` | tail cadence / summary cadence |
 | `CLAUDE_PROJECTS_DIR` / `CODEX_SESSIONS_DIR` / `MINIMAX_DB` | under `$HOME` | source locations |
 | `MINIMAX_DEFAULT_MODEL` | `MiniMax-M3` | MiniMax model used only when session-history knows no launch for that cwd/ts |
-| `OPENCODE_DB` | `~/.local/share/opencode/opencode.db` | OpenCode sqlite; only the `message` table is read (read-only, scalar columns via `json_extract`, never text) |
+| `OPENCODE_DB` | `~/.local/share/opencode/opencode.db` | OpenCode sqlite, read-only. Usage reads only the `message` table (scalar columns via `json_extract`, never text). The reader, last reply and park/resume (`opencode-log.js`) also read `session` and `part`; a pane's session is its `-s <id>`, else the one created right after its process started, else the folder's newest |
 | `OPENCODE_METERED_PROVIDERS` | `openrouter,anthropic,openai,google,xai` | providers whose OpenCode `cost` is recorded; others stay unknown (null) |
 | `USAGE_PRICES` | `usage/prices.json` | price table |
 
