@@ -37,6 +37,22 @@ test('dry run per provider writes the launch file and starts nothing', () => {
   assert.match(fs.readFileSync(path.join(home, 'handovers', 'cb-h.prompt.md'), 'utf8'), /Read the handover: .*handover\.md/);
 });
 
+test('batch start: -B runs one prompt headless (mcode exec) so the session ends by itself', () => {
+  let r = run('-x', '-n', 'cb-mm-batch', '-d', work, '-p', 'minimax', '-B', '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  const c = launch('cb-mm-batch');
+  assert.match(c, /mcode exec --cwd .* --permission full --output-format text --model minimax\/MiniMax-M3 -o .*cb-mm-batch\.final\.md/);
+  assert.doesNotMatch(c, /\nmcode -m /, 'the interactive launch is not used in batch mode');
+  // without -B the interactive launch is unchanged
+  r = run('-x', '-n', 'cb-mm', '-d', work, '-p', 'minimax', '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(launch('cb-mm'), /mcode -m minimax\/MiniMax-M3 /);
+  // -B is refused where there is no headless mode
+  r = run('-x', '-n', 'cb-claude-batch', '-d', work, '-p', 'claude', '-B', '-t', 'x');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /only supported for -p minimax/);
+});
+
 test('billing: sub drops env keys, -b NAME points apiKeyHelper at the key file', () => {
   let r = run('-x', '-n', 'cb-sub', '-d', work, '-t', 'x');
   assert.equal(r.status, 0, r.stderr);

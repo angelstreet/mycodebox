@@ -7,6 +7,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A daily job can run without leaving its window open (owner, 2026-12-02)** — `cbsession -B` starts a MiniMax session headless (`mcode exec`): it runs one prompt and ends by itself when the work is done, instead of leaving a TUI that held about half a gigabyte long after the job finished (the nightly RTSP and the daily game-bot run of 2026-12-02 did: done at 07:20 and 07:50, still resident at 11:30). The final message is written to `~/handovers/<name>.final.md`. Code: `scripts/cbsession`; test: `test/cbsession.test.js` · area: host
+
 - **The health watchdog now sweeps the workers a test leaves behind (owner, 2026-12-02)** — a fixture that leaks stayed alive forever: on codebox a fake `mcode` from a v2 bench run had been running since Nov 28 with its working directory already deleted, next to three private tmux servers of test runs. The old leftover rule only knew test command lines (`node --test`, vitest), so it never saw them. The watchdog now finds a worker whose parent is gone when it is a stub in a temp dir (with a temp or deleted working directory) or a private tmux server of a test run, and kills it at every cleanup level. A socket a person named (`tmux -L work`) and the dashboard's own tmux are never touched. Code: `scripts/health-watch.js`; test: `test/health-watch.test.js` · area: host
 
 - **Codex and OpenCode commands group in the reader (owner, 2026-12-02)** — their lower-case tool lines (`exec`, `bash`, `read`, `grep` …) showed one by one; they now collapse into the same group as Claude's · area: reader
