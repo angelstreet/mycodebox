@@ -67,7 +67,25 @@ export function findWaitReason(lines) {
     const l = lines[i].replace(TRIM_RE, '');
     if (/\?$/.test(l) && !/^\d+\./.test(l)) return l.slice(0, 120);
   }
-  return lines[idx].replace(TRIM_RE, '').slice(0, 120);
+  return menuQuestion(lines, idx) || lines[idx].replace(TRIM_RE, '').slice(0, 120);
+}
+
+// A menu with described options is taller than the 6 rows looked back above: Claude's question form ("← ☒ Mockup … Submit →", the question, then
+// "❯ 1. Block … / its description / 2. …", "Enter to select · Tab/Arrow keys to navigate") showed the key hint as the reason (owner 2026-12-02).
+// The question is the text just above option 1, wrapped over one or more rows, back to the tab header or the end of the sentence before it.
+function menuQuestion(lines, idx) {
+  let first = -1;
+  for (let i = idx; i >= Math.max(0, idx - 40); i--) if (/^[\s│┃|]*[❯›>]?\s*1[.)]\s+\S/.test(lines[i])) { first = i; if (/^[\s│┃|]*[❯›>]?\s*1[.)]/.test(lines[i]) && !/^[\s│┃|]*[❯›>]?\s*2[.)]/.test(lines[i - 1] || '')) break; }
+  if (first < 1) return null;
+  const q = [];
+  for (let i = first - 1; i >= Math.max(0, first - 5); i--) {
+    const l = lines[i].replace(TRIM_RE, '');
+    if (!l || /[←→☐☒☑□✔✓]/.test(l) || /^[─━═]{5,}$/.test(l)) break;
+    if (q.length && /[.:!]$/.test(l)) break;   // the end of the sentence before the question
+    q.unshift(l);
+  }
+  const text = q.join(' ').trim();
+  return /\?$/.test(text) ? text.slice(0, 200) : null;
 }
 
 // { offline, agent, tail (last non-blank lines), changeAt, now, reportedWait(), handedTurn(), runningAgents() }
