@@ -199,7 +199,7 @@ for anyone signed in to another of the logins).
   refused to retype 25 KB (2026-12-01); at 8 KB it did and read the picture (proof: zz-pic-test8). So a picture arrives small (fine for
   a layout, a colour or a big word, not for small print). Pictures share the 60 KB cap; one that does not fit at 200 px is refused with
   that reason. Nothing writes to the Claude account outside `claude` itself (no sign-in token use). Other binaries are refused. A long paste is sent as text, not as a file.
-- **Card chips.** The line under a cloud card's input box ends with `login <name>` (the Claude login running it), and attaching a picture while a cloud card is the
+- **Card chips.** The line under a cloud card's input box ends with `login <name>` (the Claude login running it; on a phone that line is hidden, like for every session), and attaching a picture while a cloud card is the
   target shows a note that it is shrunk to about 8 KB (`public/cloud-note.js`). Larger pictures: options in `cloud-pictures-design.md`, none chosen.
 - **Remove** takes the card off this dashboard only; the session stays on the Claude account.
 - **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.
