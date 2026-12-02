@@ -4,7 +4,8 @@
 #
 #   cbsession -n NAME -d DIR [-p claude|codex|minimax|opencode] [-m MODEL] [-b BILLING] (-H HANDOVER | -f PROMPT_FILE | -t "TEXT")
 #
-#   -n  tmux session name (A-Z a-z 0-9 _ -, max 40); also the Remote Control name
+#   -B  batch start (minimax): the session runs one prompt headless (`mcode exec`) and ends by itself when the work
+#       is done, instead of leaving a TUI open; the final message is written to ~/handovers/<name>.final.md
 #   -d  working directory on this host (repo checkout)
 #   -p  provider (default claude)
 #   -m  model: claude haiku|sonnet|opus|fable|<id> (default sonnet, owner 2026-11-28); codex <model>; minimax MiniMax-M3 (default; the only MiniMax model, owner decision 2026-10-14);
@@ -48,10 +49,10 @@
 # Env: MCODE_NODE_DIR (node bin dir for mcode), GHOSTY_STATE_DIR, GHOSTY_PORT (default $PORT or 7777) (to report the start to the dashboard history).
 set -euo pipefail
 q() { printf '%q' "$1"; }
-NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=()
-while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:ANKOFxWh" o; do case $o in
+NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=() BATCH=0
+while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:ANKOFxWhB" o; do case $o in
   R) REOPENS=$OPTARG;; n) NAME=$OPTARG;; d) DIR=$OPTARG;; p) PROV=$OPTARG;; m) MODEL=$OPTARG;; b) BILL=$OPTARG;; H) HANDOVER=$OPTARG;;
-  f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; F) FABLE_OK=1;; *) sed -n 2,45p "$0"; exit 2;; esac; done
+  f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; F) FABLE_OK=1;; B) BATCH=1;; *) sed -n 2,45p "$0"; exit 2;; esac; done
 [[ $NAME =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "cbsession: -n NAME required (A-Z a-z 0-9 _ -, max 40)" >&2; exit 2; }
 [ -d "$DIR" ] || { echo "cbsession: -d DIR must be an existing directory" >&2; exit 2; }
 DIR=$(cd "$DIR" && pwd)
@@ -380,6 +381,9 @@ if [ "$BILL" != sub ]; then
     process.stdout.write(JSON.stringify(o, null, 2) + "\n");' > "$SJ"
   CS=" --settings $(q "$SJ")"
 fi
+if [ "$BATCH" = 1 ] && [ "$PROV" != minimax ]; then
+  echo "cbsession: -B (batch) is only supported for -p minimax (mcode exec)" >&2; exit 2
+fi
 case $PROV in
   claude)   CMD="env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN${SUBM:+ CLAUDE_CODE_SUBAGENT_MODEL=$(q "$SUBM")} $(q "$HOME")/.local/bin/claude${CS} --dangerously-skip-permissions --remote-control $(q "$NAME") -n $(q "$NAME")${MODEL:+ --model $(q "$MODEL")} \"\$(cat $(q "$P"))\"";;
   codex)    CMD="$(q "$HOME")/.local/bin/codex --dangerously-bypass-approvals-and-sandbox${MODEL:+ -m $(q "$MODEL")} \"\$(cat $(q "$P"))\"";;
@@ -388,9 +392,19 @@ case $PROV in
             ND=${MCODE_NODE_DIR:-$({ ls -d "$HOME"/.local/node-v24*/bin 2>/dev/null || true; } | sort -V | tail -n 1)}
             MPATH="${ND:+$ND:}$HOME/.local/bin"
             # A launch that cannot find mcode says so and exits 127; it never leaves a bare shell that looks started.
-            CMD="export PATH=$(q "$MPATH"):\$PATH
+            if [ "$BATCH" = 1 ]; then
+              # Batch start: `mcode exec` runs one prompt without the TUI and ends by itself when the work is done, so a
+              # daily job does not sit there with half a gigabyte of memory after it finished (the two daily jobs of
+              # 2026-12-02 did: they were done at 07:20 and 07:50 and still resident at 11:30). The final message is
+              # written next to the prompt, so the answer survives the session that ends.
+              CMD="export PATH=$(q "$MPATH"):\$PATH
+command -v mcode >/dev/null || { echo \"cbsession: mcode not found (PATH=\$PATH); set MCODE_NODE_DIR to the node bin dir\" >&2; exit 127; }
+mcode exec --cwd $(q "$DIR") --permission full --output-format text --model $(q "$M") -o $(q "$H/$NAME.final.md") \"\$(cat $(q "$P"))\""
+            else
+              CMD="export PATH=$(q "$MPATH"):\$PATH
 command -v mcode >/dev/null || { echo \"cbsession: mcode not found (PATH=\$PATH); set MCODE_NODE_DIR to the node bin dir\" >&2; exit 127; }
 mcode -m $(q "$M") \"\$(cat $(q "$P"))\""
+            fi
             if [ "$DRY" != 1 ] && ! PATH="$MPATH:$PATH" command -v mcode >/dev/null; then
               echo "cbsession: mcode not found in $MPATH or PATH; set MCODE_NODE_DIR to the node bin dir" >&2; exit 1
             fi;;
