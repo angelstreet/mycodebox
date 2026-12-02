@@ -2,6 +2,8 @@
 
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
+
+- MiniMax plan: the audit recounted served calls only (4 390 in 30 h, 1 331 on M3). `minimax-reset-watch.service` works again (the script was missing); the cuts to game_2048, the Sherlock shadow, banner reads and the fleet report are in VirtualPyTest (docs/minimax-usage-audit-20261201.md).
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased

@@ -107,3 +107,46 @@ Failures: 934 of 6 370 calls (15 %) failed and still hit the plan or the retry p
 The plan's own endpoint (`coding_plan/remains`) gives only a percentage (0 % remaining), no counts, so the share of the limit per consumer is a share of calls.
 Not verified: whether the 5 h window is rolling or fixed at 05:00 (only about 270 calls were logged between 05:00 and 06:00, which does not fill a fixed window,
 so a rolling window or a weight per call is likely). Not done here: all of these are VirtualPyTest server and host settings, outside this repo.
+
+## Third correction (2026-12-02): count served calls only, and the five cuts
+
+**Correction of the table above.** `ai_calls` also holds rows that never reached MiniMax: `outcome = avoided` (answered without a model) and
+`outcome = skipped` (the no-credit pause refused the call locally). Counting only `outcome = served` MiniMax rows from 12-01 00:00 to 12-02 06:20 UTC:
+**4 390 calls** (3 412 on 12-01), of which **1 331 on the heavy M3**. This changes the ranking:
+
+| # | Consumer (served only) | Calls | Share | Model | Waste |
+|---|---|---|---|---|---|
+| 1 | CoC player (`vision.game_coc_flash`, Tab + albin since the pause) | 1 704 | 38.8 % | Flash | already cut 12-01 |
+| 2 | Banner reads on zaps (`vision.banner`, content suite and stream wall) | 720 | 16.4 % | Flash | the same channels read again and again |
+| 3 | `game_2048` bot (`text.game_2048`) | 529 | 12.1 % | **M3** | game bot on the heaviest model |
+| 4 | Sherlock Jev shadow (`text.decision.sherlock`) | 428 | 9.7 % | **M3** | shadow only: each of 461 Jev failures became an M3 call |
+| 5 | `analyzer.sherlock` (script-result classification) | 270 | 6.2 % | m2.7 | not touched |
+| 6 | Public Ask / plan (`text.plan`, `text.game_strategy`) | 274 | 6.2 % | M3 + Flash | not touched |
+| 7 | `vision.classify` | 142 | 3.2 % | Flash | not touched |
+| 8 | Fleet report, per device (`text.report`) | 126 | 2.9 % | **M3** | 129 M3 calls in two minutes at 06:00 UTC |
+| 9 | Alert triage (`vision.alert_triage`) | 45 | 1.0 % | VLM | **not a consumer**: the 1 211 rows I counted before are 1 170 `avoided` + 45 served |
+
+What this retracts from the second correction: monitoring is not 29.5 % of the plan (its triage is answered without a model, 1 170 times); the api "55 % failed"
+were 628 calls the pause refused locally (32 reached the provider, as the periodic probe), so the no-credit retry the manager asked to cut is already cut.
+
+**The five cuts (manager go, 2026-12-02), each its own commit on `fix/minimax-cuts-20261202` of VirtualPyTest, integration int-1a23572844ae506e4.**
+
+| Cut | What changed | Revert |
+|---|---|---|
+| Monitoring | Alert triage already runs on the cheapest model (VLM) and is capped, so nothing to cut there. The monitoring M3 spend was the Sherlock Jev shadow: route `text.decision.sherlock` to a copy of the `jev` profile with no M3 fallback (migration 20261202b). Triage stays on. | `20261202b_..._rollback.sql` |
+| game_2048 | Route `text.game_2048` from `qwen3-vl-8b-text` (down, fell to M3) to `minimax-m3-1-flash` (20261202a) | `20261202a_..._rollback.sql` |
+| Banner | A keyed zap (known channel number) on a box reuses its last good AI read for 10 min, no call (`BANNER_AI_REUSE_S`, 0 = off). Code, in the integration above; active after the next host and server deploy. | revert the commit, or `BANNER_AI_REUSE_S=0` |
+| 06:00 fleet report | Route `text.report` to `minimax-m3-1-flash` (20261202c) | `20261202c_..._rollback.sql` |
+| API retries on no_credit | No change: already cut by the credit pause (628 refused locally, 32 probes reached the provider) | none |
+
+The three route migrations are applied on the live database (routes before: game_2048 on `qwen3-vl-8b-text`, the other two inherited; after: all three on the new profiles, checked by reading the routes back).
+
+**Before / after `ai_calls` figure.** Before (served MiniMax calls, 30 h): 4 390 calls, 1 331 on M3. Expected after, same load: **428 fewer calls (9.7 %)** from the Sherlock shadow
+and **1 083 fewer M3 calls (81 % of the M3 calls)**: 529 + 126 move to Flash, 428 disappear. The banner reuse cut is not measured yet (it depends on how often a night re-zaps the same channel).
+Re-measure after the 05:00 UTC window of 12-03, same query, `outcome = served`. This is an estimate, not a measurement.
+
+**Fixed: `minimax-reset-watch.service`.** `scripts/minimax-reset-watch.sh` never existed in the repo, so the unit failed every 15 min. Added: it reads the quota mirror, and on a real reset
+(5 h window exhausted at the last tick, back under 100 % now) writes one `quota` event so the manager is woken once per window; a stale mirror does nothing. 3 tests in `test/minimax-reset-watch.test.js`.
+
+**Unverified (does not block).** How the 5 h window weighs a call. Only about 270 calls were logged between 05:00 and 06:00 UTC on 12-02 and the plan still read 100 % at 06:16 UTC,
+so either the window is rolling or an M3 or vision call weighs several Flash calls. The plan's endpoint returns no counts, so the weighting cannot be read. The cuts above lower both the count and the M3 share, which helps under either reading.
