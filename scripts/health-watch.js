@@ -32,6 +32,7 @@ export const DEFAULT_CONFIG = {
   runawayCpu: 80,         // ... CPU above this % between two samples 5 s apart
   defunctMax: 50,         // stuck pattern: more defunct processes than this
   testLeftoverMin: 60,    // an orphaned test run (its parent gone) older than this is killed at fix level cleanup and up
+  fixtureLeftoverMin: 30, // a leaked fixture worker (a stub program in a temp dir, or a private tmux server) older than this is killed too
   scratchMaxAgeDays: 2,   // /tmp/claude-1000 session scratch older than this (and session dead) is deletable
   npmCacheMB: 1024,       // npm cache is cleaned only above this size
   debounceHours: 6,       // same issue key is written to the manager feed at most once per this
@@ -101,6 +102,74 @@ export function findTestLeftovers(procs, minMin, protectedPids = new Set()) {
 const SKIP_RUNAWAY = (p, protectedPids) =>
   protectedPids.has(p.pid) || /^(claude|tmux)\b/.test(basename(p.args.split(' ')[0] || '')) || /tmux: (server|client)/.test(p.args)
   || /ghosty-sessions\/server\.js/.test(p.args);
+
+// ---------------------------------------------------------------- leftover fixture workers
+//
+// A test fixture that leaks: the run that started it is gone (its parent is init) and what is left is either
+//   (a) a stub program the fixture wrote in a temp dir (a fake `mcode`, a stub `claude`), or
+//   (b) a private tmux server (`tmux -L <socket>`), which only this repo's own tests and scripts start.
+// The live dashboard tmux is the DEFAULT server (no -L), so it is never a candidate.
+//
+// 2026-12-02: four such leftovers were alive on codebox - a fake `mcode exec` from a v2 bench run (since Nov 28,
+// its working directory already deleted) and three private tmux servers from test runs. findTestLeftovers did not
+// see them: their args carry no `--test` / `test/*.test.js` / vitest marker, so TEST_ARGS_RE never matched.
+//
+// A private tmux server is a daemon: its parent is init even when it is perfectly alive. So "orphaned" alone would
+// kill a personal `tmux -L work` session. Only a socket name the repo's own tests GENERATE is a candidate:
+// `<label>-<8 hex>` (randomBytes(4)) or `<label><pid>`; see test/*.test.js and test/helpers/reap-tmux.js.
+// A name a person typed (`work`, `alice`) is never touched.
+const INTERPRETERS = new Set(['node', 'bun', 'deno', 'python3', 'python', 'bash', 'sh']);
+// The program a process really runs: the binary itself, or the script an interpreter was handed.
+export function programPath(args) {
+  const argv = String(args || '').trim().split(/\s+/).filter(Boolean);
+  if (!argv.length) return '';
+  if (argv[0].startsWith('/')) return argv[0];
+  if (!INTERPRETERS.has(basename(argv[0]))) return '';
+  const script = argv[1];
+  return script && script.startsWith('/') ? script : '';
+}
+// A socket name this repo's tests generate: `altscroll-7afe6b0e`, `diskfull-eab843b8`, `cmdlist31337`.
+const GENERATED_SOCKET_RE = /^[a-z][a-z0-9]*(-[0-9a-f]{8}|\d+)$/;
+// A private tmux server of a test run: `tmux -L <generated name> new-session ...` (the server keeps the command
+// line of the client that created it). The default server has no -L and is the dashboard's own.
+export function privateTmuxSocket(args) {
+  const argv = String(args || '').trim().split(/\s+/).filter(Boolean);
+  if (!argv.length || basename(argv[0]) !== 'tmux') return null;
+  if (!argv.includes('new-session')) return null;   // a client (list-sessions, capture-pane) is not the server
+  const at = argv.findIndex((a) => a === '-L' || a === '--socket');
+  if (at >= 0 && argv[at + 1]) return GENERATED_SOCKET_RE.test(argv[at + 1]) ? argv[at + 1] : null;
+  const st = argv.findIndex((a) => a === '-S');
+  if (st >= 0 && argv[st + 1]) {   // a socket path: private by nature, but only under a temp dir
+    const p = argv[st + 1];
+    const name = basename(p);
+    return (name === 'default' || GENERATED_SOCKET_RE.test(name)) && pathInside(tmpdir(), p) ? p : null;
+  }
+  return null;
+}
+// procs: [{pid, ppid, etimes, args, mine}] -> [{ pid, args, etimes, kind, socket, pids }] : orphan roots whose
+// program lives in a temp dir (with a temp or deleted working directory) or that are a private tmux server of a
+// test run, older than minAgeMin; pids = the root and its descendants (a tmux server's sessions die with it).
+export function findFixtureLeftovers(procs, { minAgeMin = 30, protectedPids = new Set(), tmpRoots = [tmpdir()], cwds = new Map() } = {}) {
+  const kids = new Map();
+  for (const p of procs) { if (!kids.has(p.ppid)) kids.set(p.ppid, []); kids.get(p.ppid).push(p); }
+  const out = [];
+  for (const r of procs) {
+    if (!r.mine || r.ppid !== 1 || r.etimes < minAgeMin * 60) continue;
+    if (protectedPids.has(r.pid)) continue;
+    const socket = privateTmuxSocket(r.args);
+    const prog = programPath(r.args);
+    const cwd = String(cwds.get(r.pid) || '');
+    const cwdGone = cwd.endsWith(DELETED_SUFFIX);
+    const inTmp = !!prog && tmpRoots.some((t) => pathInside(t, prog));
+    // a stub in a temp dir is only a leftover when its working directory is gone or in a temp dir too: a daemon
+    // someone started by hand from /tmp keeps a real working directory and is left alone.
+    if (!socket && !(inTmp && (cwdGone || tmpRoots.some((t) => pathInside(t, cwd))))) continue;
+    const tree = [], stack = [r];
+    while (stack.length) { const x = stack.pop(); tree.push(x); stack.push(...(kids.get(x.pid) || [])); }
+    out.push({ pid: r.pid, args: r.args, etimes: r.etimes, kind: socket ? 'private-tmux' : 'stub', socket, pids: tree.map((x) => x.pid) });
+  }
+  return out;
+}
 
 const AGENT_CMDS = new Set(['claude', 'minimax-code', 'mcode', 'codex']);
 const AGENT_PKG = /@(anthropic-ai\/claude-code|minimax-ai\/code|openai\/codex)\b/;
@@ -397,6 +466,12 @@ export function evaluate(m, cfg, loadTrip) {
     issues.push({ type: 'test-leftover', key: 'test-leftover', severity: n, decision: false, leftovers: m.leftovers,
       title: `${m.leftovers.length} orphaned test run(s), ${n} processes`,
       what: `${m.leftovers.length} test run(s) whose parent is gone, older than ${cfg.testLeftoverMin} min (${n} processes): ${m.leftovers.slice(0, 3).map((l) => `pid ${l.pid} ${basename(maskSecrets(String(l.args || '')).split(' ')[0])} ${(l.etimes / 3600).toFixed(1)} h`).join(', ')}.` });
+  }
+  if (m.fixtureLeftovers?.length) {
+    const n = m.fixtureLeftovers.reduce((k, l) => k + l.pids.length, 0);
+    issues.push({ type: 'fixture-leftover', key: 'fixture-leftover', severity: n, decision: false, leftovers: m.fixtureLeftovers,
+      title: `${m.fixtureLeftovers.length} leftover fixture worker(s), ${n} processes`,
+      what: `${m.fixtureLeftovers.length} fixture worker(s) whose parent is gone, older than ${cfg.fixtureLeftoverMin} min (${n} processes): ${m.fixtureLeftovers.slice(0, 4).map((l) => `pid ${l.pid} ${l.kind} ${(l.etimes / 3600).toFixed(1)} h`).join(', ')}.` });
   }
   if (m.defunct > cfg.defunctMax) issues.push({ type: 'defunct', key: 'defunct', severity: m.defunct, decision: true, title: `${m.defunct} defunct processes`, what: `${m.defunct} defunct (zombie) processes, limit ${cfg.defunctMax}.` });
   return issues;
@@ -1048,6 +1123,22 @@ export function runOptionalFixes(ctx, issues) {
       i.fixed = true;
       log.push(`- ${verb} kill ${pids.length} processes of ${i.leftovers.length} orphaned test run(s): ${i.leftovers.map((l) => l.pid).join(', ')}`);
     }
+    // A leaked fixture worker (a stub program in a temp dir, a private tmux server) is nobody's work either: the
+    // run that started it is gone. A private tmux server is asked to die first, so its sessions and their children
+    // go with it instead of being orphaned one by one.
+    for (const i of issues.filter((x) => x.type === 'fixture-leftover')) {
+      const pids = i.leftovers.flatMap((l) => l.pids);
+      if (!dryRun) {
+        for (const l of i.leftovers) {
+          if (l.kind === 'private-tmux' && l.socket) sh('tmux', ['-L', l.socket, 'kill-server'], 15000);
+        }
+        for (const pid of pids) { try { process.kill(pid, 'SIGTERM'); } catch {} }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+        for (const pid of pids) { try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch {} }
+      }
+      i.fixed = true;
+      log.push(`- ${verb} kill ${pids.length} processes of ${i.leftovers.length} leftover fixture worker(s): ${i.leftovers.map((l) => `pid ${l.pid} (${l.kind})`).join(', ')}`);
+    }
   }
   if (cfg.fixLevel === 'cleanup+orphans' || cfg.fixLevel === 'cleanup+all') {   // killing orphans is its own opt-in
     for (const i of issues) {
@@ -1151,6 +1242,7 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
     stuck: procs.filter((p) => p.mine && p.pid !== process.pid && isStuckNodeTest(p.args)).map((p) => ({ p, owner: owners(p.pid) })),
     defunct: procs.filter((p) => p.stat.startsWith('Z')).length,
     leftovers: findTestLeftovers(procs, cfg.testLeftoverMin, protectedPids),
+    fixtureLeftovers: findFixtureLeftovers(procs, { minAgeMin: cfg.fixtureLeftoverMin, protectedPids, tmpRoots: [tmpdir()], cwds: new Map(readProcCwds(procs).map((c) => [c.pid, c.cwd])) }),
     cpuPressure300: readCpuPressure300(), codeboxSlicesActive: codeboxSlicesActive(),
   };
   state.samples = [...state.samples, { t: now, load1: l1, load5 }].filter((s) => s.t >= now - (cfg.loadMinutes + 10) * 60000);
@@ -1192,7 +1284,7 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
   const ctx = { cfg, dryRun, home, claude, now, procs, owners, panes, wts, wtScan, cloneScan, log: [] };
   const R = [`# Codebox health report ${new Date(now).toISOString()}${dryRun ? ' (DRY RUN)' : ''}${force ? ' (forced)' : ''}`, ''];
   R.push('## Checks', '', `- disk /: ${disk.pct}% (${disk.freeGB} GB free), limit ${cfg.diskPct}%`, `- inodes /: ${inodes.pct}% used (${inodes.free} free), limit ${cfg.inodePct}%`, `- load: ${l1.toFixed(2)} / ${load5.toFixed(2)} on ${cores} cores (limit ${cfg.loadPerCore}/core for ${cfg.loadMinutes} min, sustained: ${loadTrip})`,
-    `- RAM available: ${metrics.ramAvailPct.toFixed(1)}%, limit ${cfg.ramAvailPct}%`, `- runaways: ${metrics.runaways.length}, stuck node --test: ${metrics.stuck.length}, orphaned test runs: ${metrics.leftovers.length}, defunct: ${metrics.defunct}`, '',
+    `- RAM available: ${metrics.ramAvailPct.toFixed(1)}%, limit ${cfg.ramAvailPct}%`, `- runaways: ${metrics.runaways.length}, stuck node --test: ${metrics.stuck.length}, orphaned test runs: ${metrics.leftovers.length}, leftover fixture workers: ${metrics.fixtureLeftovers.length}, defunct: ${metrics.defunct}`, '',
     '**Tripped:** ' + (issues.length ? issues.map((i) => i.title).join('; ') : 'none (forced run)'), '');
   R.push(investigate({ home, procs, owners, panes, claude, wtScan, cloneScan }));
   try { writeFileSync(duPath, JSON.stringify(duCache)); } catch {}
