@@ -17,6 +17,10 @@ backup on the storage VM. This is feasible; the existing usage-only integration 
 alone does not close the capture or backup gaps. The dedicated archive layout below remains an alternative to storing
 the original artifacts through Langfuse, not a required second primary store.
 
+**Storage constraint, 2026-12-02:** the owner reports no spare capacity on the Proxmox node. The recommended deployment
+is therefore **external network object storage**, with Langfuse's active databases local and an independent backup.
+The earlier 1 TiB local-data-disk recommendation below is a capacity benchmark, not the current rollout choice.
+
 ## Evidence and how long data is kept today
 
 Read-only checks on the live application, Langfuse host and storage VM were made around 06:30–06:40 UTC. Counts and
@@ -146,10 +150,11 @@ case. These are assumptions, not measured post-extension ingestion rates. They a
 copies, indexed records and object/filesystem overhead; compression and batching can reduce usage. Measure actual
 physical growth after full capture starts, including the other projects, then replace these assumptions.
 
-### Recommended initial extension
+### Capacity benchmark if local expansion is available
 
-**Recommend a 1 TiB data disk: increase the current 60 GiB disk by 964 GiB.** This is an initial capacity target, not a
-claim that any finite disk can keep growing forever. Keep **25% unfilled** for ClickHouse merges, backfills and spikes;
+For comparison, a fully local layout would start with **a 1 TiB data disk, 964 GiB above the current 60 GiB**. This is a
+capacity benchmark, not the rollout choice under the node constraint or a promise to retain growing data forever.
+Keep **25% unfilled** for ClickHouse merges, backfills and spikes;
 budget **50 GiB initially occupied** for current data plus the first full-capture backfill. The latter is a planning
 allowance based on the approximately 17 GiB local source inventory, not a measured import result.
 
@@ -173,6 +178,67 @@ do not apply the 1–1.5 TiB estimate to that unchanged backup method.
 Before a resize, check actual hypervisor/storage-pool free capacity and thin-provisioning headroom; guest free space
 does not prove backing capacity exists. No VM disk, filesystem, money, retention rule or capture behavior has been
 changed by this assessment. Long-term retention needs growth alerts and later extensions, not automatic deletion.
+
+## Recommended network-storage layout
+
+The owner reports that the Proxmox node cannot supply the proposed local extension; the hypervisor pool has not been
+independently audited here. A new NAS/object-storage service must have **real capacity outside that full pool**.
+Another VM or virtual disk backed by the same exhausted pool does not add space or a separate failure domain.
+
+| Location | Data | Handling |
+|---|---|---|
+| Existing Langfuse VM | PostgreSQL, ClickHouse indexes/observations, Redis and a bounded persistent upload spool | Keep active databases on reliable local storage initially; monitor their growth and merge headroom |
+| External S3-compatible service on a NAS/separate storage host, or a managed object-storage service | Langfuse raw events, original screenshots and immutable full-log attachments | Make this the configured primary event/media storage; preserve object identities so old references remain resolvable |
+| A separate backup destination/failure domain | Versioned database backups, complete event/media objects, manifests and protected recovery configuration | Incremental/deduplicated backups, deletion isolation and tested recovery; the only NAS copy is primary storage, not its own backup |
+
+Langfuse supports configurable S3-compatible storage, including MinIO and SeaweedFS. The installed v3.225.11 web and
+worker containers were read-only checked: event/media endpoint and bucket settings are already configured. Confirm
+migration behavior against that version; current official documentation is marked v4. Browser media uploads and
+downloads must also reach the private storage endpoint with the required TLS/CORS/presigned-URL configuration.
+[Blob storage configuration](https://langfuse.com/self-hosting/deployment/infrastructure/blobstorage).
+
+This changes where Langfuse stores large files; they can remain accessible through its normal media references.
+The earlier measurement found about 12 GiB of object storage versus less than 1 GiB of active database directories,
+so moving object storage is the first useful target. It does not bound future database growth or replace full capture.
+
+### Daily cold-data handling
+
+Use a scheduled job to seal completed log segments, reconcile new/changed objects, verify checksums and create the
+independent backup. Prefer uploading large original files directly to the network primary store from the start,
+with a durable local retry queue, rather than relying on one overnight copy as the only protection. If uploads fail,
+retain originals and alert; stop admitting new work before the spool exhausts local space instead of dropping data.
+
+There are two distinct outcomes:
+
+- **Remote primary objects:** Langfuse continues to serve old screenshots/log attachments from the configured remote
+  object store. Preserve references, and keep the required trace/media metadata. Remote storage must be available
+  for those reads; do not transition these objects to a restore-required archive class if immediate access is needed.
+- **Exported archive:** periodic JSONL/Parquet exports preserve selected records outside Langfuse. Deleting their
+  source traces removes them from ordinary Langfuse queries; an export is not a transparent cold-query tier. Export
+  manifests/media references do not substitute for copying the actual image and attachment objects. The current
+  [scheduled export documentation](https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage)
+  describes daily and more frequent schedules; verify availability and fields on installed v3 before relying on it.
+
+Do not implement daily offloading by moving files out of ClickHouse/PostgreSQL data directories, or by deleting local
+MinIO files after an rsync without changing and testing the serving/storage configuration. Keep database table parts
+managed by the database. If their growth later requires a queryable remote tier, assess and test a version-compatible
+[ClickHouse storage policy](https://clickhouse.com/docs/reference/engines/table-engines/mergetree-family/mergetree),
+including local metadata/cache, performance and restore behavior. It is not a required first migration step.
+
+### Initial network capacity and migration proof
+
+Use **1 TiB usable external primary capacity as the initial baseline; 2 TiB gives more growth room**. This is usable
+space after redundancy, not the sum of drive labels. Keep the 25% headroom and 1–2 GiB/day planning assumptions above;
+calculate capacity separately for backups and unrelated workloads sharing the NAS. Network throughput, latency,
+reliability and independent backing capacity must be measured before choosing hardware or a paid provider.
+
+Migration sequence: prepare the external service and access controls; back up the current stack; make a consistent
+initial object copy; coordinate writers for a final delta; verify keys, sizes and checksums; switch the reviewed
+application configuration; test new uploads, old screenshots and a database/object restore; retain the local source
+for rollback. Only consider reclaiming local source space after those checks and an explicit authorized deletion
+decision. A successful copy alone does not release Proxmox allocation: any later reclamation also needs guest/pool
+discard or virtual-disk handling verified for the actual storage backend. No move, deletion, purchase, credential
+creation or service change is performed by this plan.
 
 ## Proposed preservation contract
 
