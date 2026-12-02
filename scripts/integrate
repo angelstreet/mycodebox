@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=22  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=23  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
@@ -139,8 +139,13 @@ do_wait() {   # do_wait ID MINUTES
     fi
     _down=0
     [ "$CODE" = 200 ] || fail_http
-    [ "$(val final)" = true ] && report
-    [ "$(date +%s)" -lt "$_end" ] || { printf 'integrate: still %s after %s min (integrate wait %s to keep waiting)\n' "$(val state)" "$_min" "$_id" >&2; exit 1; }
+    # A request that is deployed but whose test after the deploy has not run yet is not settled: the lane still has work
+    # for it, so the wait holds until that result is known (owner 2026-12-02: the wait returned at the deploy and the
+    # session read the status again for the result of that test).
+    if [ "$(val final)" = true ] && [ "$(val pending)" != 1 ]; then report; fi
+    _pending=''
+    [ "$(val pending)" = 1 ] && _pending=' (its test after the deploy has not run yet)'
+    [ "$(date +%s)" -lt "$_end" ] || { printf 'integrate: still %s%s after %s min (integrate wait %s to keep waiting)\n' "$(val state)" "$_pending" "$_min" "$_id" >&2; exit 1; }
   done
 }
 
