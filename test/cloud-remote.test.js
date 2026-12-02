@@ -55,7 +55,7 @@ test('rows: named after the logged label, else the title; equal names stay apart
   writeFileSync(join(s.stateDir, CLOUD_LOG), JSON.stringify({ id: 'session_FAKE0000000003', label: 'fix-a', url: 'https://claude.ai/code/session_FAKE0000000003', at: '2026-01-10T10:00:00Z', repo: 'demo' }) + '\n');
   await s.cloud.refresh();
   await s.cloud.refresh();
-  assert.equal(s.calls.length, 1);
+  assert.equal(s.calls.filter((c) => !c.url.includes('teleport-events')).length, 1);
   const rows = s.cloud.rows();
   const names = Object.keys(rows);
   assert.equal(names.length, 3);
@@ -145,4 +145,39 @@ test('wiring: cloud rows reach the page only, and the page never links a cloud c
   assert.match(app, /classList\.toggle\('target-cloud', !!n && !dock\.multi && isCloud\(n\)\)/);
   assert.match(read('public/style.css'), /\.dock\.target-cloud \.keys\{ display:none; \}/);
   assert.doesNotMatch(app + read('public/cloud-view.js') + read('public/index.html'), /href="\$\{[^}]*c\.url|cloudSideList/);
+});
+
+test('a cloud session whose last STATUS is needs-manager raises one manager item, and the owner sees it after 5 minutes without an answer', async () => {
+  const raised = [];
+  const s = setup({ items: [item({ last_event_at: '2026-01-10T11:59:00Z' })], pages: [[rec('user', 'do it'), rec('assistant', 'Done what I can.\n\nSTATUS: needs-manager: run integrate request ccr-1 and the Atlas check')]] });
+  const cloud = createCloudRemote({ ...s.deps, onNeedsManager: (e) => raised.push(e) });
+  await cloud.refresh();
+  for (let i = 0; i < 50 && !raised.length; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(raised.length, 1);
+  assert.match(raised[0].text, /^run integrate request ccr-1/);
+  assert.equal(raised[0].session, 'cloud:Fix-the-thing');
+  let row = Object.values(cloud.rows())[0];
+  assert.equal(row.stall.escalatedTo, 'manager', 'inside the window the manager has it');
+  assert.equal(row.stall.managerSilent, undefined);
+  await cloud.refresh({ force: true });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(raised.length, 1, 'one item per event, not per refresh');
+  s.tick(5 * 60e3 + 1000);
+  row = Object.values(cloud.rows())[0];
+  assert.equal(row.stall.managerSilent, true);
+  assert.equal(row.stall.escalatedTo, 'owner');
+  assert.match(row.stall.question, /^manager has not answered \(5 min\): run integrate request/);
+});
+
+test('a manager message to the cloud session answers its needs-manager request', async () => {
+  const s = setup({ items: [item({ last_event_at: '2026-01-10T11:59:00Z' })], pages: [[rec('assistant', 'STATUS: needs-manager: do the thing')]] });
+  const raised = [];
+  const cloud = createCloudRemote({ ...s.deps, onNeedsManager: (e) => raised.push(e) });
+  await cloud.refresh();
+  for (let i = 0; i < 50 && !raised.length; i++) await new Promise((r) => setTimeout(r, 10));
+  const [name] = Object.keys(cloud.rows());
+  await cloud.send(name, 'Manager: taken.');
+  s.tick(6 * 60e3);
+  const row = cloud.rows()[name];
+  assert.notEqual(row.stall?.managerSilent, true, 'answered: never pushed to the owner');
 });

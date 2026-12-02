@@ -28,6 +28,7 @@ export function isManagerOperationalStop(st) {
 }
 export function isOwnersTurn(st) {
   if (!st || st.hidden) return false;   // a standby manager in shadow (failover state claude) is invisible
+  if (st.stall?.managerSilent) return true;   // a needs-manager request the manager left unanswered for 5 min (manager-silent.js): the owner sees it with the reason
   // The manager started it, so the manager answers it, except a step only the owner can do (owner 2026-11-30: "if it needs me should see
   // needs-owner and need you"). With a question already filed ('ask') the list holds that question (unattachedAsks), not a second row.
   if (st.managerStarted) return st.ownerStep === 'line' && st.state === 'done' && displayState(st) === 'waiting';

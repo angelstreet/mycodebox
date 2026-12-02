@@ -2285,7 +2285,11 @@ const runpodCredit = createRunpodCredit({ onChange: (c) => broadcastStatus({ typ
 // the `claude` quota plan shows that account, with every account listed under it.
 const claudeAccounts = createClaudeAccounts({ file: join(STATE_DIR, 'claude-accounts.json'), stateDir: STATE_DIR });
 // Cloud sessions as cards (cloud-remote.js). Their rows are added where the page is answered, never into the poll's status.
-const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts });
+const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts,
+  // a cloud session's `STATUS: needs-manager` reaches the manager like a local one (the harness cannot read its screen, cloud-remote.js scan)
+  onNeedsManager: ({ session, text }) => managerEvents.record({ key: `${session}:needs-manager`, title: `${session}: needs the manager`, url: `/?s=${encodeURIComponent(session)}`, priority: 'default', session,
+    body: `${`${session} needs the manager: ${text}`.slice(0, 220)} [a cloud session: answer by POST /api/send/${session} {"by":"manager-agent","keys":"..."}; unanswered in 5 min it goes to the owner]` })
+    .catch((e) => console.error('[cloud] needs-manager event', e.message)) });
 const cloudCards = process.env.GHOSTY_CLOUD_CARDS !== '0' && !process.env.NODE_TEST_CONTEXT;   // a test server never reads the real account
 const pageStatus = (status) => (cloudCards ? { ...status, ...cloudRemote.rows() } : status);
 const quotaCfg = quotaDefaults();
