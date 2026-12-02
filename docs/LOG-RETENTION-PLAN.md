@@ -166,7 +166,7 @@ a performance guarantee. Size worker throughput and query resources from the rea
 For the independent backup, reserve space for at least **one full retained copy plus version/change overhead**. A
 practical planning allowance alongside a 1 TiB primary target is **1–1.5 TiB of dedicated backup capacity**, with
 deduplicated/incremental snapshots; measure compressibility and change rate before treating it as sufficient. The
-storage VM currently has only about 68.5 GiB available, so it cannot accommodate that target without extension or
+storage VM follow-up check found only about 67.7 GiB available, so it cannot accommodate that target without extension or
 another backup destination. Keeping the current seven full daily copies could approach seven times the dataset;
 do not apply the 1–1.5 TiB estimate to that unchanged backup method.
 
@@ -265,7 +265,8 @@ truncate a live log or delete a live artifact to test an acknowledgement gate. T
 
 ## Storage-VM alternative and retention decisions
 
-The storage data filesystem measured **336.4 GiB total, 266.3 GiB used, 68.5 GiB available**. It is already around
+The first storage data-filesystem check measured **336.4 GiB total, 266.3 GiB used, 68.5 GiB available**; the follow-up
+found **267.1 GiB used and 67.7 GiB available** on the same filesystem. It is already around
 79% used. Maintaining 20% free leaves effectively no comfortable budget for a new permanent archive. Do not count the
 entire free space as safely usable, and do not mistake the storage VM's small root filesystem for its data disk.
 
