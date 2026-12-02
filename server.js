@@ -209,6 +209,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
+import { findOpencodeSession, readOpencodeLog, lastOpencodeReply } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
 import { MINIMAX_RECORDS, readMinimaxLog, minimaxSessionFiles } from './minimax-log.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
@@ -249,7 +250,7 @@ import { createIntegrationRoutes, PREFIX as INTEGRATION_API } from './integratio
 import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
-import { createClaudeIndex, claudeOfPane, minimaxOfPane, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
+import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
 import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
@@ -664,6 +665,13 @@ async function minimaxLogOf(session) {
   if (!mm) return null;
   const file = await findMinimaxLog({ key: `${session}|${mm.pid}|${await processStart(mm.pid)}`, cwd: mm.cwd, screen: lines.join('\n') }).catch(() => null);
   return file ? { file, lines } : null;
+}
+
+// An OpenCode session's id in OpenCode's own database (opencode-log.js): the newest session of the pane's folder, else null (the reader then reads the terminal).
+async function opencodeIdOf(session) {
+  if ((latest || lastPolled)?.status?.[session]?.agent !== 'opencode') return null;
+  const pane = (await listPanes()).get(session);
+  return pane?.cwd ? findOpencodeSession(pane.cwd).catch(() => null) : null;
 }
 
 // The Codex of a session with the log proven to be its own: the one lookup of the reader, the usage line and resume.
@@ -3047,10 +3055,11 @@ async function parkFacts(name) {
   // MiniMax (minimax-code / mcode) and Codex (`codex`) have no per-pane session file: cwd comes from the pane, and Codex's
   // conversation id from the rollout proven to be this pane's (codexIn; a failed lookup never fails the poll loop).
   const codex = claude ? null : await codexIn(name, pane, table);
-  const minimax = (claude || codex) ? null : minimaxOfPane(pane?.pid || 0, table, pane?.cwd || HOME);
+  const opencode = (claude || codex) ? null : await opencodeOfPane(pane?.pid || 0, table, pane?.cwd || null, findOpencodeSession);
+  const minimax = (claude || codex || opencode) ? null : minimaxOfPane(pane?.pid || 0, table, pane?.cwd || HOME);
   // Dead session: the agent exited or crashed and the pane is a bare shell (bash/zsh/sh). Still parkable — its last
   // conversation id comes from the resolver (Claude's own project transcripts) and there is nothing to /exit.
-  const dead = !!pane && !claude && !minimax && !codex && !agentFromTree(pane.pid, table) && SHELLS.has(pane.cmd);
+  const dead = !!pane && !claude && !minimax && !codex && !opencode && !agentFromTree(pane.pid, table) && SHELLS.has(pane.cmd);
   let sessionId = null, sessionCwd = null;
   // The transcript's own directory: a dead pane is often not in it any more (shell back at $HOME, deleted worktree), and
   // parking that cwd would resume the conversation in the wrong place.
@@ -3061,14 +3070,14 @@ async function parkFacts(name) {
   let leases = null;
   if (lz?.ok) leases = leasesOfSession(lz.leases, [name, claude?.info?.name || '']);
   let rssMb = null;
-  const agentPid = claude?.pid || codex?.pid || minimax?.pid || (dead ? pane?.pid : null);
+  const agentPid = claude?.pid || codex?.pid || opencode?.pid || minimax?.pid || (dead ? pane?.pid : null);
   if (agentPid) { try { rssMb = Math.round(Number((await exec('ps', ['-o', 'rss=', '-p', String(agentPid)])).stdout.trim()) / 1024); } catch {} }
   const rw = reporter.detail(name);
   return {
-    claude, minimax, codex, dead, cwd: sessionCwd || pane?.cwd || null, sessionId,
+    claude, minimax, codex, opencode, dead, cwd: sessionCwd || pane?.cwd || null, sessionId,
     state: st?.state || null, attached: !!sess?.attached, reporterWaiting: !!(rw && reporter.waitingNow(name, 0)),
     backgroundWork: rw?.lastTurn?.backgroundWork || 0,
-    busy: claude ? busyChildren(claude.pid, table) : (codex ? busyChildren(codex.pid, table) : (minimax ? busyChildren(minimax.pid, table) : [])),
+    busy: claude ? busyChildren(claude.pid, table) : (codex ? busyChildren(codex.pid, table) : opencode ? busyChildren(opencode.pid, table) : (minimax ? busyChildren(minimax.pid, table) : [])),
     leases, rssMb, priority: sessionMeta.priority(name),
   };
 }
@@ -3161,7 +3170,7 @@ async function resumeSession(name, { claudeAccount, model } = {}) {
   const rec = await parking.get(name);
   if (!rec) throw httpError(404, 'not parked');
   // Claude entries have no `agent` field (legacy); MiniMax entries store agent:'minimax', Codex agent:'codex'. Dispatch on that.
-  const agent = rec.agent === 'minimax' || rec.agent === 'codex' ? rec.agent : 'claude';
+  const agent = rec.agent === 'minimax' || rec.agent === 'codex' || rec.agent === 'opencode' ? rec.agent : 'claude';
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   const acct = agent === 'claude' ? (claudeAccount || claudeAccounts.config().active) : null;
   const base = acct ? claudeAccounts.commandFor(AGENT_CMDS[agent], acct) : AGENT_CMDS[agent];
@@ -3828,6 +3837,8 @@ async function handleHttp(req, res) {
       }
       const mlog = await minimaxLogOf(session);
       if (mlog) { const text = await minimaxReader.read(mlog.file, max ? { maxChars: max } : {}); if (text) return send(text, 'minimax-log', max ? { partial: text.length >= max } : {}); }
+      const ocId = await opencodeIdOf(session);
+      if (ocId) { const text = await readOpencodeLog(ocId, { maxChars: max || 0 }); if (text) return send(text, 'opencode-db', max ? { partial: text.length >= max } : {}); }
       const lines = plainLines(await capturePaneShared(session));
       return send(transcriptOf(lines, bodyEnd(lines)), 'pane');
     } catch (e) {
@@ -3925,7 +3936,8 @@ async function handleHttp(req, res) {
     const t = track.get(session);
     let reply = t ? t.reply : null;
     const log = remote.owns(session) ? null : await codexLogOf(session).catch(() => null);
-    const logged = log ? await lastCodexReply(log.file).catch(() => '') : '';
+    const ocId = log || remote.owns(session) ? null : await opencodeIdOf(session);
+    const logged = log ? await lastCodexReply(log.file).catch(() => '') : ocId ? await lastOpencodeReply(ocId).catch(() => '') : '';
     if (remote.owns(session)) reply = remote.lastText(session);   // a Mac session: its last stop is the reply
     else if (logged) reply = logged;
     else if (!t) {
