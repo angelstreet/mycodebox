@@ -133,10 +133,10 @@ were 628 calls the pause refused locally (32 reached the provider, as the period
 
 | Cut | What changed | Revert |
 |---|---|---|
-| Monitoring | Alert triage already runs on the cheapest model (VLM) and is capped, so nothing to cut there. The monitoring M3 spend was the Sherlock Jev shadow: route `text.decision.sherlock` to a copy of the `jev` profile with no M3 fallback (migration 20261202b). Triage stays on. | `20261202b_..._rollback.sql` |
-| game_2048 | Route `text.game_2048` from `qwen3-vl-8b-text` (down, fell to M3) to `minimax-m3-1-flash` (20261202a) | `20261202a_..._rollback.sql` |
+| Monitoring | Alert triage already runs on the cheapest model (VLM) and is capped, so nothing to cut there. The monitoring M3 spend was the Sherlock Jev shadow: route `text.decision.sherlock` to a copy of the `jev` profile with no M3 fallback (migration 20261202b). Triage stays on. | `docs/agent/ai/route_changes/20261202b_*_rollback.sql.txt` |
+| game_2048 | Route `text.game_2048` from `qwen3-vl-8b-text` (down, fell to M3) to `minimax-m3-1-flash` (20261202a) | `docs/agent/ai/route_changes/20261202a_*_rollback.sql.txt` |
 | Banner | A keyed zap (known channel number) on a box reuses its last good AI read for 10 min, no call (`BANNER_AI_REUSE_S`, 0 = off). Code, in the integration above; active after the next host and server deploy. | revert the commit, or `BANNER_AI_REUSE_S=0` |
-| 06:00 fleet report | Route `text.report` to `minimax-m3-1-flash` (20261202c) | `20261202c_..._rollback.sql` |
+| 06:00 fleet report | Route `text.report` to `minimax-m3-1-flash` (20261202c) | `docs/agent/ai/route_changes/20261202c_*_rollback.sql.txt` |
 | API retries on no_credit | No change: already cut by the credit pause (628 refused locally, 32 probes reached the provider) | none |
 
 The three route migrations are applied on the live database (routes before: game_2048 on `qwen3-vl-8b-text`, the other two inherited; after: all three on the new profiles, checked by reading the routes back).
@@ -150,3 +150,5 @@ Re-measure after the 05:00 UTC window of 12-03, same query, `outcome = served`. 
 
 **Unverified (does not block).** How the 5 h window weighs a call. Only about 270 calls were logged between 05:00 and 06:00 UTC on 12-02 and the plan still read 100 % at 06:16 UTC,
 so either the window is rolling or an M3 or vision call weighs several Flash calls. The plan's endpoint returns no counts, so the weighting cannot be read. The cuts above lower both the count and the M3 share, which helps under either reading.
+
+Merged in VirtualPyTest at e8b0ba91571e (int-1a235749d275ed74b). The route SQL is kept as `.sql.txt` files under `docs/agent/ai/route_changes/` in VirtualPyTest (the lane reads every `.sql` as a schema migration and refused the data rows); the routes themselves were applied live by hand. The banner reuse is merged, not deployed: it starts with the next host and server deploy.
