@@ -1,18 +1,21 @@
 # mycodebox logs, screenshots and Langfuse retention
 
 Review date: 2026-12-02. **Assessment and implementation plan; archiving is not implemented by this document.**
-The requested outcome is to preserve every mycodebox log and original screenshot on the storage VM, with no automatic
-expiry of the archive. Existing history that has already been deleted cannot be promised back.
+The requested outcome is to preserve every mycodebox log and original screenshot, with Langfuse as the proposed
+primary store and an independent backup on the storage VM, without automatic expiry. Existing history that has
+already been deleted cannot be promised back.
 
 ## Finding
 
 **Langfuse does not currently keep everything.** The mycodebox project keeps the records sent to it without a configured
 expiry, but the integration sends selected usage/evaluation records, not complete transcripts, service logs or screenshot
-files. The live project contains **zero media records**. A separate archive is required.
+files. The live project contains **zero media records**. A complete capture and durable storage path is required.
 
-Keep Langfuse for inspecting AI activity, cost and evaluations. Add a private archive at the proposed storage-VM location
-`/data/codebox-archive/mycodebox/`, and protect it with a second copy in a different failure domain. Extending Langfuse's
-retention alone does not close the capture or backup gaps.
+**Follow-up, 2026-12-02: make Langfuse the primary store and viewing interface.** Send full logs as immutable attachments
+and structured observations, and upload original screenshots into Langfuse's object storage. Keep an independent
+backup on the storage VM. This is feasible; the existing usage-only integration is the limitation. Extending the disk
+alone does not close the capture or backup gaps. The dedicated archive layout below remains an alternative to storing
+the original artifacts through Langfuse, not a required second primary store.
 
 ## Evidence and how long data is kept today
 
@@ -70,11 +73,115 @@ must be independent of Langfuse availability and must verify individual acknowle
   apply its component-level guidance, but use restore procedures verified for the installed v3.225.11 deployment.
   [Backup strategies](https://langfuse.com/self-hosting/configuration/backups).
 
-## Proposed archive contract
+## Langfuse-primary design and disk extension
+
+### Measured VM capacity
+
+Read-only `lsblk`, `df`, filesystem usage and ClickHouse system-table checks around 08:04–08:10 UTC:
+
+| Volume | Provisioned disk | Filesystem capacity | Used | Available |
+|---|---:|---:|---:|---:|
+| Langfuse system disk | 32 GiB | 31.3 GiB | 1.6 GiB | 28.4 GiB |
+| Langfuse data disk, mounted at `/var/lib/docker` | **60 GiB** | **58.8 GiB** | **16.3 GiB** | **39.4 GiB** |
+
+Available space excludes the filesystem's reserve, which is why used plus available is less than total. All four
+persistent service volumes (ClickHouse, PostgreSQL, MinIO and Redis), Docker files and the local backup snapshot are
+on the data disk. Extend **that disk**, rather than assuming free system-disk space already belongs to Langfuse data.
+The data disk is shared by all Langfuse projects; the numbers are not mycodebox-only usage.
+
+Read-only allocated-size measurements of the persistent service volumes:
+
+| Component | Current physical space |
+|---|---:|
+| MinIO object storage | **12.0 GiB** |
+| ClickHouse data directory | 446 MiB |
+| PostgreSQL data directory | 82 MiB |
+| Redis data directory | Less than 1 MiB |
+
+These are component sizes inside the 16.3 GiB total, not additional usage. Container images/layers, backup files and
+other Docker storage account for the remainder. Object-storage allocation currently dominates the footprint.
+
+Active ClickHouse table parts across the deployment occupy roughly 0.4 GiB at this check: observations about 133 MiB,
+blob-object metadata about 179 MiB, traces about 32 MiB, query logs about 54 MiB and smaller tables. This is not the
+whole VM footprint: object storage, other database files, container images/logs and filesystem allocation matter too.
+The local database/config backup snapshot is about 169 MiB of logical file content and still excludes object storage.
+
+### Why not send everything now?
+
+There is no architectural prohibition. Langfuse's media API accepts original images and log-file attachments, linked
+to a trace or observation. The work is to replace usage-only capture with the following reliable collection path:
+
+1. Link each session, command, UI review attempt and artifact to its own stable identity. Collect full messages,
+   command stdout/stderr, application logs and every registered output file before existing cleanup can discard them.
+2. Keep searchable structured events in Langfuse. Upload full raw logs as losslessly compressed immutable segments,
+   with byte ranges, sequence, timestamps and hashes, plus original screenshots as media. Do not copy an entire growing
+   transcript on every poll or create one tiny object for every log line; batch sealed log segments, initially around
+   1–8 MiB before compression. Preserve ordering, including repeated identical lines.
+3. Use a durable local spool, per-event ingestion error checks, media upload verification and retries. Producer success
+   and source retirement follow the durability contract below; a local queue alone is not protection from host loss.
+4. Keep mycodebox's project retention unlimited. Preserve raw event and media objects too; use explicit upload APIs,
+   rather than a URL pointing at an original that will later disappear. Confirm the flow against installed v3.225.11.
+5. Back up PostgreSQL, ClickHouse, object storage and protected restore configuration to the storage VM, then prove a
+   full isolated restore. Langfuse is the primary store; a copy on the same VM is not an independent backup.
+
+Logs stored as attachments preserve complete bytes; their full text is not automatically a general-purpose indexed
+log-search service. Define which operational fields must be searchable and index those as observations/metadata.
+Preserve the complete original alongside the index. The official [media API flow](https://langfuse.com/docs/observability/features/multi-modality#api)
+documents upload, media identity and linking; no new media has been uploaded during this review.
+
+### Measured input volume and sizing assumptions
+
+For the seven complete days **2026-11-25 through 2026-12-01**, a read-only scan of surviving recently modified JSONL
+files attributed **3.04 GiB** to dated Claude, Codex and application-state records: **0.435 GiB/day**, peak **0.823
+GiB/day**. The scan used the first recognized ISO date field (`timestamp`, `ts`, `created_at`, `t` or `at`) per record;
+this is an estimate, not a complete event-time ledger. Records without a recognized date included roughly 1.2 GB of
+scanned Claude/state content and 104 MB of MiniMax content, so they cannot be silently counted as zero activity.
+
+Surviving review images/recordings/archives and uploads with modification dates in that period total **0.96 GiB**, or
+**0.137 GiB/day**, with a peak of **0.457 GiB/day**. Modification time is only a surviving-file proxy: deleted/replaced
+images, temporary/worktree output, remote machines, database growth and journal streams are not fully represented.
+
+Use **1–2 GiB/day of additional physical Langfuse disk use** as an initial planning range and **5 GiB/day** as a stress
+case. These are assumptions, not measured post-extension ingestion rates. They allow for missing streams, raw-event
+copies, indexed records and object/filesystem overhead; compression and batching can reduce usage. Measure actual
+physical growth after full capture starts, including the other projects, then replace these assumptions.
+
+### Recommended initial extension
+
+**Recommend a 1 TiB data disk: increase the current 60 GiB disk by 964 GiB.** This is an initial capacity target, not a
+claim that any finite disk can keep growing forever. Keep **25% unfilled** for ClickHouse merges, backfills and spikes;
+budget **50 GiB initially occupied** for current data plus the first full-capture backfill. The latter is a planning
+allowance based on the approximately 17 GiB local source inventory, not a measured import result.
+
+| Data-disk target | Increase from 60 GiB | Runway at 1 GiB/day | At 2 GiB/day | At 5 GiB/day |
+|---|---:|---:|---:|---:|
+| 500 GiB | +440 GiB | 325 days | 162 days | 65 days |
+| **1 TiB (1,024 GiB)** | **+964 GiB** | **718 days** | **359 days** | **144 days** |
+| 2 TiB (2,048 GiB) | +1,988 GiB | 1,486 days | 743 days | 297 days |
+
+Runway is `(target × 0.75 − 50 GiB) / total daily physical growth`. Thus 1 TiB gives approximately **12–24 months** at
+the planning range; frequent large recordings could shorten this substantially. This table is a disk-only model, not
+a performance guarantee. Size worker throughput and query resources from the real ingestion workload too.
+
+For the independent backup, reserve space for at least **one full retained copy plus version/change overhead**. A
+practical planning allowance alongside a 1 TiB primary target is **1–1.5 TiB of dedicated backup capacity**, with
+deduplicated/incremental snapshots; measure compressibility and change rate before treating it as sufficient. The
+storage VM currently has only about 68.5 GiB available, so it cannot accommodate that target without extension or
+another backup destination. Keeping the current seven full daily copies could approach seven times the dataset;
+do not apply the 1–1.5 TiB estimate to that unchanged backup method.
+
+Before a resize, check actual hypervisor/storage-pool free capacity and thin-provisioning headroom; guest free space
+does not prove backing capacity exists. No VM disk, filesystem, money, retention rule or capture behavior has been
+changed by this assessment. Long-term retention needs growth alerts and later extensions, not automatic deletion.
+
+## Proposed preservation contract
 
 **Archive retention: indefinite; no scheduled expiry and no automatic propagation of source deletions.** Local working
 copies may remain bounded only after an archive receipt proves the exact data is safe and the deletion is authorized.
 No existing data, lifecycle policy, job or credential is changed by this assessment.
+
+If the dedicated archive alternative is chosen, use this layout. With Langfuse-primary, implement the same identity,
+hash, version and acknowledgement guarantees using Langfuse observations/media and the independent backup catalog.
 
 ```text
 /data/codebox-archive/mycodebox/
@@ -148,7 +255,7 @@ Record gaps for existing unwrapped sources; do not silently label them fully cov
 |---|---|---|
 | 1 — Inventory and protect | Register sources, classify secrets, measure logical/physical sizes and daily growth; preserve existing originals before enabling cleanup changes | Coverage table with source owner/collector, retained-history start, exclusions and missing sources; explicit source-to-archive mapping |
 | 2 — Correct Langfuse recovery | Schedule the pull using a verified UTC scheduler after a successful source completion; verify marker age and snapshot identity; include event/media object storage; use version-compatible coordinated database snapshots or a proven replay protocol | Storage contains the new source marker, database artifacts and object manifests for the same recovery set; stale/incomplete copies fail and alert rather than count as success |
-| 3 — Seed the archive | Add the private dedicated directory, spool, lossless collectors, checksummed object store and versioned manifests; backfill everything still available | Every inventoried surviving source has a matching byte count/hash or a recorded reason it cannot be read; source files are preserved |
+| 3 — Seed the primary store | Add the spool and lossless collectors, register original media/log attachments and structured observations in Langfuse, preserve hashes/manifests and backfill everything still available | Every inventoried surviving source has a matching byte count/hash or a recorded reason it cannot be read; source files are preserved |
 | 4 — Capture before cleanup | Integrate producer registration and acknowledgement gates at every destructive rewrite/cleanup boundary; capture full command and artifact output | Temporary-state tests cover rotation during writes, truncation, reused paths, duplicate names, large files, partial upload, disconnect, restart, permission error and storage-full conditions; no premature source retirement |
 | 5 — Independent copy and recovery | Replicate to a different host/storage failure domain with deletion isolation; protect the recovery bundle | Restore an older transcript, original screenshot, operational log segment and entire Langfuse recovery set to an isolated environment; compare hashes, rows/media and relations; verify no jobs target live services |
 | 6 — Prove ongoing coverage | Reconcile inventory daily, monitor transfer lag and capacity, exercise recurring recovery drills | Seven consecutive days with no unexplained missing registered artifacts or log byte ranges, no stale source heartbeat, and a successful recovery report |
@@ -156,7 +263,7 @@ Record gaps for existing unwrapped sources; do not silently label them fully cov
 Use the integration lane for code and deployment changes. Tests use synthetic records and temporary state; never
 truncate a live log or delete a live artifact to test an acknowledgement gate. This plan has no UI change.
 
-## Capacity and retention decisions
+## Storage-VM alternative and retention decisions
 
 The storage data filesystem measured **336.4 GiB total, 266.3 GiB used, 68.5 GiB available**. It is already around
 79% used. Maintaining 20% free leaves effectively no comfortable budget for a new permanent archive. Do not count the
