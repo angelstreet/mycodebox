@@ -2,15 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { tmp } from './helpers-tmp.js';
 
 const SCRIPT = path.resolve('scripts/minimax-reset-watch.sh');
 const NOW = 1796200000;   // epoch s
 
 function setup() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-reset-'));
+  const dir = tmp('mm-reset-');
   const mirror = (used, resets, atS = NOW) => fs.writeFileSync(path.join(dir, 'minimax-rate-limits.json'),
     JSON.stringify({ at: atS * 1000, rate_limits: { five_hour: { used_percentage: used, resets_at: resets } } }));
   const tick = () => execFileSync(SCRIPT, [], { env: { ...process.env, GHOSTY_STATE_DIR: dir, MM_WATCH_NOW: String(NOW) } }).toString();
