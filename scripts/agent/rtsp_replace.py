@@ -492,6 +492,12 @@ def run(mode, timeout=10, tiles=False):
         rc2 = recheck_verdicts.get((e['host'], e['device']))
         if rc2:
             row['tile_recheck'] = rc2
+        # Two observations of the same tile that disagree: the re-check of last night's black tiles said it plays and
+        # the sweep says it does not. The tile is flaky, not a firm fault of the host's capture side (owner 2026-12-02:
+        # the night blamed the capture side for a tile it had itself seen play).
+        flaky = bool(tile_bad and rc2 and rc2.get('plays') is True)
+        if flaky:
+            row['tile_flaky'] = True
         av = cap.get('av')
         if av and av.get('offset') is not None:
             # The drift rate: how fast the offset grows since the last night (the capture side republishes with a
@@ -600,8 +606,13 @@ def run(mode, timeout=10, tiles=False):
                                  + (f" ({drift_part})" if drift_part else ''))
             else:
                 parts = ([tile_part] if tile_bad else []) + ([drift_part] if drift_part else [])
-                row['action'] = ("report: the source plays but " + ' and '.join(parts) +
-                                 ": host capture side (vpt-stream), not changed")
+                if flaky:
+                    row['action'] = ("report: the source plays but " + ' and '.join(parts) +
+                                     ": the tile is flaky (it played at the re-check of last night's black tiles and "
+                                     "did not play again in the sweep): the capture side at that moment, nothing changed")
+                else:
+                    row['action'] = ("report: the source plays but " + ' and '.join(parts) +
+                                     ": host capture side (vpt-stream), not changed")
         elif src_ok and not black_src:
             # The thumbnail was dark but the live video plays: the tile is not broken, a looping clip simply moves
             # (2026-11-13, bug-6b227d92). Say so instead of losing it.
@@ -1153,10 +1164,17 @@ def night_section(rep, day):
                 f"walked, {t.get('checked', 0)} tiles checked, {t.get('playing', 0)} play, "
                 f"{t.get('not_playing', 0)} do not, {t.get('no_video', 0)} card(s) without a live player (never "
                 "judged).", '']
-    broken = ['%s/%s (%s)' % (r['host'], r['device'], r.get('name') or 'a device')
-              for r in rows if (r.get('tile') or {}).get('plays') is False]
+    broken, flaky_broken = [], []
+    for r in rows:
+        if (r.get('tile') or {}).get('plays') is not False:
+            continue
+        item = '%s/%s (%s)' % (r['host'], r['device'], r.get('name') or 'a device')
+        (flaky_broken if r.get('tile_flaky') else broken).append(item)
     if broken:
         out += ["- The tiles that do not play: " + ', '.join(broken) + " (the capture side's fault, nothing replaced).", '']
+    if flaky_broken:
+        out += ["- The tiles that do not play but that the night saw play at the re-check (flaky, not a firm fault of "
+                "the capture side): " + ', '.join(flaky_broken) + " (nothing replaced).", '']
     notes = ['%s/%s: %s' % (r['host'], r['device'], r['note']) for r in rows if r.get('note')]
     if notes:
         out += ['- The notes:'] + ['  - ' + n for n in notes] + ['']

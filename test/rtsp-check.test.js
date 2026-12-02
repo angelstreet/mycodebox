@@ -1372,6 +1372,46 @@ test('the re-check of last night\'s black tiles runs even without the full sweep
   assert.match(rep.recheck.why, /playwright is not installed/, 'the re-check ran and says why it could not read the tiles');
 });
 
+test('the night does not blame the capture side for a tile it saw play itself (owner 2026-12-02)', async () => {
+  // On 2026-12-02 the re-check of last night's black tiles said vpt-nipogi/DEVICE7 plays, and the sweep of the whole
+  // grid said it does not play. Two observations of the same tile that disagree make it flaky, not a firm fault of the
+  // host's capture side: the night blamed the capture side for a tile it had itself seen play.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const prev = path.join(state, `report-${yesterday}.json`);
+  writeFileSync(prev, JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', name: 'a', capture: 'black' }] }));
+  utimesSync(prev, new Date(Date.now() - 86400000), new Date(Date.now() - 86400000));   // the night before, 24 h ago
+  // The first sweep is the whole grid, the second is the re-check of the tiles that were black the night before.
+  const gridFile = path.join(dir, 'tiles-grid.json');
+  const recheckFile = path.join(dir, 'tiles-recheck.json');
+  writeFileSync(gridFile, JSON.stringify({ status: 'ok', checked: 1, playing: 0, not_playing: 1, why: null, not_checked: [],
+    tiles: [{ name: 'a', host: 'h1', capture: 'cap-a', readyState: 4, dt: 1.99, bright: 251, size: '320x180', plays: false, hls_failures: 1 }] }));
+  writeFileSync(recheckFile, JSON.stringify({ status: 'ok', checked: 1, playing: 1, not_playing: 0, why: null, not_checked: [],
+    tiles: [{ name: 'a', host: 'h1', capture: 'cap-a', readyState: 4, dt: 2.5, bright: 251, size: '320x180', plays: true, hls_failures: 0 }] }));
+  const counter = path.join(dir, 'sweeps.txt');
+  sh(dir, 'node', `n=$(cat "${counter}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "${counter}"
+cat > /dev/null
+if [ "$n" = "1" ]; then cat "${gridFile}"; else cat "${recheckFile}"; fi`);
+  const E = { ...w.E, RTSP_PLAYWRIGHT_PATH: dir };
+  await py(REPLACE, ['--tiles'], E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  const night = readFileSync(path.join(state, `night-${day}.md`), 'utf8');
+  w.close();
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.equal(one.tile.plays, false, 'the sweep of the grid says the tile does not play');
+  assert.equal(one.tile_recheck.plays, true, 'the re-check of last night\'s black tile says it plays');
+  assert.equal(one.tile_flaky, true, 'the two observations disagree: the tile is flaky');
+  assert.match(one.action, /the tile is flaky \(it played at the re-check of last night's black tiles and did not play again in the sweep\)/, one.action);
+  assert.doesNotMatch(one.action, /host capture side \(vpt-stream\)/, one.action);
+  assert.match(night, /The tiles that do not play but that the night saw play at the re-check \(flaky, not a firm fault of the capture side\)/, night);
+  assert.doesNotMatch(night, /the capture side's fault, nothing replaced/, night);
+});
+
 test('the night writes its own history section (owner 2026-12-01)', async () => {
   // The history was missing four nights in a row: the numbers were in the reports and writing them into the doc was
   // left to the session that ran the night. The night writes its section now.

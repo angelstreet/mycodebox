@@ -306,6 +306,13 @@ still does not play while its source plays is reported as a capture-side fault (
 drift: the night **replaces nothing** for it. The frame of a tile that does not play is written in the night's evidence
 folder (`<state>/rtsp-nightly/evidence-<day>/tile-<host>-<capture>.png`).
 
+**A tile the night itself saw play is flaky, not a fault of the capture side (owner, 2026-12-02).** The night can read
+the same tile twice in one night: the re-check of the tiles that were black the night before opens those cards on their
+own, and the sweep of the whole grid opens every card. When the two disagree (on 2026-12-02 `vpt-nipogi/DEVICE7` played
+at the re-check and did not play again in the sweep), the tile is **flaky**: the row says so instead of blaming the
+host's capture side, the report carries `tile_flaky`, and the night's history lists those tiles apart from the ones that
+do not play every time. The night still replaces nothing for either.
+
 **Not every card of the grid is a stream tile.** The grid also shows the drones and the PC screens, and those cards
 carry no live player at all: the sweep has no verdict for them, so they are neither playing nor broken (the first whole
 night counted a drone card and a PC screen as broken tiles, 2026-11-27). They are counted apart in the report
