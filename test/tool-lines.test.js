@@ -12,3 +12,11 @@ test('tool lines: the session-file form and the pane form (cut, no closing paren
   assert.equal(toolName('`Bashful`x'), '');
   assert.equal(TOOL_LINE.test('Typecheck passes. Running lint and the size gate.'), false);
 });
+
+test('Codex and OpenCode lower-case tool lines are tool lines; plain inline code is not', () => {
+  assert.equal(toolName('`exec text(await tools.write_stdin({session_id:1,chars:\"\"}))`'), 'exec');
+  assert.equal(toolName('`bash cd /home/u && git status`'), 'bash');
+  assert.equal(toolName('`read /home/u/a.tsx`'), 'read');
+  assert.equal(toolName('`npm test`'), '');
+  assert.equal(toolName('`reading the file`'), '');
+});
