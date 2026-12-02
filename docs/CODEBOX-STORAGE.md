@@ -5,6 +5,7 @@ Read this first when the codebox disk is filling up. It records the 2026-11-30 a
 
 - Disk guard: warning banner at 85 %, new sessions refused at 90 %. The disk is 197 GB (grown 128 → 150 GB on 11-18, → 200 GB on 11-28).
 - What the timers remove, with every guard: [DISK-CLEANUP](DISK-CLEANUP.md). Incident log: `~/CODEBOX_TROUBLESHOOTING.md` on the host.
+- Keeping original logs and screenshots: [retention review and archive plan](LOG-RETENTION-PLAN.md) (2026-12-02; proposal, not an installed archive).
 
 ## First 10 minutes next time
 
