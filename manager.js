@@ -38,6 +38,7 @@ import { routineRestart, answerRoutineRestart, setRoutineRestartUnits } from './
 import { computeStopState, waitingText } from './stop-state.js';
 import { lastStatus } from './status-honesty.js';
 import { opsAsk, systemWaitKind } from './ops-ask.js';
+import { managerSilent, silentReason } from './manager-silent.js';
 import { selfAsk, answerSelf } from './self-check.js';
 import { mockupRule, WINDOW_DEFAULT_MIN } from './mockups.js';
 import { actorOf } from './api-extras.js';
@@ -1727,6 +1728,16 @@ export function stallOf(name) {
   const w = watch.get(name);
   if (!w || !w.stall) return null;
   const st = w.stall;
+  const view = stallView(name, w, st);
+  // a needs-manager request nobody answered in 5 min is the owner's to see (manager-silent.js): NEEDS YOU, with the reason
+  const stopAt = view.at ? Date.parse(view.at) : NaN, ans = answerers.get(name);
+  if (st.case === 'needs_manager' && view.escalatedTo === 'manager' && !isManagerSession(name)
+    && managerSilent({ stopAt, now: Date.now(), answeredAt: ans && ans.by === 'manager' ? ans.at : 0, accepted: finalAccepted(name) })) {
+    return { ...view, escalatedTo: 'owner', managerSilent: true, question: silentReason(view.question) };
+  }
+  return view;
+}
+function stallView(name, w, st) {
   return { case: st.case, status: st.status || null, systemWait: st.systemWait || null, no_status: !!st.no_status, source: st.source, would: st.would || null, question: st.question, excerpt: st.excerpt || st.question || null, closing: st.closing && st.closing !== st.excerpt ? st.closing : null,
     id: w.pending && w.pending.key === stopKey(st.excerpt) ? w.pending.id : null,   // the previous stop's id never rides on a new stop's content
     at: w.pending && w.pending.key === stopKey(st.excerpt) && !Number.isNaN(new Date(w.pending.at).getTime()) ? new Date(w.pending.at).toISOString() : null,   // when this stop began (owner-asks recordOwnerTyped)

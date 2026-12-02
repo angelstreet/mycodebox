@@ -13,11 +13,13 @@ import { renderConversation, lastReplyOf } from './conversation.js';
 import { readCloudSessions } from './cloud-sessions.js';
 import { envFor } from './claude-accounts.js';
 import { titleSlug } from './remote-stops.js';
+import { needsManagerText, managerSilent, silentReason } from './manager-silent.js';
 
 export const PREFIX = 'cloud:';
 export const HIDDEN_FILE = 'cloud-hidden.json';
 const BASE = 'https://api.anthropic.com/v1/code/sessions';
 const ID_RE = /^cse_[A-Za-z0-9]{10,64}$/;
+const SCAN_AGE_MS = 6 * 3600e3, SCAN_MAX = 3;   // a cloud session's last STATUS is read for the ones that moved in the last 6 h, three per refresh
 const DAYS = 7, LIST_MS = 8000, CONVO_MS = 6000, PAGES = 30, SEND_MS = 120e3, SENT_HOLD_MS = 20e3;
 
 export const urlOf = (id) => `https://claude.ai/code/${id.replace(/^cse_/, 'session_')}`;
@@ -68,7 +70,7 @@ export function sendWithCli({ id, text, account, bin = process.env.CLAUDE_BIN ||
   });
 }
 
-export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send = sendWithCli, token = readToken, now = Date.now, log = console.error }) {
+export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send = sendWithCli, token = readToken, now = Date.now, log = console.error, onNeedsManager = () => {} }) {
   let items = new Map();         // name -> item (+ account)
   let listAt = 0, listing = null;
   const perAccount = new Map();  // account id -> last good items: a failed or signed-out account keeps its cards
@@ -117,7 +119,44 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     if (listing) return listing;
     if (!force && now() - listAt < LIST_MS) return Promise.resolve();
     listing = list().catch((e) => log(`[cloud] list: ${e.message}`)).finally(() => { listAt = now(); listing = null; });
+    listing.then(scan).catch((e) => log(`[cloud] scan: ${e.message}`));   // not awaited: the cards show first
     return listing;
+  }
+
+  // A cloud card has no pane, so no harness check reads its stop. Its last STATUS line is read here, once per new event: a `needs-manager` one
+  // raises the manager's item (the same feed event a local session raises) and rows() carries it as the card's stop (manager-silent.js).
+  const statusSeen = new Map();   // cse id -> { at, text }: the needs-manager text of the event `at`, or null
+  const told = new Map();         // cse id -> the `at` already raised
+  let scanning = false;
+  async function scan() {
+    if (scanning) return;
+    scanning = true;
+    try {
+      let fetched = 0;
+      for (const [name, i] of items) {
+        if (i.state === 'working' || now() - i.at > SCAN_AGE_MS) continue;
+        let s = statusSeen.get(i.id);
+        if (!s || s.at !== i.at) {
+          if (fetched >= SCAN_MAX) continue;
+          fetched++;
+          let text = null;
+          try { text = needsManagerText(lastReplyOf((await records(name)).jsonl)); } catch (e) { log(`[cloud] status ${name}: ${String(e.message).slice(0, 100)}`); continue; }
+          statusSeen.set(i.id, s = { at: i.at, text });
+        }
+        if (s.text && told.get(i.id) !== i.at) {
+          told.set(i.id, i.at);
+          try { onNeedsManager({ session: name, id: i.id, at: i.at, text: s.text }); } catch (e) { log(`[cloud] needs-manager item: ${e.message}`); }
+        }
+      }
+    } finally { scanning = false; }
+  }
+  // the card's stop when its last STATUS asks the manager: hidden from the owner until the manager has been silent for 5 minutes
+  function stopOf(i) {
+    const s = statusSeen.get(i.id);
+    if (!s || !s.text || s.at !== i.at || i.state === 'working') return null;
+    const silent = managerSilent({ stopAt: i.at, now: now(), answeredAt: sent.get(i.id) || 0 });
+    return { id: `cloud:${i.id}:${i.at}`, case: 'needs_manager', status: 'needs-manager', question: silent ? silentReason(s.text) : s.text, at: new Date(i.at).toISOString(),
+      escalated: true, escalatedTo: silent ? 'owner' : 'manager', ...(silent ? { managerSilent: true } : {}) };
   }
 
   const stateNow = (item) => (now() - (sent.get(item.id) || 0) < SENT_HOLD_MS && item.at < (sent.get(item.id) || 0) ? 'working' : item.state);
@@ -128,7 +167,7 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     for (const [name, i] of items) {
       const state = stateNow(i), sentAt = sent.get(i.id) || null;
       out[name] = {
-        state, agent: 'claude', agentCmd: 'claude', waitReason: state === 'waiting' ? i.needs || i.line : null, stall: null, triage: null, auto: null, handoffs: [],
+        state, agent: 'claude', agentCmd: 'claude', waitReason: state === 'waiting' ? i.needs || i.line : null, stall: stopOf(i), triage: null, auto: null, handoffs: [],
         lastActivitySec: Math.max(0, Math.round((now() - i.at) / 1000)), lastActivity: i.at, lastSendAt: sentAt, lastSendAck: sentAt, workingSinceMs: null, doneAt: state === 'done' ? i.at : null,
         activity: null, lastMessage: i.line, lastTurn: null, replyHash: String(i.at),   // a new event -> the reader loads again
         cwd: null, repo: i.repo, branch: i.branch, dirty: null, project: i.repo, github: false, worktree: null, contextLeft: i.contextLeft, model: i.model,
