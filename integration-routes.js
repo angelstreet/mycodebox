@@ -43,6 +43,9 @@ export function describe(r) {
   return r.state === 'queued' ? `${base}: queued${r.position ? ` (position ${r.position})` : ''}.` : `${base}: running${r.step ? ` (${r.step})` : ''}.`;
 }
 export const summary = (r) => ({ id: r.id, repo: r.repo, branch: r.branch, target: r.target, state: r.state, final: FINAL.includes(r.state),
+  // The lane still has work for this request: it is deployed but its test after the deploy has not run yet. A session
+  // waiting on the lane waits for that result instead of reading the status again (owner 2026-12-02).
+  pending: r?.testAfter === 'pending' ? 1 : 0,
   exit: FINAL.includes(r.state) ? EXIT[r.state] : null, sha: r.sha || null, version: r.deployed?.version ?? null, reason: r.reason || null,
   outcome: r.outcome || null, step: r.step || null, position: r.position ?? null, text: describe(r), timeline: timeline(r).text, times: { createdAt: r.createdAt || null, startedAt: r.startedAt || null, endedAt: r.endedAt || null, ...(r.times || {}) } });
 const one = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ');

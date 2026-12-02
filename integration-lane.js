@@ -29,6 +29,10 @@ import { deployFlag } from './integration-notify.js';
 import { STUCK_AFTER_MS, ownerOf, redReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
+// A request is settled when it is final AND the lane has no work left for it: a request that is deployed but whose test
+// after the deploy has not run yet is not settled (owner 2026-12-02: `integrate wait` returned at the deploy, so the
+// session read the status again for the result of that test).
+export const requestSettled = (r) => FINAL.includes(r?.state) && r?.testAfter !== 'pending';
 export const STATES = Object.freeze(['queued', 'running', ...FINAL]);
 const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const KEY_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -2063,7 +2067,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const gaveUp = [];
     for (const x of left) {
       x.testAfterTimeouts = (x.testAfterTimeouts || 0) + 1;
-      if (x.testAfterTimeouts >= AFTER_TRIES) { delete x.testAfter; gaveUp.push(x); }
+      if (x.testAfterTimeouts >= AFTER_TRIES) { delete x.testAfter; gaveUp.push(x); wake(x.id); }
       persist(x);
     }
     log('test after deploy', run.headId, `timed out with no failed test: no result, ${left.length - gaveUp.length} merge(s) to test again, ${gaveUp.length} given up`);
@@ -2112,6 +2116,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
         transition(x, 'returned_after_deploy', { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
       } else persist(x);
+      // The session that waits on this request held on its pending test: the result is known now.
+      wake(x.id);
     }
     if (ok) await clearReturned(c, run, res.out);
   }
@@ -2123,10 +2129,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (run && !run.covers.some((id) => reqs.get(id)?.testAfter === 'pending')) { dropKept(repo, run); if (c) cleanAfter(c, run); run = null; }
     const due = pending();
     if (!due.length) return;
-    if (!c?.testAfter) { for (const x of due) { delete x.testAfter; persist(x); } return; }
+    if (!c?.testAfter) { for (const x of due) { delete x.testAfter; persist(x); wake(x.id); } return; }
     const fresh = due.filter((x) => now() - (Date.parse(x.endedAt) || 0) <= 2 * 3600e3);
     if (!run) {
-      for (const x of due) if (!fresh.includes(x)) { delete x.testAfter; persist(x); afterUnchecked(x, 'its test after the deploy gave no result for more than 2 h and was not run again'); }
+      for (const x of due) if (!fresh.includes(x)) { delete x.testAfter; persist(x); wake(x.id); afterUnchecked(x, 'its test after the deploy gave no result for more than 2 h and was not run again'); }
       if (!fresh.length) return;
     }
     afterRunning.set(repo, run);
@@ -3547,11 +3553,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return [...reqs.values()].filter((x) => (!repo || x.repo === repo) && (!states || states.includes(x.state))).sort((a, b) => b.seq - a.seq)
         .slice(0, Math.max(1, Math.min(500, Number(limit) || 50))).map(view);
     },
-    // Long-poll: resolves with the request when it is final or after timeoutMs.
+    // Long-poll: resolves with the request when it is settled (final and no lane work left) or after timeoutMs.
     wait(id, timeoutMs = 30_000) {
       const r = reqs.get(id);
       if (!r) return Promise.resolve(null);
-      if (FINAL.includes(r.state)) return Promise.resolve(view(r));
+      if (requestSettled(r)) return Promise.resolve(view(r));
       return new Promise((resolve) => {
         const set = waiters.get(id) || new Set(); waiters.set(id, set);
         const done = () => { clearTimeout(t); set.delete(done); if (!set.size) waiters.delete(id); resolve(view(reqs.get(id))); };
