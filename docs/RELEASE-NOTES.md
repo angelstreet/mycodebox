@@ -3,10 +3,10 @@
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
 
-- MiniMax plan: the audit recounted served calls only (4 390 in 30 h, 1 331 on M3). `minimax-reset-watch.service` works again (the script was missing); the cuts to game_2048, the Sherlock shadow, banner reads and the fleet report are in VirtualPyTest (docs/minimax-usage-audit-20261201.md).
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
+- MiniMax plan: the audit recounted served calls only (4 390 in 30 h, 1 331 on M3). `minimax-reset-watch.service` works again (the script was missing); the cuts to game_2048, the Sherlock shadow, banner reads and the fleet report are in VirtualPyTest (docs/minimax-usage-audit-20261201.md). · area: minimax
 
 - **The nightly RTSP night no longer blames the capture side for a tile it saw play itself (owner, 2026-12-02)** — the night can read the same tile twice (the re-check of last night's black tiles, then the sweep of the grid); when the two disagree the tile is **flaky**, and the row says so instead of naming the host's capture side as the fault. The report carries `tile_flaky` and the night's history lists those tiles apart. Code: `scripts/agent/rtsp_replace.py`; test: `test/rtsp-check.test.js` · area: rtsp-nightly
 
