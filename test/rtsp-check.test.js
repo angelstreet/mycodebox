@@ -1329,6 +1329,31 @@ test('the drift warning follows the noise floor of the host: a clean host is war
   assert.match(one.note, /the line of that host is 0\.1 s/, one.note);
 });
 
+test('a distance that shrinks is not warned about: a host that recovers moves away from the black line (bug-32b978da)', async () => {
+  // On 2026-12-02 BFM2 recovered: the offset fell from 890.113 s to 0.003 s in a night (the distance shrank 37.0 s/h)
+  // and the tile played, yet the night warned "the tile reads black once the two are more than 1 s apart": the rule
+  // took the magnitude of the change, so a distance that shrinks was read as a distance that grows.
+  const w = await world({ pool: POOL, devices: { DEVICE1: dev('a', 'rtsp://test.example/good-pub') } });
+  const dir = path.dirname(w.E.RTSP_CHECK_FFPROBE);
+  const ffprobe = sh(dir, 'ffprobe-shrinking', `case "$*" in *start_time*) echo "0,video,0.000000"; echo "1,audio,0.003000";; *) echo '{"streams":[{"codec_name":"h264","width":640,"height":360}]}';; esac`);
+  const day = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const state = path.join(w.state, 'rtsp-nightly');
+  mkdirSync(state, { recursive: true });
+  const prev = path.join(state, `report-${yesterday}.json`);
+  writeFileSync(prev, JSON.stringify({ mode: 'live', streams: [
+    { host: 'h1', device: 'DEVICE1', capture: 'ok', av: { audio: 48194.315233, video: 47304.202667, offset: 890.113 } }] }));
+  utimesSync(prev, new Date(Date.now() - 86400000), new Date(Date.now() - 86400000));   // the night before, 24 h ago
+  const E = { ...w.E, RTSP_CHECK_FFPROBE: ffprobe };
+  await py(REPLACE, [], E);
+  const rep = JSON.parse(readFileSync(path.join(state, `report-${day}.json`), 'utf8'));
+  w.close();
+  const one = rep.streams.find((s) => s.device === 'DEVICE1');
+  assert.ok(one.av.rate < 0, `the distance shrinks: ${JSON.stringify(one.av)}`);
+  assert.equal(rep.drift.count, 0, `a shrinking distance is not a drift: ${JSON.stringify(rep.drift)}`);
+  assert.ok(!one.note, `the row carries no drift warning: ${one.note}`);
+});
+
 test('the re-check of last night\'s black tiles runs even without the full sweep (owner 2026-12-01)', async () => {
   // A recovery was read on no night at all, because the re-check waited for the full sweep. It is a handful of cards:
   // it runs on every night, and without a browser it says why instead of staying silent.

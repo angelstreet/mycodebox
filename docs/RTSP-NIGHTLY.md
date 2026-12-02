@@ -257,6 +257,13 @@ night). Such a row carries the warning in its `note` field (*"warn: the host's r
 (`a/v drift warning: 1 device(s) drift before their tile goes black`). The fault is still the capture side's and
 nothing is still changed: the warning says it early, it does not repair it.
 
+**A distance that shrinks is not a drift (bug-32b978da, 2026-12-02).** The rate is the change of the **distance** (how
+far the audio and the video sit apart), not of the signed offset, and only a distance that grows is warned about: a host
+that recovers (BFM2: 890.113 s on 2026-12-01, 0.003 s on 2026-12-02, the tile playing) moves away from the black line,
+so it is not warned about. The rule used to take the magnitude of the change, so a recovering host was warned about on
+the night it recovered, with the sentence "the distance shrinks" and the warning "the tile reads black once the two are
+more than 1 s apart" in the same line.
+
 **The line follows the host (owner, 2026-12-01).** A fixed line cried wolf on the hosts whose clock is noisy and said
 too late on the clean ones. The line of a host is now **its own noise floor** — the median of the absolute offsets its
 devices showed the night before — times `RTSP_AV_NOISE_FACTOR` (6), held between `RTSP_AV_WARN_MIN` (0.1 s) and
