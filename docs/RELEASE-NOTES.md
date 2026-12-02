@@ -7,6 +7,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Codex and OpenCode commands group in the reader (owner, 2026-12-02)** — their lower-case tool lines (`exec`, `bash`, `read`, `grep` …) showed one by one; they now collapse into the same group as Claude's · area: reader
 - **Docs: OpenCode database use (2026-12-02)** — REFERENCE lists what the reader and park/resume read from the OpenCode database and how a pane finds its session · area: docs
 - **The cloud card shows its Claude login under the input box (owner, 2026-12-02)** — the `login <name>` text from the entry below sat in the card header, which card view and the phone hide; it now ends the line under the input box (`cloudLoginText` in `public/cloud-note.js`; test `test/cloud-note.test.js`) · area: cloud
 
