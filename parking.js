@@ -68,11 +68,11 @@ export function opencodePidsUnder(root, table) {
 }
 
 // The OpenCode of a pane: the first opencode pid in its tree, its folder from the pane, its conversation id from OpenCode's own database
-// (opencode-log.js findOpencodeSession; `idOf(cwd)` is injected). sessionId null = none found (park then refuses, like Codex without a rollout).
+// (opencode-log.js findOpencodeSession; `idOf(cwd, {pid, args})` is injected). sessionId null = none found (park then refuses, like Codex without a rollout).
 export async function opencodeOfPane(panePid, table, cwd, idOf) {
   const pid = opencodePidsUnder(panePid, table)[0];
   if (!pid) return null;
-  return { pid, cwd: cwd || null, args: table.args.get(pid) || '', sessionId: (cwd && idOf ? await idOf(cwd).catch(() => null) : null) || null };
+  return { pid, cwd: cwd || null, args: table.args.get(pid) || '', sessionId: (cwd && idOf ? await idOf(cwd, { pid, args: table.args.get(pid) || '' }).catch(() => null) : null) || null };
 }
 
 // Claude's own session files, cached a few seconds: Map<pid, {pid, sessionId, cwd, name, status, statusUpdatedAt, ...}>.

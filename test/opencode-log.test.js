@@ -9,10 +9,10 @@ import { renderOpencodeMessage, readOpencodeLog, findOpencodeSession, lastOpenco
 function fixture() {
   const file = join(tmp('oc-'), 'opencode.db');
   const db = new DatabaseSync(file);
-  db.exec('CREATE TABLE session (id text primary key, directory text, parent_id text, time_archived integer, time_updated integer);'
+  db.exec('CREATE TABLE session (id text primary key, directory text, parent_id text, time_archived integer, time_updated integer, time_created integer);'
     + 'CREATE TABLE message (id text primary key, session_id text, time_created integer, data text);'
     + 'CREATE TABLE part (id text primary key, message_id text, session_id text, time_created integer, data text);');
-  const ses = (id, dir, t, extra = {}) => db.prepare('INSERT INTO session VALUES (?,?,?,?,?)').run(id, dir, extra.parent || null, extra.archived || null, t);
+  const ses = (id, dir, t, extra = {}) => db.prepare('INSERT INTO session VALUES (?,?,?,?,?,?)').run(id, dir, extra.parent || null, extra.archived || null, t, extra.created ?? t);
   const msg = (id, s, t, role) => db.prepare('INSERT INTO message VALUES (?,?,?,?)').run(id, s, t, JSON.stringify({ role }));
   let n = 0;
   const part = (m, s, t, d) => db.prepare('INSERT INTO part VALUES (?,?,?,?,?)').run(`p${n++}`, m, s, t, JSON.stringify(d));
@@ -44,9 +44,9 @@ test('the session of a pane is the newest top-level, unarchived one of its folde
   const f = fixture();
   f.ses('old', '/w', 1); f.ses('new', '/w', 5); f.ses('child', '/w', 9, { parent: 'new' }); f.ses('arch', '/w', 8, { archived: 7 }); f.ses('other', '/x', 50);
   f.db.close();
-  assert.equal(await findOpencodeSession('/w', f.file), 'new');
-  assert.equal(await findOpencodeSession('/nowhere', f.file), null);
-  assert.equal(await findOpencodeSession('/w', join(tmp('oc-'), 'missing.db')), null, 'no database: nothing, never a throw');
+  assert.equal(await findOpencodeSession('/w', { dbPath: f.file }), 'new');
+  assert.equal(await findOpencodeSession('/nowhere', { dbPath: f.file }), null);
+  assert.equal(await findOpencodeSession('/w', { dbPath: join(tmp('oc-'), 'missing.db') }), null, 'no database: nothing, never a throw');
 });
 
 test('the last reply is the assistant text after the last user message', async () => {
@@ -58,4 +58,14 @@ test('the last reply is the assistant text after the last user message', async (
   f.msg('m4', 's', 4, 'assistant'); f.part('m4', 's', 4, { type: 'text', text: 'new answer' });
   f.db.close();
   assert.equal(await lastOpencodeReply('s', f.file), 'new answer');
+});
+
+test('two panes in one folder get their own session: `-s` first, else the one created right after the process started', async () => {
+  const f = fixture();
+  f.ses('ses_one', '/w', 900000, { created: 100000 }); f.ses('ses_two', '/w', 800000, { created: 500000 });
+  f.db.close();
+  assert.equal(await findOpencodeSession('/w', { dbPath: f.file, startMs: 97000 }), 'ses_one');
+  assert.equal(await findOpencodeSession('/w', { dbPath: f.file, startMs: 497000 }), 'ses_two');
+  assert.equal(await findOpencodeSession('/w', { dbPath: f.file, startMs: 1, args: 'opencode -s ses_two' }), 'ses_two');
+  assert.equal(await findOpencodeSession('/w', { dbPath: f.file, startMs: 9e9 }), 'ses_one', 'no match: the newest of the folder');
 });

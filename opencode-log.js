@@ -4,6 +4,7 @@
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 
 export const OPENCODE_DB = join(homedir(), '.local', 'share', 'opencode', 'opencode.db');
 
@@ -39,12 +40,31 @@ async function open(dbPath) {
 }
 const json = (s) => { try { return JSON.parse(s); } catch { return null; } };
 
-// The session of a pane: the newest top-level, unarchived session of its folder. -> id | null
-export async function findOpencodeSession(cwd, dbPath = OPENCODE_DB) {
+// When a process started (ms since the epoch), from /proc; null when unreadable.
+export async function processStartMs(pid) {
+  try {
+    const st = (await readFile(`/proc/${pid}/stat`, 'utf8')); const ticks = Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[19]);
+    const btime = Number((await readFile('/proc/stat', 'utf8')).match(/^btime (\d+)/m)?.[1]);
+    return ticks && btime ? btime * 1000 + (ticks / 100) * 1000 : null;
+  } catch { return null; }
+}
+
+// The session of a pane. Two panes can share a folder (owner 2026-12-02: two OpenCode sessions showed one conversation), so the folder
+// alone is not enough: `-s <id>` on the command line is the session; else the session created closest after the process started
+// (OpenCode creates it within seconds); else the newest top-level, unarchived session of the folder. -> id | null
+export async function findOpencodeSession(cwd, { dbPath = OPENCODE_DB, args = '', startMs = null } = {}) {
   const db = await open(dbPath);
   if (!db) return null;
-  try { return db.prepare('SELECT id FROM session WHERE directory = ? AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC LIMIT 1').get(cwd)?.id || null; }
-  finally { db.close(); }
+  try {
+    const given = String(args).match(/(?:^|\s)(?:-s|--session)[ =](ses_[A-Za-z0-9]+)/)?.[1];
+    if (given && db.prepare('SELECT 1 FROM session WHERE id = ?').get(given)) return given;
+    const rows = db.prepare('SELECT id, time_created AS t FROM session WHERE directory = ? AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC').all(cwd);
+    if (startMs) {
+      const near = rows.map((r) => ({ id: r.id, d: r.t - startMs })).filter((r) => r.d >= -10e3 && r.d <= 120e3).sort((x, y) => x.d - y.d)[0];
+      if (near) return near.id;
+    }
+    return rows[0]?.id || null;
+  } finally { db.close(); }
 }
 
 export async function opencodeMessages(id, dbPath = OPENCODE_DB) {
