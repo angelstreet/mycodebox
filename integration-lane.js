@@ -989,7 +989,10 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     const c = repoCfg(r.repo); if (!c) return;
     r.worktreeCleanup = { pending: true };
     const p = (async () => {
-      const res = await cleanupWorktree({ worktree: r.worktree, branch: r.branch, session: r.session, target: c.target, remote: c.remote, laneClone: c.clone, git, liveCheckouts, liveCwds, leaseHeld });
+      // linkedOfLive: the requesting session's worktree is a linked worktree whose repository's primary checkout is the live one
+      // (the normal case on codebox). It holds none of the live files, so it may go; the live checkout itself is still refused
+      // by the guards inside (a live checkout path, the primary checkout, a live tmux cwd, a lease, a dirty or unmerged tree).
+      const res = await cleanupWorktree({ worktree: r.worktree, branch: r.branch, session: r.session, target: c.target, remote: c.remote, laneClone: c.clone, git, liveCheckouts, liveCwds, leaseHeld, linkedOfLive: true });
       r.worktreeCleanup = { ...res, at: iso() }; persist(r);
       try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.appendFileSync(path.join(dir, 'worktree-cleanup.jsonl'), `${JSON.stringify({ at: iso(), id: r.id, repo: r.repo, branch: r.branch, worktree: r.worktree, ...res })}\n`, { mode: 0o600 }); } catch (e) { log('cleanup journal failed', e.message); }
     })().catch((e) => log('worktree cleanup failed', e?.message)).finally(() => cleanups.delete(p));

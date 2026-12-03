@@ -105,6 +105,16 @@ test('guard: the live checkout is never removed (given path, primary checkout, o
   git(w.dev, 'checkout', '-q', 'main');
 });
 
+test('guard: a linked worktree of the live checkout is refused unless linkedOfLive is set', async () => {
+  const { w, wt, args } = merged();
+  // the repository's primary checkout is the live one (the normal case on codebox): without the flag the worktree stays
+  const before = await cleanupWorktree({ ...args, liveCheckouts: [w.dev] });
+  assert.equal(before.removed, false); assert.match(before.reason, /live checkout/); assert.ok(fs.existsSync(wt));
+  // with the flag the linked worktree goes; the live checkout itself is still guarded
+  const after = await cleanupWorktree({ ...args, liveCheckouts: [w.dev], linkedOfLive: true });
+  assert.equal(after.removed, true, after.reason); assert.equal(fs.existsSync(wt), false);
+});
+
 test('guard: unpushed / unmerged commits leave it', async () => {
   const { wt, args } = merged();
   commit(wt, { 'late.js': '1\n' }, 'late local commit');              // not pushed, not merged
@@ -178,6 +188,14 @@ test('lane: the live checkout is left', async () => {
   const { w, wt } = unmergedWorld();
   const { r } = await laneRun(w, wt, { liveCheckouts: [wt] });
   assert.equal(r.worktreeCleanup.removed, false); assert.match(r.worktreeCleanup.reason, /live checkout/);
+});
+
+test('lane: the requesting worktree goes even when the repo primary checkout is the live one', async () => {
+  const { w, wt } = unmergedWorld();
+  const { r } = await laneRun(w, wt, { liveCheckouts: [w.dev] });
+  assert.equal(r.state, 'merged');
+  assert.equal(r.worktreeCleanup.removed, true, JSON.stringify(r.worktreeCleanup));
+  assert.equal(fs.existsSync(wt), false);
 });
 
 test('lane: a returned (unmerged) request never cleans', async () => {
