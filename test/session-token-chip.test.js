@@ -1,0 +1,27 @@
+// The session list shows each session's token count (owner 2026-12-03: "token usage here per session").
+// The chip is fed by the live per-session usage of the status payload; no figure = nothing shown.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+
+test('the sidebar row and the board row carry the token chip', () => {
+  assert.match(app, /<span class="tok"><\/span>/);            // the sidebar row's chip slot
+  assert.match(app, /<span class="tok"><\/span><span class="stw">/);   // the board row's chip slot
+  assert.match(app, /syncTokenChip\(li\.querySelector\('\.tok'\), n\)/);   // the sidebar row is filled
+  assert.match(app, /syncTokenChip\(row\.querySelector\('\.tok'\), n\)/); // the board row is filled
+});
+
+test('the chip is empty and hidden when the session has no figure to show', () => {
+  assert.match(app, /const html = chip \? `<b>\$\{chip\.text\}<\/b><span class="tk-u">tok<\/span>` : '';/);
+  assert.match(app, /el\.classList\.toggle\('hidden', !chip\)/);
+  assert.match(app, /sessionTokenChip\(\(state\.status\[n\] \|\| \{\}\)\.usage\)/);   // the live per-session usage
+});
+
+test('the chip is styled as a dim number and lines up in the docked list', () => {
+  assert.ok(css.includes('.session-list .sub .tok, .row-item .l1 .tok{'));
+  assert.ok(css.includes('.session-list .sub .tok b, .row-item .l1 .tok b{'));
+  assert.ok(css.includes('body.side-docked .session-list .sub .tok{ width:56px;'));
+});

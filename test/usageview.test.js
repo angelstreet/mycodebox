@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, rmSync } from 'node:fs';
 
 import { join } from 'node:path';
-import { fmtTok, fmtUsd, costOrNull, usageByLabel, sessionDays, sessionRows, topEntries, dayBars, summaryFresh } from '../public/usage.js';
+import { fmtTok, fmtUsd, costOrNull, usageByLabel, sessionDays, sessionRows, topEntries, dayBars, summaryFresh, sessionTokenChip } from '../public/usage.js';
 import { createUsage } from '../usage-view.js';
 import { buildSummary } from '../usage/ingest.js';
 import { tmp } from './helpers-tmp.js';
@@ -48,7 +48,8 @@ test('formatting: compact tokens, dollars, unpriced is a dash never $0', () => {
 
 test('summary -> per-session status: used, idle-today, unpriced, outlier, no usage', () => {
   const m = usageByLabel(summary, NOW);
-  assert.deepEqual(m.get('busy'), { todayCost: 19, todayTokens: 1400, totalCost: 25, outlier: '9.5x the alpha median: $38/h vs $4/h' });
+  assert.deepEqual(m.get('busy'), { todayCost: 19, todayTokens: 1400, todayInput: 0, todayOutput: 0, todayCacheRead: 0, todayCacheWrite: 0,
+    todayFresh: true, totalCost: 25, totalTokens: 1500, windowDays: 14, outlier: '9.5x the alpha median: $38/h vs $4/h' });
   assert.equal(m.get('quiet').outlier, null);
   assert.equal(m.get('mm').todayCost, null);          // MiniMax: unpriced -> null, not 0
   assert.equal(m.get('mm').totalCost, null);
@@ -57,6 +58,39 @@ test('summary -> per-session status: used, idle-today, unpriced, outlier, no usa
   assert.equal(m.get('old').todayTokens, 0);
   assert.equal(m.get('ghost'), undefined);            // no usage at all
   assert.equal(usageByLabel(null, NOW).size, 0);
+});
+
+test('per-session tokens: the window total, and today\'s split (input / output / cache read / cache write)', () => {
+  const m = usageByLabel(summary, NOW);
+  assert.equal(m.get('busy').totalTokens, 1500);       // the 14-day window total
+  assert.equal(m.get('old').totalTokens, 100);          // ran earlier in the window, nothing today
+  assert.equal(m.get('old').todayTokens, 0);
+  assert.equal(m.get('old').todayFresh, true);          // the summary is fresh: nothing today is really zero
+  assert.equal(m.get('mm').totalTokens, 1000);
+  // a summary from an earlier day has no today block: today's figure is unknown, never zero
+  const stale = usageByLabel(summary, NOW + 86400000);
+  assert.equal(stale.get('busy').todayFresh, false);
+  assert.equal(stale.get('busy').todayTokens, 0);
+  assert.equal(stale.get('busy').totalTokens, 1500);    // the window total still stands
+});
+
+test('the token chip of a session row: the window total, the tooltip with today\'s split, nothing without a figure', () => {
+  const s = {
+    generatedAt: '2026-10-03T11:59:00.000Z', windowDays: 14,
+    perSession: [{ id: 'x', session: 'split', agent: 'claude', project: 'alpha', cost: 1, unpriced: 0, total: 1234567,
+      today: { cost: 1, unpriced: 0, turns: 2, input: 100, output: 200, cache_read: 3000, cache_creation: 40, total: 3340 } }],
+  };
+  const chip = sessionTokenChip(usageByLabel(s, NOW).get('split'));
+  assert.equal(chip.text, '1.2M');
+  assert.match(chip.title, /1,234,567 tokens in the last 14 days/);
+  assert.match(chip.title, /today 3,340: in 100 · out 200 · cache read 3,000 · cache write 40/);
+  // no figure to show: no chip at all (a session that never burned a token shows nothing)
+  assert.equal(sessionTokenChip(null), null);
+  assert.equal(sessionTokenChip({ totalTokens: 0, todayTokens: 0 }), null);
+  // a stale summary: the window total still shows, today is unknown, not zero
+  const stale = sessionTokenChip(usageByLabel(s, NOW + 86400000).get('split'));
+  assert.equal(stale.text, '1.2M');
+  assert.match(stale.title, /today: unknown/);
 });
 
 test('stale summary (written on an earlier UTC day) reports no today usage and no outlier', () => {
@@ -132,7 +166,8 @@ test('createUsage: missing file -> null / null body (404-safe); present file is 
   const b = await u.body(['busy', 'ghost']);
   assert.deepEqual(Object.keys(b.sessions), ['busy']);
   assert.equal(b.sessions.busy.days.length, 14);
-  assert.deepEqual(u.forSession('busy'), { todayCost: 19, todayTokens: 1400, totalCost: 25, outlier: '9.5x the alpha median: $38/h vs $4/h' });
+  assert.deepEqual(u.forSession('busy'), { todayCost: 19, todayTokens: 1400, todayInput: 0, todayOutput: 0, todayCacheRead: 0, todayCacheWrite: 0,
+    todayFresh: true, totalCost: 25, totalTokens: 1500, windowDays: 14, outlier: '9.5x the alpha median: $38/h vs $4/h' });
   assert.equal(u.forSession('ghost'), null);
   writeFileSync(file, '{ not json');
   t += 31_000;
