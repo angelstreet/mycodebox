@@ -254,8 +254,9 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
     const accounts = p.accounts?.length ? p.accounts : [{ label: p.label || p.plan, windows: p.windows || [] }];
     for (const a of accounts) {
       const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
+      const detail = p.plan === 'claude' ? a.email : product;
       const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now)).join('');
-      rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity"><i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" aria-hidden="true"></i><span data-ui-data>${esc(a.label || product)}</span><span class="qst-plan">${esc(product)}</span></span></th>${cells}</tr>` });
+      rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity"><i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" aria-hidden="true"></i><span data-ui-data>${esc(a.label || product)}</span>${detail ? `<span class="qst-plan" data-ui-data>${esc(detail)}</span>` : ''}</span></th>${cells}</tr>` });
     }
   }
   if (runpod?.ok && runpod.balance != null) { addProvider('runpod', 'RunPod'); moneyRows.push(usageMoney('RunPod', runpod.balance, null, 'runpod')); }

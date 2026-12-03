@@ -80,3 +80,13 @@ test('keeps both tables expandable and omits helpers', () => {
   assert.match(html, /aria-expanded="true">Pay as you go/);
   assert.doesNotMatch(html, /used per window|One table|means the plan/);
 });
+
+ test('shows Claude account emails beneath subscription names', () => {
+  const html = quotaSheetHtml({ quota: { plans: [{ plan: 'claude', accounts: [
+    { id: 'team1', label: 'Claude Team1', email: 'member@example.com', planLabel: 'Team', windows: [] },
+    { id: 'default', label: 'Claude Max', email: '<member>@example.com', windows: [] },
+  ] }] }, now: NOW });
+  assert.match(html, /Claude Team1<\/span><span class="qst-plan" data-ui-data>member@example.com<\/span>/);
+  assert.match(html, /&lt;member&gt;@example.com/);
+  assert.doesNotMatch(html, />Team<\/span>/);
+});

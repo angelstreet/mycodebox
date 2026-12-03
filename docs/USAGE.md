@@ -187,5 +187,5 @@ The view polls every few seconds while it is open and does nothing otherwise. Ro
 Use local logs for diagnosis, but redact session text, keys and infrastructure details before sharing an issue.
 
 Claude account display metadata (`email`, `planLabel`, `price`) can be set per account in
-`<state>/claude-accounts.json`. These labels never come from login files. A personal Max price is shown
+`<state>/claude-accounts.json`. These labels never come from login files. The compact quota table shows each Claude account label above its configured email. A personal Max price is shown
 only on the default account; other seats show Team unless explicitly configured otherwise.
