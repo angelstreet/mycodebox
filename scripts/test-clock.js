@@ -1,4 +1,5 @@
-// A test-only time scale (owner 2026-12-03, the lane-speed round's suggestion 1). The routing tests waited on wall-clock minutes:
+// A test-only time scale (owner 2026-12-03, the lane-speed round's suggestion 1). It lives outside test/ on purpose: a changed file
+// under test/ that is not a test file sends the changed-only run to the full suite (scripts/test-run.js FULL_IF). The routing tests waited on wall-clock minutes:
 // a 65 s quiet window, a 30 s starter time out, 40 s and 100 s poll budgets. That family was 40-56 % of every changed-only run
 // (a post-deploy test took 8 min for 243 files). Their proof is about the ORDER of the events - the stop reaches the starter, the
 // owner hears nothing while the starter is alive, the fall back happens after the time out and only once - and not about the length

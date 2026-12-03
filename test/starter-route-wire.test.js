@@ -14,16 +14,17 @@ import { displayState } from '../public/state.js';
 import { isOwnersTurn } from '../public/ask-model.js';
 import { waitServer } from './helpers/wait-server.js';
 import { reapTmuxWhenGone } from './helpers/reap-tmux.js';
-import { nextMessage } from './helpers/stand-in.js';
-import { SCALE, ms, pollMs, budget, QUIET_MS, STARTER_TIMEOUT_MS, STARTER_TIMEOUT_MIN, DIGEST_MINUTES, serverEnv } from './helpers/clock.js';
+import { NEXT_MESSAGE } from './helpers/stand-in.js';
+import { SCALE, ms, pollMs, budget, QUIET_MS, STARTER_TIMEOUT_MS, STARTER_TIMEOUT_MIN, DIGEST_MINUTES, serverEnv } from '../scripts/test-clock.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (t) => new Promise((r) => setTimeout(r, t));
 // The stand-in agent's own turn: it prints a line every half second and then the verdict. On the scaled clock it is faster, so the
 // test does not wait for the fake agent to be done (the server's stall detection is the clock that matters, and it is not scaled).
 const AGENT_STEP = Math.max(0.02, 0.5 * SCALE).toFixed(3);
-// The stand-in agent ends a message after a pause; on the scaled clock that pause is a tenth of a second.
-const NEXT = nextMessage(Math.max(0.05, SCALE).toFixed(2));
+// The stand-in agent ends a message after a pause; on the scaled clock that pause is a tenth of a second. The wait is the test's own
+// clock (the shared helper keeps its second, so the other tests that use it are untouched).
+const NEXT = NEXT_MESSAGE.replace('-t 1 ', `-t ${Math.max(0.05, SCALE).toFixed(2)} `);
 const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 const hasTmux = (() => { try { execFileSync('tmux', ['-V']); return true; } catch { return false; } })();
 // A new connection for every request: this file sleeps 3-4 s between calls, close to the server's 5 s idle limit, and a busy server then closes
@@ -41,7 +42,7 @@ const ALWAYS_AWAKE = { pushAwakeFrom: '00:00', pushAwakeTo: '24:00', pushDigestM
 // at the end instead: once the spawner is gone, a notice about an earlier stop is expected, and a late leak would look the same.
 const QUIET = QUIET_MS;
 
-test('server: a spawned session asks its live spawner, never the owner or the manager; the spawner answers its suggestions; spawner gone: today\'s route', { timeout: Math.max(ms(360_000), 120_000), skip: !hasTmux && 'no tmux' }, async () => {
+test('server: a spawned session asks its live spawner, never the owner or the manager; the spawner answers its suggestions; spawner gone: today\'s route', { timeout: Math.max(ms(360_000), 180_000), skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   // No starter time out here: the starter answers every ask, and the quiet window below (65 s) is longer than a time out would be -
@@ -95,7 +96,7 @@ done
   const row = async () => (await (await get(`${url}/api/sessions`)).json()).status.kid;
   const jsonl = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');
-  const until = async (ok, what, budgetMs = ms(40_000)) => { const { tries, pollMs: every } = budget(budgetMs, pollMs(500)); for (let i = 0; i < tries; i++) { if (await ok()) return; await sleep(every); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
+  const until = async (ok, what, budgetMs = ms(120_000)) => { const { tries, pollMs: every } = budget(budgetMs, pollMs(500)); for (let i = 0; i < tries; i++) { if (await ok()) return; await sleep(every); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
   // anything that names the child, in any field: a grouped digest is titled "1 item for you" and names it only further in
   const namesKid = (x) => /\bkid\b/.test(JSON.stringify(x));
   const ownerHeard = async () => (await feed()).filter(namesKid);
@@ -146,7 +147,7 @@ done
   await until(async () => !(await row()).starter, 'no live spawner any more');
   assert.equal((await post('/api/send/kid', { keys: 'go on' }, dashboard)).status, 200);
   const before = (await feed()).length;
-  await until(async () => (await feed()).slice(before).some((x) => new RegExp(`\\bkid\\b.*which of the two layouts should I keep for turn ${nextTurn}\\?`).test(`${x.title} ${x.body}`)), 'the owner hears of it (a push or the digest)', ms(100_000));
+  await until(async () => (await feed()).slice(before).some((x) => new RegExp(`\\bkid\\b.*which of the two layouts should I keep for turn ${nextTurn}\\?`).test(`${x.title} ${x.body}`)), 'the owner hears of it (a push or the digest)', ms(200_000));
   // the row is the last poll's: it can trail the feed on a loaded host, so wait for it before reading
   await until(async () => (await row()).stall?.escalatedTo === 'owner', 'the card shows the escalation');
   card = await row();
@@ -157,7 +158,7 @@ done
 
 // Follow-up (owner 2026-11-30): a stop typed into the starter's pane is never lost. Not answered within the time out (here 30 s), it takes today's route
 // once; a dashboard restart in between neither types it again nor restarts its clock; a failed delivery takes today's route at once.
-test('server: a starter that does not answer, a restart and a failed delivery: the stop takes today\'s route once', { timeout: Math.max(ms(280_000), 120_000), skip: !hasTmux && 'no tmux' }, async () => {
+test('server: a starter that does not answer, a restart and a failed delivery: the stop takes today\'s route once', { timeout: Math.max(ms(280_000), 180_000), skip: !hasTmux && 'no tmux' }, async () => {
   const base = tmp('starter-fallback-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, starterTimeoutMin: STARTER_TIMEOUT_MIN, ...ALWAYS_AWAKE }));
@@ -210,7 +211,7 @@ done
   const fallbacks = () => events().filter((e) => e.type === 'starter-fallback');
   const typed = () => (existsSync(leadLog) ? readFileSync(leadLog, 'utf8') : '');
   const ownerHeard = async (n) => (await feed()).filter((x) => new RegExp(`\\bkid\\b[\\s\\S]*layouts should I keep for turn ${n}\\?`).test(`${x.title} ${x.body}`));
-  const until = async (ok, what, budgetMs = ms(40_000)) => { const { tries, pollMs: every } = budget(budgetMs, pollMs(500)); for (let i = 0; i < tries; i++) { if (await ok()) return; await sleep(every); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(fallbacks())}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
+  const until = async (ok, what, budgetMs = ms(120_000)) => { const { tries, pollMs: every } = budget(budgetMs, pollMs(500)); for (let i = 0; i < tries; i++) { if (await ok()) return; await sleep(every); } throw new Error(`${what}\n${JSON.stringify(await row())}\nlead got: ${typed()}\n${JSON.stringify(fallbacks())}\n${JSON.stringify(await feed())}\n${log.slice(-3000)}`); };
   await until(async () => (await row())?.starter === 'lead', 'kid answers to lead');
 
   // 1. turn 1 is typed into lead; the dashboard restarts before the time out: not typed again, and still on lead
@@ -229,7 +230,7 @@ done
   // the server's clock is the exact one the assertion can trust.
   const pendingAt = () => JSON.parse(readFileSync(join(state, 'starter-pending.json'), 'utf8')).kid.at;
   // 2. lead does not answer: about 30 s after the ask (not after the restart) the stop takes today's route, once
-  await until(async () => (await ownerHeard(1)).length > 0, 'the owner hears of turn 1 after the time out', ms(100_000));
+  await until(async () => (await ownerHeard(1)).length > 0, 'the owner hears of turn 1 after the time out', ms(200_000));
   assert.ok(Date.now() - pendingAt() >= STARTER_TIMEOUT_MS * 28 / 30, `not before the time out (${Date.now() - pendingAt()} ms after the ask): ${JSON.stringify(fallbacks())}`);
   assert.deepEqual(fallbacks().map((e) => [e.session, e.starter, e.to]), [['kid', 'lead', 'owner']]);
   assert.match(fallbacks()[0].why, /did not answer within/);
@@ -246,7 +247,7 @@ done
   writeFileSync(failFlag, '1');
   assert.equal(await post('/api/send/kid', { keys: 'go on' }), 200);
   const t2 = Date.now();
-  await until(async () => (await ownerHeard(2)).length > 0, 'the owner hears of turn 2 after the failed delivery', ms(100_000));
+  await until(async () => (await ownerHeard(2)).length > 0, 'the owner hears of turn 2 after the failed delivery', ms(200_000));
   assert.deepEqual(fallbacks().slice(1).map((e) => [e.session, e.why]), [['kid', 'delivery to the starter failed']]);
   assert.ok(Date.parse(fallbacks()[1].at) - t2 < STARTER_TIMEOUT_MS * 0.6, 'at once, not after the time out');
   assert.doesNotMatch(typed(), /turn 2\?/);

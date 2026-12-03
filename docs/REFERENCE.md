@@ -2722,7 +2722,7 @@ of which 5 with the ticket line in their saved log waited 1281 s (145 to 481 s e
 
 **The routing tests run on a scaled clock** (2026-12-03). The routing and timing tests waited on wall-clock minutes (a 65 s quiet
 window, a 30 s starter time out, 40 s and 100 s poll budgets) and were 40-56 % of every changed-only run. Their proof is about the
-order of the events, not about the length of a minute, so `test/helpers/clock.js` scales the waits, the server timers the test configures
+order of the events, not about the length of a minute, so `scripts/test-clock.js` scales the waits, the server timers the test configures
 and the elapsed-time assertions together (`TEST_TIME_SCALE=1` keeps the full clock). The largest delay was the server's own: a pane that
 changed recently reads as working for 4 s (`WORKING_HOLD_MS` in `pane-state.js`), so that window has an env knob too (the same 4 s by
 default) and the test scales it with the clock. `test/starter-route-wire.test.js`: 109 s + 64 s before, 15 s + 13 s after. The time out

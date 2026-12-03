@@ -3,7 +3,7 @@
 // routing tests rely on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SCALE, SCALE, scaleOf, ms, pollMs, budget, serverEnv, serverConfig, QUIET_MS, DIGEST_LEAVE_MS, STARTER_TIMEOUT_MS, STARTER_TIMEOUT_MIN, DIGEST_MINUTES, WORKING_HOLD_MS, STALL_SETTLE_MS, TICK_MS } from './helpers/clock.js';
+import { DEFAULT_SCALE, SCALE, scaleOf, ms, pollMs, budget, serverEnv, serverConfig, QUIET_MS, DIGEST_LEAVE_MS, STARTER_TIMEOUT_MS, STARTER_TIMEOUT_MIN, DIGEST_MINUTES, WORKING_HOLD_MS, STALL_SETTLE_MS, TICK_MS } from '../scripts/test-clock.js';
 
 test('the clock: the scale is a tenth by default, and a full clock on request', () => {
   assert.equal(DEFAULT_SCALE, 0.1);

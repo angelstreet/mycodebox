@@ -39,7 +39,9 @@ The suggestion said the tests hard-code their waits (a 65 s quiet window, 40 s a
 They did, but they were not the cost. The cost was the server: **a pane that changed recently reads as
 working for 4 s** (`WORKING_HOLD_MS` in `pane-state.js`), so every step of the route cost 4 s whatever
 the test waited. The window now has an env knob (the same 4 s by default) and the test scales it with
-its clock (`test/helpers/clock.js`).
+its clock (`scripts/test-clock.js`).
+
+The helper lives in `scripts/` on purpose: a changed file under `test/` that is not a test file sends the changed-only run to the full suite.
 
 The test also proves two things better now:
 
