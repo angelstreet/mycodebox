@@ -80,7 +80,7 @@ export function normalize(raw, home = homedir()) {
   }
   if (!seen.has(DEFAULT_ID)) accounts.unshift({ id: DEFAULT_ID, label: 'Default (~/.claude)', configDir: null });
   const marks = {};
-  for (const [id, m] of Object.entries(cfg.marks || {})) if (seen.has(id) || id === DEFAULT_ID) if (Number.isFinite(m?.until)) marks[id] = { until: m.until, reason: String(m.reason || '').slice(0, 200), ...(Number.isFinite(m.at) ? { at: m.at } : {}) };
+  for (const [id, m] of Object.entries(cfg.marks || {})) if (seen.has(id) || id === DEFAULT_ID) if (Number.isFinite(m?.until)) marks[id] = { until: m.until, reason: String(m.reason || '').slice(0, 200), ...(Number.isFinite(m.at) ? { at: m.at } : {}), ...(m.window === '5h' || m.window === 'week' ? { window: m.window } : {}) };
   const ids = new Set(accounts.map((a) => a.id));
   return {
     auto: cfg.auto !== false,
@@ -89,6 +89,19 @@ export function normalize(raw, home = homedir()) {
     accounts, marks,
     earlyAlerted: cfg.earlyAlerted === true,   // the "all accounts nearly used up" alert went out and has not re-armed
   };
+}
+
+// The windows a Claude seat reports. Claude Code sends both while the seat is inside them; when the server refuses
+// the seat it sends only the window that refused it (owner, 2026-12-03: "Team contact" showed a weekly window and
+// no 5-hour one, and every call on that seat was refused with "you've hit your weekly limit"). A seat that leaves
+// one of these out is therefore a seat the server is refusing -- not a seat on another plan.
+export const SEAT_WINDOWS = ['5h', 'week'];
+
+// The windows a reading leaves out. A seat with no reading at all has no reading yet (a fresh seat, still usable);
+// a seat with a reading that leaves a window out is a seat the server refuses.
+export function missingWindows(windows = [], expected = SEAT_WINDOWS) {
+  const names = (windows || []).map((w) => w.name);
+  return (expected || []).filter((n) => !names.includes(n));
 }
 
 // windows of one claude-rate-limits file (the status-line JSON): [{name, usedPercent, resetsAt, expired?}]
@@ -120,7 +133,17 @@ function headroomSince(reading, now) {
   if (!hasHeadroom(reading, now)) return 0;
   return Math.max(reading.at || 0, ...reading.windows.filter((w) => w.expired && Number.isFinite(w.resetAt)).map((w) => w.resetAt));
 }
-const markClearedByReading = (mark, reading, now) => !!mark && headroomSince(reading, now) > (mark.at || 0);
+// A mark that names a window is kept while the seat's reading still leaves the other window out. Claude Code sends
+// the window that refused the seat and leaves the other one out, so a seat that still reads that way is a seat the
+// server is still refusing -- and a percentage below the limit does not say otherwise (the refused seat sat at 92 %
+// weekly while every call on it was refused). A reading that reports every window proves the seat works again.
+const markStillRefused = (mark, reading) => {
+  if (!mark?.window) return false;
+  const ws = reading?.windows || [];
+  if (!ws.length || !ws.some((w) => w.name === mark.window)) return false;
+  return missingWindows(ws, reading?.expected || SEAT_WINDOWS).length > 0;
+};
+const markClearedByReading = (mark, reading, now) => !!mark && !markStillRefused(mark, reading) && headroomSince(reading, now) > (mark.at || 0);
 
 export function accountState({ windows = [], mark = null, now }) {
   const full = windows.filter((w) => !w.expired && Number.isFinite(w.usedPercent) && w.usedPercent >= LIMIT_PCT);
@@ -130,6 +153,16 @@ export function accountState({ windows = [], mark = null, now }) {
   }
   if (full.length) return { exhausted: true, reset: resets.length ? Math.max(...resets) : null, why: full.map((w) => `${w.name} ${Math.round(w.usedPercent)}%`).join(', ') };
   return { exhausted: false, reset: null, why: null };
+}
+
+// Display truth for the sheet: the seat's reading reports one of the windows it should have. Claude Code sends the
+// window that refused the seat and leaves the other out, so that is what a refused seat looks like (owner, 2026-12-03:
+// "Team contact" was refused every call of the day and its reading carried the weekly window alone). It does not move
+// the rotation on its own -- a confirmed limit stop does that (markExhausted).
+export function seatLimited(reading) {
+  const ws = reading?.windows || [];
+  if (!ws.length) return false;
+  return missingWindows(ws, reading?.expected || SEAT_WINDOWS).length > 0;
 }
 
 // Which account new sessions use. auto off: the chosen one. Auto: the first usable one in list order; none usable: the one
@@ -187,7 +220,7 @@ export function accountsHealth(stateDir, { home = homedir(), now = Date.now, exc
   const t = now();
   const ok = cfg.accounts.filter((a) => !exclude.includes(a.id) && hasLogin(a)).filter((a) => {
     let reading = { windows: [], at: null };
-    try { const j = JSON.parse(readFileSync(rateFile(stateDir, a.id), 'utf8')); reading = { windows: windowsOf(j, t), at: Number(j.at) || null }; } catch { /* no reading yet: usable */ }
+    try { const j = JSON.parse(readFileSync(rateFile(stateDir, a.id), 'utf8')); reading = { windows: windowsOf(j, t), at: Number(j.at) || null, expected: SEAT_WINDOWS }; } catch { /* no reading yet: usable */ }
     const mark = cfg.marks[a.id];
     return !accountState({ windows: reading.windows, mark: markClearedByReading(mark, reading, t) ? null : mark, now: t }).exhausted;
   });
@@ -266,7 +299,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
     for (const a of c.accounts) {
       let j = null, at = null;
       try { j = JSON.parse(await fs.readFile(rateFile(stateDir, a.id), 'utf8')); at = Number(j.at) || null; } catch { /* no reading yet */ }
-      readings[a.id] = { windows: j ? windowsOf(j, t) : [], at };
+      readings[a.id] = { windows: j ? windowsOf(j, t) : [], at, expected: SEAT_WINDOWS };
     }
     let dirty = false;
     // A mark goes when it ran out, or when the account's own reading, taken after the mark, shows headroom (the stop text
@@ -303,7 +336,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       const reset = accountState({ windows, now: t }).reset;
       const known = windows.filter((w) => !w.expired && w.resetsAt && (!window || w.name === window)).map((w) => w.resetsAt * 1000);
       const stopReset = known.length ? Math.min(...known) : null;
-      c.marks[id] = { until: until || (window && stopReset) || reset || stopReset || t + MARK_DEFAULT_MS, reason, at: t };
+      c.marks[id] = { until: until || (window && stopReset) || reset || stopReset || t + MARK_DEFAULT_MS, reason, at: t, ...(window ? { window } : {}) };
       await save();
       return refresh();
     },
@@ -326,7 +359,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       return {
         auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active,
         accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), configDir: a.configDir, active: a.id === c.active,
-          windows: readings[a.id]?.windows || [], at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null, ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
+          windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, limited: seatLimited(readings[a.id]), at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null, ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
       };
     },
     async add({ id, label, configDir } = {}) {

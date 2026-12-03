@@ -1815,7 +1815,7 @@ account's percentages are its last reading. Only the account in use colours the 
 | plan | source | notes |
 |---|---|---|
 | Codex | live account read: `codex app-server` over stdio JSON-RPC (`initialize`, `initialized`, `account/rateLimits/read`), killed after the answer, 20 s timeout, no model call | 5h = `primary` (300 min), week = `secondary` (10080 min); a window whose reset time has passed reads 0 % (`expired`) |
-| Claude | `$GHOSTY_STATE_DIR/claude-rate-limits.json` written by `scripts/claude-statusline-ratelimits.sh` | no limit file exists on disk; Claude Code passes `rate_limits` (`five_hour`, `seven_day`: `used_percentage`, `resets_at`, Pro/Max logins, after the first reply) to its status-line command. Shows `?` until the script is installed as the status line |
+| Claude | `$GHOSTY_STATE_DIR/claude-rate-limits.json` written by `scripts/claude-statusline-ratelimits.sh` | no limit file exists on disk; Claude Code passes `rate_limits` (`five_hour`, `seven_day`: `used_percentage`, `resets_at`, Pro/Max logins, after the first reply) to its status-line command. Shows `?` until the script is installed as the status line. A seat the server refuses gets only the window that refused it: Claude Code builds the payload from the windows the usage endpoint returns, so a refused seat's reading carries one window and the other is not reported (owner 2026-12-03: a team seat at 92 % of its week with every call refused, "you've hit your weekly limit · out of usage credits") |
 | MiniMax (Token Plan) | the calls mcode's `/usage` makes: `GET platform.minimax.io/v1/api/openplatform/coding_plan/remains` with mcode's stored login as bearer token (read per request, in memory, never logged or kept) (plan name/expiry are not read: that needs mcode's signed client calls, deliberately not replicated) | 5h used % = 100 - remaining %; week is `unlimited:true` (no %, never triggers the weekly-projection hold) or a %. The login is never refreshed: when mcode's access token has expired the plan shows the last value as stale with `mcode login expired — open mcode once` |
 | OpenCode Go | the Go console usage endpoint: `GET opencode.ai/inference/go/v1/usage` with the personal key opencode stores on `/connect` (`auth.json` entry `opencode-go`; read per request, in memory, never logged or kept). A host with no key falls back to the status-line file `scripts/opencode-statusline-ratelimits.sh` writes (weekly / monthly only) | one meter per limit: `rolling` (5 h), `weekly`, `monthly`, each `{status, percent, resetsAt}` (`resetsAt` ISO 8601). A meter whose reset has passed reads 0 % (`expired`) |
 
@@ -1858,6 +1858,15 @@ resumed on that account, then gets `continue` after 15 s. The stop must be the a
 whole conversation, so the old stop sits above the park's "/exit" and "Catch you later!", and that replay is not a new stop (it must not
 swap the session a second time). A confirmed stop takes precedence over a quota reading taken before it; a newer reading
 with headroom clears the mark in both the account view and `/api/health`, even before the next quota poll.
+**A seat the server refuses (owner 2026-12-03).** A Claude seat has two windows (`5h`, `week`). While the seat is inside
+both of them, its reading carries both; when the server refuses the seat it reports only the window that refused it, so
+the reading leaves one window out. The sheet therefore gives every seat the same two columns (`expected`), and a window
+the seat did not report says why (`not reported: the seat is at its limit`) instead of a bare dash; the account view
+carries `limited: true` for that shape, and the sheet shows the seat as `at its limit` rather than `standby`. A percentage
+below the limit does not contradict a refusal (the refused seat sat at 92 % of its week), so a confirmed limit stop that
+names a window keeps its mark while the seat still reads that way: the mark ends with the window it names, and a reading
+that reports every window again proves the seat works and clears it. A seat with no reading at all is a fresh seat, and
+stays usable.
 An explicitly recorded reset that has passed also clears an older fallback mark, including an expired-only reading
 that has not been rewritten yet (`resetAt` retains that boundary in milliseconds). Both session and manager rotation
 compare refill evidence with the session's last activity; rediscovering an old stop line after a reset or service

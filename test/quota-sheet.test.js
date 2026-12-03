@@ -76,6 +76,39 @@ test('horizontal accounts keep plans, status and each window in separate columns
   assert.match(html, /MiniMax Token Plan · 40 EUR\/month/);
 });
 
+test('every seat shows the same windows, and a window the reading left out says why', () => {
+  // Owner, 2026-12-03: "the two team accounts should both show 5h and the weekly limit". They do: the seat the
+  // server refuses does not report the 5-hour window, and the cell says so instead of showing a bare dash.
+  const q = quota();
+  const [team1, team2] = q.plans[0].accounts;
+  team1.expected = ['5h', 'week'];
+  team2.expected = ['5h', 'week'];
+  team2.limited = true;
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  const sub = html.match(/<table class="qst qst-sub">[\s\S]*?<\/table>/)[0];
+  // the same two columns for every seat, so the two seats are read side by side
+  assert.match(sub, /<th scope="col">5h \/ reset<\/th><th scope="col">week \/ reset<\/th>/);
+  // the missing window carries the reason
+  assert.match(sub, /— <span class="dim">not reported: the seat is at its limit<\/span>/);
+  // a seat the server refuses is not standby
+  assert.match(sub, /qst-status crit">at its limit<\/span>/);
+  // the seat that reports both windows has no missing cell
+  assert.equal((sub.match(/not reported/g) || []).length, 1);
+});
+
+test('a seat with no reading yet says so, and is not called used up', () => {
+  const q = quota();
+  q.plans[0].accounts = [
+    { id: 'team1', label: 'Team joachim', active: true, at: NOW, expected: ['5h', 'week'], windows: [win({ name: '5h' }), win({ name: 'week' })] },
+    { id: 'team2', label: 'Team contact', active: false, expected: ['5h', 'week'], windows: [] },
+  ];
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  const sub = html.match(/<table class="qst qst-sub">[\s\S]*?<\/table>/)[0];
+  assert.match(sub, /no reading yet/);
+  assert.doesNotMatch(sub, /not reported/);
+  assert.doesNotMatch(sub, /used up/);
+});
+
 test('an API row shows dollars, never a percentage', () => {
   const html = sheet();
   assert.match(html, /\$900\.00/);
