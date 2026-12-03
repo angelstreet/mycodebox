@@ -77,7 +77,7 @@ export async function opencodeMessages(id, dbPath = OPENCODE_DB) {
       if (d) (parts.get(r.message_id) || parts.set(r.message_id, []).get(r.message_id)).push(d);
     }
     return db.prepare('SELECT id, data FROM message WHERE session_id = ? ORDER BY time_created, id').all(id)
-      .map((m) => ({ role: json(m.data)?.role, parts: parts.get(m.id) || [] })).filter((m) => m.role);
+      .map((m) => { const d = json(m.data); return { role: d?.role, parts: parts.get(m.id) || [], at: d?.time?.created ?? null }; }).filter((m) => m.role);
   } finally { db.close(); }
 }
 

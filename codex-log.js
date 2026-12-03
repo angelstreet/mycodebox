@@ -5,7 +5,7 @@ import { stat, readFile, writeFile, rename } from 'node:fs/promises';
 import { readConversation } from './conversation.js';
 
 // the user role also carries AGENTS.md, the environment and daemon notices: only what was typed or sent is a prompt
-function typedText(p) {
+export function typedText(p) {
   const kinds = p.internal_chat_message_metadata_passthrough?.content_item_kinds;
   return (p.content || []).filter((c, i) => c.type === 'input_text' && (kinds ? kinds[i] === 'user.text' : !/^\s*(?:<|# AGENTS\.md )/.test(c.text || '')))
     .map((c) => c.text).join('\n').trim();

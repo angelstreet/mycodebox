@@ -4526,9 +4526,13 @@ On a computer (721 px and wider) the single card's header shows how long the ses
 
 ## The single card's right panel (owner, 2026-11-30)
 
-`GET /api/session-panel/<session>` reads the Claude session file: `prompts` (the owner's, newest first, without the ones the AI side
-typed), `files` (`sent` / `edited` / `mentioned`), `links` and `summary` (the last `Summary:` block). The first read takes the newest
-32 MB, later reads only what was appended; subagent lines and compaction summaries are skipped. Other agents get empty lists.
+`GET /api/session-panel/<session>` reads the record the session writes itself, so every agent kind gets the same panel
+(owner, 2026-12-03: only a Claude session had one, and the Files section stayed empty in every other session, so an attached
+picture was never listed and never clickable): a Claude session file, a Codex rollout, a MiniMax `messages.jsonl`, an OpenCode
+conversation in its own database. It answers `prompts` (the owner's, newest first, without the ones the AI side typed), `files`
+(`sent` / `edited` / `mentioned`), `links` and `summary` (the last `Summary:` block). The first read takes the newest
+32 MB, later reads only what was appended; subagent lines and compaction summaries are skipped. An OpenCode conversation is read
+whole from its database (cached 4 s, the reader shares the read); a session with no record here gets empty lists.
 
 `GET /api/manager/session-decisions?session=&limit=100&auto=0` merges `manager-actions.jsonl`, the suggestion-triage and Opus rows of
 `manager-asks.jsonl`, the manager's answers in `suggestions.jsonl` and `accepted-final.jsonl`, `decidedItems()` and the escalations and

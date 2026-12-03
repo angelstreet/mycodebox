@@ -1,10 +1,13 @@
-// The right panel of a single card (owner 2026-11-30): the owner's prompts, the session's files and its web links, read from the Claude
-// session file. The first read takes the newest `bytes`; after that only what was appended, so the list is stable and a poll is cheap.
+// The right panel of a single card (owner 2026-11-30): the owner's prompts, the session's files and its web links, read from the record
+// the session writes itself. Every agent kind has one: a Claude session file, a Codex rollout, a MiniMax messages.jsonl, an OpenCode
+// conversation in its own database (owner 2026-12-03: the Files section stayed empty for every session that is not a Claude one).
+// The first read takes the newest `bytes`; after that only what was appended, so the list is stable and a poll is cheap.
 import { open } from 'node:fs/promises';
 import { aiSenderOf } from './public/prompt-sig.js';
 import { filePathSpans } from './public/file-links.js';
 import { mediaPathsIn } from './public/media-links.js';
 import { summaryOf } from './public/reader-summary.js';
+import { typedText } from './codex-log.js';
 
 export const FIRST_BYTES = 32 * 1024 * 1024;
 export const CAPS = { prompts: 200, files: 150, links: 80 };
@@ -16,6 +19,12 @@ const worth = (l) => l.includes('"queued_command"') || l.includes('"type":"assis
 // how a tool call relates a file to the session; a stronger one is kept: sent > edited > mentioned
 const TOOL_HOW = { Edit: 'edited', Write: 'edited', MultiEdit: 'edited', NotebookEdit: 'edited', SendUserFile: 'sent' };
 const RANK = { mentioned: 0, edited: 1, sent: 2 };
+// A time a record gives: an ISO string as it was written, a ms epoch (MiniMax, OpenCode) -> an ISO string, else null
+const atOf = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') { const d = new Date(v < 1e11 ? v * 1000 : v); return Number.isNaN(d.getTime()) ? null : d.toISOString(); }
+  return String(v);
+};
 
 export const emptyState = () => ({ prompts: [], files: new Map(), links: new Map(), summary: null });
 
@@ -52,29 +61,62 @@ function addPrompt(st, raw, at) {
   st.prompts.push({ at, text: text.slice(0, 600) });
   if (st.prompts.length > CAPS.prompts * 3) st.prompts.splice(0, CAPS.prompts);
 }
+// A message of any agent kind -> the panel: the owner's prompt, the files and links it names, the last summary.
+export function addMessage(st, { role, text, at }) {
+  if (role === 'user') { addPrompt(st, text, at); addText(st, strip(text), at); }
+  else if (role === 'assistant') {
+    addText(st, strip(text), at);
+    const sum = summaryOf(text);   // the latest turn that ended with one: shown while the next reply is still being written
+    if (sum?.lines.length) st.summary = { lines: sum.lines, at };
+  }
+}
 export function addLine(st, line) {
   if (!line || !worth(line)) return;
   let o; try { o = JSON.parse(line); } catch { return; }
   if (!o || o.isSidechain || o.isMeta || o.isCompactSummary) return;   // a compaction summary quotes old prompts: not one of them
-  const at = o.timestamp || null;
+  const at = atOf(o.timestamp);
   if (o.type === 'attachment') {
     if (o.attachment?.type === 'queued_command' && typeof o.attachment.prompt === 'string') addPrompt(st, o.attachment.prompt, at);
     return;
   }
   for (const b of blocks(o.message?.content)) {
     if (b.type === 'text') {
-      if (o.type === 'user') { addPrompt(st, b.text, at); addText(st, strip(b.text), at); }
-      else if (o.type === 'assistant') {
-        addText(st, strip(b.text), at);
-        const sum = summaryOf(b.text);   // the latest turn that ended with one: shown while the next reply is still being written
-        if (sum?.lines.length) st.summary = { lines: sum.lines, at };
-      }
+      if (o.type === 'user') addMessage(st, { role: 'user', text: b.text, at });
+      else if (o.type === 'assistant') addMessage(st, { role: 'assistant', text: b.text, at });
     } else if (b.type === 'tool_use' && o.type === 'assistant') {
       const how = TOOL_HOW[b.name];
       if (!how) continue;
       const paths = b.name === 'SendUserFile' ? (Array.isArray(b.input?.files) ? b.input.files : []) : [b.input?.file_path || b.input?.notebook_path];
       for (const p of paths) if (typeof p === 'string') addFile(st, p, how, at);
     }
+  }
+}
+// A Codex rollout record (codex-log.js renders the same records for the reader): the owner's prompt or the agent's reply.
+export function addCodexLine(st, line) {
+  let o; try { o = JSON.parse(line); } catch { return; }
+  const p = o?.payload;
+  if (!p || o.type !== 'response_item' || p.type !== 'message') return;
+  const at = atOf(o.timestamp);
+  if (p.role === 'user') {
+    const t = typedText(p);   // the user role also carries AGENTS.md and the environment: only what was typed is a prompt
+    if (t) addMessage(st, { role: 'user', text: t, at });
+  } else if (p.role === 'assistant') {
+    const t = (p.content || []).map((c) => c.text || '').join('\n').trim();
+    if (t) addMessage(st, { role: 'assistant', text: t, at });
+  }
+}
+// A MiniMax session record (messages.jsonl): the owner's prompt or the agent's reply.
+export function addMinimaxLine(st, line) {
+  let o; try { o = JSON.parse(line); } catch { return; }
+  const m = o?.message;
+  if (!m) return;
+  const at = atOf(m.timestamp ?? o.timestamp);
+  for (const b of blocks(m.content)) {
+    if (b.type !== 'text') continue;
+    const t = String(b.text || '').trim();
+    if (!t) continue;
+    if (m.role === 'user') addMessage(st, { role: 'user', text: t, at });
+    else if (m.role === 'assistant') addMessage(st, { role: 'assistant', text: t, at });
   }
 }
 // -> what the panel shows, newest first. ai: the prompt-senders list; a prompt the AI side typed is not the owner's.
@@ -93,8 +135,19 @@ export function panelOfText(jsonl, ai = []) {
   for (const line of String(jsonl).split('\n')) addLine(st, line);
   return panelView(st, ai);
 }
+// The same panel from an OpenCode conversation (opencode-log.js opencodeMessages): its messages hold the owner's prompts and the
+// agent's replies, with the text parts only (reasoning and tool calls are not words).
+export function panelOfOpencode(messages, ai = []) {
+  const st = emptyState();
+  for (const m of messages || []) {
+    const text = (m.parts || []).filter((p) => p?.type === 'text' && !p.synthetic).map((p) => String(p.text || '')).join('\n').trim();
+    if (!text) continue;
+    addMessage(st, { role: m.role, text, at: atOf(m.at) });
+  }
+  return panelView(st, ai);
+}
 
-export function createPanelReader({ firstBytes = FIRST_BYTES, maxSessions = 24 } = {}) {
+export function createPanelReader({ firstBytes = FIRST_BYTES, maxSessions = 24, record = addLine } = {}) {
   const cache = new Map();   // file -> { pos, carry, st, busy }
   async function advance(file, e) {
     const fh = await open(file, 'r');
@@ -113,7 +166,7 @@ export function createPanelReader({ firstBytes = FIRST_BYTES, maxSessions = 24 }
         if (skipFirst) { const nl = data.indexOf(0x0a); if (nl < 0) { e.carry = Buffer.alloc(0); continue; } data = data.subarray(nl + 1); skipFirst = false; }
         const end = data.lastIndexOf(0x0a);
         e.carry = Buffer.from(data.subarray(end + 1));   // a line still being written waits for its end
-        if (end >= 0) for (const line of data.subarray(0, end).toString('utf8').split('\n')) addLine(e.st, line);
+        if (end >= 0) for (const line of data.subarray(0, end).toString('utf8').split('\n')) record(e.st, line);
       }
     } finally { await fh.close(); }
   }
