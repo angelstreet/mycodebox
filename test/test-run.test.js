@@ -8,13 +8,61 @@ import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeft
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
-const src = { 'test/a.test.js': "import x from '../lane.js';", 'test/b.test.js': "readFileSync('docs/USAGE.md')", 'test/c.test.js': '' };
-const read = (t) => src[t];
+const src = { 'test/a.test.js': "import x from '../lane.js';", 'test/b.test.js': "readFileSync('docs/USAGE.md')", 'test/c.test.js': '', 'lane.js': 'export const x = 1;', 'docs/USAGE.md': '# usage' };
+// A file that is not there reads as an error, like the real reader (the selection asks what exists).
+const read = (t) => { const s = src[t]; if (s === undefined) throw new Error(`no such file: ${t}`); return s; };
 
-test('select: changed tests plus the tests that name a changed file', () => {
+test('select: changed tests plus the tests that use a changed file', () => {
   assert.deepEqual(select(['lane.js'], all, read), { files: ['test/a.test.js'] });
   assert.deepEqual(select(['docs/USAGE.md', 'test/c.test.js'], all, read), { files: ['test/b.test.js', 'test/c.test.js'] });
   assert.deepEqual(select(['README.md'], all, read), { files: [] });
+});
+
+test('select: a test that only names a file is not a test of it (owner 2026-12-03)', () => {
+  const files = {
+    'test/a.test.js': "import x from '../lane.js';",                       // imports it
+    'test/b.test.js': "const cmd = 'node lane.js';",                        // a fixture: the name in a command line
+    'test/c.test.js': "// lane.js holds the lane",                          // a comment
+    'lane.js': 'export const x = 1;',
+  };
+  const pick = (t) => select(['lane.js'], ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'], (f) => { const s = files[f]; if (s === undefined) throw new Error('no such file'); return s; }).files;
+  assert.deepEqual(pick(), ['test/a.test.js'], 'only the test that imports it');
+});
+
+test('select: the name of another file does not carry a changed file (manager.json is not manager.js)', () => {
+  const files = {
+    'test/a.test.js': "writeFileSync(join(dir, 'manager.json'), '{}');",   // a config file, not the module
+    'test/b.test.js': "import { x } from '../manager.js';",                // the module
+    'manager.js': 'export const x = 1;',
+  };
+  const pick = (t) => select(['manager.js'], ['test/a.test.js', 'test/b.test.js'], (f) => { const s = files[f]; if (s === undefined) throw new Error('no such file'); return s; }).files;
+  assert.deepEqual(pick(), ['test/b.test.js']);
+});
+
+test('select: a test that reaches a file through its helper is a test of it', () => {
+  const files = {
+    'test/a.test.js': "import { start } from './helpers/boot.js';",       // through a helper
+    'test/b.test.js': "import { x } from '../lane.js';",
+    'test/helpers/boot.js': "import '../../lane.js';",   // the helper is one folder deeper
+    'lane.js': 'export const x = 1;',
+  };
+  const list = ['test/a.test.js', 'test/b.test.js'];
+  const pick = (t) => select(['lane.js'], list, (f) => { const s = files[f]; if (s === undefined) throw new Error('no such file'); return s; }).files;
+  assert.deepEqual(pick(), ['test/a.test.js', 'test/b.test.js']);
+});
+
+test('select: a test that starts the server is a test of the server', () => {
+  const files = {
+    'test/a.test.js': "spawn(process.execPath, ['server.js'], { cwd: ROOT });",
+    'test/b.test.js': "spawn(process.execPath, ['server.js'], { cwd: ROOT });",
+    'server.js': "import './push.js';",
+    'push.js': 'export const push = 1;',
+  };
+  const list = ['test/a.test.js', 'test/b.test.js'];
+  const readFiles = (f) => { const s = files[f]; if (s === undefined) throw new Error('no such file'); return s; };
+  assert.deepEqual(select(['server.js'], list, readFiles).files, ['test/a.test.js', 'test/b.test.js']);
+  // what the server imports directly comes with it
+  assert.deepEqual(select(['push.js'], list, readFiles).files, ['test/a.test.js', 'test/b.test.js']);
 });
 
 test('concurrency: the default is 3, TEST_CONCURRENCY sets it for one run, out of range is ignored', () => {

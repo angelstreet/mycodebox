@@ -65,6 +65,68 @@ const EVERY_RUN = ['test/tmux-reap-guard.test.js'];
 // The same for command-line scripts: a new one is named by no test, and the forced-exit check reads them all.
 const WITH_ANY_SCRIPT = { re: /^(scripts|agent|usage)\//, tests: ['test/forced-exit.test.js'] };
 
+// The modules a file imports, and the paths it names that resolve to a file of the repo. ESM imports carry the extension, so a
+// specifier resolves exactly; a path is a server a test starts or a file it reads.
+const IMPORT_RE = /(?:^|[\n;{}])\s*(?:import|export)\s+(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/g;
+const DYNAMIC_IMPORT_RE = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
+const STRING_RE = /'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`$\n]*)`/g;
+
+const importSpecifiers = (src) => {
+  const out = []; let m;
+  IMPORT_RE.lastIndex = 0; while ((m = IMPORT_RE.exec(src))) out.push(m[1]);
+  DYNAMIC_IMPORT_RE.lastIndex = 0; while ((m = DYNAMIC_IMPORT_RE.exec(src))) out.push(m[1]);
+  return out;
+};
+const quotedStrings = (src) => {
+  const out = []; let m;
+  STRING_RE.lastIndex = 0; while ((m = STRING_RE.exec(src))) out.push(m[1] ?? m[2] ?? m[3] ?? '');
+  return out;
+};
+// The files a name can be: relative to the file that names it (an import is always relative to its file), then to the repo root.
+const candidatesOf = (from, name) => {
+  if (!name || /[\s;|&$><*?'"`]/.test(name)) return [];
+  const dir = path.posix.dirname(from);
+  if (name.startsWith('/')) return [path.posix.normalize(name)];
+  return [path.posix.normalize(path.posix.join(dir, name)), path.posix.normalize(name)].filter((c) => !c.startsWith('..'));
+};
+
+// The files a test depends on: itself, the modules it imports (transitively, through its helpers) and the paths it names (a server it
+// starts, a file it reads) with the modules those import. Matching a plain substring was too wide: a change to server.js picked 104
+// test files and 66 of them only carried the name - a fixture path, a comment, wait-server.js, manager.json carrying manager.js
+// (owner 2026-12-03).
+export function dependenciesOf(test, read, has = (f) => { try { read(f); return true; } catch { return false; } }, cache = new Map()) {
+  // The modules a file imports, transitively. Cached: the server's own module graph is read once for the whole run. The walk stops at
+  // the product's modules: a test's helpers are part of the test, but the modules behind a product module are that module's own
+  // business (the daily full suite covers them).
+  const imported = (rel) => {
+    if (cache.has(rel)) return cache.get(rel);
+    const set = new Set([rel]);
+    cache.set(rel, set);   // a cycle sees the set while it grows
+    if (!rel.startsWith('test/')) return set;
+    let src = ''; try { src = read(rel) || ''; } catch { return set; }
+    for (const spec of importSpecifiers(src)) {
+      for (const c of candidatesOf(rel, spec)) if (has(c)) { for (const d of imported(c)) set.add(d); break; }
+    }
+    return set;
+  };
+  const out = new Set(imported(test));
+  let src = ''; try { src = read(test) || ''; } catch { /* no file */ }
+  // A path a test names is a file it uses: a server it starts or a file it reads. What that file imports directly comes with it (the
+  // server that reads manager.json is a test of the manager), but not the whole graph behind it: that would drag in every test that
+  // starts the server for a change to one module of it.
+  for (const s of quotedStrings(src)) {
+    for (const c of candidatesOf(test, s)) if (has(c)) {
+      out.add(c);
+      let csrc = ''; try { csrc = read(c) || ''; } catch { csrc = ''; }
+      for (const spec of importSpecifiers(csrc)) {
+        for (const d of candidatesOf(c, spec)) if (has(d)) { out.add(d); break; }
+      }
+      break;
+    }
+  }
+  return out;
+}
+
 // changed: repo-relative paths; read(file) -> source; browser: the test/browser/*.py files that exist. -> { full: reason } | { files: [...] }
 export function select(changed, all, read, browser = []) {
   if (!changed) return { full: 'changed paths unknown' };
@@ -80,9 +142,15 @@ export function select(changed, all, read, browser = []) {
   if (picked.size) for (const t of WITH_ANY_TEST) picked.add(t);
   for (const t of EVERY_RUN) if (all.includes(t)) picked.add(t);
   if (changed.some((f) => WITH_ANY_SCRIPT.re.test(f))) for (const t of WITH_ANY_SCRIPT.tests) picked.add(t);
-  // A test covers a file when it names it: ESM imports carry the extension, so `name.js` is precise enough.
-  const needles = [...changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)), ...through].filter((b) => b.length > 3);
-  if (needles.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (needles.some((n) => s.includes(n))) picked.add(t); }
+  // A test covers a file when it uses it: it imports it, or it names the path of a file it starts or reads.
+  const targets = changed.filter((f) => !all.includes(f));
+  if (targets.length) {
+    const cache = new Map();
+    const deps = new Map(all.map((t) => [t, dependenciesOf(t, read, undefined, cache)]));
+    for (const t of all) if (!picked.has(t) && targets.some((f) => deps.get(t).has(f))) picked.add(t);
+  }
+  // The browser files are Python: a test names them, it does not import them.
+  if (through.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (through.some((n) => s.includes(n))) picked.add(t); }
   return { files: all.filter((t) => picked.has(t)) };
 }
 
