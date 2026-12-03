@@ -259,7 +259,7 @@ import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
-import { headlessResizeRefused, headlessLayoutRefused, footerInfo, opencodeModelOfArgs, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
+import { headlessResizeRefused, headlessLayoutRefused, footerInfo, footerModelOf, opencodeModelOfArgs, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
@@ -2914,7 +2914,11 @@ async function pollOnce() {
     const foot = offline ? { contextLeft: null, model: null } : footerInfo(plain.filter((l) => l.trim()));
     if (isAgent) {
       if (foot.contextLeft != null) t.contextLeft = foot.contextLeft;
-      if (foot.model) t.model = foot.model;
+      // The label: Claude Code's own footer (exact, follows /model) > the model picked at creation > a loose pane guess (sessions started elsewhere).
+      const own = footerModelOf(plain);
+      if (own) t.model = own.replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ');
+      else if (sessionMeta.startModel(s.name)) t.model = sessionMeta.startModel(s.name);
+      else if (foot.model) t.model = foot.model;
       else if (ag?.agent === 'opencode' && ag.args) {
         const m = opencodeModelOfArgs(ag.args);
         if (m) t.model = m;
@@ -3331,6 +3335,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   sessionMeta.sync([real]);   // a new session starts at P2 (or the chosen priority), not paused
   if (priority) sessionMeta.set(real, { priority });
   // The dashboard create path is always owner-started: the owner clicked the button.
+  if (chosen) sessionMeta.setStartModel(real, chosen);   // the dock label starts from what was picked, not from the pane
   try { sessionMeta.setStartedBy(real, 'owner'); } catch (e) { console.error('[createSession] setStartedBy', e.message); }
   latest = null;
   } finally { historyStarting.delete(real); }

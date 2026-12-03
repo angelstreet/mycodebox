@@ -236,6 +236,7 @@ export function footerInfo(lines) {
   if (m) contextLeft = Number(m[1]);
   const own = footerModelOf(lines);   // Claude Code's own footer line, found even when subagent lines push it out of the last 12
   m = own ? [own, own] : foot.match(/✦\s*([A-Za-z][\w.-]*)/) || foot.match(/\b(gpt-[\w.-]+)/i) || foot.match(/\b((?:opus|sonnet|haiku|fable)(?:[ -]\d+(?:[.-]\d+)?)?)/i) || foot.match(/\b([a-z][a-z0-9-]*\/(?:[a-z0-9]+(?:[-._+/][a-z0-9]+)*)(?::free)?)\b/i);
+  if (m && /\.(?:[cm]?[jt]sx?|json|md|py|css|html?|sh|ya?ml|txt|log)$/i.test(m[1])) m = null;   // a file path ("public/app.js") is not a model id
   if (m) model = m[1].includes('/') ? m[1] : m[1].replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ');
   return { contextLeft, model };
 }

@@ -38,6 +38,10 @@ export function createSessionMeta({ file, now = Date.now } = {}) {
     priority: (name) => (isPriority(data[name]?.priority) ? data[name].priority : DEFAULT_PRIORITY),
     isPaused: (name) => !!data[name]?.paused,
     held: (name) => data[name]?.held || null,
+    // The model picked when the session was created (owner 2026-12-03): the dock shows it instead of re-reading the pane on every poll.
+    // Only Claude Code's own footer line (a /model change) overrides it. null for sessions started elsewhere (cbsession).
+    startModel: (name) => (typeof data[name]?.startModel === 'string' && data[name].startModel ? data[name].startModel : null),
+    setStartModel(name, model) { const v = typeof model === 'string' ? model.trim() : ''; if (!v) return; const e = entry(name); if (e.startModel !== v) { e.startModel = v; save(); } },
     setHeld(name, held) { const e = entry(name); if (held) e.held = held; else delete e.held; save(); },
     pausedAt: (name) => (data[name]?.paused ? data[name].pausedAt || null : null),
     // Who started this session: 'owner' (dashboard create) | 'cbsession' (a terminal run) | '<tmux session>' (started by
