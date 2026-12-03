@@ -1628,3 +1628,5 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **A refused wake ends instead of retrying for ten minutes (2026-12-03, suggestion 4)** — a pane that refuses the text (no agent pane, a script-driven pane) was retried every 20 s with no end: 27 refusals over 8.5 minutes for one wake. The sweep counts a refusal now (a session that is merely busy is not a refusal), so the second refusal ends the wake in a give-up and the manager is told at once. Code: `pending-wakes.js`; test: `test/pending-wakes.test.js`; doc: `docs/REFERENCE.md` · area: harness
 
+- **The disk: 33 stale worktrees gone, 7.74 GB free (2026-12-03, suggestion 5)** — the lane never removed a merged worktree of the dashboard's own repository (it kept every one with the reason "is the live checkout"), so the pile grew to dozens of trees. That is fixed, and the reviewed prune plan removed the 33 worktrees it had left (all merged, clean, idle and unused; 29 local branches with them): the disk went from 84% to 79%. Doc: `docs/CODEBOX-STORAGE.md`, `docs/REFERENCE.md` · area: harness
+
