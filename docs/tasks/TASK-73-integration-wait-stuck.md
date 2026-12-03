@@ -158,6 +158,10 @@ session's last sentence — the very line that keeps saying "waiting". The note 
 server scans the texts the board shows (the reported wait, the turn's line, the pane's last message, the closing text) in that
 order, so the note is about the request the card names.
 
+**What the render check found (2026-12-03, the same day).** The note sat at the end of the row's claim, and the claim is cut
+with an ellipsis: on a long line the truth was cut away with it, and the card looked exactly as before. The claim and the truth
+are two pieces of the row now — the claim still ends with an ellipsis, the truth stands next to it and is never truncated.
+
 ## How to measure it yourself
 
 ```sh
