@@ -78,7 +78,7 @@ Reviews: R4-1..3 Fable APPROVE (2 rounds); R4-4a Opus APPROVE (3 rounds); bench2
 | Unit and integration suite, Node 23.6.0 | `npm test` with a temporary `GHOSTY_STATE_DIR` | **PASS** 1716/1716, exit 0 |
 | Same, Node 24.21.0 | same | **PASS** 1716/1716, exit 0 |
 | Reporter plugin suite | `env -i PATH=… HOME LANG GHOSTY_STATE_DIR=$(mktemp -d) claude plugin test claude-plugin/ghosty-reporter` (Claude Code 2.1.296, mock tests) | **PASS** 25/25, exit 0 |
-| Acceptance matrix | `PLAYWRIGHT_CORE=<dir> node scripts/v2-acceptance.js` | **PASS** 54/54 rows (T01–T40, GL01–GL14), 1717/1717 tests, 138/138 test files (`dirty: true` in the results: only uncommitted documentation edits, this file, were in the tree); see [ACCEPTANCE.md](docs/v2/ACCEPTANCE.md) and [acceptance-results.json](docs/v2/acceptance-results.json) |
+| Acceptance matrix | `PLAYWRIGHT_CORE=<dir> node scripts/v2-acceptance.js` | **PASS** 54/54 rows (T01–T40, GL01–GL14), 1717/1717 tests, 138/138 test files (`dirty: true` in the results: only uncommitted documentation edits, this file, were in the tree); see ACCEPTANCE.md and [acceptance-results.json](docs/v2/acceptance-results.json) |
 | T20 browser check | `PLAYWRIGHT_CORE=<dir> node scripts/v2-ui-check.js` | **PASS** 39/39 (details below) |
 | Leak scan | `LEAK_SCAN_EXTRA=<private denylist> node scripts/leak-scan.js origin/v2/integration..HEAD`, plus a whole-tree tailnet scan | **PASS**, clean on every commit pushed |
 

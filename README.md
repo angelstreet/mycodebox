@@ -121,7 +121,7 @@ How one V2 task is meant to run:
 | Integration (task branch push, merge approval) | Wired with `GHOSTY_V2=1` | Pushes only the task's own `v2/task/<id>` branch, and only when `GHOSTY_V2_PUSH_REMOTE` is set. Merges stay an SHA-bound owner approval; the server never merges or deploys. The full queue/CI-gate controller stays a module. |
 | `/api/v2/tasks` routes and the **V2 tasks** view | In code and tests; browser-checked on synthetic data | Needs `GHOSTY_V2=1`. See [V2 task board](docs/USAGE.md#v2-task-board-opt-in). |
 | Scoring report (`scripts/v2-score.js`) | In code and tests | Read-only. Feeding it to the router is manual. See [scoring](docs/v2/SCORING.md). |
-| End-to-end acceptance T01 to T40, GL01 to GL14 | 54 of 54 rows PASS (`scripts/v2-acceptance.js`) | Deterministic E2E on fake runtimes and real git; see [acceptance matrix](docs/v2/ACCEPTANCE.md). One live smoke per installed runtime (OpenCode not installed). |
+| End-to-end acceptance T01 to T40, GL01 to GL14 | 54 of 54 rows PASS (`scripts/v2-acceptance.js`) | Deterministic E2E on fake runtimes and real git; see acceptance matrix. One live smoke per installed runtime (OpenCode not installed). |
 | Manager decisions for merge, push, deploy and the recommended option | Shipped (rounds 7, 8) | The manager answers them after an evaluation, records each one and shows it under "Decided for you"; the session does the work, the deploy runner runs deploys. See [goals](docs/GOAL.md). |
 | Voice mode (spoken needs-you queue, spoken answers, spoken digest) | In code and tests; phone checks manual | See [voice](docs/VOICE.md). |
 | Live routing for the manager | **Planned** | Not available. The V2 loop routes its own tasks; the manager's router stays shadow. |
@@ -174,7 +174,7 @@ Use a throwaway state directory for a trial. The server also discovers your tmux
 ### Tests
 
 The matrix of what ran, with commands and results, is [V2_VERIFICATION.md](V2_VERIFICATION.md); the V2 scenarios T01 to
-T40 and GL01 to GL14 are listed in the [task plan](docs/tasks/v2/MYCODEBOXV2_AGENT_TASK.md). Run the suite with
+T40 and GL01 to GL14 are listed in the task plan. Run the suite with
 `GHOSTY_STATE_DIR="$(mktemp -d)" npm test`. The optional browser check is
 `PLAYWRIGHT_CORE=<path> node scripts/v2-ui-check.js` (it skips when unset). To contribute, follow [AGENTS.md](AGENTS.md).
 
