@@ -11,6 +11,8 @@
 //
 // Pure HTML over the same payloads the sheet reads (/api/quota, /api/api-credit), so it is unit tested in node like
 // usage-view.js. No DOM, no fetch.
+import { qLevel } from './quota-level.js';
+
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // The providers the plans belong to, in the order they are read. claude/codex/minimax are the three the quota poll
@@ -25,7 +27,6 @@ const PROVIDER_OF = { claude: 'anthropic', codex: 'openai', minimax: 'minimax' }
 const PRODUCT = { claude: 'Claude Max', codex: 'ChatGPT Plus', minimax: 'MiniMax Token Plan' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-export const qLevel = (p) => (p == null ? 'na' : p >= 95 ? 'crit' : p >= 80 ? 'warn' : 'ok');
 export const usd = (v) => (v == null ? '?' : `${v < 0 ? '-' : ''}$${Math.abs(Number(v)).toFixed(2)}`);
 
 // "Thu 3 Dec 15:00" -- fixed format, so the sheet reads the same everywhere.

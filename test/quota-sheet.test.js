@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quotaSheetHtml, qLevel, usd, when, rel, monthName, dayText, esc, PROVIDERS } from '../public/quota-sheet.js';
+import { readFileSync } from 'node:fs';
+import { quotaSheetHtml, usd, when, rel, monthName, dayText, esc, PROVIDERS } from '../public/quota-sheet.js';
+import { qLevel } from '../public/quota-level.js';
 
 // The quota sheet (owner 2026-12-02): one section per provider, subscription apart from API.
 // It renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
@@ -199,4 +201,17 @@ test('an org with a known spend but no percentage is not greyed out', () => {
   const html = quotaSheetHtml({ quota: quota(), apiCredit: c, now: NOW });
   assert.match(html, /qsrow ok">\s*<span class="qsrow-n">spent/);
   assert.doesNotMatch(html, /qsrow na">\s*<span class="qsrow-n">spent/);
+});
+
+// ---------- suggestion 3: the thresholds live once (public/quota-level.js) ----------
+
+test('the thresholds live in one file, not in the bar and the sheet', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const sheetSrc = readFileSync(new URL('../public/quota-sheet.js', import.meta.url), 'utf8');
+  // neither file defines a level of its own any more
+  assert.doesNotMatch(app, /const qLevel\s*=/);
+  assert.doesNotMatch(sheetSrc, /const qLevel\s*=/);
+  // and both read the same one
+  assert.match(app, /import \{ qLevel[^}]*\} from '\/quota-level\.js'/);
+  assert.match(sheetSrc, /import \{ qLevel[^}]*\} from '\.\/quota-level\.js'/);
 });

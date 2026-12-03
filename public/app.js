@@ -22,6 +22,7 @@ import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, cred
 import { apiCreditChips } from '/anthropic-chips.js';
 import { runpodChip, fullPlanChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
+import { qLevel } from '/quota-level.js';
 import { needsDetail, needsDetailHtml } from '/needs-detail.js';
 import { createRefusal } from '/new-session-error.js';
 import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
@@ -3928,7 +3929,7 @@ async function cyclePriority(n) {
 }
 
 // Quota row: one group per plan, "CODEX 2% 5h 32% wk". Amber >= 80 %, red >= 95 %.
-const qLevel = (p) => (p == null ? 'na' : p >= 95 ? 'crit' : p >= 80 ? 'warn' : 'ok');
+// The thresholds live in /quota-level.js, shared with the quota sheet: one copy, so the bar and the sheet agree.
 const winShort = (n) => (n === 'week' ? 'wk' : n === 'month' ? 'mo' : n);
 function onQuota(q) {
   state.quota = q;
