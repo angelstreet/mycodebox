@@ -9,6 +9,8 @@
 import { fileURLToPath } from 'node:url';
 
 export const OPENCODE_PROVIDER = 'opencode-go';
+// Nemotron is not on the Go plan: it runs on OpenCode's own free tier (provider 'opencode'), a second, whitelisted provider.
+export const OPENCODE_FREE_PROVIDER = 'opencode';
 
 // The dashboard ids, unchanged since the OpenRouter era: the picker shows the same names, the ':free' suffix still
 // marks the cheap flash models of the plan, and a saved selection keeps working.
@@ -18,6 +20,7 @@ export const OPENCODE_MODELS = [
   'z-ai/glm-5.3-flash:free',
   'z-ai/glm-5.3-flash',
   'z-ai/glm-5.4',
+  'nvidia/nemotron-3.5-super-vl:free',
 ];
 
 // The model of the Go plan a dashboard id runs on.
@@ -27,21 +30,22 @@ const GO_MODELS = {
   'z-ai/glm-5.3-flash:free': 'opencode-go/glm-5.3-flash',
   'z-ai/glm-5.3-flash': 'opencode-go/glm-5.3-flash',
   'z-ai/glm-5.4': 'opencode-go/glm-5.4',
+  'nvidia/nemotron-3.5-super-vl:free': 'opencode/nemotron-3.5-super-vl-free',
 };
 
 // The ids of the earlier Go deployment and of the OpenRouter era, still in saved selections and in old panes: they
-// resolve to their Go equivalent. Nemotron left the plan (the Go plan has no nemotron): it falls back to the default.
+// resolve to their Go equivalent. Nemotron is back in the list, on the free tier.
 const LEGACY_MODELS = {
   'opencode-go/deepseek-v4.1-flash:free': 'opencode-go/deepseek-v4.1-flash',
   'opencode-go/glm-5.3-flash:free': 'opencode-go/glm-5.3-flash',
   'opencode-go/glm-5.4': 'opencode-go/glm-5.4',
-  'nvidia/nemotron-3.5-super-vl:free': 'opencode-go/deepseek-v4.1-flash',
+  'opencode/nemotron-3.5-super-vl-free': 'opencode/nemotron-3.5-super-vl-free',
   'opencode/deepseek-v4.1-flash-free': 'opencode-go/deepseek-v4.1-flash',
   'openrouter/deepseek/deepseek-v4.1-flash:free': 'opencode-go/deepseek-v4.1-flash',
   'openrouter/deepseek/deepseek-v4.1-flash': 'opencode-go/deepseek-v4.1-flash',
   'openrouter/z-ai/glm-5.3-flash:free': 'opencode-go/glm-5.3-flash',
   'openrouter/z-ai/glm-5.3-flash': 'opencode-go/glm-5.3-flash',
-  'openrouter/nvidia/nemotron-3.5-super-vl:free': 'opencode-go/deepseek-v4.1-flash',
+  'openrouter/nvidia/nemotron-3.5-super-vl:free': 'opencode/nemotron-3.5-super-vl-free',
 };
 
 // The provider id a dashboard model runs on: 'opencode-go/<model>'. A legacy id keeps its Go equivalent.
@@ -53,7 +57,8 @@ export const opencodeModel = (model) => {
 };
 
 // The model names of the plan, without the provider prefix: the whitelist of the config, and the test of a resolved id.
-const goNames = (models) => [...new Set(models.map((m) => opencodeModel(m)).map((id) => id.slice(id.indexOf('/') + 1)))];
+const namesOf = (models, provider) => [...new Set(models.map((m) => opencodeModel(m)).filter((id) => id.startsWith(`${provider}/`)).map((id) => id.slice(provider.length + 1)))];
+const goNames = (models) => namesOf(models, OPENCODE_PROVIDER);
 
 // The model a request runs on, or null when the id is not one of ours: a listed id, a legacy id or a resolved id.
 export function resolveOpencodeModel(model) {
@@ -62,12 +67,13 @@ export function resolveOpencodeModel(model) {
   if (OPENCODE_MODELS.includes(id)) return opencodeModel(id);
   if (LEGACY_MODELS[id]) return LEGACY_MODELS[id];
   const name = id.startsWith(`${OPENCODE_PROVIDER}/`) ? id.slice(OPENCODE_PROVIDER.length + 1) : '';
-  return goNames(OPENCODE_MODELS).includes(name) ? id : null;
+  if (goNames(OPENCODE_MODELS).includes(name)) return id;
+  return namesOf(OPENCODE_MODELS, OPENCODE_FREE_PROVIDER).includes(id.slice(OPENCODE_FREE_PROVIDER.length + 1)) && id.startsWith(`${OPENCODE_FREE_PROVIDER}/`) ? id : null;
 }
 
 export const opencodeConfig = (models = OPENCODE_MODELS, { whitelist = true } = {}) => ({
   $schema: 'https://opencode.ai/config.json',
-  enabled_providers: [OPENCODE_PROVIDER],
+  enabled_providers: [OPENCODE_PROVIDER, ...(namesOf(models, OPENCODE_FREE_PROVIDER).length ? [OPENCODE_FREE_PROVIDER] : [])],
   model: opencodeModel(models[0]),
   small_model: opencodeModel(models[0]),
   share: 'disabled',
@@ -75,7 +81,10 @@ export const opencodeConfig = (models = OPENCODE_MODELS, { whitelist = true } = 
   permission: 'allow', // All tools, including external directories and future permission types.
   // The whitelist is the limit on what a dashboard session may call. A shell session of the owner's own
   // (`cbsession -p opencode`) picks its model itself: `node opencode-config.js --no-whitelist` leaves it open.
-  ...(whitelist ? { provider: { [OPENCODE_PROVIDER]: { whitelist: goNames(models) } } } : {}),
+  ...(whitelist ? { provider: {
+    [OPENCODE_PROVIDER]: { whitelist: goNames(models) },
+    ...(namesOf(models, OPENCODE_FREE_PROVIDER).length ? { [OPENCODE_FREE_PROVIDER]: { whitelist: namesOf(models, OPENCODE_FREE_PROVIDER) } } : {}),
+  } } : {}),
 });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
