@@ -34,13 +34,18 @@ export function laneDetail(st) {
   return { label: 'Its integration', text: `${l.id}: ${WORDS[l.state] || l.state}${at(l)}${branch}` };
 }
 // Pure: the lane state of the first integration named in the given texts. `brief(id)` looks the request up (the lane, in memory).
+// Every id in a text is tried, not only the first: a text may name a colleague's request before its own.
 export function waitLaneOf(texts, brief) {
   const list = Array.isArray(texts) ? texts : [texts];
   for (const t of list) {
-    const m = WAIT_INT_ID.exec(String(t || ''));
-    if (!m) continue;
-    const b = brief(m[0]);
-    if (b) return b;
+    const text = String(t || '');
+    if (!text) continue;
+    const re = new RegExp(WAIT_INT_ID.source, 'gi');
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      const b = brief(m[0]);
+      if (b) return b;
+    }
   }
   return null;
 }
