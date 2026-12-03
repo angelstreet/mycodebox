@@ -866,8 +866,8 @@ function footerInfo(lines) {
   let m = foot.match(/Context (\d+)% left/i) || foot.match(/(\d+)%\s+context left/i) || foot.match(/Context left until auto-compact:\s*(\d+)%/i) || foot.match(/auto-compact[^\n]*?(\d+)%/i);
   if (m) contextLeft = Number(m[1]);
   const own = footerModelOf(lines);   // Claude Code's own footer line, found even when subagent lines push it out of the last 12
-  m = own ? [own, own] : foot.match(/✦\s*([A-Za-z][\w.-]*)/) || foot.match(/\b(gpt-[\w.-]+)/i) || foot.match(/\b((?:opus|sonnet|haiku|fable)(?:[ -]\d+(?:[.-]\d+)?)?)/i);
-  if (m) model = m[1].replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ');
+  m = own ? [own, own] : foot.match(/✦\s*([A-Za-z][\w.-]*)/) || foot.match(/\b(gpt-[\w.-]+)/i) || foot.match(/\b((?:opus|sonnet|haiku|fable)(?:[ -]\d+(?:[.-]\d+)?)?)/i) || foot.match(/\b([a-z][a-z0-9-]*\/[a-z0-9]+(?:[-._+][a-z0-9]+)*(?::free)?)\b/i);
+  if (m) model = m[1].includes('/') ? m[1] : m[1].replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ');
   return { contextLeft, model };
 }
 

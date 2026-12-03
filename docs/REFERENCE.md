@@ -4551,9 +4551,15 @@ The Claude footer's shell count is also read as part of a list (`1 shell, 1 moni
 
 ## OpenCode sessions (owner 2026-12-01)
 
-`opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it reads `OPENROUTER_API_KEY`, else `OPENCODE_API_KEY` (from the environment, else `GHOSTY_ENV_FILE`, default the live checkout's `.env`), so the key is never on a command line, and passes the
-config of `opencode-config.js` in `OPENCODE_CONFIG_CONTENT`. That config enables only OpenRouter, whitelists four `:free` models
-from four providers (`OPENCODE_MODELS`; the first is preselected and is also `small_model`), turns sharing and updates off and
+Dashboard launches and `cbsession -p opencode` set `permission: "allow"` through `OPENCODE_CONFIG_CONTENT` (owner 2026-12-03). This allows every tool permission, including access outside the session folder, without an approval prompt. Reopen existing sessions to pick up the launch setting.
+
+`opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it reads `OPENROUTER_API_KEY` and
+`OPENCODE_API_KEY` independently (from the environment, else `GHOSTY_ENV_FILE`, default the live checkout's `.env`).
+Each key stays with its own provider and never appears on a command line. The launcher passes the config of
+`opencode-config.js` in `OPENCODE_CONFIG_CONTENT`. DeepSeek V4.1 Flash uses the OpenCode free model ID;
+the remaining selections use OpenRouter. Dashboard model IDs remain compatible with saved selections; `opencodeModel` resolves
+actual provider IDs. Both providers have explicit free-model whitelists. The first is preselected and also `small_model`.
+The config turns sharing and updates off and
 allows edit, bash, web fetch and outside folders without a prompt, like the other dashboard agents. `launchArgs` answers 400 for any
 other model. `OPENCODE_DISABLE_CLAUDE_CODE=1` keeps OpenCode from reading `CLAUDE.md`: free providers may keep what is sent.
 An `AGENT_CMD_OPENCODE` override gets no default model. `opencode run` counts as a script, not an agent pane.

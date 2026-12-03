@@ -59,7 +59,7 @@ export function addLine(st, line) {
   }
   for (const b of blocks(o.message?.content)) {
     if (b.type === 'text') {
-      if (o.type === 'user') { addPrompt(st, b.text, at); addText(st, strip(b.text), at, { files: false }); }
+      if (o.type === 'user') { addPrompt(st, b.text, at); addText(st, strip(b.text), at); }
       else if (o.type === 'assistant') {
         addText(st, strip(b.text), at);
         const sum = summaryOf(b.text);   // the latest turn that ended with one: shown while the next reply is still being written

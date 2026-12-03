@@ -16,7 +16,7 @@ const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 export const lastDays = (n, now = Date.now()) => Array.from({ length: n }, (_, i) => dayOf(now - (n - 1 - i) * DAY_MS));
 
 // The flat subscriptions behind the API-equivalent numbers, so a cost can be read against what it is actually paid for.
-const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month' };
+const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
 const PROVIDER = { claude: 'Anthropic', codex: 'OpenAI', minimax: 'MiniMax', other: '' };
 const PAL = ['#c678dd', '#f5b942', '#ef8a52', '#5aa9e6', '#6ed1c0'];
 const OTHER_C = '#8a8d96';
@@ -33,6 +33,12 @@ export const usdCell = (c, partial = false) => (c == null
   : `${esc(fmtUsd(c))}${partial ? '<sup class="uvp" title="only some turns had a list price: lower bound">~</sup>' : ''}`);
 
 const topEntries = (map, n = Infinity) => [...Object.entries(map || {})].map(([name, e]) => ({ name, ...e })).sort(byTok).slice(0, n);
+
+// Collapsible section chrome: a section key tracked in ui.open (persisted to ghosty.usageOpen).
+// Default open; clicking the header toggles. sectionEnd closes the .uv-sec-body + </section>.
+const sectionStart = (key, title, dim, isOpen) =>
+  `<section class="uv-sec${isOpen ? '' : ' collapsed'}"><h2 data-section="${key}" aria-expanded="${isOpen}"><span class="uch${isOpen ? ' on' : ''}"></span>${esc(title)}${dim ? `<span class="dim">${esc(dim)}</span>` : ''}</h2><div class="uv-sec-body">`;
+const sectionEnd = () => '</div></section>';
 
 // group session rows by one key, summing tokens and cost the same way the sheet does (null cost when every row is unpriced)
 function groupRows(rows, key) {
@@ -181,6 +187,7 @@ function planLine(score) {
 // ---------- spend by agent: a table with real columns, so in/out/cr/cw stop hiding behind a toggle ----------
 
 export function agentsHtml(u, tab, rows, ui) {
+  const isOpen = (ui.open?.has('models') ?? true);
   const src = tab === 'today' ? u.today : u;
   const narrowed = !!(ui.f.project || ui.f.q);
   const agents = (narrowed ? groupRows(rows, 'agent') : topEntries(src?.perAgent).filter((a) => !ui.f.agent || a.name === ui.f.agent)).sort(byTok);
@@ -204,7 +211,39 @@ export function agentsHtml(u, tab, rows, ui) {
     </div>`;
   }).join('') || '<div class="uv-note dim">no agent matches</div>';
 
-  return `<section class="uv-sec"><h2>Per Models <span class="dim">by agent, then model</span></h2>${head}${body}</section>`;
+  return `${sectionStart('models', 'Per Models', 'by agent, then model', isOpen)}${head}${body}${sectionEnd()}`;
+}
+
+// ---------- providers: roll up per-model usage by provider (Anthropic / OpenAI / MiniMax / other) ----------
+
+export function providersHtml(u, tab, rows, ui) {
+  const isOpen = (ui.open?.has('providers') ?? true);
+  const src = tab === 'today' ? u.today : u;
+  const byProv = new Map();
+  for (const m of topEntries(src?.perModel)) {
+    const prov = m.agent || modelAgent(m.name);
+    const g = byProv.get(prov) || { name: prov, total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 0, unpriced: 0, models: 0 };
+    g.total += m.total; g.input += m.input; g.output += m.output;
+    g.cache_read += m.cache_read; g.cache_creation += m.cache_creation;
+    g.unpriced += num(m.unpriced);
+    g.cost = g.cost == null || m.cost == null ? null : g.cost + m.cost;
+    g.models++;
+    byProv.set(prov, g);
+  }
+  const list = [...byProv.values()].sort((a, b) => b.total - a.total || ((b.cost ?? -1) - (a.cost ?? -1)));
+  const head = `<div class="uv-th"><span>Provider</span><span class="uv-c">Tokens</span><span class="uv-c">in</span><span class="uv-c">out</span><span class="uv-c">cache r</span><span class="uv-c">cache w</span><span class="uv-c">models</span><span class="uv-c">API-equiv.</span></div>`;
+  const body = list.map((p) => {
+    const cost = costOrNull({ cost: p.cost, unpriced: p.unpriced });
+    const label = p.name === 'other' ? 'Other' : (PROVIDER[p.name] || p.name);
+    return `<div class="uv-tr"><div class="uv-td uv-name"><b>${esc(label)}</b><span class="dim">${p.models} model${p.models > 1 ? 's' : ''}</span></div>
+      <div class="uv-td uv-c" data-l="tokens"><b class="tk">${esc(fmtTok(p.total))}</b></div>
+      <div class="uv-td uv-c dim" data-l="in">${esc(fmtTok(p.input))}</div>
+      <div class="uv-td uv-c dim" data-l="out">${esc(fmtTok(p.output))}</div>
+      <div class="uv-td uv-c dim" data-l="cache r">${esc(fmtTok(p.cache_read))}</div>
+      <div class="uv-td uv-c dim" data-l="cache w">${esc(fmtTok(p.cache_creation))}</div>
+      <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, p.unpriced > 0 && cost !== 0)}</div></div>`;
+  }).join('') || '<div class="uv-note dim">no provider data</div>';
+  return `${sectionStart('providers', 'Per Providers', 'by model provider', isOpen)}${head}${body}${sectionEnd()}`;
 }
 
 // ---------- charts: over time (stacked, click a day) ----------
@@ -273,6 +312,7 @@ export function trendHtml(u) {
 // ---------- projects and sessions: one row per thing, expandable, clickable to the live session ----------
 
 export function projectsHtml(u, tab, rows, ui) {
+  const isOpen = (ui.open?.has('projects') ?? true);
   const src = tab === 'today' ? u.today : u;
   const list = (ui.f.agent || ui.f.q ? groupRows(rows, 'project') : topEntries(src?.perProject)).filter((p) => !ui.f.project || p.name === ui.f.project).sort(byTok).slice(0, 25);
   const grand = list.reduce((s, p) => s + num(p.total), 0);
@@ -282,7 +322,7 @@ export function projectsHtml(u, tab, rows, ui) {
       <div class="uv-bar"><i style="width:${pct.toFixed(1)}%;background:${PAL[Math.min(PAL.length - 1, Math.floor(pct / 20))]}"></i></div>
       <div class="uv-prs">${tokLine(p)}</div></div>`;
   }).join('') || '<div class="uv-note dim">no project matches</div>';
-  return `<section class="uv-sec"><h2>Per Projects <span class="dim">${esc(fmtTok(grand))} across ${list.length}</span></h2>${body}</section>`;
+  return `${sectionStart('projects', 'Per Projects', `${esc(fmtTok(grand))} across ${list.length}`, isOpen)}${body}</section>`;
 }
 
 export function sessionsHtml(rows, ui, live) {
@@ -303,7 +343,8 @@ export function sessionsHtml(rows, ui, live) {
 
 // ---------- quota: kept, but full width instead of a collapsed strip ----------
 
-export function quotaHtml(quota, jev) {
+export function quotaHtml(quota, jev, ui = {}) {
+  const isOpen = (ui.open?.has('quota') ?? true);
   const plans = quota?.plans || [];
   const body = plans.map((p) => {
     const head = `<div class="uv-qh"><i class="adot ${esc(p.plan)}"></i><b>${esc(p.label || p.plan)}</b><span class="grow"></span><span class="dim">${esc((SUBSCRIPTION[p.plan] || '').replace(/\s*\d+\s*EUR\/month/i, ''))}</span></div>`;
@@ -321,7 +362,7 @@ export function quotaHtml(quota, jev) {
   // /api/jev-ai `credits` is credits.js's reading, not a number (it showed as "[object Object]"); no reading = no row
   const balance = jev?.credits?.ok ? jev.credits.balance : null;
   const creditRow = balance == null ? '' : `<div class="uv-plan"><div class="uv-qh"><b>Jev credits</b><span class="grow"></span><b>${balance < 0 ? '-' : ''}${esc(fmtUsd(Math.abs(balance)))}</b></div><div class="uv-note dim">OpenRouter budget behind the manager's Jev calls</div></div>`;
-  return `<section class="uv-sec"><h2>Quota &amp; pace</h2>${body}${creditRow}</section>`;
+  return `${sectionStart('quota', 'Per Quota', null, isOpen)}${body}${creditRow}</section>`;
 }
 
 
@@ -409,8 +450,9 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   else bodyHtml = tilesHtml(usage, tab, score, rows)
     + (tab === 'today' && score ? qualityHtml(score) : '')
     + agentsHtml(usage, tab, rows, ui)
+    + providersHtml(usage, tab, rows, ui)
     + projectsHtml(usage, tab, rows, ui)
-    + quotaHtml(quota, jev);
+    + quotaHtml(quota, jev, ui);
 
   return `<div class="uv-root">${head}${staleWriterHtml(usage)}${filters}<div class="uv-body">${bodyHtml}</div></div>`;
 }

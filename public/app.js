@@ -1992,6 +1992,7 @@ function applyRes() {
   document.body.classList.toggle('res-hidden', state.resHidden);
   const t = $('#resToggle');
   if (t) { t.innerHTML = icon(state.resHidden ? 'chevron-right' : 'chevron-left', 16); t.title = state.resHidden ? 'Show the codebox resources (CPU, RAM, quota)' : 'Hide the codebox resources (CPU, RAM, quota) and show the workspace filter'; }
+  syncTitle();
 }
 // One toggle for both rows under the bar, the filter chips (#quickRow) and the status tiles (#alertRow), owner 2026-11-29: "one with both
 // collapse expand is enough". Folded: the bar's own counts (the red needs-you chip) stay; remembered per browser
@@ -2030,17 +2031,16 @@ function renderActiveFilters() {
   ];
   const html = items.map(([g, v, l]) => `<button class="afc" data-g="${g}" data-v="${escapeHtml(v)}" title="Remove this filter">${l}<span class="x" aria-hidden="true">\u00d7</span></button>`).join('');
   // QF-13 — the top row now carries the only "clear every filter" affordance. The button
-  // is shown as soon as ANY filter is on (not only at 3+ chips) and the literal label is
-  // "clear all clear ×" per the user's wording: the leading "clear all" tells what it
-  // does, the trailing "clear" emphasises the action. A "X/Y" indicator sits next to the
-  // button so the user sees how many sessions the current filter set lets through; both
-  // vanish when no filter is active (showing "33/33" or "0/33" would be noise).
+  // is shown as soon as ANY filter is on (not only at 3+ chips) and the label is "clear ×".
+  // A "X/Y" indicator sits next to the button so the user sees how many sessions the current
+  // filter set lets through; both vanish when no filter is active (showing "33/33" or "0/33"
+  // would be noise).
   const visible = byUrgency(visibleSessions()).length;
   const total = state.sessions.length;
   const indicator = items.length > 0 ? `<span class="afcount" title="visible sessions / total">${visible}/${total}</span>` : '';
-  const full = items.length > 0
-    ? `${html}<button class="afclear" title="Clear every filter (status, project, agent, tasks)">clear all clear \u00d7</button>${indicator}`
-    : html;
+    const full = items.length > 0
+      ? `${html}<button class="afclear" title="Clear every filter (status, project, agent, tasks)">clear \u00d7</button>${indicator}`
+      : html;
   if (host.dataset.h === full) return;
   host.dataset.h = full; host.innerHTML = full;
   host.querySelector('.afclear')?.addEventListener('click', clearAllFilters);
@@ -3707,7 +3707,20 @@ function tickClock() {
 // ---------- focus ----------
 // title: "codebox" on the overview (grid / board), the session name only on a single card
 function syncTitle() {
-  els.appTitle.textContent = state.mode === 'card' && state.active && phoneView.matches ? displayName(state.active) : 'mycodebox';
+  if (state.mode === 'card' && state.active && phoneView.matches) {
+    els.appTitle.textContent = displayName(state.active);
+    els.appTitle.classList.remove('app-logo');
+    return;
+  }
+  // resources expanded: compact gold asterisk logo (topbar has less space); collapsed: full label
+  if (document.body.classList.contains('res-hidden')) {
+    els.appTitle.classList.remove('app-logo');
+    els.appTitle.textContent = 'mycodebox';
+  } else {
+    els.appTitle.textContent = '';
+    els.appTitle.classList.add('app-logo');
+    els.appTitle.innerHTML = icon('asterisk', 16);
+  }
 }
 function focusSession(name) {
   if (!name) return;
@@ -4377,7 +4390,7 @@ document.getElementById('decisionsBtn').onclick = openDecisions;
 }
 
 // ---------- usage view (TASK-44 phase 3): API-equivalent cost, never money spent ----------
-const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month' };
+const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
 const usd = (c, unit = '') => (c == null ? '<span class="dim" title="unpriced: no list price for this model">&mdash;</span>' : escapeHtml(fmtUsd(c)) + unit);
 const tokLine = (e, ioOnly = false) => `<span class="ut">in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}${ioOnly ? '' : ` &middot; cache r ${fmtTok(e.cache_read ?? e.cr)} &middot; cache w ${fmtTok(e.cache_creation ?? e.cw)}`}</span>`;
 function quotaOfAgent(a) {
@@ -4703,6 +4716,7 @@ async function openUsagePage() {
       selDay: null,
       f: { agent: '', project: '', q: '' },
       openAgents: new Set(),
+      open: new Set(lsGet('ghosty.usageOpen', ['models', 'providers', 'projects', 'quota'])),
     };
     let tab = lsGet('ghosty.usageTab', 'today') === '14d' ? '14d' : 'today';
     const v = { usage: null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false };
@@ -4710,6 +4724,8 @@ async function openUsagePage() {
     const live = (name) => !!state.status?.[name];
     const rows = () => (v.usage ? sessionRows(v.usage, tab) : []);
     const sortRows = (rs) => rs.sort((x, y) => (!!y.outlier - !!x.outlier) || (y.tokens - x.tokens));
+
+    const saveOpen = () => lsSet('ghosty.usageOpen', [...ui.open]);
 
     const fillOptions = () => {
       const rs = rows();
@@ -4743,6 +4759,8 @@ async function openUsagePage() {
     };
 
     body.addEventListener('click', (e) => {
+      const s = e.target.closest('[data-section]');
+      if (s) { const k = s.dataset.section; if (!ui.open.delete(k)) ui.open.add(k); saveOpen(); paint(); return; }
       const t = e.target.closest('[data-tab]');
       if (t) { tab = t.dataset.tab; lsSet('ghosty.usageTab', tab); ui.selDay = null; paint(); return; }
       const vw = e.target.closest('[data-view]');
@@ -5702,6 +5720,7 @@ const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], def
   opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'z-ai/glm-5.3-flash:free', 'nvidia/nemotron-3.5-super-vl:free', 'baidu/ernie-5.5-flash-preview:free'], default: 'deepseek/deepseek-v4.1-flash:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)
 const LS_NEW_LAST = 'ghosty.newLast';
+const LS_NEW_DRAFT = 'ghosty.newDraft';
 // Projects the picker offers: repos and worktrees under the home folder, no tmp / scratchpad / hidden-folder ones (same rule as the server).
 function pickableDir(p) {
   const m = /^(\/home\/[^/]+|\/Users\/[^/]+|\/root)\/(.+)$/.exec(String(p || ''));
@@ -5718,6 +5737,15 @@ function openNewSession() {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   let priority = PRIORITIES.includes(last.priority) ? last.priority : DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
+  let draft = {};
+  try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
+  // an unfinished draft survives a mistaken close: restore the last incomplete create
+  if (draft && typeof draft === 'object') {
+    if (NEW_AGENTS.includes(draft.agent)) agent = draft.agent;
+    if (draft.model) models[draft.agent || agent] = draft.model;
+    if (PRIORITIES.includes(draft.priority)) priority = draft.priority;
+    cloud = draft.cloud === true;
+  }
   openSheet('New session', ({ body, foot, close }) => {
     body.closest('.sheet').classList.add('newsess');
     body.closest('.sheet-back').classList.add('center');
@@ -5739,7 +5767,22 @@ function openNewSession() {
     const panel = body.querySelector('#nsPanel'), search = body.querySelector('#nsSearch'), projBtn = body.querySelector('#nsProj');
     const promptIn = body.querySelector('#nsPrompt'), modelSeg = body.querySelector('#nsModel'), clip = body.querySelector('#nsAttach');
     const taken = (n) => state.sessions.some((s) => s.name === n);
+    // put the unfinished draft back into the fields once the project list is ready
+    const restoreDraft = () => {
+      if (!draft || typeof draft !== 'object') return;
+      if (draft.cwd) {
+        cwdIn.value = draft.cwd;
+        const d = (dirs || []).find((x) => x.path === draft.cwd);
+        if (d) pick(draft.cwd); else { projBtn.querySelector('.ucl').textContent = baseName(draft.cwd) || draft.cwd; projBtn.title = draft.cwd; projBtn.classList.add('sel'); }
+      }
+      if (draft.name) { nameIn.value = draft.name; nameTouched = true; }
+      if (draft.prompt !== undefined) promptIn.value = draft.prompt;
+    };
     let uploading = 0;   // pictures still on their way: create waits, or the prompt would go without them
+    let draftTimer = null;
+    const saveDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => {
+      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, name: nameIn.value, prompt: promptIn.value }));
+    }, 300); };
     // no prompt: the project's name as before; a prompt and no name typed: the field stays empty and the prompt names the session
     const suggest = () => {
       if (nameTouched) return;
@@ -5780,17 +5823,18 @@ function openNewSession() {
       projBtn.title = p;
       projBtn.classList.add('sel');
       suggest();
+      saveDraft();
     };
     projBtn.onclick = (e) => { e.stopPropagation(); const open = panel.classList.contains('hidden'); panel.classList.toggle('hidden', !open); if (open) { search.value = ''; drawDirs(); search.focus(); } };
     panel.onclick = (e) => { e.stopPropagation(); const s = e.target.closest('.nsfav'); if (s) { toggleFavDir(s.dataset.fav, () => { const top = list.scrollTop; drawDirs(); list.scrollTop = top; }); return; } const b = e.target.closest('.uci'); if (b) { pick(b.dataset.p); panel.classList.add('hidden'); } };   // a click closes the list; the preselect must not
     search.oninput = drawDirs;
     body.addEventListener('click', (e) => { if (!e.target.closest('.nsproj')) panel.classList.add('hidden'); });
-    nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); };   // emptied again: back to automatic
-    promptIn.addEventListener('input', () => suggest());
+    nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); saveDraft(); };   // emptied again: back to automatic
+    promptIn.addEventListener('input', () => { suggest(); saveDraft(); });
     // one button, each tap the next priority (owner 2026-12-01: compact)
     const prioBtn = body.querySelector('#nsPrio');
     const drawPrio = () => { prioBtn.textContent = priority; prioBtn.setAttribute('aria-label', `Priority ${priority}, tap to change`); prioBtn.title = `Priority ${priority}: tap to change`; };
-    prioBtn.onclick = () => { priority = PRIORITIES[(PRIORITIES.indexOf(priority) + 1) % PRIORITIES.length]; drawPrio(); };
+    prioBtn.onclick = () => { priority = PRIORITIES[(PRIORITIES.indexOf(priority) + 1) % PRIORITIES.length]; drawPrio(); saveDraft(); };
     drawPrio();
     const cloudBox = body.querySelector('#nsCloudBox');
     const drawCloud = () => {   // Claude only; on: the first message is the task, the priority does not apply
@@ -5802,16 +5846,16 @@ function openNewSession() {
       promptIn.placeholder = on ? 'the task for the cloud session (required) — it pushes a claude/ branch' : 'first message (optional) — drop or paste images / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
-    cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); };
+    cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); saveDraft(); };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
       agent = b.dataset.a;
       for (const x of body.querySelectorAll('#nsAgent button')) x.classList.toggle('on', x === b);
       drawCloud();
-      drawModels(); suggest();
+      drawModels(); suggest(); saveDraft();
     };
-    modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); } };
+    modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); saveDraft(); } };
     // attachments: picked, pasted or dropped files are uploaded to the codebox and added to the prompt as @path
     const attach = async (files) => {
       const fs = Array.from(files || []).filter(uploadType);
@@ -5823,6 +5867,7 @@ function openNewSession() {
         const cur = promptIn.value;
         promptIn.value = (cur && !/\s$/.test(cur) ? `${cur} ` : cur) + paths.join(' ') + ' ';
         promptIn.focus();
+        saveDraft();
       } catch (err) { toast(`upload failed: ${err.message || 'network error'}`, 4000); }
       finally { clip.classList.toggle('busy', --uploading > 0); }
     };
@@ -5857,6 +5902,7 @@ function openNewSession() {
           addRecentDir(cwd);
           if (model) models[agent] = model;
           lsSet(LS_NEW_LAST, JSON.stringify({ agent, models, cwd, priority, cloud }));
+          lsSet(LS_NEW_DRAFT, '{}');   // draft created: nothing unfinished left
           close();
           toast(`started in the cloud${j.branch ? ` — it pushes ${j.branch}` : ''}`, 6000);
           if (j.url) openStartedCloud(j.url);
@@ -5895,6 +5941,7 @@ function openNewSession() {
         addRecentDir(cwd);
         if (model) models[agent] = model;
         lsSet(LS_NEW_LAST, JSON.stringify({ agent, models, cwd, priority, cloud }));
+        lsSet(LS_NEW_DRAFT, '{}');   // draft created: nothing unfinished left
         lsSet('ghosty.newAgent', agent);
         close(); closeSide();
         const real = j.name || name;
@@ -5922,7 +5969,7 @@ function openNewSession() {
       if (def) pick(def);
     };
     preselect();
-    fetchDirs().then((d) => { if (d) dirs = d; else if (!dirs) dirs = null; preselect(); drawDirs(); if (!dirs) list.innerHTML = '<div class="sheet-empty">project list unavailable — type a path</div>'; });
+    fetchDirs().then((d) => { if (d) dirs = d; else if (!dirs) dirs = null; preselect(); drawDirs(); restoreDraft(); if (!dirs) list.innerHTML = '<div class="sheet-empty">project list unavailable — type a path</div>'; });
     if (!matchMedia('(pointer: coarse)').matches) setTimeout(() => promptIn.focus(), 120);   // no keyboard pop on a phone
   });
 }

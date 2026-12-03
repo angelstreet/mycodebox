@@ -546,7 +546,7 @@ export const roundtripsView = async ({ hours = 24, now = Date.now() } = {}) => {
 // needs_manager is the agent handing the next step to the AI manager (STATUS: needs-manager) -- the manager's, never a needs-you.
 export const toOwnerCase = (final) => final.case !== 'background_wait' && final.case !== 'own_job_wait' && final.case !== 'needs_manager' && (final.case !== 'done' || /\?/.test(final.question || ''));
 
-const QUOTA_NAMES = { claude: 'Claude Max', codex: 'Codex', minimax: 'MiniMax' };
+const QUOTA_NAMES = { claude: 'Claude Max', codex: 'Codex', minimax: 'MiniMax', opencode: 'OpenCode' };
 const oneLine = (rec) => (rec?.ai ? `${rec.ai.owner_needed ? 'needs you' : 'proposes'}${rec.ai.proposed_reply ? ` "${rec.ai.proposed_reply}"` : ''}` : null);
 
 // One reviewer call per stop (cached by stop id). Returns the triage record, or null when AI triage is off.
