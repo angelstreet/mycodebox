@@ -5,7 +5,7 @@
 //     handover_ref, remote_control_url?, ts }
 //   { schema_version: 1, kind: 'session.ended', name, ts, reason: 'killed'|'exited'|'vanished' }
 // started_by is who opened the session (dashboard/cbsession/manager/v2); a session the harness did not see created is
-// recorded as UNOWNED_STARTED_BY ('manager') and the manager owns it and closes it. There is no 'unknown': the tick
+// recorded as UNOWNED_STARTED_BY ('host', shown as 'manager') and the manager closes it. There is no 'unknown': the tick
 // reads the opener from the tmux option @ghosty_parent (set by cbsession and the dashboard) when it is there.
 // Names are reused: an instance is a started record plus the next ended record for the same name.
 // One appendFile call writes one complete line; a torn or invalid line (crash mid-write) is skipped on read.
@@ -15,11 +15,13 @@ import { homedir } from 'node:os';
 
 export const SCHEMA_VERSION = 1;
 export const KINDS = ['session.started', 'session.ended'];
-export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager'];
-// A live tmux session the harness did not see created (no dashboard/cbsession record) is the manager's: it is flagged
-// to the manager, shown as 'manager', and the manager closes it (owner 2026-12-03: "we should never have unknown ...
-// those sessions must be closed by the one opening it"). The opener is read from the tmux option @ghosty_parent.
-export const UNOWNED_STARTED_BY = 'manager';
+export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager', 'host'];
+// A live tmux session the harness did not see created (no dashboard/cbsession record) has no opener: it is 'host'. It
+// is flagged to the manager, shown as 'manager' (history-view.js), and the manager closes it (owner 2026-12-03: "we
+// should never have unknown ... those sessions must be closed by the one opening it"). The opener, when it exists, is
+// read from the tmux option @ghosty_parent. The value is not 'manager': that is a real manager session name, and a
+// tick-owned session routes to the owner default until the manager adopts it (manager-owned.js NO_ANSWER).
+export const UNOWNED_STARTED_BY = 'host';
 export const END_REASONS = ['killed', 'exited', 'vanished'];
 export const NAME_RE = /^[A-Za-z0-9_.-]{1,120}$/;
 export const PROMPT_TEXT_MAX = 200;
@@ -69,7 +71,7 @@ export function createFolder() {
   const open = new Map();
   function feed(r) {
     if (r.kind === 'session.started') {
-      const started_by = r.started_by === 'unknown' ? UNOWNED_STARTED_BY : r.started_by;   // legacy 'unknown' reads as the manager's (never shown)
+      const started_by = r.started_by === 'unknown' ? UNOWNED_STARTED_BY : r.started_by;   // legacy 'unknown' reads as 'host' (shown 'manager', never 'unknown')
       const cur = open.get(r.name);
       if (cur && PROVISIONAL_STARTED_BY.has(cur.started_by) && !PROVISIONAL_STARTED_BY.has(started_by)) {
         Object.assign(cur, { provider: r.provider ?? cur.provider, model: r.model ?? cur.model, cwd: r.cwd ?? cur.cwd, started_by,
@@ -169,7 +171,7 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
 
   // Tick helper: live = Map(name -> {provider, model, cwd, created, parent}) of tmux sessions. parent is the opener read
   // from the tmux option @ghosty_parent (a session name, or 'owner'/'cbsession' for the dashboard/cbsession). An unseen
-  // session starts as 'cbsession' with that parent, or as UNOWNED_STARTED_BY ('manager') when the opener is missing, so
+  // session starts as 'cbsession' with that parent, or as UNOWNED_STARTED_BY ('host') when the opener is missing, so
   // the opener is never 'unknown' (ts = first seen). Starts a new instance when a name was reused (tmux session_created
   // differs), and ends open ones missing for >= missMs of wall clock as 'vanished'. One call at a time: an overlapping
   // call returns the running one. The caller must not call this after a failed tmux listing (an empty list is only

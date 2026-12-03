@@ -1246,7 +1246,7 @@ function flagUnownedSession(name) {
   const tag = inst?.tmux_created ?? inst?.start ?? null;
   if (unownedFlagged.get(name) === tag) return;
   unownedFlagged.set(name, tag);
-  try { sessionMeta.setStartedBy(name, 'manager'); } catch (e) { console.error('[unowned] setStartedBy', e.message); }   // the manager's close passes the delete guard (by=manager === startedBy)
+  try { if (!sessionMeta.startedBy(name)) sessionMeta.setStartedBy(name, 'host'); } catch (e) { console.error('[unowned] setStartedBy', e.message); }   // the manager's close passes the delete guard; never override a recorded starter
   managerEvents.record({
     key: `unowned:${name}:${tag}`,
     title: `${name} was opened outside the harness (no opener recorded)`,
@@ -2859,7 +2859,9 @@ async function pollOnce() {
   if (listOk) leaseTracker.observe(new Map(sessions.map((x) => [x.name, x.created]))).catch((e) => console.error('[lease] sessionGone', e.message));   // central: a vanished tmux session loses its leases
   if (listOk) {   // never judge sessions gone from a failed tmux listing
     const createdOf = new Map(sessions.map((x) => [x.name, x.created]));
-    const parentOf = new Map(sessions.map((x) => [x.name, x.parent ?? null]));
+    // The opener: the tmux option @ghosty_parent, else the recorded starter in sessions.json (so a session with a recorded
+    // starter is never treated as unowned when the tmux option is missing).
+    const parentOf = new Map(sessions.map((x) => [x.name, x.parent || sessionMeta.startedBy(x.name) || null]));
     history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null, parent: parentOf.get(k) ?? null }])), { skip: historyStarting })
       .then((r) => {
         for (const [n] of unownedFlagged) if (!history.openOf(n)) unownedFlagged.delete(n);   // forget instances that ended

@@ -155,7 +155,7 @@ export function summarize(inst, led, nowMs, v2rows = null) {
   const counts = new Map(); for (const r of mine) if (r.model) counts.set(r.model, (counts.get(r.model) || 0) + 1);
   const seen = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   return {
-    name: inst.name, provider: inst.provider, model: inst.model ?? seen, started_by: inst.started_by, cwd: inst.cwd, prompt_ref: inst.prompt_ref,
+    name: inst.name, provider: inst.provider, model: inst.model ?? seen, started_by: inst.started_by === UNOWNED_STARTED_BY ? 'manager' : inst.started_by, cwd: inst.cwd, prompt_ref: inst.prompt_ref,
     handover_ref: inst.handover_ref, remote_control_url: inst.remote_control_url, start: inst.start, end: inst.end,
     ...(inst.source ? { source: inst.source } : {}), ...(inst.start_source ? { start_source: inst.start_source, recorded_start: inst.recorded_start } : {}),
     elapsed_ms: Math.max(0, (inst.end ?? nowMs) - inst.start), active_ms: mine.length ? active : null, turns: mine.length, tokens,

@@ -21,7 +21,8 @@ export function closeCaller(claimed, found, recorded) {
 // else closes it, but its own starter still may (owner 2026-11-30: "ensure the owner of a session can close it": a starter could not
 // close a session it had just started by mistake).
 export function deleteVerdict({ name, by, startedBy = null, requestedBy = null, facts = {} } = {}) {
-  const starter = !!startedBy && by === startedBy && by !== 'unknown' && by !== 'cbsession' && by !== 'dashboard';
+  // a session with no recorded opener ('host') is the manager's to close (owner 2026-12-03), like the spawner of its own child
+  const starter = (!!startedBy && by === startedBy && by !== 'unknown' && by !== 'cbsession' && by !== 'dashboard') || (startedBy === 'host' && by === 'manager');
   if (requestedBy === 'owner' && by !== 'owner' && !starter) return { allow: false, reasons: ['the owner asked for this session: only the owner or the session that started it closes it'], by, name };
   const trusted = by === 'owner' || starter;
   const reasons = [];

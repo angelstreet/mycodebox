@@ -253,7 +253,7 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   never have unknown ... those sessions must be closed by the one opening it"). Never start a session with raw
   `tmux new-session`: only `cbsession` (its `CBSESSION_BY`/pane opener) and the dashboard record the opener, on the tmux
   option `@ghosty_parent`. A live session the harness finds with no opener is not `unknown`: it is the manager's
-  (`started_by:'manager'`), the server flags it once (`unowned:<name>:<instance>`) and the manager finds who opened it and closes it.
+  (`started_by:'host'`, shown as the manager's), the server flags it once (`unowned:<name>:<instance>`) and the manager finds who opened it and closes it.
 
 
 - Equivalent resources (owner, 2026-10-31): never wait on a named host or device while an equivalent one is free. Use

@@ -48,23 +48,23 @@ test('byCwd is null when two instances overlap in one directory', () => {
   assert.equal(createSessionHistory({ file: f }).byCwd('/w/a', 5), null);
 });
 
-test('a legacy unknown record reads as the manager, never as unknown (owner 2026-12-03)', () => {
+test('a legacy unknown record reads as host, never as unknown (owner 2026-12-03)', () => {
   const l = fold([start('a', 100, { started_by: 'unknown' })]);
-  assert.equal(l[0].started_by, 'manager');
+  assert.equal(l[0].started_by, 'host');
 });
 
 test('a provisional instance is enriched by the real start, keeping the earlier start time', () => {
-  const l = fold([start('a', 100, { started_by: 'manager' }), start('a', 160, { started_by: 'cbsession', model: 'haiku', prompt_ref: '/p.md' })]);
+  const l = fold([start('a', 100, { started_by: 'host' }), start('a', 160, { started_by: 'cbsession', model: 'haiku', prompt_ref: '/p.md' })]);
   assert.equal(l.length, 1);
   assert.deepEqual([l[0].start, l[0].started_by, l[0].model, l[0].prompt_ref], [100, 'cbsession', 'haiku', '/p.md']);
 });
 
-test('sync: starts unseen live sessions as manager (never unknown); ends after >= missMs of wall clock; idempotent across restarts', async () => {
+test('sync: starts unseen live sessions as host (never unknown); ends after >= missMs of wall clock; idempotent across restarts', async () => {
   const f = tmp(); let t = 5000; let h = createSessionHistory({ file: f, now: () => t, missMs: 2000 });
   const live = new Map([['a', { provider: 'claude', model: 'm', cwd: '/w', created: 100 }]]);
   const r = await h.sync(live); await h.sync(live);
   assert.equal(h.instances().length, 1);
-  assert.equal(h.instances()[0].started_by, 'manager');   // never 'unknown' (owner 2026-12-03)
+  assert.equal(h.instances()[0].started_by, 'host');   // never 'unknown' (owner 2026-12-03)
   assert.deepEqual(r.adopted, ['a']);   // the manager is told to own it
   h = createSessionHistory({ file: f, now: () => t, missMs: 2000 });   // restart: rebuilt from the file
   await h.sync(live);
@@ -87,7 +87,7 @@ test('sync: the opener on the tmux option (@ghosty_parent) becomes the cbsession
   // a self-referential or invalid opener is ignored: the session falls back to the manager and is adopted
   const h2 = createSessionHistory({ file: tmp() });
   const r2 = await h2.sync(new Map([['self', { created: 11, parent: 'self' }]]));
-  assert.deepEqual([h2.instances()[0].started_by, h2.instances()[0].parent ?? null, r2.adopted], ['manager', null, ['self']]);
+  assert.deepEqual([h2.instances()[0].started_by, h2.instances()[0].parent ?? null, r2.adopted], ['host', null, ['self']]);
 });
 
 test('sync: a reused name (different tmux session_created) starts a new instance', async () => {
