@@ -1,13 +1,15 @@
-// The free models offered by the dashboard and their provider routing.
-// The first is the default model (normal, free): Deepseek V4.1 flash, then glm-5.3-flash and nemotron-3.5 free.
+// OpenRouter models offered by the dashboard and their provider routing.
+// The first is the default (free): DeepSeek V4.1 Flash Free; DeepSeek V4.1 Flash
+// and glm-5.3-flash each come in free and paid form, then nemotron-3.5 free.
 // Run as a script it prints that config (scripts/opencode-agent).
 import { fileURLToPath } from 'node:url';
 
 export const OPENCODE_MODELS = [
   'deepseek/deepseek-v4.1-flash:free',
+  'deepseek/deepseek-v4.1-flash',
   'z-ai/glm-5.3-flash:free',
+  'z-ai/glm-5.3-flash',
   'nvidia/nemotron-3.5-super-vl:free',
-  'baidu/ernie-5.5-flash-preview:free',
 ];
 
 // Keep dashboard IDs compatible with saved selections; resolve each to its actual provider.

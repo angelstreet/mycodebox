@@ -27,10 +27,15 @@ const SCREENS = {
 const screen = (n) => SCREENS[n];
 const tail = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-15);
 
-test('four free models from four providers, the first preselected', () => {
-  assert.equal(OPENCODE_MODELS.length, 4);
-  assert.ok(OPENCODE_MODELS.every((m) => m.endsWith(':free')));
-  assert.equal(new Set(OPENCODE_MODELS.map((m) => m.split('/')[0])).size, 4);
+test('DeepSeek V4.1 Flash and Flash Free plus glm free and paid, the first preselected', () => {
+  assert.equal(OPENCODE_MODELS.length, 5);
+  assert.equal(OPENCODE_MODELS[0], 'deepseek/deepseek-v4.1-flash:free');
+  assert.equal(OPENCODE_MODELS[1], 'deepseek/deepseek-v4.1-flash');
+  assert.equal(OPENCODE_MODELS[2], 'z-ai/glm-5.3-flash:free');
+  assert.equal(OPENCODE_MODELS[3], 'z-ai/glm-5.3-flash');
+  assert.equal(OPENCODE_MODELS[4], 'nvidia/nemotron-3.5-super-vl:free');
+  assert.ok(!OPENCODE_MODELS.some((m) => m.includes('ernie')));
+  assert.equal(new Set(OPENCODE_MODELS.map((m) => m.split('/')[0])).size, 3);
   assert.equal(startModel('opencode', null), DEFAULT_MODELS.opencode);
   assert.equal(startModel('opencode', null, 'my-opencode'), null);
   const cfg = opencodeConfig();
