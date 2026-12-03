@@ -3,6 +3,8 @@
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
 
+- **New session offers gpt-6-luna again and up to five Codex models (owner 2026-12-03)** — newer models listed by the Codex CLI filled the four-model cap and pushed gpt-6-luna out of the dropdown; it is now always offered right after gpt-6.1-sol, and the cap is five so gpt-6.1-terra stays too. Code: `new-session.js`; test: `test/new-session.test.js`; doc: `docs/REFERENCE.md` · area: dashboard
+
 - **Claude subscription rows show their configured account email (2026-12-03)** — the compact usage table displays the subscription name above its email, keeping the three Claude subscriptions easy to identify. · area: dashboard
 
 - **Quota usage takes less vertical space (2026-12-03)** — subscription percentages sit beside their horizontal bars; tighter rows and section gaps keep subscriptions and balances visible with less scrolling. · area: dashboard
