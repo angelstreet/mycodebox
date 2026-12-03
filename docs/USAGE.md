@@ -107,7 +107,7 @@ Review stops, Platforms, Jev decisions, Usage & cost, Alerts and Install app. Th
 do not change settings or sessions. Use the existing menu items for the live panels.
 
 Usage/quota may be unavailable until the relevant CLI or tailer is configured. Costs are estimates at API-equivalent prices, not subscription invoices.
-The quota button opens a centred dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax), each
+The quota button opens a centred dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax, OpenCode, and the pay-per-token ones), each
 with a chip for its fullest window, and inside a provider a **Subscription** group (the flat monthly fee and its 5h / week
 windows in %, with the limit mark on a Claude account) apart from an **API** group (pay per token: this month's spend per
 Anthropic org, spent / limit / left and the prepaid credit left, also shown in the header as `Claude API 94/945$ - 200/200$`:
@@ -137,7 +137,7 @@ run (a reused name is a new row). Phone: compact cards. Desktop: a table. **Load
 | elapsed | End (or now) minus start. |
 | active | Sum of the gaps between consecutive turns, each gap capped at 5 minutes, so idle waiting does not count. `—` when no turn was recorded. |
 | turns, tokens | Turns found in the usage ledger for this run; input / output / cache tokens. `—` when none. |
-| cost | API-equivalent USD, not an invoice. `subscription` for flat-rate providers (MiniMax); `unknown` when any turn could not be priced. Never shown as $0. |
+| cost | API-equivalent USD, not an invoice. `subscription` for flat-rate providers (MiniMax, OpenCode Go); `unknown` when any turn could not be priced. Never shown as $0. |
 | prompt / handover | The path, or the short sanitized text, recorded at start. It is not a link. |
 
 Filters: provider, model, started by, running or ended, and a start-date range (from / to, your local days). Tap a row:

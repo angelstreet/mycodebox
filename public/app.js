@@ -4464,7 +4464,7 @@ function accountsHtml(accts) {
 }
 // ---- usage views: Over time (stacked bars) and Trending (sparklines) ----
 const PAL = ['#c678dd', '#f5b942', '#ef8a52', '#5aa9e6', '#6ed1c0'], OTHER_C = '#8a8d96', OTHERS = '\u0000others';
-const PROVIDER = { claude: 'Anthropic', codex: 'OpenAI', minimax: 'MiniMax', other: '' };
+const PROVIDER = { claude: 'Anthropic', codex: 'OpenAI', minimax: 'MiniMax', opencode: 'OpenCode', other: '' };
 const lastDays = (n) => Array.from({ length: n }, (_, i) => new Date(Date.now() - (n - 1 - i) * 86400000).toISOString().slice(0, 10));
 // day -> key -> { total, cost } for the chosen split (model comes from the tailer's perDayModel; project / agent from the sessions)
 function dimData(u, dim) {
