@@ -3244,6 +3244,13 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   no live child, gets "nothing you wait on is still running: check the result and continue" once, at most every 30 min; logged as `own_job_stale_nudge`.
   Restarts (2026-11-29): the watches are saved in `<state>/own-jobs-watched.json`; after a restart the manager re-attaches a saved watch on its
   first sight of the same stop (same stop key, logged `own_job_restored`), so the wake still comes. A saved watch whose stop changed is dropped.
+- **A kept wake that is refused ends, and the manager gets the result (2026-12-03, suggestions 3 and 4).** A wake kept for a
+  session is typed at its next stop, or by the 20 s sweep, or by the timeout path (5 min, then once more). A pane that **refuses**
+  the text (no agent pane, a script-driven pane) used to be retried every 20 s with no end: 27 refusals over 8.5 min for one wake
+  (2026-12-03). The sweep counts a refusal now (a session that is merely busy is not a refusal), so the second refusal ends the wake
+  in `gave_up` and the manager is told. The wake logs the **lane result it never typed** (`outcome`: the first line of its text, with
+  the branch and the sha), and the manager event carries it, so the result can be relayed to the session. Code: `pending-wakes.js`,
+  `server.js`. Tests: `test/pending-wakes.test.js`.
 - **Parked-session wake** (`own-jobs.js` `park()`; harness review 2026-11-11 Q5 item 5; `manager.json` `parkedWake`: `"off"` (default) | `"dry"` | `"live"`).
   An integration, deploy, script run or bug already over when the session stopped gets ONE wake after the grace ("..., already before you stopped
   (your STATUS still waits on it)"), once per session and id: the session did not know (2026-11-30). A due wake that waits (`busy`, `cannot-type`)
