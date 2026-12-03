@@ -2920,7 +2920,9 @@ Call the helper (`test/helpers/reap-tmux.js`) before the first `new-session`: a 
 however it ended; `test/tmux-reap-guard.test.js` fails on a file that starts one without it, or calls it after the start (the file as a whole and each top-level test,
 read by position) (bug-bf40f5b6, 2026-11-30). The guard reads a start however it is written: `new-session` as any argument or in a command
 string, the `new` alias, `start-server`; a line holding such text as data that never runs ends in `// not a tmux start`. It does not read a
-command put together at run time, a shortened command name or a start inside a helper file. A test's own cleanup of a `default` server
+command put together at run time, a shortened command name or a start inside a helper file. The socket flag (`-L` name, `-S` path)
+counts only when tmux is the program that gets it, read in the statement it stands in: another program may use the same letter
+(`cbsession -S SEAT` is a unified seat, 2026-12-03), and that is no tmux server. A test's own cleanup of a `default` server
 names the socket path too (`tmux -S <dir>/tmux-<uid>/default kill-server`), for the same fallback.
 
 **A run whose output reader goes away** also ends its tests and sweeps (2026-11-30): a dashboard restart takes the pipes of a lane run with it, and
