@@ -18,8 +18,9 @@ export function pickableProject(path, home) {
 const MODEL_RE = /^[\w.\-[\]/]{1,64}$/;
 export const CLAUDE_MODELS = ['opus', 'sonnet', 'haiku', 'fable'];
 export const MINIMAX_MODELS = ['MiniMax-M3'];
+export const OPENROUTER_MODELS = ['deepseek/deepseek-r1-0528:free', 'nvidia/nemotron-3-nano-30b-a3b:free', 'z-ai/glm-4.5-air:free', 'qwen/qwen3-coder:free', 'moonshotai/kimi-k2:free'];
 // Preselected until the owner picks another one (owner 2026-11-12); at most 4 models per provider.
-export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3', opencode: OPENCODE_MODELS[0] };
+export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3', opencode: OPENCODE_MODELS[0], openrouter: OPENROUTER_MODELS[0] };
 export const MAX_MODELS = 4;
 const CODEX_VERIFIED_MODELS = ['gpt-6.1-sol'];
 const LEGACY_CODEX_MODEL_RE = /^gpt-6(?:-(?:luna|sol|astra)|\.2-(?:sol|astra))$/;
@@ -40,7 +41,7 @@ export function codexModels(cache, configToml = '') {
 // Never used on resume: a conversation keeps its own model.
 export function startModel(agent, model, override) {
   if (model) return model;
-  if (agent === 'opencode') return override === undefined ? DEFAULT_MODELS.opencode : null;
+  if (agent === 'opencode' || agent === 'openrouter') return override === undefined ? DEFAULT_MODELS[agent] : null;
   return agent === 'claude' && override === undefined ? DEFAULT_MODELS.claude : null;
 }
 
@@ -61,6 +62,10 @@ export function launchArgs(agent, { model, promptFile } = {}) {
     const resolved = resolveOpencodeModel(model);
     if (model && !resolved) throw Object.assign(new Error('invalid model: OpenCode takes only the listed models'), { status: 400 });
     return `${resolved ? ` -m ${q(resolved)}` : ''}${promptFile ? ` --prompt "$(cat ${q(promptFile)})"` : ''}`;
+  }
+  if (agent === 'openrouter') {
+    if (model && !OPENROUTER_MODELS.includes(model)) throw Object.assign(new Error('invalid model: OpenRouter takes only the listed free models'), { status: 400 });
+    return `${model ? ` -m ${q(model)}` : ''}${promptFile ? ` --prompt "$(cat ${q(promptFile)})"` : ''}`;
   }
   if (model != null && model !== '' && !MODEL_RE.test(model)) throw Object.assign(new Error('invalid model'), { status: 400 });
   let extra = '';

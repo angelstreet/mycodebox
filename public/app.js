@@ -299,7 +299,7 @@ function agentOf(name) {
   if (cmd.includes('opencode')) return 'opencode';
   return 'bash';
 }
-const AGENT_LABEL = { claude: 'claude', codex: 'codex', minimax: 'minimax', opencode: 'opencode', bash: 'bash', other: 'sh' };
+const AGENT_LABEL = { claude: 'claude', codex: 'codex', minimax: 'minimax', opencode: 'opencode', openrouter: 'openrouter', bash: 'bash', other: 'sh' };
 
 function fmtDur(sec) {
   sec = Math.max(0, Math.floor(sec));
@@ -5852,9 +5852,10 @@ function recentDirs() { try { return JSON.parse(lsGet(LS_RECENT, '[]')) || []; }
 function addRecentDir(d) { lsSet(LS_RECENT, JSON.stringify([d, ...recentDirs().filter((x) => x !== d)].slice(0, 12))); }
 function baseName(p) { return String(p || '').replace(/\/+$/, '').split('/').pop() || ''; }
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32); }
-const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
+const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
 const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' },
-  opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' } };
+  opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' },
+  openrouter: { models: ['deepseek/deepseek-r1-0528:free', 'nvidia/nemotron-3-nano-30b-a3b:free', 'z-ai/glm-4.5-air:free', 'qwen/qwen3-coder:free', 'moonshotai/kimi-k2:free'], default: 'deepseek/deepseek-r1-0528:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)
 const LS_NEW_LAST = 'ghosty.newLast';
 const LS_NEW_DRAFT = 'ghosty.newDraft';
@@ -5872,7 +5873,7 @@ function openNewSession() {
   const models = { ...(last.models || {}) };
   let catalog = state.newModels || NEW_MODELS;
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
-  let priority = PRIORITIES.includes(last.priority) ? last.priority : DEFAULT_PRIORITY;
+  const priority = DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
   let freeOnly = false;   // model chip list: the paid models until the free box is ticked (then the free ones)
   let draft = {};
@@ -5881,7 +5882,6 @@ function openNewSession() {
   if (draft && typeof draft === 'object') {
     if (NEW_AGENTS.includes(draft.agent)) agent = draft.agent;
     if (draft.model) models[draft.agent || agent] = draft.model;
-    if (PRIORITIES.includes(draft.priority)) priority = draft.priority;
     cloud = draft.cloud === true;
     if (draft.freeOnly !== undefined) freeOnly = draft.freeOnly === true;
   }
@@ -5890,7 +5890,7 @@ function openNewSession() {
     body.closest('.sheet-back').classList.add('center');
     body.innerHTML = `
       <div class="nsrow"><div class="seg" id="nsAgent">${NEW_AGENTS.map((a) => `<button data-a="${a}" class="${a === agent ? 'on' : ''} ${a}">${a}</button>`).join('')}</div>
-        <button type="button" class="nsprio" id="nsPrio"></button></div>
+        </div>
       <div class="seg nsmodel" id="nsModel"></div>
       <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
       <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
@@ -5980,17 +5980,12 @@ function openNewSession() {
     nameIn.oninput = () => { nameTouched = !!nameIn.value.trim(); if (!nameTouched) suggest(); saveDraft(); };   // emptied again: back to automatic
     promptIn.addEventListener('input', () => { suggest(); saveDraft(); });
     // one button, each tap the next priority (owner 2026-12-01: compact)
-    const prioBtn = body.querySelector('#nsPrio');
-    const drawPrio = () => { prioBtn.textContent = priority; prioBtn.setAttribute('aria-label', `Priority ${priority}, tap to change`); prioBtn.title = `Priority ${priority}: tap to change`; };
-    prioBtn.onclick = () => { priority = PRIORITIES[(PRIORITIES.indexOf(priority) + 1) % PRIORITIES.length]; drawPrio(); saveDraft(); };
-    drawPrio();
     const cloudBox = body.querySelector('#nsCloudBox');
     const drawCloud = () => {   // Claude only; on: the first message is the task, the priority does not apply
       const can = agent === 'claude';
       body.querySelector('#nsCloud').classList.toggle('hidden', !can);
       const on = can && cloud;
       cloudBox.checked = on;
-      prioBtn.disabled = on;   // kept in place: the row must not jump
       promptIn.placeholder = on ? 'the task for the cloud session (required) — it pushes a claude/ branch' : 'first message (optional) — drop or paste images / .md here';
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };

@@ -200,7 +200,7 @@ import { goneCwd, projectCandidates, restoreGoneCwd, DELETED_SUFFIX } from './cw
 import { createGitInfo } from './git-info.js';
 import { maybeGzip, acceptsGzip } from './gzip-send.js';
 import { logUpload, readUploadLog, cleanReport, clientOf } from './upload-log.js';
-import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
+import { pickableProject, launchArgs, codexModels, CLAUDE_MODELS, MINIMAX_MODELS, OPENCODE_MODELS, OPENROUTER_MODELS, DEFAULT_MODELS, startModel, aiNamePrompt, cleanAiName, nameFromWords } from './new-session.js';
 import { createSessionHistory, STARTED_BY } from './session-history.js';
 import { paneLinesOk } from './pane-lines.js';
 import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
@@ -3223,7 +3223,7 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
 async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount }) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
-  if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|opencode|bash');
+  if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|opencode|openrouter|bash');
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
   launchArgs(agent, { model });   // refuses an invalid model before anything starts
@@ -3254,7 +3254,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     promptFile = join(pdir, `${real}-${Date.now()}.txt`);
     // OpenCode's @-mention picker searches the project folder only: an upload outside it matches nothing ("No matching items"),
     // so the first message is never sent. Its path goes plainly; the agent reads it (send-verify.js).
-    await writeFile(promptFile, agent === 'opencode' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
+    await writeFile(promptFile, agent === 'opencode' || agent === 'openrouter' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
   }
   const chosen = cmd ? startModel(agent, model, process.env[`AGENT_CMD_${agent.toUpperCase()}`]) : model;
   if (cmd) cmd += launchArgs(agent, { model: chosen, promptFile });
@@ -4661,7 +4661,7 @@ async function handleHttp(req, res) {
     try { toml = await readFile(join(HOME, '.codex', 'config.toml'), 'utf8'); } catch { /* no codex config */ }
     const cx = codexModels(cache, toml);
     return json(res, 200, { claude: { models: CLAUDE_MODELS, default: DEFAULT_MODELS.claude }, codex: cx, minimax: { models: MINIMAX_MODELS, default: DEFAULT_MODELS.minimax },
-        opencode: { models: OPENCODE_MODELS, default: DEFAULT_MODELS.opencode } });
+    opencode: { models: OPENCODE_MODELS, default: DEFAULT_MODELS.opencode }, openrouter: { models: OPENROUTER_MODELS, default: DEFAULT_MODELS.openrouter } });
   }
   // A name for a new session from its first prompt: one haiku call (about 6 s, never the owner's session or files), else its first words.
   if (req.method === 'POST' && p === '/api/new-session/name') {

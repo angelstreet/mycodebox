@@ -1,0 +1,11 @@
+#!/bin/sh
+# OpenCode launcher for the dashboard's OpenRouter free-model sessions.
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+if [ -z "${OPENROUTER_API_KEY:-}" ]; then
+  env_file=${GHOSTY_ENV_FILE:-$HOME/ghosty-sessions/.env}
+  OPENROUTER_API_KEY=$(sed -n 's/^OPENROUTER_API_KEY=//p' "$env_file" 2>/dev/null | tail -n 1 | tr -d "\"'")
+fi
+OPENROUTER_CONFIG=$(node "$here/../openrouter-config.js")
+export OPENROUTER_API_KEY OPENROUTER_CONFIG OPENCODE_CONFIG_CONTENT="$OPENROUTER_CONFIG" OPENCODE_DISABLE_AUTOUPDATE=1
+exec "${OPENCODE_BIN:-$HOME/.local/bin/opencode}" "$@"
