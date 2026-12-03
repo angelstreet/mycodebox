@@ -17,9 +17,9 @@ const runpod = { ok: true, balance: 18.6, spendPerHr: 0.75, hoursLeft: 24 };
 test('renders the mockup subscriptions and pay-as-you-go tables', () => {
   const html = quotaSheetHtml({ quota, credits, runpod, now: NOW });
   assert.equal((html.match(/<table/g) || []).length, 2);
-  assert.match(html, /<h3 class="qsmock-heading">Subscriptions/);
+  assert.match(html, />Subscriptions<\/button>/);
   assert.match(html, /<th scope="col">Subscription<\/th><th scope="col">5h<\/th><th scope="col">week<\/th><th scope="col">month<\/th>/);
-  assert.match(html, /<h3 class="qsmock-heading">Pay as you go/);
+  assert.match(html, />Pay as you go<\/button>/);
   assert.match(html, /<th scope="col">Account<\/th><th scope="col">Left<\/th><th scope="col">Used this month<\/th>/);
   assert.match(html, /Claude Max/);
   assert.match(html, /Claude Team 1/);
@@ -45,18 +45,18 @@ test('keeps table data and provider names regular weight', () => {
 
 test('keeps percentage and bar together with reset beneath', () => {
   const html = quotaSheetHtml({ quota, now: NOW });
-  assert.match(html, /<div class="qst-metric"><strong>42%<\/strong><span class="qst-bar"><i style="width:42%"><\/i><\/span><\/div><span class="qst-reset"[^>]*>used per window, reset/);
+  assert.match(html, /<div class="qst-metric"><strong>42%<\/strong><span class="qst-bar"><i style="width:42%"><\/i><\/span><\/div><span class="qst-reset"[^>]*>resets/);
   assert.match(html, /class="qst-quota na">—<\/td>/);
 });
 
 test('RunPod shows only balance and OpenRouter shows balance plus spent', () => {
   const html = quotaSheetHtml({ quota: { plans: [] }, credits, runpod, now: NOW });
   assert.match(html, /RunPod/);
-  assert.match(html, /\$18\.60 left/);
+  assert.match(html, /\$18\.60/);
   assert.doesNotMatch(html, /burn|empty in/);
   assert.match(html, /OpenRouter/);
-  assert.match(html, /\$1\.80 left/);
-  assert.match(html, /\$8\.20 spent/);
+  assert.match(html, /\$1\.80/);
+  assert.match(html, /\$8\.20/);
 });
 
 test('escapes account labels and preserves unknown windows', () => {
@@ -71,4 +71,12 @@ test('helpers remain stable', () => {
   assert.equal(usd(2.43), '$2.43');
   assert.match(when(NOW), /^Thu 3 Dec 03:00$/);
   assert.equal(rel(NOW + 2 * 86400000 + 21 * 3600000, NOW), '2d 21h');
+});
+
+test('keeps both tables expandable and omits helpers', () => {
+  const html = quotaSheetHtml({ quota, credits, collapsed: new Set(['subscriptions']) });
+  assert.match(html, /class="qsprov qsusage collapsed" data-p="subscriptions"/);
+  assert.match(html, /aria-expanded="false">Subscriptions/);
+  assert.match(html, /aria-expanded="true">Pay as you go/);
+  assert.doesNotMatch(html, /used per window|One table|means the plan/);
 });
