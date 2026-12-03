@@ -3517,6 +3517,12 @@ Top to bottom:
   bars with reset times, `● active` on the active one, `blocked until <time>` while a mark is live (the reason is in the line's tooltip).
 - **Plans**: Codex, MiniMax (and the Claude plan when there is a single account), each under its provider's Subscription group.
 
+`scripts/quota-sheet-check.py` opens the running dashboard in a browser, clicks the quota chip and checks that the sheet reads by
+provider (a section per provider, a Subscription group apart from an API group, a `$` on the API side and a `%` on the subscription
+side); it writes a screenshot. It goes through `scripts/live_check.py`, so every write the page tries is answered by the gate and
+never reaches the server; the status socket is the real one, because the quota reading arrives on it. The quota chip only shows
+above 1320 px (below 720 px the strip is hidden and the Usage page carries the quota instead), so the check runs wide.
+
 ## STATUS vocabulary (owner, 2026-11-11)
 
 Owner: "done and goal not achieved should not be a done status: it should be blocked or failure, which means the agent needs help and the
