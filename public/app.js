@@ -4685,10 +4685,14 @@ els.usageBtn.onclick = openUsagePage;   // one entry: the full page; the compact
 async function openUsagePage() {
   let uv;
   try { uv = await import('/usage-view.js'); } catch { toast('usage page unavailable', 2500); return; }
-  openSheet('Usage & cost', ({ body, foot, close }) => {
+  openSheet('Usage & cost', ({ body, foot, close, title }) => {
     body.closest('.sheet').classList.add('usage', 'uv-sheet');
     foot.classList.remove('hidden');
     foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><button class="sbtn" data-a="classic" title="The compact sheet with the Langfuse link">classic view</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
+
+    // Langfuse link moves to the top-right of the title header (owner request).
+    const lf = state.links?.langfuse;
+    if (lf) { title.innerHTML = `<span>${escapeHtml(title.textContent)}</span><a class="uv-lf" href="${escapeHtml(lf)}" target="_blank" rel="noopener">Langfuse ↗</a>`; }
 
     // ui is the page's own view state; tab/view survive a reload through localStorage like the sheet's
     const ui = {
