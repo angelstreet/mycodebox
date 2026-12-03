@@ -1,9 +1,12 @@
 // Session history: an append-only start/end log of agent sessions ($GHOSTY_STATE_DIR/session-history.jsonl).
 // The usage ledger only knows turns; this file knows when a session instance began and ended, who started it and
 // with what prompt, so a ledger row at time ts can be attributed to the instance that was running then.
-//   { schema_version: 1, kind: 'session.started', name, provider, model|null, cwd, started_by, prompt_ref, handover_ref,
-//     remote_control_url?, ts }
+//   { schema_version: 1, kind: 'session.started', name, provider, model|null, cwd, started_by, parent?, prompt_ref,
+//     handover_ref, remote_control_url?, ts }
 //   { schema_version: 1, kind: 'session.ended', name, ts, reason: 'killed'|'exited'|'vanished' }
+// started_by is who opened the session (dashboard/cbsession/manager/v2); a session the harness did not see created is
+// recorded as UNOWNED_STARTED_BY ('manager') and the manager owns it and closes it. There is no 'unknown': the tick
+// reads the opener from the tmux option @ghosty_parent (set by cbsession and the dashboard) when it is there.
 // Names are reused: an instance is a started record plus the next ended record for the same name.
 // One appendFile call writes one complete line; a torn or invalid line (crash mid-write) is skipped on read.
 import { promises as fsp, readFileSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync } from 'node:fs';
@@ -12,7 +15,11 @@ import { homedir } from 'node:os';
 
 export const SCHEMA_VERSION = 1;
 export const KINDS = ['session.started', 'session.ended'];
-export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager', 'unknown'];
+export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager'];
+// A live tmux session the harness did not see created (no dashboard/cbsession record) is the manager's: it is flagged
+// to the manager, shown as 'manager', and the manager closes it (owner 2026-12-03: "we should never have unknown ...
+// those sessions must be closed by the one opening it"). The opener is read from the tmux option @ghosty_parent.
+export const UNOWNED_STARTED_BY = 'manager';
 export const END_REASONS = ['killed', 'exited', 'vanished'];
 export const NAME_RE = /^[A-Za-z0-9_.-]{1,120}$/;
 export const PROMPT_TEXT_MAX = 200;
@@ -51,23 +58,28 @@ export function validateRecord(r, now = Date.now()) {
   return out;
 }
 
+// A provisional instance is one the tick recorded before the real opener was known (UNOWNED_STARTED_BY); 'unknown' is
+// the legacy value from files written before 2026-12-03 and reads the same way.
+const PROVISIONAL_STARTED_BY = new Set([UNOWNED_STARTED_BY, 'unknown']);
+
 // Fold ordered records into session instances. A second start while one is open ends the old one at that ts
-// ('superseded') -- except an 'unknown' instance (the tick saw the tmux session first), which the real start enriches in place.
+// ('superseded') -- except a provisional instance (the tick saw the tmux session first), which the real start enriches in place.
 export function createFolder() {
   const out = [];
   const open = new Map();
   function feed(r) {
     if (r.kind === 'session.started') {
+      const started_by = r.started_by === 'unknown' ? UNOWNED_STARTED_BY : r.started_by;   // legacy 'unknown' reads as the manager's (never shown)
       const cur = open.get(r.name);
-      if (cur && cur.started_by === 'unknown' && r.started_by !== 'unknown') {
-        Object.assign(cur, { provider: r.provider ?? cur.provider, model: r.model ?? cur.model, cwd: r.cwd ?? cur.cwd, started_by: r.started_by,
+      if (cur && PROVISIONAL_STARTED_BY.has(cur.started_by) && !PROVISIONAL_STARTED_BY.has(started_by)) {
+        Object.assign(cur, { provider: r.provider ?? cur.provider, model: r.model ?? cur.model, cwd: r.cwd ?? cur.cwd, started_by,
           prompt_ref: r.prompt_ref, handover_ref: r.handover_ref, remote_control_url: r.remote_control_url ?? cur.remote_control_url ?? null,
           tmux_created: cur.tmux_created ?? r.tmux_created ?? null, start: Math.min(cur.start, r.ts) });
         if (r.parent) cur.parent = r.parent;
         return;
       }
       if (cur) { cur.end = r.ts; cur.end_reason = 'superseded'; }
-      const inst = { name: r.name, provider: r.provider ?? null, model: r.model ?? null, cwd: r.cwd ?? null, started_by: r.started_by,
+      const inst = { name: r.name, provider: r.provider ?? null, model: r.model ?? null, cwd: r.cwd ?? null, started_by,
         prompt_ref: r.prompt_ref ?? null, handover_ref: r.handover_ref ?? null, remote_control_url: r.remote_control_url ?? null, tmux_created: r.tmux_created ?? null,
         start: r.ts, end: null, end_reason: null, ...(r.parent ? { parent: r.parent } : {}) };
       open.set(r.name, inst); out.push(inst);
@@ -155,10 +167,13 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
     return m.length === 1 ? m[0] : null;
   }
 
-  // Tick helper: live = Map(name -> {provider, model, cwd, created}) of tmux sessions. Starts unseen ones as 'unknown'
-  // (ts = first seen), starts a new instance when a name was reused (tmux session_created differs), and ends open ones
-  // missing for >= missMs of wall clock as 'vanished'. One call at a time: an overlapping call returns the running one.
-  // The caller must not call this after a failed tmux listing (an empty list is only trusted when tmux said "no server").
+  // Tick helper: live = Map(name -> {provider, model, cwd, created, parent}) of tmux sessions. parent is the opener read
+  // from the tmux option @ghosty_parent (a session name, or 'owner'/'cbsession' for the dashboard/cbsession). An unseen
+  // session starts as 'cbsession' with that parent, or as UNOWNED_STARTED_BY ('manager') when the opener is missing, so
+  // the opener is never 'unknown' (ts = first seen). Starts a new instance when a name was reused (tmux session_created
+  // differs), and ends open ones missing for >= missMs of wall clock as 'vanished'. One call at a time: an overlapping
+  // call returns the running one. The caller must not call this after a failed tmux listing (an empty list is only
+  // trusted when tmux said "no server"). Returns { adopted } = the names with no opener, for the manager to be told.
   const missingSince = new Map();
   let running = null;
   function sync(live, opts = {}) {
@@ -173,6 +188,7 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
   }
   async function doSync(live, { skip = new Set() } = {}) {
     const t = now();
+    const adopted = [];
     for (const [name, meta] of live) {
       missingSince.delete(name);
       if (skip.has(name) || !NAME_RE.test(name)) continue;
@@ -182,14 +198,22 @@ export function createSessionHistory({ file, now = Date.now, missMs = 2000, read
         await append({ kind: 'session.ended', name, reason: 'vanished' });   // same name, different tmux session
       } else if (cur) continue;
       else if (meta?.created != null && killedAs(name, meta.created)) continue;   // listed before the kill, synced after it
-      await append({ kind: 'session.started', name, provider: meta?.provider ?? null, model: meta?.model ?? null, cwd: meta?.cwd ?? null, started_by: 'unknown',
-        prompt_ref: null, handover_ref: null, tmux_created: meta?.created ?? null });
+      const parent = typeof meta?.parent === 'string' && NAME_RE.test(meta.parent) && meta.parent !== name ? meta.parent : null;
+      if (parent) {
+        await append({ kind: 'session.started', name, provider: meta?.provider ?? null, model: meta?.model ?? null, cwd: meta?.cwd ?? null, started_by: 'cbsession', parent,
+          prompt_ref: null, handover_ref: null, tmux_created: meta?.created ?? null });
+      } else {
+        await append({ kind: 'session.started', name, provider: meta?.provider ?? null, model: meta?.model ?? null, cwd: meta?.cwd ?? null, started_by: UNOWNED_STARTED_BY,
+          prompt_ref: null, handover_ref: null, tmux_created: meta?.created ?? null });
+        adopted.push(name);
+      }
     }
     for (const [name, cur] of [...folder.open]) {
       if (live.has(name) || cur.started_by === 'v2') continue;   // v2 runs are not tmux sessions
       const since = missingSince.get(name) ?? missingSince.set(name, t).get(name);
       if (t - since >= missMs) { missingSince.delete(name); await append({ kind: 'session.ended', name, reason: 'vanished' }); }
     }
+    return { adopted };
   }
   return { append, instances, firstStarts, openOf, openNames, instanceAt, byCwd, sync, file };
 }

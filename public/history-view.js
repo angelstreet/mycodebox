@@ -6,7 +6,7 @@ import { fmtTok, fmtUsd } from './usage.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const PAGE = 50;
-export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager', 'unknown'];
+export const STARTED_BY = ['dashboard', 'cbsession', 'v2', 'manager'];
 export const PROVIDERS = ['claude', 'codex', 'minimax', 'opencode'];
 const p2 = (n) => String(n).padStart(2, '0');
 
@@ -67,7 +67,7 @@ export function rowHtml(r, i) {
   const run = r.end == null, c = fmtCost(r);
   return `<button class="hs-row${run ? ' running' : ''}" data-hs-i="${i}" aria-label="${esc(`${r.name}, ${run ? 'running' : 'ended'}`)}">`
     + `<span class="hs-c hs-name"><b>${esc(r.name)}</b><span class="hs-badge ${run ? 'run' : 'end'}">${run ? 'running' : 'ended'}</span></span>`
-    + `<span class="hs-c hs-model">${esc(fmtModel(r))}</span><span class="hs-c hs-by"><span class="hs-k">by</span> ${esc(r.started_by || 'unknown')}</span>`
+    + `<span class="hs-c hs-model">${esc(fmtModel(r))}</span><span class="hs-c hs-by"><span class="hs-k">by</span> ${esc(r.started_by || '—')}</span>`
     + `<span class="hs-c hs-start"><span class="hs-k">start</span> ${esc(fmtWhen(r.start))}</span><span class="hs-c hs-end"><span class="hs-k">end</span> ${run ? 'running' : esc(fmtWhen(r.end))}</span>`
     + `<span class="hs-c hs-el"><span class="hs-k">elapsed</span> ${esc(fmtDuration(r.elapsed_ms))}</span><span class="hs-c hs-act"><span class="hs-k">active</span> ${esc(fmtDuration(r.active_ms))}</span>`
     + `<span class="hs-c hs-turns"><span class="hs-k">turns</span> ${r.turns ?? 0}</span><span class="hs-c hs-tok">${esc(fmtTokens(r.tokens))}</span>`
@@ -92,7 +92,7 @@ export function detailHtml(r) {
     ? `<table class="hs-days"><thead><tr><th>day</th><th>turns</th><th>tokens</th><th>cost</th></tr></thead><tbody>${r.days.map((d) => `<tr><td>${esc(d.day)}</td><td>${d.turns}</td><td>${esc(fmtTok(d.tokens))}</td><td>${esc(fmtCost({ billing: r.billing, cost_usd: d.cost_usd }).text)}</td></tr>`).join('')}</tbody></table>`
     : '<div class="sheet-empty">No usage recorded for this session.</div>';
   return `<div class="hs-detail"><div class="hs-dtitle"><b>${esc(r.name)}</b><span class="hs-badge ${run ? 'run' : 'end'}">${run ? 'running' : 'ended'}</span></div>`
-    + kv('provider / model', esc(fmtModel(r))) + kv('started by', esc(r.started_by || 'unknown')) + kv('start', esc(fmtWhen(r.start))) + kv('end', run ? 'running' : esc(fmtWhen(r.end)))
+    + kv('provider / model', esc(fmtModel(r))) + kv('started by', esc(r.started_by || '—')) + kv('start', esc(fmtWhen(r.start))) + kv('end', run ? 'running' : esc(fmtWhen(r.end)))
     + kv('elapsed', esc(fmtDuration(r.elapsed_ms))) + kv('active', esc(fmtDuration(r.active_ms))) + kv('turns', String(r.turns ?? 0)) + kv('tokens', esc(fmtTokens(r.tokens)))
     + kv('cost', `<span class="hs-cost ${c.cls}">${esc(c.text)}</span>`) + (r.cwd ? kv('folder', `<code>${esc(r.cwd)}</code>`) : '')
     + (r.prompt_ref ? kv('prompt', `<code>${esc(r.prompt_ref)}</code>`) : '') + (r.handover_ref ? kv('handover', `<code>${esc(r.handover_ref)}</code>`) : '')

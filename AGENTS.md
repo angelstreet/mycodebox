@@ -249,6 +249,11 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   the manager closes a session it started once it is really done (owner 2026-11-26, see "Sessions the manager started"), and any other one only when the owner
   asks for it (owner 2026-11-01). The old worker auto-close (2026-10-18) is removed;
   `workerAutoClose` in `manager.json` is ignored. [CONTRACT](docs/CONTRACT.md#who-does-each-action).
+- **A session is opened by cbsession or the dashboard, and closed by the one that opened it** (owner 2026-12-03: "we should
+  never have unknown ... those sessions must be closed by the one opening it"). Never start a session with raw
+  `tmux new-session`: only `cbsession` (its `CBSESSION_BY`/pane opener) and the dashboard record the opener, on the tmux
+  option `@ghosty_parent`. A live session the harness finds with no opener is not `unknown`: it is the manager's
+  (`started_by:'manager'`), the server flags it once (`unowned:<name>:<instance>`) and the manager finds who opened it and closes it.
 
 
 - Equivalent resources (owner, 2026-10-31): never wait on a named host or device while an equivalent one is free. Use

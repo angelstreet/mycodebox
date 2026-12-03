@@ -1,5 +1,5 @@
 // Round 6b (live defect 2026-10-14): after PR #4 went live, sessions that existed before the restart were first seen
-// (started_by unknown) at the restart and showed 0 turns although the ledger held their whole history; sessions that
+// (started_by manager) at the restart and showed 0 turns although the ledger held their whole history; sessions that
 // ended before history existed did not appear at all. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ function world() {
   const view = createHistoryView({ history: h, ledgerFile: ledger, now: () => t });
   return { dir, ledger, h, view, add: (r) => fs.appendFileSync(ledger, JSON.stringify(r) + '\n'), tick: (ms) => { t += ms; } };
 }
-const start = (h, name, ts, o = {}) => h.append({ kind: 'session.started', name, provider: 'claude', model: null, cwd: `/w/${name}`, started_by: 'unknown', prompt_ref: null, handover_ref: null, ts, ...o });
+const start = (h, name, ts, o = {}) => h.append({ kind: 'session.started', name, provider: 'claude', model: null, cwd: `/w/${name}`, started_by: 'manager', prompt_ref: null, handover_ref: null, ts, ...o });
 
 test('a first-seen session starts at its earliest ledger turn and counts every turn of its label', async () => {
   const w = world();
@@ -75,7 +75,7 @@ test('ledger-only sessions appear as ended rows; a known start keeps its history
   // turns more than 6 h apart are separate sessions; start/end = first/last turn, last turn included
   const gone = by('gone').sort((a, b) => a.start - b.start);
   assert.deepEqual(gone.map((g) => [g.start, g.end, g.turns, g.started_by, g.source, g.provider]),
-    [[T0 + 5 * M, T0 + 9 * M, 2, 'unknown', 'ledger', 'claude'], [T0 + D + M, T0 + D + M, 1, 'unknown', 'ledger', 'claude']]);
+    [[T0 + 5 * M, T0 + 9 * M, 2, 'manager', 'ledger', 'claude'], [T0 + D + M, T0 + D + M, 1, 'manager', 'ledger', 'claude']]);
   const mm = by('gone-mm')[0];
   assert.deepEqual([mm.provider, mm.model, mm.billing, mm.cost_usd], ['minimax', 'MiniMax-M3', 'subscription', null]);
   // a dashboard start is not backfilled; its older turns are a separate ended row
