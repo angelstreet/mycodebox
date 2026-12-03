@@ -4905,7 +4905,9 @@ async function openUsagePage() {
       open: new Set(lsGet('ghosty.usageOpen', ['models', 'speed'])),
     };
     let tab = lsGet('ghosty.usageTab', 'today') === '14d' ? '14d' : 'today';
-    const v = { usage: null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false };
+    // the page keeps the last usage payload: it paints those numbers at once and refreshes them behind (owner 2026-12-03)
+    const cached = uv.cachedUsage();
+    const v = { usage: cached?.data || null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false, loaded: !!cached?.data };
 
     const live = (name) => !!state.status?.[name];
     const rows = () => (v.usage ? sessionRows(v.usage, tab) : []);
@@ -4935,7 +4937,7 @@ async function openUsagePage() {
       fillOptions();
     };
 
-    const getJson = (url) => fetch(url).then((r) => (r.ok ? r.json() : null));
+    const getJson = (url) => fetch(url).then((r) => (r.status === 304 ? uv.NOT_MODIFIED : (r.ok ? r.json() : null)));
     // the scorecard and the Jev tab feed the quality and credits rows; either may be missing or slow, and neither holds back the page
     const load = () => uv.loadFeeds(getJson, v, () => { v.quota = state.quota; if (body.isConnected) paint(); });
 
@@ -4971,7 +4973,8 @@ async function openUsagePage() {
 
     paint();
     load();
-    v.poll = setInterval(() => { if (!body.isConnected) clearInterval(v.poll); else load(); }, 30000);
+    // the summary is rewritten every minute: a poll a minute is enough, and it asks conditionally (304 = nothing new)
+    v.poll = setInterval(() => { if (!body.isConnected) clearInterval(v.poll); else load(); }, 60000);
   });
 }
 

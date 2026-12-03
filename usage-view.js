@@ -3,14 +3,28 @@
 // Read-only; 404-safe (no file -> get() is null).
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { usageByLabel, sessionDays } from './public/usage.js';
 
+// The tailer rewrites the summary every minute, even when the numbers did not move: generatedAt is the write time,
+// not the numbers. The version of a summary is the hash of its content (generatedAt apart), so a caller that holds
+// it is told "nothing changed" and gets no data at all (owner 2026-12-03: "ensure that we cache those info to not
+// reload refresh and fetch all time").
+const contentHash = (summary) => {
+  const { generatedAt, ...rest } = summary;
+  return createHash('sha1').update(JSON.stringify(rest)).digest('hex').slice(0, 16);
+};
+// The same, for a small piece of the payload that rides along (the meter, the advisories): same numbers, same fingerprint.
+export const fingerprint = (o) => createHash('sha1').update(JSON.stringify(o)).digest('hex').slice(0, 12);
+
 export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}) {
-  let cached = null, at = 0, index = new Map(), inflight = null;
+  let cached = null, at = 0, index = new Map(), inflight = null, hash = '';
   async function load() {
     try {
       const raw = await fs.readFile(file, 'utf8');
-      cached = JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      cached = parsed;
+      hash = contentHash(parsed);
     } catch { /* missing or half-written file: keep the last good summary in memory (null only if none was ever read) */ }
     at = now();
     index = usageByLabel(cached, now());
@@ -32,16 +46,23 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
         totalCost: u.totalCost, totalTokens: u.totalTokens, windowDays: u.windowDays, outlier: u.outlier,
       };
     },
-    // /api/usage body: the summary plus the live sessions' entries ({ today, days[14] }); null without a file
-    async body(liveNames = []) {
+    // /api/usage body: the summary plus the live sessions' entries ({ today, days[14] }); null without a file.
+    // `since` is the version the caller already holds: when nothing changed (the payload is ~2 MB), the answer is
+    // { unchanged: true } and the route sends no data at all. `extra` is the fingerprint of the parts of the payload
+    // that ride along (the meter, the advisories): they are part of the version, so a caller that holds the version
+    // holds them too.
+    async body(liveNames = [], since = null, extra = '') {
       const summary = await this.get();
       if (!summary) return null;
+      // the live sessions are sorted: their order is not stable, and the version must not move on its own
+      const version = `${hash}|${[...(liveNames || [])].sort().join(',')}|${extra}`;
+      if (since && since === version) return { unchanged: true, version };
       const sessions = {};
       for (const n of liveNames) {
         const u = index.get(n);
         if (u) sessions[n] = { ...u, days: sessionDays(summary, n, 14, now()) };
       }
-      return { ...summary, sessions };
+      return { ...summary, sessions, version };
     },
     invalidate() { at = 0; },
   };
