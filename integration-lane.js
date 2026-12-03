@@ -2511,11 +2511,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (st.code !== 0) return { ok: false, tail: st.err || st.out };
       const dirty = st.out.split('\n').filter(Boolean).map((l) => l.slice(3));
       let branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
-      // Self-heal (owner 2026-12-03): a detached live checkout whose HEAD is an ancestor of the target and has no tracked edits is
+      // Self-heal (owner 2026-12-03): a live checkout (detached, or on another branch) whose HEAD is an ancestor of the target and has no tracked edits is
       // reversible and safe to put back on the target (an unknown session ran `git checkout origin/main` there and every deploy
       // was refused). Any other state (dirty tracked files, HEAD not an ancestor, another branch) still refuses, with the commands.
       let healed = null;
-      if (!branch && !dirty.length) {
+      const wasOn = branch;
+      if (branch !== c.target && !dirty.length) {   // detached, or another branch (a codex session switched it, 2026-12-03)
         await L(['fetch', '-q', c.remote], { timeoutMs: 180_000 });
         const anc = (await L(['merge-base', '--is-ancestor', head, `${c.remote}/${c.target}`])).code === 0;
         if (anc) {
@@ -2523,15 +2524,15 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
           if (co.code === 0) {
             await L(['merge', '--ff-only', '-q', `${c.remote}/${c.target}`]);
             branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
-            if (branch === c.target) healed = { from: head, to: await rev(r, c, 'HEAD', live) };
+            if (branch === c.target) healed = { from: head, to: await rev(r, c, 'HEAD', live), branch: wasOn };
           }
         }
       }
       if (healed) {
-        const why = `the live checkout ${live} was on a detached HEAD at ${short(healed.from)} (an ancestor of ${c.target}, no tracked edits): put back on ${c.target} at ${short(healed.to)}`;
+        const why = `the live checkout ${live} was on ${healed.branch ? `branch ${healed.branch}` : 'a detached HEAD'} at ${short(healed.from)} (an ancestor of ${c.target}, no tracked edits): put back on ${c.target} at ${short(healed.to)}`;
         jr({ decision_id: `lane-live-reattach-${r.id}`, kind: 'deploy', ts: iso(), question: `Put the detached live checkout back on ${c.target}?`, chosen: 'git checkout',
           rationale: why, evidence: [`HEAD ${short(healed.from)} is an ancestor of ${c.remote}/${c.target}`, 'no tracked changes (untracked files do not count)'],
-          confidence: null, reversible: true, rollback: `git -C ${live} checkout --detach ${short(healed.from)}`, session: r.session, repo: r.repo, branch: r.branch, request: r.id });
+          confidence: null, reversible: true, rollback: healed.branch ? `git -C ${live} checkout ${healed.branch}` : `git -C ${live} checkout --detach ${short(healed.from)}`, session: r.session, repo: r.repo, branch: r.branch, request: r.id });
         sendItem({ key: `lane:live-reattach:${r.repo}:${short(healed.from)}`, title: `${r.repo}: the live checkout was detached, the lane put it back on ${c.target}`, priority: 'default', body: why });
         sd.reattached = { from: short(healed.from), to: short(healed.to) }; persist(r);
       }

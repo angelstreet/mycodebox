@@ -303,6 +303,26 @@ test('detached live checkout at an ancestor of main, clean tracked files: the la
   await until(() => launches.length); assert.equal(launches.length, 1);
 });
 
+test('live checkout on another branch whose tip is an ancestor of main (a codex session switched it): reattached to main and deployed', async () => {
+  const w = world(); w.branch('feat', { 'new.js': 'x\n' });
+  git(w.live, 'checkout', '-q', '-b', 'feat/other');   // same tip as main: an ancestor
+  const { lane, launches } = mk(w);
+  const r = await lane.wait(lane.enqueue({ repo: 'me', branch: 'feat' }).id, 120000);
+  assert.equal(r.state, 'deployed', JSON.stringify(r)); assert.equal(r.selfDeploy.reattached.to, w.main().slice(0, 12));
+  assert.equal(git(w.live, 'symbolic-ref', '--short', 'HEAD').trim(), 'main');
+  await until(() => launches.length); assert.equal(launches.length, 1);
+});
+
+test('live checkout on a branch with a commit main lacks: still refused, nothing moved', async () => {
+  const w = world(); w.branch('feat', { 'new.js': 'x\n' });
+  git(w.live, 'checkout', '-q', '-b', 'feat/other'); commit(w.live, { 'local.js': 'local\n' }, 'a local commit');
+  const head = w.liveHead();
+  const { lane, launches } = mk(w);
+  const r = await lane.wait(lane.enqueue({ repo: 'me', branch: 'feat' }).id, 120000);
+  assert.equal(r.state, 'deploy_failed'); assert.equal(r.selfDeploy.outcome, 'deploy_refused');
+  assert.match(r.reason, /is on feat\/other, not main/); assert.equal(w.liveHead(), head); assert.equal(launches.length, 0);
+});
+
 test('detached HEAD that is NOT an ancestor of main: still refused, with the restore commands, nothing moved', async () => {
   const w = world(); w.branch('feat', { 'new.js': 'x\n' });
   commit(w.live, { 'local.js': 'local\n' }, 'a local commit'); git(w.live, 'checkout', '-q', '--detach', 'HEAD');
