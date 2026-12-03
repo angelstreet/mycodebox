@@ -141,6 +141,55 @@ test('a manager relaunched in its own tmux session (manager-restart) is still th
   assert.deepEqual(got, [a, b].sort(), 'manager-<suffix> counts; "managerial" and other sessions do not');
 });
 
+// The real hourly sweep prompt says "Hourly manager sweep ..." (the manager's own ScheduleWakeup payload); the old
+// wording "Manager hourly sweep ..." was the only one the classifier knew, so every real sweep since 2026-12-01 was
+// counted as an owner wake (239 wakes logged instead of 266 in the 48 h window of the 2026-12-03 audit).
+test('the hourly sweep is a sweep in both wordings, not an owner wake', () => {
+  assert.equal(classifyTrigger(user(T(0), 'Hourly manager sweep: run scripts/manager-status-scan.sh', { promptSource: 'system' })), 'sweep');
+  assert.equal(classifyTrigger(user(T(0), 'Hourly manager sweep (TASK-44 §4): check leases', { promptSource: 'system' })), 'sweep');
+  assert.equal(classifyTrigger(user(T(0), 'Manager hourly sweep per TASK-44-MANAGER.md §4', { promptSource: 'system' })), 'sweep');
+  assert.equal(classifyTrigger(user(T(0), 'Manager hourly sweep: look around', { isMeta: true, promptSource: 'scheduled' })), 'sweep');
+  // a real owner prompt is still an owner wake
+  assert.equal(classifyTrigger(owner(T(0), 'please check the queue')), 'owner');
+});
+
+// The watchdog nudge (manager-watch.sh) and the harness check (stop-answer.js) are typed by the harness into the manager's
+// box, so they arrive as human-kind prompts: counting them as 'owner' hid 30 of the 48 "owner" wakes of the 48 h window.
+test('the watchdog nudge and the harness check are their own triggers, not owner prompts', () => {
+  assert.equal(classifyTrigger(owner(T(0), 'Watchdog: no wake for 75 min, your loop is dead. Relaunch ...')), 'watchdog');
+  assert.equal(classifyTrigger(owner(T(0), 'Harness check: 1 session stop(s) you were woken for have no message to the session')), 'harness_check');
+  assert.equal(classifyTrigger(owner(T(0), 'Fresh start of the AI manager (nightly restart, short context on purpose)')), 'kick');
+});
+
+// A prompt pasted into the manager's box arrives wrapped in `<pasted_content id="...">`: the wrapper hid the start of the
+// text from every pattern, so a pasted kick was counted as an owner prompt (2026-12-03 audit).
+test('a pasted prompt is matched past its <pasted_content> wrapper', () => {
+  assert.equal(classifyTrigger(owner(T(0), '<pasted_content id="cf29"> Fresh start of the AI manager (nightly restart, short context on purpose)')), 'kick');
+  assert.equal(classifyTrigger(owner(T(0), '  <pasted_content id="344b"> Fresh start of the AI manager (Claude account switch to team2)')), 'kick');
+  assert.equal(classifyTrigger(owner(T(0), '<pasted_content id="x1"> Watchdog: no wake for 75 min, your loop is dead.')), 'watchdog');
+  assert.equal(classifyTrigger(owner(T(0), '<pasted_content id="x2"> Harness check: 1 session stop(s) you were woken for')), 'harness_check');
+  // a pasted owner prompt is still an owner prompt
+  assert.equal(classifyTrigger(owner(T(0), '<pasted_content id="x3"> please check the queue')), 'owner');
+  const w = splitWakes([owner(T(0), '<pasted_content id="cf29"> Fresh start of the AI manager (nightly restart)'), asst(T(0, 2), 'm1', [text('Restarted.')])]);
+  assert.equal(w[0].trigger, 'kick');
+  assert.match(w[0].triggerSummary, /^Fresh start of the AI manager/);
+});
+
+// A manager session whose every turn was refused by a usage limit never billed, so it has no ledger row and the ledger-only
+// discovery missed it: the live manager of 2026-12-03 was absent from the wakes log. The live session map finds it.
+test('a manager session with no billable turn is found through the live tmux session map', async () => {
+  const root = tmp('ghosty-wakes-live-');
+  const stateDir = join(root, 'state'), claudeDir = join(root, 'projects'), sessionsDir = join(root, 'sessions');
+  const billed = '11111111-2222-3333-4444-555555555555', live = '22222222-2222-3333-4444-555555555555', other = '33333333-2222-3333-4444-555555555555';
+  mkdirSync(stateDir); mkdirSync(sessionsDir); mkdirSync(join(claudeDir, '-proj'), { recursive: true });
+  writeFileSync(join(stateDir, 'usage-ledger.jsonl'), [{ agent: 'claude', session: billed, label: 'manager', subagent: false }].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  writeFileSync(join(sessionsDir, '42.json'), JSON.stringify({ pid: 42, sessionId: live, tmux: 'manager:@6.%6' }));
+  writeFileSync(join(sessionsDir, '43.json'), JSON.stringify({ pid: 43, sessionId: other, tmux: 'builder:@7.%7' }));
+  for (const id of [billed, live, other]) writeFileSync(join(claudeDir, '-proj', `${id}.jsonl`), '');
+  const got = (await findManagerTranscripts({ stateDir, claudeDir, sessionsDir })).map((x) => x.session).sort();
+  assert.deepEqual(got, [billed, live].sort(), 'the live manager session with no billable turn is found; another session is not');
+});
+
 test('a chained `<action>; manager-wait.sh` background command is a wait wake, even when the 160-char summary cut the tail', () => {
   const cmd = `curl -s -X POST http://127.0.0.1:7777/api/send/x -d '{"keys":"${'a'.repeat(300)}"}'; ~/ghosty-sessions/scripts/manager-wait.sh`;
   const ws = splitWakes([

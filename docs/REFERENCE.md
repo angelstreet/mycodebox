@@ -669,8 +669,20 @@ alerts / sends / workers / file writes, the first line of its final text, tokens
 largest context of one call: input + cache read + cache written) and usd (same price table as the usage ledger). `node scripts/manager-wakes.js [--day YYYY-MM-DD] [--json]` prints the table and a daily summary (wakes and usd per
 trigger, top 5 most expensive, share of wakes that did nothing) and rewrites `<state dir>/manager-wakes.jsonl` for that
 day. The transcript is found through the usage ledger: Claude session ids whose rows carry a label from `managerSessions`
--> `~/.claude/projects/<project dir>/<id>.jsonl`. `GET /api/manager/wakes?day=` (UTC day, cached 60 s) feeds the "Wakes
+-> `~/.claude/projects/<project dir>/<id>.jsonl`, plus the live tmux session map `~/.claude/sessions/<pid>.json` (a
+manager session whose every turn was refused by a usage limit never billed, so it has no ledger row and the ledger alone
+missed it). `GET /api/manager/wakes?day=` (UTC day, cached 60 s) feeds the "Wakes
 today" block of the AI manager panel.
+
+**Triggers (2026-12-03).** A wake is `sweep` for the hourly sweep in either wording ("Hourly manager sweep ..." from the
+manager's own `ScheduleWakeup` payload, "Manager hourly sweep ..." from the older ones), `watchdog` for the
+`manager-watch.sh` nudge ("Watchdog: no wake for 75 min ...") and `harness_check` for the `stop-answer.js` prompt
+("Harness check: N session stop(s) ..."): both are typed by the harness into the manager's box, so they arrive as
+human-kind prompts and were counted as owner prompts until 2026-12-03. A prompt pasted into that box arrives wrapped in
+`<pasted_content id="...">`, and the wrapper is stripped before the patterns run (it hid the start of the text, so the
+manager's own restart kick was never a `kick`). The list is `TRIGGERS` in `manager-wakes.js`.
+The 48 h audit of 2026-12-03 (267 wakes, $32.06, 84 % of them the manager's own waiter finishing) is
+[MANAGER-WAKE-AUDIT-2026-12-03](MANAGER-WAKE-AUDIT-2026-12-03.md).
 
 **Context cap (2026-11-25).** The nightly restart alone let the manager's context reach 887k in one day, and calls over
 400k were half of its cost. `scripts/manager-context-cap.js` (token-free, run by `scripts/manager-watch.sh` every 5 min
