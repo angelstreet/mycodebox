@@ -87,6 +87,8 @@ test('every seat shows the same windows, and a window the reading left out says 
   assert.match(sub, /<th scope="col">5h \/ reset<\/th><th scope="col">week \/ reset<\/th>/);
   // the missing window carries the reason
   assert.match(sub, /title="not reported: no open 5-hour window">—<\/td>/);
+  // and the reason stands under the table as well: the compact cell keeps only the dash, and the owner reads on a phone
+  assert.match(html, /— = not reported: the 5-hour window opens with the seat&#39;s use and lasts five hours\./);
   // the seat that reports both windows has no missing cell
   assert.equal((sub.match(/not reported/g) || []).length, 1);
 });
@@ -101,6 +103,7 @@ test('a seat with no reading yet says so, and is not called used up', () => {
   const sub = html.match(/<table class="qst qst-sub">[\s\S]*?<\/table>/)[0];
   assert.match(sub, /no reading yet/);
   assert.doesNotMatch(sub, /not reported/);
+  assert.doesNotMatch(html, /not reported: the 5-hour window/);
   assert.doesNotMatch(sub, /used up/);
 });
 

@@ -46,7 +46,8 @@ The seats were not different in kind, and it was not a reading bug:
   `markStillStands()` keeps that mark while the seat still reports no open 5-hour window: a low-percentage reading can no
   longer wipe a confirmed stop. A reading that reports every window means the seat is in use again, and the mark goes.
 - `public/quota-sheet.js`: every seat gets the same columns (`expected` union the reported windows), and a window the seat
-  did not report says why ("not reported: no open 5-hour window") instead of a bare dash.
+  did not report says why ("not reported: no open 5-hour window"): the compact cell carries it as its tooltip, and the
+  reason also stands as one line under the table (the owner reads on a phone).
 - `public/style.css`: `.qst-status.crit` for a seat that is used up.
 
 ## What stays as it was

@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The reason a Claude seat did not report a window now stands under the table, not only in a tooltip (owner, 2026-12-03, TASK-282)** — the compact quota dialog keeps a missing window down to one dash, and the reason was only in the cell's tooltip, which a phone does not show. The line "— = not reported: the 5-hour window opens with the seat's use and lasts five hours." now stands under the subscription table whenever a seat left a window out. Code: `public/quota-sheet.js`; test: `test/quota-sheet.test.js`; docs: `docs/REFERENCE.md`, `docs/USAGE.md`, `docs/tasks/TASK-282-claude-seat-quota-windows.md` · area: dashboard
+
 - **Compact usage dialog matches the approved mockup (2026-12-03)** — capped width and content-sized height remove empty space. Account status is an accessible dot, plan prices and reset dates are shorter, and fixed column widths align providers. Full reset timestamps and missing-window explanations remain in tooltips. Test: `test/quota-sheet.test.js` · area: dashboard
 
 - **The quota-sheet task number moved to TASK-282 (2026-12-03)** — TASK-279 was taken by another task in the same hour, so the task document of this change is `docs/tasks/TASK-282-claude-seat-quota-windows.md`; the entries above are the same change. Code: none (the document moved); doc: `docs/tasks/TASK-282-claude-seat-quota-windows.md` · area: dashboard
