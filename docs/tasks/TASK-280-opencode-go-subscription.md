@@ -43,7 +43,7 @@ same names and the same free / paid split as before, and each id resolves to the
 The config enables that provider alone and whitelists the plan models. The ids of the OpenRouter era and of the
 first Go list still resolve (saved selections, panes started before the change): `deepseek/deepseek-v4.1-flash:free`,
 `z-ai/glm-5.3-flash`, `nvidia/nemotron-3.5-super-vl:free` and the resolved `openrouter/...` and `opencode-go/...` ids
-map to their Go equivalent. Nemotron is not on the plan and falls back to the default flash model.
+map to their Go equivalent. Nemotron is not on the plan: since 2026-12-03 it is listed again and runs on OpenCode's free tier (provider `opencode`, whitelisted).
 
 **`scripts/opencode-agent`** — the launcher hands OpenCode the Go key (the environment, else the checkout's env
 file, else the Go login of the unified gateway) and **not** the OpenRouter key: an OpenCode session cannot spend

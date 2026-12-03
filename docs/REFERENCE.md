@@ -4789,9 +4789,10 @@ lists 30 models but the org has **model access** switched on for only three of t
 Change model access at https://opencode.ai/console/..."), so the list holds only models that answer today (TASK-280
 probed them one by one with a real request).
 The ids of the OpenRouter era and of the first Go list still resolve, so a saved selection or a pane started before
-the change keeps working: `deepseek/deepseek-v4.1-flash:free`, `z-ai/glm-5.3-flash`, `nvidia/nemotron-3.5-super-vl:free`
-and the resolved `openrouter/...` and `opencode-go/...` ids map to their Go equivalent (nemotron is not on the plan
-and falls back to the default flash model). The first model is preselected and also `small_model`.
+the change keeps working: `deepseek/deepseek-v4.1-flash:free`, `z-ai/glm-5.3-flash`
+and the resolved `openrouter/...` and `opencode-go/...` ids map to their Go equivalent. `nvidia/nemotron-3.5-super-vl:free`
+is in the list again (2026-12-03): it is not on the Go plan, so it runs on OpenCode's free tier (`opencode/nemotron-3.5-super-vl-free`,
+a second whitelisted provider) and is subject to that tier's usage limit. The first model is preselected and also `small_model`.
 The config turns sharing and updates off and
 allows edit, bash, web fetch and outside folders without a prompt, like the other dashboard agents. `launchArgs` answers 400 for any
 other model. `OPENCODE_DISABLE_CLAUDE_CODE=1` keeps OpenCode from reading `CLAUDE.md`: the provider may keep what is sent.
