@@ -21,6 +21,7 @@
 //   <checkout>:shared-checkout-dirty         → kind = 'shared-checkout-dirty', items [paths], sharedCheckout {checkout,reasons,sig,files,sessions} (shared-checkout-guard.js: someone works in a shared checkout instead of a worktree)
 //   <session>:context-advisory               → kind = 'context-advisory', advisory {findingId,avgContext,startedBy,...} (context-advisory.js: a high-avg-context waste finding; advisory, priority low)
 //   openrouter:credits                           → kind = 'credits'
+//   unowned:<session>:<tag>                      → kind = 'unowned', session (server.js: a session opened outside the harness)
 //   manager-agent:<tag|title>                    → skipped (the agent's own POST /api/alert)
 //   anything else                                → kind = 'other'
 //
@@ -73,6 +74,13 @@ export function classifyKey(key) {
   if (head === 'lease') return { kind: 'lease', state: key.slice(colon + 1) };   // lease:released / expired / narrowed (never pushed)
   if (head === 'handoff') return { kind: 'handoff', state: key.slice(colon + 1) };   // handoff:overdue (never pushed)
   if (head === 'openrouter') return { kind: 'credits', creditsKey: key.slice(colon + 1) };
+  // unowned:<session>:<instance tag> (server.js flagUnownedSession): the kind is 'unowned' and the session is the one opened outside the
+  // harness. Read the generic way it came out the wrong way round (kind '<session>:<tag>', session 'unowned'), so a count or a policy by
+  // kind missed it (2026-12-03, suggestion 3).
+  if (head === 'unowned') {
+    const rest = key.slice(colon + 1), i = rest.lastIndexOf(':');
+    return { kind: 'unowned', session: i > 0 ? rest.slice(0, i) : rest, tag: i > 0 ? rest.slice(i + 1) : null };
+  }
   // <session>:<kind> — the suffix may itself contain colons (we don't strip beyond the first).
   return { kind: key.slice(colon + 1), session: head };
 }
