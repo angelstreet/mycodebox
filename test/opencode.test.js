@@ -28,13 +28,15 @@ const SCREENS = {
 const screen = (n) => SCREENS[n];
 const tail = (s) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-15);
 
-test('the Go plan models, the first preselected: the OpenCode agent never calls OpenRouter', () => {
-  assert.equal(OPENCODE_MODELS.length, 3);
-  assert.equal(OPENCODE_MODELS[0], 'opencode-go/deepseek-v4.1-flash:free');
-  assert.equal(OPENCODE_MODELS[1], 'opencode-go/glm-5.3-flash:free');
-  assert.equal(OPENCODE_MODELS[2], 'opencode-go/glm-5.4');
+test('the same list as the OpenRouter era, now on the Go plan: the agent never calls OpenRouter', () => {
+  assert.equal(OPENCODE_MODELS.length, 5);
+  assert.equal(OPENCODE_MODELS[0], 'deepseek/deepseek-v4.1-flash:free');
+  assert.equal(OPENCODE_MODELS[1], 'deepseek/deepseek-v4.1-flash');
+  assert.equal(OPENCODE_MODELS[2], 'z-ai/glm-5.3-flash:free');
+  assert.equal(OPENCODE_MODELS[3], 'z-ai/glm-5.3-flash');
+  assert.equal(OPENCODE_MODELS[4], 'z-ai/glm-5.4');
   assert.ok(!OPENCODE_MODELS.some((m) => m.includes('ernie')));
-  assert.equal(new Set(OPENCODE_MODELS.map((m) => m.split('/')[0])).size, 1);
+  assert.equal(new Set(OPENCODE_MODELS.map((m) => m.split('/')[0])).size, 2);
   assert.equal(startModel('opencode', null), DEFAULT_MODELS.opencode);
   assert.equal(startModel('opencode', null, 'my-opencode'), null);
   const cfg = opencodeConfig();
@@ -58,16 +60,17 @@ test('the launch line carries a listed model and the prompt file, never a key; a
   const cmd = launchConfig({}).commands.opencode;
   assert.ok(cmd.endsWith('/scripts/opencode-agent'));
   assert.equal(hasBypass(cmd), false);
-  assert.equal(launchArgs('opencode', { model: OPENCODE_MODELS[2], promptFile: '/s/p.txt' }), ` -m 'opencode-go/glm-5.4' --prompt "$(cat '/s/p.txt')"`);
+  assert.equal(launchArgs('opencode', { model: OPENCODE_MODELS[3], promptFile: '/s/p.txt' }), ` -m 'opencode-go/glm-5.3-flash' --prompt "$(cat '/s/p.txt')"`);
   for (const model of ['z-ai/glm-5.2', 'anthropic/claude-opus', 'openrouter/auto', "x'; rm -rf /"]) assert.throws(() => launchArgs('opencode', { model }), /invalid model/);
 });
 
-test('a saved selection of the OpenRouter era still runs on the Go plan', () => {
+test('a saved selection of the OpenRouter era, and of the first Go list, still runs on the Go plan', () => {
   assert.equal(launchArgs('opencode', { model: 'deepseek/deepseek-v4.1-flash:free' }), " -m 'opencode-go/deepseek-v4.1-flash'");
   assert.equal(launchArgs('opencode', { model: 'z-ai/glm-5.3-flash' }), " -m 'opencode-go/glm-5.3-flash'");
   assert.equal(launchArgs('opencode', { model: 'nvidia/nemotron-3.5-super-vl:free' }), " -m 'opencode-go/deepseek-v4.1-flash'");
   assert.equal(launchArgs('opencode', { model: 'openrouter/deepseek/deepseek-v4.1-flash' }), " -m 'opencode-go/deepseek-v4.1-flash'");
   assert.equal(launchArgs('opencode', { model: 'opencode-go/glm-5.4' }), " -m 'opencode-go/glm-5.4'");
+  assert.equal(launchArgs('opencode', { model: 'opencode-go/glm-5.3-flash:free' }), " -m 'opencode-go/glm-5.3-flash'");
 });
 
 test('the launcher hands OpenCode the Go key and never the router key, and holds it to the listed models', () => {
@@ -114,7 +117,7 @@ test('DeepSeek launches through the Go plan, including saved dashboard selection
   for (const model of [OPENCODE_MODELS[0], 'opencode-go/deepseek-v4.1-flash']) {
     assert.equal(launchArgs('opencode', { model }), " -m 'opencode-go/deepseek-v4.1-flash'");
   }
-  assert.equal(opencodeModel(OPENCODE_MODELS[2]), 'opencode-go/glm-5.4');
+  assert.equal(opencodeModel(OPENCODE_MODELS[4]), 'opencode-go/glm-5.4');
 });
 
 test('an upload reaches an OpenCode session as a plain path: its @-picker searches the project folder only', () => {

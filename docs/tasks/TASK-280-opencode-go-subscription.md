@@ -37,11 +37,13 @@ today: the list below was probed model by model with a real request.
 
 ## What was built
 
-**`opencode-config.js`** — the dashboard ids are `opencode-go/<model>`, the config enables only that provider and
-whitelists the listed models. The ids of the OpenRouter era still resolve (saved selections, panes started before
-the change): `deepseek/deepseek-v4.1-flash:free`, `z-ai/glm-5.3-flash`, `nvidia/nemotron-3.5-super-vl:free` and the
-resolved `openrouter/...` ids map to their Go equivalent. Nemotron is not on the plan and falls back to the default
-flash model.
+**`opencode-config.js`** — the dashboard ids are the ones of the OpenRouter era, unchanged (`deepseek/deepseek-v4.1-flash:free`,
+`deepseek/deepseek-v4.1-flash`, `z-ai/glm-5.3-flash:free`, `z-ai/glm-5.3-flash`, `z-ai/glm-5.4`): the picker shows the
+same names and the same free / paid split as before, and each id resolves to the model of the Go plan behind it.
+The config enables that provider alone and whitelists the plan models. The ids of the OpenRouter era and of the
+first Go list still resolve (saved selections, panes started before the change): `deepseek/deepseek-v4.1-flash:free`,
+`z-ai/glm-5.3-flash`, `nvidia/nemotron-3.5-super-vl:free` and the resolved `openrouter/...` and `opencode-go/...` ids
+map to their Go equivalent. Nemotron is not on the plan and falls back to the default flash model.
 
 **`scripts/opencode-agent`** — the launcher hands OpenCode the Go key (the environment, else the checkout's env
 file, else the Go login of the unified gateway) and **not** the OpenRouter key: an OpenCode session cannot spend
@@ -61,13 +63,19 @@ The plan lists 30 models; the org has **model access** switched on for three of 
 request (`opencode run -m opencode-go/<model>`): 27 answered "Model access is disabled. Change model access at
 https://opencode.ai/console/...", three answered.
 
-| dashboard id | model | access | vision |
+| dashboard id | model of the plan | access | vision |
 |---|---|---|---|
-| `opencode-go/deepseek-v4.1-flash:free` | deepseek-v4.1-flash | answers | yes (the default) |
-| `opencode-go/glm-5.3-flash:free` | glm-5.3-flash | answers | yes |
-| `opencode-go/glm-5.4` | glm-5.4 | answers | yes |
+| `deepseek/deepseek-v4.1-flash:free` | deepseek-v4.1-flash | answers | yes (the default) |
+| `deepseek/deepseek-v4.1-flash` | deepseek-v4.1-flash | answers | yes |
+| `z-ai/glm-5.3-flash:free` | glm-5.3-flash | answers | yes |
+| `z-ai/glm-5.3-flash` | glm-5.3-flash | answers | yes |
+| `z-ai/glm-5.4` | glm-5.4 | answers | yes |
 
-The owner can switch more models on in the Go console; a model that answers may then be added to
+The picker keeps the list of the OpenRouter era (owner, 2026-12-03: "we should have same as before but running on
+opencode"): the same names, the same free / paid split, every entry on the plan. The first Go list offered only three
+models under new names, so DeepSeek was gone from the New session dialog (the free box starts unticked and DeepSeek
+sat in the free group). Nemotron is not on the plan, so its slot holds `glm-5.4` — enabled and stronger than the
+model it replaced. The owner can switch more models on in the Go console; a model that answers may then be added to
 `OPENCODE_MODELS`. Until then the list holds only what works, because a blocked model is a session that dies with
 "Model access is disabled".
 
