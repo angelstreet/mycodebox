@@ -181,14 +181,26 @@ test('createUsage: missing file -> null / null body (404-safe); present file is 
 test('createUsage: the body carries a version, and the caller that holds it gets "unchanged" (no data)', async () => {
   const dir = tmp('gv-');
   const file = join(dir, 'usage-summary.json');
+  let t = NOW;
   writeFileSync(file, JSON.stringify(summary));
-  const u = createUsage({ file, now: () => NOW });
+  const u = createUsage({ file, now: () => t });
   const b = await u.body(['busy']);
-  assert.equal(b.version, '2026-10-03T11:59:00.000Z|busy', 'the version covers the summary and the live sessions');
+  assert.ok(b.version, 'the body carries a version');
   const same = await u.body(['busy'], b.version);
   assert.equal(same.unchanged, true, 'nothing changed: the answer carries no data at all');
   const moved = await u.body(['busy', 'new'], b.version);
   assert.equal(moved.unchanged, undefined, 'a new live session changes the version: the data is sent again');
+  // the tailer rewrites the file every minute: the same numbers keep the version, so nothing is sent again
+  t += 31_000;
+  writeFileSync(file, JSON.stringify({ ...summary, generatedAt: '2026-10-03T12:05:00.000Z' }));
+  const again = await u.body(['busy'], b.version);
+  assert.equal(again.unchanged, true, 'the same numbers written again: the version holds, no data is sent');
+  // real new numbers: the version moves and the data is sent again
+  t += 31_000;
+  writeFileSync(file, JSON.stringify({ ...summary, generatedAt: '2026-10-03T12:06:00.000Z', total: { ...summary.total, cost: 31 } }));
+  const fresh = await u.body(['busy'], b.version);
+  assert.equal(fresh.unchanged, undefined, 'new numbers: the data is sent again');
+  assert.equal(fresh.total.cost, 31);
   rmSync(file);
 });
 

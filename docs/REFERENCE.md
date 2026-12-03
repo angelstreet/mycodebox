@@ -2303,10 +2303,11 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   agent) and the range badges (7d / 14d) sit on **one line**; the two sections stand **side by side in two columns**
   (`.uv-cols`, one column under 900 px); the speed section reads **Token speed**, coherent with **Token volume**.
 - **The usage payload is cached** (owner 2026-12-03: "ensure that we cache those info to not reload refresh and fetch all time"):
-  the server answers `GET /api/usage?since=<version>` with **304** (no body) when nothing changed — the version is the summary's
-  `generatedAt` plus the live session names; the page keeps the payload it has (`public/usage-view.js`: `cachedUsage`, `cacheUsage`,
-  `clearUsageCache`, `NOT_MODIFIED`), paints it right away, asks the server conditionally, and polls once a minute (the summary is
-  rewritten every minute).
+  the server answers `GET /api/usage?since=<version>` with **304** (no body) when nothing changed — the version is the hash of the
+  summary's content (the write time apart: the tailer rewrites the file every minute even when the numbers did not move), the live
+  session names (sorted) and a fingerprint of the meter and the advisories that ride along; the page keeps the payload it has
+  (`public/usage-view.js`: `cachedUsage`, `cacheUsage`, `clearUsageCache`, `NOT_MODIFIED`), paints it right away, asks the server
+  conditionally, and polls once a minute (the summary is rewritten every minute).
 - **Code**: `usage/speed.js` (`buildSpeed`, `callOf`, pure; `appendSpeedLog`), `usage/ingest.js` (the readers set
   `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`, `speedByDay`),
   `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`, the page cache), `usage-view.js` (server side: `body` and its

@@ -232,7 +232,7 @@ import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
 import { createAnthropicSpend } from './anthropic-spend.js';
 import { createApiCredit } from './api-credit.js';
-import { createUsage, usageFile } from './usage-view.js';
+import { createUsage, usageFile, fingerprint } from './usage-view.js';
 import { createBehindCheck } from './usage/code-version.js';
 import { createTurnMeter, statusMeterLine } from './turn-meter.js';
 import { evaluatePolicy } from './public/policy.js';
@@ -4804,12 +4804,22 @@ async function handleHttp(req, res) {
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   if (req.method === 'GET' && p === '/api/usage') {
-    const b = await usage.body(Object.keys((latest || lastPolled)?.status || {}), url.searchParams.get('since'));
+    const minimax = minimaxMeter.snapshot();
+    const advisories = await advisoryLastFired();
+    // the meter and the advisories ride in the same payload, so they are part of the version. Their own clock
+    // fields (the snapshot time, the window start) and the plan percent are left out: they move with the wall
+    // clock and with the quota source, not with the numbers of the ledger.
+    const mm = { ...(minimax || {}) };
+    delete mm.at;
+    delete mm.plan;
+    if (mm.window) { mm.window = { ...mm.window }; delete mm.window.start; }
+    const extra = `${fingerprint(mm)}|${fingerprint(advisories)}`;
+    const b = await usage.body(Object.keys((latest || lastPolled)?.status || {}), url.searchParams.get('since'), extra);
     if (!b) return json(res, 404, { error: 'no usage summary yet' });
     // the caller already holds this version: nothing changed, so no data is sent (the payload is ~2 MB)
     if (b.unchanged) { res.writeHead(304, { 'x-usage-version': b.version, 'cache-control': 'no-store' }); return res.end(); }
     if (b.writer) b.writer = { ...b.writer, behind: await usageBehind(b.writer.sha) };   // tailer runs older usage code (usage/code-version.js)
-    return json(res, 200, { ...b, minimax: minimaxMeter.snapshot(), advisories: await advisoryLastFired() });
+    return json(res, 200, { ...b, minimax, advisories });
   }
   if (req.method === 'GET' && p === '/api/deploys') return json(res, 200, deployRunner.snapshot());
   const dm = p.match(/^\/api\/deploys\/([0-9a-f]+)\/(approve|cancel|log)$/);
