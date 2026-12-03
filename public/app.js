@@ -5804,8 +5804,13 @@ function openNewSession() {
       nameIn.value = n;
     };
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
-    // a phone hides the prefix: one line. OpenCode's free ids are long: the model's first two words, the full id in the tooltip
-    const modelLabel = (m) => (m.endsWith(':free') ? escapeHtml(m.slice(m.indexOf('/') + 1, -5).split('-').slice(0, 2).join('-')) : escapeHtml(m).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>'));
+    // a phone hides the prefix: one line. OpenCode ids shorten to their first two words (deepseek-v4.1, glm-5.3); the free variant ends in -free, the full id stays in the tooltip
+    const modelLabel = (m) => {
+      const free = m.endsWith(':free');
+      const id = free ? m.slice(0, -5) : m;
+      const name = id.includes('/') ? id.slice(id.indexOf('/') + 1).split('-').slice(0, 2).join('-') : id;
+      return escapeHtml(free ? `${name}-free` : name).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>');
+    };
     const currentModels = () => {   // the model chip list honoring the free-only toggle
       const c = catalog[agent] || { models: [] };
       return agent === 'opencode' ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
