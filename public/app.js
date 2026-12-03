@@ -4089,8 +4089,10 @@ const resetText = (w) => {
 // Quota sheet (owner 2026-12-02): one section per provider, a Subscription group apart from an API group.
 // The HTML is built by public/quota-sheet.js (pure, unit tested); this only opens the sheet and refreshes it.
 // Each provider folds away (owner 2026-12-03: "each provider collapsible"); the folded ones stay folded when the
-// sheet refreshes and when it is opened again.
+// sheet refreshes and when it is opened again. A badge row at the top filters to one provider (owner 2026-12-03:
+// "need badge at the top to filter per provider"); null means every provider, and the choice is kept across refreshes.
 const quotaFolded = new Set();
+let quotaProvider = null;
 let quotaRerender = null;
 function openQuota() {
   const q = state.quota;
@@ -4113,10 +4115,16 @@ function openQuota() {
     const render = () => {
       if (!body.isConnected) { quotaRerender = null; return; }
       // The sheet answers "what did I spend" in one place: the Anthropic API cost, the OpenRouter credit, the RunPod balance.
-      body.innerHTML = quotaSheetHtml({ quota: state.quota, apiCredit: state.apiCredit, credits: state.credits, runpod: state.runpod, collapsed: quotaFolded });
+      body.innerHTML = quotaSheetHtml({ quota: state.quota, apiCredit: state.apiCredit, credits: state.credits, runpod: state.runpod, collapsed: quotaFolded, provider: quotaProvider });
     };
-    // the provider header folds its section; the name is a button, so it folds with the keyboard too
+    // the badge row filters to one provider; "All" (an empty data-f) clears the filter
     body.addEventListener('click', (e) => {
+      const badge = e.target.closest?.('.qsfb');
+      if (badge && body.contains(badge)) {
+        quotaProvider = badge.dataset.f || null;
+        render();
+        return;
+      }
       const head = e.target.closest?.('.qsprov-h');
       if (!head || !body.contains(head)) return;
       const sec = head.closest('.qsprov');

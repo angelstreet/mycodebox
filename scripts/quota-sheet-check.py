@@ -63,6 +63,18 @@ def main():
         checks['runpod_text'] = page.inner_text('.qsprov[data-p="runpod"]').replace('\n', ' ') if page.query_selector('.qsprov[data-p="runpod"]') else ''
         checks['openrouter_chip'] = page.inner_text('.qsprov[data-p="openrouter"] .qschip') if page.query_selector('.qsprov[data-p="openrouter"] .qschip') else ''
         checks['runpod_chip'] = page.inner_text('.qsprov[data-p="runpod"] .qschip') if page.query_selector('.qsprov[data-p="runpod"] .qschip') else ''
+        # the badge row at the top filters per provider (owner 2026-12-03: "need badge at the top to filter per provider")
+        checks['filter_badges'] = page.eval_on_selector_all('.qsfilter .qsfb', 'els => els.map(e => e.textContent.trim())')
+        page.click('.qsfilter .qsfb[data-f="openai"]')
+        page.wait_for_timeout(200)
+        checks['filter'] = {
+            'sections_after': page.eval_on_selector_all('.qsprov', 'els => els.map(e => e.dataset.p)'),
+            'active': page.inner_text('.qsfilter .qsfb.on').strip(),
+        }
+        page.screenshot(path=args.out.replace('.png', '-filtered.png'), full_page=True)
+        page.click('.qsfilter .qsfb[data-f=""]')
+        page.wait_for_timeout(200)
+        checks['filter_reset'] = page.eval_on_selector_all('.qsprov', 'els => els.length')
         # each provider folds away: the name is a button, and clicking it hides that provider's rows
         page.click('.qsprov .qsprov-t')
         page.wait_for_timeout(200)
@@ -95,6 +107,7 @@ def main():
         page.wait_for_selector('.sheet.quota-sheet .qsprov', timeout=15000)
         page.wait_for_timeout(1500)
         phone['providers'] = page.eval_on_selector_all('.qsprov-h b', 'els => els.map(e => e.textContent.trim())')
+        phone['filter_badges'] = page.eval_on_selector_all('.qsfilter .qsfb', 'els => els.map(e => e.textContent.trim())')
         phone['title'] = page.inner_text('.sheet.quota-sheet .sheet-title').strip()
         phone_out = args.out.replace('.png', '-phone.png')
         page.screenshot(path=phone_out, full_page=True)
@@ -138,6 +151,17 @@ def main():
         problems.append('the OpenRouter header shows no balance chip')
     if not checks['runpod_chip'] and 'no API key' not in checks['runpod_text']:
         problems.append('the RunPod header shows no balance chip')
+    # the badge row filters per provider: All first, one badge per provider, one section after a filter, and a way back
+    if not checks['filter_badges'] or checks['filter_badges'][0] != 'All':
+        problems.append(f"the filter bar does not start with All ({checks['filter_badges']})")
+    if len(checks['filter_badges']) < 3:
+        problems.append(f"the filter bar has too few badges ({checks['filter_badges']})")
+    if checks['filter']['sections_after'] != ['openai']:
+        problems.append(f"filtering to OpenAI still shows {checks['filter']['sections_after']}")
+    if checks['filter']['active'] != 'OpenAI':
+        problems.append(f"the active filter badge is {checks['filter']['active']!r}")
+    if checks['filter_reset'] < 3:
+        problems.append(f"clearing the filter left {checks['filter_reset']} provider sections")
     fold = checks['fold']
     if fold['expanded_after_click'] != 'false':
         problems.append('a provider does not fold when its name is clicked')
@@ -154,6 +178,8 @@ def main():
         problems.append(f"the sheet did not open on a phone (title {phone.get('title')!r})")
     if not phone.get('providers'):
         problems.append('the sheet opened on a phone with no provider')
+    if not phone.get('filter_badges'):
+        problems.append('the filter badges are missing on a phone')
     checks['problems'] = problems
 
     print(json.dumps(checks, indent=1))

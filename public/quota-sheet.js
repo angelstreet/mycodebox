@@ -221,6 +221,17 @@ const section = (id, label, dot, body, chip, folded) => `<section class="qsprov$
     <div class="qsb">${body}</div>
   </section>`;
 
+// The filter bar at the top (owner 2026-12-03: "need badge at the top to filter per provider"): one badge per provider
+// section that is drawn, plus "All". The active one is pressed (aria-pressed), so a screen reader reads the same state
+// the eye sees. A section keeps its own id here as data-f, so a click never has to guess from the label.
+export const filterBar = (sections, active) => {
+  const badge = (id, label, on) => `<button class="qsfb${on ? ' on' : ''}" data-f="${esc(id)}" aria-pressed="${on}">${esc(label)}</button>`;
+  return `<div class="qsfilter" role="group" aria-label="Filter by provider">`
+    + badge('', 'All', !active)
+    + sections.map((s) => badge(s.id, s.label, active === s.id)).join('')
+    + '</div>';
+};
+
 // One provider: its subscription, then its API side.
 const providerSection = (g, apiCredit, now, folded) => {
   const sub = g.plans.map((p) => subscriptionGroup(p, now)).join('');
@@ -233,8 +244,10 @@ const providerSection = (g, apiCredit, now, folded) => {
 
 // The whole sheet body: one section per provider, each with a Subscription group and (where there is one) an API group.
 // `collapsed` is the set of provider ids the reader has folded away; the sheet redraws with them still folded.
+// `provider` is the filter: null (or '') shows every section, an id shows only that one; the filter bar is always drawn
+// with every provider, so the reader can switch back without losing the way out.
 // OpenRouter and RunPod come last: they have no flat monthly fee, only money that drains with use, so they are API only.
-export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now(), collapsed = [] } = {}) => {
+export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now(), collapsed = [], provider = null } = {}) => {
   const folded = new Set(collapsed || []);
   const plans = quota?.plans || [];
   const groups = new Map();
@@ -251,9 +264,12 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
   if (apiCredit?.ok && apiCredit.orgs?.length && !groups.has('anthropic')) group('anthropic', 'Anthropic', 'claude');
   const known = PROVIDERS.map((x) => groups.get(x.id)).filter(Boolean);
   const rest = [...groups.values()].filter((g) => !PROVIDERS.some((x) => x.id === g.id));
-  const out = [...known, ...rest].map((g) => providerSection(g, apiCredit, now, folded.has(g.id)));
-  if (credits) out.push(section('openrouter', 'OpenRouter', 'api', openrouterGroup(credits), moneyChip(credits.balance, OPENROUTER_LOW_USD), folded.has('openrouter')));
-  if (runpod) out.push(section('runpod', 'RunPod', 'api', runpodGroup(runpod), moneyChip(runpod.balance, RUNPOD_LOW_USD), folded.has('runpod')));
-  if (!out.length) return '<div class="qsempty">no quota reading yet</div>';
-  return out.join('');
+  const sections = [...known, ...rest].map((g) => ({ id: g.id, label: g.label, html: providerSection(g, apiCredit, now, folded.has(g.id)) }));
+  if (credits) sections.push({ id: 'openrouter', label: 'OpenRouter', html: section('openrouter', 'OpenRouter', 'api', openrouterGroup(credits), moneyChip(credits.balance, OPENROUTER_LOW_USD), folded.has('openrouter')) });
+  if (runpod) sections.push({ id: 'runpod', label: 'RunPod', html: section('runpod', 'RunPod', 'api', runpodGroup(runpod), moneyChip(runpod.balance, RUNPOD_LOW_USD), folded.has('runpod')) });
+  if (!sections.length) return '<div class="qsempty">no quota reading yet</div>';
+  // a filter that no longer matches a section (its reading went away) falls back to All, so a badge is always pressed
+  const active = provider && sections.some((s) => s.id === provider) ? provider : null;
+  const shown = active ? sections.filter((s) => s.id === active) : sections;
+  return filterBar(sections, active) + shown.map((s) => s.html).join('');
 };
