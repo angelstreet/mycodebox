@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- Session token counts turn orange at 10 million and red at 50 million; tooltips name the usage level in both the sidebar and board · area: dashboard
+
 - **Per Sessions collapses from its header (2026-12-03)** — the section now reads and saves its open state like the others, and every usage section starts collapsed except Per Models, so the overview opens compact · area: dashboard
 
 - **A narrower quota dialog** — reduced the desktop width to keep subscription and spending figures closer together; phone sizing and table scrolling stay available.
