@@ -224,7 +224,7 @@ import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
 import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, buildGatewayLaunchCommand } from './unified-seats.js';
-import { createMoveTransaction, moveJournalFile } from './move-transaction.js';
+import { createMoveTransaction, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
@@ -3240,10 +3240,10 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
 
 // Every delete is attributed (`by`, ip, user agent) in <state>/session-deletes.jsonl, allowed or refused (review 2026-11-11 item 1).
 // `guard: false` is for the dashboard's own park path, which saves the conversation first.
-async function killSession(name, confirm, { by = 'unknown', guard = true, meta = {} } = {}) {
+async function killSession(name, confirm, { by = 'unknown', guard = true, meta = {}, internalMoveStop = false } = {}) {
   if (confirm !== name) throw httpError(400, 'confirm must equal the session name');
   if (!(await sessionExists(name))) throw httpError(404, 'no such session');
-  if (unifiedMoves.isActive(name)) throw httpError(409, 'a unified move is in progress for this session; finish or cancel it first');
+  if (sessionKillRefusedDuringMove({ moveActive: unifiedMoves.isActive(name), internalMoveStop })) throw httpError(409, 'a unified move is in progress for this session; finish or cancel it first');
   let verdict = { allow: true, reasons: [], by };
   if (guard) {
     const facts = { openAsk: false, leases: [], unmerged: false };
@@ -3294,7 +3294,7 @@ const parking = createParking({
   file: join(STATE_DIR, 'parked-sessions.json'),
   tmux: {
     exists: sessionExists,
-    kill: async (name) => { await killSession(name, name, { by: 'parking', guard: false }); },
+    kill: async (name) => { await killSession(name, name, { by: 'parking', guard: false, internalMoveStop: true }); },
     sendText: (name, text) => exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', text]),
     sendEnter: (name) => exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']),
     sendKey: (name, key) => exec(TMUX, ['send-keys', '-t', `=${name}:`, key]),   // a named key, not text: 'C-u' clears a preserved prompt before /exit (parking.js clearBox)
