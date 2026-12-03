@@ -84,7 +84,7 @@ test('codexReader: the call starts at the last tool output and ends at its usage
   assert.equal(r3.gen_start, undefined, 'no new input: no measured start');
 });
 
-test('minimaxEnds: a call ends where its first tool starts; a call that ends the turn has no end', () => {
+test('minimaxEnds: a call ends where its first tool starts, else at the next event; a turn end or a waiting tool has none', () => {
   const m = (o) => JSON.stringify({ message: o });
   const text = [
     m({ role: 'user', timestamp: '1000' }),
@@ -93,11 +93,17 @@ test('minimaxEnds: a call ends where its first tool starts; a call that ends the
     m({ role: 'assistant', timestamp: '9100', usage: { output: 200 } }),
     m({ role: 'toolResult', toolName: 'edit', timestamp: '11100' }),
     m({ role: 'assistant', timestamp: '11200', usage: { output: 200 } }),
-    m({ role: 'toolResult', toolName: 'task', timestamp: '60000' }),
+    m({ role: 'toolResult', toolName: 'task', timestamp: '15000' }),
+    m({ role: 'assistant', timestamp: '15100', usage: { output: 90 } }),
+    m({ role: 'toolResult', toolName: 'task_output', timestamp: '60000' }),
     m({ role: 'assistant', timestamp: '60100', usage: { output: 90 } }),
+    m({ role: 'toolResult', toolName: 'bash', timestamp: '61000', details: { status: 'started', timing: {} } }),
+    m({ role: 'assistant', timestamp: '61100', usage: { output: 90 } }),
     m({ role: 'user', timestamp: '70000' }),
+    m({ role: 'assistant', timestamp: '70100', usage: { output: 90 } }),
   ].join('\n');
-  assert.deepEqual(minimaxEnds(text), [[1100, 4100], [9100, 11100]], 'a slow tool with no timer gives no end; the last call has none');
+  assert.deepEqual(minimaxEnds(text), [[1100, 4100], [9100, 11100], [11200, 15000], [60100, 61000]],
+    'a tool with no timer ends the call at its result; task_output (waits), the turn end and a call with no next event have none');
   assert.equal(minimaxSessionId(Buffer.from('mvs_abc123').toString('base64url')), 'mvs_abc123');
 });
 

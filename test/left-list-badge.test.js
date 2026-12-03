@@ -1,0 +1,55 @@
+// The badge of the left list shows the model a session runs, not the word "claude" (owner 2026-12-03: with the unified seats
+// every session runs Claude Code, so the CLI name says nothing). A model that looks like a path is never shown.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import { listBadgeLabel } from '../public/state.js';
+
+const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+
+test('a session shows the model it runs', () => {
+  assert.equal(listBadgeLabel('Opus 5.5', 'claude'), 'Opus 5.5');
+  assert.equal(listBadgeLabel('Sonnet 5.5', 'claude'), 'Sonnet 5.5');
+  assert.equal(listBadgeLabel('minimax/MiniMax-M3', 'claude'), 'MiniMax-M3', 'the vendor prefix is dropped');
+  assert.equal(listBadgeLabel('claude-sonnet-4-6', 'claude'), 'sonnet-4-6', 'the vendor prefix is dropped');
+});
+
+test('a session on its own CLI shows its model too', () => {
+  assert.equal(listBadgeLabel('gpt-6.1-terra', 'codex'), 'gpt-6.1-ter…');
+  assert.equal(listBadgeLabel('M3', 'minimax'), 'M3');
+  assert.equal(listBadgeLabel('deepseek/deepseek-v4.1-flash:free', 'opencode'), 'deepseek-v4…');
+});
+
+test('a model that is really a path is never shown', () => {
+  assert.equal(listBadgeLabel('home/someone', 'claude'), 'claude', 'a user name is not a model');
+  assert.equal(listBadgeLabel('/home/someone/virtualpytest', 'claude'), 'claude', 'a project path is not a model');
+  assert.equal(listBadgeLabel('src/server.js', 'codex'), 'codex');
+});
+
+test('a session whose model is not known yet falls back to the CLI name', () => {
+  assert.equal(listBadgeLabel('', 'claude'), 'claude');
+  assert.equal(listBadgeLabel(null, 'claude'), 'claude');
+  assert.equal(listBadgeLabel(undefined, 'claude'), 'claude');
+});
+
+test('a long model id is cut, never spills on the age', () => {
+  assert.equal(listBadgeLabel('deepseek/deepseek-v4.1-flash:free', 'claude'), 'deepseek-v4…');
+  assert.equal(listBadgeLabel('claude-sonnet-4-6', 'claude'), 'sonnet-4-6');
+});
+
+test('the left list uses that badge; the cards keep the agent name and the model beside it', () => {
+  const side = app.slice(app.indexOf('function syncSide('), app.indexOf('function tickSide('));
+  assert.match(side, /sideBadgeHtml\(n\)/);
+  assert.doesNotMatch(side, /agentBadgeHtml\(n, \{ model: false \}\)/, 'the old CLI-name badge is gone from the left list');
+  const badge = app.slice(app.indexOf('function sideBadgeHtml('), app.indexOf('function sideBadgeHtml(') + 900);
+  assert.match(badge, /listBadgeLabel\(st\.model, AGENT_LABEL\[a\] \|\| a\)/);
+  assert.match(badge, /class="agent \$\{a\}"/, 'the provider keeps its colour');
+  assert.match(badge, /escapeHtml\(label\)/, 'the label is escaped');
+});
+
+test('the badge has the room it needs', () => {
+  assert.match(css, /body\.side-docked \.session-list \.sub \.ag\{ width:96px;/, 'the docked column fits a model name');
+  assert.match(css, /\.session-list \.sub \.ag \.agent\{[^}]*text-overflow:ellipsis/, 'a long name is cut, not spilled');
+});

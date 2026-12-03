@@ -259,7 +259,7 @@ import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
-import { headlessResizeRefused, headlessLayoutRefused, footerInfo, opencodeModelOfArgs, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
+import { headlessResizeRefused, headlessLayoutRefused, footerInfo, sessionModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
@@ -2911,14 +2911,13 @@ async function pollOnce() {
       }
     } else if (!isAgent || offline) { t.reply = null; t.replyHash = null; }
 
-    const foot = offline ? { contextLeft: null, model: null } : footerInfo(plain.filter((l) => l.trim()));
+    const foot = offline ? { contextLeft: null, model: null, strict: null } : footerInfo(plain.filter((l) => l.trim()));
     if (isAgent) {
       if (foot.contextLeft != null) t.contextLeft = foot.contextLeft;
-      if (foot.model) t.model = foot.model;
-      else if (ag?.agent === 'opencode' && ag.args) {
-        const m = opencodeModelOfArgs(ag.args);
-        if (m) t.model = m;
-      }
+      // The model in use: what the agent was started with ("--model MiniMax-M3", "-m gpt-6.1-sol") or the footer's own
+      // model line. A loose footer guess is not a model (it once read a path), so it never lands here (owner 2026-12-03).
+      const model = sessionModelOf({ args: ag?.args, footerModel: foot.strict });
+      if (model) t.model = model;
     } else { t.contextLeft = null; t.model = null; }
     const meta = offline ? { cwd: p.cwd || null, repo: null, branch: null, dirty: null } : await getMeta(s.name, p.cwd || null);
 

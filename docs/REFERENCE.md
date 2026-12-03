@@ -1405,7 +1405,7 @@ sends `continue`. A held session that moves on by itself loses the hold. Cards, 
 "held: quota" (tooltip = reason); the manager panel lists held sessions. The manager never switches an agent.
 
 **New session** (owner 2026-11-12: two clicks). A centred dialog: agent (claude, codex, minimax; bash is API only) and one priority button on the same line (each tap: P0, P1, P2, P0),
-model (at most 5 for codex, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then gpt-6-luna (always offered), then the first
+model (a dropdown under the field, always opening downwards, owner 2026-12-03; at most 5 for codex, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then gpt-6-luna (always offered), then the first
 other models its CLI lists in `~/.codex/models_cache.json`; stale GPT-6 and GPT-6.2 entries are hidden; minimax MiniMax-M3; `GET /api/new-session/models`), project, an optional first message (images / .md picked, pasted or
 dropped are uploaded and added as `@path`) and the name (left empty with a prompt: `POST /api/new-session/name {prompt}` -> `{name, source: ai|words}`, one Haiku `claude -p` call with a 25 s timeout, else the prompt's first words; the dialog then makes it unique). Every choice of the last create (agent, model per agent, project,
 priority) is preselected (the project defaults to virtualpytest), so "+" then "create" repeats it. `POST /api/sessions {name, agent, cwd, priority, model?, prompt?}`
@@ -2192,6 +2192,13 @@ The budget never forces a park. The watcher runs on the usage tick (30 s). manag
 default: Claude and Codex have their own money budgets (`api-credit.js`), and 23 Claude sessions passed 60M tokens in the 7 days
 to 2026-12-03. Tests: `test/token-budget.test.js`.
 
+**The cached share next to the counted volume (`usage/waste.js`, `public/usage-view.js`).** The dashboard counts every token the
+model read, cached or not, because that is the volume the plan burns (`session-usage.js`). A cached read is far cheaper, so the
+Waste tab's "By account" rows now say how much of the counted context was a cached read: the bar keeps counting the volume, and
+the line under it turns it into a price ("of the context read, 98% was a cached read (cheap); the rest is fresh input"). The
+split per account comes from `buildWaste` (`cacheRead` per account). Nothing else about the count changes: a cache cannot skip the
+history, the model needs it to answer, so the volume only falls with a smaller context or fewer calls.
+
 **Tool round trips (`usage/tool-round-trips.js`).** One tool call is one full-context round trip: the whole conversation is
 sent again for every call. The metric counts, per MiniMax session, the assistant messages that carry tool calls and how many
 calls each carried; a session where more than 60% of the turns issued a single call is a finding (`single-call-turns`, with the
@@ -2255,7 +2262,7 @@ cache writes and input never count. No provider API returns a duration, so each 
 | Claude Code | the `api-request` line before the reply (else the last user/tool-result line) | the LAST content-block line of the message (each block line repeats the final usage) |
 | Codex | the last input line (tool output, user message, task start) before the usage record | the usage record |
 | OpenCode | the message's `time_created` | the start of its LAST tool part (parallel tools start while the model still writes), else `time.completed` |
-| MiniMax | the assistant message timestamp | the first tool's `commandTimerStartedAt`, or the result of a quick tool; a call that ends the turn has no end and is not measured |
+| MiniMax | the assistant message timestamp | the first tool's `commandTimerStartedAt`, or the result of a quick tool; else the next event of the session file (the first tool result of a background bash, task, skill, web_fetch, mcp tool: they answer in seconds). A call that ends the turn (the next event is the owner's message, minutes later), a call that waits on `task_output`, and a call with no next event yet are not measured (about 7 % of the calls of 50 tokens or more) |
 
 A call with fewer than 50 output tokens (`MIN_OUTPUT`: all time-to-first-token) or longer than 15 min (a lost start mark)
 is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures start at the deploy.
