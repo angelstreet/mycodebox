@@ -5694,7 +5694,7 @@ function baseName(p) { return String(p || '').replace(/\/+$/, '').split('/').pop
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32); }
 const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
 const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' },
-  opencode: { models: ['particle-ai/particle-1:free', 'nvidia/nemotron-3.5-super-vl:free', 'baidu/ernie-5.5-flash-preview:free', 'liquid/lfm-3-1.7b:free'], default: 'particle-ai/particle-1:free' } };
+  opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'z-ai/glm-5.3-flash:free', 'nvidia/nemotron-3.5-super-vl:free', 'baidu/ernie-5.5-flash-preview:free'], default: 'deepseek/deepseek-v4.1-flash:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)
 const LS_NEW_LAST = 'ghosty.newLast';
 // Projects the picker offers: repos and worktrees under the home folder, no tmp / scratchpad / hidden-folder ones (same rule as the server).
