@@ -4656,7 +4656,7 @@ function speedSectionHtml(sp) {
   const models = sp.models.slice(0, 20);
   const left = sp.models.length - models.length;
   return `<div class="urow"><div class="u2">output ${escapeHtml(sp.unit)} per API call, request to last token &middot; slow / fast = 10th / 90th percentile</div></div>`
-    + table('Providers', sp.providers) + table('Models', models)
+    + table('Agents', sp.providers) + table('Models', models)
     + (left > 0 ? `<div class="urow"><div class="u2">${left} more model${left === 1 ? '' : 's'}</div></div>` : '');
 }
 // headline for Overview: cost, change vs the previous period, and what that is worth against the flat subscriptions
