@@ -74,7 +74,8 @@ test('feature off: /api/providers is safe and the eight seats are listed with ho
   assert.ok(p.body.seats.every((x) => x.featureEnabled === false || x.enabled === false));
   const b = JSON.stringify(p.body);
   assert.ok(!/sk-ant|apiKey|ANTHROPIC_AUTH_TOKEN|token/i.test(b), 'no credential value or token field');
-  assert.equal(p.body.capability.find((x) => x.seat === 'minimax:main').capability, 'legacy');
+  assert.equal(p.body.capability.find((x) => x.seat === 'minimax:main').capability, 'blocked');
+  assert.equal(p.body.seats.find((x) => x.id === 'minimax:main').executor, 'anthropic-compatible-key');
   assert.equal(p.body.capability.find((x) => x.seat === 'anthropic-api:seat-a').capability, 'blocked');
   assert.equal(typeof p.body.proxy?.healthy, 'boolean', 'the bridge health is reported');
 });
@@ -104,11 +105,11 @@ test('feature on: a no-op and a dry run write nothing, an unavailable or legacy 
   assert.equal(dry.body.dryRun, true);
   const legacy = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'minimax:main', expectedRevision: 0, idempotencyKey: 'legacy-1' });
   assert.equal(legacy.status, 409);
-  assert.equal(legacy.body.reason, 'unsupported-mode');
+  assert.equal(legacy.body.reason, 'unavailable');
   const gateway = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'anthropic-api:seat-a', expectedRevision: 0, idempotencyKey: 'meter-1' });
   assert.equal(gateway.status, 409);
-  assert.equal(gateway.body.reason, 'unsupported-mode');
-  assert.match(String(gateway.body.error || ''), /no per-session executor/);
+  assert.equal(gateway.body.reason, 'unavailable');
+  assert.match(String(gateway.body.error || ''), /No key file/);
   assert.ok(!fs.existsSync(path.join(s.state, 'unified-moves.json')), 'no side effect for a no-op, dry run or refusal');
 });
 
