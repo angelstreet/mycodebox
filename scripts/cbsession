@@ -454,7 +454,7 @@ fi
 tmux new-session -d -s "$NAME" -c "$DIR" -x 160 -y 45 "bash $(q "$L"); exec bash -l"
 # Record the opener on the tmux session itself (owner 2026-12-03): the tick reads @ghosty_parent if the history report
 # below is late or lost, so a session started here is never attributed to 'unknown'. Raw `tmux new-session` sets nothing.
-tmux set-option -t "=$NAME" @ghosty_parent "$STARTED_BY" 2>/dev/null || true
+tmux set-option -t "=$NAME:" @ghosty_parent "$STARTED_BY" 2>/dev/null || true   # "=NAME:" not "=NAME": tmux 3.3a refuses "=NAME" here (no such session), bug-c4485fab
 # Claude: accept the folder-trust dialog if it appears (the selected option differs by version), then wait for Remote Control.
 for i in $(seq 1 30); do
   sleep 2; S=$(tmux capture-pane -p -t "=$NAME:" 2>/dev/null || true)

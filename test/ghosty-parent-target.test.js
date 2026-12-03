@@ -1,0 +1,34 @@
+// bug-c4485fab: every opener write used `tmux set-option -t "=NAME" @ghosty_parent ...`. tmux 3.3a refuses that target
+// ("no such session: =NAME"); the error was swallowed, so no session ever carried its opener, the tick adopted each new
+// cbsession / dashboard session as 'host' and told the manager it was "opened outside the harness". "=NAME:" works.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+
+const FILES = ['scripts/cbsession', 'scripts/manager-fresh.sh', 'server.js'];
+
+test('every @ghosty_parent write targets "=NAME:" (exact session), never bare "=NAME"', () => {
+  let writes = 0;
+  for (const f of FILES) {
+    for (const line of readFileSync(resolve(f), 'utf8').split('\n')) {
+      if (!/set-option/.test(line) || !/@ghosty_parent/.test(line)) continue;
+      writes++;
+      const target = line.match(/-t['",\s]+[`"]?(=[^`"\s]+)[`"]/)?.[1];
+      assert.ok(target, `${f}: no -t target found in: ${line.trim()}`);
+      assert.match(target, /:$/, `${f}: target ${target} must end with ':' (bug-c4485fab)`);
+    }
+  }
+  assert.ok(writes >= 5, `expected the opener writes of cbsession, manager-fresh.sh and server.js, found ${writes}`);
+});
+
+test('tmux accepts "=NAME:" for a session option and refuses nothing (private tmux server)', { skip: spawnSync('tmux', ['-V']).status !== 0 && 'no tmux' }, () => {
+  const sock = `ghosty-parent-test-${process.pid}`;
+  const t = (...a) => spawnSync('tmux', ['-L', sock, ...a], { encoding: 'utf8' });
+  try {
+    assert.equal(t('new-session', '-d', '-s', 'probe', 'sleep 30').status, 0);
+    assert.equal(t('set-option', '-t', '=probe:', '@ghosty_parent', 'manager').status, 0);
+    assert.equal(t('list-sessions', '-F', '#{session_name}|#{@ghosty_parent}').stdout.trim(), 'probe|manager');
+  } finally { t('kill-server'); }
+});
