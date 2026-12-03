@@ -1389,7 +1389,7 @@ button.prio{ cursor:pointer; }
 /* Compact approved mockup: content-sized height, fixed top edge while filtering. */
 .sheet-back.center:has(.quota-sheet){ align-items:flex-start; padding-top:clamp(20px, 5dvh, 52px); }
 .sheet-back.center .sheet.quota-sheet{ height:auto; max-height:90dvh; }
-.sheet.quota-sheet{ width:min(96vw, 1080px); max-width:1080px; font-family:system-ui, sans-serif; }
+.sheet.quota-sheet{ width:min(96dvw, 820px); max-width:min(100%, 820px); min-width:0; font-family:system-ui, sans-serif; }
 .sheet.quota-sheet .sheet-body{ overflow-y:auto; }
 
 /* Quota sheet by provider (owner 2026-12-02: "very hard to read ... section per provider, subscription distinguished

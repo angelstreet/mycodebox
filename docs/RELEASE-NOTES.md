@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A narrower quota dialog** — reduced the desktop width to keep subscription and spending figures closer together; phone sizing and table scrolling stay available.
+
 - Integration requests resolve the caller from its exact terminal pane and refuse an unidentified local caller, preventing another session from receiving deployment messages · area: integration
 
 - **OpenRouter free models refreshed (2026-12-03)** — the free picker and launcher now offer only Perplexity PPLX Decider, Nemotron 3 Nano Omni reasoning, Gemma 4 26B and 31B, and Nemotron 3.5 Embed 8B, using the five model ids supplied by the owner, listed alphabetically. Removed the five outdated free entries; paid choices stay available.
