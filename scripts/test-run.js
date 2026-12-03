@@ -21,6 +21,17 @@ import path from 'node:path';
 import { makeTmp } from './tmp-mark.js';
 
 export const BIG_RUN = 40;
+// How many test files run at once. Node's default is cores - 1 (5 on the codebox): two big runs started 10 files and their servers
+// on 6 cores on 2026-11-26 and the timing-sensitive tests timed out, so the default here is 3. TEST_CONCURRENCY sets it for one run.
+// Measured on 2026-12-03 on the same tree (79 changed-only test files): 3 files at once took 201.8 s with no failure, 5 took 147.8 s
+// (-27%) but two timing-sensitive tests failed (a 400 ms flock wait, a 30 s UI-review wait). Faster and flaky is not faster: the
+// default stays 3, and the knob is there for a host with more cores.
+export const DEFAULT_CONCURRENCY = 3;
+export const MAX_CONCURRENCY = 12;
+export const concurrencyOf = (env = process.env) => {
+  const n = Number(env.TEST_CONCURRENCY);
+  return Number.isFinite(n) && n >= 1 && n <= MAX_CONCURRENCY ? Math.floor(n) : DEFAULT_CONCURRENCY;
+};
 // A change to these can break any test: run everything.
 const FULL_IF = [/^package(?:-lock)?\.json$/, /^test\/(?!.*\.test\.js$)/];
 
@@ -275,7 +286,7 @@ async function runNode(root, files, env, tmp, cut) {
   const outFile = path.join(tmp, 'test-run.out');
   const outFd = openSync(outFile, 'w');
   const forward = follow(outFile, process.stdout);
-  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', '--test-concurrency=3', '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
+  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', `--test-concurrency=${concurrencyOf(env)}`, '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
    
     { cwd: root, stdio: ['inherit', outFd, outFd], env });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));

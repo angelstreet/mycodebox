@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createIntegrationLane, validateConfig } from '../integration-lane.js';
+import { integrationText } from '../integration-notify.js';
 import { describeAfter } from '../integration-routes.js';
 import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
@@ -56,6 +57,46 @@ test('red after the deploy: the request is returned after its deploy, told to fi
   const x = lane.get(r.id);
   assert.equal(x.testAfterResult.ok, false);
   assert.match(x.reason, /tests after the deploy red/); assert.match(x.reason, /fix forward/);
+  lane.stop();
+});
+
+// Main red after the deploy (2026-12-03): a red run whose failing tests fail on the tree before the merge too is main's own red.
+// The session that asked for the integration has nothing to fix, so it is not told to fix forward.
+const RED_TEST = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('main broke', () => { assert.equal(1, 2); });\n";
+const OWN_TEST = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('branch broke', () => { assert.equal(3, 4); });\n";
+const NODE_TEST = 'node --test --test-reporter=spec t/*.test.js';
+const NODE_BASE = 'node --test --test-reporter=spec';
+
+test('main red after the deploy: the failing test fails on the tree before the merge too, so the merge is not blamed', async () => {
+  const w = makeWorld();
+  w.moveMain({ 't/red.test.js': RED_TEST }, 'main goes red');   // main is already red before this merge
+  w.branch('feat-c', { 'c.js': 'c\n' });
+  const lane = mk(w, { testAfter: NODE_TEST, baseTest: NODE_BASE });
+  const r = lane.enqueue({ repo: 'env-a', branch: 'feat-c', session: 's3', deploy: 'server' });
+  await until(() => lane.get(r.id).state === 'returned_after_deploy');
+  const x = lane.get(r.id);
+  assert.equal(x.testAfterResult.ok, false);
+  assert.equal(x.outcome, 'test_after_main_red', x.reason);
+  assert.match(x.reason, /main is red/);
+  assert.doesNotMatch(x.reason, /fix forward/, 'nothing to fix on the branch');
+  assert.ok(x.testAfterResult.mainRed, 'the verdict is kept with the result');
+  assert.equal(x.redRun, undefined, 'no session is named to fix main\'s red');
+  assert.match(integrationText(x), /Nothing to fix on your branch/, 'the session is told so');
+  assert.doesNotMatch(integrationText(x), /fix it on a new commit/, 'not told to fix forward');
+  lane.stop();
+});
+
+test('a failure of the branch\'s own after the deploy is still the branch\'s: not main red', async () => {
+  const w = makeWorld();
+  w.moveMain({ 't/green.test.js': "import { test } from 'node:test';\ntest('main fine', () => {});\n" }, 'main moves');
+  w.branch('feat-d', { 't/own.test.js': OWN_TEST });
+  const lane = mk(w, { testAfter: NODE_TEST, baseTest: NODE_BASE });
+  const r = lane.enqueue({ repo: 'env-a', branch: 'feat-d', session: 's4', deploy: 'server' });
+  await until(() => lane.get(r.id).state === 'returned_after_deploy');
+  const x = lane.get(r.id);
+  assert.equal(x.outcome, 'test_after', x.reason);
+  assert.match(x.reason, /fix forward/);
+  assert.equal(x.testAfterResult.mainRed, undefined);
   lane.stop();
 });
 
