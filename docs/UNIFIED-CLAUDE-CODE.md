@@ -1,6 +1,6 @@
 # Unified Claude Code seats: implementation status
 
-The shipped implementation in [the plan](tasks/TASK-284-unified-claude-code-plan.md) has one registry of eight target
+The shipped implementation in [the plan](tasks/TASK-284-unified-claude-code-plan.md) has one registry of nine target
 seats, a safe move route with a durable journal, and provider capability reporting. The code default remains off;
 the live registry currently enables the feature. A live `/api/providers` check on 2026-12-03 found six locally
 selectable seats and two gaps. “Ready” below means the local login/key/bridge check passes; it is not proof of a real
@@ -8,7 +8,7 @@ provider response or full acceptance.
 
 ## What is in the tree
 
-- `unified-seats.js`: the eight fixed seat ids, config normalization (credential **references only**), capability
+- `unified-seats.js`: the nine fixed seat ids, config normalization (credential **references only**), capability
   derivation, move validation, `resolveLaunch`, and `createUnifiedSeats`.
 - `move-transaction.js`: a file-backed move journal (`states` in `move-transaction.js`) with one request per session,
   a per-session lock shared with the legacy account swap and park/resume paths, persisted intent before side effects,
@@ -50,7 +50,7 @@ is `metered` for Anthropic API, `subscription` for native Claude, Codex, OpenCod
 Plan path; unknown usage/cost remains unknown. The MiniMax launcher is implemented, but its provider has not been
 live-probed.
 
-## The eight seats, as the registry reports them
+## The nine seats, as the registry reports them
 
 | Seat | Mode | Billing | Capability in this build |
 |---|---|---|---|
@@ -62,6 +62,7 @@ live-probed.
 | `minimax:main` | gateway (`anthropic-compatible-login`) | subscription | `ready` while `mcode` is signed in; live Claude Code response and file round trip on `MiniMax-M4` (2026-12-03) |
 | `codex:main` | gateway (`claude-code-proxy`) | subscription | `ready` on live registry; live response not acceptance-tested |
 | `opencode-go:main` | gateway (`claude-code-proxy`) | subscription | `ready` on live registry; live response not acceptance-tested |
+| `openrouter:main` | gateway (`anthropic-compatible-key`, `https://openrouter.ai/api`) | metered (OpenRouter credit; `:free` models cost nothing) | `ready` while `~/.config/anthropic/openrouter.key` (0600, a copy of the dashboard's `OPENROUTER_API_KEY`) exists; context 128k (`compactWindow: 131072`); added 2026-12-03 |
 
 A seat whose `enabled` is false stays disabled; `moveOptions` lists it with its reason rather than hiding it. A metered
 target needs `allowMetered: true` and a dashboard-origin request. The API seats use independent key references
@@ -87,8 +88,8 @@ Codex and OpenCode Go use their bridge-owned credentials; each is a different pr
 ## New sessions start on Claude Code (owner 2026-12-03)
 
 Every new session starts as Claude Code. A dashboard start (`POST /api/sessions`) or a `cbsession -p` asking for
-`codex`, `minimax` or `opencode` starts Claude Code on that provider's gateway seat (`codex:main`, `minimax:main`,
-`opencode-go:main`); `claude`, `bash` and `openrouter` are unchanged. `cbsession -S SEAT` names any gateway seat directly.
+`codex`, `minimax`, `opencode` or `openrouter` starts Claude Code on that provider's gateway seat (`codex:main`,
+`minimax:main`, `opencode-go:main`, `openrouter:main`; OpenRouter from the dashboard only); `claude` and `bash` are unchanged. `cbsession -S SEAT` names any gateway seat directly.
 
 - One builder (`unified-launch.js`, `gatewayCommand`) serves moves, dashboard starts and `cbsession`
   (`scripts/unified-launch.js`). Credentials never enter the command: keys and the MiniMax token come through
@@ -96,6 +97,9 @@ Every new session starts as Claude Code. A dashboard start (`POST /api/sessions`
 - The launched process carries `GHOSTY_UNIFIED_SEAT=<seat>`; the dashboard reads it from `/proc/<pid>/environ`, so the
   Move dialog shows the right current seat with no move record.
 - A requested model the seat does not list falls back to the seat's first model.
+- OpenRouter's key is read by the child shell from its key file. When the key in the dashboard's `.env` is rotated, copy it
+  again into `~/.config/anthropic/openrouter.key` (mode 0600). A free model can be rate-limited upstream; that is
+  OpenRouter's answer, not a launch failure.
 - A seat that is not ready refuses the start with its reason (dashboard 409, `cbsession` exit 2). No silent fallback.
 - The old CLI stays reachable: `CBSESSION_LEGACY_PROVIDER=1 cbsession -p ...` or `"legacyAgent": true` on the dashboard API.
   With the feature turned off (`enabled: false`) every start uses the old CLI.
@@ -117,7 +121,7 @@ owner has authorized their metered use.
 
 - **API B has no credit**: it is wired to the angelstreet org key (owner 2026-12-03: "we dont need credit to integrate
   our existing 2 api key"); a live response needs that org funded. MiniMax runs on the subscription login.
-- **Live provider acceptance remains open for all eight seats.** Local readiness is not a real response, tool call,
+- **Live provider acceptance remains open for all nine seats.** Local readiness is not a real response, tool call,
   file operation, billing verification or account-isolation test. Do not send live requests until the owner authorizes
   the provider usage; a separate tester must run Section 8 on the deployed revision.
 - **Codex/OpenCode Go bridge**: `/api/providers` reports both locally ready, but the prior `UNIFIED-GATEWAY.md` notes
@@ -133,6 +137,6 @@ owner has authorized their metered use.
 npm test -- test/unified-seats.test.js test/move-transaction.test.js test/unified-routes.test.js test/unified-selector-ui.test.js
 ```
 
-The route test boots the real server on a temp state dir and a private tmux socket: feature-off safety, the eight seats,
+The route test boots the real server on a temp state dir and a private tmux socket: feature-off safety, the nine seats,
 move-options, feature-off refusal, no-op/dry-run/refusal with no journal, missing/stale revision, model/effort dry-run,
 retry/cancel without a journal, and no credential value in the JSON.

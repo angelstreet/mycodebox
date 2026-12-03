@@ -58,7 +58,7 @@ export function gatewayCommand({ seat, name, model, effort = null, stateDir, cla
     const keyFile = credentialFile(seat.credentialRef, { home, stat });
     if (!keyFile) throw new Error('the compatible API seat has no non-empty private credential file');
     if (!seat.baseUrl) throw new Error('the compatible API seat has no base URL');
-    return { model: chosen, cmd: buildGatewayLaunchCommand({ ...base, baseUrl: seat.baseUrl, keyFile }) };
+    return { model: chosen, cmd: buildGatewayLaunchCommand({ ...base, baseUrl: seat.baseUrl, keyFile, ...(seat.compactWindow ? { compactWindow: seat.compactWindow } : {}) }) };
   }
   if (seat.executor === 'anthropic-compatible-login') {
     if (!credentialPresent(seat.credentialRef, { home, read })) throw new Error('the MiniMax CLI is not signed in (run mcode login)');

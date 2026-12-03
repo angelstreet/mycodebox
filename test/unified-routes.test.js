@@ -64,13 +64,13 @@ async function boot(unified) {
   return { api, state, log: () => log };
 }
 
-test('feature off: /api/providers is safe and the eight seats are listed with honest capabilities', async () => {
+test('feature off: /api/providers is safe and the nine seats are listed with honest capabilities', async () => {
   const s = await boot(null);
   const p = await s.api('GET', '/api/providers');
   assert.equal(p.status, 200);
   assert.equal(p.body.enabled, false);
-  assert.equal(p.body.seats.length, 8);
-  assert.equal(p.body.capability.length, 8);
+  assert.equal(p.body.seats.length, 9);
+  assert.equal(p.body.capability.length, 9);
   assert.ok(p.body.seats.every((x) => x.featureEnabled === false || x.enabled === false));
   const b = JSON.stringify(p.body);
   assert.ok(!/sk-ant|apiKey|ANTHROPIC_AUTH_TOKEN|token/i.test(b), 'no credential value or token field');
@@ -85,7 +85,7 @@ test('feature off: move options are visible but a move is refused with feature-d
   const o = await s.api('GET', '/api/sessions/move-fixture/move-options');
   assert.equal(o.status, 200);
   assert.equal(o.body.enabled, false);
-  assert.equal(o.body.options.length, 8);
+  assert.equal(o.body.options.length, 9);
   assert.equal(o.body.revision, 0);
   const m = await s.api('POST', '/api/sessions/move-fixture/move', { to: 'claude:seat-b', expectedRevision: 0, idempotencyKey: 'off-1' });
   assert.equal(m.status, 403);
