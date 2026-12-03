@@ -5938,7 +5938,7 @@ function openNewSession() {
       try {
         if (!name) {   // left empty: a prompt names it (about 6 s), otherwise the project's name (owner 2026-12-03)
           const j = prompt ? await fetch('/api/new-session/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
-          const b = safeName(j?.name) || safeName(baseName(cwd)) || agent;
+          const b = safeName(j?.name || '') || safeName(baseName(cwd)) || agent;   // no answer: never "undefined", the project
           name = b; for (let i = 2; taken(name); i++) name = safeName(`${b.slice(0, 28)}-${i}`);
           nameIn.value = name; go.textContent = 'creating…';
         }
