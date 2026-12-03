@@ -32,12 +32,11 @@ and then either removed from this list or kept with its gap. Mac Stop hook insta
 | Voice mode, spoken digest, headset / car buttons, Wake Lock, notification actions with screen off | Round 8; phone checks MANUAL, not confirmed ([VOICE](VOICE.md)) |
 | A wake word, recording with the screen locked | Not possible in a browser PWA today ([VOICE](VOICE.md#honest-limits)) |
 
-## Other open goals
+## Other open goals (V2 is delivered and no longer listed here)
 
 | Goal | Status |
 |---|---|
 | Cost / quality routing between models | The manager's router is shadow only ([ROUTING](v2/ROUTING.md), [SCORING](v2/SCORING.md)) |
-| V2 goal loop: a goal, deterministic checks, an independent review, an honest outcome | Off by default (`GHOSTY_V2=1`) ([README roadmap](../README.md#current-capabilities--v2-roadmap)) |
 
 ## Proposed new goals (draft, owner to confirm)
 
