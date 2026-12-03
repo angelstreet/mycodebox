@@ -50,3 +50,17 @@ every other link.
   system browser already, so nothing changes there.
 - The rule is in the app, not on the server: the owner gets it by installing the new build (quit the app, replace it in
   Applications; the server address is kept).
+
+## Result
+
+- Merged by the integration lane: `int-1a23c859187de09ec` → `71d1e12293a1`, deployed live (the dashboard runs the merged
+  code).
+- Tests: `npm test -- test/desktop-links.test.js test/desktop-config.test.js` → 10/10 pass; the lane's run after the deploy
+  shows the 6 desktop-links tests green.
+- The macOS build of 0.1.3: workflow *Desktop app (mac)*, run `47139202410`, artifact `mycodebox-desktop-dmg`
+  (`mycodebox-0.1.3-universal.dmg`). The owner installs it: quit the app, replace it in Applications.
+- The lane returned the request with "main is red … nothing to fix on your branch": the two failures (the client-scripts
+  version, the opener test's tmux server) come from the 2026-12-03 wait-visibility change, which landed before this one.
+  They are fixed on `fix/red-after-opener-20261203` by another live session, whose request waits for the manager's
+  approval; filed as `bug-1bea25d8`.
+
