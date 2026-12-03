@@ -4079,7 +4079,10 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   in `.seen-keys`); 95% and over always passes. (c) A non-blocking bug filing is marked `d: true` and `scripts/manager-wait.sh` holds it: it is printed
   with the next real event, or alone after `MANAGER_WAIT_DEFER` seconds (default 3600); a held line is written to `manager-reports/.deferred-held` as it arrives, so a wait killed while holding one hands it to the next wait (bug-04d3f3c9, 2026-11-12). (d) `scripts/session-guard-hook.js`
   rule `manager-bg` refuses a background command in a manager session unless it is the event wait, `integrate wait`, a `vpt-lease ... --wait` / `run` or
-  cbsession (61 wakes that day were the manager's own background commands ending; 53 did nothing); override `GHOSTY_GUARD_OVERRIDE=manager-bg`.
+  cbsession (61 wakes that day were the manager's own background commands ending; 53 did nothing); override `GHOSTY_GUARD_OVERRIDE=manager-bg`. The event wait
+  is also a singleton (owner, 2026-12-03, from the wake audit): while one waits (`manager-wait.lock` held), a second `manager-wait.sh` in the background is
+  refused too, because it loses the lock, exits 3 and its "failed" completion notice wakes the manager with the whole context for nothing (141 in the log,
+  every one a no-op; the running one wakes the manager on the next event). `eventWaitBusy()` in the same file reads the lock with `flock -n`.
   Replay: `python3 scripts/manager-wake-rules-replay.py <day>` (2026-11-11: 410 wakes -> 198, wakes that did nothing 299 -> 105; the share stays 53%,
   the 25% target is NOT reached: what is left is `asks` / `blocked` stops and owner messages the manager reads and leaves). Tests:
   `test/manager-event-filter.test.js`, `test/manager-wait.test.js`, `test/session-guard-hook.test.js`.
