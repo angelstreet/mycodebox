@@ -18,3 +18,4 @@ desktop/dist/
 # stylesheet, so they are build outputs, not sources): the PNGs next to them are the record
 design/quota-sheet-mockup.html
 design/quota-sheet-mockup-fake.html
+design/quota-sheet-compact-mockup.html
