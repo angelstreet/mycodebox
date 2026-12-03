@@ -2357,8 +2357,9 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 .newsess .nsmodel{ width:100%; min-height:36px; display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:left; font:inherit; font-size:13px; color:var(--ink); background:var(--panel-2); border:1px solid var(--line); border-radius:6px; padding:0 8px; cursor:pointer; }
 .newsess .nsmodel::after{ content:''; width:6px; height:6px; border-right:2px solid var(--ink-3); border-bottom:2px solid var(--ink-3); transform:rotate(45deg); margin:-3px 2px 0 0; flex-shrink:0; }
 .newsess .nsmodel:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
-/* the model list opens downwards, always: under the button, never over the top bar (owner 2026-12-03) */
-.newsess .nsmodels .ucpanel{ left:0; right:0; width:auto; top:calc(100% + 4px); max-height:min(40dvh, 320px); overflow-y:auto; }
+/* the model list opens downwards, always: under the button, never over the top bar (owner 2026-12-03).
+   One model per row, like the native list it replaces (owner 2026-12-03: vertical, not side by side). */
+.newsess .nsmodels .ucpanel{ left:0; right:0; width:auto; top:calc(100% + 4px); max-height:min(40dvh, 320px); overflow-y:auto; display:flex; flex-direction:column; }
 .newsess .nsfree{ display:flex; align-items:center; gap:7px; align-self:flex-start; min-height:28px; flex:0 0 auto; font-size:12.5px; color:var(--ink-2); cursor:pointer; }
 .newsess .nsfree input{ appearance:none; -webkit-appearance:none; display:grid; place-content:center; width:18px; height:18px; margin:0; border-radius:5px; background:var(--bg-3); border:1px solid var(--line-2); cursor:pointer; }
 .newsess .nsfree input:checked{ background:rgba(232,154,74,.14); border-color:var(--accent); }
