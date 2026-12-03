@@ -232,7 +232,7 @@ const usageMetric = (w, now) => {
   const level = qLevel(pct);
   const reset = w.expired ? 'reset' : w.resetsAt ? compactReset(w.resetsAt * 1000, now) : 'unknown';
   const tip = w.resetsAt ? `resets ${when(w.resetsAt * 1000)} (${rel(w.resetsAt * 1000, now)})` : '';
-  return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-bar"><i style="width:${pct}%"></i></span></div><span class="qst-reset" title="${esc(tip)}">resets ${esc(reset)}</span></td>`;
+  return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-reset" title="${esc(tip)}">resets ${esc(reset)}</span></div></td>`;
 };
 
 const usageMoney = (name, left, spent = null, provider = '') => ({ provider, html: `<tr><th scope="row" class="qst-account"><span>${esc(name)}</span></th><td class="qst-money">${left == null ? '—' : usd(left)}</td><td class="qst-money">${spent == null ? '—' : usd(spent)}</td></tr>` });
