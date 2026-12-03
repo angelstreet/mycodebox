@@ -47,3 +47,18 @@ test('the reminder goes to the Claude manager, not the failover standby listed f
   assert.equal(reminderTarget(['mm-manager'], standby), 'mm-manager');                    // nothing else configured
   assert.equal(reminderTarget([], standby), null);
 });
+
+import { closingOwnerQuestion, ownerQuestionWithoutOpus, opusFirstText } from '../stop-answer.js';
+test('opus before the owner: a turn ending on an owner question with no ask-opus in 15 min is flagged; a recent opus record, a ledger id, a statement are not', () => {
+  const reply = 'Merged.\n\nShould I restart the live service now, or wait for the 14:00 trigger window?\n\nSTATUS: waiting: owner';
+  const now = Date.parse('2026-12-03T16:00:00Z');
+  assert.match(closingOwnerQuestion(reply), /^Should I restart/);
+  const f = ownerQuestionWithoutOpus({ reply, asks: [], now });
+  assert.ok(f); assert.match(opusFirstText(f), /ask-opus\.js/); assert.match(opusFirstText(f), /never block/);
+  assert.ok(ownerQuestionWithoutOpus({ reply, asks: [{ at: '2026-12-03T15:30:00Z', point: 'opus' }], now }), 'older than 15 min');
+  assert.equal(ownerQuestionWithoutOpus({ reply, asks: [{ at: '2026-12-03T15:50:00Z', point: 'opus' }], now }), null);
+  assert.equal(ownerQuestionWithoutOpus({ reply, asks: [{ at: '2026-12-03T15:50:00Z', point: 'jev' }], now })?.question.length > 0, true, 'only an opus record counts');
+  assert.equal(closingOwnerQuestion('Filed Q340 · mgr · restart now?'), null);
+  assert.equal(closingOwnerQuestion('All handled. Nothing needs you.'), null);
+  assert.equal(closingOwnerQuestion('ok?'), null);
+});

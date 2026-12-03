@@ -147,8 +147,34 @@ export function unknownStatusWordOf(text) {
   const st = lastStatus(text);
   return st && !TOLERATED.has(st.kind) ? { word: st.kind, line: st.line.slice(0, 160) } : null;
 }
-// blocked lines and unknown words are what done-check (I) looks at
-export const blockedOrUnknownStatus = (text) => { const st = lastStatus(text); return !!st && (st.kind === 'blocked' || st.kind === 'failed' || !TOLERATED.has(st.kind)); };
+// ---- a fixable needs-manager is sent back once (owner 2026-12-03: "when a session finds something wrong but can fix it, it is not critical and reversible, it should do it and not wait for you") ----
+// Like the found-bug fixable gate: a closing `STATUS: needs-manager` whose body asks for a reversible, non-floor step the session or the lane can do
+// itself (restore, reattach, retry, re-request, cancel its own superseded request, delete its own branch) goes back once. The hard floors are never bounced:
+// money, credentials, customers, publishing, deleting data, a physical action, the deploy approval policy.
+const FIXABLE_ASK = [
+  ['restore', /\b(?:restore|re-?attach|re-?point|fast-forward|ff-only|git checkout|checkout main|put (?:it|the (?:live )?checkout) back)\b/i],
+  ['retry', /\b(?:retry|re-?try|re-?request|re-?run|rerun|re-?enqueue|re-?deploy|run it again|try again)\b/i],
+  ['cancel own request', /\bcancel (?:its|my|the|this|your|their|a|an)?\s*(?:own\s+)?(?:superseded |stale |duplicate |old )?(?:integrat\w+ |lane )?requests?\b/i],
+  ['delete own branch', /\bdelet\w+ (?:its|my|the|this|your|their)\s+(?:own\s+)?(?:merged\s+|stale\s+)?(?:branch|worktree)\b/i],
+];
+export const FLOOR_TOPICS = /\b(?:money|pay(?:ment|ing)?|billing|invoice|cost|credit card|credentials?|passwords?|secrets?|api[ _-]?keys?|tokens?|customers?|clients?|publish(?:ing)?|public(?:ly)?|delet\w+ (?:data|the (?:data|database|db|table|records?|volume|disk|backup|repo(?:sitory)?))|drop (?:table|database)|wipe|physical|plug|power[ -]?cycle|reboot the (?:device|box|pi|phone)|approval polic(?:y|ies)|approve (?:the )?deploy|owner[- ]only|only the owner)\b/i;
+// Pure. -> null | { asks: [labels], text }. Only a `needs-manager` last STATUS line; a line that names a floor topic is never fixable.
+export function fixableNeedsManagerOf(text) {
+  const st = lastStatus(text);
+  if (!st || st.kind !== 'needs-manager') return null;
+  const head = unmark(st.text).split(/\s[·|;]\s*closing[ -]review\b/i)[0];
+  if (FLOOR_TOPICS.test(head) || /\b(?:record the accepted final result|accept_final)\b/i.test(head)) return null;
+  if (/\b(?:tried|already (?:did|ran|retried)|failed|fails|error|refused|denied|did not work|didn't work|still (?:fails|refused|red))\b/i.test(head)) return null;   // the fix was tried and failed: escalating is right
+  const asks = FIXABLE_ASK.filter(([, re]) => re.test(head)).map(([k]) => k);
+  return asks.length ? { asks, text: head.slice(0, 200) } : null;
+}
+export function fixableNeedsManagerMessage(f) {
+  return `Status check: your STATUS is needs-manager, but it asks for something you or the lane can do yourself (${f.asks.join(', ')}). Owner rule 2026-12-03: when you find something wrong and can fix it, `
+    + 'and it is reversible and not critical, do it now and do not wait for the manager: restore or reattach it, retry, re-request, cancel your own superseded request, delete your own branch. '
+    + 'Do it, check the result, then restate your STATUS with what you did. Escalate with `STATUS: needs-manager` only if the fix fails (name the command and its error) or it touches money, credentials, customers, publishing, deleting data, a physical action or the deploy approval policy. One push only.';
+}
+// blocked lines, unknown words and fixable needs-manager lines are what done-check (I) looks at
+export const blockedOrUnknownStatus = (text) => { const st = lastStatus(text); return !!st && (st.kind === 'blocked' || st.kind === 'failed' || !TOLERATED.has(st.kind) || !!fixableNeedsManagerOf(text)); };
 export function unknownStatusWordMessage(f) {
   return `Status check: \`STATUS: ${f.word}\` is not a STATUS word. The seven: done (goal reached, proof in hand, nothing of yours running) · running (work of yours still goes: your background job, a worker you started) · `
     + 'waiting (you depend on something not yours that ends by itself: lane, deploy, lease ticket, another session, a time) · needs-manager (you need a decision or an answer) · needs-starter (another agent session started you: your questions and suggestion lists go to it) · needs-owner (money, customers, deleting shared data, an owner-only credential, a physical action, a confirmation a tool accepts only from a person; a reversible technical step with evidence is needs-manager) · '

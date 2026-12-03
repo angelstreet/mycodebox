@@ -60,3 +60,28 @@ export function reminderTarget(sessions, isStandby = () => false) {
   const list = (sessions || []).filter(Boolean);
   return list.find((n) => !isStandby(n)) || list[0] || null;
 }
+
+// ---- Opus before the owner (owner 2026-12-03) ----
+// A manager turn that ENDS on a question to the owner (chat or free text, not a ledger filing) with no ask-opus record in manager-asks.jsonl in the
+// last 15 minutes is sent back to the manager once: the Opus-before-owner gate only covers manager-ask.js filings, so chat questions skipped it.
+export const OPUS_WINDOW_MS = 15 * 60 * 1000;
+// Pure. -> the closing question (<= 200 chars) or null. STATUS lines and blank lines are ignored; a Q<n> ledger id in the line means it was filed.
+export function closingOwnerQuestion(reply) {
+  const lines = String(reply || '').split('\n').map((l) => l.trim()).filter((l) => l && !/^\W*STATUS:/i.test(l));
+  const last = lines[lines.length - 1] || '';
+  const t = last.replace(/[\s*_`"')\]]+$/, '');
+  if (t.length < 15 || !t.endsWith('?') || /\bQ\d+\b/.test(t) || /^\|/.test(t)) return null;
+  return t.slice(-200);
+}
+// asks: manager-asks.jsonl rows ({at, point:'opus', ...}). -> { question } when the reply is an owner question with no ask-opus in the window.
+export function ownerQuestionWithoutOpus({ reply, asks = [], now = Date.now(), windowMs = OPUS_WINDOW_MS } = {}) {
+  const question = closingOwnerQuestion(reply);
+  if (!question) return null;
+  const opus = asks.some((a) => a && a.point === 'opus' && now - Date.parse(a.at) <= windowMs && now - Date.parse(a.at) >= -60_000);
+  return opus ? null : { question };
+}
+export function opusFirstText(f) {
+  return `Harness check: your last turn ended on a question to the owner ("${f.question}") and manager-asks.jsonl has no ask-opus record in the last 15 minutes. Owner rule 2026-12-03: before any question to the owner, in chat or in the ledger, run `
+    + '`~/ghosty-sessions/scripts/ask-opus.js --question \'<question + facts>\'`; only a `floor` or `owner` verdict reaches the owner, an `answer` is yours to act on. '
+    + 'And never block on it: ask through scripts/manager-ask.js (the ledger), keep handling events, run cbsession in the background. If the question is a hard floor (money, credentials, customers, publishing, deleting data, a physical action) ask-opus still records the floor verdict: run it, then ask.';
+}
