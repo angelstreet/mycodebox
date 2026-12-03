@@ -2425,7 +2425,7 @@ async function ensureUnifiedGatewayPane(name) {
     const prev = history.instances().filter((i) => i.name === name).at(-1);
     const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
     if (opener) await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', opener]);
-  } catch { /* best effort: the tick falls back to the manager */ }
+  } catch (e) { console.error(`[opener] could not record the opener of ${name} on resume:`, e.message); }   // logged, not hidden (suggestion 1)
 }
 async function unifiedStart(name, target) {
   if (target?.mode === 'native' && target.account) {
