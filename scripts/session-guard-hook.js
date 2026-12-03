@@ -13,11 +13,14 @@
 //                 already holds manager-wait.lock is refused too: it exits 3 and its completion notice is a full-context wake for nothing
 //                 (141 in the log, all no-ops; 2026-12-03 wake audit).
 //   (e) live-checkout  a branch switch in the live dashboard checkout, also through a failed `cd` (2026-11-28); override name live-checkout
+//   (e2) live-checkout-write  a WRITE into the live dashboard checkout: the file tools by their target path, a shell command by the
+//                 writes it names (2026-12-03: a session edited the live checkout and lost the afternoon untangling it from another
+//                 session's change); override name live-checkout-write
 //   (f) send-keys raw `tmux send-keys` / `paste-buffer` into another agent session (2026-11-30: such notes read as the owner's own typing);
 //                 override name send-keys (scripts/send-keys-guard.js)
 //   (g) kill-search `killall`, an unscoped `pkill`, and a kill of pids found by a host-wide search (`for p in $(pgrep ..); do kill $p`,
 //                 `pgrep .. | xargs kill`); checked first; override name kill-search (scripts/kill-search-guard.js)
-// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|send-keys|kill-search|all in the SESSION's environment (the owner starts it so). An override typed
+// Owner override:GHOSTY_GUARD_OVERRIDE=sql|restart|host-config|live-checkout|live-checkout-write|send-keys|kill-search|all in the SESSION's environment (the owner starts it so). An override typed
 // into the command itself is refused: the agent cannot grant it to itself. Fails open when the lease registry cannot be read.
 // Installed by scripts/install-guard-hooks.js into ~/.claude/settings.json (next to kill-guard.py, the backup). Pure logic in guardCommand().
 import { execFileSync } from 'node:child_process';
@@ -25,7 +28,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { restartBlocker } from '../routine-restart.js';
-import { liveCheckoutSwitch } from './live-checkout-guard.js';
+import { liveCheckoutSwitch, liveCheckoutPath, liveCheckoutWrite as writeInLive } from './live-checkout-guard.js';
 import { agentPaneTyping } from './send-keys-guard.js';
 import { killFromSearch } from './kill-search-guard.js';
 
@@ -165,6 +168,31 @@ export function liveCheckout(cmd, opts) {
     + 'A rollback the integration lane printed runs as `git -C <live checkout> checkout --detach <sha>`.');
 }
 
+// ---- (e2) a write into the live dashboard checkout (scripts/live-checkout-guard.js) ----
+// 2026-12-03: a session edited the live checkout by mistake and lost the afternoon untangling it from another session's change.
+export function liveCheckoutWrite(paths, opts) {
+  const hit = liveCheckoutPath(paths, opts);
+  return hit && deny('live-checkout-write', `\`${String(hit).slice(0, 120)}\` is inside the LIVE dashboard checkout, which serves the running dashboard. `
+    + 'Work in your own worktree: `git worktree add -b <branch> ~/wt/<name> origin/main` makes one, then write `cd ~/wt/<name> || exit 1` first. '
+    + 'The live checkout is the lane\'s: a change there blocks the deploys and risks committing what is in it.');
+}
+
+// The file tools that write (Edit, Write, MultiEdit, NotebookEdit): their target is a path, not a command. A read is not a write.
+export const WRITE_TOOLS = ['edit', 'write', 'multiedit', 'notebookedit', 'apply_patch', 'str_replace_editor', 'update'];
+export function guardToolPath(paths, { cwd = '', live = '', tool = '', override = '' } = {}) {
+  if (tool && !WRITE_TOOLS.includes(String(tool).toLowerCase())) return null;
+  const off = new Set(String(override || '').toLowerCase().split(/[\s,]+/).filter(Boolean));
+  if (off.has('live-checkout-write') || off.has('all')) return null;
+  return liveCheckoutWrite(paths, { cwd, live });
+}
+
+export function liveCheckoutWriteCmd(cmd, opts) {
+  const hit = writeInLive(withoutHeredocs(cmd), opts);
+  return hit && deny('live-checkout-write', `\`${String(hit).slice(0, 120)}\` writes inside the LIVE dashboard checkout, which serves the running dashboard. `
+    + 'Work in your own worktree: `git worktree add -b <branch> ~/wt/<name> origin/main` makes one, then write `cd ~/wt/<name> || exit 1` first. '
+    + 'The live checkout is the lane\'s: a change there blocks the deploys and risks committing what is in it.');
+}
+
 // ---- (f) raw typing into another agent session (scripts/send-keys-guard.js) ----
 export function sendKeysToAgent(cmd, { session = '', env = {}, panesOf } = {}) {
   let hit = null;
@@ -190,6 +218,7 @@ export function guardCommand(cmd, { leases = undefined, session = '', override =
   if (on('kill-search')) { const r = killOfSearchedPids(c, { cwd }); if (r) return r; }   // first: a throw in a later rule cannot drop it
   if (on('manager-bg')) { const r = managerBackground(c, { background, session, managers, waitBusy }); if (r) return r; }
   if (on('live-checkout')) { const r = liveCheckout(c, { cwd, live }); if (r) return r; }
+  if (on('live-checkout-write')) { const w = liveCheckoutWriteCmd(c, { cwd, live }); if (w) return w; }
   if (on('send-keys')) { const r = sendKeysToAgent(c, { session, env, panesOf }); if (r) return r; }
   if (on('sql')) { const r = sqlWrite(c, opts); if (r) return r; }
   if (on('host-config')) { const r = hostConfigWithoutDevices(c, opts); if (r) return r; }
@@ -212,12 +241,19 @@ const liveLeases = () => { try { return JSON.parse(execFileSync('vpt-lease', ['l
 if (import.meta.url === `file://${process.argv[1]}`) {
   let raw = '';
   process.stdin.on('data', (d) => { raw += d; }).on('end', () => {
-    let cmd = '', background = false, cwd = '';
-    try { const j = JSON.parse(raw), ti = j?.tool_input; cwd = j?.cwd || ''; cmd = ti?.command || ''; background = ti?.run_in_background === true; } catch { /* not a hook call */ }
+    let cmd = '', background = false, cwd = '', paths = [], tool = '';
+    try {
+      const j = JSON.parse(raw), ti = j?.tool_input;
+      cwd = j?.cwd || ''; cmd = ti?.command || ''; background = ti?.run_in_background === true; tool = j?.tool_name || '';
+      // the file tools (Edit, Write, NotebookEdit): their target is a path
+      for (const k of ['file_path', 'path', 'notebook_path']) if (ti?.[k]) paths.push(ti[k]);
+    } catch { /* not a hook call */ }
     let managers = ['manager'];
     try { const j = JSON.parse(readFileSync(`${process.env.GHOSTY_STATE_DIR || `${process.env.HOME}/.local/state/ghosty`}/manager.json`, 'utf8')); if (Array.isArray(j?.managerSessions) && j.managerSessions.length) managers = j.managerSessions; } catch { /* default */ }
+    const live = process.env.GHOSTY_LIVE_CHECKOUT || join(homedir(), 'ghosty-sessions');
     let r = null;
-    try { r = guardCommand(cmd, { leases: liveLeases, session: sessionName(), override: process.env.GHOSTY_GUARD_OVERRIDE || '', background, managers, cwd, live: process.env.GHOSTY_LIVE_CHECKOUT || join(homedir(), 'ghosty-sessions'), env: process.env }); } catch { r = null; }   // a guard bug never blocks a session
+    try { r = guardToolPath(paths, { cwd, live, tool, override: process.env.GHOSTY_GUARD_OVERRIDE || '' }); } catch { r = null; }   // a guard bug never blocks a session
+    if (!r) { try { r = guardCommand(cmd, { leases: liveLeases, session: sessionName(), override: process.env.GHOSTY_GUARD_OVERRIDE || '', background, managers, cwd, live, env: process.env }); } catch { r = null; } }
     if (r) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: r.why } }));
   });
 }

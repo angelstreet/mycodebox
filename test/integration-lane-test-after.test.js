@@ -33,6 +33,13 @@ test('validateConfig: testAfter is a command string or null', () => {
   assert.ok(bad.errors.some((e) => /testAfter/.test(e)));
 });
 
+test('validateConfig: the settle window before the test after the deploy is configurable per repo', () => {
+  assert.equal(validateConfig({ repos: { a: { clone: '/x', testAfterDelaySec: 5 } } }).repos.a.testAfterDelaySec, 5);
+  assert.equal(validateConfig({ repos: { a: { clone: '/x', testAfterDelaySec: 0 } } }).repos.a.testAfterDelaySec, 0, 'no wait at all');
+  assert.equal(validateConfig({ repos: { a: { clone: '/x', testAfterDelaySec: -1 } } }).repos.a.testAfterDelaySec, undefined, 'a negative wait is not a wait');
+  assert.equal(validateConfig({ repos: { a: { clone: '/x' } } }).repos.a.testAfterDelaySec, undefined, 'the lane default otherwise');
+});
+
 test('no lane test: merged and deployed at once, then tested after the deploy (green: stays deployed)', async () => {
   const w = makeWorld();
   const marker = path.join(tmp('lane-after-m-'), 'ran');
