@@ -84,3 +84,27 @@ split is right.
 
 Not changed here: the accounts (rotation is automatic; the earliest reset was 2026-12-03 15:00 UTC), and the per-wake
 table stays on the private page because it names the sessions the manager was woken for.
+
+## Fixed context floor trim (2026-12-03, part C)
+
+Every manager call re-reads the same fixed context before the conversation itself: 45.7k tokens on the live manager's
+first call. Most of it was never used: the listing of ~75 skills (VPT, plugin and bundled ones), the claude.ai
+connectors (Gmail, Clerk, Vercel, Meetings, Claude Data and a dozen authenticate stubs) with their instructions, and the schemas of built-in
+tools the manager never calls. Its transcripts (94 conversations) show only Bash, SendMessage, ScheduleWakeup,
+ListAgents, Read, ToolSearch, Write, Agent, TaskStop, SendUserFile, Skill, Edit and AskUserQuestion, and the
+skills codebox-sessions, deploy, claude-api and ui-review (2 calls each). `scripts/manager-command.js` now launches the manager with
+`--tools <those 13>`, `--strict-mcp-config` (no MCP servers) and `--settings <state>/manager-launch-settings.json`,
+written at each launch by `managerTrimSettings()` in `launch-config.js`: `disableClaudeAiConnectors: true` and
+`skillOverrides: "user-invocable-only"` for every skill except codebox-sessions, deploy, manager-resume and
+infra-connect (hidden skills stay callable as `/name`). These are documented Claude Code 2.1.336 settings (`claude --help`,
+settings schema); nothing in the shared account settings changed. `MANAGER_TRIM=0` launches untrimmed. Measured on two
+throw-away sessions launched through `scripts/manager-fresh.sh --now` (`MANAGER_FRESH_SESSION=floortrim-probe`, same
+kickoff, Sonnet): **untrimmed 44,669 tokens, trimmed 21,497 tokens on the first call (−23.2k, −52%)**. The live
+manager picks it up at its next fresh restart (nightly or context cap); it was not restarted for this.
+
+**Workers (cbsession), recommendation only, not applied.** The connector cut (`disableClaudeAiConnectors`, ~5k
+tokens per call) is safe for every worker: no worker task uses Gmail, Clerk, Vercel or the authenticate stubs, and a
+task that does can still be started without it. Trimming tools and skills is not safe as a default: workers need the
+VPT skills of their topic (stb-orchtnet, deploy, vpt-headless-verify ...) and tools like Grep, Glob, Monitor or
+NotebookEdit vary by task. The skill listing could instead be cut per topic, where cbsession knows the topic.
+`--strict-mcp-config` would remove the VPT MCP that device sessions need, so it must stay manager-only.

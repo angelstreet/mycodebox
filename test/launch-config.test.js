@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { launchConfig, launchWarnings, managerCommand, hasBypass } from '../launch-config.js';
+import { launchConfig, launchWarnings, managerCommand, managerTrimSettings, MANAGER_SKILLS, hasBypass } from '../launch-config.js';
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { resumeCommand } from '../parking.js';
 import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
@@ -38,8 +41,32 @@ test('explicit overrides win verbatim and only HOST draws a warning', () => {
 });
 
 test('manager script command helper uses configured CLI without live operations', () => {
-  const output = execFileSync(process.execPath, ['scripts/manager-command.js'], { env: { AGENT_CMD_CLAUDE: '/fake/claude', GHOSTY_STATE_DIR: '/nonexistent-ghosty' }, encoding: 'utf8' });
+  const output = execFileSync(process.execPath, ['scripts/manager-command.js'], { env: { MANAGER_TRIM: '0', AGENT_CMD_CLAUDE: '/fake/claude', GHOSTY_STATE_DIR: '/nonexistent-ghosty' }, encoding: 'utf8' });
   assert.equal(output, '/fake/claude --model sonnet --remote-control manager -n manager');
+});
+
+test('manager launch trim: tools, no MCP, settings file; MANAGER_TRIM=0 or an unsafe path launches untrimmed (2026-12-03)', () => {
+  const cmd = managerCommand({}, { settingsFile: '/state/manager-launch-settings.json' });
+  assert.equal(cmd, 'claude --dangerously-skip-permissions --model sonnet --tools Bash,Read,Edit,Write,Agent,ScheduleWakeup,SendMessage,ListAgents,ToolSearch,TaskStop,SendUserFile,Skill,AskUserQuestion --strict-mcp-config --settings /state/manager-launch-settings.json --remote-control manager -n manager');
+  assert.equal(hasBypass(cmd.replace('--dangerously-skip-permissions ', '')), false, 'the settings path is not a bypass switch');
+  assert.doesNotMatch(managerCommand({ MANAGER_TRIM: '0' }, { settingsFile: '/state/x.json' }), /--tools|--settings/);
+  assert.doesNotMatch(managerCommand({}, { settingsFile: '/state/a b;rm.json' }), /--settings/);
+  const s = managerTrimSettings(['stb-orchtnet', 'codebox-sessions', 'deploy']);
+  assert.equal(s.disableClaudeAiConnectors, true);
+  assert.equal(s.skillOverrides['stb-orchtnet'], 'user-invocable-only');
+  assert.equal(s.skillOverrides['anthropic-skills:docx'], 'user-invocable-only');
+  for (const keep of MANAGER_SKILLS) assert.equal(s.skillOverrides[keep], undefined, `${keep} stays listed`);
+});
+
+test('manager script writes the trim settings to the state dir and launches with them', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ghosty-trim-'));
+  try {
+    mkdirSync(join(dir, 'cfg', 'skills', 'kozy'), { recursive: true });
+    const output = execFileSync(process.execPath, ['scripts/manager-command.js'], { env: { AGENT_CMD_CLAUDE: '/fake/claude', GHOSTY_STATE_DIR: join(dir, 'state'), HOME: join(dir, 'home') }, encoding: 'utf8' });
+    const file = join(dir, 'state', 'manager-launch-settings.json');
+    assert.equal(output, `/fake/claude --model sonnet --tools Bash,Read,Edit,Write,Agent,ScheduleWakeup,SendMessage,ListAgents,ToolSearch,TaskStop,SendUserFile,Skill,AskUserQuestion --strict-mcp-config --settings ${file} --remote-control manager -n manager`);
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).disableClaudeAiConnectors, true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('server create/resume use the launch config and pre-accept folder trust (best effort)', () => {
