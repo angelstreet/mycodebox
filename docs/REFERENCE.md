@@ -1401,7 +1401,7 @@ without picking it. Starred projects are listed first, then recently used ones, 
 `layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
 Compact on a phone (owner 2026-12-01): the models stay on one line and, at 720 px or less, drop the `gpt-` / `MiniMax-` prefix (the tooltip keeps the full name).
 **cloud** (Claude only) is a dark tick box under the models; ticked, the create button reads "start in cloud", the priority button is greyed out and the first message is the task ([CLOUD.md](CLOUD.md)).
-**free** (OpenCode only) is a tick box under the models, unticked by default; ticked, the list keeps only the `:free` models, unticked it keeps only the paid ones (the two lists never merge). An OpenCode session's attach and voice controls follow the chosen model, not the agent: the offered models are all vision (deepseek-v4.1-flash, glm-5.3-flash, nemotron-3.5-super-vl), while a text-only one (glm-5.3, nemotron-3.5-lightning) reads no picture and hides them (`public/agent-media.js` `isTextOnlyModel`).
+**free** (OpenCode only) is a tick box under the models, unticked by default; ticked, the list keeps only the `:free` models, unticked it keeps only the paid ones (the two lists never merge). An OpenCode session's attach and voice controls follow the chosen model, not the agent: the offered models of the Go plan are vision (deepseek-v4.1-flash, glm-5.3-flash, glm-5.4), while a text-only one (deepseek-v4-pro, glm-5.3, nemotron-3.5-lightning) reads no picture and hides them (`public/agent-media.js` `isTextOnlyModel`).
 
 **Project of a session** (owner 2026-11-12). A session is grouped and filtered by the git project of its pane's folder; one in no
 repo belongs to virtualpytest (it used to show its agent name, which read as a fake "claude" project), and the GitHub name
@@ -4714,15 +4714,27 @@ The Claude footer's shell count is also read as part of a list (`1 shell, 1 moni
 
 Dashboard launches and `cbsession -p opencode` set `permission: "allow"` through `OPENCODE_CONFIG_CONTENT` (owner 2026-12-03). This allows every tool permission, including access outside the session folder, without an approval prompt. Reopen existing sessions to pick up the launch setting.
 
-`opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it reads `OPENROUTER_API_KEY` and
-`OPENCODE_API_KEY` independently (from the environment, else `GHOSTY_ENV_FILE`, default the live checkout's `.env`).
-Each key stays with its own provider and never appears on a command line. The launcher passes the config of
-`opencode-config.js` in `OPENCODE_CONFIG_CONTENT`. DeepSeek V4.1 Flash uses the OpenCode free model ID;
-the remaining selections use OpenRouter. Dashboard model IDs remain compatible with saved selections; `opencodeModel` resolves
-actual provider IDs. Both providers have explicit free-model whitelists. The first is preselected and also `small_model`.
+`opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it runs on the **OpenCode Go
+subscription** (owner, 2026-12-03), not on OpenRouter. Go is a flat monthly fee, so a session never stops for
+credits; the two providers it replaced both refused every request: OpenCode's own free tier ("Free usage limit
+reached. Free models work in OpenCode; subscribe to OpenCode Go to keep going") and the OpenRouter key ("You
+requested up to 32000 tokens, but can only afford 5237"). The launcher reads `OPENCODE_API_KEY` (from the
+environment, else `GHOSTY_ENV_FILE`, default the live checkout's `.env`, else the Go login of the unified gateway)
+and **never** the OpenRouter key: the router's weekly limit belongs to the manager's Jev calls, and an OpenCode
+session cannot spend it. OpenCode reads its own login (`auth.json`, provider `opencode-go`) as well, so the key in
+the environment is a fallback for a fresh install. No key ever appears on a command line.
+The launcher passes the config of `opencode-config.js` in `OPENCODE_CONFIG_CONTENT`. The dashboard ids are
+`opencode-go/<model>`, the `:free` suffix marks the cheap flash models of the plan, and `enabled_providers` holds
+`opencode-go` alone, with an explicit model whitelist. The plan lists 30 models but the org has **model access**
+switched on for only some ("Model access is disabled. Change model access at https://opencode.ai/console/..."), so
+the list holds only models that answer today (TASK-280 probed them one by one with a real request).
+The ids of the OpenRouter era still resolve, so a saved selection or a pane started before the change keeps
+working: `deepseek/deepseek-v4.1-flash:free`, `z-ai/glm-5.3-flash`, `nvidia/nemotron-3.5-super-vl:free` and the
+resolved `openrouter/...` ids map to their Go equivalent (nemotron is not on the plan and falls back to the default
+flash model). The first model is preselected and also `small_model`.
 The config turns sharing and updates off and
 allows edit, bash, web fetch and outside folders without a prompt, like the other dashboard agents. `launchArgs` answers 400 for any
-other model. `OPENCODE_DISABLE_CLAUDE_CODE=1` keeps OpenCode from reading `CLAUDE.md`: free providers may keep what is sent.
+other model. `OPENCODE_DISABLE_CLAUDE_CODE=1` keeps OpenCode from reading `CLAUDE.md`: the provider may keep what is sent.
 An `AGENT_CMD_OPENCODE` override gets no default model. `opencode run` counts as a script, not an agent pane.
 
 **An upload reaches an OpenCode session as a plain path** (owner 2026-12-03). OpenCode reads `@` as a file-mention trigger, not as a

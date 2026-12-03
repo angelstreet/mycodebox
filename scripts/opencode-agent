@@ -1,18 +1,21 @@
 #!/bin/sh
-# OpenCode for a dashboard session (owner 2026-12-01): OpenCode and OpenRouter, only the listed free models. Keys can also buy paid
-# models, so the list is the limit on what the program may call, the small model it uses for titles included.
-# CLAUDE.md files are not read: free providers may keep what they are sent.
+# OpenCode for a dashboard session (owner 2026-12-01; owner 2026-12-03: the Go plan, not OpenRouter).
+# The session runs on the OpenCode Go subscription: a flat monthly fee, so a session never stops for credits. The
+# OpenRouter key is deliberately not passed: an OpenCode session must never spend the router's weekly limit, which
+# belongs to the manager's Jev calls. The listed models are the limit on what the program may call, the small model it
+# uses for titles included.
+# CLAUDE.md files are not read: the provider may keep what they are sent.
 set -eu
 here=$(dirname "$(readlink -f "$0")")
-if [ -z "${OPENROUTER_API_KEY:-}" ]; then
-  env_file=${GHOSTY_ENV_FILE:-$HOME/ghosty-sessions/.env}
-  OPENROUTER_API_KEY=$(sed -n 's/^OPENROUTER_API_KEY=//p' "$env_file" 2>/dev/null | tail -n 1 | tr -d "\"'")
-fi
-# Subscription credentials belong to OpenCode, never to OpenRouter.
+# The Go key: the environment, else the live checkout's env file, else the Go login of the unified gateway.
+# OpenCode reads its own login (auth.json) as well; the key here is the fallback for a fresh install.
 if [ -z "${OPENCODE_API_KEY:-}" ]; then
   env_file=${GHOSTY_ENV_FILE:-$HOME/ghosty-sessions/.env}
   OPENCODE_API_KEY=$(sed -n 's/^OPENCODE_API_KEY=//p' "$env_file" 2>/dev/null | tail -n 1 | tr -d "\"'")
 fi
+if [ -z "${OPENCODE_API_KEY:-}" ] && [ -r "$HOME/.config/claude-code-proxy/env" ]; then
+  OPENCODE_API_KEY=$(sed -n 's/^OPENCODE_API_KEY=//p' "$HOME/.config/claude-code-proxy/env" 2>/dev/null | tail -n 1 | tr -d "\"'")
+fi
 OPENCODE_CONFIG_CONTENT=$(node "$here/../opencode-config.js")
-export OPENROUTER_API_KEY OPENCODE_API_KEY OPENCODE_CONFIG_CONTENT OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_AUTOUPDATE=1
+export OPENCODE_API_KEY OPENCODE_CONFIG_CONTENT OPENCODE_DISABLE_CLAUDE_CODE=1 OPENCODE_DISABLE_AUTOUPDATE=1
 exec "${OPENCODE_BIN:-$HOME/.local/bin/opencode}" "$@"
