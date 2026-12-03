@@ -25,7 +25,7 @@ test('server: the starter agent quits after the starter is chosen: nothing is ty
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false }));
   const meta = (startedBy) => ({ priority: 'P2', paused: false, seenAt: Date.now(), ...(startedBy ? { startedBy } : {}) });
-  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ lead: meta(), kid: meta('lead') }));
+  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ lead: meta('owner'), kid: meta('lead') }));
   const socket = `starterrecheck${process.pid}`, tmuxBin = join(bin, 'tmux'), realTmux = execFileSync('sh', ['-c', 'command -v tmux']).toString().trim();
   const stalls = join(state, 'stalls.jsonl'), pidFile = join(base, 'lead.pid'), leadLog = join(base, 'lead.log'), quitAt = join(base, 'lead.quit');
   writeFileSync(tmuxBin, `#!/bin/sh

@@ -29,6 +29,7 @@ test('server: a listed suggestion keeps a done session out of done; only the own
   [state, home, bin, join(state, 'leases')].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'leases', 'clients.json'), JSON.stringify({ clients: [{ name: 'mac-a', sha256: hashToken(MAC), remote: true }] }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', routerShadow: false, wakeShadow: false }));
+  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ 'worker-session': { startedBy: 'owner' } }));
   const socket = `suggwire${process.pid}`, tmuxBin = join(bin, 'tmux');
   reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);

@@ -28,6 +28,7 @@ test('a needs-owner stop on a visual is held by the running server and sent back
   const poster = join(base, 'poster.html'); writeFileSync(poster, '<html></html>');
   writeFileSync(join(state, 'integration.json'), JSON.stringify({ repos: { vpt: { ...w.cfg(), uiReview: { paths: ['^frontend/'], from: w.lane, repo: 'virtualpytest' } } } }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off' }));
+  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ 'poster-session': { startedBy: 'owner' } }));
   const socket = `uirwire${process.pid}`, tmuxBin = join(bin, 'tmux'), got = join(base, 'typed.txt'), go = join(base, 'go');
   reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);

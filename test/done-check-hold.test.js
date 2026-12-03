@@ -12,7 +12,7 @@ const REVIEW = 'closing review: docs none needed · leftovers none · unverified
 const quiet = { error() {} };
 function harness(t, extra, fixture) {
   const dir = makeTmp('done-check-hold-');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const sent = [], clock = { at: Date.parse('2026-01-10T12:00:00Z'), heard: null };
   const make = (more) => createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone: async () => [], listSessions: async () => [], now: () => clock.at,
     lastMessageAt: () => clock.heard, mode: () => 'live', log: quiet, pressure: () => ({ loadPerCore: 0.2, ramAvailPct: 60 }), send: async (n, text) => { sent.push([n, text]); }, ...more });

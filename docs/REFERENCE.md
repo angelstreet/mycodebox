@@ -1994,7 +1994,8 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
   `prompt_ref` is a file path or at most 200 sanitized characters of prompt text. A session instance is a start plus the
   next end for the same name (names are reused). There is no `started_by:'unknown'` (owner 2026-12-03: "we should never
   have unknown"): a session the harness did not see created is attributed to the opener read from the tmux option
-  `@ghosty_parent` (`started_by:'cbsession'`, parent = that name) or, when that is missing, to the manager
+  `@ghosty_parent` (`started_by:'cbsession'`, parent = that name), falling back to an existing `sessions.json` opener
+  for sessions created before that tmux option existed. Only when both are missing is it attributed to the manager
   (`started_by:'manager'`, `manager-owned.js` adopts it, server flags it once as `unowned:<name>:<instance>`). Writers: dashboard
   create/kill (sets `@ghosty_parent=owner`), the tick (a live tmux session with no open instance starts as above, ts = first seen; one gone for 2
   consecutive ticks ends as `vanished`; rebuilt from the file at boot; a tmux session (same name and creation time) already ended as `killed` is not added again: the tick's

@@ -1242,6 +1242,8 @@ const historyLog = (rec) => history.append(rec).catch((e) => console.error('[his
 // that it never read 'unknown' and that the opener close it (owner 2026-12-03). Flag the manager once per instance.
 const unownedFlagged = new Map();   // name -> tmux_created of the flagged instance (pruned when the session ends)
 function flagUnownedSession(name) {
+  const recorded = sessionMeta.startedBy(name);
+  if (recorded && recorded !== 'unknown') return;   // an opener recorded while history synced still owns the session
   const inst = history.openOf(name);
   const tag = inst?.tmux_created ?? inst?.start ?? null;
   if (unownedFlagged.get(name) === tag) return;
@@ -2859,7 +2861,10 @@ async function pollOnce() {
   if (listOk) leaseTracker.observe(new Map(sessions.map((x) => [x.name, x.created]))).catch((e) => console.error('[lease] sessionGone', e.message));   // central: a vanished tmux session loses its leases
   if (listOk) {   // never judge sessions gone from a failed tmux listing
     const createdOf = new Map(sessions.map((x) => [x.name, x.created]));
-    const parentOf = new Map(sessions.map((x) => [x.name, x.parent ?? null]));
+    const parentOf = new Map(sessions.map((x) => {
+      const recorded = sessionMeta.startedBy(x.name);
+      return [x.name, x.parent || (recorded === 'unknown' ? null : recorded)];   // preserve saved openers from before the tmux option existed
+    }));
     history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null, parent: parentOf.get(k) ?? null }])), { skip: historyStarting })
       .then((r) => {
         for (const [n] of unownedFlagged) if (!history.openOf(n)) unownedFlagged.delete(n);   // forget instances that ended
