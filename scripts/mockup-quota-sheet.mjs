@@ -1,0 +1,85 @@
+// Mockup generator (owner 2026-12-02): renders the NEW quota sheet from the real module, so the mockup is what the code
+// produces, not a drawing of it. Run from the worktree:
+//   node scripts/mockup-quota-sheet.mjs <out.html>          live data from the running dashboard
+//   node scripts/mockup-quota-sheet.mjs <out.html> --fake   the same sheet with obvious placeholders
+// The page inlines style.css, so it looks exactly like the dashboard and opens on any host.
+//
+// The live run reads the real org labels and the real spend, so what is committed to this public repo is the --fake
+// one: same code, same layout, no real numbers.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { quotaSheetHtml } from '../public/quota-sheet.js';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const FAKE = args.includes('--fake');
+const OUT = args.find((a) => !a.startsWith('--')) || join(ROOT, 'design', 'quota-sheet-mockup.html');
+const LIVE = process.env.LIVE_URL || 'http://127.0.0.1:7777';
+
+const get = async (path) => {
+  const r = await fetch(`${LIVE}${path}`, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(`${path}: http ${r.status}`);
+  return r.json();
+};
+
+// Obvious placeholders, shaped like the real payloads.
+const FAKE_QUOTA = {
+  plans: [
+    { plan: 'claude', label: 'Example Claude seat', price: '200 EUR/month', source: 'example source', at: Date.now(),
+      accounts: [
+        { id: 'a1', label: 'Example seat one', active: true, at: Date.now(), windows: [
+          { name: '5h', usedPercent: 0, resetsAt: Math.floor((Date.now() + 4 * 3600000) / 1000) },
+          { name: 'week', usedPercent: 100, resetsAt: Math.floor((Date.now() + 11 * 3600000) / 1000) }] },
+        { id: 'a2', label: 'Example seat two', active: false, at: Date.now(), windows: [
+          { name: '5h', usedPercent: 0, resetsAt: Math.floor((Date.now() + 3 * 3600000) / 1000) },
+          { name: 'week', usedPercent: 42, resetsAt: Math.floor((Date.now() + 4 * 86400000) / 1000) }] },
+      ] },
+    { plan: 'codex', label: 'Example Codex plan', price: '20 EUR/month (Example Plus)', source: 'example source', at: Date.now(), windows: [
+      { name: '5h', usedPercent: 10, resetsAt: Math.floor((Date.now() + 5 * 3600000) / 1000) },
+      { name: 'week', usedPercent: 16, resetsAt: Math.floor((Date.now() + 6 * 86400000) / 1000) }] },
+    { plan: 'minimax', label: 'Example MiniMax plan', price: '40 EUR/month (Example Plan)', source: 'example source', at: Date.now(), windows: [
+      { name: '5h', usedPercent: 61, resetsAt: Math.floor((Date.now() + 1 * 3600000) / 1000) },
+      { name: 'week', usedPercent: null, unlimited: true }] },
+  ],
+};
+const FAKE_API = {
+  ok: true, month: '2026-12',
+  orgs: [
+    { org: 'example1', label: 'Example API org one', budgetUsd: 1000, spentUsd: 12.34, leftUsd: 987.66, usedPercent: 1.2, creditLeftUsd: 900.5, creditUsd: 100, creditAt: new Date().toISOString(), source: 'Example cost analytics', refreshedAt: new Date().toISOString() },
+    { org: 'example2', label: 'Example API org two', budgetUsd: 200, spentUsd: 10, leftUsd: 190, usedPercent: 5, creditLeftUsd: -1, creditUsd: 0, creditAt: new Date().toISOString(), source: 'Example cost analytics', refreshedAt: new Date().toISOString() },
+  ],
+};
+
+const quota = FAKE ? FAKE_QUOTA : await get('/api/quota');
+const apiCredit = FAKE ? FAKE_API : await get('/api/api-credit').catch(() => null);
+
+const css = readFileSync(join(ROOT, 'public', 'style.css'), 'utf8');
+const body = quotaSheetHtml({ quota, apiCredit });
+
+const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quota by provider</title>
+<style>
+${css}
+body{ overflow:auto; height:auto; }
+.wrap{ padding:20px 12px 40px; display:flex; justify-content:center; }
+.sheet-back{ position:static; background:none; padding:0; display:block; }
+.sheet{ max-width:560px; width:100%; transform:none; opacity:1; }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="sheet-back"><div class="sheet quota-sheet">
+  <div class="sheet-title">Quota by provider</div>
+  <div class="sheet-body">${body}</div>
+  <div class="sheet-foot"><button class="sbtn">refresh</button><span class="grow"></span><button class="sbtn">close</button></div>
+</div></div></div>
+</body>
+</html>
+`;
+
+writeFileSync(OUT, html);
+console.log(`mockup written: ${OUT}${FAKE ? ' (fake data)' : ' (live data)'}`);
