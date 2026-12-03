@@ -65,12 +65,15 @@ def main():
         checks['runpod_chip'] = page.inner_text('.qsprov[data-p="runpod"] .qschip') if page.query_selector('.qsprov[data-p="runpod"] .qschip') else ''
         # the badge row at the top filters per provider (owner 2026-12-03: "need badge at the top to filter per provider")
         checks['filter_badges'] = page.eval_on_selector_all('.qsfilter .qsfb', 'els => els.map(e => e.textContent.trim())')
+        # the panel keeps one position and one height while filtering (owner 2026-12-03: "should not move in y")
+        checks['panel_before'] = page.eval_on_selector('.sheet.quota-sheet', 'e => { const r = e.getBoundingClientRect(); return {top: Math.round(r.top), height: Math.round(r.height)}; }')
         page.click('.qsfilter .qsfb[data-f="openai"]')
         page.wait_for_timeout(200)
         checks['filter'] = {
             'sections_after': page.eval_on_selector_all('.qsprov', 'els => els.map(e => e.dataset.p)'),
             'active': page.inner_text('.qsfilter .qsfb.on').strip(),
         }
+        checks['panel_after'] = page.eval_on_selector('.sheet.quota-sheet', 'e => { const r = e.getBoundingClientRect(); return {top: Math.round(r.top), height: Math.round(r.height)}; }')
         page.screenshot(path=args.out.replace('.png', '-filtered.png'), full_page=True)
         page.click('.qsfilter .qsfb[data-f=""]')
         page.wait_for_timeout(200)
@@ -160,6 +163,9 @@ def main():
         problems.append(f"filtering to OpenAI still shows {checks['filter']['sections_after']}")
     if checks['filter']['active'] != 'OpenAI':
         problems.append(f"the active filter badge is {checks['filter']['active']!r}")
+    # the panel must stay put while filtering: same top and same height before and after
+    if checks['panel_after'] != checks['panel_before']:
+        problems.append(f"the panel moved when filtered ({checks['panel_before']} -> {checks['panel_after']})")
     if checks['filter_reset'] < 3:
         problems.append(f"clearing the filter left {checks['filter_reset']} provider sections")
     fold = checks['fold']
