@@ -4551,8 +4551,7 @@ The Claude footer's shell count is also read as part of a list (`1 shell, 1 moni
 
 ## OpenCode sessions (owner 2026-12-01)
 
-`opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it reads only `OPENROUTER_API_KEY` (from the
-environment, else `GHOSTY_ENV_FILE`, default the live checkout's `.env`), so the key is never on a command line, and passes the
+`opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it reads `OPENROUTER_API_KEY`, else `OPENCODE_API_KEY` (from the environment, else `GHOSTY_ENV_FILE`, default the live checkout's `.env`), so the key is never on a command line, and passes the
 config of `opencode-config.js` in `OPENCODE_CONFIG_CONTENT`. That config enables only OpenRouter, whitelists four `:free` models
 from four providers (`OPENCODE_MODELS`; the first is preselected and is also `small_model`), turns sharing and updates off and
 allows edit, bash, web fetch and outside folders without a prompt, like the other dashboard agents. `launchArgs` answers 400 for any
