@@ -14,7 +14,7 @@
 #                                                                                        The server holds each call until the state changes (long-poll), so ONE
 #                                                                                        `integrate wait` run with run_in_background costs no model call until the
 #                                                                                        result; never poll `integrate status` in a loop (token audit 2026-11-28)
-#   integrate cancel <id>                                                                only while it is still queued
+#   integrate cancel <id>                                                                while queued, or once returned (nothing merged)
 #   integrate self-update                                                                fetch the current scripts/integrate + scripts/found-bug from the dashboard host (same token), verify the sha256,
 #                                                                                        install into ${MYCODEBOX_BIN_DIR:-~/.local/bin} atomically (old copy kept as <name>.bak); idempotent
 # A new commit on a branch already requested: push it and run `integrate request` again at once. A queued request is updated;
@@ -23,7 +23,7 @@
 # `lease-token.js add <name> --integrate`), as for the Mac Stop hook; on the codebox with neither: loopback + the reporter token.
 # Exit: 0 merged / deployed / CI superseded, 1 error, 3 returned (reason printed) or cancelled, 4 merged but CI red / deploy failed, 5 service unreachable.
 
-CLIENT_SCRIPTS_VERSION=24  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
+CLIENT_SCRIPTS_VERSION=25  # bump with every change to scripts/integrate or scripts/found-bug (same number in both); the server compares it
 
 CFG_DIR="${MYCODEBOX_CONFIG_DIR:-$HOME/.config/mycodebox}"
 cfg() { [ -r "$CFG_DIR/config" ] && sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$CFG_DIR/config" | tail -n 1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'; }
