@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { quotaSheetHtml, usd, when, rel, monthName, dayText, esc, PROVIDERS, usdRate, hoursText, atText } from '../public/quota-sheet.js';
+import { quotaSheetHtml, usd, when, rel, monthName, dayText, esc, PROVIDERS, usdRate, hoursText, atText, compactReset } from '../public/quota-sheet.js';
 import { qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from '../public/quota-level.js';
 
 // The quota sheet (owner 2026-12-02): one section per provider, subscription apart from API.
@@ -64,16 +64,16 @@ test('horizontal accounts keep plans, status and each window in separate columns
   const html = quotaSheetHtml({ quota: q, now: NOW });
   const sub = html.match(/<table class="qst qst-sub">[\s\S]*?<\/table>/)[0];
   assert.equal((sub.match(/<tr>/g) || []).length, 4); // header + one row per account
-  assert.match(sub, /<th scope="col">Account<\/th><th scope="col">Plan<\/th><th scope="col">Status<\/th>/);
+  assert.match(sub, /<th scope="col">Account<\/th><th scope="col">Plan<\/th>/);
   assert.match(sub, /5h \/ reset/);
   assert.match(sub, /week \/ reset/);
-  assert.match(sub, /personal@example.test.*Max · 200 EUR\/month/s);
+  assert.match(sub, /personal@example.test.*Max · €200\/mo/s);
   assert.match(sub, /team@example.test.*qst-plan">Team<\/td>/s);
-  assert.equal((sub.match(/200 EUR/g) || []).length, 1);
+  assert.equal((sub.match(/€200/g) || []).length, 1);
   assert.match(sub, /<strong class="crit">100%<\/strong>/);
   assert.doesNotMatch(html, /qbar|rowspan|blocked until/);
-  assert.match(html, /ChatGPT Plus · 20 EUR\/month/);
-  assert.match(html, /MiniMax Token Plan · 40 EUR\/month/);
+  assert.match(html, /ChatGPT Plus · €20\/mo/);
+  assert.match(html, /Token Plan · €40\/mo/);
 });
 
 test('every seat shows the same windows, and a window the reading left out says why', () => {
@@ -86,7 +86,7 @@ test('every seat shows the same windows, and a window the reading left out says 
   // the same two columns for every seat, so the two seats are read side by side
   assert.match(sub, /<th scope="col">5h \/ reset<\/th><th scope="col">week \/ reset<\/th>/);
   // the missing window carries the reason
-  assert.match(sub, /— <span class="dim">not reported: no open 5-hour window<\/span>/);
+  assert.match(sub, /title="not reported: no open 5-hour window">—<\/td>/);
   // the seat that reports both windows has no missing cell
   assert.equal((sub.match(/not reported/g) || []).length, 1);
 });
@@ -423,4 +423,21 @@ test('account metadata is escaped and unknown windows remain visible', () => {
   assert.match(html, /&lt;img/);
   assert.match(html, /custom \/ reset/);
   assert.match(html, /<strong class="na">\?<\/strong>/);
+});
+
+
+test('compact resets distinguish same-day times from later dates', () => {
+  assert.equal(compactReset(NOW + HOUR, NOW), '04:00');
+  assert.equal(compactReset(NOW + 24 * HOUR, NOW), 'Fri 4 Dec');
+  assert.equal(compactReset(Date.UTC(2027, 0, 3), NOW), 'Sun 3 Jan');
+});
+
+test('compact account rows expose status accessibly without a separate status column', () => {
+  const q = quota();
+  q.plans[0].accounts[1].exhausted = true;
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  assert.doesNotMatch(html, /scope="col">Status/);
+  assert.match(html, /class="qsdot on" role="img" aria-label="active"/);
+  assert.match(html, /class="qsdot out" role="img" aria-label="used up"/);
+  assert.match(html, /title="resets Thu 3 Dec 07:00/);
 });

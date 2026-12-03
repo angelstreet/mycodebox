@@ -25,7 +25,7 @@ export const PROVIDERS = [
 ];
 const PROVIDER_OF = { claude: 'anthropic', codex: 'openai', minimax: 'minimax', opencode: 'opencode' };
 // What the subscription is called, next to its price. The poll reports the price; the name is the product behind it.
-const PRODUCT = { claude: 'Claude Max', codex: 'ChatGPT Plus', minimax: 'MiniMax Token Plan', opencode: 'OpenCode Go' };
+const PRODUCT = { claude: 'Claude Max', codex: 'ChatGPT Plus', minimax: 'Token Plan', opencode: 'Go' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export const usd = (v) => (v == null ? '?' : `${v < 0 ? '-' : ''}$${Math.abs(Number(v)).toFixed(2)}`);
@@ -54,6 +54,16 @@ export const atText = (at) => {
   return Number.isNaN(ms) ? '' : when(ms);
 };
 
+// Same-day resets show the time; later resets show the date. Full timestamps stay in the tooltip.
+export const compactReset = (ms, now) => {
+  const date = new Date(ms), today = new Date(now);
+  return date.toDateString() === today.toDateString()
+    ? date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false })
+    : date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+};
+const compactPrice = (price) => String(price || '').replace(/\s*\([^)]*\)\s*$/, '')
+  .replace(/(\d+)\s*EUR\/month/i, '€$1/mo');
+
 // ---------- the tables ----------
 // A table is a header row and a body. The column names are the point: every number is read under its own name.
 // The column widths are fixed (a <colgroup>), so the headers sit over their own column and do not run into each other.
@@ -71,10 +81,10 @@ const groupHead = (kind, src, right) => `<div class="qsg-h"><span class="qstag${
 // Accounts are horizontal rows; each distinct window gets its own percentage/reset column.
 const API_HEAD = [{ t: 'Item' }, { t: 'Value', num: true }, { t: 'Detail' }];
 const quotaCell = (w, now, missing = '') => {
-  if (!w) return `<td class="qst-quota na">—${missing ? ` <span class="dim">${esc(missing)}</span>` : ''}</td>`;
+  if (!w) return `<td class="qst-quota na" title="${esc(missing)}">—</td>`;
   const value = w.usedPercent == null ? (w.unlimited ? '∞' : '?') : `${Math.round(w.usedPercent)}%`;
-  const reset = w.expired ? 'reset' : w.resetsAt ? when(w.resetsAt * 1000) : w.unlimited ? 'unlimited' : 'unknown';
-  const tip = w.resetsAt ? `resets in ${rel(w.resetsAt * 1000, now)}` : '';
+  const reset = w.expired ? 'reset' : w.resetsAt ? compactReset(w.resetsAt * 1000, now) : w.unlimited ? 'unlimited' : 'unknown';
+  const tip = w.resetsAt ? `resets ${when(w.resetsAt * 1000)} (${rel(w.resetsAt * 1000, now)})` : '';
   return `<td class="qst-quota"><strong class="${qLevel(w.usedPercent)}">${value}</strong> <span class="dim" title="${esc(tip)}">${esc(reset)}</span></td>`;
 };
 const subscriptionGroup = (p, now) => {
@@ -87,13 +97,13 @@ const subscriptionGroup = (p, now) => {
     return (order[a] ?? 3) - (order[b] ?? 3);
   });
   if (!names.length) names.push('Usage');
-  const head = [{ t: 'Account' }, { t: 'Plan' }, { t: 'Status' }, ...names.map((name) => ({ t: `${name} / reset` }))];
+  const head = [{ t: 'Account' }, { t: 'Plan' }, ...names.map((name) => ({ t: `${name} / reset` }))];
   const rows = accounts.map((a) => {
     const personal = a.id === 'default';
     const product = a.planLabel || (p.accounts?.length ? (personal ? 'Max' : 'Team') : PRODUCT[p.plan] || p.label || p.plan);
     // Never attribute the personal Max fee to a team seat.
     const price = a.price || (p.accounts?.length ? (personal ? p.price : '') : p.price);
-    const plan = `${product}${price ? ` · ${String(price).replace(/\s*\([^)]*\)\s*$/, '')}` : ''}`;
+    const plan = `${product}${price ? ` · ${compactPrice(price)}` : ''}`;
     const tip = a.at ? `read ${when(a.at)}` : '';
     // A seat with a full window (or a confirmed limit mark) is used up; the others stand by until a session picks them.
     const status = p.accounts?.length ? (a.active ? 'active' : a.exhausted ? 'used up' : 'standby') : '';
@@ -102,7 +112,7 @@ const subscriptionGroup = (p, now) => {
     const missingWhy = (name) => (name === '5h' ? 'not reported: no open 5-hour window' : 'not reported');
     const cells = names.map((name) => { const w = a.windows?.find((x) => x.name === name); return quotaCell(w, now, w ? '' : missingWhy(name)); }).join('');
     const error = !a.windows?.length ? (p.error || 'no reading yet') : '';
-    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity"><b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td><td><span class="qst-status${a.active ? ' on' : a.exhausted ? ' crit' : ''}">${status}</span></td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
+    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity">${status ? `<i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" role="img" aria-label="${status}" title="${status}"></i>` : ''}<b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
   }).join('');
   const source = `${p.source || ""}${p.at ? `, read ${when(p.at)}` : ""}${p.stale ? " (not live)" : ""}`;
   const foot = `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB'))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error && accounts.some((a) => a.windows?.length) ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}`;
