@@ -134,3 +134,20 @@ test('createUnifiedSeats reads the state file and defaults off when it is missin
   assert.equal(seatForAccount(seats.registry(), 'team1'), 'claude:seat-b');
   assert.equal(seats.launch('claude:seat-b').account, 'team1');
 });
+
+test('a claude-code-proxy seat is ready only while the bridge is healthy, and launches Claude at it', () => {
+  const config = { enabled: true, seats: { 'anthropic-api:seat-a': { enabled: true, mode: 'gateway', executor: 'claude-code-proxy', baseUrl: 'http://127.0.0.1:18765', credentialRef: 'env:PROXY', models: ['opencode-go/deepseek-v4.1-flash'] } } };
+  const down = buildRegistry({ config, proxyHealthy: false });
+  const sDown = down.seats.find((s) => s.id === 'anthropic-api:seat-a');
+  assert.equal(sDown.executor, 'claude-code-proxy');
+  assert.equal(sDown.available, false);
+  assert.match(sDown.reason, /not reachable/);
+  const up = buildRegistry({ config, proxyHealthy: true });
+  const sUp = up.seats.find((s) => s.id === 'anthropic-api:seat-a');
+  assert.equal(sUp.available, true);
+  const launch = resolveLaunch(up, 'anthropic-api:seat-a', {});
+  assert.equal(launch.mode, 'gateway');
+  assert.equal(launch.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:18765');
+  assert.equal(launch.env.ANTHROPIC_MODEL, 'opencode-go/deepseek-v4.1-flash');
+  assert.ok(launch.clear.includes('ANTHROPIC_API_KEY'));
+});
