@@ -197,6 +197,38 @@ test('a session filter narrows the agents table instead of widening it', () => {
   assert.match(wide, /\$4\.50|\$/);
 });
 
+test('an active filter narrows the tiles, not only the session list', () => {
+  const rows = [row({ agent: 'codex', session: 'c1', tokens: 5000000, cost: 2 })];
+  const h = tilesHtml(usage(), 'today', score, rows, ui({ f: { agent: 'codex', project: '', q: '' } }));
+  assert.match(h, /5\.0M/, 'the filtered token sum, not the global 41.5M');
+  assert.doesNotMatch(h, /41\.5M/);
+  assert.match(h, /\$2\.00/, 'the filtered cost');
+  assert.match(h, /filtered/);
+});
+
+test('an agent filter narrows the providers section to that provider', () => {
+  const rows = [row({ agent: 'codex', models: ['gpt-5'] })];
+  const h = providersHtml(usage(), 'today', rows, ui({ f: { agent: 'codex', project: '', q: '' } }));
+  assert.match(h, /OpenAI/);
+  assert.doesNotMatch(h, /Anthropic/, 'a non-selected provider is gone');
+});
+
+test('an agent filter narrows the quota section and hides the manager-wide Jev row', () => {
+  const q = { plans: [{ plan: 'claude', label: 'Claude Max', windows: [{ name: 'week', usedPercent: 88 }] }, { plan: 'codex', label: 'ChatGPT Plus', error: 'login expired' }] };
+  const h = quotaHtml(q, { credits: { ok: true, balance: 42 } }, ui({ f: { agent: 'codex', project: '', q: '' } }));
+  assert.match(h, /ChatGPT Plus/);
+  assert.doesNotMatch(h, /Claude Max/, 'the other agent plan is gone');
+  assert.doesNotMatch(h, /Jev credits/, 'the manager budget is not an agent figure');
+});
+
+test('a non-claude agent filter hides the manager quality row', () => {
+  const base = { usage: usage(), tab: 'today', score, jev: null, quota: null, live: () => false };
+  const codex = pageHtml({ ...base, ui: ui({ f: { agent: 'codex', project: '', q: '' } }), rows: [row({ agent: 'codex' })] });
+  assert.doesNotMatch(codex, /manager score/);
+  const claude = pageHtml({ ...base, ui: ui({ f: { agent: 'claude', project: '', q: '' } }), rows: [row()] });
+  assert.match(claude, /manager score/);
+});
+
 test('the page emits balanced markup (a stray closing tag nests content and only shows up visually)', () => {
   // regression: the bar markup closed the stack with </i> instead of </span>, which silently nested the x
   // label inside the stack so CSS could not move it below the bar
