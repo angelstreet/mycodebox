@@ -116,6 +116,13 @@ test('the source line is written once for the API group', () => {
   assert.equal((html.match(/Example cost analytics/g) || []).length, 1);
 });
 
+test('a reading source rides the group head, not a line of its own', () => {
+  const html = sheet();
+  // the plan's source is on the group's header line (owner 2026-12-03: less wasted space)
+  assert.match(html, /<span class="qsg-src">codex app-server, read /);
+  assert.doesNotMatch(html, /<div class="qsfoot">codex app-server/);
+});
+
 test('a blocked account says until when, and keeps the reason in the tooltip', () => {
   const q = quota();
   q.plans[0].accounts[0].mark = { until: NOW + 2 * HOUR, reason: 'usage limit stop in manager' };

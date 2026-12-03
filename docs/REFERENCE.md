@@ -633,7 +633,7 @@ the next append would push it past 5 MB. A freshly-started agent catches up via
 **Wake batch window and event policy (owner, 2026-11-02).** On 2026-11-01 the manager woke 652 times, one wake per filtered event, and
 84 % of the wakes did nothing (`GET /api/manager/wakes`): every wake re-reads the whole context, so idle wakes were most of the manager's
 tokens. `scripts/manager-wait.sh` now keeps collecting for `MANAGER_WAIT_WINDOW` seconds (default 60) after the first delivered event, so
-one wake carries the batch; an **urgent** event closes the window `MANAGER_WAIT_GRACE` seconds (default 2) after it arrived. Since 2026-11-28 (token audit point d) a non-urgent batch is also held until `MANAGER_WAIT_MIN_S` seconds (default 300) have passed since the previous delivery (`<state>/manager-reports/.last-delivery`), so a trickle of routine events is one wake every 5 min, not one per event; urgent lines ignore it, `0` turns it off. Which events are
+one wake carries the batch; an **urgent** event closes the window `MANAGER_WAIT_GRACE` seconds (default 2) after the latest urgent line. Since 2026-11-28 (token audit point d) no batch is delivered until `MANAGER_WAIT_MIN_S` seconds (default 300) have passed since the previous delivery (`<state>/manager-reports/.last-delivery`), so a trickle of events is one wake every 5 min, not one per event; `0` turns the spacing off. The 48 h wake audit of 2026-12-03 found the old rule let an urgent line bypass that floor, so a burst of asks / stops woke the manager once per line (84 % of its wakes were its own waiter): a batch that holds an urgent line now waits for the floor too, and `MANAGER_WAIT_URGENT_MIN_S` overrides the floor for urgent batches alone (`0` = never delay an urgent, the pre-2026-12-03 behaviour). Which events are
 urgent, routine or ignored is a table, not code: `scripts/manager-event-policy.json` (repo defaults) merged with
 `<state dir>/manager-event-policy.json` (the owner's copy wins per key), `'<kind>'` or `'<kind>:<state>'` -> `pass | ignore | urgent`.
 `ignore` drops the event before the built-in filter rules; `pass` keeps it even where a built-in rule would drop it (for example
@@ -686,6 +686,14 @@ human-kind prompts and were counted as owner prompts until 2026-12-03. A prompt 
 manager's own restart kick was never a `kick`). The list is `TRIGGERS` in `manager-wakes.js`.
 The 48 h audit of 2026-12-03 (267 wakes, $32.06, 84 % of them the manager's own waiter finishing) is
 [MANAGER-WAKE-AUDIT-2026-12-03](MANAGER-WAKE-AUDIT-2026-12-03.md).
+
+**Wake-economy follow-up (owner, 2026-12-03).** Three changes came out of that audit. (1) `scripts/manager-wait.sh` holds
+a batch that contains an urgent line for the spacing floor too, so a burst of urgent events is one wake
+(`MANAGER_WAIT_URGENT_MIN_S` overrides it; `0` restores the immediate urgent). (2) `scripts/manager-watch.sh` asks
+`scripts/manager-accounts-used-up.js` before nudging and stays quiet while every Claude account is used up — the 10
+watchdog wakes of the audit window all landed on an exhausted manager and did nothing (the dead-pane relaunch still runs).
+(3) the restart kickoff (`scripts/manager-fresh.sh`) and the watchdog nudge ask for a **2-hourly** sweep, not hourly: 16 of
+22 sweeps did nothing and the event wait already delivers what a sweep acts on.
 
 **Context cap (2026-11-25).** The nightly restart alone let the manager's context reach 887k in one day, and calls over
 400k were half of its cost. `scripts/manager-context-cap.js` (token-free, run by `scripts/manager-watch.sh` every 5 min
@@ -3524,7 +3532,9 @@ repository, run by the server in its own clone, one request at a time per repo (
 - **Own-job wake**: `STATUS: waiting: integration <id>` is the session's own job (`job-refs.js`, never a needs-you stop); `own-jobs.js` reads the request
   from the lane and types the same text when it reaches a final state.
 - **View**: More menu "Integration" (`/?integration=1`, `public/integration-view.js`): per repo the queue (position, branch, session, requested deploy), the
-  running request with its step and live output tail, recent results; a queued request is cancelled with a second tap.
+  running request with its step and live output tail, recent results; a queued request is cancelled with a second tap. Every section is a foldable
+  `<details>` (owner 2026-12-03: "all sections must be collapsible"): each repo, its "waiting for approval" / queue / recent-results blocks, the integration-time
+  block and each window; the folded keys are remembered in `ivFolded` (public/app.js) across the 4 s repaint and a reopen.
 - **Readable view (owner 2026-11-29: "if I select a particular integration I am not able to understand what it is doing").** Every row
   starts with one plain sentence (`storyOf`: who asked, where it stands, what happens next, how long it took). A tap on a row, or on a
   request in the Integration tile, opens that request alone (`focus`): the sentence, why it stopped, "what the lane did" as a checklist of

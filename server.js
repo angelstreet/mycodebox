@@ -2383,9 +2383,29 @@ function unifiedArg(args, flag) {
   return m ? m[1] : null;
 }
 async function unifiedStart(name, target) {
-  if (!target || target.mode !== 'native' || !target.account) throw httpError(400, 'only a verified native seat can be started by this executor');
-  const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
-  return { processId: null, account: target.account, model: target.model || null, effort: target.effort || null, resumed: out.resumed };
+  if (target?.mode === 'native' && target.account) {
+    const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
+    return { processId: null, account: target.account, model: target.model || null, effort: target.effort || null, resumed: out.resumed };
+  }
+  // A claude-code-proxy seat starts a fresh Claude Code pointed at the bridge in the session's pane (the source was parked).
+  const seat = target?.id ? unifiedRegistry().seats.find((s) => s.id === target.id) : null;
+  if (seat?.mode === 'gateway' && seat.executor === 'claude-code-proxy') {
+    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
+    if (!model) throw httpError(400, 'the gateway seat has no model to launch');
+    const env = [
+      `ANTHROPIC_BASE_URL=${seat.baseUrl || 'http://127.0.0.1:18765'}`,
+      'ANTHROPIC_AUTH_TOKEN=unified-proxy',
+      `ANTHROPIC_MODEL=${model}`,
+      `ANTHROPIC_SMALL_FAST_MODEL=${model}`,
+      'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
+    ].join(' ');
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', `${env} ${AGENT_CMDS.claude}`]);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
+    sessionMeta.reset(name); sessionMeta.sync([name]);
+    latest = null;
+    return { processId: null, account: null, model, effort: null, resumed: false };
+  }
+  throw httpError(400, 'only a native or claude-code-proxy seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
   for (let i = 0; i < 30; i++) {
@@ -2859,10 +2879,16 @@ async function pollOnce() {
   if (listOk) leaseTracker.observe(new Map(sessions.map((x) => [x.name, x.created]))).catch((e) => console.error('[lease] sessionGone', e.message));   // central: a vanished tmux session loses its leases
   if (listOk) {   // never judge sessions gone from a failed tmux listing
     const createdOf = new Map(sessions.map((x) => [x.name, x.created]));
-    // The opener: the tmux option @ghosty_parent, else the recorded starter in sessions.json (so a session with a recorded
-    // starter is never treated as unowned when the tmux option is missing).
-    const parentOf = new Map(sessions.map((x) => [x.name, x.parent || sessionMeta.startedBy(x.name) || null]));
-    history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null, parent: parentOf.get(k) ?? null }])), { skip: historyStarting })
+    // The opener the tick reads: the tmux option @ghosty_parent, else the opener already recorded in sessions.json (set by
+    // cbsession / the dashboard). A session whose opener is known is never adopted: the manager is only the fallback for a
+    // session with no opener at all (owner 2026-12-03: never 'unknown'). 'host'/'unknown'/'manager' are the tick's own or
+    // legacy markers, not a real opener.
+    const openerOf = new Map(sessions.map((x) => {
+      if (x.parent) return [x.name, x.parent];
+      const sb = sessionMeta.startedBy(x.name);
+      return [x.name, sb && sb !== 'host' && sb !== 'unknown' && sb !== 'manager' ? sb : null];
+    }));
+    history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null, parent: openerOf.get(k) ?? null }])), { skip: historyStarting })
       .then((r) => {
         for (const [n] of unownedFlagged) if (!history.openOf(n)) unownedFlagged.delete(n);   // forget instances that ended
         for (const name of r?.adopted ?? []) flagUnownedSession(name);
@@ -3140,7 +3166,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
-  try { await exec(TMUX, ['set-option', '-t', `=${real}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'manager' */ }   // the opener the tick reads (a dashboard start is the owner)
+  try { await exec(TMUX, ['set-option', '-t', `=${real}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'host' */ }   // the opener the tick reads (a dashboard start is the owner)
   const createdAt = await tmuxCreated(real);
   await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
@@ -4370,7 +4396,7 @@ async function handleHttp(req, res) {
         const name = `login-${m[1]}`.slice(0, 40).replace(/[.:]/g, '_');
         if (await sessionExists(name)) return json(res, 200, { ok: true, name, existing: true });
         await exec(TMUX, ['new-session', '-d', '-s', name, '-c', HOME, '-x', '120', '-y', '40']);
-        try { await exec(TMUX, ['set-option', '-t', `=${name}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'manager' */ }   // an owner helper, not an unowned session
+        try { await exec(TMUX, ['set-option', '-t', `=${name}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'host' */ }   // an owner helper, not an unowned session
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', claudeAccounts.commandFor('claude', m[1])]);
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
         sessionMeta.reset(name); sessionMeta.sync([name]);

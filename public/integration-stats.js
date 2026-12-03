@@ -43,14 +43,17 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const m = (x) => (x == null ? '—' : x < 60 ? `${x}m` : `${Math.floor(x / 60)}h${String(Math.round(x % 60)).padStart(2, '0')}`);
 
 // One compact table per window: a row per repo and measure. "90%" = nine in ten took at most that long.
-export function statsHtml(stats) {
+// Every section folds away (owner 2026-12-03: "all sections must be collapsible"): the whole block, then each window;
+// `collapsed` is the set (or array) of folded keys the caller remembers across repaints.
+export function statsHtml(stats, { collapsed = null } = {}) {
   if (!stats?.windows?.length) return '';
+  const isFolded = (key) => (collapsed instanceof Set ? collapsed.has(key) : Array.isArray(collapsed) ? collapsed.includes(key) : false);
+  const fold = (key, cls, head, body) => `<details class="${cls} iv-fold" data-iv-fold="${esc(key)}"${isFolded(key) ? '' : ' open'}><summary class="iv-fold-sum">${head}</summary><div class="iv-fold-body">${body}</div></details>`;
   const rows = (w) => w.repos.flatMap((g) => [['total', g.total], ['queue wait', g.queue], ['lane work', g.work]].map(([label, s], i) =>
     `<tr${i ? '' : ' class="is-first"'}><td>${i ? '' : `${esc(g.repo)}<br><span class="dim">${g.n} done, ${g.n ? Math.round((100 * g.merged) / g.n) : 0}% merged</span>`}</td>`
     + `<td>${label}</td><td>${m(s?.min)}</td><td>${m(s?.median)}</td><td>${m(s?.avg)}</td><td>${m(s?.p90)}</td><td>${m(s?.max)}</td></tr>`)).join('');
-  return `<section class="lv-env is-stats"><h3 class="lv-h">${icon('timer', 13)} integration time</h3>`
-    + stats.windows.map((w) => `<h4 class="lv-h">last ${w.days === 1 ? '24 h' : `${w.days} days`}</h4>`
-      + (w.repos.length ? `<div class="iv-stats-wrap"><table class="iv-stats"><thead><tr><th>repo</th><th></th><th>min</th><th>median</th><th>avg</th><th>90%</th><th>max</th></tr></thead><tbody>${rows(w)}</tbody></table></div>`
-        : '<div class="sheet-empty">no integration ended in this window</div>')).join('')
-    + '</section>';
+  return fold('stats', 'lv-env is-stats', `<h3 class="lv-h">${icon('timer', 13)} integration time</h3>`,
+    stats.windows.map((w) => fold(`stats:${w.days}`, 'lv-sub', `<h4 class="lv-h">last ${w.days === 1 ? '24 h' : `${w.days} days`}</h4>`,
+      w.repos.length ? `<div class="iv-stats-wrap"><table class="iv-stats"><thead><tr><th>repo</th><th></th><th>min</th><th>median</th><th>avg</th><th>90%</th><th>max</th></tr></thead><tbody>${rows(w)}</tbody></table></div>`
+        : '<div class="sheet-empty">no integration ended in this window</div>')).join(''));
 }
