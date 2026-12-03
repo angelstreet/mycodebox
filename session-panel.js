@@ -7,6 +7,8 @@ import { aiSenderOf } from './public/prompt-sig.js';
 import { filePathSpans } from './public/file-links.js';
 import { mediaPathsIn } from './public/media-links.js';
 import { summaryOf } from './public/reader-summary.js';
+import { lastStatus } from './public/status-line.js';
+import { openQuestionsOf } from './public/open-questions.js';
 import { typedText } from './codex-log.js';
 
 export const FIRST_BYTES = 32 * 1024 * 1024;
@@ -26,7 +28,7 @@ const atOf = (v) => {
   return String(v);
 };
 
-export const emptyState = () => ({ prompts: [], files: new Map(), links: new Map(), summary: null });
+export const emptyState = () => ({ prompts: [], files: new Map(), links: new Map(), summary: null, questions: null });
 
 // newest = last inserted: a repeat moves to the end; the oldest fall out over twice the cap
 function bump(map, key, value, cap) {
@@ -57,11 +59,15 @@ function addText(st, text, at, { files = true } = {}) {
   for (const f of filePathSpans(prose, { bare: false })) addFile(st, f.path, 'mentioned', at);
   for (const p of mediaPathsIn(prose, { relative: true })) addFile(st, typeof p === 'string' ? p : p.path, 'mentioned', at);
 }
+// The owner replied after the questions were asked: they are answered, not open any more (owner 2026-12-03).
+// Two times are compared by their date when both hold one: "12:00:36Z" and "12:00:36.295Z" are the wrong way round as strings.
+const isAfter = (a, b) => { const x = Date.parse(a), y = Date.parse(b); return Number.isFinite(x) && Number.isFinite(y) ? x > y : String(a) > String(b); };
 function addPrompt(st, raw, at) {
   const text = strip(raw).replace(/^\s*<pasted_content\b[^>]*>|<\/pasted_content\b[^>]*>\s*$/g, '').trim();
   if (!text || /^\[Request interrupted/.test(text) || /^Caveat: /.test(text)) return;
   st.prompts.push({ at, text: text.slice(0, 600) });
   if (st.prompts.length > CAPS.prompts * 3) st.prompts.splice(0, CAPS.prompts);
+  if (st.questions?.at && at && isAfter(at, st.questions.at)) st.questions = null;
 }
 // A message of any agent kind -> the panel: the owner's prompt, the files and links it names, the last summary.
 export function addMessage(st, { role, text, at }) {
@@ -70,6 +76,11 @@ export function addMessage(st, { role, text, at }) {
     addText(st, strip(text), at);
     const sum = summaryOf(text);   // the latest turn that ended with one: shown while the next reply is still being written
     if (sum?.lines.length) st.summary = { lines: sum.lines, at };
+    // the open questions of this turn, in the session's own words (owner 2026-12-03): the panel's QUESTIONS section shows them
+    // even when nothing was filed in the owner-asks ledger (the manager may be away). A turn that ends without them moved on.
+    const qs = openQuestionsOf(text);
+    if (qs) st.questions = { items: qs.items, at };
+    else if (lastStatus(text)) st.questions = null;
   }
 }
 export function addLine(st, line) {
@@ -128,6 +139,7 @@ export function panelView(st, ai = []) {
     files: [...st.files].slice(-CAPS.files).reverse().map(([path, v]) => ({ path, ...v })),
     links: [...st.links].slice(-CAPS.links).reverse().map(([url, v]) => ({ url, ...v })),
     summary: st.summary,
+    questions: st.questions || null,
   };
 }
 

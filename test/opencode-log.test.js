@@ -69,3 +69,13 @@ test('two panes in one folder get their own session: `-s` first, else the one cr
   assert.equal(await findOpencodeSession('/w', { dbPath: f.file, startMs: 1, args: 'opencode -s ses_two' }), 'ses_two');
   assert.equal(await findOpencodeSession('/w', { dbPath: f.file, startMs: 9e9 }), 'ses_one', 'no match: the newest of the folder');
 });
+
+// Seven panes shared this repo folder (owner 2026-12-03): a session created *before* the process started belongs to another pane,
+// so it must not win over the pane's own session. The grok-bot pane was given the conversation of the pane that had run two
+// seconds earlier, and the panel read that other session's prompts and reply.
+test('a session created before the process started belongs to another pane', async () => {
+  const f = fixture();
+  f.ses('older', '/w', 900000, { created: 90000 }); f.ses('mine', '/w', 800000, { created: 125000 });
+  f.db.close();
+  assert.equal(await findOpencodeSession('/w', { dbPath: f.file, startMs: 100000 }), 'mine');
+});

@@ -60,7 +60,10 @@ export async function findOpencodeSession(cwd, { dbPath = OPENCODE_DB, args = ''
     if (given && db.prepare('SELECT 1 FROM session WHERE id = ?').get(given)) return given;
     const rows = db.prepare('SELECT id, time_created AS t FROM session WHERE directory = ? AND parent_id IS NULL AND time_archived IS NULL ORDER BY time_updated DESC').all(cwd);
     if (startMs) {
-      const near = rows.map((r) => ({ id: r.id, d: r.t - startMs })).filter((r) => r.d >= -10e3 && r.d <= 120e3).sort((x, y) => x.d - y.d)[0];
+      // Only a session created *after* the process started is this pane's: a session created before it belongs to another pane
+      // that shared the folder (owner 2026-12-03: seven panes shared this repo folder and the grok-bot pane was given the
+      // conversation of the pane that had run two seconds earlier, so the panel read another session's prompts and reply).
+      const near = rows.map((r) => ({ id: r.id, d: r.t - startMs })).filter((r) => r.d >= 0 && r.d <= 120e3).sort((x, y) => x.d - y.d)[0];
       if (near) return near.id;
     }
     return rows[0]?.id || null;

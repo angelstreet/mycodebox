@@ -4148,13 +4148,13 @@ async function handleHttp(req, res) {
       let hit = ocMessages.get(ocId);
       if (!hit || Date.now() - hit.at > 4000) {   // its database is read whole: the panel and the reader share one read
         try { hit = { at: Date.now(), state: opencodePanelState(await opencodeMessages(ocId)) }; }
-        catch (e) { return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null, error: e.message }); }   // its database is locked
+        catch (e) { return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null, questions: null, error: e.message }); }   // its database is locked
         ocMessages.delete(ocId); ocMessages.set(ocId, hit);
         while (ocMessages.size > 16) ocMessages.delete(ocMessages.keys().next().value);
       }
       return json(res, 200, { ok: true, session, source: 'opencode-db', ...panelView(hit.state, ai) });
     }
-    return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // no record of this session here
+    return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null, questions: null });   // no record of this session here
   }
   if (req.method === 'GET' && p === '/api/manager/session-decisions') {   // every decision about a session, or all of them (session-decisions.js)
     const q = url.searchParams;

@@ -45,11 +45,20 @@ export function mountSidePanel(ctx) {
     const label = own.length ? 'last reply' : lines.length ? whenLabel(data.summary.at) : '';
     paint('sum', lines.length ? `<ul class="sp-sum">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : none(reply && data ? 'No summary yet.' : 'Loading…'), label);
   }
-  // each open question of this session (the ledger's asks): its words and its options, the recommended one outlined (no extra line: the outline says it)
+  // each open question of this session: the ones it asked in its own words (its reply) and the ones the manager filed in the
+  // ledger. The session's own are there even when nothing was filed: the manager may be away (owner 2026-12-03).
   function paintQuestions() {
-    const qs = session ? ctx.asks(session) : [];
-    paint('q', qs.map((q, i) => { const s = askSummary(q), opts = askOptions(q);
-      return `<button type="button" class="sp-it sp-ask" data-i="${i}" title="Show where it was asked"><b>${esc(s.id)}</b> <span>${esc(s.what)}</span>${opts.length ? `<ul class="sp-opts">${opts.map((o) => `<li${o.rec ? ' class="rec"' : ''}><i>${esc(o.n)}</i> ${esc(o.label)}</li>`).join('')}</ul>` : ''}</button>`; }).join('') || none('No open question.'), qs.length);
+    const own = data?.questions?.items || [];
+    const asks = session ? ctx.asks(session) : [];
+    const group = (t) => `<div class="sp-group">${t}</div>`;
+    const ownRows = own.map((q, i) => `<button type="button" class="sp-it sp-ask sp-own" data-q="${i}" title="Show the reply that asked it"><b>${esc(q.n)}</b> <span>${esc(q.what)}</span>${q.options?.length ? `<ul class="sp-opts">${q.options.map((o) => `<li${o.rec ? ' class="rec"' : ''}><i>${esc(o.n)}</i> ${esc(o.label)}</li>`).join('')}</ul>` : ''}</button>`).join('');
+    const askRows = asks.map((q, i) => { const s = askSummary(q), opts = askOptions(q);
+      return `<button type="button" class="sp-it sp-ask" data-i="${i}" title="Show where it was asked"><b>${esc(s.id)}</b> <span>${esc(s.what)}</span>${opts.length ? `<ul class="sp-opts">${opts.map((o) => `<li${o.rec ? ' class="rec"' : ''}><i>${esc(o.n)}</i> ${esc(o.label)}</li>`).join('')}</ul>` : ''}</button>`; }).join('');
+    const html = [
+      ownRows ? group('Asked by this session') + ownRows : '',
+      askRows ? (ownRows ? group('From the manager') : '') + askRows : '',
+    ].join('') || none('No open question.');
+    paint('q', html, own.length + asks.length);
   }
   function paintLists() {
     if (!data) { for (const k of ['pr', 'fi', 'li']) paint(k, none('Loading…'), ''); return; }
@@ -141,6 +150,8 @@ export function mountSidePanel(ctx) {
     } else if (t.classList.contains('sp-prompt')) {
       const i = Number(t.dataset.i);
       ctx.onJump(session, data.prompts[i].text, newerSameAs(data.prompts, i));
+    } else if (t.classList.contains('sp-own')) {
+      ctx.onReply?.(session, Number(t.dataset.q));   // the session's own question: show the reply that asked it
     } else if (t.classList.contains('sp-ask')) {
       const q = ctx.asks(session)[Number(t.dataset.i)];
       if (q) ctx.onAsk(session, q);
