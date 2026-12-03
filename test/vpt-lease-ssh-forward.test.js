@@ -1,17 +1,16 @@
 // central-through-ssh: scripts/vpt-lease forwards every call over ssh to the registry host's central client. Here ssh is a
 // fake executable on PATH that records its argv and runs the forwarded remote command locally against a fake central client.
-// No network, no live registry. Scratch dirs live under the home directory, never /tmp.
+// No network, no live registry. Scratch lives in the run's temp dir (removed with the run); this file removes its own too.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTmp } from '../scripts/tmp-mark.js';
 
 const CLIENT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'vpt-lease');
-const tmp = makeTmp('vpt-lease-ssh-test-', os.homedir());
+const tmp = makeTmp('vpt-lease-ssh-test-');
 const bin = path.join(tmp, 'bin'); fs.mkdirSync(bin);
 const sshLog = path.join(tmp, 'ssh.log'), remoteLog = path.join(tmp, 'remote.log'), order = path.join(tmp, 'order.log');
 

@@ -540,9 +540,20 @@ function readDisk() {
 }
 
 // ---------------------------------------------------------------- tmp auto-clean + inodes
-// Test suites leak temp dirs in os.tmpdir() (2026-10-20: 186k entries ate every inode). Tests and test harnesses make them with
-// tmp-mark.js, so each name starts with TMP_MARK: that mark is all the cleanup removes. No list of prefixes to keep.
+// Test suites leak temp dirs in os.tmpdir() (2026-10-20: 186k entries ate every inode) and, when a test passed homedir()
+// to makeTmp, directly in $HOME (2026-12-03: hundreds left there, where a sweep of only os.tmpdir() cannot see them).
+// Tests and test harnesses make them with tmp-mark.js, so each name starts with TMP_MARK: that mark is all the cleanup
+// removes. No list of prefixes to keep.
 export const TMP_MAX_AGE_MS = 2 * 3600e3, TMP_MAX_REMOVALS = 2000, TMP_BUDGET_MS = 20000;
+
+// The tick sweeps the system temp dir and the home directory, when home is a different real directory (not /, not tmpdir).
+export function tmpCleanRoots({ home, tmp = tmpdir() } = {}) {
+  const roots = [tmp];
+  if (typeof home !== 'string' || !home || home === '/') return roots;
+  try { if (realpathSync(home) === realpathSync(tmp)) return roots; } catch { return roots; }
+  roots.push(home);
+  return roots;
+}
 
 // Remove stale test dirs directly in `root`: own uid, name starting with TMP_MARK, real directory (lstat: symlinks are never followed),
 // mtime older than maxAgeMs. Bounded by count and time; the rest goes next tick. Never throws.
@@ -1216,8 +1227,10 @@ async function runTick({ home = homedir(), argv = process.argv.slice(2), now = D
   const state = loadState(statePath);
   const cores = cpus().length, [l1, , ] = loadavg();
   const load5 = loadavg()[1];
-  const tmpClean = cleanTmp({ dryRun });   // before the inode read, so a freed backlog counts
-  if (tmpClean.removed || tmpClean.failed) say(`tmp auto-clean: ${dryRun ? 'would remove' : 'removed'} ${tmpClean.removed} stale test dirs${tmpClean.truncated ? ' (budget hit, rest next tick)' : ''}${tmpClean.failed ? `, ${tmpClean.failed} failed` : ''}`);
+  for (const root of tmpCleanRoots({ home })) {   // before the inode read, so a freed backlog counts
+    const r = cleanTmp({ root, dryRun });
+    if (r.removed || r.failed) say(`tmp auto-clean${root === tmpdir() ? '' : ' in $HOME'}: ${dryRun ? 'would remove' : 'removed'} ${r.removed} stale test dirs${r.truncated ? ' (budget hit, rest next tick)' : ''}${r.failed ? `, ${r.failed} failed` : ''}`);
+  }
   const mem = readMem(), disk = readDisk(), inodes = readInodes('/');
   const procs = readPs();
 

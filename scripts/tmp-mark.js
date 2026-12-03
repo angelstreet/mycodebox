@@ -8,5 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const TMP_MARK = 'ghtmp-';
+// parent stays os.tmpdir() unless the caller already owns another directory. homedir() is outside the test run's
+// TMPDIR (removed on exit) and outside the old temp sweep, so those dirs were left in $HOME (2026-12-03).
 export const makeTmp = (name, parent = tmpdir()) => mkdtempSync(join(parent, TMP_MARK + name));
 export const makeTmpAsync = (name, parent = tmpdir()) => mkdtemp(join(parent, TMP_MARK + name));

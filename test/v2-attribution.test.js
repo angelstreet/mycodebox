@@ -3,16 +3,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { attribute, flatPlan } from '../usage-window.js';
 import { buildLedger, summarize } from '../scripts/v2-ledger.js';
 import { createIntegrationLane } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
-import { makeTmp } from '../scripts/tmp-mark.js';
+import { tmp as trackTmp } from './helpers-tmp.js';
 
 const jl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const tmp = () => makeTmp('v2attr-', homedir());
+// The helper removes every dir when the file ends, including one a finally block does not name (the second lane state dir).
+const tmp = () => trackTmp('v2attr-');
 const row = (o) => ({ usage: { input: 10, output: 5, cache_read: 100 }, ...o });
 
 test('flatPlan comes from the registry billing; flat rows have null cost and plan flat', () => {
