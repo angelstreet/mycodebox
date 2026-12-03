@@ -1488,7 +1488,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (!targetSha) throw new Ret(`target ${c.remote}/${c.target} not found`);
       r.targetBase = targetSha;
       if (r.revertOf && (await G(r, c, ['merge-base', '--is-ancestor', r.revertOf, targetSha])).code !== 0) throw new Ret(`the merge ${r.revertOf.slice(0, 12)} is not on ${c.remote}/${c.target}: nothing to revert`);
-      if (!r.revertOf && (await G(r, c, ['merge-base', '--is-ancestor', branchSha, targetSha])).code === 0) { r.alreadyMerged = true; r.sha = targetSha; markPushed(r); return; }
+      if (!r.revertOf && (r.alreadyMerged || (await G(r, c, ['merge-base', '--is-ancestor', branchSha, targetSha])).code === 0)) { r.alreadyMerged = true; r.sha = targetSha; markPushed(r); return; }
       const wt = wtPath(r);
       await dropWorktree(r, c);
       try {
@@ -2010,7 +2010,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     fs.mkdirSync(run.tmpd, { recursive: true });
     const cmd = `${fs.existsSync(path.join(run.wt, 'package-lock.json')) ? `${INSTALL_CMD} && ` : ''}${c.testAfter}`;
     const prove = filesToProve([...reqs.values()], repo, now());   // `npm test` picks from this run's changes: it could skip the test that failed
-    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1', ...(prove.length ? { TEST_ALSO: prove.join(' ') } : {}) } };
+    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1', TEST_DURATIONS: '1', ...(prove.length ? { TEST_ALSO: prove.join(' ') } : {}) } };
     if (!runGiven) {   // an injected runner keeps the in-process run
       fs.mkdirSync(AFTER_DIR, { recursive: true, mode: 0o700 });
       const job = startDetached(cmd, { ...opts, env: { ...scrubEnv(), ...opts.env }, out: path.join(AFTER_DIR, `${head.id}.out`), exit: path.join(AFTER_DIR, `${head.id}.exit`) });
@@ -2482,6 +2482,18 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     } catch (e) { log('manager item failed', e?.message); }
   }
 
+  // The content of the branch that the target does not have yet: the paths of the branch whose content differs from the target's. A
+  // branch whose content is already in the target - a second request for a branch that was merged, a branch that merged the target
+  // into itself - brings nothing: it must not ask an approval for code that is already live (owner 2026-12-03, the round that made
+  // the integration faster).
+  async function bringsNothing(r, c) {
+    const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
+    const paths = String(nm.out || '').split('\n').filter(Boolean);
+    if (!paths.length) return true;   // the branch changes nothing at all
+    const d = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}`, r.branchSha, '--', ...paths]);
+    return !String(d.out || '').split('\n').filter(Boolean).length;
+  }
+
   // Fetch, resolve the branch, and run the merge floor (evaluate). -> true when the branch is already in the target.
   async function prepareMerge(r, c) {
     await fetch(r, c);
@@ -2508,6 +2520,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // A V2 task branch merges only with the owner's SHA-bound integration grant in the task store (OWNER_DECISIONS §11.1); no store, no merge.
       const tm = TASK_BRANCH_RE.exec(r.branch);
       if (tm && !(taskGrant && await Promise.resolve(taskGrant(tm[1], r.branchSha)).catch(() => false))) throw new Ret(`${r.branch} at ${r.branchSha.slice(0, 12)}: no integration grant for this SHA in the V2 task store; the owner approves the merge of this exact SHA first`);
+      // The content of the branch may already be in the target: nothing to approve, nothing to merge (the tip is not an ancestor of
+      // the target, so the check above did not see it).
+      if (await bringsNothing(r, c)) { r.alreadyMerged = true; r.bringsNothing = true; persist(r); return true; }
       await evaluate(r, c);
     }
     return alreadyIn;

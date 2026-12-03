@@ -191,3 +191,38 @@ test('the approved request still merges after a plain repeat', async () => {
   assert.equal(r.state, 'merged', JSON.stringify(r));
   lane.stop();
 });
+
+test('a branch whose content is already in the target is closed as merged: no approval, nothing to merge (owner 2026-12-03)', async () => {
+  const w = makeWorld();
+  w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });   // an infra path: the floor asks for an approval
+  // someone else merged that content into the target
+  git(w.dev, 'checkout', '-q', 'main');
+  git(w.dev, 'merge', '-q', '--no-ff', '-m', 'merge infra', 'origin/infra');
+  git(w.dev, 'push', '-q', 'origin', 'main');
+  // the branch takes the target into itself: its tip is not an ancestor of the target, but its content is there
+  git(w.dev, 'checkout', '-q', 'infra');
+  git(w.dev, 'merge', '-q', '--no-ff', '-m', 'merge main', 'origin/main');
+  git(w.dev, 'push', '-q', '-f', 'origin', 'infra');
+  const before = w.main();
+  const { lane, items } = mk(w);
+  const r = await go(lane, { branch: 'infra', session: 'worker' });
+  assert.equal(r.state, 'merged', JSON.stringify(r));
+  assert.equal(r.alreadyMerged, true, 'the request is closed as already merged');
+  assert.equal(r.outcome, undefined, 'no approval asked');
+  assert.equal(items.filter((i) => i.kind === 'merge').length, 0, 'no approval item for code that is already live');
+  assert.equal(w.main(), before, 'nothing merged again');
+  lane.stop();
+});
+
+test('a branch that brings something the target does not have still asks for its approval', async () => {
+  const w = makeWorld();
+  w.branch('infra', { 'scripts/update_core.sh': 'echo\n' });
+  // the target moved on: the branch still brings its own file, so the floor still holds
+  w.moveMain({ 'other.txt': 'x\n' });
+  const { lane, items } = mk(w);
+  const r = await go(lane, { branch: 'infra', session: 'worker' });
+  assert.equal(r.state, 'returned', JSON.stringify(r));
+  assert.equal(r.outcome, 'needs_approval', 'the floor still holds');
+  assert.equal(items.filter((i) => i.kind === 'merge').length, 1, 'one approval item');
+  lane.stop();
+});
