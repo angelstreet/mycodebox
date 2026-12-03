@@ -3588,7 +3588,8 @@ Top to bottom:
 
 `scripts/quota-sheet-check.py` opens the running dashboard in a browser, clicks the quota chip and checks that the sheet reads by
 provider (a section per provider, a Subscription group apart from an API group, a `$` on the API side and a `%` on the subscription
-side, no bar); it writes a screenshot. It goes through `scripts/live_check.py`, so every write the page tries is answered by the gate and
+side, no bar); it also clicks a filter badge and checks that only that provider's section is drawn, then clears it with **All**; it
+writes a screenshot. It goes through `scripts/live_check.py`, so every write the page tries is answered by the gate and
 never reaches the server; the status socket is the real one, because the quota reading arrives on it. It runs the check twice: once wide
 (the chip) and once at 390 px (the phone), where the chip must be hidden and the More menu must open the sheet — that is how the phone
 entry is proven. The dashboard under test is `--url`, else `TEST_DASHBOARD_URL` (a throwaway dashboard of a worktree), else `GHOSTY_URL`,

@@ -203,6 +203,37 @@ test('each provider folds away (owner 2026-12-03)', () => {
   assert.match(folded, /<section class="qsprov" data-p="anthropic">/);   // the others stay open
 });
 
+test('a badge row at the top filters per provider (owner 2026-12-03)', () => {
+  const html = sheet();
+  // one badge per provider section, plus "All" first; each carries the section id as data-f
+  assert.match(html, /<div class="qsfilter" role="group" aria-label="Filter by provider">/);
+  assert.match(html, /<button class="qsfb on" data-f="" aria-pressed="true">All<\/button>/);
+  assert.match(html, /<button class="qsfb" data-f="anthropic" aria-pressed="false">Anthropic<\/button>/);
+  assert.match(html, /<button class="qsfb" data-f="openai" aria-pressed="false">OpenAI<\/button>/);
+  assert.equal((html.match(/class="qsfb/g) || []).length, 5);   // All + the four providers
+});
+
+test('selecting a provider shows only its section, and the way back stays', () => {
+  const html = quotaSheetHtml({ quota: quota(), apiCredit: apiCredit(), now: NOW, provider: 'openai' });
+  assert.equal((html.match(/<section class="qsprov"/g) || []).length, 1);
+  assert.match(html, /<section class="qsprov" data-p="openai">/);
+  assert.doesNotMatch(html, /data-p="anthropic"/);
+  // the active badge is the one pressed, and "All" is still there to clear the filter
+  assert.match(html, /<button class="qsfb on" data-f="openai" aria-pressed="true">OpenAI<\/button>/);
+  assert.match(html, /<button class="qsfb" data-f="" aria-pressed="false">All<\/button>/);
+});
+
+test('the filter covers OpenRouter and RunPod too, and an id that no longer matches falls back to All', () => {
+  const all = { quota: quota(), credits: credits(), runpod: runpod(), now: NOW };
+  assert.match(quotaSheetHtml({ ...all, provider: 'runpod' }), /data-p="runpod"/);
+  assert.doesNotMatch(quotaSheetHtml({ ...all, provider: 'runpod' }), /data-p="openrouter"/);
+  // a provider whose reading went away must not leave the bar with no badge pressed: it shows every section again
+  const stale = quotaSheetHtml({ ...all, provider: 'nope' });
+  assert.match(stale, /<button class="qsfb on" data-f="" aria-pressed="true">All<\/button>/);
+  assert.match(stale, /data-p="anthropic"/);
+  assert.match(stale, /data-p="runpod"/);
+});
+
 test('helpers', () => {
   assert.equal(esc('<a "x">'), '&lt;a &quot;x&quot;&gt;');
   assert.equal(qLevel(null), 'na');
