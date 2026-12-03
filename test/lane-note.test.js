@@ -75,3 +75,14 @@ test('a card shows the truth about its own request only', () => {
   assert.equal(ownLaneOf(['the owner pasted integration int-1a23c70000aa0002'], brief, 'me'), null, "another session's request is not this card's business");
   assert.equal(ownLaneOf(['a request of nobody int-1a23c70000aa0004'], brief, 'me'), null, 'an unknown id');
 });
+
+test('a text that names a colleague request before its own still finds its own', () => {
+  const map = {
+    'int-1a23c70000aa0001': { id: 'int-1a23c70000aa0001', state: 'deployed', session: 'me' },
+    'int-1a23c70000aa0002': { id: 'int-1a23c70000aa0002', state: 'merged', session: 'other' },
+  };
+  const brief = (id) => map[id] || null;
+  const text = 'the owner pasted integration int-1a23c70000aa0002, and my own is integration int-1a23c70000aa0001';
+  assert.equal(waitLaneOf([text], brief).id, 'int-1a23c70000aa0002', 'the first id the lane knows wins');
+  assert.equal(ownLaneOf([text], brief, 'me').id, 'int-1a23c70000aa0001', 'the own request is found, not the pasted one');
+});
