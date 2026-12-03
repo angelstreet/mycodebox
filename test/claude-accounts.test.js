@@ -251,11 +251,10 @@ test('false stop: a limit stop seen in a pane does not exhaust an account whose 
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
-test('a seat that reports only one window is a seat the server refuses: the sheet says so, and a stop on it survives', async () => {
-  // Owner, 2026-12-03: "the two team accounts should both show 5h and the weekly limit". One of them did not report
-  // the 5-hour window, because every call on that seat was refused with "you've hit your weekly limit": Claude Code
-  // sends the window that refused the seat and leaves the other one out. A percentage below the limit does not mean
-  // the seat has room -- the refused seat sat at 92 % of its week.
+test('a seat whose reading leaves a window out has no open window for it, and a stop on it survives', async () => {
+  // Owner, 2026-12-03: "the two team accounts should both show 5h and the weekly limit". The 5-hour window opens with
+  // the seat's usage and lives five hours, so a seat that is not in use reports the weekly window alone: that seat's
+  // reading carried the weekly window only, and every call on it was refused with a weekly-limit stop.
   const home = await makeTmpAsync('cacct-limited-');
   const state = join(home, 'state');
   let now = NOW;
@@ -264,30 +263,30 @@ test('a seat that reports only one window is a seat the server refuses: the shee
     const m = createClaudeAccounts({ file: join(state, 'claude-accounts.json'), stateDir: state, home, now: () => now });
     await m.add({ id: 'team1', label: 'Team 1' });
     await writeFile(rateFile(state, 'default'), JSON.stringify(rl(99, 40)));
-    // team1's reading carries the weekly window alone: that is the shape of a seat the server refuses
+    // team1's reading carries the weekly window alone: the seat has no open 5-hour window
     const weekOnly = { at: NOW, rate_limits: { seven_day: { used_percentage: 92, resets_at: sec(NOW) + 3 * 86400 } } };
     await writeFile(rateFile(state, 'team1'), JSON.stringify(weekOnly));
     await m.refresh();
     const seat = () => m.view().accounts.find((a) => a.id === 'team1');
-    assert.equal(seat().limited, true, 'the sheet says the seat is at its limit');
+    assert.deepEqual(seat().expected, ['5h', 'week']);
     assert.deepEqual(missingWindows(seat().windows), ['5h']);
-    // a seat that reports both of its windows is not at its limit
+    // a seat that reports both of its windows has every window
     await writeFile(rateFile(state, 'team1'), JSON.stringify(rl(20, 10)));
     await m.refresh();
-    assert.equal(seat().limited, false);
-    // a confirmed stop on a seat the server refuses is marked, and the mark lasts until the window it names resets
+    assert.deepEqual(missingWindows(seat().windows), []);
+    // a confirmed stop on such a seat is marked, and the mark lasts until the window it names resets
     await writeFile(rateFile(state, 'team1'), JSON.stringify(weekOnly));
     await m.refresh();
     await m.markExhausted('team1', { reason: 'usage limit stop in s1', confirmed: true, window: 'week' });
     assert.equal(seat().exhausted, true);
     assert.equal(seat().mark.until, (sec(NOW) + 3 * 86400) * 1000);
-    // a later reading that reports only the blocking window cannot clear that mark
+    // a later reading that reports only the weekly window cannot clear that mark
     now = NOW + 60e3;
     await writeFile(rateFile(state, 'team1'), JSON.stringify({ at: now, rate_limits: { seven_day: { used_percentage: 93, resets_at: sec(NOW) + 3 * 86400 } } }));
     await m.refresh();
     assert.equal(seat().exhausted, true);
-    assert.ok(seat().mark, 'the mark survives a reading that only reports the window that refused the seat');
-    // a reading that reports every window proves the seat works again: the mark goes
+    assert.ok(seat().mark, 'the mark survives while the seat still reports no open 5-hour window');
+    // a reading that reports every window means the seat is in use again: the mark goes
     await writeFile(rateFile(state, 'team1'), JSON.stringify({ at: now, rate_limits: { five_hour: { used_percentage: 4, resets_at: sec(NOW) + 3600 }, seven_day: { used_percentage: 93, resets_at: sec(NOW) + 3 * 86400 } } }));
     await m.refresh();
     assert.equal(seat().exhausted, false);

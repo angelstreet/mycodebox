@@ -95,15 +95,14 @@ const subscriptionGroup = (p, now) => {
     const price = a.price || (p.accounts?.length ? (personal ? p.price : '') : p.price);
     const plan = `${product}${price ? ` · ${String(price).replace(/\s*\([^)]*\)\s*$/, '')}` : ''}`;
     const tip = a.at ? `read ${when(a.at)}` : '';
-    // A seat the server refuses is not standby: its reading carries only the window that refused it, so the seat is at
-    // its limit until that window resets. A seat with a full window (or a confirmed limit mark) is used up.
-    const status = p.accounts?.length ? (a.active ? 'active' : a.exhausted ? 'used up' : a.limited ? 'at its limit' : 'standby') : '';
-    // Why a window is missing: the seat the server refuses reports only the window that refused it, so the other one
-    // is not reported -- that is the reason, not another plan.
-    const missingWhy = () => (a.limited ? 'not reported: the seat is at its limit' : 'not reported');
-    const cells = names.map((name) => { const w = a.windows?.find((x) => x.name === name); return quotaCell(w, now, w ? '' : missingWhy()); }).join('');
+    // A seat with a full window (or a confirmed limit mark) is used up; the others stand by until a session picks them.
+    const status = p.accounts?.length ? (a.active ? 'active' : a.exhausted ? 'used up' : 'standby') : '';
+    // Why a window is missing: the 5-hour window opens with the seat's usage and lives five hours, so a seat that is
+    // not in use (idle, or refused) reports the weekly window alone. That is the reason, not another plan.
+    const missingWhy = (name) => (name === '5h' ? 'not reported: no open 5-hour window' : 'not reported');
+    const cells = names.map((name) => { const w = a.windows?.find((x) => x.name === name); return quotaCell(w, now, w ? '' : missingWhy(name)); }).join('');
     const error = !a.windows?.length ? (p.error || 'no reading yet') : '';
-    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity"><b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td><td><span class="qst-status${a.active ? ' on' : a.exhausted || a.limited ? ' crit' : ''}">${status}</span></td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
+    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity"><b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td><td><span class="qst-status${a.active ? ' on' : a.exhausted ? ' crit' : ''}">${status}</span></td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
   }).join('');
   const source = `${p.source || ""}${p.at ? `, read ${when(p.at)}` : ""}${p.stale ? " (not live)" : ""}`;
   const foot = `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB'))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error && accounts.some((a) => a.windows?.length) ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}`;

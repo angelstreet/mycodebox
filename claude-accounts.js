@@ -91,14 +91,15 @@ export function normalize(raw, home = homedir()) {
   };
 }
 
-// The windows a Claude seat reports. Claude Code sends both while the seat is inside them; when the server refuses
-// the seat it sends only the window that refused it (owner, 2026-12-03: "Team contact" showed a weekly window and
-// no 5-hour one, and every call on that seat was refused with "you've hit your weekly limit"). A seat that leaves
-// one of these out is therefore a seat the server is refusing -- not a seat on another plan.
+// The windows a Claude seat reports. The weekly one is always reported; the 5-hour one is reported only while it is
+// open: it opens with the seat's usage and lives five hours (checked 2026-12-03: a team seat's window opened at
+// 15:00 and reset at 20:00, another at 16:00 and reset at 21:00). A seat that is being refused, or that has been
+// idle for five hours, reports the weekly window alone -- which is why two seats of the same plan can show different
+// windows (owner 2026-12-03: "why team account are not same they should both show 5H and weekly limit").
 export const SEAT_WINDOWS = ['5h', 'week'];
 
 // The windows a reading leaves out. A seat with no reading at all has no reading yet (a fresh seat, still usable);
-// a seat with a reading that leaves a window out is a seat the server refuses.
+// a seat with a reading that leaves a window out has no open window for it.
 export function missingWindows(windows = [], expected = SEAT_WINDOWS) {
   const names = (windows || []).map((w) => w.name);
   return (expected || []).filter((n) => !names.includes(n));
@@ -133,17 +134,17 @@ function headroomSince(reading, now) {
   if (!hasHeadroom(reading, now)) return 0;
   return Math.max(reading.at || 0, ...reading.windows.filter((w) => w.expired && Number.isFinite(w.resetAt)).map((w) => w.resetAt));
 }
-// A mark that names a window is kept while the seat's reading still leaves the other window out. Claude Code sends
-// the window that refused the seat and leaves the other one out, so a seat that still reads that way is a seat the
-// server is still refusing -- and a percentage below the limit does not say otherwise (the refused seat sat at 92 %
-// weekly while every call on it was refused). A reading that reports every window proves the seat works again.
-const markStillRefused = (mark, reading) => {
+// A mark that names a window is kept while the seat's reading still leaves a window out. A seat that is not in use has
+// no open 5-hour window, so it reports the weekly window alone -- that is the shape of the seat the server refused, and
+// a percentage below the limit does not say otherwise (the refused seat sat at 92 % of its week while every call on it
+// was refused). A reading that reports every window means the seat is in use again, and the mark goes.
+const markStillStands = (mark, reading) => {
   if (!mark?.window) return false;
   const ws = reading?.windows || [];
   if (!ws.length || !ws.some((w) => w.name === mark.window)) return false;
   return missingWindows(ws, reading?.expected || SEAT_WINDOWS).length > 0;
 };
-const markClearedByReading = (mark, reading, now) => !!mark && !markStillRefused(mark, reading) && headroomSince(reading, now) > (mark.at || 0);
+const markClearedByReading = (mark, reading, now) => !!mark && !markStillStands(mark, reading) && headroomSince(reading, now) > (mark.at || 0);
 
 export function accountState({ windows = [], mark = null, now }) {
   const full = windows.filter((w) => !w.expired && Number.isFinite(w.usedPercent) && w.usedPercent >= LIMIT_PCT);
@@ -153,16 +154,6 @@ export function accountState({ windows = [], mark = null, now }) {
   }
   if (full.length) return { exhausted: true, reset: resets.length ? Math.max(...resets) : null, why: full.map((w) => `${w.name} ${Math.round(w.usedPercent)}%`).join(', ') };
   return { exhausted: false, reset: null, why: null };
-}
-
-// Display truth for the sheet: the seat's reading reports one of the windows it should have. Claude Code sends the
-// window that refused the seat and leaves the other out, so that is what a refused seat looks like (owner, 2026-12-03:
-// "Team contact" was refused every call of the day and its reading carried the weekly window alone). It does not move
-// the rotation on its own -- a confirmed limit stop does that (markExhausted).
-export function seatLimited(reading) {
-  const ws = reading?.windows || [];
-  if (!ws.length) return false;
-  return missingWindows(ws, reading?.expected || SEAT_WINDOWS).length > 0;
 }
 
 // Which account new sessions use. auto off: the chosen one. Auto: the first usable one in list order; none usable: the one
@@ -382,7 +373,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       return {
         auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active,
         accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), configDir: a.configDir, active: a.id === c.active,
-          windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, limited: seatLimited(readings[a.id]), at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null,
+          windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null,
           copied: copied[a.id] || [], ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
       };
     },

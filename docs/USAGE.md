@@ -111,8 +111,9 @@ Usage/quota may be unavailable until the relevant CLI or tailer is configured. C
 The quota button opens a centred dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax, OpenCode, and the pay-per-token ones), each
 with a chip for its fullest window and a **Subscription** badge beside its name. The wider dialog uses one horizontal
 row per account: identity, plan, status, and a percentage/reset column for each window. Every Claude seat gets the same
-two window columns (5-hour and weekly); a seat the server refuses reports only the window that refused it, so the other
-column reads "not reported: the seat is at its limit" instead of a dash. No progress bars or duplicate
+two window columns (5-hour and weekly); the 5-hour window is reported only while it is open (it opens with the seat's use
+and lasts five hours), so a seat that has not been used for five hours reads "not reported: no open 5-hour window" in that
+column. No progress bars or duplicate
 blocked-until lines are shown. On narrow screens the table scrolls horizontally; desktop account headers stay pinned.
 The **API** group (pay per token: this month's spend per
 Anthropic org, spent / limit / left and the prepaid credit left, also shown in the header as `Claude API 94/945$ - 200/200$`:
