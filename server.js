@@ -308,7 +308,7 @@ const HOST = launch.host;
 for (const warning of launchWarnings()) console.warn(`[launch] ${warning}`);
 const TICK_MS = Number(process.env.TICK_MS || 1000);
 // How long a pane that changed recently still reads as working (pane-state.js). The env is for the tests: they run the server on a
-// scaled clock (test/helpers/clock.js), and this window is the server's own observation delay.
+// scaled clock (scripts/test-clock.js), and this window is the server's own observation delay.
 const WORKING_HOLD_MS = Number(process.env.WORKING_HOLD_MS || 4000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
