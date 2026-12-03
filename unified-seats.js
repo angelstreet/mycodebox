@@ -13,7 +13,7 @@ export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
 export const BILLINGS = ['subscription', 'metered', 'unknown'];
 // How a seat's process is launched: a native Claude account, or the claude-code-proxy bridge (docs/UNIFIED-GATEWAY.md).
-export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy'];
+export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy', 'anthropic-api-key'];
 export const EFFORTS = ['low', 'medium', 'high', 'max'];
 const MODEL_RE = /^[\w.\-[\]/:]{1,80}$/;
 const REF_RE = /^(?:anthropic-key|env):[A-Za-z0-9_-]{1,40}$/;
@@ -126,6 +126,11 @@ export function seatCapability(seat, { globalEnabled, login = false, credentialP
   // round trip, not by configuration (docs/UNIFIED-GATEWAY.md).
   if (seat.executor === 'claude-code-proxy') {
     if (!proxyHealthy) return { state: 'blocked', selectable: false, reason: 'The claude-code-proxy bridge is not reachable.' };
+    return { state: 'ready', selectable: true, reason: null };
+  }
+  // An Anthropic API seat launches Claude Code against api.anthropic.com with the key file at its credential reference.
+  if (seat.executor === 'anthropic-api-key') {
+    if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'No key file for the referenced Anthropic API credential.' };
     return { state: 'ready', selectable: true, reason: null };
   }
   // Configuration (a credential reference and a verified route) is not an executor. Until a per-session gateway
@@ -265,6 +270,14 @@ export function resolveLaunch(registry, seatId, { accounts = [], resolveSecret =
       ...(model ? { ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model } : {}),
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     };
+    return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef || null, env, clear };
+  }
+  // An Anthropic API seat launches Claude Code against api.anthropic.com with the key resolved from its reference.
+  if (seat.mode === 'gateway' && seat.executor === 'anthropic-api-key') {
+    const key = resolveSecret(seat.credentialRef);
+    if (!key) throw Object.assign(new Error(`no key for ${seat.credentialRef || seatId}`), { status: 400, reason: 'credential-missing' });
+    const model = (seat.models && seat.models[0]) || null;
+    const env = { ANTHROPIC_API_KEY: key, ...(model ? { ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model } : {}) };
     return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef || null, env, clear };
   }
   // A credential reference and a base URL are not an executor: refuse rather than launch native Claude with a gateway label.

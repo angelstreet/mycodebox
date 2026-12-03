@@ -2405,7 +2405,23 @@ async function unifiedStart(name, target) {
     latest = null;
     return { processId: null, account: null, model, effort: null, resumed: false };
   }
-  throw httpError(400, 'only a native or claude-code-proxy seat can be started by this executor');
+  // An Anthropic API seat launches Claude Code with a settings file whose apiKeyHelper reads the key at launch, so the
+  // key never lands in argv or the pane (same mechanism as `cbsession -b NAME`).
+  if (seat?.mode === 'gateway' && seat.executor === 'anthropic-api-key') {
+    const ref = /^anthropic-key:(.+)$/.exec(seat.credentialRef || '');
+    const keyFile = ref ? join(homedir(), '.config', 'anthropic', `${ref[1]}.key`) : null;
+    if (!keyFile || !existsSync(keyFile)) throw httpError(400, 'the API seat has no credential file');
+    const settingsFile = join(STATE_DIR, `unified-${name}.settings.json`);
+    writeFileSync(settingsFile, JSON.stringify({ apiKeyHelper: `cat ${JSON.stringify(keyFile)}` }, null, 2), { mode: 0o600 });
+    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
+    const cmd = `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN ${AGENT_CMDS.claude} --settings ${JSON.stringify(settingsFile)}${model ? ` --model ${model}` : ''}`;
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
+    sessionMeta.reset(name); sessionMeta.sync([name]);
+    latest = null;
+    return { processId: null, account: null, model, effort: null, resumed: false };
+  }
+  throw httpError(400, 'only a native, claude-code-proxy or anthropic-api-key seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
   for (let i = 0; i < 30; i++) {

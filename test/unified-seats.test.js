@@ -167,3 +167,15 @@ test('a claude-code-proxy gateway seat is a movable target (handover, not native
   const none = buildRegistry({ config: { enabled: true, seats: { 'anthropic-api:seat-a': { enabled: true } } }, proxyHealthy: true });
   assert.equal(validateMove(none, { from: 'claude:seat-a', to: 'anthropic-api:seat-a' }).code, 'unsupported-mode');
 });
+
+test('an anthropic-api-key seat is ready when its key file exists and launches with the key', () => {
+  const config = { enabled: true, seats: { 'anthropic-api:seat-a': { enabled: true, mode: 'gateway', executor: 'anthropic-api-key', provider: 'anthropic-api', billing: 'metered', baseUrl: 'https://api.anthropic.com', credentialRef: 'anthropic-key:individual', models: ['claude-sonnet-4-6'] } } };
+  assert.equal(buildRegistry({ config, credentialPresent: () => false }).seats.find((s) => s.id === 'anthropic-api:seat-a').available, false);
+  const up = buildRegistry({ config, credentialPresent: () => true });
+  const s = up.seats.find((x) => x.id === 'anthropic-api:seat-a');
+  assert.equal(s.available, true);
+  assert.equal(s.executor, 'anthropic-api-key');
+  const launch = resolveLaunch(up, 'anthropic-api:seat-a', { resolveSecret: () => 'synthetic-key' });
+  assert.equal(launch.env.ANTHROPIC_API_KEY, 'synthetic-key');
+  assert.equal(launch.env.ANTHROPIC_MODEL, 'claude-sonnet-4-6');
+});
