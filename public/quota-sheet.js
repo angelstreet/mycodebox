@@ -19,10 +19,11 @@ export const PROVIDERS = [
   { id: 'anthropic', label: 'Anthropic', dot: 'claude' },
   { id: 'openai', label: 'OpenAI', dot: 'codex' },
   { id: 'minimax', label: 'MiniMax', dot: 'minimax' },
+  { id: 'opencode', label: 'OpenCode', dot: 'opencode' },
 ];
-const PROVIDER_OF = { claude: 'anthropic', codex: 'openai', minimax: 'minimax' };
+const PROVIDER_OF = { claude: 'anthropic', codex: 'openai', minimax: 'minimax', opencode: 'opencode' };
 // What the subscription is called, next to its price. The poll reports the price; the name is the product behind it.
-const PRODUCT = { claude: 'Claude Max', codex: 'ChatGPT Plus', minimax: 'MiniMax Token Plan' };
+const PRODUCT = { claude: 'Claude Max', codex: 'ChatGPT Plus', minimax: 'MiniMax Token Plan', opencode: 'OpenCode Go' };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export const qLevel = (p) => (p == null ? 'na' : p >= 95 ? 'crit' : p >= 80 ? 'warn' : 'ok');

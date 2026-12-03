@@ -187,7 +187,7 @@ test('createQuota polls all three plans; claude stays file-based', async () => {
   const cfg = { codexCmd: fakeCmd(), ...mmCfg(mockFetch()), claudeFile: '/nonexistent/claude.json', now: () => MM_NOW };
   const q = createQuota({ cfg });
   const v = await q.poll();
-  assert.deepEqual(v.plans.map((p) => p.plan), ['codex', 'claude', 'minimax']);
+  assert.deepEqual(v.plans.map((p) => p.plan), ['codex', 'claude', 'opencode', 'minimax']);
   assert.equal(v.plans[0].windows[1].usedPercent, 32);
-  assert.equal(v.plans[2].windows[1].unlimited, true);
+  assert.equal(v.plans[3].windows[1].unlimited, true);
 });

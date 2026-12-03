@@ -16,7 +16,7 @@ const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 export const lastDays = (n, now = Date.now()) => Array.from({ length: n }, (_, i) => dayOf(now - (n - 1 - i) * DAY_MS));
 
 // The flat subscriptions behind the API-equivalent numbers, so a cost can be read against what it is actually paid for.
-const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month' };
+const SUBSCRIPTION = { manager: 'pay per call (Jev, AI reviewer)', claude: 'Claude Max 200 EUR/month', codex: 'ChatGPT Plus 20 EUR/month', minimax: 'MiniMax 40 EUR/month', opencode: 'OpenCode Go 20 EUR/month' };
 const PROVIDER = { claude: 'Anthropic', codex: 'OpenAI', minimax: 'MiniMax', other: '' };
 const PAL = ['#c678dd', '#f5b942', '#ef8a52', '#5aa9e6', '#6ed1c0'];
 const OTHER_C = '#8a8d96';

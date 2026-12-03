@@ -19,6 +19,7 @@ const quota = (o = {}) => ({
       ] },
     { plan: 'codex', label: 'Codex', price: '20 EUR/month (ChatGPT Plus)', source: 'codex app-server', at: NOW, windows: [win({ name: 'week', usedPercent: 16 })] },
     { plan: 'minimax', label: 'MiniMax', price: '40 EUR/month (Token Plan)', source: 'minimax coding_plan/remains', at: NOW, windows: [win({ name: 'week', usedPercent: 61 })] },
+    { plan: 'opencode', label: 'OpenCode', price: '20 EUR/month (OpenCode Go)', source: 'status-line hook', at: NOW, windows: [win({ name: 'week', usedPercent: 33 }), win({ name: 'month', usedPercent: 8 })] },
   ],
   ...o,
 });
@@ -37,18 +38,18 @@ const sheet = (o = {}) => quotaSheetHtml({ quota: quota(o.quota), apiCredit: api
 
 test('one section per provider, in the known order', () => {
   const html = sheet();
-  const order = [...html.matchAll(/<b>(Anthropic|OpenAI|MiniMax)<\/b>/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['Anthropic', 'OpenAI', 'MiniMax']);
-  assert.equal((html.match(/<section class="qsprov"/g) || []).length, 3);
+  const order = [...html.matchAll(/<b>(Anthropic|OpenAI|MiniMax|OpenCode)<\/b>/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['Anthropic', 'OpenAI', 'MiniMax', 'OpenCode']);
+  assert.equal((html.match(/<section class="qsprov"/g) || []).length, 4);
 });
 
 test('the provider list is the one the sheet knows', () => {
-  assert.deepEqual(PROVIDERS.map((p) => p.id), ['anthropic', 'openai', 'minimax']);
+  assert.deepEqual(PROVIDERS.map((p) => p.id), ['anthropic', 'openai', 'minimax', 'opencode']);
 });
 
 test('subscription and API are two separate groups', () => {
   const html = sheet();
-  assert.equal((html.match(/<span class="qstag">Subscription<\/span>/g) || []).length, 3);
+  assert.equal((html.match(/<span class="qstag">Subscription<\/span>/g) || []).length, 4);
   // The API group belongs to Anthropic only: the sheet reads Anthropic's Admin API.
   assert.equal((html.match(/<span class="qstag api">API<\/span>/g) || []).length, 1);
   assert.match(html, /qstag api">API<\/span>.*pay per token · December/s);
@@ -59,6 +60,7 @@ test('a subscription shows a flat fee and percentage windows', () => {
   assert.match(html, /Claude Max · 200 EUR\/month/);
   assert.match(html, /ChatGPT Plus · 20 EUR\/month/);
   assert.match(html, /MiniMax Token Plan · 40 EUR\/month/);
+  assert.match(html, /OpenCode Go · 20 EUR\/month/);
   assert.match(html, /100%/);        // the weekly window is full
   assert.match(html, /16%/);         // codex week
 });
@@ -161,8 +163,8 @@ test('each provider folds away (owner 2026-12-03)', () => {
   const html = sheet();
   // the provider name is the fold control, so it is a button that says whether it is open
   assert.match(html, /<button class="qsprov-t" aria-expanded="true"><i class="adot claude"><\/i><b>Anthropic<\/b><\/button>/);
-  assert.equal((html.match(/class="qsprov-t"/g) || []).length, 3);
-  assert.equal((html.match(/class="qsb"/g) || []).length, 3);       // the foldable part of each section
+  assert.equal((html.match(/class="qsprov-t"/g) || []).length, 4);
+  assert.equal((html.match(/class="qsb"/g) || []).length, 4);       // the foldable part of each section
   assert.match(html, /<span class="qschev" aria-hidden="true">▾<\/span>/);
   // a folded provider is drawn folded, so a refresh keeps it folded
   const folded = quotaSheetHtml({ quota: quota(), apiCredit: apiCredit(), now: NOW, collapsed: ['openai'] });

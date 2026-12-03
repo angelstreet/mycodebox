@@ -6,6 +6,8 @@
 //   minimax  the HTTPS calls mcode's /usage makes, with mcode's stored login (read at request time, in
 //            memory only). Polled every 5 minutes. It never refreshes the login: an expired one is
 //            reported as stale until mcode is opened once.
+//   opencode $GHOSTY_STATE_DIR/opencode-rate-limits.json, written by the OpenCode status-line hook
+//            (OpenCode Go reports `rate_limits` for its weekly / monthly windows). Polled at request time.
 // Each plan: { plan, label, price, windows:[{name, usedPercent, resetsAt, unlimited?}], source, at, stale, error?, note? }
 // A failed read keeps the last good value with stale:true and an error. Never types into a session.
 import { promises as fs } from 'node:fs';
@@ -30,6 +32,7 @@ export function defaults(env = process.env) {
     minimaxAuthFile: env.MINIMAX_AUTH_FILE || join(home, '.minimax/auth/prod/en/mcode-public/auth.json'),
     minimaxFile: env.MINIMAX_RATE_LIMITS_FILE || join(stateDir, 'minimax-rate-limits.json'),
     claudeFile: env.CLAUDE_RATE_LIMITS_FILE || join(stateDir, 'claude-rate-limits.json'),
+    opencodeFile: env.OPENCODE_RATE_LIMITS_FILE || join(stateDir, 'opencode-rate-limits.json'),
     fetch: (...a) => fetch(...a),
     now: () => Date.now(),
   };
@@ -143,6 +146,26 @@ export async function readClaude(cfg, now) {
   }
   const at = Number(j.at) || (await fs.stat(file).then((s) => s.mtimeMs, () => null));
   return { ...base, windows, at, stale: !at || now - at > 30 * 60e3, note: windows.length ? undefined : 'no rate_limits in the last status-line input (needs a Pro/Max login and one reply)' };
+}
+
+// ---- OpenCode Go ----
+// OpenCode Go reports its rate limits to a status-line hook the same shape as Claude's:
+// { rate_limits: { weekly: { used_percentage, resets_at }, monthly: { ... } }, at: <ms> }.
+// Windows: weekly -> 'week', monthly -> 'month'.
+export async function readOpenCode(cfg, now) {
+  const base = { plan: 'opencode', label: 'OpenCode', price: '20 EUR/month (OpenCode Go)', windows: [], source: 'status-line hook', at: null, stale: true };
+  const file = cfg.opencodeFile;
+  let j;
+  try { j = JSON.parse(await fs.readFile(file, 'utf8')); }
+  catch { return { ...base, note: 'not available: OpenCode Go rate limits not yet reported' }; }
+  const rl = j.rate_limits || j;
+  const windows = [];
+  for (const [k, name] of [['weekly', 'week'], ['monthly', 'month']]) {
+    const w = rl[k];
+    if (w && Number.isFinite(w.used_percentage)) windows.push(finishWindow({ name, usedPercent: pctOf(w.used_percentage), resetsAt: Number.isFinite(w.resets_at) ? w.resets_at : null }, now));
+  }
+  const at = Number(j.at) || (await fs.stat(file).then((s) => s.mtimeMs, () => null));
+  return { ...base, windows, at, stale: !at || now - at > 30 * 60e3, note: windows.length ? undefined : 'no rate_limits in the last status-line input (needs an OpenCode Go login and one reply)' };
 }
 
 // ---- MiniMax ----
@@ -267,7 +290,7 @@ export function createQuota({ cfg = defaults(), alert = () => {}, onChange = () 
   const alerts = createQuotaAlerts(alert);
   async function poll() {
     const now = cfg.now();
-    const plans = await Promise.all([readCodex(cfg, now), readClaude(cfg, now), readMinimax(cfg, now)]);
+    const plans = await Promise.all([readCodex(cfg, now), readClaude(cfg, now), readOpenCode(cfg, now), readMinimax(cfg, now)]);
     value = { at: now, plans };
     alerts.check(plans);
     onChange(value);

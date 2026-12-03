@@ -6,7 +6,7 @@
 // never holds anything. The policy only decides whether a stopped session is continued; it never interrupts.
 
 export const POLICY_DEFAULTS = { policyEnabled: true, p1MaxPct: 80, p2MaxPct: 80 };
-export const PLAN_OF_AGENT = { claude: 'claude', codex: 'codex', minimax: 'minimax' };
+export const PLAN_OF_AGENT = { claude: 'claude', codex: 'codex', minimax: 'minimax', opencode: 'opencode' };
 const WEEK_MS = 7 * 86400e3;
 const MIN_ELAPSED = 0.1;       // weekly projection needs at least 10 % of the window behind it
 const CLAUDE_FULL_PCT = 95;    // P0 suggestion leaves Claude only above this
@@ -60,7 +60,7 @@ export function evaluatePolicy({ priority = 'P2', agent, quota, now = Date.now()
 // Which agent to preselect when creating a session. Suggestion only: the owner's pick wins.
 export function suggestAgent(priority, quota, config) {
   const c = cfgOf(config);
-  const info = ['claude', 'codex', 'minimax'].map((a) => {
+  const info = ['claude', 'codex', 'minimax', 'opencode'].map((a) => {
     const p = planOf(quota, a);
     const pct = shortPercent(p);
     return { agent: a, pct, label: p?.label || a };
