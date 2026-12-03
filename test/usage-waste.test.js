@@ -91,3 +91,17 @@ test('usage page: Waste view renders accounts, burn, findings and loops; escapes
   assert.ok(!h.includes('<b>big</b>'));
   assert.match(pageHtml({ usage: u, tab: '14d', ui: { view: 'waste' } }), /data-view="waste"/);
 });
+
+test('the per-account rows carry the cached share of the counted context (point 3: the bar counts every token read)', () => {
+  const rows = [
+    ...many(3, { session: 'a', label: 'team1', trace: 't1', usage: { cache_read: 900e3 } }),
+    ...many(2, { session: 'b', label: 'team2', trace: 't2', usage: { cache_read: 100e3 } }),
+  ];
+  const w = buildWaste(rows, NOW, {}, { a: [{ account: 'team1', at: 0 }], b: [{ account: 'team1', at: 0 }] });
+  const a = w.perAccount.team1;
+  assert.equal(a.cacheRead, 3 * 900e3 + 2 * 100e3, 'the cached reads are counted per account');
+  assert.equal(a.cacheWrite, 0);
+  const asked = a.cacheRead + a.cacheWrite + (a.input || 0);
+  assert.ok(asked > 0, 'the asked total is what the share is computed over');
+  assert.ok(a.cacheRead / asked > 0.9, 'nearly everything was a cached read');
+});

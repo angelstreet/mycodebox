@@ -602,12 +602,16 @@ export function minimaxHtml(mm) {
 // ---------- Waste (owner 2026-11-28): where the tokens go and what is waste; data = usage-summary `waste`, `perAccount`, `burn`, `loops` ----------
 const KIND_LABEL = { 'high-avg-context': 'big context', 'low-cache-hit': 'cache miss', 'cache-churn': 'cache churn', 'subagent-heavy': 'subagents', 'idle-polling': 'idle polling', 'expensive-model-cheap-work': 'big model, small work', 'test-loop': 'test loop', 'wait-loop': 'wait loop', 'command-loop': 'command loop', 'prompt-repeat': 'repeated prompt', 'single-call-turns': 'one call per turn' };
 const hrs = (h) => (h == null ? 'n/a' : h < 1 ? `${Math.round(h * 60)} min` : `${Math.round(h * 10) / 10} h`);
+// The share of the counted context that was a cached read (session-minimax review 2026-12-03, point 3): the bar counts every
+// token the model read, cached or not; a cached read is far cheaper, so the split is what turns the volume into a price.
+const cacheShare = (v) => { const read = Number(v?.cacheRead ?? v?.cache_read ?? 0), write = Number(v?.cacheWrite ?? v?.cache_write ?? 0), input = Number(v?.input ?? 0); const asked = read + write + input; return asked ? Math.round((read / asked) * 100) : 0; };
 export function wasteHtml(u) {
   const w = u?.waste;
   if (!w) return '<div class="uv-empty">no waste data yet — needs the updated ghosty-usage tailer (restart the unit)</div>';
   const accs = Object.entries(u.perAccount || w.perAccount || {}).map(([k, v]) => `<div class="urow"><div class="u1"><b>${esc(k)}</b><span class="grow"></span><b>${v.share}%</b><span class="dim">&nbsp;of context</span></div>
       <div class="uv-bar sm"><i style="width:${Math.min(100, v.share)}%"></i></div>
-      <div class="u2">${esc(String(v.turns))} calls &middot; ctx ${fmtTok(v.context)} &middot; ${v.cost ? `$${(Math.round(v.cost * 100) / 100).toFixed(0)}` : 'unpriced'} &middot; subagents ${v.context ? Math.round((v.subagentContext / v.context) * 100) : 0}%${k === 'unknown' ? ' &middot; <span class="dim">sessions not seen alive yet; shrinks as they run</span>' : ''}</div></div>`).join('');
+      <div class="u2">${esc(String(v.turns))} calls &middot; ctx ${fmtTok(v.context)} &middot; ${v.cost ? `$${(Math.round(v.cost * 100) / 100).toFixed(0)}` : 'unpriced'} &middot; subagents ${v.context ? Math.round((v.subagentContext / v.context) * 100) : 0}%${k === 'unknown' ? ' &middot; <span class="dim">sessions not seen alive yet; shrinks as they run</span>' : ''}</div>
+      <div class="u2 dim">${cacheShare(v) ? `of the context read, ${cacheShare(v)}% was a cached read (cheap); the rest is fresh input` : ''}</div></div>`).join('');
   const burn = (u.burn || []).map((b) => {
     if (b.stale) return `<div class="urow"><div class="u1"><b>${esc(b.account)}</b> <span class="dim">${esc(b.window.replace('_', ' '))}</span><span class="grow"></span><span class="dim">reading is from a finished window</span></div></div>`;
     const bad = b.hitsBeforeReset;
