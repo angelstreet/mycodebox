@@ -12,10 +12,10 @@ import { readFile, readdir, stat, mkdir, writeFile, rename, open } from 'node:fs
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
-import { priceFor, costOf } from './usage/ingest.js';
+import { priceFor, costOf, claudeTmuxSessions } from './usage/ingest.js';
 
 export const WAKES_FILE = 'manager-wakes.jsonl';
-export const TRIGGERS = ['owner', 'monitor_event', 'monitor_expired', 'sweep', 'task_done', 'subagent_done', 'peer_message', 'lane', 'kick', 'other'];
+export const TRIGGERS = ['owner', 'monitor_event', 'monitor_expired', 'sweep', 'task_done', 'subagent_done', 'peer_message', 'lane', 'kick', 'watchdog', 'harness_check', 'other'];
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PRICES_FILE = join(HERE, 'usage', 'prices.json');
 
@@ -41,6 +41,11 @@ function userText(o) {
 }
 const isToolResult = (o) => Array.isArray(o?.message?.content) && o.message.content.some((b) => b && b.type === 'tool_result');
 
+// A prompt pasted into the manager's box arrives wrapped: `<pasted_content id="..."> the text`. The wrapper hid the start of
+// the text from every pattern below, so a pasted kick ("Fresh start of the AI manager ...") was counted as an owner prompt
+// (2026-12-03 audit). Strip it before matching.
+const stripPasted = (s) => String(s ?? '').replace(/^\s*<pasted_content\b[^>]*>\s*/i, '');
+
 // Pure: the trigger of a user record, or null when it does not start a wake. `agentToolIds` = ids of Agent tool_use blocks
 // seen so far (a task-notification that answers one of them is a subagent finishing).
 export function classifyTrigger(o, agentToolIds = new Set()) {
@@ -55,13 +60,23 @@ export function classifyTrigger(o, agentToolIds = new Set()) {
     if (/^a[0-9a-f]{16}$/.test(tid)) return 'subagent_done';
     return 'task_done';
   }
-  if (o.promptSource === 'scheduled' || /^\s*(Manager hourly sweep|Scheduled wakeup)/i.test(text)) return text.trim() ? 'sweep' : null;
+  // The hourly sweep is a scheduled prompt (promptSource 'scheduled' in a synthetic transcript, 'system' in a real one).
+  // Its wording changed over time: the manager's own ScheduleWakeup payloads say "Hourly manager sweep ..." while older
+  // ones said "Manager hourly sweep ...". The old regex only matched the second form, so from 2026-12-01 on every real
+  // sweep was logged as an owner prompt instead of a sweep (2026-12-03 audit).
+  if (kind !== 'peer' && (o.promptSource === 'scheduled' || /^\s*(?:Manager|Hourly)(?:\s+(?:manager|hourly))?\s+sweep\b/i.test(text))) return text.trim() ? 'sweep' : null;
   if (kind === 'peer') return 'peer_message';
   if (kind === 'human') {
-    if (!text.trim()) return null;
+    const body = stripPasted(text);
+    if (!body.trim()) return null;
     // typed by the harness, not by the owner: the nightly kick and the integration lane's result wake (review 2026-11-11 item 7)
-    if (/^\s*Fresh start of the AI manager/i.test(text)) return 'kick';
-    if (/^\s*\[?integration\b|^\s*Integration (?:request )?int-/i.test(text)) return 'lane';
+    if (/^\s*Fresh start of the AI manager/i.test(body)) return 'kick';
+    if (/^\s*\[?integration\b|^\s*Integration (?:request )?int-/i.test(body)) return 'lane';
+    // The watchdog nudge and the harness check are typed by the harness into the manager's box (origin 'human', so they
+    // look like owner prompts). They are not the owner: the watchdog is manager-watch.sh, the harness check is stop-answer.js.
+    // Counting them as 'owner' hid them among the owner's own prompts (2026-12-03 audit).
+    if (/^\s*Watchdog:/i.test(body)) return 'watchdog';
+    if (/^\s*Harness check\b/i.test(body)) return 'harness_check';
     return 'owner';
   }
   if (o.isMeta) return null;
@@ -79,7 +94,7 @@ export function summarize(o) {
   const kind = o?.origin?.kind;
   if (kind === 'peer' && o.origin && typeof o.origin.body === 'string') return squash(o.origin.body, 160);
   const m = text.match(/<event>([\s\S]*?)<\/event>/) || text.match(/<summary>([\s\S]*?)<\/summary>/);
-  const body = m ? m[1] : text;
+  const body = m ? m[1] : stripPasted(text);
   const one = squash(body, 160);
   return isWaitChain(o) && !/manager-wait\.sh/.test(one) ? `${one.slice(0, 140)} … manager-wait.sh` : one;
 }
@@ -212,6 +227,7 @@ export function summarizeWakes(wakes) {
 
 export function stateDirDefault(env = process.env) { return env.GHOSTY_STATE_DIR || join(homedir(), '.local', 'state', 'ghosty'); }
 export function claudeDirDefault(env = process.env) { return env.CLAUDE_PROJECTS_DIR || join(homedir(), '.claude', 'projects'); }
+export function claudeSessionsDirDefault(env = process.env) { return env.CLAUDE_SESSIONS_DIR || join(homedir(), '.claude', 'sessions'); }
 
 export async function loadPrices(file = DEFAULT_PRICES_FILE) {
   try { return JSON.parse(await readFile(file, 'utf8')); } catch { return null; }
@@ -295,15 +311,21 @@ const TRANSCRIPT_FOLD = {
 // The manager's transcripts: the usage ledger labels every row with its tmux session name, so the Claude session ids whose
 // (non-subagent) rows carry a label from managerSessions (or `<name>-<suffix>`) are the manager's; each is `<claudeDir>/<project dir>/<id>.jsonl`.
 // Fallback (no ledger): none. Returns [{ session, file }].
-export async function findManagerTranscripts({ stateDir = stateDirDefault(), claudeDir = claudeDirDefault(), labels = null } = {}) {
+// The ledger only holds the sessions that BILLED. A manager session that never got a billable turn (every turn refused by a
+// usage limit) leaves no ledger row, so it was never discovered and its wakes never reached the log: the live manager of
+// 2026-12-03 was missing from it. The live tmux session map (~/.claude/sessions/<pid>.json, the same file the usage tailer
+// labels rows with) names the session id of every running Claude session, so it also finds the ones with no billable turn.
+// Returns [{ session, file }].
+export async function findManagerTranscripts({ stateDir = stateDirDefault(), claudeDir = claudeDirDefault(), labels = null, sessionsDir = claudeSessionsDirDefault() } = {}) {
   const wantList = labels || await managerSessionLabels(stateDir);
   // A relaunched or restarted manager runs in its own tmux session ("manager-restart", "manager-sonnet"): the ledger label is
   // that name, so match the configured names and their "<name>-<suffix>" variants, or its turns never reach the wakes log.
   const want = { has: (label) => typeof label === 'string' && wantList.some((w) => label === w || label.startsWith(`${w}-`)) };
-  const pairs = await foldFor(join(stateDir, 'usage-ledger.jsonl'), LEDGER_FOLD)().catch(() => null);
-  if (!pairs) return [];
   const ids = new Set();
-  for (const p of pairs) { const i = p.indexOf('\t'); if (want.has(p.slice(0, i))) ids.add(p.slice(i + 1)); }
+  const pairs = await foldFor(join(stateDir, 'usage-ledger.jsonl'), LEDGER_FOLD)().catch(() => null);
+  if (pairs) for (const p of pairs) { const i = p.indexOf('\t'); if (want.has(p.slice(0, i))) ids.add(p.slice(i + 1)); }
+  // The live sessions (any label): a session with no billable turn has no ledger row, so the ledger alone misses it.
+  for (const [id, name] of await claudeTmuxSessions(sessionsDir)) if (want.has(name)) ids.add(id);
   const out = [];
   let dirs = [];
   try { dirs = await readdir(claudeDir); } catch { return []; }
