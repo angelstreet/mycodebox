@@ -2,6 +2,8 @@
 
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
+
+- **Quota usage takes less vertical space (2026-12-03)** — subscription percentages sit beside their horizontal bars; tighter rows and section gaps keep subscriptions and balances visible with less scrolling. · area: dashboard
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
