@@ -18,4 +18,4 @@ Implementation: `scripts/lane_fast_check.js` decides with the repo's own merge p
 
 Measured after: the fast path checks the live dashboard and writes its screenshots in about 3 s (9 views: 29 s).
 
-Also fixed here: a pre-existing red on main — `test/doubt.test.js` made its temp folder with `mkdtempSync` instead of the shared mark, so `test/health-watch.test.js` ("every temp folder of test/ and scripts/ is made with the shared mark") failed on main and on every changed-only run that touched that file.
+Also met on the way: a pre-existing red on main — `test/doubt.test.js` made its temp folder with `mkdtempSync` instead of the shared mark, so `test/health-watch.test.js` ("every temp folder of test/ and scripts/ is made with the shared mark") failed on main. Main fixed it while this branch was in the lane (`9724e305`), so this branch dropped its own copy of that fix and kept main's.

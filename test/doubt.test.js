@@ -122,7 +122,8 @@ test('ask-opus: the output and the record name the Claude account it ran on (202
 
 test('ask-opus floor refusal names the matched phrase and when rewording is allowed (floor itself unchanged)', async () => {
   const { execFileSync } = await import('node:child_process');
-  const dir = await makeTmpAsync('askopus-');   // the shared mark: the cleanup removes this folder (test/health-watch.test.js)
+  const { tmp } = await import('./helpers-tmp.js');
+  const dir = tmp('askopus-');
   const out = JSON.parse(execFileSync('node', [new URL('../scripts/ask-opus.js', import.meta.url).pathname, '--question', 'Please pay the invoice with the company credit card now?'],
     { env: { ...process.env, GHOSTY_STATE_DIR: dir }, encoding: 'utf8' }));
   assert.equal(out.verdict, 'owner'); assert.equal(out.source, 'floor');
