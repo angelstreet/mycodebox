@@ -91,8 +91,9 @@ export function holds(cwd, expected, running) {
 
 // The live service must run the merged commit before the check means anything: the deploy restarts the service, and a
 // check that runs before the restart would look at the old code and call it a pass.
-// -> { ok, running } ; ok when the live commit holds the merged one (or when the relation cannot be told).
-export async function waitForLive(url, expected, { timeoutMs = 90_000, cwd = ROOT, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+// The cap is the restart's patience (the safe-restart waits up to 40 min for a running lane test), so a busy box is not
+// a false alarm; the happy path ends in seconds. -> { ok, running }
+export async function waitForLive(url, expected, { timeoutMs = 600_000, cwd = ROOT, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const end = Date.now() + timeoutMs;
   let running = null;
   while (Date.now() < end) {
@@ -127,7 +128,7 @@ export async function main(env = process.env) {
   let expected = null;
   try { expected = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* unknown */ }
   console.log(`lane-fast-check: normal change (${files.length} file(s), no critical path) -> browser check on the live dashboard (views: ${views.join(', ')})`);
-  const live = await waitForLive(url, expected, { timeoutMs: Number(env.LANE_LIVE_WAIT_SEC || 90) * 1000 });
+  const live = await waitForLive(url, expected, { timeoutMs: Number(env.LANE_LIVE_WAIT_SEC || 600) * 1000 });
   if (!live.ok) {
     console.log(`FAIL  the live service does not run the merged commit ${String(expected).slice(0, 12)} (it runs ${String(live.running || 'nothing').slice(0, 12)}): the deploy is not live yet`);
     console.log('lane-fast-check: 0 view(s) checked, the deploy is not live');
