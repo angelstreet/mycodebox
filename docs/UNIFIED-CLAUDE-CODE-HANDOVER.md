@@ -10,6 +10,9 @@ acceptance test is decided after that. Not a Section 8 pass verdict.
 One Claude Code terminal routes among three Claude subscriptions, two Anthropic API accounts, the MiniMax subscription,
 Codex and OpenCode Go. The feature is opt-in in code; the live registry turns it on.
 
+Next workstream: [TASK-286](tasks/TASK-286-auto-router.md), the auto router (a short Sonnet call picks the seat, model
+and effort for every new session from the prompt and the live quota). A session that resumes TASK-284 continues there.
+
 ## Seats: all eight are wired
 
 | Seat | How it runs | Builder live evidence (2026-12-03) |
