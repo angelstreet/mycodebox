@@ -70,8 +70,8 @@ const groupHead = (kind, src, right) => `<div class="qsg-h"><span class="qstag${
 
 // Accounts are horizontal rows; each distinct window gets its own percentage/reset column.
 const API_HEAD = [{ t: 'Item' }, { t: 'Value', num: true }, { t: 'Detail' }];
-const quotaCell = (w, now) => {
-  if (!w) return '<td class="qst-quota na">—</td>';
+const quotaCell = (w, now, missing = '') => {
+  if (!w) return `<td class="qst-quota na">—${missing ? ` <span class="dim">${esc(missing)}</span>` : ''}</td>`;
   const value = w.usedPercent == null ? (w.unlimited ? '∞' : '?') : `${Math.round(w.usedPercent)}%`;
   const reset = w.expired ? 'reset' : w.resetsAt ? when(w.resetsAt * 1000) : w.unlimited ? 'unlimited' : 'unknown';
   const tip = w.resetsAt ? `resets in ${rel(w.resetsAt * 1000, now)}` : '';
@@ -79,7 +79,10 @@ const quotaCell = (w, now) => {
 };
 const subscriptionGroup = (p, now) => {
   const accounts = p.accounts?.length ? p.accounts : [{ label: 'Default', windows: p.windows }];
-  const names = [...new Set(accounts.flatMap((a) => (a.windows || []).map((w) => w.name)))].sort((a, b) => {
+  // Every seat gets the same columns, so two seats are read side by side: a seat whose reading left a window out
+  // still gets that column, and the cell says why (owner, 2026-12-03: "the two team accounts should both show 5h and
+  // the weekly limit" -- they do, and the one that is not reporting is at its limit).
+  const names = [...new Set(accounts.flatMap((a) => [...(a.expected || []), ...(a.windows || []).map((w) => w.name)]))].sort((a, b) => {
     const order = { '5h': 0, week: 1, month: 2 };
     return (order[a] ?? 3) - (order[b] ?? 3);
   });
@@ -92,10 +95,15 @@ const subscriptionGroup = (p, now) => {
     const price = a.price || (p.accounts?.length ? (personal ? p.price : '') : p.price);
     const plan = `${product}${price ? ` · ${String(price).replace(/\s*\([^)]*\)\s*$/, '')}` : ''}`;
     const tip = a.at ? `read ${when(a.at)}` : '';
-    const status = p.accounts?.length ? (a.active ? 'active' : 'standby') : '';
-    const cells = names.map((name) => quotaCell(a.windows?.find((w) => w.name === name), now)).join('');
+    // A seat the server refuses is not standby: its reading carries only the window that refused it, so the seat is at
+    // its limit until that window resets. A seat with a full window (or a confirmed limit mark) is used up.
+    const status = p.accounts?.length ? (a.active ? 'active' : a.exhausted ? 'used up' : a.limited ? 'at its limit' : 'standby') : '';
+    // Why a window is missing: the seat the server refuses reports only the window that refused it, so the other one
+    // is not reported -- that is the reason, not another plan.
+    const missingWhy = () => (a.limited ? 'not reported: the seat is at its limit' : 'not reported');
+    const cells = names.map((name) => { const w = a.windows?.find((x) => x.name === name); return quotaCell(w, now, w ? '' : missingWhy()); }).join('');
     const error = !a.windows?.length ? (p.error || 'no reading yet') : '';
-    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity"><b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td><td><span class="qst-status${a.active ? ' on' : ''}">${status}</span></td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
+    return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity"><b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td><td><span class="qst-status${a.active ? ' on' : a.exhausted || a.limited ? ' crit' : ''}">${status}</span></td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
   }).join('');
   const source = `${p.source || ""}${p.at ? `, read ${when(p.at)}` : ""}${p.stale ? " (not live)" : ""}`;
   const foot = `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB'))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error && accounts.some((a) => a.windows?.length) ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}`;

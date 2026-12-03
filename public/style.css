@@ -1506,6 +1506,7 @@ button.prio{ cursor:pointer; }
 .qst-sub .qst-plan{ color:var(--ink-2); }
 .qst-status{ color:var(--ink-3); font-size:11px; }
 .qst-status.on{ color:var(--accent); }
+.qst-status.crit{ color:var(--waiting); }
 .qst-quota strong{ display:inline-block; min-width:42px; }
 .qst-quota .dim{ font-size:11px; }
 .qst-quota .warn{ color:var(--accent); }
