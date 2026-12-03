@@ -5,8 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldRefuse, agentFromArgs, DEFAULT_ACTOR } from '../api-extras.js';
-import { footerInfo } from '../server.js';
+import { shouldRefuse, agentFromArgs, DEFAULT_ACTOR, footerInfo } from '../api-extras.js';
 
 // --- shouldRefuse: the pure policy assertAgentPane applies in server.js. ---
 

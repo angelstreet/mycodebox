@@ -227,6 +227,19 @@ export function footerModelOf(lines) {
   return found;
 }
 
+// The footer's context-left percentage and model, from the last lines of a pane (server.js). Lives here, not in server.js,
+// so a test can read it without server.js's listen-on-import binding the live port (test/send-guard.test.js).
+export function footerInfo(lines) {
+  const foot = lines.slice(-12).join('\n');
+  let contextLeft = null, model = null;
+  let m = foot.match(/Context (\d+)% left/i) || foot.match(/(\d+)%\s+context left/i) || foot.match(/Context left until auto-compact:\s*(\d+)%/i) || foot.match(/auto-compact[^\n]*?(\d+)%/i);
+  if (m) contextLeft = Number(m[1]);
+  const own = footerModelOf(lines);   // Claude Code's own footer line, found even when subagent lines push it out of the last 12
+  m = own ? [own, own] : foot.match(/✦\s*([A-Za-z][\w.-]*)/) || foot.match(/\b(gpt-[\w.-]+)/i) || foot.match(/\b((?:opus|sonnet|haiku|fable)(?:[ -]\d+(?:[.-]\d+)?)?)/i) || foot.match(/\b([a-z][a-z0-9-]*\/(?:[a-z0-9]+(?:[-._+/][a-z0-9]+)*)(?::free)?)\b/i);
+  if (m) model = m[1].includes('/') ? m[1] : m[1].replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ');
+  return { contextLeft, model };
+}
+
 // Claude Code's footer says a background shell is still running ("1 shell · ↓ to manage"): shown as working, but never over a STATUS: done line.
 export function paneShellOf(plain) {
   if (!Array.isArray(plain) || plain.length === 0) return false;
