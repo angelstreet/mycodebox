@@ -1,6 +1,8 @@
 // Jev & AI usage tab and the decisions page (TASK-44): pure HTML builders, no DOM access (unit-tested in node).
 // Data comes from GET /api/jev-ai and GET /api/decisions (decisions.js on the server).
 
+import { OPENROUTER_LOW_USD } from './quota-level.js';
+
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const cost = (c) => (c == null || !Number.isFinite(Number(c)) ? '&mdash;' : Number(c) === 0 ? '$0' : Number(c) < 0.01 ? `$${Number(c).toFixed(5)}` : `$${Number(c).toFixed(2)}`);
 export const when = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${d.toTimeString().slice(0, 5)}`; };
@@ -13,7 +15,7 @@ export function creditHtml(c) {
   if (!c || !c.ok) return `<section class="jsec"><div class="u1"><b>OpenRouter credit</b></div><div class="jbanner dim">not available until the server is updated${c?.error ? `<br><span class="dim">${esc(c.error)}</span>` : ''}</div></section>`;
   const rows = c.endpoints.filter((e) => e.has_key).map((e) => {
     const k = e.key, empty = e.balance != null && e.balance <= 0;
-    return `<div class="urow"><div class="u1"><b>${esc(e.endpoint)}</b><span class="grow"></span><span class="jbal${empty ? ' bad' : e.balance != null && e.balance <= 2 ? ' low' : ''}">${usd(e.balance)}</span></div>
+    return `<div class="urow"><div class="u1"><b>${esc(e.endpoint)}</b><span class="grow"></span><span class="jbal${empty ? ' bad' : e.balance != null && e.balance <= OPENROUTER_LOW_USD ? ' low' : ''}">${usd(e.balance)}</span></div>
       <div class="u2">bought ${usd(e.total_credits)} &middot; used ${usd(e.total_usage)}</div>
       ${k ? `<div class="u2">key: ${k.limit == null ? 'no monthly limit' : `limit ${usd(k.limit)}, ${usd(k.limit_remaining)} left`} &middot; today ${usd(k.usage_daily)} &middot; this month ${usd(k.usage_monthly)}</div>` : ''}
       ${e.errors.map((m) => `<div class="u2 uo">${esc(m)}</div>`).join('')}</div>`;
@@ -25,7 +27,7 @@ export function creditHtml(c) {
 // the short line for the quota row; '' without a reading
 export function creditChip(c) {
   if (!c || !c.ok || c.balance == null) return '';
-  const lv = c.balance <= 0 ? 'crit' : c.balance <= 2 ? 'warn' : 'ok';
+  const lv = c.balance <= 0 ? 'crit' : c.balance <= OPENROUTER_LOW_USD ? 'warn' : 'ok';
   return `<span class="qg" title="OpenRouter credit left"><b>openrouter</b><span class="qi ${lv}">${usd(c.balance)}</span></span>`;
 }
 

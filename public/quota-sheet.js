@@ -6,12 +6,12 @@
 // Now: one section per provider, and inside a provider two groups that read differently on purpose.
 //   Subscription  a flat monthly fee. What it gives you is time: a window (5 h, week) and how full it is, in %.
 //   API           pay per token. What it costs you is money: spent against a budget, in $.
-// One row grammar for both (name | bar | value | when), so a % and a $ are read the same way and a dollar amount never
+// One row grammar for both (name | value | when), so a % and a $ are read the same way and a dollar amount never
 // hides behind a percentage.
 //
-// Pure HTML over the same payloads the sheet reads (/api/quota, /api/api-credit), so it is unit tested in node like
-// usage-view.js. No DOM, no fetch.
-import { qLevel } from './quota-level.js';
+// Pure HTML over the same payloads the sheet reads (/api/quota, /api/api-credit, /api/credits, /api/runpod-credit),
+// so it is unit tested in node like usage-view.js. No DOM, no fetch.
+import { qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from './quota-level.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -28,6 +28,10 @@ const PRODUCT = { claude: 'Claude Max', codex: 'ChatGPT Plus', minimax: 'MiniMax
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 export const usd = (v) => (v == null ? '?' : `${v < 0 ? '-' : ''}$${Math.abs(Number(v)).toFixed(2)}`);
+// A rate of money over time: $1.25/h, $0.003/h -- cents are not enough when the burn is slow.
+export const usdRate = (v) => (v == null ? '?' : `${v < 0 ? '-' : ''}$${Math.abs(Number(v)) < 1 ? Number(v).toFixed(3) : Number(v).toFixed(2)}`);
+// How long a balance lasts at the current rate: "51 days" or "6 h".
+export const hoursText = (h) => (h == null ? '?' : h >= 48 ? `${Math.round(h / 24)} days` : h >= 1 ? `${Math.floor(h)} h` : `${Math.max(1, Math.round(h * 60))} min`);
 
 // "Thu 3 Dec 15:00" -- fixed format, so the sheet reads the same everywhere.
 export const when = (ms) => new Date(ms).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).replace(/,\s*/g, ' ');
@@ -40,6 +44,14 @@ export const rel = (ms, now = Date.now()) => {
 export const monthName = (m) => (/^\d{4}-\d{2}$/.test(String(m || '')) ? MONTHS[Number(String(m).slice(5, 7)) - 1] : '');
 // A date that parses, or '' -- a broken timestamp must not print "Invalid Date".
 export const dayText = (iso) => { const t = Date.parse(iso); return Number.isNaN(t) ? '' : when(t); };
+// The "read at" of a payload: the seconds epoch (the OpenRouter credit report), the milliseconds epoch or an ISO
+// string (RunPod) -- all three are read the same way, and anything unparsable prints nothing.
+export const atText = (at) => {
+  if (at == null || at === '') return '';
+  const n = typeof at === 'number' ? at : (/^\d+$/.test(String(at)) ? Number(at) : NaN);
+  const ms = Number.isNaN(n) ? Date.parse(at) : (n < 1e11 ? n * 1000 : n);
+  return Number.isNaN(ms) ? '' : when(ms);
+};
 
 // One window row: name | value | when. The value is the label itself -- a percentage for a subscription, a dollar
 // amount for an API spend -- and there is no bar: the number is what the reader compares, not a shape.
@@ -61,7 +73,7 @@ const acctBlock = (a, now) => {
   const tip = a.at ? `read ${when(a.at)}` : '';
   return `<div class="qsent${a.active ? ' on' : ''}">
     <div class="qsent-h"${tip ? ` title="${esc(tip)}"` : ''}><i class="qsdot${a.active ? ' on' : ''}"></i><b data-ui-data>${esc(a.label)}</b><span class="grow"></span><span class="dim">${a.active ? 'active' : 'standby'}</span></div>
-    ${(a.windows || []).length ? a.windows.map((w) => winRow(w, now)).join('') : `<div class="qsrow na"><span class="qsrow-n">-</span><span class="qbar"></span><span class="qsrow-p">?</span><span class="qsrow-t dim">no reading yet</span></div>`}
+    ${(a.windows || []).length ? a.windows.map((w) => winRow(w, now)).join('') : `<div class="qsrow na"><span class="qsrow-n">-</span><span class="qsrow-p">?</span><span class="qsrow-t dim">no reading yet</span></div>`}
     ${mark ? `<div class="qsmark" title="${esc(mark.reason || '')}">blocked until ${esc(when(mark.until))}</div>` : ''}
   </div>`;
 };
@@ -89,7 +101,7 @@ const orgBlock = (o) => {
 
 // A plan without accounts of its own (Codex, MiniMax): its windows, straight under the subscription group.
 const planRows = (p, now) => (p.windows || []).map((w) => winRow(w, now)).join('')
-  || `<div class="qsrow na"><span class="qsrow-n">-</span><span class="qbar"></span><span class="qsrow-p">?</span><span class="qsrow-t dim">${esc(/login|expired/i.test(p.error || '') ? 'login expired, open the tool once' : (p.error || 'no reading yet'))}</span></div>`;
+  || `<div class="qsrow na"><span class="qsrow-n">-</span><span class="qsrow-p">?</span><span class="qsrow-t dim">${esc(/login|expired/i.test(p.error || '') ? 'login expired, open the tool once' : (p.error || 'no reading yet'))}</span></div>`;
 
 // The subscription group of one plan: its accounts (Claude) or its own windows (Codex, MiniMax).
 const subscriptionGroup = (p, now) => {
@@ -121,26 +133,71 @@ const apiGroup = (apiCredit) => {
   return `<div class="qsg">${head}${orgs.map(orgBlock).join('')}${orgs.length > 1 ? `<div class="qsfoot">${usd(total)} spent this month</div>` : ''}${srcLine}</div>`;
 };
 
-// One provider: its subscription, then its API side. The header folds the section (owner 2026-12-03: "each provider
-// collapsible"), so the chip alone answers "how full is this one" without opening it.
+// A row of money: name | value | when. The value is the amount; the third column says what the amount means.
+const moneyRow = (name, value, note, lvl = 'ok') =>
+  `<div class="qsrow ${lvl}"><span class="qsrow-n">${esc(name)}</span><span class="qsrow-p">${value}</span><span class="qsrow-t dim">${esc(note)}</span></div>`;
+
+// The header chip of a provider that has no flat fee: the money left, so a folded section still answers the question.
+const moneyChip = (v, low) => (v == null ? '' : `<span class="qschip ${usdLevel(v, low)}">${v < 0 ? 'over' : `${usd(v)} left`}</span>`);
+
+// OpenRouter: a prepaid balance on the AI router, and what the key spent today and this month.
+const openrouterGroup = (credits) => {
+  const head = `<div class="qsg-h"><span class="qstag api">API</span><span class="grow"></span><span class="dim">pay per token</span></div>`;
+  if (!credits.ok) return `<div class="qsg">${head}<div class="qsfoot warn">credit not read: ${esc(credits.error || 'no answer')}</div></div>`;
+  const rows = [];
+  const bal = credits.balance;
+  if (bal != null) rows.push(moneyRow('credit', usd(bal), bal < 0 ? 'over the limit' : 'left', usdLevel(bal, OPENROUTER_LOW_USD)));
+  const keys = (credits.endpoints || []).map((e) => e.key).filter(Boolean);
+  const sum = (pick) => { const v = keys.map(pick).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+  const used = sum((k) => k.usage), limit = sum((k) => k.limit);
+  // A key that is nearly used up is worth saying so: the same amber/red the windows use.
+  if (used != null) rows.push(moneyRow('spent', usd(used), limit != null ? `of ${usd(limit)}` : 'on the key', qLevel(limit > 0 ? (used / limit) * 100 : null)));
+  const daily = sum((k) => k.usage_daily), monthly = sum((k) => k.usage_monthly);
+  if (daily != null) rows.push(moneyRow('today', usd(daily), 'spent'));
+  if (monthly != null) rows.push(moneyRow('month', usd(monthly), 'spent'));
+  const src = `<div class="qsfoot">OpenRouter credit${credits.at ? `, read ${esc(atText(credits.at))}` : ''}${credits.stale ? ' (not live)' : ''}</div>`;
+  return `<div class="qsg">${head}${rows.join('')}${src}</div>`;
+};
+
+// RunPod: a prepaid balance that drains by the hour while a machine runs.
+const runpodGroup = (runpod) => {
+  const head = `<div class="qsg-h"><span class="qstag api">API</span><span class="grow"></span><span class="dim">pay per hour</span></div>`;
+  if (runpod.noKey) return `<div class="qsg">${head}<div class="qsfoot">no API key yet: put RUNPOD_API_KEY on the box</div></div>`;
+  if (!runpod.ok) return `<div class="qsg">${head}<div class="qsfoot warn">credit not read: ${esc(runpod.error || 'no answer')}</div></div>`;
+  const rows = [];
+  if (runpod.balance != null) rows.push(moneyRow('credit', usd(runpod.balance), 'prepaid left', usdLevel(runpod.balance, RUNPOD_LOW_USD)));
+  const rate = runpod.spendPerHr > 0;
+  const burnNote = runpod.spendPerHr == null ? 'not read' : (rate ? 'right now' : 'nothing running');
+  rows.push(moneyRow('burn', runpod.spendPerHr == null ? '?' : `${usdRate(runpod.spendPerHr)}/h`, burnNote));
+  if (rate && runpod.hoursLeft != null) rows.push(moneyRow('empty in', hoursText(runpod.hoursLeft), 'at this rate'));
+  const src = `<div class="qsfoot">RunPod prepaid balance${runpod.at ? `, read ${esc(atText(runpod.at))}` : ''}${runpod.stale ? ' (not live)' : ''}</div>`;
+  return `<div class="qsg">${head}${rows.join('')}${src}</div>`;
+};
+
+// One provider section: the header folds it (owner 2026-12-03: "each provider collapsible"), so the chip alone answers
+// "how full is this one" without opening it.
+const section = (id, label, dot, body, chip, folded) => `<section class="qsprov${folded ? ' collapsed' : ''}" data-p="${esc(id)}">
+    <div class="qsprov-h">
+      <button class="qsprov-t" aria-expanded="${folded ? 'false' : 'true'}"><i class="adot ${esc(dot)}"></i><b>${esc(label)}</b></button>
+      <span class="grow"></span>${chip}<span class="qschev" aria-hidden="true">▾</span>
+    </div>
+    <div class="qsb">${body}</div>
+  </section>`;
+
+// One provider: its subscription, then its API side.
 const providerSection = (g, apiCredit, now, folded) => {
   const sub = g.plans.map((p) => subscriptionGroup(p, now)).join('');
   const api = g.id === 'anthropic' ? apiGroup(apiCredit) : '';   // the API credit the sheet reads is Anthropic's
   const worst = g.plans.flatMap((p) => (p.accounts?.length ? p.accounts : [{ windows: p.windows }])).flatMap((a) => a.windows || [])
     .reduce((w, x) => Math.max(w, x.usedPercent ?? 0), 0);
   const chip = worst > 0 ? `<span class="qschip ${qLevel(worst)}">${worst >= 100 ? 'full' : `${Math.round(worst)}% used`}</span>` : '';
-  return `<section class="qsprov${folded ? ' collapsed' : ''}" data-p="${esc(g.id)}">
-    <div class="qsprov-h">
-      <button class="qsprov-t" aria-expanded="${folded ? 'false' : 'true'}"><i class="adot ${esc(g.dot)}"></i><b>${esc(g.label)}</b></button>
-      <span class="grow"></span>${chip}<span class="qschev" aria-hidden="true">▾</span>
-    </div>
-    <div class="qsb">${sub}${api}</div>
-  </section>`;
+  return section(g.id, g.label, g.dot, `${sub}${api}`, chip, folded);
 };
 
 // The whole sheet body: one section per provider, each with a Subscription group and (where there is one) an API group.
 // `collapsed` is the set of provider ids the reader has folded away; the sheet redraws with them still folded.
-export const quotaSheetHtml = ({ quota, apiCredit, now = Date.now(), collapsed = [] } = {}) => {
+// OpenRouter and RunPod come last: they have no flat monthly fee, only money that drains with use, so they are API only.
+export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now(), collapsed = [] } = {}) => {
   const folded = new Set(collapsed || []);
   const plans = quota?.plans || [];
   const groups = new Map();
@@ -155,8 +212,11 @@ export const quotaSheetHtml = ({ quota, apiCredit, now = Date.now(), collapsed =
   }
   // The API credit belongs to Anthropic, so that provider is there even when no Claude plan was read.
   if (apiCredit?.ok && apiCredit.orgs?.length && !groups.has('anthropic')) group('anthropic', 'Anthropic', 'claude');
-  if (!groups.size) return '<div class="qsempty">no quota reading yet</div>';
   const known = PROVIDERS.map((x) => groups.get(x.id)).filter(Boolean);
   const rest = [...groups.values()].filter((g) => !PROVIDERS.some((x) => x.id === g.id));
-  return [...known, ...rest].map((g) => providerSection(g, apiCredit, now, folded.has(g.id))).join('');
+  const out = [...known, ...rest].map((g) => providerSection(g, apiCredit, now, folded.has(g.id)));
+  if (credits) out.push(section('openrouter', 'OpenRouter', 'api', openrouterGroup(credits), moneyChip(credits.balance, OPENROUTER_LOW_USD), folded.has('openrouter')));
+  if (runpod) out.push(section('runpod', 'RunPod', 'api', runpodGroup(runpod), moneyChip(runpod.balance, RUNPOD_LOW_USD), folded.has('runpod')));
+  if (!out.length) return '<div class="qsempty">no quota reading yet</div>';
+  return out.join('');
 };

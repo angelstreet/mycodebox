@@ -111,6 +111,9 @@ windows in %, with the limit mark on a Claude account) apart from an **API** gro
 Anthropic org, spent / limit / left and the prepaid credit left, also shown in the header as `Claude API 94/945$ - 200/200$`:
 spent / credit left per org, spent / limit once the limit is reached; needs an admin or organization-scoped key in
 `~/.config/anthropic/<org>.admin.key`, limits and the Console credit reading in `<state>/quota-budgets.json`).
+Two more providers have no flat fee, only money that drains with use, so they have their own section with an **API** group
+alone: **OpenRouter** (credit left, spent against the key limit, spent today and this month) and **RunPod** (prepaid credit
+left, the burn per hour and when it runs out). Each provider folds away with its name, and the folded ones stay folded.
 The AI manager panel shows its effective state at the top and places unrated stops in the review queue. Expand
 Automatic replies to choose routine cases, AI reviewer to choose Suggest or Auto and any AI reply types, and Deploys
 to inspect the runner. AI Auto sends only when the reviewer is configured, automatic replies are on, and an eligible

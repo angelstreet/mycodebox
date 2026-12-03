@@ -22,7 +22,7 @@ import { jevTabHtml, jevRowHtml, creditRowHtml, filtersHtml, decisionsHtml, cred
 import { apiCreditChips } from '/anthropic-chips.js';
 import { runpodChip, fullPlanChip } from '/quota-chips.js';
 import { quotaSheetHtml } from '/quota-sheet.js';
-import { qLevel } from '/quota-level.js';
+import { qLevel, OPENROUTER_LOW_USD } from '/quota-level.js';
 import { needsDetail, needsDetailHtml } from '/needs-detail.js';
 import { createRefusal } from '/new-session-error.js';
 import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
@@ -1137,9 +1137,9 @@ function connectStatus() {
       } else if (msg.type === 'quota') {
         onQuota(msg.quota); quotaRerender?.();
       } else if (msg.type === 'credits') {
-        state.credits = msg.credits; onQuota(state.quota);
+        state.credits = msg.credits; onQuota(state.quota); quotaRerender?.();
       } else if (msg.type === 'runpod') {
-        state.runpod = msg.runpod; onQuota(state.quota);
+        state.runpod = msg.runpod; onQuota(state.quota); quotaRerender?.();
       } else if (msg.type === 'apiCredit') {
         state.apiCredit = msg.apiCredit; onQuota(state.quota); quotaRerender?.();
       }
@@ -3950,7 +3950,7 @@ function onQuota(q) {
       : `<span class="qi ${qLevel(w.usedPercent)}${p.stale ? ' old' : ''}">${Math.round(w.usedPercent)}%<small>${winShort(w.name)}</small></span>`));
     return group('', ws.join(''));
   });
-  const worst = ['crit', 'warn'].find((l) => plans.some((p) => p.windows.some((w) => qLevel(w.usedPercent) === l)) || (state.credits?.balance != null && (l === 'crit' ? state.credits.balance <= 0 : state.credits.balance <= 2))) || 'ok';
+  const worst = ['crit', 'warn'].find((l) => plans.some((p) => p.windows.some((w) => qLevel(w.usedPercent) === l)) || (state.credits?.balance != null && (l === 'crit' ? state.credits.balance <= 0 : state.credits.balance <= OPENROUTER_LOW_USD))) || 'ok';
   el.className = `quota ${plans.length ? worst : 'ok'}${el.classList.contains('inbar') ? ' inbar' : ''}`;
   el.innerHTML = parts.join('') + chip;
 }
@@ -3971,7 +3971,8 @@ const quotaFolded = new Set();
 let quotaRerender = null;
 function openQuota() {
   const q = state.quota;
-  if (!q) return;
+  // Nothing to show only when there is no reading at all: the API spend counts as a reading of its own.
+  if (!q && !state.credits && !state.runpod) return;
   openSheet('Quota by provider', ({ body, foot, close }) => {
     body.closest('.sheet-back').classList.add('center');
     body.closest('.sheet').classList.add('quota-sheet');
@@ -3988,7 +3989,8 @@ function openQuota() {
     };
     const render = () => {
       if (!body.isConnected) { quotaRerender = null; return; }
-      body.innerHTML = quotaSheetHtml({ quota: state.quota, apiCredit: state.apiCredit, collapsed: quotaFolded });
+      // The sheet answers "what did I spend" in one place: the Anthropic API cost, the OpenRouter credit, the RunPod balance.
+      body.innerHTML = quotaSheetHtml({ quota: state.quota, apiCredit: state.apiCredit, credits: state.credits, runpod: state.runpod, collapsed: quotaFolded });
     };
     // the provider header folds its section; the name is a button, so it folds with the keyboard too
     body.addEventListener('click', (e) => {

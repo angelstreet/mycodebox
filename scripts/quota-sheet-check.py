@@ -46,6 +46,17 @@ def main():
         checks['api_money'] = page.eval_on_selector_all('.qsg .qsrow-p', "els => els.map(e => e.textContent.trim()).filter(t => t.includes('$'))")
         checks['subscription_percent'] = page.eval_on_selector_all('.qsg .qsrow-p', "els => els.map(e => e.textContent.trim()).filter(t => t.endsWith('%'))")
         checks['bars'] = page.eval_on_selector_all('.qsrow .qbar', 'els => els.length')
+        # the API spend of the other providers: its own section, its own money
+        checks['openrouter_rows'] = page.eval_on_selector_all(
+            '.qsprov[data-p="openrouter"] .qsrow',
+            'els => els.map(e => e.innerText.replace(/\\s+/g, " ").trim())')
+        checks['runpod_rows'] = page.eval_on_selector_all(
+            '.qsprov[data-p="runpod"] .qsrow',
+            'els => els.map(e => e.innerText.replace(/\\s+/g, " ").trim())')
+        checks['openrouter_text'] = page.inner_text('.qsprov[data-p="openrouter"]').replace('\n', ' ') if page.query_selector('.qsprov[data-p="openrouter"]') else ''
+        checks['runpod_text'] = page.inner_text('.qsprov[data-p="runpod"]').replace('\n', ' ') if page.query_selector('.qsprov[data-p="runpod"]') else ''
+        checks['openrouter_chip'] = page.inner_text('.qsprov[data-p="openrouter"] .qschip') if page.query_selector('.qsprov[data-p="openrouter"] .qschip') else ''
+        checks['runpod_chip'] = page.inner_text('.qsprov[data-p="runpod"] .qschip') if page.query_selector('.qsprov[data-p="runpod"] .qschip') else ''
         # each provider folds away: the name is a button, and clicking it hides that provider's rows
         page.click('.qsprov .qsprov-t')
         page.wait_for_timeout(200)
@@ -66,8 +77,26 @@ def main():
             problems.append(f"no {provider} section")
     if len(checks['subscription_groups']) < 1:
         problems.append('no Subscription group')
-    if len(checks['api_groups']) != 1:
-        problems.append(f"{len(checks['api_groups'])} API groups, expected 1")
+    # one API group per provider that has one: Anthropic, OpenRouter, RunPod
+    if len(checks['api_groups']) != 3:
+        problems.append(f"{len(checks['api_groups'])} API groups, expected 3")
+    if 'OpenRouter' not in checks['providers']:
+        problems.append('no OpenRouter section')
+    if 'RunPod' not in checks['providers']:
+        problems.append('no RunPod section')
+    # A section with a reading shows money; a section without one says so honestly ("not read", "no key").
+    for name, rows, text in (('OpenRouter', checks['openrouter_rows'], checks['openrouter_text']),
+                              ('RunPod', checks['runpod_rows'], checks['runpod_text'])):
+        if not text:
+            continue
+        if rows and not any('$' in r for r in rows):
+            problems.append(f'the {name} section shows rows without a dollar amount')
+        if not rows and 'not read' not in text and 'no API key' not in text:
+            problems.append(f'the {name} section says nothing about its reading')
+    if not checks['openrouter_chip'] and 'not read' not in checks['openrouter_text']:
+        problems.append('the OpenRouter header shows no balance chip')
+    if not checks['runpod_chip'] and 'no API key' not in checks['runpod_text']:
+        problems.append('the RunPod header shows no balance chip')
     if not checks['api_money']:
         problems.append('no dollar amount in the API group')
     if not checks['subscription_percent']:

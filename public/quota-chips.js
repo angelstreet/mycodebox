@@ -1,7 +1,8 @@
 // Top-bar quota chips (owner 2026-12-01): RunPod credit, and "full" for a plan with a used-up window. Pure strings; tested in node.
+import { RUNPOD_LOW_USD } from './quota-level.js';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const usd = (x) => `${x < 0 ? '-' : ''}$${Math.abs(x).toFixed(2)}`;
-export const RUNPOD_LOW_USD = 5;
+export { RUNPOD_LOW_USD };
 
 // Without a key it says "no key" (a known open item until the owner supplies one); '' before the first reading or after a failed first pull
 export function runpodChip(c) {
