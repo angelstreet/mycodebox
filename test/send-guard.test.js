@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shouldRefuse, agentFromArgs, DEFAULT_ACTOR } from '../api-extras.js';
+import { footerInfo } from '../server.js';
 
 // --- shouldRefuse: the pure policy assertAgentPane applies in server.js. ---
 
@@ -328,6 +329,15 @@ test('footerModelOf: finds the Claude footer model line under many subagent line
   assert.equal(footerModelOf(['  Fable 5.2 wk 80%', ...sub, '  ⏵⏵ bypass permissions on']), 'Fable 5.2');
   assert.equal(footerModelOf(['  Opus 5.5 5h 2% wk 0%']), 'Opus 5.5');
   assert.equal(footerModelOf(['Opus 5.5 is the model I use here', 'plain']), null);
+});
+
+test('footerInfo: OpenRouter model paths with multiple segments are captured fully', () => {
+  assert.equal(footerInfo(['  openrouter/nvidia/nemotron-3.5-super-vl:free']).model, 'openrouter/nvidia/nemotron-3.5-super-vl:free');
+  assert.equal(footerInfo(['  openrouter/auto']).model, 'openrouter/auto');
+  assert.equal(footerInfo(['  opencode/deepseek-v4.1-flash-free']).model, 'opencode/deepseek-v4.1-flash-free');
+  assert.equal(footerInfo(['  openrouter/x:free']).model, 'openrouter/x:free');
+  assert.equal(footerInfo(['  nemotron-3.5-super-vl:free']).model, null);
+  assert.equal(footerInfo(['  Opus 5.5 5h 2% wk 0%']).model, 'Opus 5.5');
 });
 
 import { effortOf, taskDocsWritten, timelineOf } from '../conversation.js';
