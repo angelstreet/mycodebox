@@ -1,6 +1,9 @@
 # mycodebox logs, screenshots and Langfuse retention
 
 Review date: 2026-12-02. **Assessment and implementation plan; archiving is not implemented by this document.**
+The [session archive and storage task](tasks/TASK-session-archive-storage.md), created 2026-12-03, consolidates the
+latest **10 TB payload** target, existing MinIO versus R2 comparison, execution steps and implementation acceptance.
+Its current requirements supersede earlier sizing examples here; the dated measurements remain review evidence.
 The requested outcome is to preserve every mycodebox log and original screenshot, with Langfuse as the proposed
 primary store and an independent backup on the storage VM, without automatic expiry. Existing history that has
 already been deleted cannot be promised back.
