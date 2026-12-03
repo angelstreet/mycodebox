@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, quotaHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds } from '../public/usage-view.js';
+import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, quotaHtml, providersHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds } from '../public/usage-view.js';
 
 // The page renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
 const NOW = Date.now();
@@ -110,6 +110,23 @@ test('projects: a share bar per project that adds up to the shown total', () => 
   assert.match(h, /100%/, 'a single project is 100% of the total');
 });
 
+test('providers: rolls up per-model usage by provider', () => {
+  const h = providersHtml(usage(), 'today', [], ui());
+  assert.match(h, /Per Providers/);
+  assert.match(h, /Anthropic/);
+  assert.match(h, /40.0M/);
+});
+
+test('sections are collapsible and remember open state', () => {
+  const closed = agentsHtml(usage(), 'today', [row()], ui({ open: new Set() }));
+  assert.match(closed, /collapsed/);
+  assert.match(closed, /aria-expanded="false"/);
+  const open = agentsHtml(usage(), 'today', [row()], ui());
+  assert.doesNotMatch(open, /collapsed/);
+  assert.match(open, /aria-expanded="true"/);
+  assert.match(open, /Per Models/);
+});
+
 test('sessions: a row per session, live ones are clickable, outliers are flagged', () => {
   const rows = [row({ session: 'dev1' }), row({ session: 'dev2', outlier: '6x the project median per hour' })];
   const h = sessionsHtml(rows, ui(), (n) => n === 'dev1');
@@ -144,7 +161,7 @@ test('quota: a plan per agent with the window, the percentage and the reset', ()
   const reset = Math.floor((NOW + 3600000) / 1000);
   const q = { plans: [{ plan: 'claude', label: 'Claude Max', windows: [{ name: 'week', usedPercent: 88, resetsAt: reset }] }, { plan: 'codex', error: 'login expired' }] };
   const h = quotaHtml(q, { credits: { ok: true, balance: 42 } });
-  assert.match(h, /Quota &amp; pace/);
+  assert.match(h, /Per Quota/);
   assert.match(h, /88%/);
   assert.match(h, /resets/);
   assert.match(h, /login expired, open mcode once/, 'an expired login is explained, not shown as 0%');
