@@ -2425,7 +2425,7 @@ async function ensureUnifiedGatewayPane(name) {
     const prev = history.instances().filter((i) => i.name === name).at(-1);
     const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
     if (opener) await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', opener]);
-  } catch { /* best effort: the tick falls back to the manager */ }
+  } catch (e) { console.error(`[opener] could not record the opener of ${name} on resume:`, e.message); }   // logged, not hidden (suggestion 1)
 }
 async function unifiedStart(name, target) {
   if (target?.mode === 'native' && target.account) {
@@ -3253,7 +3253,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
-  try { await exec(TMUX, ['set-option', '-t', `=${real}:`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'host' */ }   // the opener the tick reads (a dashboard start is the owner)
+  try { await exec(TMUX, ['set-option', '-t', `=${real}:`, '@ghosty_parent', 'owner']); } catch (e) { console.error(`[opener] could not record the opener of ${real}:`, e.message); }   // logged, not hidden: a swallowed failure hid bug-c4485fab (suggestion 1)   // the opener the tick reads (a dashboard start is the owner)
   const createdAt = await tmuxCreated(real);
   await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
@@ -3483,7 +3483,7 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
         const prev = history.instances().filter((i) => i.name === n).at(-1);
         const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
         if (opener) await exec(TMUX, ['set-option', '-t', `=${n}:`, '@ghosty_parent', opener]);
-      } catch { /* best effort: the tick falls back to the manager */ }
+      } catch (e) { console.error(`[opener] could not record the opener of ${n} on resume:`, e.message); }   // logged, not hidden (suggestion 1)
     },
   });
    latest = null;
@@ -4489,7 +4489,7 @@ async function handleHttp(req, res) {
         const name = `login-${m[1]}`.slice(0, 40).replace(/[.:]/g, '_');
         if (await sessionExists(name)) return json(res, 200, { ok: true, name, existing: true });
         await exec(TMUX, ['new-session', '-d', '-s', name, '-c', HOME, '-x', '120', '-y', '40']);
-        try { await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'host' */ }   // an owner helper, not an unowned session
+        try { await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', 'owner']); } catch (e) { console.error(`[opener] could not record the opener of ${name}:`, e.message); }   // logged, not hidden (suggestion 1)   // an owner helper, not an unowned session
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', claudeAccounts.commandFor('claude', m[1])]);
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
         sessionMeta.reset(name); sessionMeta.sync([name]);

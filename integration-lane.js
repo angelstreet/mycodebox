@@ -3708,11 +3708,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         set.add(done);
       });
     },
-    // Only a queued request can be cancelled; a running one is past the point of a clean stop.
+    // A queued request can be cancelled; a running one is past the point of a clean stop. A returned one (nothing merged) can be closed
+    // too, so a redundant one stops asking for an approval or a retry (suggestion 4, 2026-12-03); merged or deployed code never is.
     cancel(id, { by } = {}) {
       const r = reqs.get(id);
       if (!r) throw coded('E_NOT_FOUND', 'no such request');
-      if (r.state !== 'queued') throw coded('E_STATE', `request is ${r.state}: only a queued request can be cancelled`);
+      if (r.state !== 'queued' && r.state !== 'returned') throw coded('E_STATE', `request is ${r.state}: only a queued or returned request can be cancelled`);
       transition(r, 'cancelled', { reason: `cancelled${by ? ` by ${String(by).slice(0, 80)}` : ''}` });
       return view(r);
     },

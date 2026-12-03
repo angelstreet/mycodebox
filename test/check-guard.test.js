@@ -131,12 +131,13 @@ test('a throwaway session never reaches the manager: no feed line, no annotation
     { key: 'deploy:x1:manager-item', title: 'zz-drill: deploy stop', session: 'zz-drill' },
     { key: 'suggestions:zz-drill', title: 'suggestions' },
     { key: 'zz-a+zz-b:overlap', title: 'overlap' },
+    { key: 'unowned:zz-lane-note:1796311853', title: 'zz-lane-note was opened outside the harness' },   // suggestion 2
   ];
   for (const e of events) assert.equal(await feed.record(e), false, e.key);
   assert.deepEqual(annotated, []);
-  for (const key of ['real:asks', 'zz-a+real:overlap', 'zz-drill:bug', 'quota:claude:5h']) assert.equal(await feed.record({ key, title: key, body: key }), true, key);
+  for (const key of ['real:asks', 'zz-a+real:overlap', 'zz-drill:bug', 'quota:claude:5h', 'unowned:ghosty:1796311706']) assert.equal(await feed.record({ key, title: key, body: key }), true, key);
   const rows = await feed.tail({ limit: 20 });
-  assert.deepEqual(rows.map((r) => r.key), ['real:asks', 'zz-a+real:overlap', 'zz-drill:bug', 'quota:claude:5h']);
+  assert.deepEqual(rows.map((r) => r.key), ['real:asks', 'zz-a+real:overlap', 'zz-drill:bug', 'quota:claude:5h', 'unowned:ghosty:1796311706']);
   assert.deepEqual(findUnanswered({ events: rows, now: Date.now() + 20 * 60_000 }).map((s) => s.session), ['real']);
 });
 

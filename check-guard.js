@@ -22,8 +22,9 @@ export function managerSkipEvent(event, env = process.env) {
   return sessions.length > 0 && sessions.every((s) => managerSkip(s, env));
 }
 
-// Keys that name the check first and the session after it ("done-but-failed:<session>"); every other key is "<session>:<kind>".
-const CHECK_FIRST = /^(?:(?:suggestions?|goal-check|done-check|worker-auto-close[d]?)(?:-[\w-]+)?|done-but-failed|time-box|proof-risk|reflection-relay|job:unseen|health:session-closed)$/;
+// Keys that name the check first and the session after it ("done-but-failed:<session>", "unowned:<session>:<tag>"); every other key is "<session>:<kind>".
+// unowned: a throwaway zz- session that agents open with raw tmux for a UI repro or a probe is not the manager's (suggestion 2, 2026-12-03).
+const CHECK_FIRST = /^(?:(?:suggestions?|goal-check|done-check|worker-auto-close[d]?)(?:-[\w-]+)?|done-but-failed|time-box|proof-risk|reflection-relay|job:unseen|health:session-closed|unowned)$/;
 
 // The session(s) a manager event is about. Unknown words are harmless: a name with no known project stays visible.
 export function eventSessions(event) {
