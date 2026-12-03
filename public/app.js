@@ -171,6 +171,7 @@ const normLayout = (x) => ({
   pins: Array.isArray(x?.pins) ? x.pins.filter((n) => typeof n === 'string') : [],
   groups: x?.groups && typeof x.groups === 'object' && !Array.isArray(x.groups) ? { ...x.groups } : {},
   groupNames: Array.isArray(x?.groupNames) ? [...new Set(x.groupNames)] : [],
+  groupOrder: Array.isArray(x?.groupOrder) ? [...new Set(x.groupOrder.filter((n) => typeof n === 'string'))] : [],
   collapsed: Array.isArray(x?.collapsed) ? x.collapsed : [],
   hidden: Array.isArray(x?.hidden) ? [...new Set(x.hidden.filter((n) => typeof n === 'string'))] : [],
   groupBy: x?.groupBy === 'project' ? 'project' : '',
@@ -2254,6 +2255,23 @@ function renderSide() {
 // Sections of the list: Pinned, then each named group, then the rest. Headers show only when a pin or group exists.
 const autoGroupOf = (n) => (state.layout.groupBy === 'project' ? (projectOf(n) || 'no repo') : '');
 const secOfName = (n) => (state.layout.pins.includes(n) ? 'pin' : (state.layout.groups[n] || autoGroupOf(n)) ? `g:${state.layout.groups[n] || autoGroupOf(n)}` : 'other');
+// The group sections of the list, in the order the owner set with the arrows on the header: the saved order first, then the
+// groups that are new (a project that appeared since) by name. Pinned stays on top and the rest stays at the bottom.
+function groupSections() {
+  const L = state.layout;
+  const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups || {})]);
+  const all = [...new Set([...manual, ...(L.groupBy === 'project' ? state.sessions.map((s) => s.name).map(autoGroupOf) : [])])];
+  const saved = (L.groupOrder || []).filter((g) => all.includes(g));
+  const fresh = all.filter((g) => !saved.includes(g)).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+  return [...saved, ...fresh];
+}
+// The arrows of a group header: the first group cannot go up (pinned stays on top), the last cannot go down (the rest stays last).
+function groupMoveState(key, groupNames) {
+  if (!key.startsWith('g:')) return null;
+  const gi = groupNames.indexOf(key.slice(2));
+  if (gi < 0) return null;
+  return { up: gi > 0, down: gi < groupNames.length - 1 };
+}
 function layoutSide() {
   const list = els.sessionList;
   const L = state.layout;
@@ -2266,8 +2284,8 @@ function layoutSide() {
   const visible = new Set(phone ? names.filter((n) => !state.layout.hidden.includes(n)) : visibleSessions().map((s) => s.name));
   const filtered = !phone && anyFilter();
   $('#sideFilterEmpty').classList.toggle('hidden', !names.length || visible.size > 0 || !filtered);
-  const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups)]);
-  const groupNames = [...new Set([...manual, ...(L.groupBy === 'project' ? names.map(autoGroupOf) : [])])].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+  const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups || {})]);
+  const groupNames = groupSections();
   const sections = [];
   if (L.pins.length) sections.push({ key: 'pin', title: 'Pinned' });
   for (const g of groupNames) sections.push({ key: `g:${g}`, title: g, group: manual.has(g) ? g : '' });
@@ -2292,12 +2310,16 @@ function layoutSide() {
       if (!h) {
         h = hdrs[p.hdr.key] = document.createElement('li');
         h.className = 'grp'; h.dataset.sec = p.hdr.key;
-        h.innerHTML = `<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
+        // the arrows move the group section up or down (owner 2026-12-03); only a group has them, pinned stays on top
+        const move = p.hdr.key.startsWith('g:') ? `<span class="gmove"><button class="gup" aria-label="Move group up" title="Move this group up">${icon('chevron-up', 12)}</button><button class="gdn" aria-label="Move group down" title="Move this group down">${icon('chevron-down', 12)}</button></span>` : '';
+        h.innerHTML = `<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${move}${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
       }
       h.querySelector('.gt').textContent = p.hdr.title;
       h.querySelector('.gc').textContent = String(p.count);
       h.title = String(p.count).includes('/') ? 'a filter is hiding some sessions' : '';
       h.querySelector('.uch').classList.toggle('on', !L.collapsed.includes(p.hdr.key));
+      const mv = groupMoveState(p.hdr.key, groupNames);      // the first group cannot go up, the last cannot go down
+      if (mv) { h.querySelector('.gup').disabled = !mv.up; h.querySelector('.gdn').disabled = !mv.down; }
       place(h);
     } else {
       const row = rows.get(p.name);
@@ -2362,18 +2384,33 @@ function wireSideDnd() {
     drag = null; clear();
     moveInSidebar(name, li, before);
   });
-  // headers: tap = fold / unfold, x = remove the group
+  // headers: tap = fold / unfold, x = remove the group, the arrows = move the group up or down
   list.addEventListener('click', (e) => {
     const h = e.target.closest('li.grp');
     if (!h) return;
     const key = h.dataset.sec, L = state.layout;
+    if (e.target.closest('.gup, .gdn')) {
+      moveGroup(key.slice(2), e.target.closest('.gup') ? -1 : 1);
+      return;                                     // the click on an arrow never folds the section
+    }
     if (e.target.closest('.gx')) {
       const g = key.slice(2);
       for (const [n, v] of Object.entries(L.groups)) if (v === g) delete L.groups[n];
       L.groupNames = L.groupNames.filter((x) => x !== g); L.collapsed = L.collapsed.filter((k) => k !== key);
+      L.groupOrder = (L.groupOrder || []).filter((x) => x !== g);   // the removed group leaves the saved order too
     } else L.collapsed = L.collapsed.includes(key) ? L.collapsed.filter((k) => k !== key) : [...L.collapsed, key];
     saveLayout(); layoutSide();
   });
+}
+// Move a group section up or down in the list (owner 2026-12-03): the pinned section stays on top, the rest stays at the bottom.
+function moveGroup(name, dir) {
+  const L = state.layout;
+  const names = groupSections();
+  const i = names.indexOf(name), j = i + dir;
+  if (i < 0 || j < 0 || j >= names.length) return;
+  names.splice(j, 0, names.splice(i, 1)[0]);
+  L.groupOrder = names;
+  saveLayout(); layoutSide();
 }
 function openNewGroup() {
   openSheet('New group', ({ body, foot, close }) => {

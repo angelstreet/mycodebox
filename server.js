@@ -100,7 +100,7 @@
 //                                 at 90 % used, starting new work is refused with 409 and the reason code `disk_low`
 //   GET  /api/dirs              → candidate working dirs (repos / worktrees / pane cwds)
 //   GET  /api/new-session/models → model choices per agent for the New session dialog
-//   GET|PUT /api/layout         → the session list's order / pins / groups ({order,pins,groups,groupNames,collapsed}); PUT merges the keys it carries
+//   GET|PUT /api/layout         → the session list's order / pins / groups ({order,pins,groups,groupNames,groupOrder,collapsed}); PUT merges the keys it carries
 //   POST /api/send-many         → {sessions:[...], keys|key} fan-out send
 //   GET  /api/v2/tasks, /api/v2/tasks/:id → V2 task board (orchestration/http.js); GHOSTY_V2=1 only, else 404 and nothing is built
 //   POST /api/v2/tasks          → create a task (run by the goal loop, orchestration/v2-runtime.js); POST /api/v2/tasks/:id/cancel | approve | deny

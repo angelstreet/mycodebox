@@ -2100,6 +2100,15 @@ body.side-docked #tabs{ display:none; }
 .session-list li.grp:hover .gx{ opacity:1; }
 /* touch: the invisible x still took taps and removed the group unasked, and a tap's sticky hover showed it (owner 2026-12-01) */
 @media (hover:none){ .session-list li.grp .gx{ display:none; } }
+/* the arrows that move a group up or down (owner 2026-12-03): they sit at the right of the header, shown on hover.
+   The phone layout has no hover and no room for them, so they are not there (the order is set on the desktop). */
+.session-list li.grp .gmove{ display:inline-flex; gap:1px; opacity:0; }
+.session-list li.grp:hover .gmove{ opacity:1; }
+.session-list li.grp:focus-within .gmove{ opacity:1; }   /* the keyboard reaches the arrows too */
+.session-list li.grp .gmove button{ background:transparent; border:0; color:var(--ink-3); padding:2px; display:inline-flex; cursor:pointer; }
+.session-list li.grp .gmove button:hover:not(:disabled){ color:var(--ink); }
+.session-list li.grp .gmove button:disabled{ opacity:.3; cursor:default; }
+@media (max-width: 720px), (hover: none) and (pointer: coarse){ .session-list li.grp .gmove{ display:none; } }
 .session-list li .edit.pin{ opacity:0; } .session-list li:hover .edit.pin{ opacity:1; }
 .session-list li.pinned .edit.pin{ opacity:1; color:var(--accent); }
 .session-list li[draggable="true"]{ cursor:grab; }
