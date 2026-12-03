@@ -5806,10 +5806,15 @@ function openNewSession() {
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
     // a phone hides the prefix: one line. OpenCode's free ids are long: the model's first two words, the full id in the tooltip
     const modelLabel = (m) => (m.endsWith(':free') ? escapeHtml(m.slice(m.indexOf('/') + 1, -5).split('-').slice(0, 2).join('-')) : escapeHtml(m).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>'));
-    const drawModels = () => {
+    const currentModels = () => {   // the model chip list honoring the free-only toggle
       const c = catalog[agent] || { models: [] };
-      const list = agent === 'opencode' ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
+      return agent === 'opencode' ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
+    };
+    const drawModels = () => {
+      const list = currentModels();
       const cur = modelOf(agent, list);
+      // keep the stored selection inside the currently shown list
+      if (!list.includes(models[agent])) models[agent] = cur;
       modelSeg.innerHTML = list.map((m) => `<button data-m="${escapeHtml(m)}" title="${escapeHtml(m)}" class="${m === cur ? 'on' : ''}">${modelLabel(m)}</button>`).join('');
       modelSeg.classList.toggle('hidden', !list.length);
     };
@@ -5907,7 +5912,7 @@ function openNewSession() {
       if (a !== 'go') return;
       if (uploading) { toast('a file is still uploading — wait a moment'); return; }
       let name = safeName(nameIn.value);
-      const cwd = cwdIn.value.trim(), model = modelOf(agent), prompt = promptIn.value.trim();
+      const cwd = cwdIn.value.trim(), model = modelOf(agent, currentModels()), prompt = promptIn.value.trim();
       if (!name && !prompt) { toast('name required'); return; }
       if (!cwd) { toast('pick a project'); return; }
       const go = foot.querySelector('#nsGo');
