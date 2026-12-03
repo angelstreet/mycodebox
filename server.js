@@ -2405,6 +2405,28 @@ function unifiedArg(args, flag) {
   const m = new RegExp(`(?:^|\\s)${flag}(?:=|\\s+)([A-Za-z0-9._\\[\\]/-]+)`).exec(String(args || ''));
   return m ? m[1] : null;
 }
+async function ensureUnifiedGatewayPane(name) {
+  const parked = await parking.get(name);
+  if (!parked?.cwd) throw httpError(409, 'the gateway source was not parked; refusing to create a replacement pane');
+  if (!(await sessionExists(name))) {
+    let cwd = parked.cwd;
+    if (!existsSync(cwd)) {
+      const restored = await restoreGoneCwd(cwd, HOME, { exists: existsSync, run: (c, a) => exec(c, a, { timeout: 30000 }), mkdir });
+      if (restored) cwd = restored;
+    }
+    cwd = await sessionDirectory(cwd, HOME);
+    await exec(TMUX, ['new-session', '-d', '-s', name, '-c', cwd, '-x', '120', '-y', '40']);
+  }
+  sessionMeta.reset(name);
+  sessionMeta.sync([name]);
+  if (parked.priority) sessionMeta.set(name, { priority: parked.priority });
+  // Match native resume: recreate the opener marker from the last recorded instance so the manager does not adopt it.
+  try {
+    const prev = history.instances().filter((i) => i.name === name).at(-1);
+    const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
+    if (opener) await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', opener]);
+  } catch { /* best effort: the tick falls back to the manager */ }
+}
 async function unifiedStart(name, target) {
   if (target?.mode === 'native' && target.account) {
     const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
@@ -2416,9 +2438,9 @@ async function unifiedStart(name, target) {
     const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
     if (!model) throw httpError(400, 'the gateway seat has no model to launch');
     const cmd = buildGatewayLaunchCommand({ executor: seat.executor, baseUrl: seat.baseUrl || 'http://127.0.0.1:18765', model, effort: target.effort, claudeCommand: AGENT_CMDS.claude });
+    await ensureUnifiedGatewayPane(name);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
-    sessionMeta.reset(name); sessionMeta.sync([name]);
     latest = null;
     return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
   }
@@ -2431,9 +2453,9 @@ async function unifiedStart(name, target) {
     writeFileSync(settingsFile, JSON.stringify({ apiKeyHelper: `cat ${JSON.stringify(keyFile)}` }, null, 2), { mode: 0o600 });
     const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
     const cmd = `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR ${AGENT_CMDS.claude} --settings ${JSON.stringify(settingsFile)}${model ? ` --model ${model}` : ''}${target.effort ? ` --effort ${target.effort}` : ''}`;
+    await ensureUnifiedGatewayPane(name);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
-    sessionMeta.reset(name); sessionMeta.sync([name]);
     latest = null;
     return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
   }
@@ -2446,9 +2468,9 @@ async function unifiedStart(name, target) {
     const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
     if (!model) throw httpError(400, 'the compatible API seat has no model to launch');
     const cmd = buildGatewayLaunchCommand({ executor: seat.executor, baseUrl: seat.baseUrl, model, effort: target.effort, claudeCommand: AGENT_CMDS.claude, keyFile });
+    await ensureUnifiedGatewayPane(name);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
-    sessionMeta.reset(name); sessionMeta.sync([name]);
     latest = null;
     return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
   }
