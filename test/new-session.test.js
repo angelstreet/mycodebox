@@ -43,13 +43,13 @@ test('OpenRouter exposes four free and three paid coding models and rejects anyt
 
 test('codex models: listed ones only, configured default first', () => {
   const cache = { models: [{ slug: 'gpt-6.1-sol', visibility: 'list' }, { slug: 'gpt-reserve', visibility: 'hide' }, { slug: 'gpt-5.6-luna', visibility: 'list' }] };
-  assert.deepEqual(codexModels(cache, 'model = "gpt-5.6-luna"\n'), { models: ['gpt-6.1-sol', 'gpt-5.6-luna'], default: 'gpt-6.1-sol' });
-  // gpt-6.1-sol is the preselected one when the CLI lists it, and at most 4 models are offered
+  assert.deepEqual(codexModels(cache, 'model = "gpt-5.6-luna"\n'), { models: ['gpt-6.1-sol', 'gpt-6-luna', 'gpt-5.6-luna'], default: 'gpt-6.1-sol' });
+  // gpt-6.1-sol is the preselected one when the CLI lists it, and at most 5 models are offered
   const many = { models: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-reserve'].map((slug) => ({ slug, visibility: 'list' })) };
-  assert.deepEqual(codexModels(many, 'model = "gpt-5.6-luna"\n'), { models: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-5.6-sol', 'gpt-reserve'], default: 'gpt-6.1-sol' });
-  assert.deepEqual(codexModels(null, ''), { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' });
+  assert.deepEqual(codexModels(many, 'model = "gpt-5.6-luna"\n'), { models: ['gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.1-terra', 'gpt-5.6-sol', 'gpt-reserve'], default: 'gpt-6.1-sol' });
+  assert.deepEqual(codexModels(null, ''), { models: ['gpt-6.1-sol', 'gpt-6-luna'], default: 'gpt-6.1-sol' });
   const listed = { models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol'].map((slug) => ({ slug, visibility: 'list' })) };
-  assert.deepEqual(codexModels(listed, ''), { models: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra'], default: 'gpt-6.1-sol' });
+  assert.deepEqual(codexModels(listed, ''), { models: ['gpt-6.1-sol', 'gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra'], default: 'gpt-6.1-sol' });
 });
 
 test('a Mac Claude worktree reports its repo as the project', () => {

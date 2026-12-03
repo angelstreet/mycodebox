@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
 
 test('the free box reads "free" and starts unticked', () => {
   assert.match(app, /<label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free<\/label>/);
@@ -13,7 +14,17 @@ test('the free box reads "free" and starts unticked', () => {
 
 test('ticked keeps only free models and unticked keeps only paid models for OpenCode and OpenRouter', () => {
   assert.match(app, /\(agent === 'opencode' \|\| agent === 'openrouter'\) \? c\.models\.filter\(\(m\) => m\.endsWith\(':free'\) === freeOnly\) : c\.models/);
-  assert.match(app, /<select class="nsmodel" id="nsModel" aria-label="Model"><\/select>/);
+  assert.match(app, /id="nsModelBtn"/);
+});
+
+// The model dropdown opens downwards for every agent (owner 2026-12-03): a native <select> is not used, the browser
+// opened its popup upwards, over the top bar, so the list was not in the same place from one agent to the next.
+test('the model list is a dropdown that opens downwards, under the button', () => {
+  assert.doesNotMatch(app, /<select class="nsmodel"/);
+  assert.match(app, /class="ucombo nsmodels"><button type="button" class="nsmodel" id="nsModelBtn"[^>]*>/);
+  assert.match(app, /<div class="ucpanel hidden" id="nsModelPanel" role="listbox"/);
+  assert.match(css, /\.newsess \.nsmodels \.ucpanel\{[^}]*top:calc\(100% \+ 4px\)/);
+  assert.doesNotMatch(css, /\.newsess \.nsmodels \.ucpanel\{[^}]*bottom:/);
 });
 
 test('new sessions show OpenRouter and do not expose a priority control', () => {
@@ -26,6 +37,6 @@ test('new sessions show OpenRouter and do not expose a priority control', () => 
   assert.doesNotMatch(app, /id="nsPrio"/);
   assert.doesNotMatch(app, /class="nsmodellabel"/);
   assert.match(app, /class="nsprojectrow"/);
-  assert.match(app, /class="nsmodelrow"><select class="nsmodel"[^>]*><\/select>\s*<label class="nsfree"/);
+  assert.match(app, /class="nsmodelrow"><div class="ucombo nsmodels">[\s\S]*?<label class="nsfree"/);
   assert.match(app, /body: JSON\.stringify\(\{ name, agent, cwd, priority,/);
 });

@@ -1,5 +1,9 @@
 # TASK-284 — Unified Claude Code seats: handover (2026-12-03, evening)
 
+**Status: done (owner, 2026-12-03, 23:15 Paris time).** The owner started sessions from the dashboard and confirmed
+"it works now ... task is done". Every new session starts on Claude Code, including OpenRouter (nine seats, see
+[UNIFIED-CLAUDE-CODE.md](UNIFIED-CLAUDE-CODE.md)). The items under "Remaining work" are follow-ups, not blockers.
+
 Plan: [TASK-284](tasks/TASK-284-unified-claude-code-plan.md). Design: [UNIFIED-CLAUDE-CODE.md](UNIFIED-CLAUDE-CODE.md),
 bridge: [UNIFIED-GATEWAY.md](UNIFIED-GATEWAY.md). Owner of this handover from 2026-12-03 evening: the session the owner
 asked to "take ownership" of it. Owner direction (2026-12-03): finish the implementation first; who runs the Section 8
@@ -13,7 +17,7 @@ Codex and OpenCode Go. The feature is opt-in in code; the live registry turns it
 Next workstream: [TASK-286](tasks/TASK-286-auto-router.md), the auto router (a short Sonnet call picks the seat, model
 and effort for every new session from the prompt and the live quota). A session that resumes TASK-284 continues there.
 
-## Seats: all eight are wired
+## Seats: all nine are wired
 
 | Seat | How it runs | Builder live evidence (2026-12-03) |
 |---|---|---|
@@ -25,6 +29,10 @@ and effort for every new session from the prompt and the live quota). A session 
 | MiniMax subscription | `mcode` login via apiKeyHelper | Deployed (`dd9e3fea6a0c`) and enabled. A dashboard session moved onto it (move committed, revision 1); after the dashboard restart it answered on `MiniMax-M4` and wrote `out.txt` from `fact.txt` (3 Dec, 21:20 Paris time). |
 | Codex | local bridge | Response and file round trip passed on `gpt-6-sol`. |
 | OpenCode Go | local bridge | Response and file round trip passed on `opencode-go/deepseek-v4.1-flash`. |
+| OpenRouter | API key (`~/.config/anthropic/openrouter.key`), metered | Dashboard start opened Claude Code on the seat; the free Nemotron model (now the default) answered. Paid models need OpenRouter credit (balance was negative on 3 Dec). |
+
+New sessions: picking Codex, MiniMax, OpenCode or OpenRouter in the dialog or in `cbsession` starts Claude Code on
+that provider's seat (owner 2026-12-03). `legacyAgent: true` / `CBSESSION_LEGACY_PROVIDER=1` keeps the old CLI.
 
 One throwaway session completed the chain B → C → API A → Codex → OpenCode Go → B (earlier continuation).
 
@@ -37,8 +45,9 @@ token has expired, runs one tiny `mcode exec` so mcode refreshes its own login. 
 5 minutes and on a 401. A local header capture showed that only the helper's token is sent, never the Claude login.
 If mcode is signed out, the seat shows blocked with "run `mcode login`".
 
-## Remaining work
+## Remaining work (follow-ups after done)
 
+0. **OpenRouter credit**: paid OpenRouter models answer only after a top-up (owner's call); free models work.
 1. **API B credit**: a live API B response needs the angelstreet org funded (owner's call; not needed for integration).
 2. **Quota**: repeat the short live checks of seats A and C after their resets (dates above).
 3. **UI evidence**: deployed desktop/phone screenshots of the seat selector and the automatic graphical review.

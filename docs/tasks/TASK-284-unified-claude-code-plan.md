@@ -1,6 +1,7 @@
 # TASK-284 — Unified Claude Code sessions: implementation and independent acceptance plan
 
-Status: implementation handoff, 2026-12-03. This document changes no runtime behavior.
+Status: done, accepted by the owner on 2026-12-03 after live dashboard starts (see the
+[handover](../UNIFIED-CLAUDE-CODE-HANDOVER.md) for evidence and follow-ups). Originally an implementation handoff.
 The owner requested a dedicated plan for a builder and testing by a different agent.
 Creating this plan does not authorize implementation, account login, paid probes or provider migration now.
 

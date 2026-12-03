@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { buildSpeed, callOf, appendSpeedLog, speedLogRecord, SPEED_UNIT, MIN_OUTPUT } from '../usage/speed.js';
 import { buildSummary, codexReader, minimaxEnds, minimaxSessionId, openCodeGenMs } from '../usage/ingest.js';
-import { speedRows } from '../public/usage.js';
+import { speedRows, speedByDay } from '../public/usage.js';
 import { speedHtml } from '../public/usage-view.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -43,6 +43,8 @@ test('buildSpeed: output tokens over the call time, never the context (cache / i
   assert.equal(s.byAgent.minimax.avg, 40);
   assert.equal(s.byModel.m1.agent, 'claude');
   assert.equal(s.byModel.m2.agent, 'minimax');
+  const mixed = buildSpeed([...RECS, call('e', 'm1', 'minimax', NOW - 600e3, 900, 10000)], NOW, 14);
+  assert.deepEqual(mixed.byModel.m1.agents, ['claude', 'minimax'], 'a model run under two agents names both, busiest first');
 });
 
 test('buildSpeed: today, the window, and the per-day history', () => {
@@ -122,9 +124,25 @@ test('the usage page shows the output speed table, and says so when the tailer i
   const html = speedHtml(buildSummary(RECS, NOW, 14), '14d', {});
   assert.match(html, /Output speed/);
   assert.match(html, /<b>m1<\/b>/, 'the models are listed');
-  assert.match(html, /Anthropic/, 'the provider is named');
+  assert.match(html, /Agents/, 'grouped by agent, not by model maker');
+  assert.match(html, /via claude/, 'a model row names the agent that ran it');
   assert.match(html, /per API call/);
   assert.match(speedHtml({}, '14d', {}), /needs the updated ghosty-usage tailer/);
+});
+
+test('speedByDay: the per-day speed of the page, per provider and per model', () => {
+  const s = buildSummary(RECS, NOW, 14);
+  const byDay = speedByDay(s);
+  // 2026-10-03: claude wrote 3500 tokens in 30 s (117 tok/s), minimax 400 in 10 s (40 tok/s)
+  assert.equal(byDay['2026-10-03'].byAgent.claude.avg, 117, 'the pooled speed of the day');
+  assert.equal(byDay['2026-10-03'].byModel.m1.avg, 117);
+  assert.equal(byDay['2026-10-03'].byAgent.minimax.avg, 40);
+  assert.equal(byDay['2026-10-03'].overall.avg, 98, 'every call of the day together');
+  assert.equal(byDay['2026-10-01'].byAgent.claude.avg, 400, 'the other day has its own average');
+  assert.equal(byDay['2026-10-03'].byAgent.claude.calls, 3);
+  // an older summary (the speed of every token over active time) has no per-day block
+  assert.equal(speedByDay({}), null);
+  assert.equal(speedByDay({ speed: { unit: 'tok/s', byAgent: {} } }), null);
 });
 
 test('the speed log: one line per write, kept above its size cap', async () => {
