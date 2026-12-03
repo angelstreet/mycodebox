@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Usage, simplified — mycodebox mockup</title>
+<style>
+:root{color-scheme:dark;--bg:#191919;--bg-2:#1f1f1f;--bg-3:#2b2b2a;--line:#3a3a38;--ink:#e8e6e1;--dim:#9a978f;--accent:#e89a4a;--ok:#6ed1a0;--warn:#f5b942;--crit:#ef6a52}
+*{box-sizing:border-box}
+body{margin:0;padding:20px 16px 48px;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:860px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}
+.sub{color:var(--dim);margin:0 0 22px;font-size:13px}
+h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);margin:26px 0 8px;display:flex;gap:10px;align-items:baseline}
+h2 span{text-transform:none;letter-spacing:0;font-weight:400;font-size:12px}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--bg-2)}
+table{border-collapse:collapse;width:100%;min-width:0}
+th,td{padding:10px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child th,tr:last-child td{border-bottom:0}
+thead th{font-size:12px;font-weight:600;color:var(--dim);background:var(--bg-3)}
+tbody th{font-weight:600}
+tbody th small{display:block;font-weight:400;color:var(--dim);font-size:12px}
+.cell{min-width:0}
+.cell b{font-variant-numeric:tabular-nums}
+.bar{height:5px;border-radius:3px;background:var(--bg-3);margin:5px 0 3px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px}
+.ok i{background:var(--ok)}.warn i{background:var(--warn)}.crit i{background:var(--crit)}
+.ok b{color:var(--ok)}.warn b{color:var(--warn)}.crit b{color:var(--crit)}
+.rs{font-size:11.5px;color:var(--dim)}
+.na{color:var(--dim)}
+.num{font-variant-numeric:tabular-nums;font-weight:600}
+.num small{display:block;font-weight:400;color:var(--dim);font-size:11.5px}
+.foot{font-size:12px;color:var(--dim);margin:8px 2px 0}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--dim)}
+.dot.on{background:var(--ok)}.dot.out{background:var(--crit)}
+</style>
+<main>
+<h1>Usage</h1>
+<p class="sub">Mockup · sample numbers · read 3 Dec 15:02</p>
+
+<h2>Subscriptions <span>used per window, reset under each bar</span></h2>
+<div class="scroll"><table>
+<thead><tr><th>Subscription</th><th>5h</th><th>Week</th><th>Month</th></tr></thead>
+<tbody>
+<tr><th scope="row"><i class="dot on"></i>Claude account 1<small>Max · 200 EUR</small></th>
+ <td class="cell ok"><b>42%</b><div class="bar"><i style="width:42%"></i></div><div class="rs">resets 18:00</div></td>
+ <td class="cell warn"><b>71%</b><div class="bar"><i style="width:71%"></i></div><div class="rs">resets Mon</div></td>
+ <td class="na">—</td></tr>
+<tr><th scope="row"><i class="dot out"></i>Claude account 2<small>Max · 200 EUR</small></th>
+ <td class="cell crit"><b>100%</b><div class="bar"><i style="width:100%"></i></div><div class="rs">resets 16:40</div></td>
+ <td class="cell crit"><b>93%</b><div class="bar"><i style="width:93%"></i></div><div class="rs">resets Sun</div></td>
+ <td class="na">—</td></tr>
+<tr><th scope="row"><i class="dot on"></i>OpenCode Go<small>10 EUR</small></th>
+ <td class="cell ok"><b>18%</b><div class="bar"><i style="width:18%"></i></div><div class="rs">resets 17:30</div></td>
+ <td class="cell ok"><b>35%</b><div class="bar"><i style="width:35%"></i></div><div class="rs">resets Sat</div></td>
+ <td class="cell ok"><b>52%</b><div class="bar"><i style="width:52%"></i></div><div class="rs">resets 1 Jan</div></td></tr>
+<tr><th scope="row"><i class="dot on"></i>ChatGPT Plus<small>20 EUR</small></th>
+ <td class="cell ok"><b>9%</b><div class="bar"><i style="width:9%"></i></div><div class="rs">resets 19:10</div></td>
+ <td class="cell ok"><b>27%</b><div class="bar"><i style="width:27%"></i></div><div class="rs">resets Fri</div></td>
+ <td class="na">—</td></tr>
+<tr><th scope="row"><i class="dot on"></i>MiniMax<small>40 EUR</small></th>
+ <td class="cell ok"><b>31%</b><div class="bar"><i style="width:31%"></i></div><div class="rs">resets 17:55</div></td>
+ <td class="na">—</td><td class="na">—</td></tr>
+</tbody></table></div>
+<p class="foot">One table, one set of columns. — means the plan has no such window.</p>
+
+<h2>Pay as you go <span>no plan: what is left, and what was used</span></h2>
+<div class="scroll"><table>
+<thead><tr><th>Account</th><th>Left</th><th>Used this month</th></tr></thead>
+<tbody>
+<tr><th scope="row">Claude account 1<small>API</small></th><td class="num">$42.10</td><td class="num">$7.90<small>1.8M tokens</small></td></tr>
+<tr><th scope="row">Claude account 2<small>API</small></th><td class="num">$3.35</td><td class="num">$46.65<small>11.2M tokens</small></td></tr>
+<tr><th scope="row">RunPod</th><td class="num">$18.60</td><td class="na">—</td></tr>
+<tr><th scope="row">OpenRouter</th><td class="num">$1.80</td><td class="num">$8.20</td></tr>
+</tbody></table></div>
+<p class="foot">RunPod shows only what is left. OpenRouter shows credit left and what was spent.</p>
+</main>
+</html>
