@@ -33,7 +33,114 @@ const within = (child, parent) => child === parent || child.startsWith(parent + 
 const git = (cwd, ...a) => { try { return execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20 }).trim(); } catch { return null; } };
 const du = (p) => { try { return Number(execFileSync('du', ['-sb', p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split('\t')[0]); } catch { return 0; } };
 
+// Delete the rows older than the policy age in the named tables. This is the retention step's apply path: it only runs
+// when the policy says apply:true (the owner has to say yes), and never on the live database until then.
+// -> { deleted, tables: [{ table, deleted }] } | { skipped } | { error }
+export async function sqliteDeleteOlder(file, { tables = [], minAgeDays = 30, now = Date.now() } = {}) {
+  const cut = now - minAgeDays * 864e5;
+  const r = await withDb(file, (db) => {
+    const out = [];
+    db.exec('BEGIN');
+    try {
+      for (const t of tables) {
+        const col = t.timeColumn || 'created_at_ms';
+        try {
+          const res = db.prepare(`DELETE FROM "${t.table}" WHERE "${col}" < ?`).run(cut);
+          out.push({ table: t.table, deleted: Number(res?.changes || 0) });
+        } catch (e) { out.push({ table: t.table, error: String(e.message).split('\n')[0] }); }
+      }
+      db.exec('COMMIT');
+    } catch (e) { try { db.exec('ROLLBACK'); } catch { /* nothing to roll back */ } throw e; }
+    return { tables: out };
+  });
+  if (r.skipped || r.error) return r;
+  return { deleted: r.tables.reduce((n, t) => n + (t.deleted || 0), 0), tables: r.tables };
+}
+
+// The policy's sqlite entries -> the items the plan holds. The checkpoint item frees the write-ahead log; the retention
+// item is a dry run unless the policy allows the delete.
+export async function planSqlite(policy, { now = Date.now() } = {}) {
+  const items = [], skipped = [];
+  for (const s of policy.sqlite || []) {
+    const file = expand(s.file);
+    if (!fs.existsSync(file)) { skipped.push({ step: 'sqlite', path: file, why: 'no such file' }); continue; }
+    const wal = fileBytes(walPath(file));
+    if (s.checkpoint && wal > 0) items.push({ step: 'sqlite', path: file, bytes: wal, why: `write-ahead log ${MB(wal)} not checkpointed` });
+    const ret = s.retention;
+    if (ret?.tables?.length) {
+      const age = ret.minAgeDays ?? 30;
+      const est = await sqliteRetention(file, { tables: ret.tables, minAgeDays: age, now });
+      if (est.skipped) skipped.push({ step: 'sqlite-retention', path: file, why: est.skipped });
+      else if (est.error) skipped.push({ step: 'sqlite-retention', path: file, why: est.error });
+      else if (est.rows > 0) {
+        items.push({ step: 'sqlite-retention', path: file, bytes: est.bytes, rows: est.rows, dryRun: ret.apply !== true,
+          why: `${est.rows} rows older than ${age} d in ${est.tables.map((t) => t.table).join(', ')}${ret.apply === true ? '' : ' (dry run: not deleted, the owner has not said yes)'}` });
+      }
+    }
+  }
+  return { items, skipped };
+}
+
 export function loadPolicy(file = path.join(HERE, 'disk-cleanup-policy.json')) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+
+// The MiniMax Code runtime's own SQLite state (TASK-287, owner + manager 2026-12-03). Two steps, both in the policy:
+//   - checkpoint: PRAGMA wal_checkpoint(TRUNCATE) moves the write-ahead log into the database and empties it. It deletes
+//     nothing, and SQLite answers BUSY instead of waiting forever when a reader holds the log.
+//   - retention: rows older than N days in the named tables (the runtime keeps every transcript twice: the session file
+//     and the row). DELETED only when the policy says apply:true; until the owner says yes, the step counts the rows and
+//     reports what it would reclaim, and deletes nothing.
+export const SQLITE_STEPS = ['sqlite', 'sqlite-retention'];
+const WAL_SUFFIX = '-wal';
+
+const walPath = (file) => `${file}${WAL_SUFFIX}`;
+const fileBytes = (p) => { try { return fs.statSync(p).size; } catch { return 0; } };
+
+// Open the database, run one statement, close. node:sqlite needs Node 22.5+; an older runtime reports the step as skipped.
+async function withDb(file, fn) {
+  let DatabaseSync;
+  try { ({ DatabaseSync } = await import('node:sqlite')); } catch (e) { return { skipped: `node:sqlite unavailable (${e.message})` }; }
+  let db;
+  try { db = new DatabaseSync(file); } catch (e) { return { error: `cannot open ${file}: ${e.message}` }; }
+  try { return await fn(db); } finally { try { db.close(); } catch { /* already closed */ } }
+}
+
+// Move the write-ahead log into the database and empty it. Nothing is deleted.
+// -> { ok, before, after, reclaimed, busy? }
+export async function sqliteCheckpoint(file, { timeoutMs = 5000 } = {}) {
+  const before = fileBytes(walPath(file));
+  const r = await withDb(file, (db) => {
+    db.exec(`PRAGMA busy_timeout = ${timeoutMs}`);
+    const row = db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+    return { row: row ? Object.values(row) : null };
+  });
+  if (r.skipped || r.error) return { ...r, before, after: fileBytes(walPath(file)) };
+  const after = fileBytes(walPath(file));
+  const busy = Array.isArray(r.row) && Number(r.row[0]) === 1;   // 1 = busy: a reader held the log, nothing was moved
+  return { ok: !busy, before, after, reclaimed: Math.max(0, before - after), busy, row: r.row };
+}
+
+// How much the named tables would give back if their rows older than minAgeDays were deleted. Nothing is deleted here.
+// -> { rows, bytes, tables: [{ table, rows, bytes }] } | { skipped } | { error }
+export async function sqliteRetention(file, { tables = [], minAgeDays = 30, now = Date.now() } = {}) {
+  if (!tables.length) return { rows: 0, bytes: 0, tables: [] };
+  const cut = now - minAgeDays * 864e5;
+  const r = await withDb(file, (db) => {
+    const out = [];
+    for (const t of tables) {
+      const col = t.timeColumn || 'created_at_ms';
+      const bytesExpr = (t.bytes || []).map((c) => `COALESCE(LENGTH("${c}"),0)`).join(' + ') || '0';
+      try {
+        const row = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(${bytesExpr}),0) AS b FROM "${t.table}" WHERE "${col}" < ?`).get(cut);
+        out.push({ table: t.table, rows: Number(row?.n || 0), bytes: Number(row?.b || 0) });
+      } catch (e) { out.push({ table: t.table, error: String(e.message).split('\n')[0] }); }
+    }
+    return { tables: out };
+  });
+  if (r.skipped || r.error) return r;
+  const rows = r.tables.reduce((n, t) => n + (t.rows || 0), 0);
+  const bytes = r.tables.reduce((n, t) => n + (t.bytes || 0), 0);
+  return { rows, bytes, tables: r.tables };
+}
 
 // The owner's switch. Anything but an explicit true is a dry run.
 export function isLive(state = stateDir()) {
@@ -174,6 +281,7 @@ export async function planCleanup({ policy = loadPolicy(), state = stateDir(), n
   if (policy.tmp) add(planTmp({ ...policy.tmp, dir: expand(policy.tmp.dir), state, home, now }));
   if (policy.trash) { const dir = expand(policy.trash.dir); add(planTrash({ ...policy.trash, dir, now, used: usedNames(path.join(dir, 'files')) })); }
   for (const t of policy.taskLogs || []) { const dir = expand(t.dir); add(planTaskLogs({ ...t, dir, now, used: usedNames(dir) })); }
+  if (policy.sqlite) add(await planSqlite(policy, { now }));
   return { items, skipped, repos, fetchFailed, planned, sessionsOk: p.sessionsOk, cwds, refs };
 }
 
@@ -221,6 +329,22 @@ export async function runCleanup({ live = false, ...opts } = {}) {
         } else if (i.step === 'trash') { fs.rmSync(i.path, { recursive: true, force: true }); fs.rmSync(i.info, { force: true }); }
         else if (i.step === 'tasklogs') { for (const x of i.paths) fs.rmSync(x, { recursive: true, force: true }); }
         else if (i.step === 'log') i.bytes = truncateLog(i.path, i.keepBytes);
+        else if (i.step === 'sqlite') {
+          const r = await sqliteCheckpoint(i.path);
+          if (r.skipped) throw new Error(r.skipped);
+          if (r.error) throw new Error(r.error);
+          if (r.busy) throw new Error('a reader holds the write-ahead log: busy, nothing was moved');
+          i.bytes = r.reclaimed;
+        }
+        else if (i.step === 'sqlite-retention') {
+          if (i.dryRun) throw new Error('dry run only: the owner has not approved deleting stored history');
+          const s = opts.policy?.sqlite?.find((x) => expand(x.file) === i.path);
+          const ret = s?.retention || {};
+          const r = await sqliteDeleteOlder(i.path, { tables: ret.tables || [], minAgeDays: ret.minAgeDays ?? 30, now: Date.now() });
+          if (r.skipped) throw new Error(r.skipped);
+          if (r.error) throw new Error(r.error);
+          i.rows = r.deleted;
+        }
         else if (i.step === 'lane') {
           const c = git(i.path, 'rev-parse', '--git-common-dir');
           if (!c) throw new Error('not a git worktree');
@@ -238,10 +362,10 @@ export function report(P, res) {
   const short = (p) => p.replace(os.homedir(), '~');
   const L = [`# disk cleanup ${res.live ? 'LIVE' : 'DRY RUN (nothing is deleted)'}`];
   let total = 0;
-  for (const step of ['worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs']) {
+  for (const step of ['worktree', 'cache', 'lane', 'review', 'log', 'tmp', 'trash', 'tasklogs', 'sqlite', 'sqlite-retention']) {
     const it = P.items.filter((i) => i.step === step).sort((a, b) => b.bytes - a.bytes);
-    const sum = it.reduce((n, i) => n + i.bytes, 0); total += sum;
-    L.push(`${step}: ${it.length} item(s), ${GB(sum)}`);
+    const sum = it.reduce((n, i) => n + (i.dryRun ? 0 : i.bytes), 0); total += sum;
+    L.push(`${step}: ${it.length} item(s), ${GB(sum)}${step === 'sqlite-retention' ? ' (dry run: nothing deleted)' : ''}`);
     for (const i of it) L.push(`  ${short(i.path).padEnd(70)} ${MB(i.bytes).padStart(6)}  ${i.why}`);
   }
   L.push(`skipped (protected or busy): ${P.skipped.length}`);

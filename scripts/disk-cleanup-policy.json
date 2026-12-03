@@ -17,6 +17,21 @@
   "tmp": { "dir": "/tmp", "minAgeH": 48, "refHours": 72, "keep": ["claude-", "tmux-", "systemd-", "codex-", "cc-", "snap-", "ssh-"] },
   "trash": { "dir": "~/.local/share/Trash", "maxAgeDays": 14 },
   "taskLogs": [{ "dir": "~/.minimax/background-tasks", "prefix": "bg_", "maxAgeDays": 30 }],
+  "sqlite": [
+    {
+      "file": "~/.minimax/v2/sqlite/runtime-state.sqlite",
+      "checkpoint": true,
+      "retention": {
+        "tables": [
+          { "table": "local_runtime_message_rows", "timeColumn": "created_at_ms", "bytes": ["data_json", "source_context_json"] },
+          { "table": "local_runtime_turn_diffs", "timeColumn": "captured_at_ms", "bytes": ["raw_diff", "file_changes_json"] },
+          { "table": "local_runtime_turn_diff_journal", "timeColumn": "created_at_ms", "bytes": ["before_json", "after_json", "paths_json"] }
+        ],
+        "minAgeDays": 30,
+        "apply": false
+      }
+    }
+  ],
   "never": ["~/ghosty-sessions", "~/virtualpytest", "~/evolai", "~/mycodebox-v2", "~/vpt-private", "~/vpt-backups", "~/vpt-deliverables"],
   "parkedFiles": ["parked-worktrees-review.md", "parked-sessions.json", "parked.json"]
 }
