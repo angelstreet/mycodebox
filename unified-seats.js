@@ -1,0 +1,266 @@
+// Unified Claude Code seat registry (docs/tasks/TASK-unified-claude-code-plan.md, phase 1).
+// Pure and safe to inspect: it stores credential REFERENCES only, never values, and it changes no launch by itself.
+// The feature is off by default; callers must pass enabled:true before a move is offered.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const SEAT_IDS = [
+  'claude:seat-a', 'claude:seat-b', 'claude:seat-c',
+  'anthropic-api:seat-a', 'anthropic-api:seat-b',
+  'minimax:main', 'codex:main', 'opencode-go:main',
+];
+export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
+export const MODES = ['native', 'gateway', 'legacy'];
+export const BILLINGS = ['subscription', 'metered'];
+export const EFFORTS = ['low', 'medium', 'high', 'max'];
+const MODEL_RE = /^[\w.\-[\]/:]{1,80}$/;
+const REF_RE = /^(?:anthropic-key|env):[A-Za-z0-9_-]{1,40}$/;
+const URL_RE = /^https?:\/\/[^\s]+$/;
+const norm = (s, max = 80) => String(s ?? '').trim().slice(0, max);
+const asBool = (v, d = false) => (typeof v === 'boolean' ? v : d);
+
+function defaults() {
+  return {
+    enabled: false,
+    allowMetered: false,
+    gatewayRouteVerified: false,
+    seats: {
+      'claude:seat-a': { label: 'Claude subscription A', provider: 'claude', mode: 'native', billing: 'subscription', account: 'default', enabled: true },
+      'claude:seat-b': { label: 'Claude subscription B', provider: 'claude', mode: 'native', billing: 'subscription', account: 'team1', enabled: true },
+      'claude:seat-c': { label: 'Claude subscription C', provider: 'claude', mode: 'native', billing: 'subscription', account: 'team2', enabled: true },
+      'anthropic-api:seat-a': { label: 'Anthropic API A', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', credentialRef: 'anthropic-key:api1', baseUrl: 'https://api.anthropic.com', enabled: false },
+      'anthropic-api:seat-b': { label: 'Anthropic API B', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', credentialRef: 'anthropic-key:api2', baseUrl: 'https://api.anthropic.com', enabled: false },
+      'minimax:main': { label: 'MiniMax', provider: 'minimax', mode: 'legacy', billing: 'metered', enabled: false, reason: 'Legacy MiniMax CLI is kept; no verified Claude-compatible gateway in this build.' },
+      'codex:main': { label: 'Codex', provider: 'codex', mode: 'legacy', billing: 'subscription', enabled: false, reason: 'Legacy Codex CLI is kept; no verified translation bridge in this build.' },
+      'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'metered', enabled: false, reason: 'Legacy OpenCode CLI is kept; no verified Claude-compatible gateway in this build.' },
+    },
+  };
+}
+
+const features = (raw) => ({
+  effort: Array.isArray(raw?.effort) ? raw.effort.filter((e) => EFFORTS.includes(e)) : ['medium'],
+  tools: asBool(raw?.tools, true),
+  images: asBool(raw?.images, false),
+  streaming: asBool(raw?.streaming, true),
+  compaction: asBool(raw?.compaction, true),
+});
+
+const modelsOf = (raw, mode) => {
+  const list = Array.isArray(raw) ? raw : (mode === 'native' ? ['opus', 'sonnet', 'haiku'] : []);
+  return [...new Set(list.map((m) => norm(m, 80)).filter((m) => MODEL_RE.test(m)))].slice(0, 12);
+};
+
+// Normalize one seat; a credential VALUE supplied in config is dropped (only references may live in the registry).
+function normalizeSeat(id, raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const warnings = [];
+  for (const k of ['apiKey', 'token', 'secret', 'credential', 'password']) {
+    if (r[k] !== undefined && r[k] !== '') { warnings.push(`seat ${id}: "${k}" value ignored; store a credential reference (anthropic-key:NAME or env:NAME)`); }
+  }
+  const provider = norm(r.provider, 40) || 'claude';
+  const mode = MODES.includes(r.mode) ? r.mode : (provider === 'claude' ? 'native' : 'legacy');
+  const billing = BILLINGS.includes(r.billing) ? r.billing : (mode === 'native' ? 'subscription' : 'metered');
+  let credentialRef = null;
+  if (r.credentialRef !== undefined && r.credentialRef !== null && r.credentialRef !== '') {
+    if (REF_RE.test(String(r.credentialRef))) credentialRef = String(r.credentialRef);
+    else warnings.push(`seat ${id}: credentialRef must be anthropic-key:NAME or env:NAME`);
+  }
+  const baseUrl = r.baseUrl ? String(r.baseUrl) : null;
+  if (baseUrl && !URL_RE.test(baseUrl)) warnings.push(`seat ${id}: baseUrl must be http(s)`);
+  const account = r.account ? norm(r.account, 24) : null;
+  if (mode === 'native' && !account) warnings.push(`seat ${id}: a native seat needs an account reference`);
+  if (mode === 'gateway' && !credentialRef) warnings.push(`seat ${id}: a gateway seat needs a credentialRef`);
+  return {
+    id,
+    label: norm(r.label, 80) || id,
+    provider, mode, billing,
+    ...(account ? { account } : {}),
+    ...(credentialRef ? { credentialRef } : {}),
+    ...(baseUrl && URL_RE.test(baseUrl) ? { baseUrl } : {}),
+    models: modelsOf(r.models, mode),
+    features: features(r.features),
+    quotaSource: norm(r.quotaSource, 80) || (billing === 'subscription' ? 'claude-account' : 'billing-api'),
+    enabled: asBool(r.enabled, true),
+    ...(r.reason ? { reason: norm(r.reason, 200) } : {}),
+    warnings,
+  };
+}
+
+export function normalizeUnified(raw, { includeDefaults = true } = {}) {
+  const d = defaults();
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const seats = {};
+  const warnings = [];
+  if (includeDefaults) for (const [id, s] of Object.entries(d.seats)) seats[id] = normalizeSeat(id, s);
+  for (const [id, s] of Object.entries(r.seats && typeof r.seats === 'object' ? r.seats : {})) {
+    if (!SEAT_RE.test(id)) { warnings.push(`ignored invalid seat id: ${String(id).slice(0, 40)}`); continue; }
+    const base = includeDefaults ? d.seats[id] : null;
+    seats[id] = normalizeSeat(id, base ? { ...base, ...(s && typeof s === 'object' ? s : {}) } : s);
+    warnings.push(...seats[id].warnings);
+  }
+  return {
+    enabled: asBool(r.enabled, false),
+    allowMetered: asBool(r.allowMetered, false),
+    gatewayRouteVerified: asBool(r.gatewayRouteVerified, false),
+    seats,
+    warnings,
+  };
+}
+
+const cap = (reason) => ({ selectable: false, reason });
+
+// A seat's honest capability, from local facts only: a configured login (native), a present credential ref (gateway),
+// or the legacy CLI path. No provider claim is made without a live probe.
+export function seatCapability(seat, { globalEnabled, login = false, credentialPresent = false, gatewayRouteVerified = false } = {}) {
+  if (seat.mode === 'legacy') return { state: 'legacy', selectable: false, reason: seat.reason || 'Legacy CLI kept; not a unified Claude Code seat.' };
+  if (seat.mode === 'native') {
+    if (!login) return { state: 'blocked', selectable: false, reason: 'No login on the referenced Claude account.' };
+    return { state: 'ready', selectable: true, reason: null };
+  }
+  if (!seat.credentialRef) return { state: 'blocked', selectable: false, reason: 'No credential reference configured.' };
+  if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'Credential reference is not present on this host.' };
+  if (!gatewayRouteVerified) return { state: 'blocked', selectable: false, reason: 'No verified Anthropic-compatible gateway route in this build.' };
+  return { state: 'ready', selectable: true, reason: null };
+}
+
+export function buildRegistry({ config, accounts = [], login = () => false, credentialPresent = () => false, now = Date.now } = {}) {
+  const cfg = normalizeUnified(config);
+  const acct = new Map((accounts || []).map((a) => [a.id, a]));
+  const seats = Object.entries(cfg.seats).map(([id, s]) => {
+    const account = s.account ? acct.get(s.account) || null : null;
+    const hasLogin = s.mode === 'native' ? !!account && login(account) : false;
+    const cred = s.mode === 'gateway' ? !!s.credentialRef : false;
+    const present = cred ? credentialPresent(s.credentialRef) : false;
+    const c = seatCapability(s, { globalEnabled: cfg.enabled, login: hasLogin, credentialPresent: present, gatewayRouteVerified: cfg.gatewayRouteVerified });
+    return {
+      id,
+      label: s.label,
+      provider: s.provider,
+      mode: s.mode,
+      billing: s.billing,
+      ...(s.account ? { account: s.account } : {}),
+      ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
+      ...(s.baseUrl ? { baseUrl: s.baseUrl } : {}),
+      models: s.models,
+      features: s.features,
+      quota: { source: s.quotaSource, freshness: 'unknown' },
+      enabled: cfg.enabled && s.enabled && c.selectable,
+      configuredEnabled: s.enabled,
+      featureEnabled: cfg.enabled,
+      available: c.selectable,
+      capability: c.state,
+      reason: s.enabled ? c.reason : (s.reason || 'Seat is turned off in the registry.'),
+      warnings: s.warnings,
+      lastProbe: null,
+      checkedAt: now(),
+    };
+  });
+  seats.sort((a, b) => {
+    const ai = SEAT_IDS.indexOf(a.id), bi = SEAT_IDS.indexOf(b.id);
+    return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi) || a.id.localeCompare(b.id);
+  });
+  return { featureEnabled: cfg.enabled, allowMetered: cfg.allowMetered, gatewayRouteVerified: cfg.gatewayRouteVerified, seats, warnings: cfg.warnings, checkedAt: now() };
+}
+
+export function parseSeatId(id) {
+  const [provider, name] = String(id || '').split(':');
+  return SEAT_RE.test(String(id || '')) ? { provider, name } : null;
+}
+
+export function seatForAccount(registry, account) {
+  return registry.seats.find((s) => s.mode === 'native' && s.account === account)?.id || null;
+}
+
+export function transitionFor(from, to, { gatewayRouteVerified = false } = {}) {
+  if (from === to) return 'noop';
+  if (from.mode === 'native' && to.mode === 'native') return 'stop-and-resume';
+  if (from.mode === 'gateway' && to.mode === 'gateway' && gatewayRouteVerified && from.features.streaming && to.features.streaming) return 'in-process';
+  return 'stop-and-resume-handover';
+}
+
+// Validate one requested move against the registry. `dryRun` only changes the returned label, never the checks.
+export function validateMove(registry, { from, to, model, effort, allowMetered = false } = {}) {
+  const src = registry.seats.find((s) => s.id === from);
+  const dst = registry.seats.find((s) => s.id === to);
+  if (!src) return { ok: false, code: 'unknown-source', reason: `unknown source seat: ${from}` };
+  if (!dst) return { ok: false, code: 'unknown-target', reason: `unknown target seat: ${to}` };
+  if (from === to) return { ok: true, noop: true, transition: 'noop', source: src, target: dst };
+  if (!registry.featureEnabled) return { ok: false, code: 'feature-disabled', reason: 'Unified Claude Code sessions are off; enable them first.', source: src, target: dst };
+  if (!dst.featureEnabled) return { ok: false, code: 'disabled', reason: `target seat ${to} is turned off in the registry`, source: src, target: dst };
+  if (!dst.configuredEnabled) return { ok: false, code: 'disabled', reason: dst.reason || `target seat ${to} is turned off`, source: src, target: dst };
+  if (dst.mode === 'legacy') return { ok: false, code: 'unsupported-mode', reason: dst.reason || `seat ${to} is a legacy CLI, not a unified Claude Code seat`, source: src, target: dst };
+  if (!dst.available) return { ok: false, code: 'unavailable', reason: dst.reason || `target seat ${to} is not available`, source: src, target: dst };
+  if (dst.billing === 'metered' && !(allowMetered || registry.allowMetered)) {
+    return { ok: false, code: 'metered-not-authorized', reason: `seat ${to} is metered: a person or an authorized budget must allow it`, source: src, target: dst };
+  }
+  if (src.mode === 'legacy') return { ok: false, code: 'unsupported-mode', reason: `source seat ${from} is a legacy CLI; use its own park path`, source: src, target: dst };
+  if (model && !dst.models.includes(model)) return { ok: false, code: 'unsupported-model', reason: `${model} is not listed for ${to}`, source: src, target: dst };
+  if (effort && !dst.features.effort.includes(effort)) return { ok: false, code: 'unsupported-effort', reason: `effort ${effort} is not supported by ${to}`, source: src, target: dst };
+  const transition = transitionFor(src, dst, { gatewayRouteVerified: registry.gatewayRouteVerified });
+  return {
+    ok: true, transition, source: src, target: dst,
+    warnings: transition === 'stop-and-resume-handover'
+      ? ['The target may not be able to resume this transcript: a deterministic handover is written and clearly labeled as a new conversation segment.']
+      : [],
+  };
+}
+
+export function moveOptions(registry, { currentSeat = null, allowMetered = false } = {}) {
+  return registry.seats.map((s) => {
+    if (currentSeat && s.id === currentSeat) return { id: s.id, label: s.label, current: true, eligible: false, reason: 'current seat', billing: s.billing, provider: s.provider, mode: s.mode };
+    const v = currentSeat ? validateMove(registry, { from: currentSeat, to: s.id, allowMetered }) : { ok: false, reason: s.reason || 'no current seat' };
+    return {
+      id: s.id, label: s.label, current: false, eligible: !!v.ok,
+      ...(v.ok ? { transition: v.transition } : { reason: v.reason, code: v.code }),
+      billing: s.billing, provider: s.provider, mode: s.mode, available: s.available, warnings: v.warnings || [],
+    };
+  });
+}
+
+export function capabilityTable(registry) {
+  return registry.seats.map((s) => ({
+    seat: s.id, provider: s.provider, mode: s.mode, billing: s.billing,
+    capability: s.capability, selectable: s.available, reason: s.reason,
+    liveAcceptance: 'not-run',
+  }));
+}
+
+// Resolve the launch environment for a seat. Native seats reuse the existing Claude account dirs and clear inherited
+// gateway/API variables; gateway seats carry the base URL and an auth TOKEN resolved at launch (never written here).
+export function resolveLaunch(registry, seatId, { accounts = [], resolveSecret = () => null, baseEnv = process.env } = {}) {
+  const seat = registry.seats.find((s) => s.id === seatId);
+  if (!seat) throw Object.assign(new Error(`unknown seat: ${seatId}`), { status: 400 });
+  if (seat.mode === 'legacy') throw Object.assign(new Error(seat.reason || `${seatId} is a legacy CLI`), { status: 400, reason: 'unsupported-mode' });
+  const clear = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CONFIG_DIR', 'GHOSTY_CLAUDE_ACCOUNT'];
+  if (seat.mode === 'native') {
+    const account = accounts.find((a) => a.id === seat.account);
+    if (!account) throw Object.assign(new Error(`no Claude account ${seat.account} for ${seatId}`), { status: 400 });
+    const env = { GHOSTY_CLAUDE_ACCOUNT: account.id };
+    if (account.configDir) env.CLAUDE_CONFIG_DIR = account.configDir;
+    return { seat: seat.id, mode: 'native', cli: 'claude', account: account.id, credentialRef: null, env, clear };
+  }
+  const secret = resolveSecret(seat.credentialRef);
+  if (!secret) throw Object.assign(new Error(`credential ${seat.credentialRef} is not present`), { status: 400, reason: 'credential-missing' });
+  const env = { ANTHROPIC_BASE_URL: seat.baseUrl || 'https://api.anthropic.com', ANTHROPIC_AUTH_TOKEN: secret };
+  if (baseEnv.ANTHROPIC_MODEL) env.ANTHROPIC_MODEL = baseEnv.ANTHROPIC_MODEL;
+  return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef, env, clear };
+}
+
+export function createUnifiedSeats({ file = null, accounts = [], hasLogin = () => false, credentialPresent = () => false, read = readFileSync, now = Date.now } = {}) {
+  const readConfig = () => {
+    if (!file) return {};
+    try { return JSON.parse(read(file, 'utf8')); } catch { return {}; }
+  };
+  return {
+    config: () => normalizeUnified(readConfig()),
+    raw: readConfig,
+    registry() { return buildRegistry({ config: readConfig(), accounts: Array.isArray(accounts) ? accounts : [], login: hasLogin, credentialPresent, now }); },
+    seatForAccount(account) { return seatForAccount(this.registry(), account); },
+    options({ currentSeat = null, allowMetered = false } = {}) { return moveOptions(this.registry(), { currentSeat, allowMetered }); },
+    validate(args) { return validateMove(this.registry(), args); },
+    capabilityTable() { return capabilityTable(this.registry()); },
+    launch(seatId, opts = {}) { return resolveLaunch(this.registry(), seatId, { accounts, ...opts }); },
+  };
+}
+
+export const unifiedConfigFile = (stateDir) => join(stateDir, 'unified-sessions.json');

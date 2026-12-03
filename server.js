@@ -220,6 +220,8 @@ import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
+import { buildRegistry, seatForAccount, moveOptions, validateMove, capabilityTable } from './unified-seats.js';
+import { createMoveTransaction, moveJournalFile } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
@@ -2297,6 +2299,96 @@ const runpodCredit = createRunpodCredit({ onChange: (c) => broadcastStatus({ typ
 // Claude account rotation (claude-accounts.js, owner 2026-11-06): new Claude sessions start on the first account with headroom;
 // the `claude` quota plan shows that account, with every account listed under it.
 const claudeAccounts = createClaudeAccounts({ file: join(STATE_DIR, 'claude-accounts.json'), stateDir: STATE_DIR });
+// Unified Claude Code seats and moves (docs/tasks/TASK-unified-claude-code-plan.md): off by default; the registry is read-only
+// and stores credential references only. No default launch or existing account-rotation path depends on it.
+const unifiedConfigFile = join(STATE_DIR, 'unified-sessions.json');
+function readUnifiedConfig() { try { return JSON.parse(readFileSync(unifiedConfigFile, 'utf8')); } catch { return {}; } }
+function unifiedCredentialPresent(ref) {
+  const m = /^(anthropic-key|env):([A-Za-z0-9_-]{1,40})$/.exec(String(ref || ''));
+  if (!m) return false;
+  if (m[1] === 'env') return !!process.env[m[2]];
+  return existsSync(join(homedir(), '.config', 'anthropic', `${m[2]}.key`));
+}
+function unifiedLogin(account) {
+  const dir = account?.configDir || join(homedir(), '.claude');
+  return existsSync(join(dir, '.credentials.json'));   // presence only, never read
+}
+function unifiedRegistry() {
+  return buildRegistry({ config: readUnifiedConfig(), accounts: claudeAccounts.config().accounts, login: unifiedLogin, credentialPresent: unifiedCredentialPresent });
+}
+function unifiedCurrentSession(name) {
+  const row = (latest || lastPolled)?.status?.[name];
+  const account = row?.claudeAccount || null;
+  const reg = unifiedRegistry();
+  return { row, account, seat: account ? seatForAccount(reg, account) : null };
+}
+async function unifiedIdentity(name) {
+  const pane = (await listPanes()).get(name);
+  if (!pane) return null;
+  const claude = claudeOfPane(pane.pid || 0, await processTable(), await claudeIndex.get(true));
+  const pid = claude?.pid || null;
+  const account = pid ? claudeAccountOfPid(pid) : null;
+  const reg = unifiedRegistry();
+  return { seat: account ? seatForAccount(reg, account) : null, account, processId: pid, conversationId: claude?.info?.sessionId || null };
+}
+async function unifiedSnapshot(name) { const id = await unifiedIdentity(name); return { processes: id?.processId ? [id] : [] }; }
+async function unifiedBusy(name) {
+  if (sessionMeta.isPaused(name)) return 'the session is paused';
+  const facts = await parkFacts(name);
+  if (facts.busy?.length) return `${facts.busy.length} running tool/child process(es)`;
+  if (facts.reporterWaiting) return 'a question is waiting for an answer';
+  if ((facts.leases || []).length) return 'a lease is held';
+  return null;
+}
+async function unifiedCollectRecovery(name, source) {
+  let pending = [];
+  try { pending = sendQueue.list(name).map((e) => ({ id: e.id, keys: e.keys ?? e.key ?? '', enter: e.enter !== false, by: e.by })).filter((e) => e.keys); } catch { /* no queue */ }
+  return { at: Date.now(), source, pendingInputs: pending };
+}
+async function unifiedDeliverInput(name, pending) {
+  let delivered = 0;
+  for (const e of pending) { await sendKeys(name, e.keys, e.enter !== false, { by: 'unified-move' }); sendQueue.cancel(e.id); delivered++; }
+  return { delivered };
+}
+async function unifiedStart(name, target) {
+  const out = await resumeSession(name, { claudeAccount: target.account });
+  return { processId: null, account: target.account, resumed: out.resumed };
+}
+async function unifiedVerify(name, target) {
+  for (let i = 0; i < 30; i++) {
+    if (await sessionExists(name)) {
+      const id = await unifiedIdentity(name);
+      if (id?.processId && (!target?.account || id.account === target.account)) return { ok: true, processId: id.processId, account: id.account, conversationId: id.conversationId };
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return { ok: false, reason: 'the target agent is not attached with the expected account' };
+}
+async function unifiedRestore(name, source) {
+  try {
+    if (await sessionExists(name)) {
+      const id = await unifiedIdentity(name);
+      if (id?.processId) return { ok: true, reason: 'source process is still present' };
+    }
+    if (await parking.get(name)) { await resumeSession(name, { claudeAccount: source?.account || undefined }); return { ok: true }; }
+    return { ok: false, reason: 'no parked source to resume' };
+  } catch (e) { return { ok: false, reason: String(e?.message || e).slice(0, 200) }; }
+}
+const unifiedMoves = createMoveTransaction({
+  file: moveJournalFile(STATE_DIR),
+  effects: {
+    isBusy: unifiedBusy,
+    identity: unifiedIdentity,
+    collectRecovery: unifiedCollectRecovery,
+    stop: async (name) => { await parkSession(name, { ownerAsked: false, force: false }); },
+    start: unifiedStart,
+    verify: unifiedVerify,
+    deliverInput: unifiedDeliverInput,
+    snapshot: unifiedSnapshot,
+    restore: unifiedRestore,
+  },
+  log: (m) => console.log(m),
+});
 // Cloud sessions as cards (cloud-remote.js). Their rows are added where the page is answered, never into the poll's status.
 const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts,
   // a cloud session's `STATUS: needs-manager` reaches the manager like a local one (the harness cannot read its screen, cloud-remote.js scan)
@@ -4183,6 +4275,55 @@ async function handleHttp(req, res) {
       return json(res, 404, { ok: false, error: 'not found' });
     } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
+  if (req.method === 'GET' && p === '/api/providers') {
+    try {
+      const r = unifiedRegistry();
+      return json(res, 200, { ok: true, enabled: r.featureEnabled, allowMetered: r.allowMetered, gatewayRouteVerified: r.gatewayRouteVerified, seats: r.seats, capability: capabilityTable(r), warnings: r.warnings, checkedAt: r.checkedAt });
+    } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
+  }
+  {
+    const opts = req.method === 'GET' && /^\/api\/sessions\/([^/]+)\/move-options$/.exec(p);
+    if (opts) {
+      try {
+        const name = decodeURIComponent(opts[1]);
+        if (!(await sessionExists(name))) return json(res, 404, { ok: false, error: 'no such session' });
+        const r = unifiedRegistry(), cur = unifiedCurrentSession(name);
+        return json(res, 200, { ok: true, enabled: r.featureEnabled, session: name, currentSeat: cur.seat, currentAccount: cur.account, revision: unifiedMoves.revisionOf(name),
+          options: moveOptions(r, { currentSeat: cur.seat, allowMetered: r.allowMetered }), warnings: r.warnings });
+      } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
+    }
+    const move = req.method === 'POST' && /^\/api\/sessions\/([^/]+)\/move$/.exec(p);
+    if (move) {
+      try {
+        const name = decodeURIComponent(move[1]);
+        if (!(await sessionExists(name))) throw httpError(404, 'no such session');
+        const r = unifiedRegistry();
+        if (!r.featureEnabled) return json(res, 403, { ok: false, error: 'unified Claude Code sessions are disabled (off by default)', reason: 'feature-disabled' });
+        const body = await readJsonBody(req);
+        const cur = unifiedCurrentSession(name);
+        const from = String(body?.from || cur.seat || '');
+        const to = String(body?.to || '');
+        const allowMetered = body?.allowMetered === true && fromOwnerUi(req, actorOf(body) || DEFAULT_ACTOR);
+        const v = validateMove(r, { from, to, model: body?.model, effort: body?.effort, allowMetered });
+        if (!v.ok) {
+          const status = v.code === 'unknown-source' || v.code === 'unknown-target' ? 400 : v.code === 'feature-disabled' ? 403 : 409;
+          return json(res, status, { ok: false, error: v.reason, reason: v.code });
+        }
+        if (v.noop) return json(res, 200, { ok: true, state: 'noop', revision: unifiedMoves.revisionOf(name) });
+        if (body?.dryRun === true) {
+          const rev = unifiedMoves.revisionOf(name);
+          if (Number.isInteger(body?.expectedRevision) && body.expectedRevision !== rev) return json(res, 409, { ok: false, error: `stale revision: expected ${body.expectedRevision}, current ${rev}`, reason: 'stale-revision' });
+          return json(res, 200, { ok: true, dryRun: true, state: 'planned', revision: rev, transition: v.transition, warnings: v.warnings });
+        }
+        if (!Number.isInteger(body?.expectedRevision)) return json(res, 400, { ok: false, error: 'expectedRevision (integer) is required; read it from move-options', reason: 'expected-revision-required' });
+        await diskGuard.assertStart('Moving a session');
+        const idempotencyKey = String(body?.idempotencyKey || `move:${name}:${Date.now()}:${to}`);
+        const out = await unifiedMoves.request({ session: name, from, to, expectedRevision: body.expectedRevision, idempotencyKey, model: body?.model, plan: { target: { id: to, account: v.target.account || null, mode: v.target.mode }, transition: v.transition } });
+        latest = null;
+        return json(res, out.ok ? 200 : (out.retryable ? 202 : 409), { ok: out.ok, ...out, transition: v.transition });
+      } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, reason: err.reason }); }
+    }
+  }
   {
     const m = req.method === 'POST' && /^\/api\/sessions\/([^/]+)\/claude-account$/.exec(p);
     if (m) {
@@ -5116,6 +5257,9 @@ server.listen(PORT, HOST, async () => {
   console.log(`[ghosty] public dir: ${PUBLIC_DIR}`);
   // First poll, then on tick.
   await tick();
+  // Resolve any unified move left intermediate by a restart without launching a second agent (move-transaction.js).
+  try { const r = await unifiedMoves.recover(); if (r.committed.length || r.rolledBack.length || r.failed.length) console.log('[unified-move] recovered', JSON.stringify(r)); }
+  catch (e) { console.error('[unified-move] recover', e.message); }
   setInterval(tick, TICK_MS);
   leaseTick();
   setInterval(leaseTick, 15000);
