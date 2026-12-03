@@ -1,0 +1,83 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmp } from './helpers-tmp.js';
+import { credentialFile, credentialPresent, gatewayCommand, liveRegistry, seatRefusal } from '../unified-launch.js';
+import { buildRegistry } from '../unified-seats.js';
+
+// A fake home with an API key file (0600) and a signed-in mcode; nothing under the real home is touched.
+function fakeHome() {
+  const home = tmp('unified-launch-home-');
+  mkdirSync(join(home, '.config', 'anthropic'), { recursive: true });
+  writeFileSync(join(home, '.config', 'anthropic', 'individual.key'), 'synthetic-key\n', { mode: 0o600 });
+  writeFileSync(join(home, '.config', 'anthropic', 'open.key'), 'synthetic-key\n', { mode: 0o644 });
+  mkdirSync(join(home, '.minimax', 'auth', 'prod', 'en', 'mcode-public'), { recursive: true });
+  writeFileSync(join(home, '.minimax', 'auth', 'prod', 'en', 'mcode-public', 'auth-state.json'), JSON.stringify({ status: 'authenticated' }));
+  return home;
+}
+
+const config = {
+  enabled: true,
+  seats: {
+    'minimax:main': { enabled: true },
+    'codex:main': { enabled: true, mode: 'gateway', executor: 'claude-code-proxy', provider: 'codex', billing: 'subscription', baseUrl: 'http://127.0.0.1:18765', models: ['gpt-6-sol'], credentialRef: 'env:PROXY' },
+    'anthropic-api:seat-a': { enabled: true, mode: 'gateway', executor: 'anthropic-api-key', provider: 'anthropic-api', billing: 'metered', baseUrl: 'https://api.anthropic.com', credentialRef: 'anthropic-key:individual', models: ['claude-sonnet-4-6'] },
+  },
+};
+
+test('credentials: a key file must be private and non-empty; the MiniMax login is read from its state only', () => {
+  const home = fakeHome();
+  assert.equal(credentialFile('anthropic-key:individual', { home }), join(home, '.config', 'anthropic', 'individual.key'));
+  assert.equal(credentialFile('anthropic-key:open', { home }), null, 'a group/world-readable key is refused');
+  assert.equal(credentialFile('anthropic-key:missing', { home }), null);
+  assert.equal(credentialPresent('mcode-login:en', { home }), true);
+  assert.equal(credentialPresent('mcode-login:cn', { home }), false);
+});
+
+test('gatewayCommand tags the seat, writes the helper settings (0600) and never puts a secret in the command', () => {
+  const home = fakeHome();
+  const stateDir = tmp('unified-launch-state-');
+  const reg = buildRegistry({ config, credentialPresent: (ref) => credentialPresent(ref, { home }), proxyHealthy: true });
+  const seat = (id) => reg.seats.find((s) => s.id === id);
+
+  const mm = gatewayCommand({ seat: seat('minimax:main'), name: 's1', model: 'minimax/MiniMax-M3', stateDir, claudeCommand: 'claude', extraArgs: ' "$(cat /p)"', home, nodePath: '/usr/bin/node' });
+  assert.equal(mm.model, 'MiniMax-M3');
+  assert.match(mm.cmd, /GHOSTY_UNIFIED_SEAT='minimax:main'/);
+  assert.match(mm.cmd, /--model 'MiniMax-M3' "\$\(cat \/p\)"$/);
+  const helper = JSON.parse(readFileSync(join(stateDir, 'unified-s1.settings.json'), 'utf8')).apiKeyHelper;
+  assert.match(helper, /^MCODE_TOKEN_REGION=en "\/usr\/bin\/node" ".*scripts\/mcode-token\.js"$/);
+
+  const api = gatewayCommand({ seat: seat('anthropic-api:seat-a'), name: 's2', stateDir, claudeCommand: 'claude', home });
+  assert.equal(api.model, 'claude-sonnet-4-6');
+  assert.match(api.cmd, /GHOSTY_UNIFIED_SEAT='anthropic-api:seat-a'/);
+  assert.doesNotMatch(api.cmd, /synthetic-key/);
+  assert.match(readFileSync(join(stateDir, 'unified-s2.settings.json'), 'utf8'), /individual\.key/);
+
+  const cx = gatewayCommand({ seat: seat('codex:main'), name: 's3', stateDir, claudeCommand: 'claude', home });
+  assert.match(cx.cmd, /ANTHROPIC_BASE_URL='http:\/\/127\.0\.0\.1:18765'/);
+  assert.match(cx.cmd, /GHOSTY_UNIFIED_SEAT='codex:main'/);
+});
+
+test('seatRefusal says why a seat cannot take a new session', () => {
+  const home = fakeHome();
+  const off = buildRegistry({ config: { ...config, enabled: false }, credentialPresent: () => true, proxyHealthy: true });
+  assert.match(seatRefusal(off, 'minimax:main'), /turned off/);
+  const noBridge = buildRegistry({ config, credentialPresent: (ref) => credentialPresent(ref, { home }), proxyHealthy: false });
+  assert.match(seatRefusal(noBridge, 'codex:main'), /not ready: The claude-code-proxy bridge is not reachable/);
+  assert.equal(seatRefusal(noBridge, 'minimax:main'), null);
+  assert.match(seatRefusal(noBridge, 'claude:seat-a'), /not a gateway seat/);
+  assert.match(seatRefusal(noBridge, 'nope:x'), /no seat/);
+});
+
+test('liveRegistry reads the registry file from the given state dir and probes the bridge', async () => {
+  const home = fakeHome();
+  const stateDir = tmp('unified-launch-live-');
+  writeFileSync(join(stateDir, 'unified-sessions.json'), JSON.stringify(config));
+  const up = await liveRegistry({ stateDir, home, fetchImpl: async () => ({ ok: true }) });
+  assert.equal(seatRefusal(up, 'codex:main'), null);
+  const down = await liveRegistry({ stateDir, home, fetchImpl: async () => { throw new Error('refused'); } });
+  assert.notEqual(seatRefusal(down, 'codex:main'), null);
+  const none = await liveRegistry({ stateDir: tmp('unified-launch-empty-'), home, fetchImpl: async () => ({}) });
+  assert.match(seatRefusal(none, 'minimax:main'), /turned off/);
+});

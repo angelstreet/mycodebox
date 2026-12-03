@@ -8,7 +8,7 @@ Owner: "send a worker every night, MiniMax, to check the RTSP video and replace 
 |---|---|
 | Check one or all streams | `scripts/agent/rtsp_check.py` |
 | Policy, replacement, journal | `scripts/agent/rtsp_replace.py`, data `config/rtsp-pool.json` |
-| The nightly job | `systemd/rtsp-nightly.timer` + `.service` -> `scripts/rtsp-nightly/run.sh` -> `cbsession -p minimax` with `scripts/rtsp-nightly/prompt.md` |
+| The nightly job | `systemd/rtsp-nightly.timer` + `.service` -> `scripts/rtsp-nightly/run.sh` -> `cbsession -p minimax` (Claude Code on the `minimax:main` seat, see `docs/UNIFIED-CLAUDE-CODE.md`) with `scripts/rtsp-nightly/prompt.md` |
 | Tests | `test/rtsp-check.test.js` (fake ffprobe/ffmpeg, fake lease, fake host-config server) |
 
 ## The check (`rtsp_check.py`)
