@@ -7,7 +7,7 @@
 //
 // Cost is always API-equivalent (list prices), never money spent, and never 0 for an unpriced model (— instead).
 import { icon } from './icons.js';
-import { fmtTok, fmtUsd, costOrNull, summaryFresh } from './usage.js';
+import { fmtTok, fmtUsd, costOrNull, summaryFresh, speedRows } from './usage.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -146,11 +146,18 @@ export function tilesHtml(u, tab, score, rows = [], ui = {}) {
     ? `<span class="dim">filtered${ui.f.agent ? ` &middot; ${esc(ui.f.agent)}` : ''}</span>`
     : `${deltaPill(cur, prev, today ? 'today' : 'this week')}<span class="dim">${today ? 'today (UTC)' : 'last 7 days'}</span>`;
 
+  // the headline token speed (owner 2026-12-03): the average over the whole window, with its spread
+  const sp = speedRows(u, tab)?.overall;
+  const speedTile = sp
+    ? tile('Token speed (tok/s)', esc(fmtTok(sp.avg)), `<span class="dim">avg &middot; min ${esc(fmtTok(sp.min))} &middot; max ${esc(fmtTok(sp.max))} &middot; ${sp.sessions} sessions</span>`)
+    : '';
+
   return `<div class="uv-tiles">
     ${tile('Tokens', esc(fmtTok(tokenVal)), tokSub)}
     ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0), '<span class="dim">list prices, not money spent</span>')}
     ${tile('Cache hit', esc(fmtTok(total.cache_read)), `<span class="dim">read ${esc(fmtTok(total.cache_read))} &middot; write ${esc(fmtTok(total.cache_creation))}</span>`)}
     ${tile('Sessions', esc(String(sessionCount)), `<span class="dim">${num(total.turns)} turns &middot; ${perM == null ? 'cost/M unpriced' : `$${perM.toFixed(2)} per M tokens`}</span>`)}
+    ${speedTile}
   </div>`;
 }
 
@@ -271,6 +278,32 @@ export function providersHtml(u, tab, rows, ui) {
       <div class="uv-td uv-c" data-l="api-equiv.">${usdCell(cost, p.unpriced > 0 && cost !== 0)}</div></div>`;
   }).join('') || '<div class="uv-note dim">no provider data</div>';
   return `${sectionStart('providers', 'Per Providers', 'by model provider', isOpen)}${head}${body}${sectionEnd()}`;
+}
+
+// ---------- token speed: min / avg / max tok/s per provider and per model (owner 2026-12-03) ----------
+
+// The stored speed numbers (usage/ingest.js): tokens per second of ACTIVE time (the 5-minute slots with a turn).
+// avg = the group's throughput (its tokens over its active time); min / max = its slowest and fastest
+// (session, model) pair. A missing figure is a dash, never a zero.
+export function speedHtml(u, tab, ui) {
+  const isOpen = (ui.open?.has('speed') ?? true);
+  const r = speedRows(u, tab);
+  if (!r) return `${sectionStart('speed', 'Token speed', 'tokens per second', isOpen)}<div class="uv-note dim">needs the updated ghosty-usage tailer (restart the unit)</div>${sectionEnd()}`;
+  const sp = (v) => (v == null ? '<span class="dim">&mdash;</span>' : esc(fmtTok(v)));
+  const row = (e, label, sub) => `<div class="uv-tr uv-tr-sp"><div class="uv-td uv-name"><b>${esc(label)}</b><span class="dim">${esc(sub)}</span></div>
+    <div class="uv-td uv-c" data-l="sessions">${e.sessions}</div>
+    <div class="uv-td uv-c dim" data-l="tokens">${esc(fmtTok(e.tokens))}</div>
+    <div class="uv-td uv-c dim" data-l="min">${sp(e.min)}</div>
+    <div class="uv-td uv-c" data-l="avg"><b class="tk">${sp(e.avg)}</b></div>
+    <div class="uv-td uv-c dim" data-l="max">${sp(e.max)}</div></div>`;
+  const head = `<div class="uv-th uv-th-sp"><span>Name</span><span class="uv-c">sessions</span><span class="uv-c">tokens</span><span class="uv-c">min</span><span class="uv-c">avg</span><span class="uv-c">max</span></div>`;
+  const providers = r.providers.map((e) => row(e, PROVIDER[e.name] || e.name, e.name)).join('') || '<div class="uv-note dim">no provider data</div>';
+  const models = r.models.slice(0, 25).map((e) => row(e, e.name, PROVIDER[e.agent] || e.agent)).join('') || '<div class="uv-note dim">no model data</div>';
+  const left = r.models.length - Math.min(25, r.models.length);
+  const note = `<div class="uv-note dim">${esc(r.unit)} of active time &middot; avg = the group&rsquo;s throughput &middot; min / max = its slowest and fastest session &times; model${left > 0 ? ` &middot; ${left} more model${left === 1 ? '' : 's'} (fastest first)` : ''}</div>`;
+  return `${sectionStart('speed', 'Token speed', 'tokens per second', isOpen)}${note}
+    <div class="uv-sub">Providers</div>${head}${providers}
+    <div class="uv-sub">Models</div>${head}${models}${sectionEnd()}`;
 }
 
 // ---------- charts: over time (stacked, click a day) ----------
@@ -519,6 +552,7 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
     + (tab === 'today' && score && (!ui.f?.agent || ui.f.agent === 'claude') ? qualityHtml(score) : '')
     + agentsHtml(usage, tab, rows, ui)
     + providersHtml(usage, tab, rows, ui)
+    + speedHtml(usage, tab, ui)
     + projectsHtml(usage, tab, rows, ui)
     + sessionHistHtml(rows, ui)
     + quotaHtml(quota, jev, ui);

@@ -3019,6 +3019,9 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-th{ padding:6px 8px; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); border-bottom:1px solid var(--line-2); }
 .uv-th .uv-c, .uv-tr .uv-c{ text-align:right; }
 .uv-tr{ padding:9px 8px; border-bottom:1px solid var(--line); cursor:default; }
+/* token speed table (owner 2026-12-03): name + sessions / tokens / min / avg / max */
+.uv-th-sp, .uv-tr-sp{ grid-template-columns:minmax(0,1fr) 72px 84px 72px 72px 72px; }
+.uv-sub{ font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3); padding:10px 8px 2px; }
 .uv-tr[data-agent], .uv-tr.go{ cursor:pointer; }
 .uv-tr[data-agent]:hover, .uv-tr.go:hover{ background:var(--bg-2); }
 .uv-tr.out{ box-shadow:inset 3px 0 0 var(--waiting); }
