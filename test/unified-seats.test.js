@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import {
   SEAT_IDS, normalizeUnified, buildRegistry, validateMove, moveOptions, capabilityTable,
-  resolveLaunch, createUnifiedSeats, seatForAccount, seatForCommittedMove, transitionFor, buildGatewayLaunchCommand,
+  resolveLaunch, createUnifiedSeats, seatForAccount, seatForCommittedMove, seatForSessionIdentity, transitionFor, buildGatewayLaunchCommand,
 } from '../unified-seats.js';
 
 const NOW = 1_800_000_000_000;
@@ -146,8 +146,10 @@ test('a live gateway seat is recovered only from its committed move and matching
   } }, proxyHealthy: true, credentialPresent: () => true });
   const move = { state: 'committed', request: { to: 'codex:main', model: 'gpt-6-sol' }, verified: { processId: 321, model: 'gpt-6-sol' } };
   assert.equal(seatForCommittedMove(reg, { move, processId: 321, model: 'gpt-6-sol' }), 'codex:main');
+  assert.equal(seatForSessionIdentity(reg, { move, processId: 321, model: 'gpt-6-sol', account: 'default' }), 'codex:main', 'a committed gateway identity wins over the default account fallback');
   assert.equal(seatForCommittedMove(reg, { move, processId: 322, model: 'gpt-6-sol' }), null, 'a restarted/replaced process is not attributed to the old move');
   assert.equal(seatForCommittedMove(reg, { move, processId: 321, model: 'other-model' }), null, 'a model changed outside the move is not attributed to the old seat');
+  assert.equal(seatForSessionIdentity(reg, { move, processId: 322, model: 'gpt-6-sol', account: 'default' }), 'claude:seat-a', 'a mismatched process falls back to its native account');
   assert.equal(seatForCommittedMove(reg, { move: { ...move, state: 'failed' }, processId: 321, model: 'gpt-6-sol' }), null);
 });
 
