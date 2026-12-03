@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Fewer manager wakes that decide nothing (2026-12-03)** — merged / deployed / marked-landed lines are no longer typed into the manager's own box; the harness check is sent at most once per 30 min; approved suggestions of a big-context (over 80k) or review / design session start a new small session instead of re-opening the old one; a worker named manager-<task> is no longer counted as a manager in the wakes log · area: manager
+
 - **The MiniMax seat runs on the MiniMax subscription (2026-12-03)** — Claude Code uses the `mcode` login through an apiKeyHelper (`scripts/mcode-token.js`, refreshes through mcode on expiry), so no separate MiniMax API key is needed; the unified plan is numbered TASK-284 · area: sessions
 
 - **The pause button is gone from session cards and board rows (2026-12-03)** — the pause glyph was removed as useless; a paused session still shows the paused pill, which resumes it, and pause / resume remain available through the API · area: dashboard

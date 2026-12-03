@@ -8,6 +8,11 @@ export const GRACE_MS = 10 * 60 * 1000;      // the manager gets this long, a wa
 export const MAX_AGE_MS = 6 * 3600 * 1000;   // older stops are history, not a reminder
 export const MAX_PER_PUSH = 5;
 export const LEAD_MS = 2 * 60 * 1000;
+// At most one harness check per 30 min (owner 2026-12-03, manager wake noise: 21 harness_check wakes in 3 h, often 2 to 4 minutes apart). Stops
+// found meanwhile wait and ride in the next single message (findUnanswered lists them all again, none is marked done while held).
+export const MIN_GAP_MS = 30 * 60 * 1000;
+// Pure. lastAt: ms of the last reminder sent (or 0). -> true when a new reminder may be typed now.
+export const mayRemind = ({ lastAt = 0, now = Date.now(), gapMs = MIN_GAP_MS } = {}) => !Number.isFinite(lastAt) || lastAt <= 0 || now - lastAt >= gapMs;
 
 const STOP_KIND = /(^|:)(asks|needs-manager)$/;
 

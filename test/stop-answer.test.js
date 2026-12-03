@@ -62,3 +62,12 @@ test('opus before the owner: a turn ending on an owner question with no ask-opus
   assert.equal(closingOwnerQuestion('All handled. Nothing needs you.'), null);
   assert.equal(closingOwnerQuestion('ok?'), null);
 });
+
+import { mayRemind, MIN_GAP_MS } from '../stop-answer.js';
+test('harness check: at most one per 30 min', () => {
+  const now = Date.parse('2026-12-03T16:20:00Z');
+  assert.equal(mayRemind({ lastAt: 0, now }), true, 'the first one');
+  assert.equal(mayRemind({ lastAt: now - 3 * 60 * 1000, now }), false, '3 minutes later (16:18 then 16:21 on 2026-12-03)');
+  assert.equal(mayRemind({ lastAt: now - MIN_GAP_MS + 1000, now }), false);
+  assert.equal(mayRemind({ lastAt: now - MIN_GAP_MS, now }), true);
+});

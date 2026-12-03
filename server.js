@@ -270,7 +270,7 @@ import { createVptLockStore, serverOrigin } from './vpt-locks.js';
 import { createDeviceNameStore } from './vpt-device-names.js';
 import { labelLease } from './lease-labels.js';
 import { appendRegret, readRegrets, effectiveRegrets, regretKey } from './regret.js';
-import { createWakesView, startWakesLogger } from './manager-wakes.js';
+import { createWakesView, startWakesLogger, isManagerLabel } from './manager-wakes.js';
 import { wakeFacts, quotaPercents } from './wake-shadow.js';
 import { createTranscriber, extFor, MAX_AUDIO } from './transcribe.js';
 import { createOwnerStep } from './owner-step.js';
@@ -280,7 +280,7 @@ import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
 import { createScriptRunSource } from './wait-ids.js';
-import { findUnanswered, reminderText, reminderTarget, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
+import { findUnanswered, reminderText, reminderTarget, mayRemind, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
 import { createPendingWakes, MAX_ATTEMPTS as MAX_PENDING_ATTEMPTS } from './pending-wakes.js';
 import { createExternalResult } from './external-result.js';
 import { createIntegrationNotify, integrationDigestEnabled, isQuietState } from './integration-notify.js';
@@ -1228,13 +1228,16 @@ async function advisoryLastFired() {
   advMemo = { at: Date.now(), v: lastFired(rows) };
   return advMemo.v;
 }
+let stopAnswerLastAt = 0;
 async function stopAnswerTick() {
   const mgr = reminderTarget(loadManagerSessions(), (n) => standbyFlagsOf(n).standby);
   if (!mgr) return;
   const [events, sends, actions] = await Promise.all([jsonlTail(join(STATE_DIR, 'manager-events.jsonl')), jsonlTail(LOG_FILE), jsonlTail(join(STATE_DIR, 'manager-actions.jsonl'))]);
   const list = findUnanswered({ events, sends, actions, done: { has: (k) => pendingWakes.seen(`stopans:${mgr}:${k}`) } });
   if (!list.length) return;
+  if (!mayRemind({ lastAt: stopAnswerLastAt })) return;   // one harness check per 30 min: the stops stay listed and ride in the next one
   const first = list.slice(0, STOP_ANSWER_MAX);
+  stopAnswerLastAt = Date.now();
   const r = pendingWakes.add({ session: mgr, key: `stopans:${mgr}:${first[0].key}`, text: reminderText(first), by: 'stop-answer' });
   for (const u of first.slice(1)) pendingWakes.markDone(`stopans:${mgr}:${u.key}`);
   logEvent({ type: 'stop-answer-reminder', session: mgr, stops: first.map((u) => u.session), queued: !!r?.queued });
@@ -1695,6 +1698,23 @@ const dupCheck = createDupCheck({ sessions: () => suggestions.list().sessions, l
 // at once (suggestionBacklog), and the manager starts a Sonnet builder.
 const startRound = (name, approved) => { if (testerWorker.judged(name)) { console.log(`[suggestions] ${name} is a tester: no build round`); return Promise.resolve(null); }
   void dupCheck.check(name, approved); return approvedRound({ goals, gate: goalGate, ledger: suggestions, name, approved }); };
+const BIG_CONTEXT_TOKENS = Number(process.env.SUGGESTION_BIG_CONTEXT) || 80000;
+const BIG_CONTEXT_NAME = /(^|[-_])(review|design|audit)([-_]|$)/i;
+// One small new session for the approved items of a big-context session: cbsession on the main checkout of the session's repo (it makes its own worktree).
+async function startFreshForSuggestions(name, items) {
+  const pane = (await listPanes().catch(() => new Map())).get(name);
+  if (!pane?.cwd) return null;
+  const common = (await exec('git', ['-C', pane.cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { timeout: 10000 })).stdout.trim();
+  const repo = common.replace(/\/\.git\/?$/, '');
+  const fresh = `${String(name).replace(/-sug\d*$/, '').slice(0, 40)}-sug${String(Date.now()).slice(-4)}`;
+  const goal = `Build the improvement suggestions approved for the session ${name} (owner rule 2026-11-27: Opus triage approved them).`;
+  const text = [`Goal: ${goal}`, `Done when:`, ...items.map((d, i) => `${i + 1}. Built, tested, merged (integrate request): ${String(d.text).replace(/\s+/g, ' ').slice(0, 300)}`), 'Time box: 2 h',
+    `Context: ${name} did the original task and has a large context; read its branch/worktree and handover for background, do the work in your own worktree. Ship per AGENTS.md (commit, push, integrate request) and end with a STATUS line.`].join('\n');
+  const promptFile = join(STATE_DIR, `suggestion-fresh-${fresh}.prompt.md`);
+  writeFileSync(promptFile, text + '\n');
+  await exec(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'cbsession'), ['-n', fresh, '-d', repo, '-p', 'claude', '-m', 'sonnet', '-A', '-f', promptFile], { timeout: cbsessionStartTimeoutMs() });
+  return { name: fresh };
+}
 const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: suggestions, logEvent: (e) => logEvent(e),
   // an Opus doubt with no floor gets one Fable read before the owner (owner 2026-11-28 / 2026-11-29)
   askSecond: (prompt) => askOpusOnAccounts(prompt, { model: 'fable', accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage-fable'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage (Fable)' }).catch(() => {}); } }),
@@ -1721,7 +1741,7 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
   ask: (prompt) => askOpusOnAccounts(prompt, { accounts: () => usableAccounts(STATE_DIR), onLimit: (a, next) => { recordSwitch(STATE_DIR, a, next, 'suggestion-triage'); if (a) claudeAccounts.markExhausted(a.id, { reason: 'usage limit in suggestion triage' }).catch(() => {}); } }),
   mode: () => (suggestionTriageMode() === 'live' && reflectionMode() === 'live' ? 'live' : 'off'),
   goalOf: (name) => goalForSession(name).catch(() => ''),
-  apply: async (name, decisions) => {
+  apply: async (name, decisions, opts = {}) => {
     const r = suggestions.triaged(name, decisions);
     if (!r.answered.length) return;
     logEvent({ type: 'suggestions-answered', session: name, via: 'triage', by: 'opus', answered: r.answered.map((i) => `${i.n}:${i.answer}`), open: r.open });
@@ -1729,9 +1749,18 @@ const suggestionTriage = createSuggestionTriage({ stateDir: STATE_DIR, ledger: s
     if (decided.length) fileDecision(join(STATE_DIR, 'manager-decisions.jsonl'), { session: name, decision: `${name}, suggestions (Opus triage): ${decided.map((i) => `${i.n} ${i.answer} (${i.text.slice(0, 80)})`).join(' | ')}`,
       why: 'Opus triages improvement suggestions so sessions never wait on them (owner 2026-11-27).', undo: `Tell ${name} which items to drop or build.` })
       .catch((e) => console.error('[triage] decision', e.message));
-    if (r.approved.length) return startRound(name, r.approved).catch((e) => { console.error('[suggestions] new round', e.message); return null; });
+    if (r.approved.length && !opts.skipRound) return startRound(name, r.approved).catch((e) => { console.error('[suggestions] new round', e.message); return null; });
     return null;
   },
+  // a session whose context is large (or a review / design session) does not build its approved items: a new small session does (suggestion-triage.js)
+  bigContext: async (name) => {
+    if (BIG_CONTEXT_NAME.test(String(name))) return true;
+    const st = (latest || lastPolled)?.status?.[name];
+    if (st?.agent !== 'claude' || !st.claudeSessionId) return false;
+    const u = await sessionUsage.claude(st.claudeSessionId).catch(() => null);
+    return (u?.context?.used || 0) >= BIG_CONTEXT_TOKENS;
+  },
+  fresh: (name, items) => startFreshForSuggestions(name, items),
   // purely technical Fable doubts (owner / manager 2026-11-29): the manager answers them, the owner never sees them (the owner may still answer: theirs wins)
   managerItems: (name, items) => managerEvents.record({ key: `suggestions-manager:${name}`, title: `${name}: ${items.length} technical suggestion(s) for you to decide (Fable in doubt, no owner floor)`,
     body: `${items.map((d) => `${d.n}. ${String(d.text).replace(/\s+/g, ' ').slice(0, 160)} | Fable: ${String(d.why || '').slice(0, 100)} | proposes ${d.proposed || '?'}`).join('\n')}\nAnswer each: POST /api/suggestions/manager {"session":"${name}","n":<n>,"answer":"yes"|"no","why":"...","by":"manager-agent"}; list: GET /api/suggestions/manager.`.slice(0, 1800),
@@ -5257,6 +5286,7 @@ const integrationNotify = createIntegrationNotify({
   status: (session) => (latest || lastPolled)?.status?.[session],
   isRemote: (session) => remote.owns(session),
   canSend: (st, session) => canNote(session, st),   // stopped on a finished turn, no draft, no menu
+  isManager: (session) => isManagerLabel(loadManagerSessions())(String(session)),   // merged / deployed lines are not typed into the manager's box (integration-notify.js)
   send: async (session, text) => { await assertAgentPane(session, 'integration'); await sendKeys(session, text, true, { by: 'integration' }); logSend(session, 'integration', { keys: text }); },
   feed: (item) => push.record(item),
   // a quiet state (merged, deployed) waits for the digest: it must not take a slot in the owner's feed.
