@@ -14,10 +14,13 @@ const quota = { plans: [
 const credits = { ok: true, balance: 1.8, endpoints: [{ key: { usage: 8.2 } }] };
 const runpod = { ok: true, balance: 18.6, spendPerHr: 0.75, hoursLeft: 24 };
 
-test('renders one semantic table with one shared set of columns', () => {
+test('renders the mockup subscriptions and pay-as-you-go tables', () => {
   const html = quotaSheetHtml({ quota, credits, runpod, now: NOW });
-  assert.equal((html.match(/<table/g) || []).length, 1);
-  assert.match(html, /<th scope="col">Account<\/th><th scope="col">5h<\/th><th scope="col">week<\/th><th scope="col">month<\/th>/);
+  assert.equal((html.match(/<table/g) || []).length, 2);
+  assert.match(html, /<h3 class="qsmock-heading">Subscriptions/);
+  assert.match(html, /<th scope="col">Subscription<\/th><th scope="col">5h<\/th><th scope="col">week<\/th><th scope="col">month<\/th>/);
+  assert.match(html, /<h3 class="qsmock-heading">Pay as you go/);
+  assert.match(html, /<th scope="col">Account<\/th><th scope="col">Left<\/th><th scope="col">Used this month<\/th>/);
   assert.match(html, /Claude Max/);
   assert.match(html, /Claude Team 1/);
   assert.match(html, /Claude Team 2/);
