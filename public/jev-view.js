@@ -106,7 +106,7 @@ export function jevTabHtml(d, today = new Date().toISOString().slice(0, 10)) {
 
 // ---- the decisions page ----
 export function filtersHtml(usages = [], f = {}) {
-  const sel = (key, label, opts) => `<select data-df="${key}" aria-label="${esc(label)}">${opts.map(([v, t]) => `<option value="${esc(v)}"${String(f[key] ?? '') === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const sel = (key, label, opts) => `<select data-dd data-df="${key}" aria-label="${esc(label)}">${opts.map(([v, t]) => `<option value="${esc(v)}"${String(f[key] ?? '') === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   return `<div class="ufilters dfilters">${sel('usage', 'Filter by use', [['', 'all uses'], ...usages.map((u) => [u, u])])}
     ${sel('ok', 'Filter by result', [['', 'ok + failed'], ['true', 'ok only'], ['false', 'failed only']])}
     ${sel('hasOutcome', 'Filter by outcome', [['', 'any outcome'], ['true', 'with outcome'], ['false', 'no outcome yet']])}

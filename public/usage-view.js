@@ -674,9 +674,9 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   </div>`;
 
   const filters = ['overview', 'sessions'].includes(view) ? `<div class="uv-filters">
-    <select data-f="agent" aria-label="Filter by agent"><option value="">all agents</option></select>
-    <select data-f="project" aria-label="Filter by project"><option value="">all projects</option></select>
-    <select data-f="q" aria-label="Filter by session"><option value="">all sessions</option></select>
+    <select data-dd data-f="agent" aria-label="Filter by agent"><option value="">all agents</option></select>
+    <select data-dd data-f="project" aria-label="Filter by project"><option value="">all projects</option></select>
+    <select data-dd data-f="q" aria-label="Filter by session"><option value="">all sessions</option></select>
   </div>` : '';
 
   let bodyHtml;
