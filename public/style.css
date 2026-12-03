@@ -1383,6 +1383,8 @@ button.prio{ cursor:pointer; }
 @media (max-width: 720px){ .quota{ font-size:10.5px; padding:2px 8px; } }
 /* quota popup: a centred dialog (owner 2026-11-28), one section per provider */
 .sheet-back.center .sheet.quota-sheet{ max-height:min(88dvh, 780px); }
+/* a table wants width: the quota sheet is wider than the other dialogs, so the columns have room (owner 2026-12-03) */
+.sheet.quota-sheet{ max-width:760px; }
 .sheet.quota-sheet .sheet-body{ overflow-y:auto; }
 
 /* Quota sheet by provider (owner 2026-12-02: "very hard to read ... section per provider, subscription distinguished
@@ -1414,28 +1416,58 @@ button.prio{ cursor:pointer; }
 .qsent{ padding:4px 0 6px; }
 /* a line between the entries of a group, but not before the first one (the group header already separates it) */
 .qsent + .qsent{ border-top:1px solid var(--line); }
-.qsent-h{ display:flex; align-items:center; gap:7px; padding:1px 0 2px; font-size:12.5px; }
-.qsent-h b{ font-weight:700; }
-.qsent-h .grow{ flex:1; }
-.qsent-h .dim{ font-size:11px; color:var(--ink-3); }
-.qsent.on .qsent-h b{ color:var(--accent); }
 .qsdot{ width:7px; height:7px; border-radius:50%; background:var(--line-2); flex-shrink:0; }
 .qsdot.on{ background:var(--accent); }
-/* one row: name | value | when -- the value is the label (a % for a subscription, a $ for an API spend); no bar
-   (owner 2026-12-03: "no need for the bar visualization percentage label is better") */
-.qsrow{ display:grid; grid-template-columns:58px 58px minmax(0,1fr); align-items:baseline; gap:8px; padding:1px 0; font-size:12px; font-variant-numeric:tabular-nums; }
-.qsrow-n{ color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; }
-.qsrow-p{ text-align:right; font-weight:700; }
-.qsrow-t{ font-size:11px; color:var(--ink-3); text-align:right; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.qsrow.warn .qsrow-p{ color:var(--accent); } .qsrow.crit .qsrow-p{ color:var(--waiting); }
-.qsrow.na .qsrow-p{ color:var(--ink-3); font-weight:400; }
-.qsmark{ font-size:11px; color:var(--accent); padding-top:1px; }
+/* The quota sheet is a table (owner 2026-12-03: "quota by provider is hard to read ... a table representation would be
+   better"). One table per group: a header row names the columns (Seat | Window | Used | Resets, or Item | Value |
+   Detail), so a number is read under its own name and the eye compares a column instead of scanning loose lines.
+   The value is the label itself (a % for a subscription, a $ for an API spend) and there is no bar (owner 2026-12-03:
+   "no need for the bar visualization percentage label is better"). */
+.qst{ width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; font-variant-numeric:tabular-nums; }
+.qst th{ text-align:left; font-size:9.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-3); padding:0 12px 5px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.qst th.num{ text-align:right; padding-right:12px; }
+.qst th:last-child{ padding-right:0; }
+.qst td{ padding:3px 12px 3px 0; border-top:1px solid var(--line); vertical-align:top; overflow:hidden; text-overflow:ellipsis; }
+.qst td:last-child{ padding-right:0; }
+.qst tbody tr:first-child td{ border-top:0; }
+/* the column widths: a subscription table is a seat, a window, a percentage and a date; an API table is an item, an
+   amount and what is left of it */
+.qst-sub .c1{ width:38%; } .qst-sub .c2{ width:16%; } .qst-sub .c3{ width:15%; } .qst-sub .c4{ width:31%; }
+.qst-api .c1{ width:28%; } .qst-api .c2{ width:24%; } .qst-api .c3{ width:48%; }
+/* the seat: the name of the account, and whether it is the one in use */
+.qst-seat{ padding-right:12px !important; }
+.qst-name{ display:flex; align-items:center; gap:6px; font-weight:700; min-width:0; }
+.qst-name b{ font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.qst-state{ display:block; font-size:10.5px; color:var(--ink-3); padding-left:13px; }
+/* the window name and the value: the value is right-aligned so a column of percentages lines up */
+.qst-win{ color:var(--ink-2); white-space:nowrap; padding-right:12px !important; }
+.qst-val{ text-align:right; font-weight:700; white-space:nowrap; }
+.qst-val.warn{ color:var(--accent); } .qst-val.crit{ color:var(--waiting); }
+.qst-val.na{ color:var(--ink-3); font-weight:400; }
+/* the third column: when a window opens again, or what is left of a budget */
+.qst-when{ font-size:11px; color:var(--ink-3); text-align:right; white-space:nowrap; }
+.qst-item{ color:var(--ink-2); white-space:nowrap; }
+/* an API org: its name and its monthly limit on a strip of its own, above its money */
+.qst-grp td{ padding:7px 0 2px; border-top:1px solid var(--line); }
+.qst-grp:first-child td{ border-top:0; }
+.qst-grp b{ font-weight:700; }
+.qst-grp .dim{ font-size:11px; color:var(--ink-3); padding-left:8px; }
+/* a blocked seat says until when, under its own rows */
+.qst-mark td{ font-size:11px; color:var(--accent); border-top:0; padding-top:0; }
 .qsfoot{ font-size:11px; color:var(--ink-3); padding-top:1px; line-height:1.35; }
 .qsfoot.warn{ color:var(--accent); }
 .qsempty{ padding:18px 14px; color:var(--ink-3); font-size:12px; text-align:center; }
 @media (max-width:420px){
-  /* the row stays on one line: the time left is dropped (the tooltip keeps it) rather than pushed under */
-  .qsrow{ grid-template-columns:56px 56px minmax(0,1fr); }
+  /* the table stays on one line per row: the time left is dropped (the tooltip keeps it) rather than pushed under */
+  .qst{ font-size:11.5px; }
+  /* the header is smaller and tighter, so every column name fits over its own column */
+  .qst th{ font-size:8.5px; letter-spacing:.06em; }
+  .qst th, .qst td{ padding-right:8px; }
+  .qst-seat, .qst-win{ padding-right:8px !important; }
+  /* on a phone the seat gives up its room: the date and the percentage must fit, and the seat name wraps */
+  .qst-sub .c1{ width:30%; } .qst-sub .c2{ width:17%; } .qst-sub .c3{ width:15%; } .qst-sub .c4{ width:38%; }
+  .qst-api .c1{ width:24%; } .qst-api .c2{ width:26%; } .qst-api .c3{ width:50%; }
+  .qst-name b{ white-space:normal; overflow:visible; }
   .qrel{ display:none; }
 }
 
