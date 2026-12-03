@@ -5932,7 +5932,9 @@ function openNewSession() {
     };
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
     // Keep the provider/model id visible in the native select; free entries are explicitly marked for quick scanning.
-    const modelLabel = (m) => m.endsWith(':free') ? `${m.slice(0, -5)} (free)` : m;
+    const modelLabel = (m) => agent === 'claude'
+      ? ({ opus: 'Opus 5.5', sonnet: 'Sonnet 5.5', haiku: 'Haiku 5.5', fable: 'Fable 5.2' }[m] || m)
+      : m.endsWith(':free') ? `${m.slice(0, -5)} (free)` : m;
     const currentModels = () => {   // ticked: free models; unticked: paid models, for either OpenCode or OpenRouter
       const c = catalog[agent] || { models: [] };
       return (agent === 'opencode' || agent === 'openrouter') ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
