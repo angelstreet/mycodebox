@@ -2299,7 +2299,7 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 .newsess .sheet-body{ display:flex; flex-direction:column; gap:10px; }
 .newsess .nsrow{ display:flex; gap:6px; }
 .newsess .nsrow #nsAgent{ flex:1 1 auto; min-width:0; }
-.newsess #nsAgent{ grid-template-columns:repeat(4,minmax(0,1fr)); }
+.newsess #nsAgent{ grid-template-columns:repeat(5,minmax(0,1fr)); }
 .newsess .nsprio{ flex:0 0 44px; height:42px; border-radius:10px; font-size:12.5px; font-weight:600; color:var(--accent); border:1px solid var(--accent); background:rgba(232,154,74,.14); }
 .newsess .nsprio:disabled{ opacity:.35; }
 .newsess .nsmodel{ grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; }
