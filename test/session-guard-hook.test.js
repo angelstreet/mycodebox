@@ -140,8 +140,12 @@ test('(d) eventWaitBusy reads the real lock: free when nobody holds it, the hold
   const lock = join(dir, 'manager-wait.lock');
   assert.equal(eventWaitBusy(dir), null, 'no lock file: free');
   const hold = spawn('flock', [lock, 'sleep', '5'], { detached: true, stdio: 'ignore' });   // own group: the sleep child inherits the lock fd
-  await new Promise((r) => setTimeout(r, 400));
+  // the lock is taken when flock says so, not after a fixed delay: a busy host needs longer than 400 ms (2026-12-03: it failed
+  // in a run with five test files at once, and the failure said the lock was free)
+  let busy = null;
+  for (let i = 0; i < 100 && !busy; i++) { busy = eventWaitBusy(dir); if (!busy) await new Promise((r) => setTimeout(r, 100)); }
   try {
+    assert.ok(busy, 'the lock is taken');
     writeFileSync(lock, '9911\n');
     assert.equal(eventWaitBusy(dir), '9911', 'held: the holder pid is read back');
   } finally {
