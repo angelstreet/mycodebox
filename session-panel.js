@@ -26,6 +26,10 @@ function bump(map, key, value, cap) {
 }
 function addFile(st, path, how, at) {
   if (!path || path.length > 300) return;
+  // the owner types attachments as @/home/...png; drop the leading @ so the
+  // stored key matches what fileUrl serves (/files/<abs>)
+  if (path.startsWith('@')) path = path.slice(1);
+  if (!path) return;
   const old = st.files.get(path);
   // an absolute path and the short name a reply used for it are one file
   if (how === 'mentioned' && !old) for (const [k, v] of st.files) if (k.endsWith(`/${path}`)) { bump(st.files, k, { how: v.how, at }, CAPS.files); return; }
