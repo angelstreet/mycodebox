@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- Files shared by cloud sessions now copy privately to codebox: pictures and mockups open from their replies, shared text opens in the file panel, and updated shares replace the same link without exposing files through the public repository · area: cloud
+
 - Removed automatic post-deploy checks for mycodebox: the lane still merges and deploys, but no longer launches browser checks or test suites afterwards. Focused tests remain the shipping agent’s responsibility · area: integration
 
 - Usage progress bars use the dashboard green color token so filled bars and healthy percentages remain visible · area: dashboard

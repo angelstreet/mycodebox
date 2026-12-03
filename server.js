@@ -4180,6 +4180,25 @@ async function handleHttp(req, res) {
     else res.writeHead(200, h);
     return createReadStream(r.file, rg || {}).on('error', () => { try { res.end(); } catch {} }).pipe(res);
   }
+  if (req.method === 'GET' && p.startsWith('/cloud-files/')) {
+    const m = /^\/cloud-files\/([^/]+)\/(absolute|relative)\/(.+)$/.exec(p);
+    if (!m) return json(res, 400, { ok: false, error: 'bad cloud file path' });
+    try {
+      const session = decodeURIComponent(m[1]), path = (m[2] === 'absolute' ? '/' : '') + decodeURIComponent(m[3]);
+      if (!cloudRemote.owns(session)) return json(res, 400, { ok: false, error: 'cloud session required' });
+      const r = await cloudRemote.file(session, path);
+      if (!r.file) return json(res, r.status, { ok: false, error: r.error });
+      const canonical = '/cloud-files/' + encodeURIComponent(session) + '/absolute/' + r.path.slice(1).split('/').map(encodeURIComponent).join('/');
+      if (m[2] === 'relative') { res.writeHead(302, { location: canonical, 'cache-control': 'no-store' }); return res.end(); }
+      const h = { 'content-type': r.type, 'content-length': r.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'accept-ranges': 'bytes' };
+      if (r.sandbox) h['content-security-policy'] = PAGE_CSP;
+      const range = parseRange(req.headers.range, r.size);
+      if (range === 'bad') { res.writeHead(416, { ...h, 'content-length': 0, 'content-range': `bytes */${r.size}` }); return res.end(); }
+      if (range) res.writeHead(206, { ...h, 'content-length': range.end - range.start + 1, 'content-range': `bytes ${range.start}-${range.end}/${r.size}` });
+      else res.writeHead(200, h);
+      return createReadStream(r.file, range || {}).on('error', () => { try { res.end(); } catch {} }).pipe(res);
+    } catch (e) { return json(res, e instanceof URIError ? 400 : e.status || 502, { ok: false, error: 'The cloud file is unavailable. Reopen its conversation and try again.' }); }
+  }
   if (req.method === 'GET' && p.startsWith('/files/')) {   // an agent's picture / mockup for the reader (files-route.js)
     let named = ''; try { named = decodeURIComponent(p.slice('/files'.length)).replace(/^\/~\//, `${homedir()}/`); } catch { /* bad escape: resolveServedFile says so */ }
     const shared = pagePathOf(STATE_DIR, named);   // a shared page named by its stored file -> its /p/ URL
@@ -4243,6 +4262,12 @@ async function handleHttp(req, res) {
   }
   if (req.method === 'GET' && p === '/api/file') {   // a text file an agent named, for the file panel (file-view.js)
     const session = url.searchParams.get('s') || '', path = url.searchParams.get('p') || '';
+    if (cloudRemote.owns(session)) {
+      try {
+        const r = await cloudRemote.file(session, path, { text: true, base: url.searchParams.get('b') || '' });
+        return json(res, r.path ? 200 : r.status, { ok: !!r.path, ...r });
+      } catch (e) { return json(res, e.status || 502, { ok: false, error: 'The cloud file is unavailable. Reopen its conversation and try again.' }); }
+    }
     let cwd = '';
     if (session && !session.startsWith('mac:')) {
       try { cwd = (await exec(TMUX, ['display-message', '-p', '-t', tgt(session), '#{pane_current_path}'])).stdout.trim(); } catch { /* no session */ }
