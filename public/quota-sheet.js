@@ -54,11 +54,12 @@ const winRow = (w, now) => {
 };
 
 // A Claude account: which seat it is, and each of its windows.
+// The seat label is a value read from the account config (a name, not a word of the interface): data-ui-data says so.
 const acctBlock = (a, now) => {
   const mark = a.mark && a.mark.until > now ? a.mark : null;
   const tip = a.at ? `read ${when(a.at)}` : '';
   return `<div class="qsent${a.active ? ' on' : ''}">
-    <div class="qsent-h"${tip ? ` title="${esc(tip)}"` : ''}><i class="qsdot${a.active ? ' on' : ''}"></i><b>${esc(a.label)}</b><span class="grow"></span><span class="dim">${a.active ? 'active' : 'standby'}</span></div>
+    <div class="qsent-h"${tip ? ` title="${esc(tip)}"` : ''}><i class="qsdot${a.active ? ' on' : ''}"></i><b data-ui-data>${esc(a.label)}</b><span class="grow"></span><span class="dim">${a.active ? 'active' : 'standby'}</span></div>
     ${(a.windows || []).length ? a.windows.map((w) => winRow(w, now)).join('') : `<div class="qsrow na"><span class="qsrow-n">-</span><span class="qbar"></span><span class="qsrow-p">?</span><span class="qsrow-t dim">no reading yet</span></div>`}
     ${mark ? `<div class="qsmark" title="${esc(mark.reason || '')}">blocked until ${esc(when(mark.until))}</div>` : ''}
   </div>`;
@@ -79,7 +80,7 @@ const orgBlock = (o) => {
       <span class="qsrow-t dim"${o.creditUsd != null && o.creditAt ? ` title="console showed ${esc(usd(o.creditUsd))} on ${esc(dayText(o.creditAt))}"` : ''}>${o.creditLeftUsd <= 0 ? 'prepaid used up' : 'prepaid left'}</span>
     </div>` : '';
   return `<div class="qsent">
-    <div class="qsent-h"><b>${esc(o.label)}</b><span class="grow"></span><span class="dim">${o.budgetUsd ? `${usd(o.budgetUsd)} / month` : 'no limit set'}</span></div>
+    <div class="qsent-h"><b data-ui-data>${esc(o.label)}</b><span class="grow"></span><span class="dim">${o.budgetUsd ? `${usd(o.budgetUsd)} / month` : 'no limit set'}</span></div>
     ${spentRow}${creditRow}
     ${o.note ? `<div class="qsfoot">${esc(o.note)}</div>` : ''}
     ${o.error ? `<div class="qsfoot${o.noKey ? '' : ' warn'}">${esc(o.error)}</div>` : ''}

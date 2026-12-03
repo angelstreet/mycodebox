@@ -1,11 +1,11 @@
 // Mockup generator (owner 2026-12-02): renders the NEW quota sheet from the real module, so the mockup is what the code
 // produces, not a drawing of it. Run from the worktree:
+//   node scripts/mockup-quota-sheet.mjs <out.html> --fake   the committed record and the published page (placeholders)
 //   node scripts/mockup-quota-sheet.mjs <out.html>          live data from the running dashboard
-//   node scripts/mockup-quota-sheet.mjs <out.html> --fake   the same sheet with obvious placeholders
 // The page inlines style.css, so it looks exactly like the dashboard and opens on any host.
 //
-// The live run reads the real org labels and the real spend, so what is committed to this public repo is the --fake
-// one: same code, same layout, no real numbers.
+// The published page is a public deliverable and the UI review scans it for operator names, so what is committed and
+// published is the --fake one: the same code, the same layout, obvious placeholders and no real org or seat names.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
