@@ -240,6 +240,12 @@ export function footerInfo(lines) {
   return { contextLeft, model };
 }
 
+export function opencodeModelOfArgs(argline) {
+  if (!argline) return null;
+  const m = String(argline).match(/-m\s+(?:'([^']+)'|"([^"]+)"|(\S+))/);
+  return m ? m[1] ?? m[2] ?? m[3] : null;
+}
+
 // Claude Code's footer says a background shell is still running ("1 shell · ↓ to manage"): shown as working, but never over a STATUS: done line.
 export function paneShellOf(plain) {
   if (!Array.isArray(plain) || plain.length === 0) return false;

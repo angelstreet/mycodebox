@@ -254,7 +254,7 @@ import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
-import { headlessResizeRefused, headlessLayoutRefused, footerInfo, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
+import { headlessResizeRefused, headlessLayoutRefused, footerInfo, opencodeModelOfArgs, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
@@ -412,7 +412,7 @@ function agentFromTree(pid, table) {
       const a = table.args.get(p);
       if (a) {
         const hit = agentFromArgs(a);
-        if (hit) return hit;
+        if (hit) return { ...hit, args: a };
       }
       next.push(...(table.children.get(p) || []));
     }
@@ -2736,6 +2736,10 @@ async function pollOnce() {
     if (isAgent) {
       if (foot.contextLeft != null) t.contextLeft = foot.contextLeft;
       if (foot.model) t.model = foot.model;
+      else if (ag?.agent === 'opencode' && ag.args) {
+        const m = opencodeModelOfArgs(ag.args);
+        if (m) t.model = m;
+      }
     } else { t.contextLeft = null; t.model = null; }
     const meta = offline ? { cwd: p.cwd || null, repo: null, branch: null, dirty: null } : await getMeta(s.name, p.cwd || null);
 
