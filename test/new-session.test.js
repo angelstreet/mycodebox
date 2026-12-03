@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickableProject, startModel, launchArgs, codexModels, projectFromCwd, OPENROUTER_MODELS } from '../new-session.js';
+import { pickableProject, startModel, launchArgs, codexModels, projectFromCwd, OPENROUTER_FREE_MODELS, OPENROUTER_PAID_MODELS, OPENROUTER_MODELS } from '../new-session.js';
 
 const H = '/home/u';
 
@@ -29,11 +29,16 @@ test('launch args carry the model per CLI and read the prompt from a file', () =
   assert.throws(() => launchArgs('claude', { model: 'opus; rm -rf ~' }), /invalid model/);
 });
 
-test('OpenRouter exposes at most five free models and rejects anything else', () => {
-  assert.equal(OPENROUTER_MODELS.length, 5);
-  assert.ok(OPENROUTER_MODELS.some((m) => m.startsWith('deepseek/')));
-  assert.ok(OPENROUTER_MODELS.some((m) => m.startsWith('nvidia/nemotron')));
-  assert.ok(OPENROUTER_MODELS.some((m) => m.startsWith('z-ai/glm')));
+test('OpenRouter exposes five free and three paid coding models and rejects anything else', () => {
+  assert.equal(OPENROUTER_FREE_MODELS.length, 5);
+  assert.equal(OPENROUTER_PAID_MODELS.length, 3);
+  assert.equal(OPENROUTER_MODELS.length, 8);
+  assert.ok(OPENROUTER_FREE_MODELS.some((m) => m.startsWith('deepseek/')));
+  assert.ok(OPENROUTER_FREE_MODELS.some((m) => m.startsWith('nvidia/nemotron')));
+  assert.ok(OPENROUTER_FREE_MODELS.some((m) => m.startsWith('z-ai/glm')));
+  assert.ok(OPENROUTER_PAID_MODELS.includes('deepseek/deepseek-v4.1-flash'));
+  assert.ok(OPENROUTER_PAID_MODELS.includes('z-ai/glm-5.3-flash'));
+  assert.ok(OPENROUTER_PAID_MODELS.includes('moonshotai/kimi-k2.6'));
   assert.match(launchArgs('openrouter', { model: OPENROUTER_MODELS[0] }), /-m/);
   assert.throws(() => launchArgs('openrouter', { model: 'not-free/model' }), /OpenRouter/);
 });
