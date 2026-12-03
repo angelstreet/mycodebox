@@ -1532,15 +1532,28 @@ button.prio{ cursor:pointer; }
 .qst-reset{ display:block; color:var(--ink-3); font-size:11px; white-space:nowrap; }
 .qst-money{ font-weight:400; white-space:nowrap; }
 .qsmock-heading{ margin:18px 14px 7px; color:var(--ink-2); font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
-.qsmock-panel{ border:1px solid var(--line); border-radius:10px; background:var(--bg-2); padding:0 12px; }
-.qst-mock-sub{ min-width:0; }
-.qst-mock-sub .c1{ width:34%; } .qst-mock-sub .c2, .qst-mock-sub .c3, .qst-mock-sub .c4{ width:22%; }
-.qst-mock-pay{ min-width:0; }
-.qst-mock-pay .c1{ width:46%; } .qst-mock-pay .c2, .qst-mock-pay .c3{ width:27%; }
-.qst-mock-sub th, .qst-mock-pay th{ padding-top:0; padding-bottom:7px; }
-.qst-mock-sub td, .qst-mock-pay td{ padding-top:8px; padding-bottom:8px; }
-.qst-mock-pay .qst-money{ font-weight:400; }
-.qsprov-h{ padding-top:12px; padding-bottom:6px; }
+.qst-mock-panel{ border:1px solid var(--line); border-radius:10px; background:var(--bg-2); margin:0 14px 12px; }
+.qsusage{ border:0; }
+.qsusage .qsmock-heading{ margin:0; min-height:32px; }
+.qsusage .qsprov-h{ padding:12px 14px 6px; }
+.qst-mock-sub{ min-width:540px; }
+.qst-mock-sub .c1{ width:40%; } .qst-mock-sub .c2, .qst-mock-sub .c3, .qst-mock-sub .c4{ width:20%; }
+.qst-mock-pay{ min-width:400px; }
+.qst-mock-pay .c1{ width:44%; } .qst-mock-pay .c2, .qst-mock-pay .c3{ width:28%; }
+.qsusage .qst :is(th,td){ padding:12px 8px; text-transform:none; letter-spacing:normal; }
+.qsusage .qst thead th{ background:var(--bg-3); font-size:12px; }
+.qsusage .qst tbody th{ font-size:14px; font-weight:600; color:var(--ink); border-top:1px solid var(--line); }
+.qsusage .qst tbody tr:first-child :is(th,td){ border-top:0; }
+.qsusage .qst-identity{ display:grid; grid-template-columns:7px minmax(0,1fr); gap:2px 7px; white-space:normal; }
+.qsusage .qst-plan{ grid-column:2; font-size:12px; font-weight:400; color:var(--ink-3); }
+.qsusage .qst-metric{ flex-direction:column; align-items:stretch; gap:5px; }
+.qsusage .qst-bar{ flex:none; }
+.qsusage .qst-reset{ margin-top:4px; }
+.qsusage .qst-money{ vertical-align:middle; font-weight:600; }
+.qsusage .qst-quota.ok{ color:var(--ok); }
+.qsusage .qst-quota.warn{ color:var(--accent); }
+.qsusage .qst-quota.crit{ color:var(--waiting); }
+.qsusage .qsdot.on{ background:var(--ok); }
 
 /* usage view + cost chip (TASK-44 phase 3) */
 .utabs{ display:flex; gap:8px; }

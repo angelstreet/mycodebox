@@ -232,12 +232,12 @@ const usageMetric = (w, now) => {
   const level = qLevel(pct);
   const reset = w.expired ? 'reset' : w.resetsAt ? compactReset(w.resetsAt * 1000, now) : 'unknown';
   const tip = w.resetsAt ? `resets ${when(w.resetsAt * 1000)} (${rel(w.resetsAt * 1000, now)})` : '';
-  return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-bar"><i style="width:${pct}%"></i></span></div><span class="qst-reset" title="${esc(tip)}">used per window, reset ${esc(reset)}</span></td>`;
+  return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-bar"><i style="width:${pct}%"></i></span></div><span class="qst-reset" title="${esc(tip)}">resets ${esc(reset)}</span></td>`;
 };
 
-const usageMoney = (name, left, spent = null, provider = '') => ({ provider, html: `<tr><th scope="row" class="qst-account"><span>${esc(name)}</span></th><td class="qst-money">${left == null ? '—' : `${usd(left)} left`}</td><td class="qst-money">${spent == null ? '—' : `${usd(spent)} spent`}</td></tr>` });
+const usageMoney = (name, left, spent = null, provider = '') => ({ provider, html: `<tr><th scope="row" class="qst-account"><span>${esc(name)}</span></th><td class="qst-money">${left == null ? '—' : usd(left)}</td><td class="qst-money">${spent == null ? '—' : usd(spent)}</td></tr>` });
 
-export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now(), provider = null } = {}) => {
+export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now(), provider = null, collapsed = new Set() } = {}) => {
   const plans = quota?.plans || [];
   const names = new Set(['5h', 'week', 'month']);
   for (const p of plans) for (const w of p.windows || []) names.add(w.name);
@@ -253,7 +253,7 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
     addProvider(providerId, PROVIDERS.find((x) => x.id === providerId)?.label || p.label || p.plan);
     const accounts = p.accounts?.length ? p.accounts : [{ label: p.label || p.plan, windows: p.windows || [] }];
     for (const a of accounts) {
-      const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Claude Max · 200 max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
+      const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
       const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now)).join('');
       rows.push({ provider: providerId, html: `<tr><th scope="row" class="qst-account"><span class="qst-identity"><i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" aria-hidden="true"></i><span data-ui-data>${esc(a.label || product)}</span><span class="qst-plan">${esc(product)}</span></span></th>${cells}</tr>` });
     }
@@ -269,7 +269,8 @@ export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.n
   const active = provider && available.some((x) => x.id === provider) ? provider : null;
   const shownSub = active ? rows.filter((r) => r.provider === active) : rows;
   const shownMoney = active ? moneyRows.filter((r) => r.provider === active) : moneyRows;
-  const sub = shownSub.length ? `<h3 class="qsmock-heading">Subscriptions</h3><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Subscription usage">${table('qst-sub qst-mock-sub', [{ t: 'Subscription' }, ...windows.map((w) => ({ t: w }))], shownSub.map((r) => r.html).join(''))}</div>` : '';
-  const pay = shownMoney.length ? `<h3 class="qsmock-heading">Pay as you go</h3><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Pay as you go usage">${table('qst-api qst-mock-pay', [{ t: 'Account' }, { t: 'Left' }, { t: 'Used this month' }], shownMoney.map((r) => r.html).join(''))}</div>` : '';
-  return filterBar(available, active) + sub + pay;
+  const sub = shownSub.length ? `<div class="qsprov-h"><button class="qsprov-t qsmock-heading" aria-expanded="${!collapsed.has('subscriptions')}">Subscriptions</button><span class="grow"></span><span class="qschev" aria-hidden="true">▾</span></div><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Subscription usage">${table('qst-sub qst-mock-sub', [{ t: 'Subscription' }, ...windows.map((w) => ({ t: w }))], shownSub.map((r) => r.html).join(''))}</div>` : '';
+  const pay = shownMoney.length ? `<div class="qsprov-h"><button class="qsprov-t qsmock-heading" aria-expanded="${!collapsed.has('pay')}">Pay as you go</button><span class="grow"></span><span class="qschev" aria-hidden="true">▾</span></div><div class="qst-scroll qst-mock-panel" tabindex="0" role="region" aria-label="Pay as you go usage">${table('qst-api qst-mock-pay', [{ t: 'Account' }, { t: 'Left' }, { t: 'Used this month' }], shownMoney.map((r) => r.html).join(''))}</div>` : '';
+  const expandable = (id, html) => html ? `<section class="qsprov qsusage${collapsed.has(id) ? ' collapsed' : ''}" data-p="${id}">${html.replace('<div class="qst-scroll', '<div class="qsb"><div class="qst-scroll')}</div></section>` : '';
+  return filterBar(available, active) + expandable('subscriptions', sub) + expandable('pay', pay);
 };
