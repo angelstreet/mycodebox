@@ -1,4 +1,5 @@
-// Where a clicked link goes in the desktop app (owner 2026-12-01: pages and files of the server open in a new app window, other sites in the normal browser).
+// Where a clicked link goes in the desktop app (owner 2026-12-03: every http(s) link opens in the system browser,
+// as a new page; the app never opens a second window of its own for a link).
 // Runs desktop/main.cjs itself against a stand-in `electron`, so it checks the handlers the app really installs.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -53,17 +54,16 @@ function navigate(url) {
   return { stayed, opened: [...opened], windows: [...windows] };
 }
 const toBrowser = (url) => ({ action: 'deny', opened: [url], windows: [] });
-const toWindow = (url) => ({ action: 'deny', opened: [], windows: [url] });
 
-test('a new-window link to the server opens a new app window, any other site the system browser', () => {
+test('every clicked http(s) link opens in the system browser', () => {
   for (const url of [
     `${SERVER}p/harness-explained/`, `${SERVER}p/`, `${SERVER}files/home/u/shot.png`, `${SERVER}view.html?s=a&p=docs%2FX.md`,
     `${SERVER}page-preview.html#manager`, `${SERVER}?s=other`,
-  ]) assert.deepEqual(newWindow(url), toWindow(url), url);
-  for (const url of ['https://other.example/x?y=1#z', 'http://192.0.2.1/a', 'http://box.example:7443/']) assert.deepEqual(newWindow(url), toBrowser(url), url);
+    'https://other.example/x?y=1#z', 'http://192.0.2.1/a', 'http://box.example:7443/',
+  ]) assert.deepEqual(newWindow(url), toBrowser(url), url);
 });
 
-test('a link printed in a terminal card opens a new app window', () => {
+test('a link printed in a terminal card opens in the system browser', () => {
   const url = `${SERVER}p/harness-explained/`;
   let provider;
   const line = `see ${url} now`;
@@ -71,16 +71,23 @@ test('a link printed in a terminal card opens a new app window', () => {
   let result;
   registerUrlLinks(term, (u) => { result = newWindow(u); });   // app.js opens it with window.open
   provider.provideLinks(1, (links) => links[0].activate({}, links[0].text));
-  assert.deepEqual(result, toWindow(url));
+  assert.deepEqual(result, toBrowser(url));
   assert.match(fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'), /registerUrlLinks\(term, \(url\) => \{ window\.open\(url, '_blank'/);
 });
 
-test('a same-window link to a page or file of the server opens a new app window, another site the system browser', () => {
+test('a same-window link opens in the system browser, a page or file of the server too', () => {
   for (const url of [
     `${SERVER}p/harness-explained/`, `${SERVER}p`, `${SERVER}files/home/u/report.html`, `${SERVER}files-in/s/out/a.mp4`,
     `${SERVER}view.html?s=a&p=x.md`, `${SERVER}page-preview.html`,
-  ]) assert.deepEqual(navigate(url), { stayed: false, opened: [], windows: [url] }, url);
-  for (const url of ['https://other.example/', 'http://box.example:7443/']) assert.deepEqual(navigate(url), { stayed: false, opened: [url], windows: [] }, url);
+    'https://other.example/', 'http://box.example:7443/',
+  ]) assert.deepEqual(navigate(url), { stayed: false, opened: [url], windows: [] }, url);
+});
+
+test('no link opens a second window of the app', () => {
+  for (const url of [`${SERVER}p/x/`, `${SERVER}files/home/u/a.png`, `${SERVER}view.html?s=a&p=x.md`, 'https://other.example/']) {
+    assert.deepEqual(newWindow(url).windows, [], url);
+    assert.deepEqual(navigate(url).windows, [], url);
+  }
 });
 
 test('the dashboard, a sign-in page of the server and the setup page stay in the app', () => {
