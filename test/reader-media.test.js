@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, symlinkSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { kindOf, fileUrl, mediaPathsIn, mediaHtml, mediaRowHtml, MEDIA_LINE } from '../public/media-links.js';
-import { findInFolder, resolveServedFile } from '../files-route.js';
+import { findInFolder, findNewestInTree, resolveServedFile } from '../files-route.js';
 import { fileLinksOf } from '../public/term-links.js';
 import { renderRecord } from '../conversation.js';
 import { makeTmp } from '../scripts/tmp-mark.js';
@@ -79,6 +79,36 @@ test('findInFolder: <cwd>/<rel> first, else a bounded search for a file ending i
     assert.equal(findInFolder(d, '/etc/a.png'), null);
     assert.equal(findInFolder(d, 'out/notes.txt'), null, 'media and pages only');
     assert.equal(findInFolder(d, 'out/ep.mp4', { maxDepth: 1 }), null, 'bounded depth');
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('a created file named without a folder is a link in the terminal (owner 2026-12-03: the blue .png was not clickable)', () => {
+  const created = 'Created  panel-questions-after.png ↗  ·  Live dashboard, grok-bot selected: the right panel shows QUESTIONS 7';
+  assert.deepEqual(fileLinksOf(created, 'qustions').map((x) => [x.path, x.url]), [['panel-questions-after.png', '/files-in/qustions/panel-questions-after.png']]);
+  const continued = '         panel-questions-section.png ↗  ·  The QUESTIONS section alone: 7 questions';
+  assert.deepEqual(fileLinksOf(continued, 'qustions').map((x) => x.url), ['/files-in/qustions/panel-questions-section.png'], 'the marker is enough, the word "Created" is on the first line only');
+  assert.deepEqual(fileLinksOf('Created  shot.png', 's').map((x) => x.url), ['/files-in/s/shot.png'], 'a creation cue is enough');
+  assert.deepEqual(fileLinksOf('the site logo.png is fine', 's').map((x) => x.url), [], 'a bare name in prose stays plain text');
+  assert.deepEqual(fileLinksOf('Created  notes.md', 's').map((x) => x.url), [], 'text files are not media links');
+});
+
+test('findNewestInTree: a bare name outside the session folder is found under home, newest first, never in a dot folder', () => {
+  const d = makeTmp('files-route-');
+  try {
+    mkdirSync(join(d, 'proof-old'), { recursive: true }); mkdirSync(join(d, 'proof-new'), { recursive: true });
+    writeFileSync(join(d, 'proof-old', 'shot.png'), 'x'); writeFileSync(join(d, 'proof-new', 'shot.png'), 'x');
+    utimesSync(join(d, 'proof-old', 'shot.png'), new Date('2026-01-01'), new Date('2026-01-01'));
+    utimesSync(join(d, 'proof-new', 'shot.png'), new Date('2026-06-01'), new Date('2026-06-01'));
+    mkdirSync(join(d, '.hidden'), { recursive: true }); writeFileSync(join(d, '.hidden', 'secret.png'), 'x');
+    assert.equal(findNewestInTree(d, 'shot.png'), join(d, 'proof-new', 'shot.png'), 'the newest match wins');
+    assert.equal(findNewestInTree(d, 'proof-old/shot.png'), join(d, 'proof-old', 'shot.png'), 'a path with a folder is searched too');
+    assert.equal(findNewestInTree(d, 'secret.png'), null, 'dot folders are not searched');
+    assert.equal(findNewestInTree(d, '.hidden/secret.png'), null, 'never through a dot folder');
+    assert.equal(findNewestInTree(d, 'nope.png'), null);
+    assert.equal(findNewestInTree(d, 'notes.txt'), null, 'media and pages only');
+    assert.equal(findNewestInTree(d, '../x/shot.png'), null);
+    writeFileSync(join(d, 'proof-new', 'fresh.png'), 'x');
+    assert.equal(findNewestInTree(d, 'fresh.png'), join(d, 'proof-new', 'fresh.png'), 'a file just made is found at once');
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 

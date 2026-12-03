@@ -74,3 +74,41 @@ export function findInFolder(cwd, rel, { maxDepth = 6, maxEntries = 20000, readd
   }
   return null;
 }
+
+// The same search, but the newest match wins and the whole tree is walked (bounded): a file the agent made outside the
+// session's folder ("panel-questions-after.png" written in a proof folder beside the repo) is not under the session's
+// folder at all (owner 2026-12-03: the blue .png in the terminal could not be clicked). Dot folders and node_modules
+// are skipped, so a name is never taken out of a hidden folder.
+// A match this fresh is the file the agent just made, so the walk stops there: the home folder is big and the server
+// must not block on it (a reader page asking for several pictures at once).
+const RECENT_MS = 60 * 60 * 1000;
+export function findNewestInTree(root, rel, { maxDepth = 3, maxEntries = 30000, recentMs = RECENT_MS, now = Date.now(), readdir = readdirSync, stat = statSync, accept = (r) => !!FILE_TYPES[extname(r).toLowerCase()] } = {}) {
+  if (!root || !isAbsolute(root) || !rel || isAbsolute(rel) || rel.includes('\0')) return null;
+  const r = normalize(rel).replace(/^\.\//, '');
+  if (r.split(sep).includes('..') || !accept(r)) return null;
+  if (r.split(sep).some((s) => s.startsWith('.'))) return null;   // never through a dot folder
+  const statOf = (p) => { try { const st = stat(p); return st.isFile() ? st : null; } catch { return null; } };
+  const tail = sep + r;
+  let best = null, bestMs = -1;
+  const keep = (p) => { const st = statOf(p); if (st && st.mtimeMs > bestMs) { best = p; bestMs = st.mtimeMs; } };
+  const fresh = () => best && now - bestMs < recentMs;
+  keep(join(root, r));                       // the file right in the root
+  if (fresh()) return best;
+  let level = [root], seen = 0;
+  for (let d = 0; d < maxDepth && level.length; d++) {
+    const next = [];
+    for (const dir of level) {
+      let ents; try { ents = readdir(dir, { withFileTypes: true }); } catch { continue; }
+      for (const e of ents) {
+        if (++seen > maxEntries) return best;
+        if (!e.isDirectory() || e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
+        const sub = join(dir, e.name);
+        keep(sub + tail);
+        next.push(sub);
+      }
+    }
+    level = next;
+    if (fresh()) return best;
+  }
+  return best;
+}
