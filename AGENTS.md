@@ -83,6 +83,14 @@ must match the actual configuration until they are migrated.
 - **Use the product:** [README.md](README.md), then [docs/USAGE.md](docs/USAGE.md).
 - **Find code and contracts:** [repository map](docs/MAP.md) and [technical reference](docs/REFERENCE.md). [HANDOVER.md](HANDOVER.md) is development context, not live configuration or authority to deploy.
 
+## Language (owner 2026-12-03)
+Every answer is in English: the reply, the plan, the summary, the STATUS line, the commit message, the code comments
+and the documents. When the owner writes in another language, the answer is still in English; another language is used
+only when the owner asks for it in that turn. The reply language of Claude Code is set by `language: english` in
+`.claude/settings.json` (in the repo, so every clone has it) and in `~/.claude/settings.json` (the machine, for the
+sessions started outside a repository); this rule covers the other runtimes (minimax, codex, opencode) and everything a
+session writes.
+
 ## This repo is public: never leak anything
 
 - No credentials, tokens, API keys, private keys, VAPID keys, `.env` content, ntfy topics or reporter tokens, in any

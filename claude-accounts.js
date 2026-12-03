@@ -61,6 +61,11 @@ export function rateFile(stateDir, id) {
   return join(stateDir, id === DEFAULT_ID ? 'claude-rate-limits.json' : `claude-rate-limits.${id}.json`);
 }
 
+// Display metadata is configured explicitly; never read login files for UI labels.
+const accountDetails = (a) => Object.fromEntries(['email', 'planLabel', 'price']
+  .filter((key) => typeof a[key] === 'string' && a[key].trim())
+  .map((key) => [key, a[key].trim().slice(0, 160)]));
+
 // A clean config: the default account first unless listed, valid unique ids, absolute config dirs.
 export function normalize(raw, home = homedir()) {
   const cfg = raw && typeof raw === 'object' ? raw : {};
@@ -71,11 +76,11 @@ export function normalize(raw, home = homedir()) {
     if (!ID_RE.test(id) || seen.has(id)) continue;
     seen.add(id);
     const configDir = id === DEFAULT_ID ? null : (a.configDir ? resolve(expandHome(String(a.configDir), home)) : join(home, '.claude-accounts', id));
-    accounts.push({ id, label: String(a.label || id).slice(0, 80), configDir });
+    accounts.push({ id, label: String(a.label || id).slice(0, 80), configDir, ...accountDetails(a) });
   }
   if (!seen.has(DEFAULT_ID)) accounts.unshift({ id: DEFAULT_ID, label: 'Default (~/.claude)', configDir: null });
   const marks = {};
-  for (const [id, m] of Object.entries(cfg.marks || {})) if (seen.has(id) || id === DEFAULT_ID) if (Number.isFinite(m?.until)) marks[id] = { until: m.until, reason: String(m.reason || '').slice(0, 200), ...(Number.isFinite(m.at) ? { at: m.at } : {}) };
+  for (const [id, m] of Object.entries(cfg.marks || {})) if (seen.has(id) || id === DEFAULT_ID) if (Number.isFinite(m?.until)) marks[id] = { until: m.until, reason: String(m.reason || '').slice(0, 200), ...(Number.isFinite(m.at) ? { at: m.at } : {}), ...(m.window === '5h' || m.window === 'week' ? { window: m.window } : {}) };
   const ids = new Set(accounts.map((a) => a.id));
   return {
     auto: cfg.auto !== false,
@@ -84,6 +89,20 @@ export function normalize(raw, home = homedir()) {
     accounts, marks,
     earlyAlerted: cfg.earlyAlerted === true,   // the "all accounts nearly used up" alert went out and has not re-armed
   };
+}
+
+// The windows a Claude seat reports. The weekly one is always reported; the 5-hour one is reported only while it is
+// open: it opens with the seat's usage and lives five hours (checked 2026-12-03: a team seat's window opened at
+// 15:00 and reset at 20:00, another at 16:00 and reset at 21:00). A seat that is being refused, or that has been
+// idle for five hours, reports the weekly window alone -- which is why two seats of the same plan can show different
+// windows (owner 2026-12-03: "why team account are not same they should both show 5H and weekly limit").
+export const SEAT_WINDOWS = ['5h', 'week'];
+
+// The windows a reading leaves out. A seat with no reading at all has no reading yet (a fresh seat, still usable);
+// a seat with a reading that leaves a window out has no open window for it.
+export function missingWindows(windows = [], expected = SEAT_WINDOWS) {
+  const names = (windows || []).map((w) => w.name);
+  return (expected || []).filter((n) => !names.includes(n));
 }
 
 // windows of one claude-rate-limits file (the status-line JSON): [{name, usedPercent, resetsAt, expired?}]
@@ -115,7 +134,17 @@ function headroomSince(reading, now) {
   if (!hasHeadroom(reading, now)) return 0;
   return Math.max(reading.at || 0, ...reading.windows.filter((w) => w.expired && Number.isFinite(w.resetAt)).map((w) => w.resetAt));
 }
-const markClearedByReading = (mark, reading, now) => !!mark && headroomSince(reading, now) > (mark.at || 0);
+// A mark that names a window is kept while the seat's reading still leaves a window out. A seat that is not in use has
+// no open 5-hour window, so it reports the weekly window alone -- that is the shape of the seat the server refused, and
+// a percentage below the limit does not say otherwise (the refused seat sat at 92 % of its week while every call on it
+// was refused). A reading that reports every window means the seat is in use again, and the mark goes.
+const markStillStands = (mark, reading) => {
+  if (!mark?.window) return false;
+  const ws = reading?.windows || [];
+  if (!ws.length || !ws.some((w) => w.name === mark.window)) return false;
+  return missingWindows(ws, reading?.expected || SEAT_WINDOWS).length > 0;
+};
+const markClearedByReading = (mark, reading, now) => !!mark && !markStillStands(mark, reading) && headroomSince(reading, now) > (mark.at || 0);
 
 export function accountState({ windows = [], mark = null, now }) {
   const full = windows.filter((w) => !w.expired && Number.isFinite(w.usedPercent) && w.usedPercent >= LIMIT_PCT);
@@ -182,7 +211,7 @@ export function accountsHealth(stateDir, { home = homedir(), now = Date.now, exc
   const t = now();
   const ok = cfg.accounts.filter((a) => !exclude.includes(a.id) && hasLogin(a)).filter((a) => {
     let reading = { windows: [], at: null };
-    try { const j = JSON.parse(readFileSync(rateFile(stateDir, a.id), 'utf8')); reading = { windows: windowsOf(j, t), at: Number(j.at) || null }; } catch { /* no reading yet: usable */ }
+    try { const j = JSON.parse(readFileSync(rateFile(stateDir, a.id), 'utf8')); reading = { windows: windowsOf(j, t), at: Number(j.at) || null, expected: SEAT_WINDOWS }; } catch { /* no reading yet: usable */ }
     const mark = cfg.marks[a.id];
     return !accountState({ windows: reading.windows, mark: markClearedByReading(mark, reading, t) ? null : mark, now: t }).exhausted;
   });
@@ -238,15 +267,36 @@ export async function setupConfigDir(dir, { home = homedir(), base = join(home, 
   return linked;
 }
 
+// The shared parts of ~/.claude are symlinks inside an account dir, so a file edited "inside" an account profile writes
+// straight into the live shared config (owner, 2026-12-03: a copied profile dir flipped the shared language to french and
+// replaced the shared CLAUDE.md). A copy left there stops the sharing the other way round: the account keeps its own
+// settings and the owner edits one file while the seats read another. Report those names, so the account view says so
+// instead of leaving it silent. A symlink that points elsewhere counts as a copy too.
+export async function copiedSharedFiles(dir, { home = homedir(), base = join(home, '.claude') } = {}) {
+  const out = [];
+  for (const name of SHARED) {
+    const src = join(base, name), dst = join(dir, name);
+    let st;
+    try { st = await fs.lstat(dst); } catch { continue; }        // nothing there: not shared, not a copy
+    if (st.isSymbolicLink()) {
+      let target = '';
+      try { target = await fs.readlink(dst); } catch { /* unreadable link: treat it as a copy */ }
+      if (target === src) continue;                               // the link it should be
+    }
+    out.push(name);
+  }
+  return out;
+}
+
 export function createClaudeAccounts({ file, stateDir, home = homedir(), now = Date.now } = {}) {
-  let cfg = null, states = {}, readings = {};
+  let cfg = null, states = {}, readings = {}, copied = {};
   const load = () => {
     if (cfg) return cfg;
     try { cfg = normalize(JSON.parse(readFileSync(file, 'utf8')), home); } catch { cfg = normalize({}, home); }
     return cfg;
   };
   async function save() {
-    const out = { ...cfg, accounts: cfg.accounts.map((a) => ({ id: a.id, label: a.label, ...(a.configDir ? { configDir: a.configDir } : {}) })) };
+    const out = { ...cfg, accounts: cfg.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), ...(a.configDir ? { configDir: a.configDir } : {}) })) };
     await fs.mkdir(dirname(file), { recursive: true });
     const tmp = `${file}.tmp.${process.pid}`;
     await fs.writeFile(tmp, JSON.stringify(out, null, 2), { mode: 0o600 });
@@ -261,7 +311,9 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
     for (const a of c.accounts) {
       let j = null, at = null;
       try { j = JSON.parse(await fs.readFile(rateFile(stateDir, a.id), 'utf8')); at = Number(j.at) || null; } catch { /* no reading yet */ }
-      readings[a.id] = { windows: j ? windowsOf(j, t) : [], at };
+      readings[a.id] = { windows: j ? windowsOf(j, t) : [], at, expected: SEAT_WINDOWS };
+      // A shared file of this account that is a copy instead of the link: the account no longer shares the live config.
+      copied[a.id] = a.configDir ? await copiedSharedFiles(a.configDir, { home }) : [];
     }
     let dirty = false;
     // A mark goes when it ran out, or when the account's own reading, taken after the mark, shows headroom (the stop text
@@ -298,7 +350,7 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       const reset = accountState({ windows, now: t }).reset;
       const known = windows.filter((w) => !w.expired && w.resetsAt && (!window || w.name === window)).map((w) => w.resetsAt * 1000);
       const stopReset = known.length ? Math.min(...known) : null;
-      c.marks[id] = { until: until || (window && stopReset) || reset || stopReset || t + MARK_DEFAULT_MS, reason, at: t };
+      c.marks[id] = { until: until || (window && stopReset) || reset || stopReset || t + MARK_DEFAULT_MS, reason, at: t, ...(window ? { window } : {}) };
       await save();
       return refresh();
     },
@@ -320,8 +372,9 @@ export function createClaudeAccounts({ file, stateDir, home = homedir(), now = D
       const c = load();
       return {
         auto: c.auto, autoSwapSessions: c.autoSwapSessions, active: c.active,
-        accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, configDir: a.configDir, active: a.id === c.active,
-          windows: readings[a.id]?.windows || [], at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null, ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
+        accounts: c.accounts.map((a) => ({ id: a.id, label: a.label, ...accountDetails(a), configDir: a.configDir, active: a.id === c.active,
+          windows: readings[a.id]?.windows || [], expected: SEAT_WINDOWS, at: readings[a.id]?.at ?? null, mark: c.marks[a.id] || null,
+          copied: copied[a.id] || [], ...(states[a.id] || { exhausted: false, reset: null, why: null }) })),
       };
     },
     async add({ id, label, configDir } = {}) {

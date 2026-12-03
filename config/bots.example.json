@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "bots": [
+    { "id": "example-lead", "label": "example lead", "type": "native", "agent": "claude", "project": "example-app",
+      "roles": { "coder": "opencode", "reviewer": "claude", "tester": "codex" } },
+    { "id": "local-codex", "label": "local codex", "type": "local", "agent": "codex" },
+    { "id": "claw", "label": "OpenClaw", "type": "remote-cli", "sshHost": "claw-host", "cli": "openclaw", "remoteAgent": "example-bot",
+      "modelLabel": "model: managed by OpenClaw" },
+    { "id": "webhook-preset", "label": "webhook preset", "type": "webhook", "preset": "grok", "secretRef": "webhooks:webhook-preset",
+      "replyChannel": "http-callback", "modelLabel": "model: managed by the preset" }
+  ]
+}

@@ -11,6 +11,11 @@ public/codebox.apk
 .manager-s4.md
 __pycache__/
 
+# The Claude Code project settings are the same in every clone (the agents answer in English everywhere); the rest of
+# .claude/ stays machine-local (skills, worktrees, per-machine settings).
+.claude/*
+!.claude/settings.json
+
 desktop/node_modules/
 desktop/dist/
 
@@ -19,3 +24,9 @@ desktop/dist/
 design/quota-sheet-mockup.html
 design/quota-sheet-mockup-fake.html
 design/quota-sheet-compact-mockup.html
+
+# Boards, Bots and Pages: real configs and secrets live in the state dir, never in this public repo
+secrets/
+auth-sessions.json
+boards.json
+bots.json

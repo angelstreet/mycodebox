@@ -37,6 +37,22 @@ test('classifyKey: deploy:<id>:<state> -> deployId + state; empty state is null'
   assert.deepEqual(classifyKey('deploy:abc123'), { kind: 'deploy', deployId: 'abc123', state: null });
 });
 
+// suggestion 3 (2026-12-03): the generic <session>:<kind> reading gave kind '<name>:<tag>' and session 'unowned'.
+test('classifyKey: unowned:<session>:<tag> -> kind unowned, the session, the tag', () => {
+  assert.deepEqual(classifyKey('unowned:zz-lane-note:1796311853'), { kind: 'unowned', session: 'zz-lane-note', tag: '1796311853' });
+  assert.deepEqual(classifyKey('unowned:ghosty:null'), { kind: 'unowned', session: 'ghosty', tag: 'null' });
+  assert.deepEqual(classifyKey('unowned:solo'), { kind: 'unowned', session: 'solo', tag: null });
+});
+
+test('an unowned event is recorded with kind unowned and the session it is about', async () => {
+  const dir = tmp('me-unowned-');
+  const feed = createManagerEvents({ stateDir: dir });
+  assert.equal(await feed.record({ key: 'unowned:raw-one:1796311706', title: 'raw-one was opened outside the harness' }), true);
+  const [row] = await feed.tail({ limit: 1 });
+  assert.equal(row.kind, 'unowned');
+  assert.equal(row.session, 'raw-one');
+});
+
 test('classifyKey: quota / disk / openrouter / other / manager-agent', () => {
   assert.deepEqual(classifyKey('quota:codex:5h'), { kind: 'quota', quotaKey: 'codex:5h' });
   assert.deepEqual(classifyKey('disk:/'), { kind: 'disk', diskPath: '/' });

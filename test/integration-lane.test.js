@@ -729,6 +729,10 @@ test('floor: a destructive or unreadable migration returns, whatever the flags (
     const x = await go(lane, { branch: name, approvedBy: 'manager', migrationApplied: true });
     assert.equal(x.state, 'returned', name);
     assert.match(x.reason, why, name);
+    // suggestion 2: held for the owner, not a plain return; a manager approval does not cover it
+    assert.equal(x.outcome, 'needs_approval', name);
+    assert.match(x.reason, /^needs owner approval: /, name);
+    assert.equal(x.destructiveMigrations.length, 1, name);
   }
   assert.notEqual(w.main(), before);   // only the two additive branches landed
 });
@@ -761,4 +765,19 @@ test('floor: a lane-control file in mycodebox returns needs_approval with its ow
   assert.equal((await go(lane, { branch: 'lc2', approvedBy: 'manager' })).state, 'merged');
   const v = makeWorld({ name: 'virtualpytest' }); v.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
   assert.equal((await go(mk(v, { lane: { mergeEval: undefined } }).lane, { branch: 'lc' })).state, 'merged');
+});
+
+// suggestion 4 (2026-12-03): a redundant returned request (the same fix merged from another branch) could not be closed.
+test('cancel closes a returned request (nothing merged); merged code is refused', async () => {
+  const w = makeWorld({ name: 'mycodebox' }); w.branch('lc', { 'scripts/integrate': '#!/bin/sh\n' });
+  const { lane } = mk(w, { lane: { mergeEval: undefined, managerItem: () => {} } });
+  const r = await go(lane, { branch: 'lc' });
+  assert.equal(r.state, 'returned');
+  const c = lane.cancel(r.id, { by: 'dev' });
+  assert.equal(c.state, 'cancelled'); assert.match(c.reason, /cancelled by dev/);
+  assert.equal(lane.get(r.id).state, 'cancelled');
+  w.branch('ok', { 'a.js': '1\n' });
+  const m = await go(lane, { branch: 'ok' });
+  assert.equal(m.state, 'merged');
+  assert.throws(() => lane.cancel(m.id), /request is merged: only a queued or returned request can be cancelled/);
 });

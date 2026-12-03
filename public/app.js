@@ -10,7 +10,7 @@ import { limitStopNote } from '/policy.js';
 import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
-import { claimWithLane } from '/lane-note.js';
+import { claimAndNote } from '/lane-note.js';
 import { closeBgAtNewlines } from '/term-sgr.js';
 import { planPaint } from '/term-paint.js';
 import { stripResizeHint, stripDiffPanel, tintOwnerPrompts } from '/pane-hints.js';
@@ -1383,7 +1383,7 @@ function onLeases(msg) {
 function onPane(session, pane) {
   if (state.mode !== 'list') return;
   const row = els.listPane.querySelector(`[data-session="${cssEscape(session)}"] .last`);
-  if (row) row.textContent = rowLastLine(session);
+  if (row) setRowLast(row, session);
 }
 
 // Stable alphabetical order by display name. Cards must not jump around
@@ -3562,8 +3562,20 @@ function rowLast(n) {
 }
 // The claim and the lane truth beside it (2026-12-03, suggestion 1). The note goes on every path: the turn record often has no
 // STATUS line, so the card shows the session's last sentence — the very line that kept saying "waiting" after the request merged.
-function rowLastLine(n) {
-  return claimWithLane(rowLast(n), state.status[n] || {});
+// They are two elements: the claim is cut with an ellipsis, the truth is not cut away with it.
+function rowLastParts(n) {
+  return claimAndNote(rowLast(n), state.status[n] || {});
+}
+function setRowLast(el, n) {
+  const { claim, note } = rowLastParts(n);
+  let c = el.querySelector('.claim'), l = el.querySelector('.lanote');
+  if (!c) {
+    c = document.createElement('span'); c.className = 'claim';
+    l = document.createElement('span'); l.className = 'lanote';
+    el.replaceChildren(c, l);
+  }
+  if (c.textContent !== claim) c.textContent = claim;
+  if (l.textContent !== note) l.textContent = note;
 }
 function renderList() {
   if (renaming(els.listPane)) return;
@@ -3586,7 +3598,7 @@ function renderList() {
       <div class="last"></div>
       <div class="apill hidden"></div>
       <div class="meta"></div>`;
-    row.querySelector('.last').textContent = rowLastLine(s.name);
+    setRowLast(row.querySelector('.last'), s.name);
     row.querySelector('.rn').onclick = (e) => { e.stopPropagation(); beginInlineRename(row.querySelector('.name'), s.name); };
     wireRow(row, s.name);
     els.listPane.appendChild(row);
@@ -3695,8 +3707,7 @@ function syncList() {
     const lb = row.querySelector('.lb'), lh = leaseChipHtml(state.status[n] || {}, 'chip-m');
     if (lb.dataset.h !== lh) { lb.dataset.h = lh; lb.innerHTML = lh; }
     syncAutoPill(row.querySelector('.apill'), n);
-    const last = row.querySelector('.last'), lt = rowLastLine(n);
-    if (last.textContent !== lt) last.textContent = lt;
+    setRowLast(row.querySelector('.last'), n);
     const mh = rowChipsHtml(n), meta = row.querySelector('.meta');
     if (meta.dataset.h !== mh) { meta.dataset.h = mh; meta.innerHTML = mh; }
     meta.classList.toggle('hidden', !mh);
@@ -5843,7 +5854,7 @@ function baseName(p) { return String(p || '').replace(/\/+$/, '').split('/').pop
 function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32); }
 const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
 const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' },
-  opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' } };
+  opencode: { models: ['opencode-go/deepseek-v4.1-flash:free', 'opencode-go/glm-5.3-flash:free', 'opencode-go/glm-5.4'], default: 'opencode-go/deepseek-v4.1-flash:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)
 const LS_NEW_LAST = 'ghosty.newLast';
 const LS_NEW_DRAFT = 'ghosty.newDraft';

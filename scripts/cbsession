@@ -410,7 +410,9 @@ mcode -m $(q "$M") \"\$(cat $(q "$P"))\""
             if [ "$DRY" != 1 ] && ! PATH="$MPATH:$PATH" command -v mcode >/dev/null; then
               echo "cbsession: mcode not found in $MPATH or PATH; set MCODE_NODE_DIR to the node bin dir" >&2; exit 1
             fi;;
-  opencode) CMD="OPENCODE_CONFIG_CONTENT='{\"permission\":\"allow\"}' $(q "$HOME")/.local/bin/opencode${MODEL:+ -m $(q "$MODEL")} --prompt \"\$(cat $(q "$P"))\" $(q "$DIR")";;
+  opencode) OC_CFG=$(node "$(dirname "$(readlink -f "$0")")/../opencode-config.js" --no-whitelist 2>/dev/null || echo '{"permission":"allow"}')
+    OC_CFG_Q=$(printf '%s' "$OC_CFG" | sed "s/'/'\\\\''/g")
+    CMD="OPENCODE_CONFIG_CONTENT='$OC_CFG_Q' $(q "$HOME")/.local/bin/opencode${MODEL:+ -m $(q "$MODEL")} --prompt \"\$(cat $(q "$P"))\" $(q "$DIR")";;
   *) echo "cbsession: -p must be claude|codex|minimax|opencode" >&2; exit 2;;
 esac
 # ~/.local/bin on PATH for every provider: found-bug, integrate, vpt-lease live there (a tmux server started by a service has a bare PATH)
@@ -454,7 +456,7 @@ fi
 tmux new-session -d -s "$NAME" -c "$DIR" -x 160 -y 45 "bash $(q "$L"); exec bash -l"
 # Record the opener on the tmux session itself (owner 2026-12-03): the tick reads @ghosty_parent if the history report
 # below is late or lost, so a session started here is never attributed to 'unknown'. Raw `tmux new-session` sets nothing.
-tmux set-option -t "=$NAME:" @ghosty_parent "$STARTED_BY" 2>/dev/null || true   # "=NAME:" not "=NAME": tmux 3.3a refuses "=NAME" here (no such session), bug-c4485fab
+_oe=$(tmux set-option -t "=$NAME:" @ghosty_parent "$STARTED_BY" 2>&1) || echo "cbsession: could not record the opener of $NAME: ${_oe:-tmux failed}" >&2   # "=NAME:" not "=NAME": tmux 3.3a refuses "=NAME" (bug-c4485fab); a failure is said, not hidden (suggestion 1)
 # Claude: accept the folder-trust dialog if it appears (the selected option differs by version), then wait for Remote Control.
 for i in $(seq 1 30); do
   sleep 2; S=$(tmux capture-pane -p -t "=$NAME:" 2>/dev/null || true)

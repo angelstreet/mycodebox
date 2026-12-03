@@ -13,6 +13,8 @@
 //   DELETE /api/send-queue/:id[?by=] → cancel one queued message
 //   GET  /api/snapshot/:session → last full pane snapshot (for first paint)
 //                                 each stopped agent also has `lastTurn` {at, elapsedMs, tokens{in,out,cacheRead,cacheWrite,total}, status, info, line, source} (turn-meter.js; null parts = unknown)
+//   POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me, GET /api/boards, GET /api/bots → boards-bots-routes.js (owner login cookie,
+//                                 strict Origin + X-Ghosty-CSRF on writes; docs/REFERENCE.md "Boards, Bots and Pages")
 //   GET  /api/health            → {ok, sessions, port, eventLoop: {worst lags with timestamps, stalls}}; every lag >= 500 ms is also a line in <state>/event-loop-lag.jsonl, with the main thread's times (event-loop-lag.js)
 //   GET  /api/sessions?full=1   → same, plus `reply` text per session
 //   GET  /api/reply/:session    → {reply, replyHash, summary, status}: agent's last reply block, plain text; the turn's Summary: lines and STATUS {kind, headline}
@@ -221,8 +223,8 @@ import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
-import { buildRegistry, seatForAccount, moveOptions, validateMove, capabilityTable } from './unified-seats.js';
-import { createMoveTransaction, moveJournalFile } from './move-transaction.js';
+import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, buildGatewayLaunchCommand } from './unified-seats.js';
+import { createMoveTransaction, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
 import { createRunpodCredit } from './runpod-credit.js';
@@ -278,7 +280,7 @@ import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
 import { createScriptRunSource } from './wait-ids.js';
-import { findUnanswered, reminderText, reminderTarget, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
+import { findUnanswered, reminderText, reminderTarget, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
 import { createPendingWakes, MAX_ATTEMPTS as MAX_PENDING_ATTEMPTS } from './pending-wakes.js';
 import { createExternalResult } from './external-result.js';
 import { createIntegrationNotify, integrationDigestEnabled, isQuietState } from './integration-notify.js';
@@ -295,6 +297,7 @@ import { inlineAttachments } from './cloud-attach.js';
 import { createContextAdvisory, lastFired } from './context-advisory.js';
 import { createRestartCheck } from './restart-check.js';
 import { namedRequestCounts } from './stop-state.js';
+import { createBoardsBotsRoutes, isGatedPath } from './boards-bots-routes.js';
 import { createVoice, VOICE_BY, feedActions, stopItem as voiceStopItem, decidedFor as voiceDecidedFor } from './voice.js';
 
 const exec = promisify(execFile);
@@ -2331,11 +2334,20 @@ const claudeAccounts = createClaudeAccounts({ file: join(STATE_DIR, 'claude-acco
 // and stores credential references only. No default launch or existing account-rotation path depends on it.
 const unifiedConfigFile = join(STATE_DIR, 'unified-sessions.json');
 function readUnifiedConfig() { try { return JSON.parse(readFileSync(unifiedConfigFile, 'utf8')); } catch { return {}; } }
+function unifiedCredentialFile(ref) {
+  const m = /^anthropic-key:([A-Za-z0-9_-]{1,40})$/.exec(String(ref || ''));
+  if (!m) return null;
+  const file = join(homedir(), '.config', 'anthropic', `${m[1]}.key`);
+  try {
+    const st = statSync(file);
+    return st.isFile() && st.size > 0 && (st.mode & 0o077) === 0 ? file : null;
+  } catch { return null; }
+}
 function unifiedCredentialPresent(ref) {
   const m = /^(anthropic-key|env):([A-Za-z0-9_-]{1,40})$/.exec(String(ref || ''));
   if (!m) return false;
   if (m[1] === 'env') return !!process.env[m[2]];
-  return existsSync(join(homedir(), '.config', 'anthropic', `${m[2]}.key`));
+  return !!unifiedCredentialFile(ref);
 }
 function unifiedLogin(account) {
   const dir = account?.configDir || join(homedir(), '.claude');
@@ -2354,11 +2366,19 @@ setInterval(() => { try { if (readUnifiedConfig().enabled) probeUnifiedProxy(); 
 function unifiedRegistry() {
   return buildRegistry({ config: readUnifiedConfig(), accounts: claudeAccounts.config().accounts, login: unifiedLogin, credentialPresent: unifiedCredentialPresent, proxyHealthy: unifiedProxy.healthy });
 }
-function unifiedCurrentSession(name) {
+async function unifiedCurrentSession(name) {
   const row = (latest || lastPolled)?.status?.[name];
   const account = row?.claudeAccount || null;
   const reg = unifiedRegistry();
-  return { row, account, seat: account ? seatForAccount(reg, account) : null };
+  // Processes without a GHOSTY_CLAUDE_ACCOUNT marker are reported as the default account by accountOfPid.
+  // Resolve a committed gateway move first, or a gateway process can be mislabeled as Claude subscription A.
+  const move = unifiedMoves.view(name);
+  let identity = null;
+  if (move?.state === 'committed') {
+    identity = await unifiedIdentity(name);
+  }
+  const seat = seatForSessionIdentity(reg, { move, processId: identity?.processId, model: unifiedArg(identity?.args, '--model'), account });
+  return { row, account, seat };
 }
 async function unifiedIdentity(name) {
   const pane = (await listPanes()).get(name);
@@ -2388,6 +2408,28 @@ function unifiedArg(args, flag) {
   const m = new RegExp(`(?:^|\\s)${flag}(?:=|\\s+)([A-Za-z0-9._\\[\\]/-]+)`).exec(String(args || ''));
   return m ? m[1] : null;
 }
+async function ensureUnifiedGatewayPane(name) {
+  const parked = await parking.get(name);
+  if (!parked?.cwd) throw httpError(409, 'the gateway source was not parked; refusing to create a replacement pane');
+  if (!(await sessionExists(name))) {
+    let cwd = parked.cwd;
+    if (!existsSync(cwd)) {
+      const restored = await restoreGoneCwd(cwd, HOME, { exists: existsSync, run: (c, a) => exec(c, a, { timeout: 30000 }), mkdir });
+      if (restored) cwd = restored;
+    }
+    cwd = await sessionDirectory(cwd, HOME);
+    await exec(TMUX, ['new-session', '-d', '-s', name, '-c', cwd, '-x', '120', '-y', '40']);
+  }
+  sessionMeta.reset(name);
+  sessionMeta.sync([name]);
+  if (parked.priority) sessionMeta.set(name, { priority: parked.priority });
+  // Match native resume: recreate the opener marker from the last recorded instance so the manager does not adopt it.
+  try {
+    const prev = history.instances().filter((i) => i.name === name).at(-1);
+    const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
+    if (opener) await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', opener]);
+  } catch (e) { console.error(`[opener] could not record the opener of ${name} on resume:`, e.message); }   // logged, not hidden (suggestion 1)
+}
 async function unifiedStart(name, target) {
   if (target?.mode === 'native' && target.account) {
     const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
@@ -2398,36 +2440,44 @@ async function unifiedStart(name, target) {
   if (seat?.mode === 'gateway' && seat.executor === 'claude-code-proxy') {
     const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
     if (!model) throw httpError(400, 'the gateway seat has no model to launch');
-    const env = [
-      `ANTHROPIC_BASE_URL=${seat.baseUrl || 'http://127.0.0.1:18765'}`,
-      'ANTHROPIC_AUTH_TOKEN=unified-proxy',
-      `ANTHROPIC_MODEL=${model}`,
-      `ANTHROPIC_SMALL_FAST_MODEL=${model}`,
-      'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
-    ].join(' ');
-    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', `${env} ${AGENT_CMDS.claude}`]);
+    const cmd = buildGatewayLaunchCommand({ executor: seat.executor, baseUrl: seat.baseUrl || 'http://127.0.0.1:18765', model, effort: target.effort, claudeCommand: AGENT_CMDS.claude });
+    await ensureUnifiedGatewayPane(name);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
-    sessionMeta.reset(name); sessionMeta.sync([name]);
     latest = null;
-    return { processId: null, account: null, model, effort: null, resumed: false };
+    return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
   }
   // An Anthropic API seat launches Claude Code with a settings file whose apiKeyHelper reads the key at launch, so the
   // key never lands in argv or the pane (same mechanism as `cbsession -b NAME`).
   if (seat?.mode === 'gateway' && seat.executor === 'anthropic-api-key') {
-    const ref = /^anthropic-key:(.+)$/.exec(seat.credentialRef || '');
-    const keyFile = ref ? join(homedir(), '.config', 'anthropic', `${ref[1]}.key`) : null;
-    if (!keyFile || !existsSync(keyFile)) throw httpError(400, 'the API seat has no credential file');
+    const keyFile = unifiedCredentialFile(seat.credentialRef);
+    if (!keyFile) throw httpError(400, 'the API seat has no non-empty private credential file');
     const settingsFile = join(STATE_DIR, `unified-${name}.settings.json`);
     writeFileSync(settingsFile, JSON.stringify({ apiKeyHelper: `cat ${JSON.stringify(keyFile)}` }, null, 2), { mode: 0o600 });
     const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
-    const cmd = `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN ${AGENT_CMDS.claude} --settings ${JSON.stringify(settingsFile)}${model ? ` --model ${model}` : ''}`;
+    const cmd = `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR ${AGENT_CMDS.claude} --settings ${JSON.stringify(settingsFile)}${model ? ` --model ${model}` : ''}${target.effort ? ` --effort ${target.effort}` : ''}`;
+    await ensureUnifiedGatewayPane(name);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
-    sessionMeta.reset(name); sessionMeta.sync([name]);
     latest = null;
-    return { processId: null, account: null, model, effort: null, resumed: false };
+    return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
   }
-  throw httpError(400, 'only a native, claude-code-proxy or anthropic-api-key seat can be started by this executor');
+  // MiniMax's Anthropic-compatible endpoint expects a bearer token. Read it inside the child shell from the protected
+  // key file so neither the token nor its contents enter tmux's command text, process arguments or settings JSON.
+  if (seat?.mode === 'gateway' && seat.executor === 'anthropic-compatible-key') {
+    const keyFile = unifiedCredentialFile(seat.credentialRef);
+    if (!keyFile) throw httpError(400, 'the compatible API seat has no non-empty private credential file');
+    if (!seat.baseUrl) throw httpError(400, 'the compatible API seat has no base URL');
+    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
+    if (!model) throw httpError(400, 'the compatible API seat has no model to launch');
+    const cmd = buildGatewayLaunchCommand({ executor: seat.executor, baseUrl: seat.baseUrl, model, effort: target.effort, claudeCommand: AGENT_CMDS.claude, keyFile });
+    await ensureUnifiedGatewayPane(name);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
+    latest = null;
+    return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
+  }
+  throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key or compatible API-key seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
   for (let i = 0; i < 30; i++) {
@@ -2812,6 +2862,14 @@ async function pollOnce() {
       if (t.reply && loadManagerSessions().includes(s.name) && askGuardSeen.get(s.name) !== t.replyHash) {
         askGuardSeen.set(s.name, t.replyHash);
         askGuard.checkReply(s.name, t.reply).catch((e) => console.error('[ask-guard]', e.message));
+        // an owner question in chat with no ask-opus record in 15 min is sent back to the manager once (stop-answer.js ownerQuestionWithoutOpus)
+        if (ownerQuestionWithoutOpus({ reply: t.reply, asks: [] })) {
+          const rep = t.reply, mgrName = s.name;
+          jsonlTail(join(STATE_DIR, 'manager-asks.jsonl')).then((asks) => {
+            const f = ownerQuestionWithoutOpus({ reply: rep, asks });
+            if (f) { pendingWakes.add({ session: mgrName, key: `opusfirst:${mgrName}:${shortHash(rep)}`, text: opusFirstText(f), by: 'opus-first' }); logEvent({ type: 'opus-first-reminder', session: mgrName }); }
+          }).catch((e) => console.error('[opus-first]', e.message));
+        }
       }
     } else if (!isAgent || offline) { t.reply = null; t.replyHash = null; }
 
@@ -3099,6 +3157,9 @@ async function readJsonBody(req) {
   });
 }
 
+// Boards, Bots and Pages routes (Phase 0: login, CSRF, secrets store, config stubs). Cheap to build: no timers, no I/O until a request.
+const boardsBotsRoutes = createBoardsBotsRoutes({ stateDir: STATE_DIR, publicUrl: PUBLIC_URL, json: (...a) => json(...a), readJsonBody: (r) => readJsonBody(r) });
+
 // V2 task engine: opt-in (GHOSTY_V2=1). Off means nothing is imported or constructed: no store, no timers, no lease.
 // On: orchestration/v2-runtime.js assembles the engine (one store handle for routes and goal loop) and starts the loop
 // under the controller lease; another live controller -> routes stay read-only here.
@@ -3195,7 +3256,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
-  try { await exec(TMUX, ['set-option', '-t', `=${real}:`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'host' */ }   // the opener the tick reads (a dashboard start is the owner)
+  try { await exec(TMUX, ['set-option', '-t', `=${real}:`, '@ghosty_parent', 'owner']); } catch (e) { console.error(`[opener] could not record the opener of ${real}:`, e.message); }   // logged, not hidden: a swallowed failure hid bug-c4485fab (suggestion 1)   // the opener the tick reads (a dashboard start is the owner)
   const createdAt = await tmuxCreated(real);
   await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
@@ -3212,10 +3273,10 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
 
 // Every delete is attributed (`by`, ip, user agent) in <state>/session-deletes.jsonl, allowed or refused (review 2026-11-11 item 1).
 // `guard: false` is for the dashboard's own park path, which saves the conversation first.
-async function killSession(name, confirm, { by = 'unknown', guard = true, meta = {} } = {}) {
+async function killSession(name, confirm, { by = 'unknown', guard = true, meta = {}, internalMoveStop = false } = {}) {
   if (confirm !== name) throw httpError(400, 'confirm must equal the session name');
   if (!(await sessionExists(name))) throw httpError(404, 'no such session');
-  if (unifiedMoves.isActive(name)) throw httpError(409, 'a unified move is in progress for this session; finish or cancel it first');
+  if (sessionKillRefusedDuringMove({ moveActive: unifiedMoves.isActive(name), internalMoveStop })) throw httpError(409, 'a unified move is in progress for this session; finish or cancel it first');
   let verdict = { allow: true, reasons: [], by };
   if (guard) {
     const facts = { openAsk: false, leases: [], unmerged: false };
@@ -3266,7 +3327,7 @@ const parking = createParking({
   file: join(STATE_DIR, 'parked-sessions.json'),
   tmux: {
     exists: sessionExists,
-    kill: async (name) => { await killSession(name, name, { by: 'parking', guard: false }); },
+    kill: async (name) => { await killSession(name, name, { by: 'parking', guard: false, internalMoveStop: true }); },
     sendText: (name, text) => exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', text]),
     sendEnter: (name) => exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']),
     sendKey: (name, key) => exec(TMUX, ['send-keys', '-t', `=${name}:`, key]),   // a named key, not text: 'C-u' clears a preserved prompt before /exit (parking.js clearBox)
@@ -3425,7 +3486,7 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
         const prev = history.instances().filter((i) => i.name === n).at(-1);
         const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
         if (opener) await exec(TMUX, ['set-option', '-t', `=${n}:`, '@ghosty_parent', opener]);
-      } catch { /* best effort: the tick falls back to the manager */ }
+      } catch (e) { console.error(`[opener] could not record the opener of ${n} on resume:`, e.message); }   // logged, not hidden (suggestion 1)
     },
   });
    latest = null;
@@ -3781,6 +3842,9 @@ async function handleHttp(req, res) {
       && !(p === '/api/upload' && (/^image\//i.test(req.headers['content-type'] || '') || /^text\/(markdown|x-markdown|plain|csv|html)$/i.test(req.headers['content-type'] || '')))) {   // image/* and text/markdown are not CORS-safelisted either
     return json(res, 415, { ok: false, error: 'content-type must be application/json' });
   }
+
+  // --- Boards, Bots and Pages: owner login + strict Origin + CSRF on every new route (boards-bots-routes.js, auth.js) ---
+  if (isGatedPath(p)) return boardsBotsRoutes.handle(req, res, p);
 
   // --- V2 task routes (behind the Origin + JSON content-type checks above) ---
   if (p.startsWith('/api/v2/')) {
@@ -4428,7 +4492,7 @@ async function handleHttp(req, res) {
         const name = `login-${m[1]}`.slice(0, 40).replace(/[.:]/g, '_');
         if (await sessionExists(name)) return json(res, 200, { ok: true, name, existing: true });
         await exec(TMUX, ['new-session', '-d', '-s', name, '-c', HOME, '-x', '120', '-y', '40']);
-        try { await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'host' */ }   // an owner helper, not an unowned session
+        try { await exec(TMUX, ['set-option', '-t', `=${name}:`, '@ghosty_parent', 'owner']); } catch (e) { console.error(`[opener] could not record the opener of ${name}:`, e.message); }   // logged, not hidden (suggestion 1)   // an owner helper, not an unowned session
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', claudeAccounts.commandFor('claude', m[1])]);
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
         sessionMeta.reset(name); sessionMeta.sync([name]);
@@ -4451,7 +4515,7 @@ async function handleHttp(req, res) {
       try {
         const name = decodeURIComponent(opts[1]);
         if (!(await sessionExists(name))) return json(res, 404, { ok: false, error: 'no such session' });
-        const r = unifiedRegistry(), cur = unifiedCurrentSession(name);
+        const r = unifiedRegistry(), cur = await unifiedCurrentSession(name);
         return json(res, 200, { ok: true, enabled: r.featureEnabled, session: name, currentSeat: cur.seat, currentAccount: cur.account, revision: unifiedMoves.revisionOf(name),
           options: moveOptions(r, { currentSeat: cur.seat, allowMetered: r.allowMetered }), warnings: r.warnings });
       } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
@@ -4473,7 +4537,7 @@ async function handleHttp(req, res) {
         const r = unifiedRegistry();
         if (!r.featureEnabled) return json(res, 403, { ok: false, error: 'unified Claude Code sessions are disabled (off by default)', reason: 'feature-disabled' });
         const body = await readJsonBody(req);
-        const cur = unifiedCurrentSession(name);
+        const cur = await unifiedCurrentSession(name);
         const from = String(body?.from || cur.seat || '');
         const to = String(body?.to || '');
         const allowMetered = body?.allowMetered === true && fromOwnerUi(req, actorOf(body) || DEFAULT_ACTOR);

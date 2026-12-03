@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile, readFile, readlink, rm } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, readlink, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { normalize, scanClaudeLimit, pickAccount, accountState, launchPrefix, accountOfPid, setupConfigDir, windowsOf, rateFile, createClaudeAccounts, LIMIT_PCT } from '../claude-accounts.js';
+import { normalize, scanClaudeLimit, pickAccount, accountState, launchPrefix, accountOfPid, setupConfigDir, copiedSharedFiles, windowsOf, rateFile, createClaudeAccounts, missingWindows, LIMIT_PCT } from '../claude-accounts.js';
 import { readClaude } from '../quota.js';
 import { makeTmpAsync } from '../scripts/tmp-mark.js';
 
@@ -127,6 +127,26 @@ test('setupConfigDir links the shared parts of ~/.claude, never the login', asyn
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
+test('copiedSharedFiles names the shared parts of an account dir that are a copy, not the link', async () => {
+  const home = await makeTmpAsync('cacct-');
+  try {
+    await mkdir(join(home, '.claude'), { recursive: true });
+    await writeFile(join(home, '.claude', 'settings.json'), '{}');
+    await writeFile(join(home, '.claude', 'CLAUDE.md'), '# shared');
+    const dir = join(home, '.claude-accounts', 'team1');
+    await setupConfigDir(dir, { home });
+    assert.deepEqual(await copiedSharedFiles(dir, { home }), []);          // the links it should be
+    // a copy where the link should be: the seat stops sharing the live config, silently (owner, 2026-12-03)
+    await rm(join(dir, 'settings.json'));
+    await writeFile(join(dir, 'settings.json'), '{"language":"french"}');
+    assert.deepEqual(await copiedSharedFiles(dir, { home }), ['settings.json']);
+    // a link that points somewhere else counts as a copy too
+    await rm(join(dir, 'CLAUDE.md'));
+    await symlink(join(home, 'elsewhere.md'), join(dir, 'CLAUDE.md'));
+    assert.deepEqual(await copiedSharedFiles(dir, { home }), ['settings.json', 'CLAUDE.md']);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
 test('manager: add, rotate on a full window, mark a limit stop, go back after the reset', async () => {
   const home = await makeTmpAsync('cacct-');
   const state = join(home, 'state');
@@ -231,6 +251,49 @@ test('false stop: a limit stop seen in a pane does not exhaust an account whose 
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
+test('a seat whose reading leaves a window out has no open window for it, and a stop on it survives', async () => {
+  // Owner, 2026-12-03: "the two team accounts should both show 5h and the weekly limit". The 5-hour window opens with
+  // the seat's usage and lives five hours, so a seat that is not in use reports the weekly window alone: that seat's
+  // reading carried the weekly window only, and every call on it was refused with a weekly-limit stop.
+  const home = await makeTmpAsync('cacct-limited-');
+  const state = join(home, 'state');
+  let now = NOW;
+  try {
+    await mkdir(state, { recursive: true });
+    const m = createClaudeAccounts({ file: join(state, 'claude-accounts.json'), stateDir: state, home, now: () => now });
+    await m.add({ id: 'team1', label: 'Team 1' });
+    await writeFile(rateFile(state, 'default'), JSON.stringify(rl(99, 40)));
+    // team1's reading carries the weekly window alone: the seat has no open 5-hour window
+    const weekOnly = { at: NOW, rate_limits: { seven_day: { used_percentage: 92, resets_at: sec(NOW) + 3 * 86400 } } };
+    await writeFile(rateFile(state, 'team1'), JSON.stringify(weekOnly));
+    await m.refresh();
+    const seat = () => m.view().accounts.find((a) => a.id === 'team1');
+    assert.deepEqual(seat().expected, ['5h', 'week']);
+    assert.deepEqual(missingWindows(seat().windows), ['5h']);
+    // a seat that reports both of its windows has every window
+    await writeFile(rateFile(state, 'team1'), JSON.stringify(rl(20, 10)));
+    await m.refresh();
+    assert.deepEqual(missingWindows(seat().windows), []);
+    // a confirmed stop on such a seat is marked, and the mark lasts until the window it names resets
+    await writeFile(rateFile(state, 'team1'), JSON.stringify(weekOnly));
+    await m.refresh();
+    await m.markExhausted('team1', { reason: 'usage limit stop in s1', confirmed: true, window: 'week' });
+    assert.equal(seat().exhausted, true);
+    assert.equal(seat().mark.until, (sec(NOW) + 3 * 86400) * 1000);
+    // a later reading that reports only the weekly window cannot clear that mark
+    now = NOW + 60e3;
+    await writeFile(rateFile(state, 'team1'), JSON.stringify({ at: now, rate_limits: { seven_day: { used_percentage: 93, resets_at: sec(NOW) + 3 * 86400 } } }));
+    await m.refresh();
+    assert.equal(seat().exhausted, true);
+    assert.ok(seat().mark, 'the mark survives while the seat still reports no open 5-hour window');
+    // a reading that reports every window means the seat is in use again: the mark goes
+    await writeFile(rateFile(state, 'team1'), JSON.stringify({ at: now, rate_limits: { five_hour: { used_percentage: 4, resets_at: sec(NOW) + 3600 }, seven_day: { used_percentage: 93, resets_at: sec(NOW) + 3 * 86400 } } }));
+    await m.refresh();
+    assert.equal(seat().exhausted, false);
+    assert.equal(seat().mark, null);
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
 test('view: three accounts each read from their own rate file, the active one flagged, a limit mark carried with until + reason', async () => {
   const dir = await makeTmpAsync('cacct-v-');
   try {
@@ -242,10 +305,16 @@ test('view: three accounts each read from their own rate file, the active one fl
     await writeFile(rateFile(dir, 'default'), JSON.stringify(rl(5, 40)));
     await writeFile(rateFile(dir, 'team1'), JSON.stringify({ ...rl(100, 100), at: NOW - 60e3 }));
     await writeFile(rateFile(dir, 'team2'), JSON.stringify(rl(22, 61)));
+    // team1's shared settings.json is a copy instead of the link into ~/.claude: the view says so
+    await mkdir(join(dir, '.claude'), { recursive: true });
+    await writeFile(join(dir, '.claude', 'settings.json'), '{}');
+    await mkdir(join(dir, 'c1'), { recursive: true });
+    await writeFile(join(dir, 'c1', 'settings.json'), '{"language":"french"}');
     const ca = createClaudeAccounts({ file, stateDir: dir, home: dir, now: () => NOW });
     await ca.refresh();
     const v = ca.view();
     assert.deepEqual(v.accounts.map((a) => a.id), ['default', 'team1', 'team2']);
+    assert.deepEqual(v.accounts.map((a) => a.copied), [[], ['settings.json'], []]);
     assert.deepEqual(v.accounts.map((a) => a.active), [false, false, true]);
     assert.deepEqual(v.accounts.map((a) => a.windows.map((w) => [w.name, w.usedPercent])), [[['5h', 5], ['week', 40]], [['5h', 100], ['week', 100]], [['5h', 22], ['week', 61]]]);
     assert.deepEqual({ until: v.accounts[1].mark.until, reason: v.accounts[1].mark.reason }, { until, reason: 'weekly limit' });
@@ -253,4 +322,18 @@ test('view: three accounts each read from their own rate file, the active one fl
     assert.equal(v.accounts[0].mark, null);
     assert.equal(v.accounts[2].mark, null);
   } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+
+test('account display metadata survives view and subsequent config saves', async () => {
+  const dir = await makeTmpAsync('account-display-');
+  const file = join(dir, 'accounts.json');
+  await writeFile(file, JSON.stringify({ accounts: [{ id: 'default', email: 'person@example.test', planLabel: 'Max', price: '200 EUR/month' }, { id: 'team', email: 'seat@example.test', planLabel: 'Team' }] }));
+  const service = createClaudeAccounts({ file, stateDir: dir, home: dir, now: () => NOW });
+  assert.equal(service.view().accounts[0].email, 'person@example.test');
+  assert.equal(service.view().accounts[1].planLabel, 'Team');
+  await service.add({ id: 'another' });
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(saved.accounts[0].price, '200 EUR/month');
+  assert.equal(saved.accounts[1].email, 'seat@example.test');
 });

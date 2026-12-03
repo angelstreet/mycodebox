@@ -9,21 +9,22 @@ import { isTextOnlyModel, modelName, allTextOnly, TEXT_ONLY_MODELS } from '../pu
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 
 test('the config id and the resolved provider id normalize to the same bare model name', () => {
-  assert.equal(modelName('deepseek/deepseek-v4.1-flash:free'), 'deepseek-v4.1-flash');
-  assert.equal(modelName('opencode/deepseek-v4.1-flash-free'), 'deepseek-v4.1-flash');
-  assert.equal(modelName('openrouter/z-ai/glm-5.3-flash:free'), 'glm-5.3-flash');
+  assert.equal(modelName('opencode-go/deepseek-v4.1-flash:free'), 'deepseek-v4.1-flash');
+  assert.equal(modelName('opencode-go/deepseek-v4.1-flash'), 'deepseek-v4.1-flash');
+  assert.equal(modelName('opencode-go/glm-5.3-flash:free'), 'glm-5.3-flash');
   assert.equal(modelName(undefined), '');
 });
 
 test('OpenCode vision models read a picture; only its text-only models do not', () => {
-  // the five models the picker offers are all vision
-  for (const m of ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'nvidia/nemotron-3.5-super-vl:free']) {
+  // the models the picker offers read a picture; deepseek-v4-pro of the plan reads none
+  for (const m of ['opencode-go/deepseek-v4.1-flash:free', 'opencode-go/glm-5.3-flash:free', 'opencode-go/glm-5.4', 'opencode-go/mimo-v2.6-flash:free']) {
     assert.equal(isTextOnlyModel('opencode', m), false, m);
     assert.equal(isTextOnlyModel('opencode', m.replace(':free', '-free')), false, m);
   }
-  assert.deepEqual([...TEXT_ONLY_MODELS], ['glm-5.3', 'nemotron-3.5-lightning']);
+  assert.deepEqual([...TEXT_ONLY_MODELS], ['glm-5.3', 'nemotron-3.5-lightning', 'deepseek-v4-pro']);
   assert.equal(isTextOnlyModel('opencode', 'z-ai/glm-5.3'), true);
   assert.equal(isTextOnlyModel('opencode', 'openrouter/nvidia/nemotron-3.5-lightning'), true);
+  assert.equal(isTextOnlyModel('opencode', 'opencode-go/deepseek-v4-pro'), true);
   // every other agent keeps its picture controls
   for (const a of ['claude', 'codex', 'minimax', 'bash', '']) assert.equal(isTextOnlyModel(a, 'glm-5.3'), false, a);
   assert.equal(isTextOnlyModel(undefined, undefined), false);
@@ -32,8 +33,8 @@ test('OpenCode vision models read a picture; only its text-only models do not', 
 test('allTextOnly: true only when there is at least one target and none of them reads a picture', () => {
   assert.equal(allTextOnly([['opencode', 'z-ai/glm-5.3']]), true);
   assert.equal(allTextOnly([['opencode', 'z-ai/glm-5.3'], ['opencode', 'openrouter/nvidia/nemotron-3.5-lightning']]), true);
-  assert.equal(allTextOnly([['opencode', 'deepseek/deepseek-v4.1-flash:free']]), false);
-  assert.equal(allTextOnly([['opencode', 'z-ai/glm-5.3'], ['opencode', 'deepseek/deepseek-v4.1-flash:free']]), false);
+  assert.equal(allTextOnly([['opencode', 'opencode-go/deepseek-v4.1-flash:free']]), false);
+  assert.equal(allTextOnly([['opencode', 'z-ai/glm-5.3'], ['opencode', 'opencode-go/deepseek-v4.1-flash:free']]), false);
   assert.equal(allTextOnly([['claude', 'sonnet']]), false);
   assert.equal(allTextOnly([]), false, 'no target yet keeps the controls');
   assert.equal(allTextOnly(undefined), false);

@@ -33,7 +33,9 @@ test('dry run per provider writes the launch file and starts nothing', () => {
   assert.match(launch('cb-mm'), /command -v mcode >\/dev\/null \|\| \{ echo .*exit 127; \}\nmcode -m minimax\/MiniMax-M3 /);
   r = run('-x', '-n', 'cb-oc', '-d', work, '-p', 'opencode', '-m', 'p/m', '-t', 'x');
   assert.match(launch('cb-oc'), /opencode -m p\/m --prompt/);
-  assert.ok(launch('cb-oc').includes("OPENCODE_CONFIG_CONTENT='{\"permission\":\"allow\"}'"));
+  // the shell session runs on the Go plan too, with the owner's own model choice (no whitelist)
+  assert.match(launch('cb-oc'), /OPENCODE_CONFIG_CONTENT='\{"\$schema".*"enabled_providers":\["opencode-go"\].*"permission":"allow"\}'/);
+  assert.doesNotMatch(launch('cb-oc'), /whitelist/, 'the shell session picks its own model');
   r = run('-x', '-n', 'cb-h', '-d', work, '-H', path.join(home, 'handover.md'));
   assert.match(fs.readFileSync(path.join(home, 'handovers', 'cb-h.prompt.md'), 'utf8'), /Read the handover: .*handover\.md/);
 });

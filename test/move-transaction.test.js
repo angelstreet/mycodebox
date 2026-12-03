@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
-import { createMoveTransaction, moveJournalFile, TERMINAL } from '../move-transaction.js';
+import { createMoveTransaction, moveJournalFile, sessionKillRefusedDuringMove, TERMINAL } from '../move-transaction.js';
 
 const NOW = 1_800_000_000_000;
 
@@ -35,6 +35,12 @@ function rig({ busy = false, failStop = false, failStart = false, failVerify = f
 const req = (over = {}) => ({
   session: 'task', from: 'claude:seat-a', to: 'claude:seat-b', expectedRevision: 0,
   idempotencyKey: 'idem-1', plan: { target: { id: 'claude:seat-b' } }, ...over,
+});
+
+test('a move blocks external session closes but permits its explicit internal stop', () => {
+  assert.equal(sessionKillRefusedDuringMove({ moveActive: false }), false);
+  assert.equal(sessionKillRefusedDuringMove({ moveActive: true }), true);
+  assert.equal(sessionKillRefusedDuringMove({ moveActive: true, internalMoveStop: true }), false);
 });
 
 function journalRecord(over = {}) {

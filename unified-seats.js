@@ -12,8 +12,8 @@ export const SEAT_IDS = [
 export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
 export const BILLINGS = ['subscription', 'metered', 'unknown'];
-// How a seat's process is launched: a native Claude account, or the claude-code-proxy bridge (docs/UNIFIED-GATEWAY.md).
-export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy', 'anthropic-api-key'];
+// How Claude Code reaches a seat: a native Claude account, bridge route, or provider-specific API-key endpoint.
+export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key'];
 export const EFFORTS = ['low', 'medium', 'high', 'max'];
 const MODEL_RE = /^[\w.\-[\]/:]{1,80}$/;
 const REF_RE = /^(?:anthropic-key|env):[A-Za-z0-9_-]{1,40}$/;
@@ -30,9 +30,9 @@ function defaults() {
       'claude:seat-a': { label: 'Claude subscription A', provider: 'claude', mode: 'native', billing: 'subscription', account: 'default', enabled: true },
       'claude:seat-b': { label: 'Claude subscription B', provider: 'claude', mode: 'native', billing: 'subscription', account: 'team1', enabled: true },
       'claude:seat-c': { label: 'Claude subscription C', provider: 'claude', mode: 'native', billing: 'subscription', account: 'team2', enabled: true },
-      'anthropic-api:seat-a': { label: 'Anthropic API A', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', credentialRef: 'anthropic-key:api1', baseUrl: 'https://api.anthropic.com', enabled: false },
-      'anthropic-api:seat-b': { label: 'Anthropic API B', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', credentialRef: 'anthropic-key:api2', baseUrl: 'https://api.anthropic.com', enabled: false },
-      'minimax:main': { label: 'MiniMax', provider: 'minimax', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy MiniMax CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
+      'anthropic-api:seat-a': { label: 'Anthropic API A', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', executor: 'anthropic-api-key', credentialRef: 'anthropic-key:api1', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-6'], enabled: false },
+      'anthropic-api:seat-b': { label: 'Anthropic API B', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', executor: 'anthropic-api-key', credentialRef: 'anthropic-key:api2', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-6'], enabled: false },
+      'minimax:main': { label: 'MiniMax Coding Plan', provider: 'minimax', mode: 'gateway', billing: 'subscription', executor: 'anthropic-compatible-key', credentialRef: 'anthropic-key:minimax', baseUrl: 'https://api.minimax.io/anthropic', models: ['MiniMax-M4[1m]'], enabled: false, reason: 'MiniMax Coding Plan needs its own API key and a live acceptance check.' },
       'codex:main': { label: 'Codex', provider: 'codex', mode: 'legacy', billing: 'subscription', enabled: false, reason: 'Legacy Codex CLI is kept; no verified translation bridge in this build.' },
       'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy OpenCode CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
     },
@@ -122,15 +122,17 @@ export function seatCapability(seat, { globalEnabled, login = false, credentialP
     if (!login) return { state: 'blocked', selectable: false, reason: 'No login on the referenced Claude account.' };
     return { state: 'ready', selectable: true, reason: null };
   }
-  // A claude-code-proxy seat is launchable only while the bridge answers; the provider account is proven by a real
-  // round trip, not by configuration (docs/UNIFIED-GATEWAY.md).
+  // This is local bridge health only. It does not prove upstream provider authentication; that needs live acceptance.
   if (seat.executor === 'claude-code-proxy') {
     if (!proxyHealthy) return { state: 'blocked', selectable: false, reason: 'The claude-code-proxy bridge is not reachable.' };
     return { state: 'ready', selectable: true, reason: null };
   }
   // An Anthropic API seat launches Claude Code against api.anthropic.com with the key file at its credential reference.
-  if (seat.executor === 'anthropic-api-key') {
-    if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'No key file for the referenced Anthropic API credential.' };
+  if (seat.executor === 'anthropic-api-key' || seat.executor === 'anthropic-compatible-key') {
+    if (!String(seat.credentialRef || '').startsWith('anthropic-key:')) {
+      return { state: 'blocked', selectable: false, reason: 'This executor requires a protected provider key file.' };
+    }
+    if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'No key file for the referenced provider credential.' };
     return { state: 'ready', selectable: true, reason: null };
   }
   // Configuration (a credential reference and a verified route) is not an executor. Until a per-session gateway
@@ -187,6 +189,24 @@ export function seatForAccount(registry, account) {
   return registry.seats.find((s) => s.mode === 'native' && s.account === account)?.id || null;
 }
 
+// After a gateway move the Claude process has no native account id. Recover its seat only from a committed journal
+// entry whose verified process identity and model still match the running process; never trust a stale last target.
+export function seatForCommittedMove(registry, { move, processId, model } = {}) {
+  if (!move || move.state !== 'committed' || processId == null) return null;
+  const verified = move.verified;
+  if (verified?.processId == null || String(verified.processId) !== String(processId)) return null;
+  const seatId = move.request?.to || move.plan?.target?.id || move.target?.id;
+  const seat = registry.seats.find((s) => s.id === seatId);
+  if (!seat || seat.mode !== 'gateway') return null;
+  const expectedModel = move.request?.model || move.plan?.target?.model || move.target?.model || verified.model;
+  if (expectedModel && model !== expectedModel) return null;
+  return seat.id;
+}
+
+export function seatForSessionIdentity(registry, { move, processId, model, account } = {}) {
+  return seatForCommittedMove(registry, { move, processId, model }) || seatForAccount(registry, account);
+}
+
 export function transitionFor(from, to, { gatewayRouteVerified = false } = {}) {
   if (from === to) return 'noop';
   if (from.mode === 'native' && to.mode === 'native') return 'stop-and-resume';
@@ -205,10 +225,10 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   if (!dst.featureEnabled) return { ok: false, code: 'disabled', reason: `target seat ${to} is turned off in the registry`, source: src, target: dst };
   if (!dst.configuredEnabled) return { ok: false, code: 'disabled', reason: dst.reason || `target seat ${to} is turned off`, source: src, target: dst };
   if (dst.mode === 'legacy') return { ok: false, code: 'unsupported-mode', reason: dst.reason || `seat ${to} is a legacy CLI, not a unified Claude Code seat`, source: src, target: dst };
-  // A seat is movable when it has an executor: a native Claude account, or the claude-code-proxy bridge.
-  const movable = (s) => s.mode === 'native' || (s.mode === 'gateway' && s.executor === 'claude-code-proxy');
-  if (!movable(dst)) return { ok: false, code: 'unsupported-mode', reason: `seat ${to} has no per-session executor in this build; only native or claude-code-proxy seats can move`, source: src, target: dst };
-  if (!movable(src)) return { ok: false, code: 'unsupported-mode', reason: `seat ${from} has no per-session executor in this build; only native or claude-code-proxy seats can move`, source: src, target: dst };
+  // A seat is movable when a per-session launcher exists for its native account, bridge route or key-backed endpoint.
+  const movable = (s) => s.mode === 'native' || (s.mode === 'gateway' && ['claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key'].includes(s.executor));
+  if (!movable(dst)) return { ok: false, code: 'unsupported-mode', reason: `seat ${to} has no per-session executor in this build`, source: src, target: dst };
+  if (!movable(src)) return { ok: false, code: 'unsupported-mode', reason: `seat ${from} has no per-session executor in this build`, source: src, target: dst };
   if (!dst.available) return { ok: false, code: 'unavailable', reason: dst.reason || `target seat ${to} is not available`, source: src, target: dst };
   if (dst.billing === 'metered' && !(allowMetered || registry.allowMetered)) {
     return { ok: false, code: 'metered-not-authorized', reason: `seat ${to} is metered: a person or an authorized budget must allow it`, source: src, target: dst };
@@ -272,12 +292,28 @@ export function resolveLaunch(registry, seatId, { accounts = [], resolveSecret =
     };
     return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef || null, env, clear };
   }
-  // An Anthropic API seat launches Claude Code against api.anthropic.com with the key resolved from its reference.
+  // An Anthropic API seat uses Claude Code's native API-key helper; compatible gateways use their own base URL and
+  // bearer-token environment variable while reading the secret from the protected key file at process start.
   if (seat.mode === 'gateway' && seat.executor === 'anthropic-api-key') {
+    if (!String(seat.credentialRef || '').startsWith('anthropic-key:')) throw Object.assign(new Error('the API executor requires a protected provider key file'), { status: 400, reason: 'credential-ref-unsupported' });
     const key = resolveSecret(seat.credentialRef);
     if (!key) throw Object.assign(new Error(`no key for ${seat.credentialRef || seatId}`), { status: 400, reason: 'credential-missing' });
     const model = (seat.models && seat.models[0]) || null;
     const env = { ANTHROPIC_API_KEY: key, ...(model ? { ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model } : {}) };
+    return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef || null, env, clear };
+  }
+  if (seat.mode === 'gateway' && seat.executor === 'anthropic-compatible-key') {
+    if (!String(seat.credentialRef || '').startsWith('anthropic-key:')) throw Object.assign(new Error('the compatible API executor requires a protected provider key file'), { status: 400, reason: 'credential-ref-unsupported' });
+    const key = resolveSecret(seat.credentialRef);
+    if (!key) throw Object.assign(new Error(`no key for ${seat.credentialRef || seatId}`), { status: 400, reason: 'credential-missing' });
+    if (!seat.baseUrl) throw Object.assign(new Error(`no compatible API base URL for ${seatId}`), { status: 400, reason: 'base-url-missing' });
+    const model = (seat.models && seat.models[0]) || null;
+    const env = {
+      ANTHROPIC_BASE_URL: seat.baseUrl,
+      ANTHROPIC_AUTH_TOKEN: key,
+      ...(model ? { ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model } : {}),
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    };
     return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef || null, env, clear };
   }
   // A credential reference and a base URL are not an executor: refuse rather than launch native Claude with a gateway label.
@@ -302,3 +338,34 @@ export function createUnifiedSeats({ file = null, accounts = [], hasLogin = () =
 }
 
 export const unifiedConfigFile = (stateDir) => join(stateDir, 'unified-sessions.json');
+
+const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
+
+// Build a per-task gateway command. Models and effort are CLI arguments so the process verifier can confirm the
+// requested selection; compatible-provider credentials are read from a key file only after the child starts.
+export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = null, claudeCommand, keyFile = null } = {}) {
+  if (!baseUrl || !model || !claudeCommand) throw new Error('gateway launch needs a base URL, model and Claude command');
+  const selectedArgs = ` --model ${shellQuote(model)}${effort ? ` --effort ${shellQuote(effort)}` : ''}`;
+  if (executor === 'claude-code-proxy') {
+    const env = [
+      '-u ANTHROPIC_API_KEY', '-u ANTHROPIC_AUTH_TOKEN', '-u ANTHROPIC_BASE_URL', '-u ANTHROPIC_CUSTOM_HEADERS', '-u CLAUDE_CONFIG_DIR',
+      `ANTHROPIC_BASE_URL=${shellQuote(baseUrl)}`, 'ANTHROPIC_AUTH_TOKEN=unified-proxy',
+      `ANTHROPIC_MODEL=${shellQuote(model)}`, `ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)}`,
+      'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
+    ].join(' ');
+    return `env ${env} ${claudeCommand}${selectedArgs}`;
+  }
+  if (executor === 'anthropic-compatible-key') {
+    if (!keyFile) throw new Error('compatible API launch needs a protected key file');
+    const defaults = [
+      `ANTHROPIC_DEFAULT_SONNET_MODEL=${shellQuote(model)}`,
+      `ANTHROPIC_DEFAULT_OPUS_MODEL=${shellQuote(model)}`,
+      `ANTHROPIC_DEFAULT_HAIKU_MODEL=${shellQuote(model)}`,
+      'CLAUDE_CODE_AUTO_COMPACT_WINDOW=524288',
+      ...(effort ? [] : ['CLAUDE_CODE_EFFORT_LEVEL=max']),
+    ].join(' ');
+    const inner = `export ANTHROPIC_AUTH_TOKEN="$(cat -- ${shellQuote(keyFile)})"; exec ${claudeCommand}${selectedArgs}`;
+    return `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 bash -c ${shellQuote(inner)}`;
+  }
+  throw new Error(`unsupported gateway executor: ${executor || 'none'}`);
+}

@@ -158,6 +158,16 @@ session's last sentence — the very line that keeps saying "waiting". The note 
 server scans the texts the board shows (the reported wait, the turn's line, the pane's last message, the closing text) in that
 order, so the note is about the request the card names.
 
+**What the render check found (2026-12-03, the same day).** The note sat at the end of the row's claim, and the claim is cut
+with an ellipsis: on a long line the truth was cut away with it, and the card looked exactly as before. The claim and the truth
+are two pieces of the row now — the claim still ends with an ellipsis, the truth stands next to it and is never truncated.
+
+**Live proof (2026-12-03, after the deploy).** A headless Chromium run on the deployed dashboard (the tailnet URL, never the
+loopback one) found the note on three live cards: two name their request ("· deployed at 15:25 UTC"), one does not
+("· its integration came back at 15:33 UTC"). No write reached the dashboard, no page error. The Needs you detail line is
+covered by `test/topbar-chips-needs-detail.test.js`; no session was in the Needs you state during that check, so that surface
+was not seen live.
+
 ## How to measure it yourself
 
 ```sh

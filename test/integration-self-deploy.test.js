@@ -288,3 +288,49 @@ test('refreshCopy: a missing copy is not installed, a link and a current copy ar
   assert.equal(refreshCopy(src, link), null); assert.ok(lstatSync(link).isSymbolicLink()); assert.equal(readFileSync(other, 'utf8'), 'echo other\n');
   assert.equal(refreshCopy(src, same), null); assert.equal(existsSync(`${same}.bak`), false);
 });
+
+test('detached live checkout at an ancestor of main, clean tracked files: the lane reattaches it, journals once, and deploys', async () => {
+  const w = world(); w.branch('feat', { 'new.js': 'x\n' });
+  git(w.live, 'checkout', '-q', '--detach', 'HEAD');   // what `git checkout origin/main` left behind
+  writeFileSync(join(w.live, 'untracked.log'), 'fine\n');
+  const items = [], journal = [];
+  const { lane, launches } = mk(w, { lane: { managerItem: (i) => items.push(i), journal: (j) => journal.push(j) } });
+  const r = await lane.wait(lane.enqueue({ repo: 'me', branch: 'feat' }).id, 120000);
+  assert.equal(r.state, 'deployed', JSON.stringify(r)); assert.equal(r.selfDeploy.reattached.to, w.main().slice(0, 12));
+  assert.equal(git(w.live, 'symbolic-ref', '--short', 'HEAD').trim(), 'main'); assert.equal(w.liveHead(), w.main());
+  assert.equal(items.filter((i) => /live:live-reattach|lane:live-reattach/.test(i.key)).length, 1);
+  assert.ok(journal.some((j) => j.decision_id === `lane-live-reattach-${r.id}` && j.reversible === true));
+  await until(() => launches.length); assert.equal(launches.length, 1);
+});
+
+test('detached HEAD that is NOT an ancestor of main: still refused, with the restore commands, nothing moved', async () => {
+  const w = world(); w.branch('feat', { 'new.js': 'x\n' });
+  commit(w.live, { 'local.js': 'local\n' }, 'a local commit'); git(w.live, 'checkout', '-q', '--detach', 'HEAD');
+  const head = w.liveHead();
+  const { lane, launches } = mk(w);
+  const r = await lane.wait(lane.enqueue({ repo: 'me', branch: 'feat' }).id, 120000);
+  assert.equal(r.state, 'deploy_failed'); assert.equal(r.selfDeploy.outcome, 'deploy_refused');
+  assert.match(r.reason, /detached HEAD, not main\. Restore it: git -C .* checkout main/); assert.equal(w.liveHead(), head); assert.equal(launches.length, 0);
+});
+
+test('detached HEAD with a tracked edit: still refused (never reattached)', async () => {
+  const w = world(); w.branch('feat', { 'new.js': 'x\n' });
+  git(w.live, 'checkout', '-q', '--detach', 'HEAD'); writeFileSync(join(w.live, 'server.js'), 'export const up = 3;\n');
+  const { lane, launches } = mk(w);
+  const r = await lane.wait(lane.enqueue({ repo: 'me', branch: 'feat' }).id, 120000);
+  assert.equal(r.state, 'deploy_failed'); assert.match(r.reason, /uncommitted changes to tracked files: server\.js/);
+  assert.equal(git(w.live, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'HEAD'); assert.equal(launches.length, 0);
+});
+
+test('a merged request refused on a bad checkout is deployed by the retry once the checkout is healthy', async () => {
+  const w = world(); w.branch('feat', { 'new.js': 'x\n' });
+  git(w.live, 'checkout', '-q', '--detach', 'HEAD'); writeFileSync(join(w.live, 'server.js'), 'export const up = 3;\n');
+  const { lane, launches } = mk(w);
+  const r = await lane.wait(lane.enqueue({ repo: 'me', branch: 'feat' }).id, 120000);
+  assert.equal(r.state, 'deploy_failed'); assert.equal(await lane.retryRefusedDeploys(), null, 'still edited: nothing happens');
+  git(w.live, 'checkout', '-q', '--', 'server.js');   // the edit is gone
+  assert.equal(await lane.retryRefusedDeploys(), r.id);
+  const d = lane.get(r.id); assert.equal(d.state, 'deployed', JSON.stringify(d.reason)); assert.equal(w.liveHead(), w.main());
+  assert.equal(git(w.live, 'symbolic-ref', '--short', 'HEAD').trim(), 'main'); await until(() => launches.length);
+  assert.equal(await lane.retryRefusedDeploys(), null, 'done once');
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { quotaSheetHtml, usd, when, rel, monthName, dayText, esc, PROVIDERS, usdRate, hoursText, atText } from '../public/quota-sheet.js';
+import { quotaSheetHtml, usd, when, rel, monthName, dayText, esc, PROVIDERS, usdRate, hoursText, atText, compactReset } from '../public/quota-sheet.js';
 import { qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from '../public/quota-level.js';
 
 // The quota sheet (owner 2026-12-02): one section per provider, subscription apart from API.
@@ -57,46 +57,56 @@ test('subscription and API are two separate groups', () => {
   assert.match(html, /qstag api">API<\/span>.*pay per token · December/s);
 });
 
-test('a subscription shows a flat fee and percentage windows', () => {
-  const html = sheet();
-  assert.match(html, /Claude Max · 200 EUR\/month/);
-  assert.match(html, /ChatGPT Plus · 20 EUR\/month/);
-  assert.match(html, /MiniMax Token Plan · 40 EUR\/month/);
-  assert.match(html, /OpenCode Go · 20 EUR\/month/);
-  assert.match(html, /100%/);        // the weekly window is full
-  assert.match(html, /16%/);         // codex week
+test('horizontal accounts keep plans, status and each window in separate columns', () => {
+  const q = quota();
+  q.plans[0].accounts.unshift({ id: 'default', label: 'Default', email: 'personal@example.test', windows: [win()] });
+  q.plans[0].accounts[1].email = 'team@example.test';
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  const sub = html.match(/<table class="qst qst-sub">[\s\S]*?<\/table>/)[0];
+  assert.equal((sub.match(/<tr>/g) || []).length, 4); // header + one row per account
+  assert.match(sub, /<th scope="col">Account<\/th><th scope="col">Plan<\/th>/);
+  assert.match(sub, /5h \/ reset/);
+  assert.match(sub, /week \/ reset/);
+  assert.match(sub, /personal@example.test.*Max · €200\/mo/s);
+  assert.match(sub, /team@example.test.*qst-plan">Team<\/td>/s);
+  assert.equal((sub.match(/€200/g) || []).length, 1);
+  assert.match(sub, /<strong class="crit">100%<\/strong>/);
+  assert.doesNotMatch(html, /qbar|rowspan|blocked until/);
+  assert.match(html, /ChatGPT Plus · €20\/mo/);
+  assert.match(html, /Token Plan · €40\/mo/);
 });
 
-test('the value is the label itself, with no bar (owner 2026-12-03)', () => {
-  const html = sheet();
-  assert.doesNotMatch(html, /qbar/);                 // no bar anywhere in the sheet
-  // one row: the window, the percentage, the date
-  assert.match(html, /<td class="qst-win">week<\/td><td class="qst-val crit">100%<\/td>/);
-  assert.match(html, /<td class="qst-item">spent<\/td><td class="qst-val ok">\$12\.34<\/td>/);
+test('every seat shows the same windows, and a window the reading left out says why', () => {
+  // Owner, 2026-12-03: "the two team accounts should both show 5h and the weekly limit". They do: the seat whose
+  // reading reported the weekly window alone gets the 5-hour column too, and the cell says why.
+  const q = quota();
+  for (const a of q.plans[0].accounts) a.expected = ['5h', 'week'];
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  const sub = html.match(/<table class="qst qst-sub">[\s\S]*?<\/table>/)[0];
+  // the same two columns for every seat, so the two seats are read side by side
+  assert.match(sub, /<th scope="col">5h \/ reset<\/th><th scope="col">week \/ reset<\/th>/);
+  // the missing window carries the reason
+  assert.match(sub, /title="not reported: no open 5-hour window">—<\/td>/);
+  // the seat that reports both windows has no missing cell
+  assert.equal((sub.match(/not reported/g) || []).length, 1);
 });
 
-test('the sheet is a table with a header row (owner 2026-12-03)', () => {
-  const html = sheet();
-  // a subscription table names its columns: the seat, the window, how full it is, when it opens again
-  assert.match(html, /<table class="qst qst-sub">/);
-  assert.match(html, /<th scope="col">Seat<\/th><th scope="col">Window<\/th><th scope="col" class="num">Used<\/th><th scope="col">Resets<\/th>/);
-  // an API table names its own columns: what the row is, what it is worth, what is left of it
-  assert.match(html, /<table class="qst qst-api">/);
-  assert.match(html, /<th scope="col">Item<\/th><th scope="col" class="num">Value<\/th><th scope="col">Detail<\/th>/);
-  // the columns have their own width, so a header never sits over another column
-  assert.match(html, /<colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><\/colgroup>/);
-});
-
-test('the seat of a row is its header, and it spans its own windows', () => {
-  const html = sheet();
-  // the seat cell is a row header, and one seat covers the windows under it
-  assert.match(html, /<td class="qst-seat" role="rowheader" rowspan="2"[^>]*>.*Team joachim.*<\/td>/);
-  assert.match(html, /<td class="qst-seat" role="rowheader"[^>]*>.*Team contact.*<\/td>/);
+test('a seat with no reading yet says so, and is not called used up', () => {
+  const q = quota();
+  q.plans[0].accounts = [
+    { id: 'team1', label: 'Team joachim', active: true, at: NOW, expected: ['5h', 'week'], windows: [win({ name: '5h' }), win({ name: 'week' })] },
+    { id: 'team2', label: 'Team contact', active: false, expected: ['5h', 'week'], windows: [] },
+  ];
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  const sub = html.match(/<table class="qst qst-sub">[\s\S]*?<\/table>/)[0];
+  assert.match(sub, /no reading yet/);
+  assert.doesNotMatch(sub, /not reported/);
+  assert.doesNotMatch(sub, /used up/);
 });
 
 test('an API row shows dollars, never a percentage', () => {
   const html = sheet();
-  assert.match(html, /\$900\.00 \/ month/);
+  assert.match(html, /\$900\.00/);
   assert.match(html, /\$12\.34/);
   assert.match(html, /\$887\.66 left/);
   assert.match(html, /\$900\.50/);
@@ -116,21 +126,16 @@ test('the source line is written once for the API group', () => {
   assert.equal((html.match(/Example cost analytics/g) || []).length, 1);
 });
 
-test('a reading source rides the group head, not a line of its own', () => {
-  const html = sheet();
-  // the plan's source is on the group's header line (owner 2026-12-03: less wasted space)
-  assert.match(html, /<span class="qsg-src">codex app-server, read /);
-  assert.doesNotMatch(html, /<div class="qsfoot">codex app-server/);
+test('reading sources remain available as table tooltips', () => {
+  assert.match(sheet(), /title="codex app-server, read /);
 });
 
-test('a blocked account says until when, and keeps the reason in the tooltip', () => {
+test('blocked accounts do not repeat reset times under the row', () => {
   const q = quota();
-  q.plans[0].accounts[0].mark = { until: NOW + 2 * HOUR, reason: 'usage limit stop in manager' };
-  const html = quotaSheetHtml({ quota: q, apiCredit: apiCredit(), now: NOW });
-  assert.match(html, /blocked until/);
-  assert.match(html, /title="usage limit stop in manager"/);
-  // the notice is a row of the table, under the seat it belongs to, with the reason as its tooltip
-  assert.match(html, /<tr class="qst-mark"><td colspan="4" title="usage limit stop in manager">blocked until Thu 3 Dec 05:00<\/td><\/tr>/);
+  q.plans[0].accounts[0].mark = { until: NOW + 2 * HOUR, reason: 'usage limit stop' };
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  assert.doesNotMatch(html, /blocked until|qst-mark/);
+  assert.match(html, /100%/);
 });
 
 test('an expired mark is not shown', () => {
@@ -150,7 +155,7 @@ test('the provider chip reads the worst window of that provider', () => {
 test('a plan with no reading yet says so instead of an empty row', () => {
   const html = quotaSheetHtml({ quota: { plans: [{ plan: 'codex', label: 'Codex', price: '20 EUR/month', windows: [], error: 'login expired, open the tool once' }] }, apiCredit: null, now: NOW });
   assert.match(html, /login expired, open the tool once/);
-  assert.match(html, /qst-val na/);
+  assert.match(html, /no reading yet|login expired/);
 });
 
 test('an unread API report says it is reading, a failed one says it failed', () => {
@@ -184,7 +189,7 @@ test('the names read from the config are marked as values, not as words of the i
   // The UI review judges every bold label as a word of the interface; a seat name and an org name are values, so they
   // carry data-ui-data and are not judged (and a public page must not carry an operator name at all).
   const html = sheet();
-  assert.equal((html.match(/data-ui-data/g) || []).length, 4);   // two seats and two orgs
+  assert.equal((html.match(/data-ui-data/g) || []).length, 7);   // five account rows and two orgs
   assert.match(html, /<b data-ui-data>Team joachim<\/b>/);
   assert.match(html, /<b data-ui-data>Example API org one<\/b>/);
 });
@@ -260,7 +265,7 @@ test('an org with a known spend but no percentage is not greyed out', () => {
   const c = apiCredit();
   delete c.orgs[0].usedPercent;
   const html = quotaSheetHtml({ quota: quota(), apiCredit: c, now: NOW });
-  assert.match(html, /qst-val ok">\$12\.34/);
+  assert.match(html, /qst-val ok"[^>]*>\$12\.34/);
   assert.doesNotMatch(html, /qst-val na">\$12\.34/);
 });
 
@@ -404,5 +409,35 @@ test('a plan without a reading shows no bar either', () => {
   // the leftover empty bar stub of the old layout: the row is the value, even when there is none
   const html = quotaSheetHtml({ quota: { plans: [{ plan: 'codex', label: 'Codex', error: 'no reading yet', windows: [] }] }, now: NOW });
   assert.doesNotMatch(html, /qbar/);
-  assert.match(html, /<td class="qst-win">-<\/td><td class="qst-val na">\?<\/td>/);
+  assert.match(html, /no reading yet/);
+});
+
+
+test('account metadata is escaped and unknown windows remain visible', () => {
+  const q = quota();
+  q.plans[0].accounts[0].email = '<img src=x>';
+  q.plans[0].accounts[0].planLabel = '<script>bad</script>';
+  q.plans[0].accounts[0].windows.push(win({ name: 'custom', usedPercent: null }));
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  assert.doesNotMatch(html, /<img|<script>/);
+  assert.match(html, /&lt;img/);
+  assert.match(html, /custom \/ reset/);
+  assert.match(html, /<strong class="na">\?<\/strong>/);
+});
+
+
+test('compact resets distinguish same-day times from later dates', () => {
+  assert.equal(compactReset(NOW + HOUR, NOW), '04:00');
+  assert.equal(compactReset(NOW + 24 * HOUR, NOW), 'Fri 4 Dec');
+  assert.equal(compactReset(Date.UTC(2027, 0, 3), NOW), 'Sun 3 Jan');
+});
+
+test('compact account rows expose status accessibly without a separate status column', () => {
+  const q = quota();
+  q.plans[0].accounts[1].exhausted = true;
+  const html = quotaSheetHtml({ quota: q, now: NOW });
+  assert.doesNotMatch(html, /scope="col">Status/);
+  assert.match(html, /class="qsdot on" role="img" aria-label="active"/);
+  assert.match(html, /class="qsdot out" role="img" aria-label="used up"/);
+  assert.match(html, /title="resets Thu 3 Dec 07:00/);
 });

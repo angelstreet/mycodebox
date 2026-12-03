@@ -14,7 +14,7 @@ tmux new-session -s demo
 
 Open the URL configured in INSTALL from a device connected to your tailnet. Sessions appear after the next poll (normally about a second).
 The new-session button can also launch an installed agent; configure `AGENT_CMD_*` first as described in INSTALL.
-OpenCode offers only four free OpenRouter models. Free providers may keep what you send them, so do not give them private material.
+OpenCode offers the models of the OpenCode Go plan (a flat monthly fee, so a session never stops for credits). A provider may keep what you send it, so do not give it private material.
 
 ## Starting sessions from a shell
 
@@ -108,9 +108,14 @@ Review stops, Platforms, Jev decisions, Usage & cost, Alerts and Install app. Th
 do not change settings or sessions. Use the existing menu items for the live panels.
 
 Usage/quota may be unavailable until the relevant CLI or tailer is configured. Costs are estimates at API-equivalent prices, not subscription invoices.
-The quota button opens a centred dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax, OpenCode, and the pay-per-token ones), each
-with a chip for its fullest window, and inside a provider a **Subscription** group (the flat monthly fee and its 5h / week
-windows in %, with the limit mark on a Claude account) apart from an **API** group (pay per token: this month's spend per
+The quota button opens a compact dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax, OpenCode, and the pay-per-token ones), each
+with a chip for its fullest window and a **Subscription** badge beside its name. The compact dialog uses one horizontal
+row per account: identity with an accessible status dot, plan, and a percentage/reset column for each window.
+Columns align across providers. Same-day resets show the time; later resets show the date. Hover for the full timestamp. Every Claude seat gets the same
+two window columns (5-hour and weekly); the 5-hour window is reported only while it is open (it opens with the seat's use
+and lasts five hours), so a seat that has not been used for five hours shows a dash with "not reported: no open 5-hour window" in its tooltip. No progress bars or duplicate
+blocked-until lines are shown. On narrow screens the table scrolls horizontally; desktop account headers stay pinned.
+The **API** group shows one organization per row (pay per token: this month's spend per
 Anthropic org, spent / limit / left and the prepaid credit left, also shown in the header as `Claude API 94/945$ - 200/200$`:
 spent / credit left per org, spent / limit once the limit is reached; needs an admin or organization-scoped key in
 `~/.config/anthropic/<org>.admin.key`, limits and the Console credit reading in `<state>/quota-budgets.json`).
@@ -180,3 +185,7 @@ The view polls every few seconds while it is open and does nothing otherwise. Ro
 | Old UI after update | Reload; close/reopen installed app; inspect service-worker update before clearing browser storage |
 
 Use local logs for diagnosis, but redact session text, keys and infrastructure details before sharing an issue.
+
+Claude account display metadata (`email`, `planLabel`, `price`) can be set per account in
+`<state>/claude-accounts.json`. These labels never come from login files. A personal Max price is shown
+only on the default account; other seats show Team unless explicitly configured otherwise.

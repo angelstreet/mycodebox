@@ -76,7 +76,7 @@ Environment=PORT=7777
 # Optional: Environment=AGENT_CMD_CLAUDE=... / AGENT_CMD_CODEX=... replaces the default launch command verbatim (see Defaults).
 ```
 
-**OpenCode (optional):** install the `opencode` CLI (default path `~/.local/bin/opencode`, else set `OPENCODE_BIN`) and put `OPENROUTER_API_KEY` in the live checkout's `.env` (or the file `GHOSTY_ENV_FILE` names). No `opencode` login or config file is needed.
+**OpenCode (optional):** install the `opencode` CLI (default path `~/.local/bin/opencode`, else set `OPENCODE_BIN`) and log into the **OpenCode Go** plan (`opencode auth login`, which stores the key in OpenCode's own `auth.json`), or put `OPENCODE_API_KEY` in the live checkout's `.env` (or the file `GHOSTY_ENV_FILE` names). The OpenCode agent runs on that plan only: the OpenRouter key is never passed to it, so the router's weekly limit stays with the manager's Jev calls.
 
 Set absolute CLI paths if needed. For MiniMax, override `AGENT_CMD_MINIMAX` with your installed command; the source default has a machine-specific Node path.
 Keep `PrivateTmp=false` so the tmux socket remains visible, and `KillMode=process` for detached deploy-child recovery. Do not apply generic systemd hardening that hides the owner's home or tmux socket without testing it.

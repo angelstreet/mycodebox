@@ -86,6 +86,10 @@ temp `GHOSTY_STATE_DIR`), never the service's own keys and tokens.
 
 **The website repo** (`website`, 2026-11-11): `target: "master"`, `deploy: null` (Vercel deploys from `master`), `test: "python3 -m pytest tests -q"`, `conventions: []`. The entry is `config/integration-repos/website.json`; see REFERENCE "Integration lane".
 
+**The mycodebox repo** (`mycodebox`, owner 2026-12-03: "we ship and test afterwards; after the deploy a browser check with a screenshot in about a minute; the full suite only when the change is critical"): `test: null` (nothing runs before the push) and `testAfter: "node scripts/lane_fast_check.js"`. The entry is `config/integration-repos/mycodebox.json`; see REFERENCE "Integration lane".
+
+The check after the deploy decides with the repo's own policy (`sensitivePath` / `laneControlPath` in `merge-policy.js`, plus `server.js`, `package.json` and `package-lock.json`): a **critical** change (authentication, a database, a deploy, the infrastructure, the lane's own rules, the dependencies, the service core) runs the changed-only suite as before; a **normal** change runs `scripts/lane_browser_check.py`, a headless browser on the live dashboard with one screenshot per view the change touches and every write blocked by `scripts/live_check.py`. Measured on 2026-12-03: the whole changed-only suite took 6.3 min from live to the result (median over 6 merges, 154 of 639 test files), while the browser check takes about 10 s for the views a change touches. The session waits for that result, so the wait the owner saw was the suite, not the merge (the merge, the push and the deploy took 12 to 50 s).
+
 **The virtualpytest repo runs the repo's own bug-id check as its lane test** (`bash scripts/docs/check_bug_ids.sh &&
 bash -n .githooks/pre-push`). It used to be a no-op, and that is how a duplicate bug number reached `main` three times
 in one day (2026-10-26): the check reads the working tree, so each session saw its own number as free and the clash
@@ -280,12 +284,25 @@ only recorded). The merge is journaled in `merge-decisions.jsonl` as a `merge` d
 `migrationAdditive: true`, plus `migrationRemoved: true` when the diff deletes a migration file outright, which runs no SQL and is neutral) so it shows in the owner's "Decided for you" feed. The "a table the code uses that no schema or
 migration creates" check still applies.
 
-A destructive or unreadable migration still returns the request, with a reason naming what was found:
+A destructive or unreadable migration is not merged by the lane on its own. The reason names what was found:
 
 - `migration is destructive: DROP COLUMN in db/migrations/x.sql` (also `DROP TABLE`, `ALTER ... TYPE`, `RENAME`, `UPDATE`, `DELETE`,
   `INSERT`, `TRUNCATE`, an `op.drop_*`, or a statement that cannot be read)
 
-**Still the owner's:** a destructive migration (any DROP, `ALTER ... TYPE/RENAME`, or data write), an unreadable one, and every
+**Held for the owner (suggestion 2, 2026-12-03).** When these are the request's only floor reasons, the request is returned as
+`needs_approval` (`destructiveMigrations: [files]`, reason `needs owner approval: ...`) instead of a plain return, so the owner
+can approve it on the dashboard (Integration, the held row). The approval covers that commit only (a new push needs a new
+one), the request is queued again by itself, and the merge is journaled as `lane-migration-<id>` with `migrationAdditive: false`
+and `approvedBy: owner`. `--approved-by manager` does not cover it (the manager is told the request waits on the owner). A
+destructive migration beside any other floor reason (secrets, units, ...) is still returned as before.
+
+**Merged is not applied (suggestion 3, 2026-12-03).** The lane never applies a migration. A merge that brings migration files
+(additive or owner-approved; a deleted file does not count) records them as `unappliedMigrations` on the request, adds
+"Migration <files> merged but NOT applied ..." to the first line of the result the session gets, and sends the manager one item
+(`lane:migration-unapplied:<id>`). The session applies them to each database that runs the code. A request whose manager
+attested `--migration-applied`, or whose branch was already on the target, says nothing.
+
+**Still the owner's:** a destructive migration (any DROP, `ALTER ... TYPE/RENAME`, or data write) and an unreadable one (held for the owner's tap, above), and every
 other hard floor (secrets, sudoers, systemd units, red tests, conflicts). The text filter (`FORBIDDEN_RE` in `stall.js`) matches a
 migration only when the text says it is destructive (drop / truncate / delete / irreversible).
 

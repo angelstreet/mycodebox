@@ -477,9 +477,13 @@ body{ display:flex; flex-direction:column; }
 .row-item .state{ margin-left:auto; }
 .row-item .last{
   font-size:11.5px; color:var(--ink-2);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  display:flex; align-items:baseline; gap:6px;
+  overflow:hidden;
   height:1.4em;
 }
+/* the claim is cut with an ellipsis; the lane truth beside it is never cut away (2026-12-03, suggestion 1) */
+.row-item .last .claim{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.row-item .last .lanote{ flex:0 0 auto; white-space:nowrap; color:var(--accent); }
 .row-item.working .last{ color:var(--working); }
 .row-item.waiting .last{ color:#ffb3b3; }
 .row-item .meta{ display:flex; gap:5px; flex-wrap:nowrap; overflow:hidden; }
@@ -1382,14 +1386,10 @@ button.prio{ cursor:pointer; }
 .quota.crit{ background:rgba(255,95,95,0.12); }
 @media (max-width: 720px){ .quota{ font-size:10.5px; padding:2px 8px; } }
 /* quota popup: a centred dialog (owner 2026-11-28), one section per provider */
-/* A fixed height, not a max one (owner 2026-12-03: the filter "should not move in y ... keep the height fixed"):
-   the dialog is centred, so a height that followed the content moved the whole panel up and down on every provider
-   pick. The height is constant now and the body scrolls its own content, so the panel stays put. */
-.sheet-back.center .sheet.quota-sheet{ height:min(88dvh, 780px); max-height:min(88dvh, 780px); }
-/* a table wants width, but not more than its columns need: the sheet is a little wider than the other dialogs and no
-   wider, so the columns sit together instead of spread across a mostly empty row (owner 2026-12-03: "we waste too
-   much space, see how to organize better") */
-.sheet.quota-sheet{ max-width:640px; }
+/* Compact approved mockup: content-sized height, fixed top edge while filtering. */
+.sheet-back.center:has(.quota-sheet){ align-items:flex-start; padding-top:clamp(20px, 5dvh, 52px); }
+.sheet-back.center .sheet.quota-sheet{ height:auto; max-height:90dvh; }
+.sheet.quota-sheet{ width:min(96vw, 1080px); max-width:1080px; font-family:system-ui, sans-serif; }
 .sheet.quota-sheet .sheet-body{ overflow-y:auto; }
 
 /* Quota sheet by provider (owner 2026-12-02: "very hard to read ... section per provider, subscription distinguished
@@ -1486,6 +1486,40 @@ button.prio{ cursor:pointer; }
   .qsg-src{ display:none; }
   .qrel{ display:none; }
 }
+
+/* Horizontal account comparison: keep cells legible and allow keyboard scrolling on phones. */
+.qst-scroll{ overflow:auto; max-width:100%; margin-top:8px; }
+.qst-scroll:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.qst-sub{ table-layout:fixed; min-width:980px; border-collapse:separate; border-spacing:0; }
+.qst-sub .c1{ width:43%; } .qst-sub .c2{ width:21%; }
+.qst-sub .c3, .qst-sub .c4{ width:18%; }
+.qst-sub:has(.c5){ min-width:1180px; }
+.qst-sub:has(.c5) .c1{ width:34%; } .qst-sub:has(.c5) .c2{ width:18%; }
+.qst-sub:has(.c5) :is(.c3,.c4,.c5){ width:16%; }
+.qst-sub th, .qst-sub td{ padding:7px 8px; white-space:nowrap; vertical-align:middle; }
+.qst-orgs tbody th{ text-transform:none; letter-spacing:normal; font-size:12px; color:var(--ink); border-top:1px solid var(--line); padding:8px 12px 8px 0; }
+.qst-orgs td{ padding-top:8px; padding-bottom:8px; }
+.qst-sub tbody th{ border-top:1px solid var(--line); font-size:13px; letter-spacing:normal; text-transform:none; color:var(--ink); }
+.qst-sub thead th{ position:sticky; top:0; background:var(--bg-2); z-index:1; }
+.qst-sub .qst-account{ position:sticky; left:0; background:var(--bg-2); z-index:1; }
+@media (max-width:600px){ .qst-sub .qst-account{ position:static; } }
+.qst-identity{ display:flex; align-items:center; gap:7px; }
+.qst-identity .qsdot.out{ background:var(--waiting); }
+.quota-sheet .qst{ font-size:14px; }
+.quota-sheet .qst th{ font-size:10px; letter-spacing:.06em; }
+.quota-sheet .qst-sub tbody th{ font-size:14px; }
+.qst-orgs .c1{ width:43%; } .qst-orgs .c2{ width:21%; } .qst-orgs .c3, .qst-orgs .c4{ width:18%; }
+.qst-orgs th.num, .qst-orgs .qst-val{ text-align:left; }
+.qst-identity .dim{ font-weight:400; font-size:13px; white-space:nowrap; }
+.qst-sub .qst-plan{ color:var(--ink-2); }
+.qst-status{ color:var(--ink-3); font-size:11px; }
+.qst-status.on{ color:var(--accent); }
+.qst-status.crit{ color:var(--waiting); }
+.qst-quota strong{ display:inline-block; min-width:34px; }
+.qst-quota .dim{ font-size:12px; }
+.qst-quota .warn{ color:var(--accent); }
+.qst-quota .crit{ color:var(--waiting); }
+.qsprov-h{ padding-top:12px; padding-bottom:6px; }
 
 /* usage view + cost chip (TASK-44 phase 3) */
 .utabs{ display:flex; gap:8px; }

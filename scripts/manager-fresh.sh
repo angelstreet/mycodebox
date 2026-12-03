@@ -90,7 +90,7 @@ if ! tmux has-session -t "=$S" 2>/dev/null; then
   [ "$NOW" = 1 ] || { WHY="there is no $S session"; echo "no $S session"; exit 1; }
   mdir="${MANAGER_DIR:-$HOME/ghosty-sessions-manager}"; [ -d "$mdir" ] || mdir="$HOME/ghosty-sessions"
   tmux new-session -d -s "$S" -c "$mdir" || { WHY="the $S session could not be created"; echo "could not create the $S session in $mdir" >&2; exit 1; }
-  tmux set-option -t "=$S:" @ghosty_parent "$S" 2>/dev/null || true   # the opener the tick reads: this is the manager's own session
+  _oe=$(tmux set-option -t "=$S:" @ghosty_parent "$S" 2>&1) || echo "could not record the opener of $S: ${_oe:-tmux failed}" >&2   # the opener the tick reads; a failure is said, not hidden (bug-c4485fab, suggestion 1)
   echo "no $S session: created it in $mdir"
 fi
 pane=$(tmux display -p -t "=$S:" '#{pane_pid}')

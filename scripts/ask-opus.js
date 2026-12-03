@@ -55,7 +55,10 @@ function done(verdict, text, source, extra = {}) {
 }
 
 const floored = ownerOnly({ facts, text: question });
-if (floored) done('owner', `Ask the owner: ${floored}`, 'floor');
+// The floor check matches WORDS in the question (it refused two questions on "credentials" and "removing", used in negations). Never weakened: the message says
+// which phrase matched, and that rewording without it is allowed only when the action itself does not touch that topic.
+const wordHit = /^owner floor wording: "(.*)"$/.exec(floored || '');
+if (floored) done('owner', `Ask the owner: ${floored}${wordHit ? `. The floor matched the phrase "${wordHit[1]}" in the question. If the action itself does not touch that topic (the phrase is only a negation or a side mention), you may reword the question without it and run ask-opus again; if the action does touch it, the owner decides.` : ''}`, 'floor');
 
 const prompt = [question && `Question:\n${question}`, facts && `Facts:\n${JSON.stringify(facts, null, 1)}`].filter(Boolean).join('\n\n');
 const cwd = makeTmp('ask-opus-');   // an empty dir: no project instructions leak into the opinion

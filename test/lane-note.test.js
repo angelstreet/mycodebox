@@ -3,7 +3,7 @@
 // the lane's state was never asked. The board now says next to it whether that request merged, deployed or came back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { laneNote, laneDetail, waitLaneOf, ownLaneOf, laneIsFinal, claimWithLane } from '../public/lane-note.js';
+import { laneNote, laneDetail, waitLaneOf, ownLaneOf, laneIsFinal, claimAndNote } from '../public/lane-note.js';
 
 const brief = (map) => (id) => map[id] || null;
 
@@ -46,21 +46,21 @@ test('a request that came back reads as such, not as a merged one', () => {
 test('the note survives the claim that names no request, and says what it is about', () => {
   const st = { waitLane: { id: 'int-1a23c70000aa0007', state: 'deployed', branch: 'feat/y', at: '2026-12-03T14:03:14.113Z' } };
   assert.equal(laneNote(st, '✓ Todo list 7/7 completed'), ' · its integration deployed at 14:03 UTC');
-  assert.equal(claimWithLane('✓ Todo list 7/7 completed', st), '✓ Todo list 7/7 completed · its integration deployed at 14:03 UTC');
-  assert.equal(claimWithLane('', st), ' · its integration deployed at 14:03 UTC', 'an empty claim still gets the note');
+  assert.deepEqual(claimAndNote('✓ Todo list 7/7 completed', st), { claim: '✓ Todo list 7/7 completed', note: ' · its integration deployed at 14:03 UTC' });
+  assert.deepEqual(claimAndNote('', st), { claim: '', note: ' · its integration deployed at 14:03 UTC' }, 'an empty claim still gets the note');
 });
 
 test('a claim that names another request gets no note: this one is not about that request', () => {
   const st = { waitLane: { id: 'int-1a23c373eefff0979', state: 'merged', at: '2026-12-03T14:03:14.113Z' } };
   assert.equal(laneNote(st, 'STATUS: waiting: integration int-1a23c755eb4947b2f'), '');
-  assert.equal(claimWithLane('STATUS: waiting: integration int-1a23c755eb4947b2f', st), 'STATUS: waiting: integration int-1a23c755eb4947b2f');
+  assert.deepEqual(claimAndNote('STATUS: waiting: integration int-1a23c755eb4947b2f', st), { claim: 'STATUS: waiting: integration int-1a23c755eb4947b2f', note: '' });
   assert.equal(laneNote(st, 'STATUS: waiting: integration int-1a23c373eefff0979'), ' · merged at 14:03 UTC');
 });
 
 test('the claim is trimmed, so an empty claim shows the note alone', () => {
   const st = { waitLane: { id: 'int-1a23c373eefff0979', state: 'merged', at: '2026-12-03T14:03:14.113Z' } };
-  assert.equal(claimWithLane(' ', st), ' · its integration merged at 14:03 UTC');
-  assert.equal(claimWithLane('  done  ', st), 'done · its integration merged at 14:03 UTC');
+  assert.deepEqual(claimAndNote(' ', st), { claim: '', note: ' · its integration merged at 14:03 UTC' });
+  assert.deepEqual(claimAndNote('  done  ', st), { claim: 'done', note: ' · its integration merged at 14:03 UTC' });
 });
 
 test('a card shows the truth about its own request only', () => {

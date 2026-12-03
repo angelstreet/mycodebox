@@ -104,3 +104,14 @@ test('no information falls back to the one-line text, and page text is escaped',
   assert.match(needsDetailHtml(needsDetail({})), /Stopped: needs your answer in the session/);
   assert.match(needsDetailHtml([{ label: 'A', text: '<img src=x>' }]), /&lt;img src=x&gt;/);
 });
+
+// The Needs you detail says what became of the integration the session waits on (2026-12-03, suggestion 1): a session that
+// stopped on "waiting: integration int-…" used to keep that sentence with no word about the request that merged an hour ago.
+test('the Needs you detail says what became of the integration the session waits on', () => {
+  const st = { lastMessage: 'STATUS: waiting: integration int-1a23c373eefff0979', waitLane: { id: 'int-1a23c373eefff0979', state: 'deployed', branch: 'feat/x', at: '2026-12-03T14:03:14.113Z' } };
+  const rows = needsDetail(st);
+  const lane = rows.find((r) => r.label === 'Its integration');
+  assert.ok(lane, rows.map((r) => r.label).join(', '));
+  assert.equal(lane.text, 'int-1a23c373eefff0979: deployed at 14:03 UTC (feat/x)');
+  assert.match(needsDetailHtml(rows), /Its integration<\/b> <span>int-1a23c373eefff0979: deployed at 14:03 UTC/);
+});

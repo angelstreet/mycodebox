@@ -86,6 +86,8 @@ export function defaultDocReads() {
   try { return spawnSync('python3', ['-c', ''], { timeout: 10_000 }).status === 0 ? `python3 ${sq(DOC_READS_SCRIPT)}` : null; } catch { return null; }
 }
 const MIGRATION_REASON = /^touches a migration: /;   // the path-based floor line the effect-based migration reasons replace
+// suggestion 2 (2026-12-03): a request whose only floor reasons are destructive migrations is held for the owner, not returned
+export const DESTRUCTIVE_MIGRATION_REASON = /^migration is destructive: /;
 // A request queued for a cloud session (`--mac cloud-<label>`): see evaluate().
 // A cloud branch is one queued with a cloud-* label, or one the cloud session log names (Fable review 2026-11-30, change 4: a cloud
 // branch queued by a local session, or with another label, is still gated; r.cloudLog is the label scripts/cloud-start logged).
@@ -119,13 +121,23 @@ export const INSTALL_CMD = 'npm ci --no-audit --no-fund';
 // home dir and /tmp hidden, node and the repo's git dir read-only, only the worktree, its temp state and the test slots
 // writable, no network for the tests, and the install with --ignore-scripts. Host pids are kept so test-run.js tickets hold.
 export const CLOUD_INSTALL_CMD = `${INSTALL_CMD} --ignore-scripts`;
-export function sandboxCmd(cmd, { bin = 'bwrap', cwd, rw = [], ro = [], home, net = false, nodeDir } = {}) {
+// The python user site (pip --user packages: pytest 9 / pluggy 1.6 on codebox) lives under the hidden /home: without it the sandboxed
+// `python3 -m pytest` fell back to the system pytest 7.2 / pluggy 1.0 and tests/conftest.py failed on `hookimpl(wrapper=True)`
+// (int-1a23c899fe83a9899, 2026-12-03). Bound read-only and put on PYTHONPATH; the real HOME stays hidden. -> path | null
+export function pythonUserSite() {
+  try {
+    const r = spawnSync('python3', ['-c', 'import site;print(site.getusersitepackages())'], { timeout: 10_000, encoding: 'utf8' });
+    const p = r.status === 0 ? r.stdout.trim() : '';
+    return p && path.isAbsolute(p) && fs.existsSync(p) ? p : null;
+  } catch { return null; }
+}
+export function sandboxCmd(cmd, { bin = 'bwrap', cwd, rw = [], ro = [], home, net = false, nodeDir, pySite } = {}) {
   const a = [bin, '--die-with-parent', '--new-session', '--unshare-user', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', ...(net ? [] : ['--unshare-net']),
     '--ro-bind', '/', '/', '--tmpfs', '/home', '--tmpfs', '/tmp', '--proc', '/proc', '--dev', '/dev'];
   for (const p of ['/root', '/run/user']) if (fs.existsSync(p)) a.push('--tmpfs', p);
-  for (const p of [nodeDir, ...ro].filter(Boolean)) a.push('--ro-bind', p, p);
+  for (const p of [nodeDir, pySite, ...ro].filter(Boolean)) a.push('--ro-bind', p, p);
   for (const p of rw.filter(Boolean)) a.push('--bind', p, p);
-  a.push('--setenv', 'HOME', home, '--setenv', 'PATH', `${nodeDir ? `${nodeDir}/bin:` : ''}/usr/local/bin:/usr/bin:/bin`, '--chdir', cwd, 'sh', '-c', cmd);
+  a.push('--setenv', 'HOME', home, ...(pySite ? ['--setenv', 'PYTHONPATH', pySite] : []), '--setenv', 'PATH', `${nodeDir ? `${nodeDir}/bin:` : ''}/usr/local/bin:/usr/bin:/bin`, '--chdir', cwd, 'sh', '-c', cmd);
   return a.map((x) => `'${String(x).replace(/'/g, "'\\''")}'`).join(' ');
 }
 // -> true when the sandbox starts here (bwrap present and user namespaces allowed); a cloud branch never runs without it.
@@ -558,7 +570,7 @@ export const defaultHealth = (base = `http://127.0.0.1:${Number(process.env.PORT
 // was the floor's only reason, so it can ask the manager instead of bouncing the branch.
 // Q199: a migration merges by EFFECT. An additive-only migration (CREATE TABLE / CREATE INDEX / ADD COLUMN) merges with the manager's
 // approval AND the --migration-applied attestation (the lane cannot read the target DB, so the manager says the objects are there);
-// a destructive one is returned with the construct that makes it so.
+// a destructive one is held for the owner's approval with the construct that makes it so (suggestion 2: no longer only returned).
 export async function defaultMergeEval({ cwd, branch, branchSha, target, remote, conventionFiles, listMerges = null, approveInfra = false, migrationApplied = false, optOut = [] }) {
   const found = await gitFacts({ cwd, branch, branchSha, target, remote, conventionFiles });
   // a conflict inside a marked list is no floor reason (the file is still scanned: it is not a convention file)
@@ -883,7 +895,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
       priority: 'high', url: '/?integration=1', session: r.session || undefined });
   }
-  let realertTimer = null, mainRedTimer = null, redRunTimer = null;
+  let realertTimer = null, mainRedTimer = null, redRunTimer = null, retryDeployTimer = null;
   // A picked request: the older queued ones it passed count one more pass; its priority is spent.
   function picked(r) {
     for (const x of reqs.values()) if (x.repo === r.repo && x.state === 'queued' && x !== r && x.seq < r.seq) passedOver.set(x.id, (passedOver.get(x.id) || 0) + 1);
@@ -1274,10 +1286,20 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
     if (!m?.allowed || !m.files?.length) return;
     jr({ decision_id: `lane-migration-${r.id}${r.attempt > 1 ? `-${r.attempt}` : ''}`, kind: 'merge', ts: iso(),
       question: `Merge additive migration ${m.files.join(', ')}?`, chosen: 'approve',
-      rationale: `Q199 (owner 2026-10-20, narrowed 2026-10-21): the migration floor goes by effect. These files only add objects (CREATE TABLE / CREATE INDEX / ADD COLUMN), which can always be applied and merged; the session applies them itself. A destructive or unreadable migration still returns to the owner`,
+      rationale: `Q199 (owner 2026-10-20, narrowed 2026-10-21): the migration floor goes by effect. These files only add objects (CREATE TABLE / CREATE INDEX / ADD COLUMN), which can always be applied and merged; the session applies them itself. A destructive or unreadable migration is held for the owner's approval on the dashboard`,
       evidence: [`migration files: ${m.files.join(', ')}`, 'effect: additive only (no DROP, ALTER ... TYPE/RENAME, or data writes)', ...(r.migrationApplied ? [`attestation (not required): migrationApplied (${r.migrationAppliedBy || r.approvedBy || 'manager'})`] : [])],
       confidence: null, reversible: true, migrationAdditive: true, ...(m.removed?.length ? { migrationRemoved: true } : {}), ...(r.migrationApplied ? { migrationApplied: true } : {}), migrationFiles: m.files, rollback: 'git revert -m 1 <merge commit> on the target branch (queued through the lane)',
       approvedBy: r.approvedBy, session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id });
+  }
+
+  // suggestion 2: the owner's tap let a destructive migration merge; its own decision record, beside the additive ones.
+  function journalDestructive(r, c, e, reasons) {
+    const files = e?.migration?.files || [];
+    jr({ decision_id: `lane-migration-${r.id}${r.attempt > 1 ? `-${r.attempt}` : ''}`, kind: 'merge', ts: iso(),
+      question: `Merge destructive migration ${files.join(', ')}?`, chosen: 'approve',
+      rationale: `suggestion 2 (2026-12-03): a destructive migration is held, not returned, and merges once the owner approves this exact commit on the dashboard (${r.ownerApproval?.identity || 'dashboard'}). The lane does not apply it`,
+      evidence: reasons, confidence: null, reversible: false, migrationAdditive: false, migrationFiles: files, rollback: 'git revert -m 1 <merge commit> on the target branch (queued through the lane); the data the migration removed comes back only from a backup',
+      approvedBy: 'owner', session: r.session, repo: r.repo, branch: r.branch, target: c.target, request: r.id });
   }
 
   // Every file the lane knows how to resolve on conflict: the repo's conventions plus its union / regenerate files. The
@@ -1361,6 +1383,16 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     return { reason, tail: stat, extra: { outcome: 'needs_approval', infraPaths: paths, reasons },
       item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths, diffStat: stat, text: `${reason}\n${stat}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}): integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)}` } };
   }
+  // suggestion 2: held for the owner's approval on the dashboard (Integration), bound to this commit. Not a manager approval:
+  // the ask goes to the manager only so it knows the request waits on the owner.
+  async function destructiveAsk(r, c, reasons) {
+    const stat = await diffStat(r, c);
+    const files = [...new Set(reasons.map((x) => x.replace(/^.* in /, '')))];
+    const reason = `needs owner approval: ${reasons.join('; ')}`;
+    return { reason, tail: stat, extra: { outcome: 'needs_approval', destructiveMigrations: files, reasons },
+      item: { kind: 'merge', id: r.id, sha: r.branchSha, repo: r.repo, branch: r.branch, session: r.session, paths: files, diffStat: stat, ownerOnly: true,
+        text: `${reason}\n${stat}\nRead: git diff ${c.target}...${String(r.branchSha).slice(0, 12)}\nOnly the owner approves a destructive migration: Approve on the dashboard (Integration), for commit ${String(r.branchSha).slice(0, 12)} only. --approved-by manager does not cover it; do not request it again.` } };
+  }
   const askReturn = (a) => { if (a.item) askItem(a.item); return new Ret(a.reason, a.tail, a.extra); };
   const floorOf = (r, c) => mergeEval({ cwd: c.clone, branch: r.branch, branchSha: r.branchSha, target: c.target, remote: c.remote, conventionFiles: resolvable(c), listMerges: async (files, targetSha, branchSha) => [...(await listMerge(r, c, files, targetSha, branchSha)).keys()], repo: r.repo, session: r.session, approveInfra: !!r.approvedBy, migrationApplied: !!r.migrationApplied, optOut: optOutList() });
   const recordReview = (r, e) => { r.review = { pass: e?.verdict === 'merge', source: e?.decision?.source || 'floor', confidence: Number.isFinite(e?.decision?.confidence) ? e.decision.confidence : null, at: iso() }; };
@@ -1378,14 +1410,24 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const ev = await step(r, 'evaluate', async () => {
       const e = await floorOf(r, c);
       const reasons = Array.isArray(e?.reasons) ? e.reasons : [];
+      // suggestion 2: destructive migrations alone are held for the owner; the owner's tap on this exact commit lets them merge.
+      // A manager --approved-by does not (it is no owner approval), and any other reason beside them still returns the request.
+      const destructive = reasons.filter((x) => DESTRUCTIVE_MIGRATION_REASON.test(x));
+      const onlyDestructive = destructive.length > 0 && destructive.length === reasons.length;
+      const ownerOk = onlyDestructive && !!r.ownerApproval && r.ownerApproval.sha === r.branchSha;
+      const ok = e?.verdict === 'merge' || ownerOk;
       // The evaluation is the lane's review: recorded as evidence (source: floor, or jev/reasoning when mergeEval reports its decision).
-      recordReview(r, e);
+      recordReview(r, ownerOk ? { ...e, verdict: 'merge' } : e);
       journalVerdict(r, c, e, reasons);
       if (e?.verdict === 'merge') journalMigration(r, c, e);
-      return { ok: e?.verdict === 'merge', tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null } };
+      if (ownerOk) journalDestructive(r, c, e, destructive);
+      // suggestion 3: the migration files this merge brings, which the lane never applies (reported after the push)
+      if (ok) { const m = e?.migration; const files = (m?.files || []).filter((f) => !(m.removed || []).includes(f)); if (files.length) r.unappliedMigrations = files; else delete r.unappliedMigrations; }
+      return { ok, tail: reasons.join('\n'), info: { reasons, infra: e?.infra?.only ? e.infra.files : null, destructive: !ok && onlyDestructive ? destructive : null } };
     });
     const fp = await fingerprintAsk(r, c);
     if (fp) throw askReturn(fp);
+    if (!ev.ok && ev.info.destructive) throw askReturn(await destructiveAsk(r, c, ev.info.destructive));
     if (!ev.ok && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
     if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });
   }
@@ -1446,7 +1488,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const slots = process.env.TEST_SLOT_DIR || path.join(os.tmpdir(), 'mycodebox-test-slots');
     for (const d of [home, state, slots]) fs.mkdirSync(d, { recursive: true });
     const nodeDir = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
-    return (cmd, { net = false } = {}) => sandboxCmd(cmd, { bin: sandboxBin, cwd: wt, rw: [wt, state, home, slots], ro: gc.code === 0 ? [gc.out.trim()] : [], home, net, nodeDir });
+    return (cmd, { net = false } = {}) => sandboxCmd(cmd, { bin: sandboxBin, cwd: wt, rw: [wt, state, home, slots], ro: gc.code === 0 ? [gc.out.trim()] : [], home, net, nodeDir, pySite: pythonUserSite() });
   }
   const readsFile = (id) => { if (!readsCmd()) return null; fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true }); return path.join(dir, 'tmp', `${id}.reads.json`); };
   const withReads = (cmd, wt, rec) => (rec ? `${readsCmd()} ${sq(wt)} ${sq(rec)} -- sh -c ${sq(cmd)}` : cmd);
@@ -2360,6 +2402,35 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     sd.restart = 'launch_failed'; r.restartError = err; r.updatedAt = iso(); persist(r);
     return { retried: false, reason: `retry launch failed: ${err}` };
   }
+  // A merge the lane could not deploy because the live checkout was not on the target (detached, edited) is deployed again once
+  // the checkout is healthy (owner 2026-12-03: today it needed a hand fast-forward + safe-restart). Only the newest such request
+  // per repo runs (its deploy pulls everything before it); the older ones are marked covered. Never while a deploy is running.
+  // -> id of the request deployed again, or null.
+  async function retryRefusedDeploys() {
+    if (stopped) return null;
+    const refused = [...reqs.values()].filter((x) => x.state === 'deploy_failed' && x.selfDeploy?.checkout && !x.deployCoveredBy && !x.deployRetried);
+    for (const repo of new Set(refused.map((x) => x.repo))) {
+      const c = repoCfg(repo); if (c?.deploy?.kind !== 'self') continue;
+      if ([...reqs.values()].some((x) => x.repo === repo && x.state === 'running')) continue;
+      const mine = refused.filter((x) => x.repo === repo).sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt)));
+      const r = mine[0], live = c.deploy.liveCheckout;
+      const L = (args) => git(args, { cwd: live, timeoutMs: 60_000 });
+      const st = await L(['status', '--porcelain', '--untracked-files=no']);
+      if (st.code !== 0 || st.out.trim()) continue;   // still edited: stays refused, the manager has the commands
+      let branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
+      if (!branch) {
+        const head = (await L(['rev-parse', 'HEAD'])).out.trim();
+        await L(['fetch', '-q', c.remote]);
+        if ((await L(['merge-base', '--is-ancestor', head, `${c.remote}/${c.target}`])).code !== 0) continue;   // not an ancestor: never touched
+      } else if (branch !== c.target) continue;
+      for (const o of mine.slice(1)) { o.deployCoveredBy = r.id; persist(o); }
+      r.deployRetried = (r.deployRetried || 0) + 1; r.endedAt = null; r.reason = null;
+      transition(r, 'running', {}, {});
+      try { await selfDeploy(r, c); } catch (e) { transition(r, 'deploy_failed', { reason: `deploy retry failed: ${e?.message}` }); }
+      return r.id;
+    }
+    return null;
+  }
   function selfFail(r, outcome, reason, tail = '') {
     const sd = r.selfDeploy;
     sd.phase = 'done'; sd.outcome = outcome;
@@ -2391,12 +2462,38 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const st = await L(['status', '--porcelain', '--untracked-files=no']);
       if (st.code !== 0) return { ok: false, tail: st.err || st.out };
       const dirty = st.out.split('\n').filter(Boolean).map((l) => l.slice(3));
-      const branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
-      return { ok: !dirty.length && branch === c.target, tail: dirty.join('\n'), info: { head, dirty, branch } };
+      let branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
+      // Self-heal (owner 2026-12-03): a detached live checkout whose HEAD is an ancestor of the target and has no tracked edits is
+      // reversible and safe to put back on the target (an unknown session ran `git checkout origin/main` there and every deploy
+      // was refused). Any other state (dirty tracked files, HEAD not an ancestor, another branch) still refuses, with the commands.
+      let healed = null;
+      if (!branch && !dirty.length) {
+        await L(['fetch', '-q', c.remote], { timeoutMs: 180_000 });
+        const anc = (await L(['merge-base', '--is-ancestor', head, `${c.remote}/${c.target}`])).code === 0;
+        if (anc) {
+          const co = await L(['checkout', '-q', c.target]);
+          if (co.code === 0) {
+            await L(['merge', '--ff-only', '-q', `${c.remote}/${c.target}`]);
+            branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
+            if (branch === c.target) healed = { from: head, to: await rev(r, c, 'HEAD', live) };
+          }
+        }
+      }
+      if (healed) {
+        const why = `the live checkout ${live} was on a detached HEAD at ${short(healed.from)} (an ancestor of ${c.target}, no tracked edits): put back on ${c.target} at ${short(healed.to)}`;
+        jr({ decision_id: `lane-live-reattach-${r.id}`, kind: 'deploy', ts: iso(), question: `Put the detached live checkout back on ${c.target}?`, chosen: 'git checkout',
+          rationale: why, evidence: [`HEAD ${short(healed.from)} is an ancestor of ${c.remote}/${c.target}`, 'no tracked changes (untracked files do not count)'],
+          confidence: null, reversible: true, rollback: `git -C ${live} checkout --detach ${short(healed.from)}`, session: r.session, repo: r.repo, branch: r.branch, request: r.id });
+        sendItem({ key: `lane:live-reattach:${r.repo}:${short(healed.from)}`, title: `${r.repo}: the live checkout was detached, the lane put it back on ${c.target}`, priority: 'default', body: why });
+        sd.reattached = { from: short(healed.from), to: short(healed.to) }; persist(r);
+      }
+      const fix = branch === c.target ? '' : ` Restore it: git -C ${live} checkout ${c.target} && git -C ${live} merge --ff-only ${c.remote}/${c.target} (only when HEAD is an ancestor of ${c.target} and no tracked file is edited), then re-request.`;
+      return { ok: !dirty.length && branch === c.target, tail: dirty.join('\n'), info: { head, dirty, branch, fix } };
     });
     const ci = chk.info || {};
+    if (ci.dirty?.length) sd.checkout = true;
     if (ci.dirty?.length) return selfFail(r, 'deploy_refused', `deploy refused: the live checkout ${live} has uncommitted changes to tracked files: ${ci.dirty.slice(0, 10).join(', ')}${ci.dirty.length > 10 ? ', …' : ''}`, chk.tail);
-    if (!chk.ok) return selfFail(r, 'deploy_refused', ci.head ? `deploy refused: the live checkout ${live} is on ${ci.branch || 'a detached HEAD'}, not ${c.target}` : `deploy refused: ${chk.tail || 'cannot read the live checkout'}`, chk.tail);
+    if (!chk.ok) { sd.checkout = true; return selfFail(r, 'deploy_refused', ci.head ? `deploy refused: the live checkout ${live} is on ${ci.branch || 'a detached HEAD'}, not ${c.target}.${ci.fix || ''}` : `deploy refused: ${chk.tail || 'cannot read the live checkout'}`, chk.tail); }
     sd.prevSha = prior || ci.head;
     // Never reset --hard: detach the live checkout on the previous sha, then revert the merge on the target through the lane.
     sd.rollback = `git -C ${live} checkout --detach ${short(sd.prevSha)} && cd ${live} && scripts/safe-restart.sh; then revert on ${c.target} through the lane: git revert -m 1 ${short(r.mergeSha)}`;
@@ -2633,6 +2730,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
 
   // The merge is on the target: CI, then the deploy. Nothing here returns the request or reverts anything.
   async function afterPush(r, c) {
+    // suggestion 3: the lane never applies a migration. Said once to the manager here, and to the session in its result line.
+    if (r.unappliedMigrations?.length && !r.alreadyMerged && !r.migrationApplied) {
+      sendItem({ key: `lane:migration-unapplied:${r.id}`, title: `${r.repo}: ${r.branch} merged migration ${r.unappliedMigrations.join(', ')}, not applied`, priority: 'default', url: '/?integration=1',
+        body: `${r.id} merged ${r.unappliedMigrations.join(', ')} into ${c.target} at ${String(r.sha || '').slice(0, 12)}. The lane does not apply migrations: until ${r.session || 'the session'} applies it to each database that runs this code, the code and the database differ.` });
+    }
     // from here the merge is on the target: nothing below returns the request or reverts anything
     // A docs-only merge waits for neither CI nor a registry deploy (nothing runs a doc); the next code deploy carries it.
     // A self deploy still pulls the live checkout (selfDeploy skips the restart itself for a docs-only range).
@@ -2820,7 +2922,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     journal({ kind: 'merge', decision_id: `merge-approval-${r.id}`, ts: r.approvedAt, source: 'integration-lane',
       question: own ? `Approve held request ${own.request} (${v.branch}@${own.sha.slice(0, 12)}) into ${v.target}?` : `Approve the infra-path floor reason for ${v.branch} into ${v.target}?`,
       chosen: 'approve', approvedBy: r.approvedBy, approvedAt: r.approvedAt, rationale: own
-        ? `approved by owner on the dashboard (${own.identity}), for commit ${own.sha.slice(0, 12)} only; UI review, red tests, conflicts, secrets, sudoers, units and destructive migrations still return the request`
+        ? `approved by owner on the dashboard (${own.identity}), for commit ${own.sha.slice(0, 12)} only; it covers a destructive migration held for it (suggestion 2); UI review, red tests, conflicts, secrets, sudoers and units still return the request`
         : 'a manager approval skips only the CI/deploy/infra-path floor reason (image/video files need no approval since 2026-11-17); secrets, migrations, sudoers, units, other binaries, red tests and conflicts still return the request',
       request: r.id, repo: v.key, branch: v.branch, target: v.target });
   }
@@ -3392,6 +3494,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       load(); started = true; stopped = false; writeHold();
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
       if (!redRunTimer) { redRunTimer = setInterval(() => { sweepRedRuns().catch((e) => log('red run check failed', e?.message)); }, 60e3); redRunTimer.unref?.(); }
+      if (!retryDeployTimer) { retryDeployTimer = setInterval(() => { retryRefusedDeploys().catch((e) => log('deploy retry failed', e?.message)); }, 60e3); retryDeployTimer.unref?.(); }
       if (!mainRedTimer) { mainRedTimer = setInterval(() => { checkMainRed().catch((e) => log('main red check failed', e?.message)); }, mainRedPollMs); mainRedTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
       stopOrphanRuns();
@@ -3422,9 +3525,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
-    stop() { stopped = true; if (redRunTimer) { clearInterval(redRunTimer); redRunTimer = null; } if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
+    stop() { stopped = true; if (redRunTimer) { clearInterval(redRunTimer); redRunTimer = null; } if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } if (retryDeployTimer) { clearInterval(retryDeployTimer); retryDeployTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
     // The approval reminders, once (the timer calls it every minute; tests call it directly).
-    realertApprovals, sweepRedRuns,
+    realertApprovals, sweepRedRuns, retryRefusedDeploys,
     // The outside-push check for main_red returns, once (the timer calls it every mainRedPollMs).
     checkMainRed,
     // Queue order of a repo's queued requests (ids), as the picker will take them.
@@ -3631,11 +3734,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         set.add(done);
       });
     },
-    // Only a queued request can be cancelled; a running one is past the point of a clean stop.
+    // A queued request can be cancelled; a running one is past the point of a clean stop. A returned one (nothing merged) can be closed
+    // too, so a redundant one stops asking for an approval or a retry (suggestion 4, 2026-12-03); merged or deployed code never is.
     cancel(id, { by } = {}) {
       const r = reqs.get(id);
       if (!r) throw coded('E_NOT_FOUND', 'no such request');
-      if (r.state !== 'queued') throw coded('E_STATE', `request is ${r.state}: only a queued request can be cancelled`);
+      if (r.state !== 'queued' && r.state !== 'returned') throw coded('E_STATE', `request is ${r.state}: only a queued or returned request can be cancelled`);
       transition(r, 'cancelled', { reason: `cancelled${by ? ` by ${String(by).slice(0, 80)}` : ''}` });
       return view(r);
     },

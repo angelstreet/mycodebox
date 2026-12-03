@@ -1,9 +1,9 @@
 // Which agents and models read a picture (owner, 2026-12-03). OpenCode runs models with different abilities, so its
-// picture controls depend on the chosen model: its picker offers only vision models (deepseek-v4.1-flash,
-// glm-5.3-flash, nemotron-3.5-super-vl), while a text-only model (glm-5.3, nemotron-3.5-lightning) reads no picture.
-// A model id reaches here as the config id (deepseek/deepseek-v4.1-flash:free) or the resolved provider id
-// (openrouter/deepseek-v4.1-flash-free, opencode/deepseek-v4.1-flash-free); both normalize to the bare name.
-export const TEXT_ONLY_MODELS = Object.freeze(['glm-5.3', 'nemotron-3.5-lightning']);
+// picture controls depend on the chosen model: its picker offers the vision models of the Go plan (deepseek-v4.1-flash,
+// glm-5.3-flash, glm-5.4), while a text-only model (deepseek-v4-pro, glm-5.3, nemotron-3.5-lightning) reads
+// no picture. A model id reaches here as the config id (opencode-go/deepseek-v4.1-flash:free) or the resolved provider id
+// (opencode-go/deepseek-v4.1-flash); both normalize to the bare name.
+export const TEXT_ONLY_MODELS = Object.freeze(['glm-5.3', 'nemotron-3.5-lightning', 'deepseek-v4-pro']);
 
 export function modelName(model) {
   return String(model || '').split('/').pop().replace(/:free$/, '').replace(/-free$/, '');
