@@ -474,7 +474,10 @@ kickoff stays queued. The open-suggestions note is never appended to a bare `/ex
 Paths that type with tmux itself check too:
 - Parking and account swap (`parking.js`) refuse with 409 `not parked: a person's unsent text is in the input box` before they interrupt or type
   anything, automatic swaps and auto-park included. Only the owner's own forced park or swap goes on. A pane that cannot be read counts as a draft,
-  a forced move reads the box again after its interrupt, and a limit swap that keeps failing the same way is retried but announced once.
+  a forced move reads the box again after its interrupt, and a limit swap that keeps failing the same way is retried but announced once. A park that
+  goes on first clears the box with Ctrl-U (`parking.js` clearBox) before the quit command: a usage-limit stop leaves the submitted prompt in the box
+  ("Your prompt is preserved"), where `/exit` is appended to that draft and submitted instead of run, so a Claude park timed out and the others were
+  force-killed after the wait. Ctrl-U empties every agent's box and does nothing to an empty one, so a normal park is unchanged.
 - Crash resume refuses (`input-not-empty`) when the dead shell's last prompt has typed text.
 - `scripts/orchestrator-failover` asks `scripts/pane-draft.js` first; with a draft it types nothing, keeps its state and tries again at the next poll.
 The usage-limit restart of `manager-fresh.sh` (`MANAGER_FRESH_LIMIT=1`) no longer clears the box (no Ctrl-U): it presses Escape, and with a
