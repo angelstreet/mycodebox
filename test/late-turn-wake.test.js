@@ -23,7 +23,8 @@ test('server: a kept message is typed when the late turn end is taken, and not f
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: false, aiTriage: 'off', suggestionTriage: 'off', routerShadow: false, wakeShadow: false }));
   const at = Date.now();
-  writeFileSync(join(state, 'pending-wakes.json'), JSON.stringify({ pending: [{ session: 'worker-session', key: 'integration:t1', text: 'the lane merged your branch', by: 'integration', at, due: at + 600_000, attempts: 0 }], done: [] }));
+  // a lease wake, not a lane result: a lane result for a session that ended on STATUS: done is dropped (owner 2026-12-03, done-no-wake.test.js)
+  writeFileSync(join(state, 'pending-wakes.json'), JSON.stringify({ pending: [{ session: 'worker-session', key: 'granted:t1', text: 'the lane merged your branch', by: 'lease', at, due: at + 600_000, attempts: 0 }], done: [] }));
   const socket = `latewake${process.pid}`, tmuxBin = join(bin, 'tmux'), typed = join(base, 'typed.log');
   reapTmuxWhenGone(socket);   // a cut-off run never reaches after(): the server is ended once this process is gone
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);

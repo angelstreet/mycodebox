@@ -141,7 +141,9 @@ export function closingReviewMessage({ bugsMissing = false } = {}) {
 // (O) Release note and bug record after a code fix (owner, 2026-11-13): a session shipped token-cap / cache / device-name fixes through 3 integrations and
 // ended `closing review: docs updated (...) · bugs: none` with no release-note entry and no bug record; the owner had to ask. `integrations` are the session's
 // merged lane requests ({ id, repo, branch, files, subjects }, from integration-lane.js `mergedFor`). Pure.
-export const RELEASE_NOTE_FILES = { virtualpytest: /(^|\/)docs\/release_note\/README\.md$/, mycodebox: /^docs\/RELEASE-NOTES\.md$/ };
+// Owner 2026-12-03 ("i dont want no release note at all on mycodebox this is only for virtualpytest"): the note is asked for VirtualPyTest merges only;
+// the bug record stays for both repositories. docs/RELEASE-NOTES.md is kept as history and is no longer written.
+export const RELEASE_NOTE_FILES = { virtualpytest: /(^|\/)docs\/release_note\/README\.md$/ };
 const NOT_CODE = /(^|\/)docs\/|\.md$|^VERSION\.txt$|(^|\/)package-lock\.json$/;
 const isCode = (f) => isRuntimeDoc(f) || !NOT_CODE.test(f);   // a runtime skill .md is shipped behaviour: it owes a release note
 const FIX_RE = /\b(?:fix(?:e[sd])?|bug(?:fix)?|hotfix|regression)\b/i;
@@ -185,7 +187,7 @@ export function evidenceGapOf(text, integrations, goal = '', { since = null } = 
 }
 export function evidenceGapMessage(g) {
   const parts = [];
-  if (g.releaseNote.length) parts.push(`(1) Release note: you merged code (${g.releaseNote.join(', ')}) and no integration of yours touches the release note (virtualpytest docs/release_note/README.md, mycodebox docs/RELEASE-NOTES.md), and your closing review names none. Add the entry now on your branch and \`integrate request\` it, or write \`docs ... release note none needed: <reason>\`.`);
+  if (g.releaseNote.length) parts.push(`(1) Release note: you merged code (${g.releaseNote.join(', ')}) and no integration of yours touches the release note (docs/release_note/README.md), and your closing review names none. Add the entry now on your branch and \`integrate request\` it, or write \`docs ... release note none needed: <reason>\`.`);
   if (g.bug) parts.push(`(2) Bug record: your work fixed something (integration ${g.bug.ids.join(', ')}) but the bugs field does not say what. A bug inside your own task is never filed: write \`bugs: fixed — <what was broken>\`. A filed bug you fixed: resolve it with \`found-bug --resolve <id> --commit <integration id>\` and write \`bugs: fixed <id>\`. \`bugs: none\` is only accepted with a reason after it (for example \`bugs: none — a feature, nothing was broken\`).`);
   return `Done check: your STATUS: done line is missing evidence for a change you shipped. ${parts.join(' ')} Then rewrite the done line (keep the closing review and bugs fields) and end with a STATUS line.`;
 }

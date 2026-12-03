@@ -24,7 +24,7 @@ test('evidenceGapOf: words alone do not count as a release note; "none needed: <
   assert.equal(evidenceGapOf(line('release note none needed: internal harness change, no user-visible effect', 'fixed bug-1a2b3c4d'), [fixInt()]), null);
   assert.equal(evidenceGapOf(line('REFERENCE.md', 'none'), [fixInt({ files: ['docs/REFERENCE.md'] })]), null, 'docs-only');
   const feat = evidenceGapOf(line('REFERENCE.md', 'none'), [fixInt({ branch: 'feat/x', subjects: ['feat: x'], repo: 'mycodebox', files: ['server.js'] })]);
-  assert.deepEqual(feat.releaseNote, ['mycodebox']); assert.equal(feat.bug, null, 'not a fix: bugs: none is fine');
+  assert.equal(feat, null, 'mycodebox has no release notes (owner 2026-12-03), and a feature owes no bug record');
   assert.equal(evidenceGapOf(line('x', 'none'), []), null);
   assert.equal(evidenceGapOf('STATUS: waiting: integration int-1', [fixInt()]), null);
   assert.equal(evidenceGapOf(line('release note none needed: nothing user-visible here', 'none: no bug existed, a refactor'), [fixInt({ subjects: ['fix typo'] })]), null);
@@ -32,7 +32,8 @@ test('evidenceGapOf: words alone do not count as a release note; "none needed: <
 
 test('evidenceGapMessage names both asks and the resolve command', () => {
   const m = evidenceGapMessage(evidenceGapOf(line('REFERENCE.md', 'none'), [fixInt()]));
-  for (const re of [/release note/i, /docs\/RELEASE-NOTES\.md/, /never filed: write `bugs: fixed — <what was broken>`/, /--resolve <id> --commit <integration id>/, /bugs: fixed <id>/]) assert.match(m, re);
+  for (const re of [/release note/i, /docs\/release_note\/README\.md/, /never filed: write `bugs: fixed — <what was broken>`/, /--resolve <id> --commit <integration id>/, /bugs: fixed <id>/]) assert.match(m, re);
+  assert.doesNotMatch(m, /RELEASE-NOTES/, 'mycodebox is not asked for a release note (owner 2026-12-03)');
   assert.doesNotMatch(m, /found-bug --title/, 'an in-task bug is never filed: the push does not ask for a filing');
 });
 
@@ -93,4 +94,12 @@ test('done-check (O) by round: the stored goal\'s start is used', async () => {
     await h.w.tick();
     assert.equal(h.sent.length, pushes, why);
   }
+});
+
+test('mycodebox owes no release note (owner 2026-12-03: only VirtualPyTest has them); its bug record is still asked', async () => {
+  const { evidenceGapOf } = await import('../done-check.js');
+  const fix = { id: 'int-mc', repo: 'mycodebox', branch: 'fix/dock', files: ['public/style.css'], subjects: ['fix: dock token line'] };
+  assert.equal(evidenceGapOf('STATUS: done — dock aligned · closing review: docs none needed · leftovers none · unverified none · bugs: fixed — the token line sat left of the message box', [fix]), null, 'no note, no push');
+  assert.deepEqual(evidenceGapOf(line('docs none needed', 'none'), [fix]).bug, { ids: ['int-mc'] }, 'a fix that says nothing about its bug is still asked');
+  assert.equal(evidenceGapOf(line('docs none needed', 'fixed — the token line sat left of the message box'), [fix]), null, 'nothing is asked: no note, the bug is said in words');
 });

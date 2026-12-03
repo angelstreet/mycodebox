@@ -115,8 +115,15 @@ test('the canonical fix-first sentence is in AGENTS.md, the cbsession preamble a
 });
 
 test('the release-note and bug-record sentence is identical in AGENTS.md, the cbsession preamble and the MAC-HOOK snippet (and carried by VirtualPyTest AGENTS.md)', () => {
-  const RULE = '**Release note and bug record for shipped code** (owner 2026-11-13): after you merge code (not docs-only), the closing review\'s `docs` names the release-note entry you added (VirtualPyTest `docs/release_note/README.md`, mycodebox `docs/RELEASE-NOTES.md`; the done-check reads the merged diff, words alone do not count) or says `release note none needed: <reason>`. If the work fixed something, `bugs:` says what: a filed bug by its id (`found-bug --resolve <id> --commit <integration id>`, then `bugs: fixed <id>`), a bug inside your own task, which is never filed, in words (`bugs: fixed — <what was broken>`); `bugs: none` after a fix needs a reason. A done line without them is sent back once.';
+  const RULE = '**Release note (VirtualPyTest only) and bug record for shipped code** (owner 2026-11-13; 2026-12-03): after you merge VirtualPyTest code (not docs-only), the closing review\'s `docs` names the release-note entry you added (`docs/release_note/README.md`; the done-check reads the merged diff, words alone do not count) or says `release note none needed: <reason>`; mycodebox has no release notes, never write its `docs/RELEASE-NOTES.md`. If the work fixed something, `bugs:` says what: a filed bug by its id (`found-bug --resolve <id> --commit <integration id>`, then `bugs: fixed <id>`), a bug inside your own task, which is never filed, in words (`bugs: fixed — <what was broken>`); `bugs: none` after a fix needs a reason. A done line without them is sent back once.';
   const norm = (x) => x.replace(/\\047/g, "'").replace(/\s+/g, ' ');
   for (const f of ['AGENTS.md', 'scripts/cbsession', 'docs/MAC-HOOK.md']) assert.ok(norm(fs.readFileSync(path.join(ROOT, f), 'utf8')).includes(RULE), f);
   assert.ok(fs.existsSync(path.join(ROOT, 'docs/RELEASE-NOTES.md')));
+});
+
+test('AGENTS.md: a cosmetic change needs no temporary dashboard, no deployed screenshot and no release note; VirtualPyTest rules live in that folder (owner 2026-12-03)', () => {
+  const a = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(a, /a cosmetic change \(wording, layout, CSS, spacing, docs\) needs no browser run: no temporary dashboard, no screenshot on the deployed URL, no release note/);
+  assert.match(a, /one harness per project/);
+  for (const vpt of [/Fingerprint algorithm floor/, /vpt-lease claim <env> --any/, /GHOSTY_RESTART_UNITS/, /3D model is made with Forma/, /UI review is automatic/]) assert.doesNotMatch(a, vpt, `VirtualPyTest-only rule left in mycodebox AGENTS.md: ${vpt}`);
 });

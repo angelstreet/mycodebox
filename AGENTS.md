@@ -1,6 +1,8 @@
 # AGENTS.md
 
-Guidance for AI coding agents working in, or installing, the `mycodebox` repository.
+Guidance for AI coding agents working in, or installing, the `mycodebox` repository. This file holds the rules of mycodebox only
+(owner 2026-12-03: one harness per project): a rule about VirtualPyTest (its devices, leases, releases, 3D models, fingerprint)
+belongs in that folder's `AGENTS.md` (`~/virtualpytest/AGENTS.md`), not here.
 
 ## Post-deploy checks removed (owner 2026-12-03)
 
@@ -11,13 +13,14 @@ Mycodebox no longer runs automatic integration checks after deployment: its lane
 After a change: run the touched tests / typecheck yourself, commit by explicit path, `git push -u origin <branch>`, then
 `integrate request <branch> [--deploy frontend|server|host]`. Never ask permission for these steps and never end a turn
 with an offer ("I can ...", "if you want", "should I", "want me to", "nothing is committed") for something the rules
-already authorise: do it. Verify UI yourself with headless Playwright (skill `vpt-headless-verify`) instead of asking the
-owner to look. Only hard-floor items (data deletion, credentials, money, sudoers, force-push) are questions. End every
+already authorise: do it. Verify a UI fix or feature yourself with a headless browser (`scripts/live_check.py`) instead of asking the
+owner to look; a cosmetic change needs no browser run. Only hard-floor items (data deletion, credentials, money, sudoers, force-push) are questions. End every
 turn with a STATUS line.
 
-**UI review is automatic (owner / manager 2026-11-25):** the lane and ghosty review graphical work themselves; fix what the table says and ask again; never skip, edit or grade the review ([REFERENCE](docs/REFERENCE.md#ui-review-gate-owner-2026-11-25)).
-
-**Proof by risk (owner 2026-11-25):** cosmetic (wording, layout, CSS, docs) = no e2e; a fix or feature on the web UI = headless e2e on the deployed URL after the deploy, with the screenshot path and the URL in the closing text ([REFERENCE](docs/REFERENCE.md#proof-by-risk-owner-2026-11-25)).
+**Proof by risk (owner 2026-11-25; cosmetic rule 2026-12-03):** a cosmetic change (wording, layout, CSS, spacing, docs) needs no
+browser run: no temporary dashboard, no screenshot on the deployed URL, no release note. Ship it. A fix or feature on the web UI =
+a headless check on the deployed URL after the deploy, with the screenshot path and the URL in the closing text
+([REFERENCE](docs/REFERENCE.md#proof-by-risk-owner-2026-11-25)).
 
 **Links the owner reads are tailnet links (owner 2026-12-03):** a dashboard URL in any text the owner reads — the
 closing text, the `Verification:` rows, the `evidence:`, a task document, a push — is the tailnet base URL
@@ -61,7 +64,7 @@ Before you fix a filed bug, run `found-bug --claim <id>` (exit 3: someone else i
 - **Failing is not an ending** (owner 2026-11-12): before a `failed` line, investigate until you can name what broke (logs, frames, ledgers, code), or say what you checked and ruled out, and write the next approach. The line carries both: `STATUS: failed — goal not achieved: <why> · tried: <list> · cause: <what the investigation found> · plan: <next approach, who does it>`. A plan that is yours to do inside your time box is done, not written. A `failed` line without `cause:` and `plan:` is sent back once.
 - **Done is about the task's goal, not the last request** (owner 2026-11-12): the `Goal` and the `Done when` list are the ones the task opened with. A side request given on the way (pause these deployments, check this, answer that) is reported in one sentence, and the turn ends on the task's true state: `running`, `waiting` or `needs-...` while a `Done when` line is open, never `done — goal: achieved (<the side request>)`. Only the owner or the manager replaces the goal, in words.
 - **Done only with nothing open** (owner 2026-11-12): `done` needs `leftovers none` and `unverified none` in its closing review, bare (or `none (checked: <what>)`): anything else after none, like "none for me (...)" or "none beyond ...", counts as open (2026-11-28). A filed bug is not a finished task and an unverified item is a check not made: finish it, verify it, or end on the word that is true (`running`, `waiting`, `needs-manager`, `blocked`, `failed` with cause and plan). A bug outside the task, or one whose found-bug claim another live session holds (that work is theirs: do not claim or fix it), goes in `bugs: reported <id>` and does not hold the line. A `done` line with anything open is sent back. **The manager or the owner already moved or accepted an open item** (2026-11-29): do not take it back, redo it or reword the line; end `STATUS: needs-manager: record the accepted final result (accept_final) for <items>`. Only the record ends the pushes (REFERENCE "Accepted final result"), never a typed "accepted".
-- **Release note and bug record for shipped code** (owner 2026-11-13): after you merge code (not docs-only), the closing review's `docs` names the release-note entry you added (VirtualPyTest `docs/release_note/README.md`, mycodebox `docs/RELEASE-NOTES.md`; the done-check reads the merged diff, words alone do not count) or says `release note none needed: <reason>`. If the work fixed something, `bugs:` says what: a filed bug by its id (`found-bug --resolve <id> --commit <integration id>`, then `bugs: fixed <id>`), a bug inside your own task, which is never filed, in words (`bugs: fixed — <what was broken>`); `bugs: none` after a fix needs a reason. A done line without them is sent back once.
+- **Release note (VirtualPyTest only) and bug record for shipped code** (owner 2026-11-13; 2026-12-03): after you merge VirtualPyTest code (not docs-only), the closing review's `docs` names the release-note entry you added (`docs/release_note/README.md`; the done-check reads the merged diff, words alone do not count) or says `release note none needed: <reason>`; mycodebox has no release notes, never write its `docs/RELEASE-NOTES.md`. If the work fixed something, `bugs:` says what: a filed bug by its id (`found-bug --resolve <id> --commit <integration id>`, then `bugs: fixed <id>`), a bug inside your own task, which is never filed, in words (`bugs: fixed — <what was broken>`); `bugs: none` after a fix needs a reason. A done line without them is sent back once.
 A done line whose own words say the goal was not reached ("not valid", "no X was built", "goal not met", "0 of N") gets one wake
 to restate it, and the manager is told ([REFERENCE](docs/REFERENCE.md#status-vocabulary-owner-2026-11-11)).
 Goal check (owner 2026-11-11): before a done is accepted the harness asks once "Goal as given: <your first task line>. Did you reach it? Quote
@@ -72,7 +75,7 @@ Accepted final (2026-11-26): when the manager accepts a partial / failed / block
 A manager message to a session stopped on a done line with open items is refused (409) until it says `"accept_final": true` or `false`
 ([REFERENCE](docs/REFERENCE.md#accepted-final-result-2026-11-26)).
 A bug you find (owner, 2026-11-25): inside your goal or task, never file it: fix it, or explain in one line why you cannot (owner floor, another host); file with `found-bug` only a bug unrelated to your goal or task (another area, a live session's task), and fix a small unrelated one yourself in its own worktree when you have the repro; ideas are never filed and never built unasked (they go in your reflection answer); never end a turn with "I filed X so someone will fix it".
-Filing (unrelated bugs only) needs `found-bug --why-not-fixed <other-area|live-session-task> --reason "..."`; a number for a fix you are making on the spot is `--why-not-fixed fixing-now` (held for you only while your session is live, 4 h at most). `found-bug --resolve` in a worktree that holds the bug's record closes it once the deploy is confirmed (commit the record). "Needs live tuning on a device" is not a reason: the intake answers 400 with the rule; claim the device (`vpt-lease claim <env> --any <group> --wait`) and fix it.
+Filing (unrelated bugs only) needs `found-bug --why-not-fixed <other-area|live-session-task> --reason "..."`; a number for a fix you are making on the spot is `--why-not-fixed fixing-now` (held for you only while your session is live, 4 h at most). `found-bug --resolve` in a worktree that holds the bug's record closes it once the deploy is confirmed (commit the record). "Needs live tuning on a device" is not a reason: the intake answers 400 with the rule; claim the device (lease rules in `~/virtualpytest/AGENTS.md`) and fix it.
 This overrides the built-in "commit only when asked" default; a ghosty watcher pushes once per
 closing text (at most 2 a day) a session that ends on such an offer with unpushed work (docs/REFERENCE.md "Done check").
 Who may commit, push, merge, deploy, restart or close a session, and the hard floor, are stated once:
@@ -133,12 +136,6 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   every prompt and refuses a start from a session that was not started with `-K` (`CBSESSION_PARENT` / `CBSESSION_WORKERS_OK`;
   `-A` automation is exempt).
 - Node 20+, ES modules, one runtime dependency (`ws`). No build step: `server.js` serves `public/` as is.
-- **A 3D model is made with Forma, never with Blender Python** (owner, 2026-12-03). The skill is `vpt-3d`
-  (`~/virtualpytest/docs/agent/skills/vpt-3d/SKILL.md`), the one entry point is
-  `~/virtualpytest/scripts/agent/forma3d.sh` and the MCP server `forma` (`eval`, `inspect`, `tx`, `export`) is
-  registered for the VirtualPyTest project. Blender costs about 1.3 s per cold evaluation and ~300 k LLM tokens per
-  part. A model is a `.forma` script plus the exported file, evaluated strict (`WT=ok`, `NM=0`). Forma is
-  GPL-3.0-or-later: fine for an internal model, a copyleft question when it ships inside a closed-source product.
 - **A small ask is a small change** (owner 2026-12-03: "every session I ask to code even a small change takes 30 min plus"; the 5h-week-claude session
   turned a "show 5h and weekly" question into 4 parts, 3 deploys and 47 min). Do what was asked and nothing around it: no extra docs, task
   files, refactors or renamed tests. A change over a few files, or one that needs a second deploy, is a new ask: say it in the STATUS line instead.
@@ -146,9 +143,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   request per change, and when the lane returns it, fix that one cause and request once more; a second return is reported, not looped.
 - Before `integrate request`, run only the tests you touched, by file: `npm test -- test/a.test.js test/b.test.js` (the test
   files you added or changed and those that cover the behaviour you changed); they must pass. The wider changed-only run is
-  the integration lane's: for mycodebox it runs right after the deploy (ship first, test after, owner 2026-11-30: a red run
-  returns your request to fix forward), for other repos before the merge, so do not run plain `npm test` first, also not after merging main into
-  your branch (owner-triaged 2026-11-30: a 54 min fix spent about 45 min waiting on such runs). A branch the lane returns on a
+  the integration lane's for other repositories; mycodebox runs none (owner 2026-12-03, see the top of this file), so do not run plain `npm test`
+  first, also not after merging main into your branch (owner-triaged 2026-11-30: a 54 min fix spent about 45 min waiting on such runs). A branch the lane returns on a
   failing test: run that file, fix, request again. The full suite (`npm run test:full`) runs once a day on main as a daily
   check; do not run it yourself. In a fresh worktree run `npm ci` first: without `node_modules` the
   server tests fail on "Cannot find package 'ws'", which reads like a real failure (`npm test` now stops before any test with
@@ -175,7 +171,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   rule of `scripts/session-guard-hook.js`, and `~/.claude/hooks/kill-guard.py` as its backup) refuse them. A kill of pids found by a host-wide search is refused too
   (`for p in $(pgrep ...); do kill $p`, even with a filter in the loop): list, check each pid is yours, then `kill <pid>` by number.
 - Never write work-in-progress into the live checkout (`~/ghosty-sessions`): it blocks deploys and risks committing
-  secrets. Work in a worktree.
+  secrets. Work in a worktree: a session started from the dashboard or by `cbsession` already opens in its own
+  (`~/ghosty-sessions-<name>`), with the packages installed.
 - Run long jobs (runs, suites, builds, deploys) in the foreground of a background shell the harness tracks, so the
   session is woken when they end. Never `nohup`, `setsid`, `disown` or a trailing `&`: the harness cannot see those
   jobs. If you must wait on one, name its pid, log file, run id or deploy id in the `STATUS: waiting` line; the manager
@@ -193,7 +190,6 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   A `--mac` / external request wakes no Mac or cloud session by itself: its output says where the result is read.
   Never ask the owner, or end a turn waiting on anyone, for a merge or PR decision: run `integrate request`, then continue, or `STATUS: waiting: integration <id>` if nothing else is left.
   See [docs/REFERENCE.md](docs/REFERENCE.md) "Integration lane".
-  **Fingerprint algorithm floor (owner 2026-11-22):** the VirtualPyTest lane returns any change to the paths in `scripts/review/fingerprint_algorithm_paths.txt` unless the manager or owner approved it (`--approved-by manager`, never self-approved) and the diff or `--note` carries a passing (`**PASS**` first line) no-regression retest report (`docs/agent/navigation/retest-reports/`, modop `docs/agent/navigation/FINGERPRINT_RETEST.md`).
   A branch from a Mac or cloud session (no live session to wake) is queued with `integrate request <branch> --mac <label>`: the result is written to `<state>/integration/external-results/<id>.txt`, the manager relays it (`external-result` event) and the owner is pushed if it does not within 10 min.
   Mac / Remote Control sessions can be messaged: the manager answers `mac:<label>` asks / needs-manager / goal-check events with `SendMessage` to the session name from `ListAgents` (hard-floor items still go to the owner; an offline session is not listed: say so). Only ghosty's own tmux `/api/send` cannot reach them.
 - Bugs outside your scope (owner, 2026-10-28; fix-first rule owner, 2026-11-11; `--why-not-fixed` required since the same day): when you hit a bug that is not yours (an endpoint that errors, a pre-existing
@@ -207,7 +203,7 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
 - Closing review before any `STATUS: done` (owner, 2026-11-10): the owner should never have to ask "any leftover, suggestion of
   improvement or doc to update before we close?". Before the done line, do it yourself:
   1. **Docs**: list every doc or skill your change makes stale (task doc, REFERENCE / MAP / INDEX, user guide, skill, API
-     inventory, release note) and update it now, in the repo; never leave a draft in a scratchpad.
+     inventory) and update it now, in the repo; never leave a draft in a scratchpad.
   2. **Leftovers**: finish each one now. A filed bug of your task is still a leftover until fixed; one that another live session has
      claimed is theirs (`bugs: reported <id>`). A bug unrelated to your task is filed with `found-bug` and goes in `bugs:`.
   3. **Suggestions for improvement**: not part of the closing review (see "Reflection after an accepted done" below).
@@ -294,30 +290,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   (`started_by:'host'`, shown as the manager's), the server flags it once (`unowned:<name>:<instance>`) and the manager finds who opened it and closes it.
 
 
-- Equivalent resources (owner, 2026-10-31): never wait on a named host or device while an equivalent one is free. Use
-  `vpt-lease claim <env> --any <group> --wait` (groups: `vpt-lease inventory <env>`, data in [docs/LEASE-INVENTORY.md](docs/LEASE-INVENTORY.md)),
-  or claim the free one by name (a named `--wait` claim of a group member switches to a healthy free one at once, owner 2026-11-10;
-  `--no-auto-equivalent` opts out); claim `<host>/<device>` for a device run, `<host>` only to restart or deploy the host.
-- Never wait on a named device (owner, 2026-11-10): use `vpt-lease claim <env> --any <group> --wait`; never wait on a named device
-  or end a turn with `STATUS: waiting: lease ...` while `vpt-lease list` shows a free-equivalent for your ticket. A named `--wait` claim
-  of a group member switches at once to a healthy free member (`--no-auto-equivalent` only for hardware with its own account or
-  firmware); unhealthy members (host down, device absent) are never offered. The done-check refuses such a waiting line
-  ([LEASE-RULES](docs/LEASE-RULES.md), [LEASE-INVENTORY](docs/LEASE-INVENTORY.md)).
-- Leases (deploys, restarts, test devices): follow [docs/LEASE-RULES.md](docs/LEASE-RULES.md). Never ask the owner about a
-  lease: wait with `vpt-lease claim ... --wait` or `vpt-lease run ... -- <cmd>`; never poll, never `--force`.
-
-- Routine device-side restart (owner, 2026-10-27): `systemctl restart <unit>` of an allowlisted vpt-* device/host service on a
-  lab host the session leases is a routine step, not a forbidden topic or an owner question; it needs the host lease only.
-  Allowlist: `GHOSTY_RESTART_UNITS` (default `vpt-monitor-img,vpt-host,vpt-stream*,vpt-grabber*,vpt-kpi,vpt-ble-remote@*,hid-remote@*,
-  vpt-avq,vpt-archiver,vpt-timeline,vpt-audio*,vpt-monitor-audio,vpt-mediamtx`). stop, start-only, enable,
-  disable, mask, daemon-reload, unit files, sudoers, `ghosty-sessions`, other units and production hosts stay floor
-  ([REFERENCE](docs/REFERENCE.md), `routine-restart.js`).
-  Lab-host service families (owner, 2026-10-31: the owner asked the manager to answer lab-host service restarts itself): vpt-kpi,
-  the per-adapter BLE daemons (`vpt-ble-remote@*`, `hid-remote@*`), vpt-avq, vpt-archiver, vpt-timeline, vpt-audio* / vpt-monitor-audio
-  and vpt-mediamtx joined the default. Same conditions: host lease only, no lease over 60 min, no `--force`, and not while a run holds
-  a device lease on that host unless the unit drives no device (vpt-kpi, vpt-avq, vpt-archiver, vpt-timeline). NOT vpt-vnc,
-  vpt-websockify, lircd, bluetooth.service, vpt-server, databases, nginx, `ghosty-sessions`, nor anything on a production host.
-
+- VirtualPyTest hosts and devices (leases, `vpt-lease`, equivalent devices, routine restarts of lab units): those rules are in the
+  VirtualPyTest folder, `~/virtualpytest/AGENTS.md` (moved there owner 2026-12-03); this file holds the mycodebox rules.
 - Ask the owner only when (owner, 2026-10-31; a session the manager started never does, it ends `needs-manager`): the item is on the hard floor or physical, it blocks you, and you cannot pick a safe
   default. Before asking for a physical action (replug, power, plug a phone in, release a window on a device) try the software
   equivalent first (USB re-enumeration under the lease, restart of an allowlisted unit, reading the data another way) and name what
@@ -328,9 +302,7 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   **A technical step is not an owner question (owner / manager 2026-11-28):** a reversible technical step backed by evidence (a fix,
   a retry, a merge, deploy or test step, an approach you recommend) ends `needs-manager`, never `needs-owner`. Unsure: ask Opus
   (`scripts/ask-opus.js`), and if Opus is unsure too, the server's check asks Fable; only then does it reach the owner. A confirmation a tool
-  accepts only from a person (`user_ok`) is never filled by an agent. A VirtualPyTest dev -> prod userinterface publish is not an owner
-  question (owner 2026-11-28): publish it yourself through the HTTP route with `require_evidence=true`, never the MCP confirm form
-  ([CONTRACT](docs/CONTRACT.md#hard-floor) dated exceptions). The server checks every `needs-owner` stop of an
+  accepts only from a person (`user_ok`) is never filled by an agent. The server checks every `needs-owner` stop of an
   owner-started session before the owner sees it (`owner-stop-triage.js`; switch `ownerStopTriage: off` in `manager.json`). A "go on
   with a minor choice, the owner edits after" rule is under design (2026-11-28): it is not a rule yet, `ownerStopProceed` is `off`
   (record-only), and such a stop still reaches the owner.

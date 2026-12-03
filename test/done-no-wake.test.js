@@ -1,0 +1,79 @@
+// Owner 2026-12-03: a session that already ended on STATUS: done is not woken again by a routine lane result (merged, deployed) or by
+// the restart-done notice; a returned request is still told. A one-line CSS change was woken twice after its done line.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createPendingWakes } from '../pending-wakes.js';
+import { createIntegrationNotify, saidDone, isQuietState } from '../integration-notify.js';
+
+const DONE = 'Aligned the token line.\n\nSTATUS: done — dock token line aligned · goal: achieved · closing review: docs none needed · leftovers none · unverified none · bugs: none';
+const WAITING = 'STATUS: waiting: integration int-1';
+const st = (closing) => ({ state: 'done', stall: { closing } });
+
+test('saidDone: the last STATUS line of the closing text decides', () => {
+  assert.equal(saidDone(st(DONE)), true);
+  assert.equal(saidDone(st(`${DONE}\n\nSTATUS: running: checking`)), false, 'a later line wins');
+  for (const c of [WAITING, 'no status here', '', undefined]) assert.equal(saidDone(st(c)), false, String(c));
+  assert.equal(saidDone(undefined), false);
+  assert.equal(saidDone({ stall: { excerpt: DONE } }), true, 'an excerpt is read when there is no closing text');
+  assert.deepEqual(['merged', 'deployed', 'merged_ci_superseded'].map(isQuietState), [true, true, true]);
+  assert.equal(isQuietState('returned'), false);
+});
+
+function world(closing) {
+  const sent = [];
+  const notify = createIntegrationNotify({ status: () => st(closing), isRemote: () => false, canSend: () => true, settled: saidDone,
+    send: async (s, text) => { sent.push([s, text]); }, feed() {}, digest() {}, managerEvent: async () => {}, log: () => {} });
+  return { sent, notify };
+}
+const req = (state, over = {}) => ({ id: 'int-1', repo: 'mycodebox', branch: 'feat/x', target: 'main', session: 's1', state, sha: 'abcdef1234567890', ...over });
+
+test('a routine result (merged, deployed) is not typed into a session that ended on STATUS: done; a return still is', async () => {
+  const done = world(DONE);
+  for (const state of ['merged', 'deployed', 'merged_ci_superseded']) {
+    const r = await done.notify(req(state));
+    assert.equal(r.sent, false, state);
+    assert.equal(r.why, 'session already ended on STATUS: done', state);
+  }
+  assert.equal(done.sent.length, 0, 'nothing typed');
+  const back = await done.notify(req('returned', { outcome: 'conflict', reason: 'conflicts: public/style.css' }));
+  assert.equal(back.sent, true, 'a return is the session\'s to fix');
+  assert.match(done.sent[0][1], /^Integration int-1 \(feat\/x\) returned:/);
+  const red = await done.notify(req('deploy_failed', { reason: 'restart refused' }));
+  assert.equal(red.sent, true, 'a failed deploy is still told');
+});
+
+test('a session that did not end on done gets the result as before', async () => {
+  const waiting = world(WAITING);
+  const r = await waiting.notify(req('deployed'));
+  assert.equal(r.sent, true);
+  assert.match(waiting.sent[0][1], /^Integration int-1: merged feat\/x into main at abcdef123456/);
+  const noStatus = world('Working on it, no STATUS line');
+  assert.equal((await noStatus.notify(req('merged'))).sent, true);
+});
+
+test('a kept lane result is dropped at the stop when the session ended on done; the next wake of that session still goes', async () => {
+  const sent = [], logs = [];
+  let done = false;
+  const pw = createPendingWakes({ now: () => 1000, setTimer: () => ({ unref() {} }), clearTimer() {}, canSend: () => true,
+    send: async (s, text) => { sent.push(text); }, log: (r) => logs.push(r),
+    drop: async (e) => (done && e.by === 'integration' ? 'the session already ended on STATUS: done' : null) });
+  pw.add({ session: 's1', key: 'integration:int-1:deployed:s1', text: 'Integration int-1: merged', by: 'integration' });
+  pw.add({ session: 's1', key: 'granted:t1', text: 'Lease granted', by: 'lease' });
+  done = true;
+  assert.equal(await pw.onStop('s1'), 2);
+  assert.deepEqual(sent, ['Lease granted'], 'the lane result is not typed, the lease grant is');
+  assert.equal(pw.has('s1'), false);
+  assert.ok(logs.some((r) => r.type === 'pending_wake_dropped' && r.key === 'integration:int-1:deployed:s1'));
+  assert.deepEqual(pw.add({ session: 's1', key: 'integration:int-1:deployed:s1', text: 'again', by: 'integration' }), { dup: true }, 'never queued again');
+});
+
+test('without the owner rule (no drop, no settled) every wake is typed: older callers keep their behaviour', async () => {
+  const sent = [];
+  const pw = createPendingWakes({ now: () => 1000, setTimer: () => ({ unref() {} }), clearTimer() {}, canSend: () => true, send: async (s, text) => { sent.push(text); }, log: () => {} });
+  pw.add({ session: 's1', key: 'integration:int-1:deployed:s1', text: 'Integration int-1: merged', by: 'integration' });
+  assert.equal(await pw.onStop('s1'), 1);
+  assert.deepEqual(sent, ['Integration int-1: merged']);
+  const plain = world(DONE);
+  const old = createIntegrationNotify({ status: () => st(DONE), isRemote: () => false, canSend: () => true, send: async (s, text) => { plain.sent.push([s, text]); }, feed() {}, digest() {}, managerEvent: async () => {}, log: () => {} });
+  assert.equal((await old(req('deployed'))).sent, true);
+});
