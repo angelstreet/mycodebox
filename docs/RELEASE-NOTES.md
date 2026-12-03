@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A session that is not named to fix a shared red test run is told to carry on, not to wait (owner, 2026-12-03)** — the lane's message to the other merges of a red run said "Wait" and offered `STATUS: waiting`, so sessions sat about 10 minutes (sssion-log, openrouter-mix) on a red they did not cause. It now says it is not theirs to fix and not to wait; the merge is still marked landed by itself when a later green run passes the failed files.
 - **`integrate wait` returns at the deploy for mycodebox; the test after still runs and reports (owner, 2026-12-03: "speed up whatever it takes")** — sessions waited a median 7.5 min (up to 20) after the deploy for the test after it, and a red there came back as a wait list for other sessions' failures. New repo switch `waitForTestAfter: false` (default: wait, as before): the request settles when it is deployed; a red test after the deploy still reaches the session as a message.
 
 - **A terminal card no longer flashes or bounces when its bottom row blanks and refills (2026-12-03)** — a status line or spinner at the bottom of a session that goes empty and back each tick changed the pane's line count by one; growing was painted in place but shrinking cleared the card and rewrote it (a flash, with the text jumping a row up and down every second). A shrink of up to 2 rows is now painted in place, keeping the painted height with blank rows. Code: `public/term-paint.js`, `public/app.js`; test: `test/term-paint.test.js` · area: dashboard

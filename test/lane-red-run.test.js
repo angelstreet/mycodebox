@@ -110,8 +110,8 @@ test('one red run over two sessions: one is named to fix, the other is told to w
   assert.match(integrationText(xa), /You are named to fix this red test run.*told to wait: sb/);
   assert.match(integrationText(xa), /run integrate request again/);
   const waiter = integrationText(xb);
-  assert.match(waiter, /Wait: sa is named to fix/);
-  assert.match(waiter, new RegExp(`STATUS: waiting: integration ${b.id}`));
+  assert.match(waiter, /Not yours to fix: sa is named to fix/);
+  assert.match(waiter, /Do not wait on it/); assert.doesNotMatch(waiter, /STATUS: waiting/);
   assert.doesNotMatch(waiter, /fix forward|fix it on a new commit|returned to you/);
   assert.equal(waitsOnOther(xb), true); assert.equal(waitsOnOther(xa), false);
 

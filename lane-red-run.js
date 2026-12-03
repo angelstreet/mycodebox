@@ -76,8 +76,8 @@ export function redRunText(r) {
   const clears = r.testAfterResult?.failingFiles?.length
     ? 'When a later test run passes the failed test file(s) with your merge in it, your merge is marked landed by itself and you are told: nothing to request again.'
     : 'The failed test file could not be read from the run, so your merge is not marked landed by itself: once the fix has landed, run integrate request again.';
-  return ` Wait: ${x.fixer} is named to fix this red test run (their request ${x.fixRequest}), so do not fix it or change the test. The merge stays live. ${clears} `
-    + `Until then keep to your other work, or end with STATUS: waiting: integration ${r.id}: you are woken when it is marked landed. If ${x.fixer} is gone or says the fault is in your change, it is yours again.`;
+  return ` Not yours to fix: ${x.fixer} is named to fix this red test run (their request ${x.fixRequest}), so do not fix it or change the test. The merge stays live. ${clears} `
+    + `Do not wait on it: your own work is done, so carry on or finish (owner 2026-12-03: sessions sat 10 min on a red that was not theirs). If ${x.fixer} is gone or says the fault is in your change, it is yours again.`;
 }
 export const waitsOnOther = (r) => !!r?.redRun?.fixer && r.redRun.fixer !== ownerOf(r) && redReturn(r);
 
