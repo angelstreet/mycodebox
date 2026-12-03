@@ -28,6 +28,14 @@ test('prompts, files, links and the last summary come out of the session file', 
   assert.deepEqual(v.summary.lines, ['The page works.']);
 });
 
+// "…/....jpg" in prose is an ellipsis the owner typed, not a file: the Files section must not list it (owner 2026-12-03).
+test('a path whose name is only dots is not a file', () => {
+  const st = emptyState();
+  addLine(st, line('user', 'fix the file list: /home/jndoye/.ghosty/uploads/....jpg and /home/....png look broken'));
+  addLine(st, line('user', 'the real one is /home/jndoye/.ghosty/uploads/1796286045602-2750f7-Screenshot_2026-12-03_at_09.20.42.jpg'));
+  assert.deepEqual(panelView(st, []).files.map((f) => f.path), ['/home/jndoye/.ghosty/uploads/1796286045602-2750f7-Screenshot_2026-12-03_at_09.20.42.jpg']);
+});
+
 test('the reader takes only what was appended, and a half-written line waits', async () => {
   const dir = await makeTmpAsync('side-panel-');
   const file = join(dir, 's.jsonl'), r = createPanelReader();
