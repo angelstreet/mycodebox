@@ -1,4 +1,4 @@
-// Phase 4 of docs/tasks/TASK-unified-claude-code-plan.md: the account badge opens the unified seat selector when the
+// Phase 4 of docs/tasks/TASK-284-unified-claude-code-plan.md: the account badge opens the unified seat selector when the
 // feature is on, and the legacy account sheet when it is off. Source-shape checks (the repo tests its UI this way): the
 // gate, the fallback and the move payload (expectedRevision + idempotencyKey) must stay in public/app.js.
 import test from 'node:test';

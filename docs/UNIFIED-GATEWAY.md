@@ -1,7 +1,7 @@
 # Unified Claude Code gateway: evaluation and install (phase 3)
 
 The bridge that lets Claude Code drive non-Anthropic providers. Chosen candidate: **`raine/claude-code-proxy`**.
-This records the phase-3 selection gate ([plan](tasks/TASK-unified-claude-code-plan.md) §3.4). It changes no launch by
+This records the phase-3 selection gate ([plan](tasks/TASK-284-unified-claude-code-plan.md) §3.4). It changes no launch by
 itself. The code default is off; the live seat registry currently has the feature enabled.
 
 ## The candidate, pinned
@@ -15,7 +15,7 @@ itself. The code default is off; the live seat registry currently has the featur
 | Footprint | one static-ish binary (~24 MB), one user service, `127.0.0.1:18765` |
 | Config | `~/.config/claude-code-proxy/` (`config.json`, provider auth) |
 | State | `~/.local/state/claude-code-proxy/` (`proxy.log` JSONL, redacts credentials; traffic capture off by default) |
-| Upstream endpoints | Codex `chatgpt.com/backend-api/codex`, OpenCode Go `opencode.ai/zen/go/v1` (others: Kimi, Grok, Cursor). MiniMax Coding Plan uses its own Anthropic-compatible endpoint directly, outside this proxy. |
+| Upstream endpoints | Codex `chatgpt.com/backend-api/codex`, OpenCode Go `opencode.ai/zen/go/v1` (others: Kimi, Grok, Cursor). MiniMax uses its subscription backend directly (Anthropic Messages API, `mcode` login token), outside this proxy. |
 | Auth ownership | the proxy owns its own provider credentials; it does **not** read native `~/.codex` or OpenCode stores |
 | Maintenance | upstream releases often; pin the version and re-run the protocol cases before upgrading |
 
@@ -49,22 +49,22 @@ builds `v0.1.50` from source with `RUSTFLAGS="-C target-cpu=x86-64"`; that binar
 
 ## Supported seats and gaps
 
-- **Codex** (`codex:main`): the live registry reports the bridge route ready. The bridge owns its provider login; a
-  real response and tool round trip have not been independently accepted.
-- **OpenCode Go** (`opencode-go:main`): the live registry reports the bridge route ready and the model catalog currently
-  lists `opencode-go/deepseek-v4.1-flash`. A real response and tool round trip remain unverified.
-- **MiniMax Coding Plan** (`minimax:main`): uses Claude Code's documented Anthropic-compatible endpoint at
-  `https://api.minimax.io/anthropic` with a separate M Plan key and model `MiniMax-M4[1m]`; this route does not use this
-  proxy. Its executor is in the current implementation branch, but the live key is absent and no request has been made.
-- **`anthropic-api:seat-a/b`**: use Claude Code's API-key helper with separate key files. API A is locally configured;
-  API B is off, its default key file is absent, and a previously tried alternate key was not accepted for billing.
+- **Codex** (`codex:main`): the bridge owns its provider login; a response and file round trip passed on
+  `gpt-6-sol` (builder check, 2026-12-03), not yet independently accepted.
+- **OpenCode Go** (`opencode-go:main`): a response and file round trip passed on `opencode-go/deepseek-v4.1-flash`
+  (builder check, 2026-12-03), not yet independently accepted.
+- **MiniMax subscription** (`minimax:main`): does not use this proxy. Claude Code talks to the subscription backend
+  `https://agent.minimax.io/mavis/api/v1/llm` (Anthropic Messages API) with the `mcode` login token from an apiKeyHelper
+  (`scripts/mcode-token.js`); see [UNIFIED-CLAUDE-CODE.md](UNIFIED-CLAUDE-CODE.md). A response and file round trip
+  passed on `MiniMax-M4` (builder check, 2026-12-03).
+- **`anthropic-api:seat-a/b`**: use Claude Code's API-key helper with separate key files (`individual`, `angelstreet`).
+  API B's org has no credit, so it is wired but answers "Credit balance is too low" until funded.
 
 ## Open items (owner)
 
 - **OpenCode Go and Codex**: live bridge and registry checks now report them locally ready, so the older access/region
   and Codex-login notes above are stale. That still does not prove upstream authorization or successful responses;
   confirm with owner-authorized live acceptance before changing access settings or claiming they work end to end.
-- **MiniMax and API B**: MiniMax's dedicated key is absent. API B is off; its default key reference is not present and
-  a previously tried alternate key was not accepted for billing. Do not copy either key into the registry or repository;
-  install or enable them only through the protected credential path after owner authorization.
+- **API B credit**: the angelstreet org needs credit before seat B can answer. Never copy a key into the registry or
+  repository.
 - **Live round trips**: tool, streaming, interruption, usage/billing and concurrent session isolation remain untested.

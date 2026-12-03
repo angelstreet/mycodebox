@@ -405,7 +405,7 @@ function openAccountSheet(name) {
     };
   });
 }
-// Unified Claude Code seats (docs/tasks/TASK-unified-claude-code-plan.md, phase 4): when the server reports the
+// Unified Claude Code seats (docs/tasks/TASK-284-unified-claude-code-plan.md, phase 4): when the server reports the
 // feature on, the account action becomes a seat selector driven by /api/providers and /api/sessions/:name/move-options.
 // The feature is off by default, so the legacy account sheet is unchanged until an operator switches it on.
 let unified = { enabled: false, fetchedAt: 0 };

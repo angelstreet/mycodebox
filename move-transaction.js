@@ -1,4 +1,4 @@
-// Durable per-session move transaction (docs/tasks/TASK-unified-claude-code-plan.md, phase 2).
+// Durable per-session move transaction (docs/tasks/TASK-284-unified-claude-code-plan.md, phase 2).
 // One journal per session, intent written before every side effect, one lock shared by manual moves and recovery.
 // The module never launches a second agent: recovery only verifies or rolls back what the journal says already exists.
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';

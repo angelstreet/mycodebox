@@ -2330,7 +2330,7 @@ const runpodCredit = createRunpodCredit({ onChange: (c) => broadcastStatus({ typ
 // Claude account rotation (claude-accounts.js, owner 2026-11-06): new Claude sessions start on the first account with headroom;
 // the `claude` quota plan shows that account, with every account listed under it.
 const claudeAccounts = createClaudeAccounts({ file: join(STATE_DIR, 'claude-accounts.json'), stateDir: STATE_DIR });
-// Unified Claude Code seats and moves (docs/tasks/TASK-unified-claude-code-plan.md): off by default; the registry is read-only
+// Unified Claude Code seats and moves (docs/tasks/TASK-284-unified-claude-code-plan.md): off by default; the registry is read-only
 // and stores credential references only. No default launch or existing account-rotation path depends on it.
 const unifiedConfigFile = join(STATE_DIR, 'unified-sessions.json');
 function readUnifiedConfig() { try { return JSON.parse(readFileSync(unifiedConfigFile, 'utf8')); } catch { return {}; } }
@@ -2343,10 +2343,18 @@ function unifiedCredentialFile(ref) {
     return st.isFile() && st.size > 0 && (st.mode & 0o077) === 0 ? file : null;
   } catch { return null; }
 }
+// A provider-CLI login (mcode-login:REGION) is present while mcode's auth state says signed in; the token is never read here.
+function unifiedMcodeLoginPresent(region) {
+  try {
+    const st = JSON.parse(readFileSync(join(homedir(), '.minimax', 'auth', 'prod', region, 'mcode-public', 'auth-state.json'), 'utf8'));
+    return st?.status === 'authenticated' || st?.status === 'expired' || st?.status === 'refreshing';
+  } catch { return false; }
+}
 function unifiedCredentialPresent(ref) {
-  const m = /^(anthropic-key|env):([A-Za-z0-9_-]{1,40})$/.exec(String(ref || ''));
+  const m = /^(anthropic-key|env|mcode-login):([A-Za-z0-9_-]{1,40})$/.exec(String(ref || ''));
   if (!m) return false;
   if (m[1] === 'env') return !!process.env[m[2]];
+  if (m[1] === 'mcode-login') return unifiedMcodeLoginPresent(m[2]);
   return !!unifiedCredentialFile(ref);
 }
 function unifiedLogin(account) {
@@ -2483,7 +2491,25 @@ async function unifiedStart(name, target) {
     latest = null;
     return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
   }
-  throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key or compatible API-key seat can be started by this executor');
+  // The MiniMax subscription seat: Claude Code's apiKeyHelper runs scripts/mcode-token.js, which prints mcode's own login
+  // token and lets mcode refresh it on expiry. The token never enters tmux's command text, argv or the settings JSON.
+  if (seat?.mode === 'gateway' && seat.executor === 'anthropic-compatible-login') {
+    if (!unifiedCredentialPresent(seat.credentialRef)) throw httpError(400, 'the MiniMax CLI is not signed in (run mcode login)');
+    if (!seat.baseUrl) throw httpError(400, 'the subscription seat has no base URL');
+    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
+    if (!model) throw httpError(400, 'the subscription seat has no model to launch');
+    const region = String(seat.credentialRef).split(':')[1];
+    const helper = `MCODE_TOKEN_REGION=${region} ${JSON.stringify(process.execPath)} ${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'mcode-token.js'))}`;
+    const settingsFile = join(STATE_DIR, `unified-${name}.settings.json`);
+    writeFileSync(settingsFile, JSON.stringify({ apiKeyHelper: helper }, null, 2), { mode: 0o600 });
+    const cmd = buildGatewayLaunchCommand({ executor: seat.executor, baseUrl: seat.baseUrl, model, effort: target.effort, claudeCommand: AGENT_CMDS.claude, settingsFile });
+    await ensureUnifiedGatewayPane(name);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
+    latest = null;
+    return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
+  }
+  throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key, compatible API-key or subscription-login seat can be started by this executor');
 }
 async function unifiedVerify(name, target) {
   for (let i = 0; i < 30; i++) {

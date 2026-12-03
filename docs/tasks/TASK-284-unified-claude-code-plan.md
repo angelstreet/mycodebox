@@ -1,4 +1,4 @@
-# Unified Claude Code sessions: implementation and independent acceptance plan
+# TASK-284 — Unified Claude Code sessions: implementation and independent acceptance plan
 
 Status: implementation handoff, 2026-12-03. This document changes no runtime behavior.
 The owner requested a dedicated plan for a builder and testing by a different agent.

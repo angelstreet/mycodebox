@@ -1,4 +1,4 @@
-// Unified Claude Code seat registry (docs/tasks/TASK-unified-claude-code-plan.md, phase 1).
+// Unified Claude Code seat registry (docs/tasks/TASK-284-unified-claude-code-plan.md, phase 1).
 // Pure and safe to inspect: it stores credential REFERENCES only, never values, and it changes no launch by itself.
 // The feature is off by default; callers must pass enabled:true before a move is offered.
 import { readFileSync } from 'node:fs';
@@ -13,10 +13,11 @@ export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
 export const BILLINGS = ['subscription', 'metered', 'unknown'];
 // How Claude Code reaches a seat: a native Claude account, bridge route, or provider-specific API-key endpoint.
-export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key'];
+// 'anthropic-compatible-login' reuses a provider CLI's own subscription login (MiniMax: mcode) through an apiKeyHelper.
+export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key', 'anthropic-compatible-login'];
 export const EFFORTS = ['low', 'medium', 'high', 'max'];
 const MODEL_RE = /^[\w.\-[\]/:]{1,80}$/;
-const REF_RE = /^(?:anthropic-key|env):[A-Za-z0-9_-]{1,40}$/;
+const REF_RE = /^(?:anthropic-key|env|mcode-login):[A-Za-z0-9_-]{1,40}$/;
 const URL_RE = /^https?:\/\/[^\s]+$/;
 const norm = (s, max = 80) => String(s ?? '').trim().slice(0, max);
 const asBool = (v, d = false) => (typeof v === 'boolean' ? v : d);
@@ -32,7 +33,8 @@ function defaults() {
       'claude:seat-c': { label: 'Claude subscription C', provider: 'claude', mode: 'native', billing: 'subscription', account: 'team2', enabled: true },
       'anthropic-api:seat-a': { label: 'Anthropic API A', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', executor: 'anthropic-api-key', credentialRef: 'anthropic-key:api1', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-6'], enabled: false },
       'anthropic-api:seat-b': { label: 'Anthropic API B', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', executor: 'anthropic-api-key', credentialRef: 'anthropic-key:api2', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-6'], enabled: false },
-      'minimax:main': { label: 'MiniMax Coding Plan', provider: 'minimax', mode: 'gateway', billing: 'subscription', executor: 'anthropic-compatible-key', credentialRef: 'anthropic-key:minimax', baseUrl: 'https://api.minimax.io/anthropic', models: ['MiniMax-M4[1m]'], enabled: false, reason: 'MiniMax Coding Plan needs its own API key and a live acceptance check.' },
+      // The MiniMax subscription is the mcode CLI login; its backend speaks the Anthropic Messages API with that bearer token.
+      'minimax:main': { label: 'MiniMax subscription', provider: 'minimax', mode: 'gateway', billing: 'subscription', executor: 'anthropic-compatible-login', credentialRef: 'mcode-login:en', baseUrl: 'https://agent.minimax.io/mavis/api/v1/llm', models: ['MiniMax-M4', 'MiniMax-M3', 'MiniMax-M3.1-Flash'], enabled: false },
       'codex:main': { label: 'Codex', provider: 'codex', mode: 'legacy', billing: 'subscription', enabled: false, reason: 'Legacy Codex CLI is kept; no verified translation bridge in this build.' },
       'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy OpenCode CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
     },
@@ -65,7 +67,7 @@ function normalizeSeat(id, raw) {
   let credentialRef = null;
   if (r.credentialRef !== undefined && r.credentialRef !== null && r.credentialRef !== '') {
     if (REF_RE.test(String(r.credentialRef))) credentialRef = String(r.credentialRef);
-    else warnings.push(`seat ${id}: credentialRef must be anthropic-key:NAME or env:NAME`);
+    else warnings.push(`seat ${id}: credentialRef must be anthropic-key:NAME, env:NAME or mcode-login:REGION`);
   }
   const baseUrl = r.baseUrl ? String(r.baseUrl) : null;
   if (baseUrl && !URL_RE.test(baseUrl)) warnings.push(`seat ${id}: baseUrl must be http(s)`);
@@ -133,6 +135,15 @@ export function seatCapability(seat, { globalEnabled, login = false, credentialP
       return { state: 'blocked', selectable: false, reason: 'This executor requires a protected provider key file.' };
     }
     if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'No key file for the referenced provider credential.' };
+    return { state: 'ready', selectable: true, reason: null };
+  }
+  // A provider-CLI login seat (MiniMax subscription) is ready while that CLI holds a signed-in login.
+  if (seat.executor === 'anthropic-compatible-login') {
+    if (!String(seat.credentialRef || '').startsWith('mcode-login:')) {
+      return { state: 'blocked', selectable: false, reason: 'This executor requires an mcode-login:REGION reference.' };
+    }
+    if (!seat.baseUrl) return { state: 'blocked', selectable: false, reason: 'No base URL for the subscription endpoint.' };
+    if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'The MiniMax CLI is not signed in: run `mcode login`.' };
     return { state: 'ready', selectable: true, reason: null };
   }
   // Configuration (a credential reference and a verified route) is not an executor. Until a per-session gateway
@@ -226,7 +237,7 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   if (!dst.configuredEnabled) return { ok: false, code: 'disabled', reason: dst.reason || `target seat ${to} is turned off`, source: src, target: dst };
   if (dst.mode === 'legacy') return { ok: false, code: 'unsupported-mode', reason: dst.reason || `seat ${to} is a legacy CLI, not a unified Claude Code seat`, source: src, target: dst };
   // A seat is movable when a per-session launcher exists for its native account, bridge route or key-backed endpoint.
-  const movable = (s) => s.mode === 'native' || (s.mode === 'gateway' && ['claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key'].includes(s.executor));
+  const movable = (s) => s.mode === 'native' || (s.mode === 'gateway' && ['claude-code-proxy', 'anthropic-api-key', 'anthropic-compatible-key', 'anthropic-compatible-login'].includes(s.executor));
   if (!movable(dst)) return { ok: false, code: 'unsupported-mode', reason: `seat ${to} has no per-session executor in this build`, source: src, target: dst };
   if (!movable(src)) return { ok: false, code: 'unsupported-mode', reason: `seat ${from} has no per-session executor in this build`, source: src, target: dst };
   if (!dst.available) return { ok: false, code: 'unavailable', reason: dst.reason || `target seat ${to} is not available`, source: src, target: dst };
@@ -316,6 +327,18 @@ export function resolveLaunch(registry, seatId, { accounts = [], resolveSecret =
     };
     return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef || null, env, clear };
   }
+  // A provider-CLI login seat: the token is fetched by an apiKeyHelper at runtime (and again on expiry), never resolved here.
+  if (seat.mode === 'gateway' && seat.executor === 'anthropic-compatible-login') {
+    if (!String(seat.credentialRef || '').startsWith('mcode-login:')) throw Object.assign(new Error('the login executor requires an mcode-login reference'), { status: 400, reason: 'credential-ref-unsupported' });
+    if (!seat.baseUrl) throw Object.assign(new Error(`no subscription base URL for ${seatId}`), { status: 400, reason: 'base-url-missing' });
+    const model = (seat.models && seat.models[0]) || null;
+    const env = {
+      ANTHROPIC_BASE_URL: seat.baseUrl,
+      ...(model ? { ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model } : {}),
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    };
+    return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef, env, clear };
+  }
   // A credential reference and a base URL are not an executor: refuse rather than launch native Claude with a gateway label.
   throw Object.assign(new Error(`no per-session gateway executor for ${seatId} in this build`), { status: 400, reason: 'executor-unavailable' });
 }
@@ -343,7 +366,7 @@ const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 
 // Build a per-task gateway command. Models and effort are CLI arguments so the process verifier can confirm the
 // requested selection; compatible-provider credentials are read from a key file only after the child starts.
-export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = null, claudeCommand, keyFile = null } = {}) {
+export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = null, claudeCommand, keyFile = null, settingsFile = null } = {}) {
   if (!baseUrl || !model || !claudeCommand) throw new Error('gateway launch needs a base URL, model and Claude command');
   const selectedArgs = ` --model ${shellQuote(model)}${effort ? ` --effort ${shellQuote(effort)}` : ''}`;
   if (executor === 'claude-code-proxy') {
@@ -366,6 +389,19 @@ export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = n
     ].join(' ');
     const inner = `export ANTHROPIC_AUTH_TOKEN="$(cat -- ${shellQuote(keyFile)})"; exec ${claudeCommand}${selectedArgs}`;
     return `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 bash -c ${shellQuote(inner)}`;
+  }
+  // A subscription-login seat: the settings file's apiKeyHelper prints the CLI's current token; Claude Code calls it again
+  // every 5 minutes and on a 401, so a refreshed login is picked up without restarting the session.
+  if (executor === 'anthropic-compatible-login') {
+    if (!settingsFile) throw new Error('subscription login launch needs a settings file with an apiKeyHelper');
+    const defaults = [
+      `ANTHROPIC_DEFAULT_SONNET_MODEL=${shellQuote(model)}`,
+      `ANTHROPIC_DEFAULT_OPUS_MODEL=${shellQuote(model)}`,
+      `ANTHROPIC_DEFAULT_HAIKU_MODEL=${shellQuote(model)}`,
+      'CLAUDE_CODE_AUTO_COMPACT_WINDOW=524288',
+      'CLAUDE_CODE_API_KEY_HELPER_TTL_MS=300000',
+    ].join(' ');
+    return `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ${claudeCommand} --settings ${shellQuote(settingsFile)}${selectedArgs}`;
   }
   throw new Error(`unsupported gateway executor: ${executor || 'none'}`);
 }
