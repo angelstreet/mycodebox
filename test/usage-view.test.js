@@ -152,6 +152,9 @@ test('per-session chart: one stacked bar per session, all on a single chart, sho
   assert.match(h, /title="big:/, 'each bar names its session and split');
   assert.equal(sessionHistHtml([]), '', 'no sessions means no section');
   assert.doesNotMatch(sessionHistHtml(rows), /undefined|NaN/);
+  assert.match(sessionHistHtml(rows), /uv-sec collapsed/, 'collapsed unless it is in ui.open');
+  assert.match(sessionHistHtml(rows, ui({ open: new Set() })), /uv-sec collapsed/, 'closed when ui.open has other keys');
+  assert.doesNotMatch(sessionHistHtml(rows, ui({ open: new Set(['sesshist']) })), /uv-sec collapsed/, 'opens from ui.open');
 });
 
 test('over time: stacked bars, a legend, and the selected day panel', () => {
