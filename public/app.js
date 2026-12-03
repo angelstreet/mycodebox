@@ -5737,6 +5737,7 @@ function openNewSession() {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   let priority = PRIORITIES.includes(last.priority) ? last.priority : DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
+  let freeOnly = true;   // model chip list: free models only until the box is unchecked
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
   // an unfinished draft survives a mistaken close: restore the last incomplete create
@@ -5745,6 +5746,7 @@ function openNewSession() {
     if (draft.model) models[draft.agent || agent] = draft.model;
     if (PRIORITIES.includes(draft.priority)) priority = draft.priority;
     cloud = draft.cloud === true;
+    if (draft.freeOnly !== undefined) freeOnly = draft.freeOnly === true;
   }
   openSheet('New session', ({ body, foot, close }) => {
     body.closest('.sheet').classList.add('newsess');
@@ -5753,6 +5755,7 @@ function openNewSession() {
       <div class="nsrow"><div class="seg" id="nsAgent">${NEW_AGENTS.map((a) => `<button data-a="${a}" class="${a === agent ? 'on' : ''} ${a}">${a}</button>`).join('')}</div>
         <button type="button" class="nsprio" id="nsPrio"></button></div>
       <div class="seg nsmodel" id="nsModel"></div>
+      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox" checked> free models only</label>
       <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
       <div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
@@ -5781,7 +5784,7 @@ function openNewSession() {
     let uploading = 0;   // pictures still on their way: create waits, or the prompt would go without them
     let draftTimer = null;
     const saveDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => {
-      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, name: nameIn.value, prompt: promptIn.value }));
+      lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, freeOnly, name: nameIn.value, prompt: promptIn.value }));
     }, 300); };
     // no prompt: the project's name as before; a prompt and no name typed: the field stays empty and the prompt names the session
     const suggest = () => {
@@ -5793,13 +5796,15 @@ function openNewSession() {
       while (taken(n)) n = `${b}-${i++}`;
       nameIn.value = n;
     };
-    const modelOf = (a) => { const c = catalog[a] || { models: [] }; return c.models.includes(models[a]) ? models[a] : (c.default || c.models[0] || null); };
+    const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
     // a phone hides the prefix: one line. OpenCode's free ids are long: the model's first two words, the full id in the tooltip
     const modelLabel = (m) => (m.endsWith(':free') ? escapeHtml(m.slice(m.indexOf('/') + 1, -5).split('-').slice(0, 2).join('-')) : escapeHtml(m).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>'));
     const drawModels = () => {
-      const c = catalog[agent] || { models: [] }, cur = modelOf(agent);
-      modelSeg.innerHTML = c.models.map((m) => `<button data-m="${escapeHtml(m)}" title="${escapeHtml(m)}" class="${m === cur ? 'on' : ''}">${modelLabel(m)}</button>`).join('');
-      modelSeg.classList.toggle('hidden', !c.models.length);
+      const c = catalog[agent] || { models: [] };
+      const list = agent === 'opencode' && freeOnly ? c.models.filter((m) => m.endsWith(':free')) : c.models;
+      const cur = modelOf(agent, list);
+      modelSeg.innerHTML = list.map((m) => `<button data-m="${escapeHtml(m)}" title="${escapeHtml(m)}" class="${m === cur ? 'on' : ''}">${modelLabel(m)}</button>`).join('');
+      modelSeg.classList.toggle('hidden', !list.length);
     };
     // main checkouts only: worktrees are made per task by the session itself (owner 2026-11-12)
     const projects = () => (dirs || []).filter((d) => d.git !== false && !d.worktree && pickableDir(d.path));
@@ -5847,12 +5852,19 @@ function openNewSession() {
       foot.querySelector('#nsGo').textContent = on ? 'start in cloud' : 'create';
     };
     cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); saveDraft(); };
+    const freeBox = body.querySelector('#nsFreeBox');
+    const drawFree = () => {   // the free/paid toggle only matters for OpenCode's model list
+      body.querySelector('#nsFree').classList.toggle('hidden', agent !== 'opencode');
+      freeBox.checked = freeOnly;
+    };
+    freeBox.onchange = () => { freeOnly = freeBox.checked; drawModels(); saveDraft(); };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
       agent = b.dataset.a;
       for (const x of body.querySelectorAll('#nsAgent button')) x.classList.toggle('on', x === b);
       drawCloud();
+      drawFree();
       drawModels(); suggest(); saveDraft();
     };
     modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); saveDraft(); } };
@@ -5957,6 +5969,7 @@ function openNewSession() {
       }
     };
     drawCloud();
+    drawFree();
     drawModels();
     suggest();
     fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); } }).catch(() => {});
