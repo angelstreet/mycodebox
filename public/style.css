@@ -103,6 +103,7 @@ button{ font-family:inherit; cursor:pointer; }
   flex:1; font-size:13px; font-weight:600; color:var(--ink);
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;
 }
+.app-logo{ color:var(--accent); display:inline-flex; align-items:center; justify-content:center; }
 .summary{ display:flex; gap:4px; flex-shrink:0; }
 .summary .chip{
   display:flex; align-items:center; gap:5px;
@@ -2191,7 +2192,7 @@ body.side-docked .side-head .ttl{ letter-spacing:.12em; }
 
 /* workspace filter + resources toggle (desktop top bar); folded resources = workspace dropdown in their place */
 .res-toggle{ width:24px; height:28px; margin-left:2px; }
-.wsel{ height:30px; max-width:170px; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:0 8px; font:inherit; font-size:12px; margin-left:10px; margin-right:6px; }
+.wsel{ height:30px; max-width:220px; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:0 8px; font:inherit; font-size:12px; margin-left:10px; margin-right:6px; }
 .wsel.on{ border-color:var(--accent); color:var(--accent); }
 body:not(.res-hidden) .wsel{ display:none; }
 body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !important; }
