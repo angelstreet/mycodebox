@@ -1848,7 +1848,12 @@ writes straight into `~/.claude` (owner, 2026-12-03: a copied profile dir flippe
 replaced the shared CLAUDE.md). Edit `~/.claude/<file>` itself, never a file inside a profile, and never copy a profile
 dir. A shared file that is a copy instead of the link stops the sharing the other way round — the seat keeps its own
 settings while the others read another file — and the account view reports those names under `copied`
-(`copiedSharedFiles`, `claude-accounts.js`). New Claude sessions, resumes
+(`copiedSharedFiles`, `claude-accounts.js`). **A Claude Code started by hand on codebox (owner, 2026-12-03).** `claude`
+started from a shell uses the default account (`~/.claude`) even when the rotation has a seat with room: the default seat
+was out of its week until Dec 5, so a manual session could not start at all. Start it on a seat with room instead:
+`CLAUDE_CONFIG_DIR=~/.claude-accounts/<id> claude` — the seat ids are in `$GHOSTY_STATE_DIR/claude-accounts.json`, and
+`GET /api/claude-accounts` lists them with their windows and the active one. It is the same variable the dashboard
+launches its own sessions with (`claude-rotation.js`). New Claude sessions, resumes
 and crash resumes start as `CLAUDE_CONFIG_DIR=<dir> GHOSTY_CLAUDE_ACCOUNT=<id> claude ...` on the **active** account:
 the first one in list order whose 5 h and weekly windows are under 99 % and that carries no limit mark (list order is
 the preference, so new sessions go back to the first account once its window resets). A session started by
