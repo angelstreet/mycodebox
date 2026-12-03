@@ -36,7 +36,7 @@ import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
 import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge } from '/state.js';
-import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml } from '/usage.js';
+import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
 import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
@@ -2400,7 +2400,7 @@ function buildSideRow(s) {
     <i class="dot"></i>
     <div class="meta">
       <div class="name">${escapeHtml(custom || s.name)}</div>
-      <div class="sub"><span class="pr"></span><span class="ag"></span><span class="sst"></span><span class="pp hidden">paused</span></div>
+      <div class="sub"><span class="pr"></span><span class="ag"></span><span class="sst"></span><span class="tok"></span><span class="pp hidden">paused</span></div>
       <div class="sub rb"></div>
     </div>
 <span class="pinmark" aria-hidden="true">${icon('pin', 13)}</span><span class="acts">
@@ -2441,6 +2441,22 @@ function parkable(n) {
   const ag = (state.status[n] || {}).agent;
   return ag === 'claude' || ag === 'codex' || ag === 'minimax' || ag === 'bash';
 }
+// The token chip of a session row: the session's tokens over the usage window ("12.3M"), the tooltip
+// naming today's split. No figure to show = the chip stays hidden (the session never burned a token).
+function syncTokenChip(el, n) {
+  if (!el) return;
+  const chip = sessionTokenChip((state.status[n] || {}).usage);
+  const html = chip ? `<b>${chip.text}</b><span class="tk-u">tok</span>` : '';
+  if (el.dataset.h !== html) {
+    el.dataset.h = html;
+    el.innerHTML = html;
+    el.classList.toggle('hidden', !chip);
+  }
+  const title = chip ? chip.title : '';
+  // the framed tooltip (tip.js) took the title away while the pointer rests on the chip: keep its copy in step
+  if (el.dataset.tip != null) el.dataset.tip = title;
+  else if (el.title !== title) el.title = title;
+}
 function syncSide() {
   sidePanel?.sync();
   // which sessions are on screen right now: the focused one always; in the grid, every visible card
@@ -2461,6 +2477,7 @@ function syncSide() {
     const agEl = li.querySelector('.ag');
     if (agEl.innerHTML !== ag) agEl.innerHTML = ag;
     li.querySelector('.sst').textContent = badgeText(n);   // the dot's colour says the state (its tooltip names it); the row shows only the time
+    syncTokenChip(li.querySelector('.tok'), n);
     li.querySelector('.park').hidden = !parkable(n);
     li.querySelector('.acct').hidden = !canSwitchAccount(n);
     const pr = li.querySelector('.pr'), ph = prioBadgeHtml(n);
@@ -3466,7 +3483,7 @@ function renderList() {
     row.className = 'row-item';
     row.dataset.session = s.name;
     row.innerHTML = `
-      <div class="l1"><span class="pr"></span><span class="ag"></span><span class="name">${escapeHtml(displayName(s.name))}</span><button class="rn" aria-label="Rename session" title="Rename">${icon('pencil', 12)}</button><span class="lb"></span><span class="pp hidden">paused</span><span class="stw"></span><button class="pz" aria-label="Pause session" title="Pause (Esc, then hold)">${icon('pause', 14)}</button></div>
+      <div class="l1"><span class="pr"></span><span class="ag"></span><span class="name">${escapeHtml(displayName(s.name))}</span><button class="rn" aria-label="Rename session" title="Rename">${icon('pencil', 12)}</button><span class="lb"></span><span class="pp hidden">paused</span><span class="tok"></span><span class="stw"></span><button class="pz" aria-label="Pause session" title="Pause (Esc, then hold)">${icon('pause', 14)}</button></div>
       <div class="last"></div>
       <div class="apill hidden"></div>
       <div class="meta"></div>`;
@@ -3571,6 +3588,7 @@ function syncList() {
     const agEl = row.querySelector('.ag');
     if (agEl.innerHTML !== ag) agEl.innerHTML = ag;
     syncPrioPause(row, n);
+    syncTokenChip(row.querySelector('.tok'), n);
     const stw = row.querySelector('.stw');
     const sk = s + '|' + deployWaitTip(n);
     if (stw.dataset.s !== sk) { stw.dataset.s = sk; stw.innerHTML = stateBadgeHtml(n); }

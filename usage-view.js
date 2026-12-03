@@ -20,7 +20,18 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
     // fresh-enough summary or null; never throws
     async get() { if (!at || now() - at > ttlMs) await refresh(); return cached; },
     // sync, no I/O: the status payload field for one tmux session, or null. Call refresh via get() on a timer.
-    forSession(name) { const u = index.get(name); return u ? { todayCost: u.todayCost, todayTokens: u.todayTokens, totalCost: u.totalCost, outlier: u.outlier } : null; },
+    // The token fields (today's split + the 14-day window total) are what the session list's token chip shows.
+    forSession(name) {
+      const u = index.get(name);
+      if (!u) return null;
+      return {
+        todayCost: u.todayCost, todayTokens: u.todayTokens,
+        todayInput: u.todayInput, todayOutput: u.todayOutput,
+        todayCacheRead: u.todayCacheRead, todayCacheWrite: u.todayCacheWrite,
+        todayFresh: u.todayFresh,
+        totalCost: u.totalCost, totalTokens: u.totalTokens, windowDays: u.windowDays, outlier: u.outlier,
+      };
+    },
     // /api/usage body: the summary plus the live sessions' entries ({ today, days[14] }); null without a file
     async body(liveNames = []) {
       const summary = await this.get();

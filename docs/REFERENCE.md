@@ -2070,13 +2070,16 @@ in / out / cache r / cache w (`12.3M`). A session row opens that session's card;
   200 EUR, Codex / ChatGPT Plus 20 EUR, MiniMax 40 EUR per month); each agent row shows its plan and the live 5 h /
   week quota % from `/api/quota`. MiniMax has no price: cost shows `—` and tokens are shown, never `$0`
   (`costOrNull()`: cost 0 with unpriced turns = null).
-- **Chip** on every card header, board row and sidebar entry: `$3.20 today` (or `12M tok today` when unpriced).
-  An outlier is red with a warning sign; tap = toast with the reason (`9.9x the <project> median: $4.01/h vs
-  $1.2/h`), tap on a normal chip opens the sheet.
-- **`GET /api/usage`**: the summary plus `sessions` = `{ <live tmux name>: { todayCost, todayTokens, totalCost,
-  outlier, days:[14 x {day, cost, total}] } }`; 404 when the file is absent. The file is cached 30 s
-  (`usage-view.js`); the per-tick status payload gets `usage: {todayCost, todayTokens, totalCost, outlier} | null`
-  per session from that cache (a Map lookup, no file reads). A session is matched by the summary's `session`
+- **Token chip** on every sidebar entry and board row (owner 2026-12-03): the session's tokens over the usage
+  window, compact (`12.3M tok`), next to the elapsed time; the tooltip gives the window total and today's split
+  (input / output / cache read / cache write). Nothing to show = nothing shown: a session that never burned a
+  token has no chip, and a summary from an earlier day says "today: unknown" instead of zero. The **cost** chip
+  is gone (`7f7d13a0`, 2026-10-04): cost stays in the Usage view.
+- **`GET /api/usage`**: the summary plus `sessions` = `{ <live tmux name>: { todayCost, todayTokens, todayInput,
+  todayOutput, todayCacheRead, todayCacheWrite, todayFresh, totalCost, totalTokens, windowDays, outlier,
+  days:[14 x {day, cost, total}] } }`; 404 when the file is absent. The file is cached 30 s
+  (`usage-view.js`); the per-tick status payload gets the same `usage` object (`| null` without a figure) per
+  session from that cache (a Map lookup, no file reads). A session is matched by the summary's `session`
   label (the tmux name, see above); several traces with one label add up.
 - `USAGE_SUMMARY` overrides the summary path (default `$GHOSTY_STATE_DIR/usage-summary.json`).
 - A summary written on an earlier UTC day (dead tailer) reports no today usage and no outliers. The Today tab and

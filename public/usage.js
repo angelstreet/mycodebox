@@ -34,8 +34,13 @@ const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 // Is the summary's "today" still today (the tailer rewrites it every minute; a dead tailer leaves it stale)?
 export const summaryFresh = (summary, now) => !!summary && !!summary.generatedAt && dayOf(Date.parse(summary.generatedAt)) === dayOf(now);
 
-// label (tmux session name) -> { todayCost, todayTokens, totalCost, outlier } | each over all traces with that label.
-// outlier is the reason string or null. todayCost / totalCost are null when unpriced only.
+// label (tmux session name) -> { todayCost, todayTokens, todayInput, todayOutput, todayCacheRead,
+//   todayCacheWrite, todayFresh, totalCost, totalTokens, windowDays, outlier } | each over all traces with
+// that label. outlier is the reason string or null. todayCost / totalCost are null when unpriced only.
+// The token split of today (input / output / cache read / cache write) and the window's token total
+// are here for the session list's token chip: the numbers stay next to the cost they explain.
+// todayFresh says whether "today" means today: a summary from an earlier day has no today block, and a
+// missing today figure is unknown, never zero.
 export function usageByLabel(summary, now = Date.now()) {
   const out = new Map();
   if (!summary || !Array.isArray(summary.perSession)) return out;
@@ -43,10 +48,13 @@ export function usageByLabel(summary, now = Date.now()) {
   const reasons = new Map((summary.outliers || []).map((o) => [o.id, o.reason || `${o.ratio}x the project median per hour`]));
   const agg = new Map();
   for (const s of summary.perSession) {
-    const a = agg.get(s.session) || { today: { cost: 0, unpriced: 0, tokens: 0, turns: 0 }, total: { cost: 0, unpriced: 0 }, outlier: null };
+    const a = agg.get(s.session) || { today: { cost: 0, unpriced: 0, tokens: 0, turns: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0 }, total: { cost: 0, unpriced: 0, tokens: 0 }, outlier: null };
     const t = fresh && s.today ? s.today : null;
-    if (t) { a.today.cost += num(t.cost); a.today.unpriced += num(t.unpriced); a.today.tokens += num(t.total); a.today.turns += num(t.turns); }
-    a.total.cost += num(s.cost); a.total.unpriced += num(s.unpriced);
+    if (t) {
+      a.today.cost += num(t.cost); a.today.unpriced += num(t.unpriced); a.today.tokens += num(t.total); a.today.turns += num(t.turns);
+      a.today.input += num(t.input); a.today.output += num(t.output); a.today.cache_read += num(t.cache_read); a.today.cache_creation += num(t.cache_creation);
+    }
+    a.total.cost += num(s.cost); a.total.unpriced += num(s.unpriced); a.total.tokens += num(s.total);
     if (fresh && reasons.has(s.id)) a.outlier = reasons.get(s.id);
     agg.set(s.session, a);
   }
@@ -54,11 +62,40 @@ export function usageByLabel(summary, now = Date.now()) {
     out.set(k, {
       todayCost: costOrNull({ cost: a.today.cost, unpriced: a.today.unpriced }),
       todayTokens: a.today.tokens,
+      todayInput: a.today.input,
+      todayOutput: a.today.output,
+      todayCacheRead: a.today.cache_read,
+      todayCacheWrite: a.today.cache_creation,
+      todayFresh: fresh,
       totalCost: costOrNull({ cost: a.total.cost, unpriced: a.total.unpriced }),
+      totalTokens: a.total.tokens,
+      windowDays: num(summary.windowDays) || 14,
       outlier: a.outlier,
     });
   }
   return out;
+}
+
+// The token chip of a session row (the session list, the board list): the session's tokens over the usage
+// window, compact ("12.3M"), with the tooltip carrying today's split (input / output / cache read /
+// cache write) and the window total.
+// null when there is no figure to show: no usage summary yet, or the session never burned a token.
+export function sessionTokenChip(u) {
+  if (!u) return null;
+  const total = num(u.totalTokens);
+  const today = num(u.todayTokens);
+  const figure = total || today;
+  if (!figure) return null;
+  const days = num(u.windowDays) || 14;
+  const todayLine = !u.todayFresh
+    ? 'today: unknown (the usage summary is from an earlier day)'
+    : today
+      ? `today ${today.toLocaleString('en-US')}: in ${num(u.todayInput).toLocaleString('en-US')} · out ${num(u.todayOutput).toLocaleString('en-US')} · cache read ${num(u.todayCacheRead).toLocaleString('en-US')} · cache write ${num(u.todayCacheWrite).toLocaleString('en-US')}`
+      : 'today: no tokens yet';
+  return {
+    text: fmtTok(figure),
+    title: `${figure.toLocaleString('en-US')} tokens in the last ${days} days\n${todayLine}`,
+  };
 }
 
 // The last `days` UTC days of one tmux session label, oldest first: [{ day, cost, total }] (cost null when unpriced).
