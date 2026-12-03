@@ -25,7 +25,6 @@ export const OTHERS = '\u0000others';
 export const modelAgent = (m) => (/^claude/i.test(m) ? 'claude' : /^gpt|codex|^o\d/i.test(m) ? 'codex' : /minimax|^m\d/i.test(m) ? 'minimax' : 'other');
 const num = (x) => (Number.isFinite(x) ? x : 0);
 const byTok = (x, y) => ((y.total ?? y.tokens ?? 0) - (x.total ?? x.tokens ?? 0));
-const ioLine = (e) => `in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)}`;
 const tokLine = (e) => `<span class="ut">in ${fmtTok(e.input ?? e.in)} &middot; out ${fmtTok(e.output ?? e.out)} &middot; cache r ${fmtTok(e.cache_read ?? e.cr)} &middot; cache w ${fmtTok(e.cache_creation ?? e.cw)}</span>`;
 // A cost cell: — when the model has no list price (never $0), and a "lower bound" marker when only some turns were priced.
 export const usdCell = (c, partial = false) => (c == null
@@ -356,17 +355,51 @@ export function projectsHtml(u, tab, rows, ui) {
 export function sessionsHtml(rows, ui, live) {
   const shown = rows.slice(0, 60);
   // this table has 4 columns, so it gets its own widths (the agent table's 7-column grid squeezes "in / out")
-  const head = `<div class="uv-th uv-th-s"><span>Session</span><span class="uv-c">Project</span><span class="uv-c">Tokens</span><span class="uv-c">in / out</span></div>`;
+  const head = `<div class="uv-th uv-th-s"><span>Session</span><span class="uv-c">Project</span><span class="uv-c">Tokens</span><span class="uv-c">in / out / cache</span></div>`;
   const body = shown.map((r) => {
     const on = !!live(r.session);
     return `<div class="uv-tr uv-tr-s${on ? ' go' : ''}${r.outlier ? ' out' : ''}" ${on ? `data-open="${esc(r.session)}"` : ''}>
       <div class="uv-td uv-name">${r.outlier ? `<span class="uw" title="outlier">${icon('alert', 12)}</span>` : ''}<i class="adot ${esc(r.agent)}"></i><b>${esc(r.session)}</b></div>
       <div class="uv-td uv-c dim" data-l="project">${esc(r.project || 'project unknown')}</div>
       <div class="uv-td uv-c" data-l="tokens"><b class="tk">${esc(fmtTok(r.tokens))}</b></div>
-      <div class="uv-td uv-c dim" data-l="io">${ioLine(r)}</div>
+      <div class="uv-td uv-c dim" data-l="io">${tokLine(r)}</div>
       ${r.outlier ? `<div class="uv-td uv-out">outlier: ${esc(String(r.outlier).split(':')[0])}</div>` : ''}</div>`;
   }).join('') || '<div class="uv-note dim">no session matches</div>';
   return `<section class="uv-sec"><h2>Sessions <span class="dim">${rows.length}${shown.length < rows.length ? ` &middot; showing ${shown.length}` : ''}</span></h2>${head}${body}</section>`;
+}
+
+// The four token kinds a session spends on, in a stable order so the bars read the same on every session.
+const SESSION_KINDS = [
+  ['cache r', 'cr', '#5aa9e6'],
+  ['in', 'in', '#6ed1c0'],
+  ['out', 'out', '#f5b942'],
+  ['cache w', 'cw', '#c678dd'],
+];
+
+// One small vertical histogram per session (top 24 by tokens): four bars for the token kinds, so a session that
+// spends 124M on cache read and 375k on output is told apart at a glance (owner 2026-12-03: "histogram per session").
+export function sessionHistHtml(rows = []) {
+  const shown = rows.slice(0, 24);
+  if (!shown.length) return '';
+  const max = Math.max(1, ...shown.flatMap((r) => SESSION_KINDS.map(([, k]) => num(r[k]))));
+  const legend = SESSION_KINDS.map(([label, , c]) => `<span class="uv-lg"><i style="background:${c}"></i>${esc(label)}</span>`).join('');
+  const cards = shown.map((r) => {
+    const tip = `${r.session}: ${SESSION_KINDS.map(([label, k]) => `${label} ${fmtTok(r[k])}`).join(' · ')}`;
+    const bars = SESSION_KINDS.map(([label, k, c]) => {
+      const v = num(r[k]);
+      return `<span class="uv-shbar" title="${esc(label)} ${esc(fmtTok(v))}"><i style="height:${(v / max) * 100}%;background:${c};min-height:${v > 0 ? 2 : 0}px"></i></span>`;
+    }).join('');
+    return `<div class="uv-sh" title="${esc(tip)}">
+      <div class="uv-shb">${bars}</div>
+      <div class="uv-shn">${esc(r.session)}</div>
+      <b class="uv-sht tk">${esc(fmtTok(r.tokens))}</b>
+    </div>`;
+  }).join('');
+  return `${sectionStart('sesshist', 'Per Sessions', 'tokens per session, by kind', true)}
+    <div class="uv-legend">${legend}</div>
+    <div class="uv-shgrid">${cards}</div>
+    ${rows.length > shown.length ? `<div class="uv-note dim">showing the top ${shown.length} of ${rows.length} sessions</div>` : ''}
+    ${sectionEnd()}`;
 }
 
 // ---------- quota: kept, but full width instead of a collapsed strip ----------
@@ -476,12 +509,13 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   else if (view === 'minimax') bodyHtml = minimaxHtml(usage?.minimax);
   else if (view === 'time') bodyHtml = overTimeHtml(usage, tab, ui, rows);
   else if (view === 'trend') bodyHtml = trendHtml(usage);
-  else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionsHtml(rows, ui, live);
+  else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows) + sessionsHtml(rows, ui, live);
   else bodyHtml = tilesHtml(usage, tab, score, rows, ui)
     + (tab === 'today' && score && (!ui.f?.agent || ui.f.agent === 'claude') ? qualityHtml(score) : '')
     + agentsHtml(usage, tab, rows, ui)
     + providersHtml(usage, tab, rows, ui)
     + projectsHtml(usage, tab, rows, ui)
+    + sessionHistHtml(rows)
     + quotaHtml(quota, jev, ui);
 
   return `<div class="uv-root">${head}${staleWriterHtml(usage)}${filters}<div class="uv-body">${bodyHtml}</div></div>`;
