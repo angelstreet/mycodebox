@@ -1526,7 +1526,7 @@ button.prio{ cursor:pointer; }
 .qst-metric{ display:flex; align-items:center; gap:8px; }
 .qst-metric strong{ min-width:34px; }
 .qst-bar{ display:block; flex:1; height:5px; border-radius:4px; background:var(--bg-3); overflow:hidden; }
-.qst-bar i{ display:block; height:100%; border-radius:inherit; background:var(--ok); }
+.qst-bar i{ display:block; height:100%; border-radius:inherit; background:var(--working); }
 .qst-quota.warn .qst-bar i{ background:var(--accent); }
 .qst-quota.crit .qst-bar i{ background:var(--waiting); }
 .qst-reset{ display:block; color:var(--ink-3); font-size:11px; white-space:nowrap; }
@@ -1550,10 +1550,10 @@ button.prio{ cursor:pointer; }
 .qsusage .qst-bar{ flex:none; }
 .qsusage .qst-reset{ margin-top:4px; }
 .qsusage .qst-money{ vertical-align:middle; font-weight:600; }
-.qsusage .qst-quota.ok{ color:var(--ok); }
+.qsusage .qst-quota.ok{ color:var(--working); }
 .qsusage .qst-quota.warn{ color:var(--accent); }
 .qsusage .qst-quota.crit{ color:var(--waiting); }
-.qsusage .qsdot.on{ background:var(--ok); }
+.qsusage .qsdot.on{ background:var(--working); }
 
 /* usage view + cost chip (TASK-44 phase 3) */
 .utabs{ display:flex; gap:8px; }
