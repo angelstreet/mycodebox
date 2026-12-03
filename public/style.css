@@ -1530,7 +1530,7 @@ button.prio{ cursor:pointer; }
 .qst-quota.warn .qst-bar i{ background:var(--accent); }
 .qst-quota.crit .qst-bar i{ background:var(--waiting); }
 .qst-reset{ display:block; color:var(--ink-3); font-size:11px; white-space:nowrap; }
-.qst-money{ font-weight:700; white-space:nowrap; }
+.qst-money{ font-weight:400; white-space:nowrap; }
 .qsprov-h{ padding-top:12px; padding-bottom:6px; }
 
 /* usage view + cost chip (TASK-44 phase 3) */
