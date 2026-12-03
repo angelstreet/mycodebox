@@ -529,7 +529,8 @@ body{ display:flex; flex-direction:column; }
 .dock .dmodel .du{ grid-column:2; display:flex; gap:12px; font-size:11px; min-width:0; overflow:hidden; color:var(--ink-2); font-variant-numeric:tabular-nums; }
 .dock .dmodel .du b{ color:var(--ink-3); font-weight:500; }
 .dock .dmodel .du .dux{ color:var(--ink-3); }
-.dock .dmodel .du .dug.high{ color:var(--waiting); }
+.dock .dmodel .du .dug.high{ color:var(--accent); }
+.dock .dmodel .du .dug.critical{ color:var(--waiting); }
 @container (max-width: 900px){ .dock .dmodel .du .dux{ display:none; } }   /* by the line's own width: the model name and the reader switch keep theirs */
 .dock .dmodel .dp{ color:var(--ink); }
 .dock .dmodel .dm{ color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; }
