@@ -603,6 +603,8 @@ body{ display:flex; flex-direction:column; }
 }
 .row-item .l1 .tok{ justify-content:flex-end; }   /* the board's token column lines up like the sidebar's */
 .session-list .sub .tok b, .row-item .l1 .tok b{ font-weight:600; color:var(--ink-2); }
+.session-list .sub .tok[data-level="high"] b, .row-item .l1 .tok[data-level="high"] b{ color:var(--accent); }
+.session-list .sub .tok[data-level="critical"] b, .row-item .l1 .tok[data-level="critical"] b{ color:var(--waiting); }
 .session-list .sub .tok .tk-u, .row-item .l1 .tok .tk-u{ opacity:.6; }
 .session-list .edit{
   background:transparent; border:0; color:var(--ink-3);

@@ -2539,6 +2539,7 @@ function parkable(n) {
 function syncTokenChip(el, n) {
   if (!el) return;
   const chip = sessionTokenChip((state.status[n] || {}).usage);
+  el.dataset.level = chip?.level || '';
   const html = chip ? `<b>${chip.text}</b><span class="tk-u">tok</span>` : '';
   if (el.dataset.h !== html) {
     el.dataset.h = html;

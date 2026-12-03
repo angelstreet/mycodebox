@@ -87,6 +87,7 @@ export function sessionTokenChip(u) {
   const today = num(u.todayTokens);
   const figure = total || today;
   if (!figure) return null;
+  const level = figure >= 50_000_000 ? 'critical' : figure >= 10_000_000 ? 'high' : 'normal';
   const days = num(u.windowDays) || 14;
   const todayLine = !u.todayFresh
     ? 'today: unknown (the usage summary is from an earlier day)'
@@ -95,7 +96,8 @@ export function sessionTokenChip(u) {
       : 'today: no tokens yet';
   return {
     text: fmtTok(figure),
-    title: `${figure.toLocaleString('en-US')} tokens in the last ${days} days\n${todayLine}`,
+    level,
+    title: `${figure.toLocaleString('en-US')} tokens in the last ${days} days\n${level === 'critical' ? 'Very high usage (50M+ tokens)' : level === 'high' ? 'High usage (10M+ tokens)' : 'Normal usage (under 10M tokens)'}\n${todayLine}`,
   };
 }
 

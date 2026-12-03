@@ -177,3 +177,12 @@ test('createUsage: missing file -> null / null body (404-safe); present file is 
   assert.equal((await u.get()).total.cost, 30); // file gone: still the last summary (not a 404)
   assert.ok(await u.body(['busy']));
 });
+
+ test('session token warning thresholds use the raw displayed total, including today fallback', () => {
+  for (const [totalTokens, level] of [[9_999_999, 'normal'], [10_000_000, 'high'], [49_999_999, 'high'], [50_000_000, 'critical'], [2_200_000_000, 'critical']]) {
+    const chip = sessionTokenChip({totalTokens});
+    assert.equal(chip.level, level);
+    assert.match(chip.title, /usage/);
+  }
+  assert.equal(sessionTokenChip({todayTokens: 50_000_000}).level, 'critical');
+});
