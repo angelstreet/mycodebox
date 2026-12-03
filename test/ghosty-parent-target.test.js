@@ -34,3 +34,16 @@ test('tmux accepts "=NAME:" for a session option and refuses nothing (private tm
     assert.equal(t('list-sessions', '-F', '#{session_name}|#{@ghosty_parent}').stdout.trim(), 'probe|manager');
   } finally { t('kill-server'); }
 });
+
+// suggestion 1 (2026-12-03): the writes ended in `2>/dev/null || true` / an empty catch, which is how bug-c4485fab stayed unseen.
+test('no @ghosty_parent write hides its failure', () => {
+  for (const f of FILES) {
+    const lines = readFileSync(resolve(f), 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (!/set-option/.test(line) || !/@ghosty_parent/.test(line)) return;
+      const near = lines.slice(i, i + 2).join('\n');
+      assert.doesNotMatch(near, /2>\/dev\/null \|\| true|catch \{/, `${f}:${i + 1}: an opener write must log its failure`);
+      assert.match(near, /console\.error|>&2/, `${f}:${i + 1}: an opener write must log its failure`);
+    });
+  }
+});
