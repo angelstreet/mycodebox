@@ -74,10 +74,21 @@ What the manager does:
 - **Reports**: a daily summary of what shipped, what is blocked, stops and answers, quota, cost, deploys.
 - **Sees every blocked session** (owner, 2026-10-22: a session that looked idle was blocked on a `needs-manager` the manager had missed).
   On every wake it reads ALL events of the `manager-wait.sh` output with `scripts/manager-wake-summary.sh <output-file>` (one line per
-  event: time, kind, session, title, Jev pick; needs-manager / asks / hold lines start with `!!`; never truncated), and every hourly sweep
-  runs `scripts/manager-status-scan.sh [--json]` (read-only; per tmux session the last `STATUS:` line when it says needs-manager,
+  event: time, kind, session, title, Jev pick; needs-manager / asks / hold lines start with `!!`), and every sweep
+  runs `scripts/manager-status-scan.sh [--full|--json]` (read-only; per tmux session the last `STATUS:` line when it says needs-manager,
   needs-owner, blocked or ready-for-gate; exit 0 always). A session whose last STATUS is one of those is never "idle". The same sentence
   is in the `manager-fresh.sh` kick text. Tests: `test/manager-visibility.test.js`.
+  **Compact by default (owner 2026-12-03, manager token bleed):** every command output stays in the manager's context, and the
+  scan was 8 to 21 KB per sweep. Both scripts now stay under 4 KB unless `--full` is given. The scan folds open bugs into one
+  `open-bugs: N unresolved (GET /api/bugs); newest: ...` line and the orphaned-task rows into one line per task, cuts lines to 200
+  chars and the whole output to `STATUS_SCAN_MAX_BYTES` (3800), ending a cut with `... N more line(s): manager-status-scan.sh --full`;
+  blocked sessions come first, so the cut never hides them. The wake summary gives `!!` lines the budget first, cuts lines (220 / 140
+  chars) and folds what does not fit into `+N more: <kind> xN, ...` (`!! +N more URGENT: ...` for urgent ones), so every event is
+  still counted; `WAKE_SUMMARY_MAX_BYTES` (3800). `--json` stays full.
+  **Thin kickoff (same date):** the kick text tells the manager to read only `docs/tasks/TASK-44-MANAGER-INDEX.md` (platform repo,
+  branch `task44-ai-manager`, about 7 KB: hard floors, the eight STATUS words and the standing owner rules verbatim, the lean output rule
+  and one row per event kind naming the manual section to read when that kind arrives). Before, it read `TASK-44-MANAGER.md` and
+  `TASK-44-ai-manager.md` (75 KB), about 26k tokens re-read on every later call.
 
 Its limits are fixed: it acts only through actions the owner could take from this dashboard, every action is
 logged with `by`, every capability has a switch, and it never answers anything touching deploys, deletes,
@@ -724,12 +735,14 @@ after its own checks) reads the last model call of the manager's current transcr
 through the same path as the nightly restart: `scripts/manager-fresh.sh` (idle with no draft, `/exit`, relaunch, the kickoff
 that reads the open items from `manager-actions.jsonl` / `manager-asks.jsonl`, with the reason named in it). Rules: it
 fires only when the session is `done` / `idle` / `waiting` with no draft, never while it works (`manager-fresh.sh` checks
-again with one try, `MANAGER_FRESH_WAIT_TRIES=1`, and exits 3 with nothing touched when the manager got busy); at most 2
-per UTC day, a failed attempt counted (`<state>/manager-context-cap.json`); every firing, and the first refused third
+again with one try, `MANAGER_FRESH_WAIT_TRIES=1`, and exits 3 with nothing touched when the manager got busy); at most
+`contextCapMaxPerDay` per UTC day (default 6, never more than 12 in code; owner 2026-12-03: 2 was too low for a 110k cap, the manager
+grows about 100k per active hour), a failed attempt counted (`<state>/manager-context-cap.json`); at least `contextCapMinGapMin`
+minutes (default 30) between two cap restarts (`capAt` in the state file; a nightly or watchdog restart does not hold the cap back); every firing, and the first refused third
 restart of a day, writes a decision line to `manager-actions.jsonl` (`kind: "decision"`, `by: "context-cap"`). A model
 call older than the last fresh restart of any kind (`<state>/manager-fresh.last`, stamped by `manager-fresh.sh`) never
 fires. Settings in `manager.json`: `contextCap` tokens (default 300000; `0` or `false` = off), `contextCapMaxPerDay`
-(default 2, never more). `--dry-run` prints the decision; `--session <tmux name> --cap <tokens>` with
+(default 6, never more than 12), `contextCapMinGapMin` (default 30). `--dry-run` prints the decision; `--session <tmux name> --cap <tokens>` with
 `MANAGER_FRESH_KICK` verifies the path on a throw-away session (its own state file, its own remote-control name), never
 on the manager. Tests: `test/manager-cost-cap.test.js`.
 
