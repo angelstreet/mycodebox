@@ -4,9 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { classify, viewsFor, changedFiles, outDir } from '../scripts/lane_fast_check.js';
+import { classify, viewsFor, changedFiles, outDir, holds, waitForLive } from '../scripts/lane_fast_check.js';
 import { tmp } from './helpers-tmp.js';
 
 test('a normal change is not critical and keeps the browser check', () => {
@@ -71,4 +72,61 @@ test('the screenshots land in the lane directory, named after the request', () =
   const dir = outDir(join(d, 'integration', 'wt', 'int-1a23ca1a878f89a8d-a'));
   assert.equal(dir, join(d, 'integration', 'screenshots', 'int-1a23ca1a878f89a8d'));
   assert.ok(fs.existsSync(dir), 'the directory is created for the screenshots');
+});
+
+test('the live commit must hold the merged one, or the check would look at the old code', () => {
+  const d = tmp('lfc-live-');
+  const git = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(join(d, 'a.txt'), 'one');
+  git('add', '-A'); git('commit', '-q', '-m', 'one');
+  const first = git('rev-parse', 'HEAD').trim();
+  fs.writeFileSync(join(d, 'b.txt'), 'two');
+  git('add', '-A'); git('commit', '-q', '-m', 'two');
+  const second = git('rev-parse', 'HEAD').trim();
+  assert.equal(holds(d, first, second), 'yes', 'the newer commit holds the older one');
+  assert.equal(holds(d, second, first), 'no', 'the older commit does not hold the newer one');
+  assert.equal(holds(d, first, first), 'yes', 'the same commit holds itself');
+  assert.equal(holds(d, first, 'f'.repeat(40)), 'unknown', 'a commit this clone does not know');
+});
+
+test('the check waits for the live service to run the merged commit', async () => {
+  const d = tmp('lfc-wait-');
+  const git = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(join(d, 'a.txt'), 'one');
+  git('add', '-A'); git('commit', '-q', '-m', 'one');
+  const sha = git('rev-parse', 'HEAD').trim();
+  // a service that answers with the merged commit
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, runningCommit: sha })); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const live = await waitForLive(url, sha, { timeoutMs: 5000, cwd: d, sleep: () => Promise.resolve() });
+    assert.equal(live.ok, true);
+    assert.equal(live.running, sha);
+  } finally { server.close(); }
+});
+
+test('the check gives up when the live service runs another branch', async () => {
+  const d = tmp('lfc-wait2-');
+  const git = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  fs.writeFileSync(join(d, 'a.txt'), 'one');
+  git('add', '-A'); git('commit', '-q', '-m', 'one');
+  const sha = git('rev-parse', 'HEAD').trim();
+  // a commit on another branch: it does not hold the merged one
+  git('checkout', '-q', '--orphan', 'other');
+  git('rm', '-q', '-rf', '.');
+  fs.writeFileSync(join(d, 'c.txt'), 'other');
+  git('add', '-A'); git('commit', '-q', '-m', 'other');
+  const other = git('rev-parse', 'HEAD').trim();
+  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, runningCommit: other })); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const live = await waitForLive(url, sha, { timeoutMs: 1500, cwd: d, sleep: () => Promise.resolve() });
+    assert.equal(live.ok, false, 'a service on another commit is not the merged one');
+    assert.equal(live.running, other);
+  } finally { server.close(); }
 });
