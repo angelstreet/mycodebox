@@ -34,6 +34,22 @@ export const usdCell = (c, partial = false) => (c == null
 
 const topEntries = (map, n = Infinity) => [...Object.entries(map || {})].map(([name, e]) => ({ name, ...e })).sort(byTok).slice(0, n);
 
+// Is any of the three filters active? When one is, the overview is built from the (already filtered) session rows
+// instead of the global payload, so a chosen agent narrows the whole page, not only the session list (owner 2026-12-03).
+export const isFiltered = (ui) => !!(ui?.f && (ui.f.agent || ui.f.project || ui.f.q));
+// Sum the token split of a set of session rows into the shape the sections read.
+const sumRows = (rows) => {
+  const t = { total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, turns: 0, unpriced: 0, cost: 0 };
+  for (const r of rows || []) {
+    t.total += num(r.tokens); t.input += num(r.in); t.output += num(r.out);
+    t.cache_read += num(r.cr); t.cache_creation += num(r.cw); t.turns += num(r.turns);
+    t.unpriced += num(r.unpriced); t.cost += num(r.cost);
+  }
+  return t;
+};
+// The summed cost, or null when every row is unpriced (never $0 for a plan with no list price).
+const sumCost = (rows) => (rows?.length && rows.every((r) => r.cost == null) ? null : (rows || []).reduce((s, r) => s + (r.cost || 0), 0));
+
 // Collapsible section chrome: a section key tracked in ui.open (persisted to ghosty.usageOpen).
 // Default open; clicking the header toggles. sectionEnd closes the .uv-sec-body + </section>.
 const sectionStart = (key, title, dim, isOpen) =>
@@ -100,8 +116,9 @@ function deltaPill(cur, prev, what) {
   return `<span class="uv-d ${cls}">${d >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(d))}% <span class="dim">vs prev</span></span>`;
 }
 
-export function tilesHtml(u, tab, score, rows = []) {
+export function tilesHtml(u, tab, score, rows = [], ui = {}) {
   const today = tab === 'today';
+  const filtered = isFiltered(ui);
   const days = lastDays(14);
   const tk = (d) => num(u.perDay?.[d]?.total);
   const win = today ? [days[13]] : days.slice(7);
@@ -110,8 +127,10 @@ export function tilesHtml(u, tab, score, rows = []) {
   const prev = prevWin.reduce((s, d) => s + tk(d), 0);
 
   const src = today ? u.today : u;
-  const total = src?.total || {};
-  const cost = costOrNull(total);
+  // A filter narrows the whole page: the four tiles sum the filtered session rows, not the global total.
+  const total = filtered ? sumRows(rows) : (src?.total || {});
+  const tokenVal = filtered ? num(total.total) : cur;
+  const cost = filtered ? sumCost(rows) : costOrNull(total);
   const unpriced = num(total.unpriced);
 
   // `today` carries no perSession (only perAgent/perModel/perProject/total), so the session count comes from the
@@ -119,13 +138,17 @@ export function tilesHtml(u, tab, score, rows = []) {
   const sessionCount = new Set((rows || []).map((r) => r.session)).size;
 
   // cost-per-million-in is the number that makes the flat subscriptions comparable, so it is a tile of its own
-  const perM = cost != null && cur > 0 ? (cost / (cur / 1e6)) : null;
+  const perM = cost != null && tokenVal > 0 ? (cost / (tokenVal / 1e6)) : null;
 
   const tile = (label, value, sub, cls = '') =>
     `<div class="uv-t ${cls}"><span class="uv-l">${esc(label)}</span><b class="uv-v">${value}</b>${sub ? `<span class="uv-s">${sub}</span>` : ''}</div>`;
 
+  const tokSub = filtered
+    ? `<span class="dim">filtered${ui.f.agent ? ` &middot; ${esc(ui.f.agent)}` : ''}</span>`
+    : `${deltaPill(cur, prev, today ? 'today' : 'this week')}<span class="dim">${today ? 'today (UTC)' : 'last 7 days'}</span>`;
+
   return `<div class="uv-tiles">
-    ${tile('Tokens', esc(fmtTok(cur)), `${deltaPill(cur, prev, today ? 'today' : 'this week')}<span class="dim">${today ? 'today (UTC)' : 'last 7 days'}</span>`)}
+    ${tile('Tokens', esc(fmtTok(tokenVal)), tokSub)}
     ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0), '<span class="dim">list prices, not money spent</span>')}
     ${tile('Cache hit', esc(fmtTok(total.cache_read)), `<span class="dim">read ${esc(fmtTok(total.cache_read))} &middot; write ${esc(fmtTok(total.cache_creation))}</span>`)}
     ${tile('Sessions', esc(String(sessionCount)), `<span class="dim">${num(total.turns)} turns &middot; ${perM == null ? 'cost/M unpriced' : `$${perM.toFixed(2)} per M tokens`}</span>`)}
@@ -220,17 +243,22 @@ export function providersHtml(u, tab, rows, ui) {
   const isOpen = (ui.open?.has('providers') ?? true);
   const src = tab === 'today' ? u.today : u;
   const byProv = new Map();
-  for (const m of topEntries(src?.perModel)) {
-    const prov = m.agent || modelAgent(m.name);
-    const g = byProv.get(prov) || { name: prov, total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 0, unpriced: 0, models: 0 };
-    g.total += m.total; g.input += m.input; g.output += m.output;
-    g.cache_read += m.cache_read; g.cache_creation += m.cache_creation;
-    g.unpriced += num(m.unpriced);
-    g.cost = g.cost == null || m.cost == null ? null : g.cost + m.cost;
-    g.models++;
+  const add = (prov, e, models) => {
+    const g = byProv.get(prov) || { name: prov, total: 0, input: 0, output: 0, cache_read: 0, cache_creation: 0, cost: 0, unpriced: 0, modelNames: new Set() };
+    g.total += e.total; g.input += e.input; g.output += e.output;
+    g.cache_read += e.cache_read; g.cache_creation += e.cache_creation;
+    g.unpriced += num(e.unpriced);
+    g.cost = g.cost == null || e.cost == null ? null : g.cost + e.cost;
+    for (const m of models) g.modelNames.add(m);
     byProv.set(prov, g);
+  };
+  if (isFiltered(ui)) {
+    // a filter narrows the whole page: roll the (already filtered) session rows up by provider
+    for (const r of rows || []) add(r.agent || 'other', { total: num(r.tokens), input: num(r.in), output: num(r.out), cache_read: num(r.cr), cache_creation: num(r.cw), cost: r.cost, unpriced: r.unpriced }, r.models || []);
+  } else {
+    for (const m of topEntries(src?.perModel)) add(m.agent || modelAgent(m.name), m, [m.name]);
   }
-  const list = [...byProv.values()].sort((a, b) => b.total - a.total || ((b.cost ?? -1) - (a.cost ?? -1)));
+  const list = [...byProv.values()].map((g) => ({ ...g, models: g.modelNames.size })).sort((a, b) => b.total - a.total || ((b.cost ?? -1) - (a.cost ?? -1)));
   const head = `<div class="uv-th"><span>Provider</span><span class="uv-c">Tokens</span><span class="uv-c">in</span><span class="uv-c">out</span><span class="uv-c">cache r</span><span class="uv-c">cache w</span><span class="uv-c">models</span><span class="uv-c">API-equiv.</span></div>`;
   const body = list.map((p) => {
     const cost = costOrNull({ cost: p.cost, unpriced: p.unpriced });
@@ -345,7 +373,8 @@ export function sessionsHtml(rows, ui, live) {
 
 export function quotaHtml(quota, jev, ui = {}) {
   const isOpen = (ui.open?.has('quota') ?? true);
-  const plans = quota?.plans || [];
+  // a chosen agent narrows the quota section to that agent's plan (owner 2026-12-03: the filter applies to the whole page)
+  const plans = (quota?.plans || []).filter((p) => !ui?.f?.agent || p.plan === ui.f.agent);
   const body = plans.map((p) => {
     const head = `<div class="uv-qh"><i class="adot ${esc(p.plan)}"></i><b>${esc(p.label || p.plan)}</b><span class="grow"></span><span class="dim">${esc((SUBSCRIPTION[p.plan] || '').replace(/\s*\d+\s*EUR\/month/i, ''))}</span></div>`;
     if (!p.windows?.length) return `<div class="uv-plan">${head}<div class="uv-note dim">${esc(/login|expired/i.test(p.error || '') ? 'login expired, open mcode once to refresh' : (p.error || 'no reading yet'))}</div></div>`;
@@ -359,9 +388,10 @@ export function quotaHtml(quota, jev, ui = {}) {
     return `<div class="uv-plan">${head}${rows}</div>`;
   }).join('') || '<div class="uv-note dim">no quota reading yet</div>';
 
-  // /api/jev-ai `credits` is credits.js's reading, not a number (it showed as "[object Object]"); no reading = no row
+  // /api/jev-ai `credits` is credits.js's reading, not a number (it showed as "[object Object]"); no reading = no row.
+  // Jev is the manager's OpenRouter budget, not an agent's, so it is hidden when a filter narrows the page.
   const balance = jev?.credits?.ok ? jev.credits.balance : null;
-  const creditRow = balance == null ? '' : `<div class="uv-plan"><div class="uv-qh"><b>Jev credits</b><span class="grow"></span><b>${balance < 0 ? '-' : ''}${esc(fmtUsd(Math.abs(balance)))}</b></div><div class="uv-note dim">OpenRouter budget behind the manager's Jev calls</div></div>`;
+  const creditRow = balance == null || isFiltered(ui) ? '' : `<div class="uv-plan"><div class="uv-qh"><b>Jev credits</b><span class="grow"></span><b>${balance < 0 ? '-' : ''}${esc(fmtUsd(Math.abs(balance)))}</b></div><div class="uv-note dim">OpenRouter budget behind the manager's Jev calls</div></div>`;
   return `${sectionStart('quota', 'Per Quota', null, isOpen)}${body}${creditRow}</section>`;
 }
 
@@ -447,8 +477,8 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   else if (view === 'time') bodyHtml = overTimeHtml(usage, tab, ui, rows);
   else if (view === 'trend') bodyHtml = trendHtml(usage);
   else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionsHtml(rows, ui, live);
-  else bodyHtml = tilesHtml(usage, tab, score, rows)
-    + (tab === 'today' && score ? qualityHtml(score) : '')
+  else bodyHtml = tilesHtml(usage, tab, score, rows, ui)
+    + (tab === 'today' && score && (!ui.f?.agent || ui.f.agent === 'claude') ? qualityHtml(score) : '')
     + agentsHtml(usage, tab, rows, ui)
     + providersHtml(usage, tab, rows, ui)
     + projectsHtml(usage, tab, rows, ui)
