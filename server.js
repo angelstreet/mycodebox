@@ -1092,7 +1092,7 @@ const pushTierConfig = () => { try { return tierConfig(readManagerConfig()); } c
 // of taking a slot in the owner's feed (~40 integration events in 3 h filled the 50-item feed and buried the one
 // alert that mattered). manager.json `integrationDigest` (default true); false = one feed entry per event, as before.
 const integrationDigestOn = () => { try { return integrationDigestEnabled(readManagerConfig()); } catch { return true; } };
-const { alert, queueDigest, resetDebounce, digestTick } = createAlerts({ push, hidden: noticeHidden, ntfyTopic: NTFY_TOPIC, ntfyUrl: NTFY_URL, publicUrl: PUBLIC_URL, defaultDebounceMs: NTFY_DEBOUNCE_MS,
+const { alert, queueDigest, resetDebounce, digestTick } = createAlerts({ push, hidden: noticeHidden, ntfyTopic: NTFY_TOPIC, ntfyUrl: NTFY_URL, publicUrl: PUBLIC_URL, dashPort: PORT, defaultDebounceMs: NTFY_DEBOUNCE_MS,
   tiering: { config: pushTierConfig, managerSessions: loadOwnerHiddenSessions, file: join(STATE_DIR, 'push-digest.json') }, onFired: (e) => {
     // The manager agent's own alerts are not fed back to it, but they are what the wake outcome looks for.
     if (classifyKey(e.key).kind === 'agent-skip') logEvent({ type: 'agent-alert', key: e.key, title: String(e.title || '').slice(0, 120), body: String(e.body || '').slice(0, 300) });

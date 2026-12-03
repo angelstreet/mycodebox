@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { urlChains } from '../public/term-links.js';
+import { urlChains, registerUrlLinks } from '../public/term-links.js';
 
 test('a plain URL on one row', () => {
   const [c] = urlChains(['see https://example.test/a?b=1 now'], 0, 100);
@@ -59,4 +59,35 @@ test('a URL the agent wrapped a few cells short of the edge still continues (han
 });
 test('a short URL line is not joined to the next row', () => {
   assert.equal(urlChains(['see https://example.test/a', 'Code: AB12'], 0, 103)[0].url, 'https://example.test/a');
+});
+
+// The owner reads the card on their phone, where 127.0.0.1 is the phone itself: a dashboard link written as a
+// loopback URL opens at the tailnet base URL the reader is on (owner 2026-12-03).
+function linkProvider(line, origin) {
+  let provider = null;
+  const term = {
+    cols: 120,
+    buffer: { active: { length: 1, getLine: () => ({ translateToString: () => line }) } },
+    registerLinkProvider: (p) => { provider = p; },
+  };
+  const opened = [];
+  registerUrlLinks(term, (u) => opened.push(u), origin);
+  let links = [];
+  provider.provideLinks(1, (out) => { links = out || []; });
+  return { links, opened };
+}
+
+test('a dashboard loopback URL in the pane opens at the reader origin', () => {
+  const { links, opened } = linkProvider('evidence: http://127.0.0.1:7777/?usage-page=1', 'https://box.example.ts.net');
+  assert.equal(links.length, 1);
+  assert.equal(links[0].text, 'https://box.example.ts.net/?usage-page=1');
+  links[0].activate({});
+  assert.deepEqual(opened, ['https://box.example.ts.net/?usage-page=1']);
+});
+
+test('a URL that is not the dashboard keeps its address', () => {
+  const { links, opened } = linkProvider('langfuse http://127.0.0.1:8099/l and https://ex.test/a', 'https://box.example.ts.net');
+  assert.deepEqual(links.map((l) => l.text), ['http://127.0.0.1:8099/l', 'https://ex.test/a']);
+  links[0].activate({});
+  assert.deepEqual(opened, ['http://127.0.0.1:8099/l']);
 });

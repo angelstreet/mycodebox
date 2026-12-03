@@ -15,6 +15,14 @@ turn with a STATUS line.
 
 **Proof by risk (owner 2026-11-25):** cosmetic (wording, layout, CSS, docs) = no e2e; a fix or feature on the web UI = headless e2e on the deployed URL after the deploy, with the screenshot path and the URL in the closing text ([REFERENCE](docs/REFERENCE.md#proof-by-risk-owner-2026-11-25)).
 
+**Links the owner reads are tailnet links (owner 2026-12-03):** a dashboard URL in any text the owner reads — the
+closing text, the `Verification:` rows, the `evidence:`, a task document, a push — is the tailnet base URL
+(`https://<machine>.<tailnet>.ts.net`, the `PUBLIC_URL` of the service env; read it with `tailscale serve status` or
+`grep PUBLIC_URL .env`), never `http://127.0.0.1:7777` or `http://localhost:7777`. A loopback URL works on the box
+and nowhere else: the owner reads the card on their phone, where `127.0.0.1` is the phone itself. A URL of another
+local service keeps its address. The dashboard rewrites a loopback dashboard link when it is clicked or pushed, but
+the text itself is yours to write ([REFERENCE](docs/REFERENCE.md#links-the-owner-reads-are-tailnet-links-owner-2026-12-03)).
+
 **The eight STATUS words (owner 2026-11-11; `needs-starter` 2026-11-30). Take the first row that is true.**
 
 | # | Word | Use it when | Never when | Who acts next |
