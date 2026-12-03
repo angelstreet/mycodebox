@@ -1405,7 +1405,7 @@ sends `continue`. A held session that moves on by itself loses the hold. Cards, 
 "held: quota" (tooltip = reason); the manager panel lists held sessions. The manager never switches an agent.
 
 **New session** (owner 2026-11-12: two clicks). A centred dialog: agent (claude, codex, minimax; bash is API only) and one priority button on the same line (each tap: P0, P1, P2, P0),
-model (at most 4 per provider, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then the first
+model (at most 5 for codex, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then gpt-6-luna (always offered), then the first
 other models its CLI lists in `~/.codex/models_cache.json`; stale GPT-6 and GPT-6.2 entries are hidden; minimax MiniMax-M3; `GET /api/new-session/models`), project, an optional first message (images / .md picked, pasted or
 dropped are uploaded and added as `@path`) and the name (left empty with a prompt: `POST /api/new-session/name {prompt}` -> `{name, source: ai|words}`, one Haiku `claude -p` call with a 25 s timeout, else the prompt's first words; the dialog then makes it unique). Every choice of the last create (agent, model per agent, project,
 priority) is preselected (the project defaults to virtualpytest), so "+" then "create" repeats it. `POST /api/sessions {name, agent, cwd, priority, model?, prompt?}`
@@ -2278,7 +2278,9 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
   (`{ ts, at, unit, windowDays, overall, byAgent, byModel, today }`). Bounded: above 1 MiB the file is rewritten with its
   latest 400 lines; writes are serialized per file.
 - **Shown**: the **Usage** view (the bar-chart icon in the topbar, and `/?usage-page=1`): an **Output speed** section
-  (calls · slow · median · avg · fast per provider and per model) and an **Output speed (tok/s)** tile in the Overview
+  (calls · slow · median · avg · fast per agent and per model; an agent row is the CLI that ran the session, so a
+  Claude Code session running MiniMax-M3 counts under `claude`; a model row lists every agent that ran it, busiest
+  first: `via claude, minimax`; the stored model entry carries `agents` and `agent` = the busiest) and an **Output speed (tok/s)** tile in the Overview
   (the median, slow–fast). A summary of the old shape (no `minOutput`) shows nothing.
 - **Code**: `usage/speed.js` (`buildSpeed`, `callOf`, pure; `appendSpeedLog`), `usage/ingest.js` (the readers set
   `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`),
