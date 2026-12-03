@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createQuota, readCodex, readMinimax, parseMinimaxRemains, askCodex, POLL_MS } from '../quota.js';
+import { createQuota, readCodex, readMinimax, parseMinimaxRemains, askCodex, readOpenCode, parseOpencodeUsage, POLL_MS } from '../quota.js';
 import { tmp } from './helpers-tmp.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-codex-app-server.mjs', import.meta.url));
@@ -181,6 +181,77 @@ test('a MiniMax snapshot write failure never disturbs the poll', async () => {
   const m = await readMinimax({ ...mmCfg(mockFetch()), minimaxFile: path.join(blocker, 'quota.json') }, MM_NOW);
   assert.equal(m.stale, false);
   assert.equal(m.windows[0].usedPercent, 2);
+});
+
+// ---- OpenCode Go ----
+const OC_NOW = Date.parse('2026-11-21T12:00:00.000Z');
+const ocBody = (over = {}) => ({ usage: {
+  rolling: { status: 'ok', percent: 30, resetsAt: '2026-11-21T15:00:00.000Z' },
+  weekly: { status: 'rate-limited', percent: 100, resetsAt: '2026-11-23T00:00:00.000Z' },
+  monthly: { status: 'ok', percent: 50, resetsAt: '2026-12-01T00:00:00.000Z' },
+  ...over } });
+const OC_KEY = 'synthetic-opencode-go-key';
+// fetch stub: the usage URL answers `usageBody`; anything else is unexpected
+function ocFetch({ usageBody = ocBody(), usageStatus = 200, calls = [] } = {}) {
+  const f = async (url, init) => {
+    const u = String(url);
+    calls.push({ url: u.split('?')[0], method: init.method, auth: init.headers.Authorization });
+    if (u.includes('/inference/go/v1/usage')) return jres(usageBody, usageStatus);
+    throw new Error(`unexpected ${u}`);
+  };
+  f.calls = calls;
+  return f;
+}
+const ocCfg = (fetchFn, login = async () => ({ key: OC_KEY })) => ({ fetch: fetchFn, opencodeLogin: login });
+
+test('opencode: parses rolling/weekly/monthly into 5h/week/month with epoch resets', () => {
+  const w = parseOpencodeUsage(ocBody(), OC_NOW);
+  assert.deepEqual(w, [
+    { name: '5h', usedPercent: 30, resetsAt: Math.round(Date.parse('2026-11-21T15:00:00.000Z') / 1000) },
+    { name: 'week', usedPercent: 100, resetsAt: Math.round(Date.parse('2026-11-23T00:00:00.000Z') / 1000) },
+    { name: 'month', usedPercent: 50, resetsAt: Math.round(Date.parse('2026-12-01T00:00:00.000Z') / 1000) }]);
+  assert.throws(() => parseOpencodeUsage({}, OC_NOW), /no usage/);
+  assert.throws(() => parseOpencodeUsage({ usage: {} }, OC_NOW), /no usage windows/);
+});
+
+test('opencode: one bearer GET, the 5h window included; the key never ends up in the reading', async () => {
+  const f = ocFetch();
+  const o = await readOpenCode(ocCfg(f), OC_NOW);
+  assert.equal(o.stale, false);
+  assert.equal(o.source, 'opencode go /usage');
+  assert.deepEqual(o.windows.map((w) => w.name), ['5h', 'week', 'month']);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].method, 'GET');
+  assert.equal(f.calls[0].auth, `Bearer ${OC_KEY}`);
+  assert.ok(!JSON.stringify(o).includes(OC_KEY));
+});
+
+test('opencode: a passed 5h reset reads as 0 / expired', async () => {
+  const o = await readOpenCode(ocCfg(ocFetch()), Date.parse('2026-11-21T16:00:00.000Z'));
+  const h = o.windows.find((w) => w.name === '5h');
+  assert.equal(h.usedPercent, 0); assert.equal(h.expired, true);
+});
+
+test('opencode: no key falls back to the status-line file, else reports how to fix it', async () => {
+  const dir = tmp('oc-nokey-');
+  const file = path.join(dir, 'opencode-rate-limits.json');
+  fs.writeFileSync(file, JSON.stringify({ rate_limits: { weekly: { used_percentage: 12, resets_at: 1791158400 }, monthly: { used_percentage: 3, resets_at: 1795000000 } } }));
+  const viaFile = await readOpenCode({ opencodeFile: file, opencodeLogin: async () => null }, MM_NOW);
+  assert.equal(viaFile.source, 'status-line hook');
+  assert.deepEqual(viaFile.windows.map((w) => [w.name, w.usedPercent]), [['week', 12], ['month', 3]]);
+  const none = await readOpenCode({ opencodeLogin: async () => null }, MM_NOW);
+  assert.equal(none.stale, true);
+  assert.match(none.error, /no OpenCode Go key/);
+});
+
+test('opencode: a rejected key keeps the last good value as stale', async () => {
+  const cfg = ocCfg(ocFetch());
+  await readOpenCode(cfg, OC_NOW);
+  cfg.fetch = ocFetch({ usageStatus: 401 });
+  const bad = await readOpenCode(cfg, OC_NOW + POLL_MS + 1);
+  assert.equal(bad.stale, true);
+  assert.match(bad.error, /key rejected/);
+  assert.deepEqual(bad.windows.map((w) => w.name), ['5h', 'week', 'month']);
 });
 
 test('createQuota polls all three plans; claude stays file-based', async () => {

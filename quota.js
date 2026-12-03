@@ -6,8 +6,10 @@
 //   minimax  the HTTPS calls mcode's /usage makes, with mcode's stored login (read at request time, in
 //            memory only). Polled every 5 minutes. It never refreshes the login: an expired one is
 //            reported as stale until mcode is opened once.
-//   opencode $GHOSTY_STATE_DIR/opencode-rate-limits.json, written by the OpenCode status-line hook
-//            (OpenCode Go reports `rate_limits` for its weekly / monthly windows). Polled at request time.
+//   opencode the OpenCode Go usage endpoint, with the personal key opencode stores on `/connect`
+//            (auth.json, entry `opencode-go`; read at request time, in memory only). One meter per
+//            limit: rolling (5 h), weekly, monthly. Polled every 5 minutes. A status-line file is a
+//            fallback for a host that has the hook but no key.
 // Each plan: { plan, label, price, windows:[{name, usedPercent, resetsAt, unlimited?}], source, at, stale, error?, note? }
 // A failed read keeps the last good value with stale:true and an error. Never types into a session.
 import { promises as fs } from 'node:fs';
@@ -32,6 +34,7 @@ export function defaults(env = process.env) {
     minimaxAuthFile: env.MINIMAX_AUTH_FILE || join(home, '.minimax/auth/prod/en/mcode-public/auth.json'),
     minimaxFile: env.MINIMAX_RATE_LIMITS_FILE || join(stateDir, 'minimax-rate-limits.json'),
     claudeFile: env.CLAUDE_RATE_LIMITS_FILE || join(stateDir, 'claude-rate-limits.json'),
+    opencodeAuthFile: env.OPENCODE_AUTH_FILE || join(home, '.local/share/opencode/auth.json'),
     opencodeFile: env.OPENCODE_RATE_LIMITS_FILE || join(stateDir, 'opencode-rate-limits.json'),
     fetch: (...a) => fetch(...a),
     now: () => Date.now(),
@@ -149,23 +152,62 @@ export async function readClaude(cfg, now) {
 }
 
 // ---- OpenCode Go ----
-// OpenCode Go reports its rate limits to a status-line hook the same shape as Claude's:
-// { rate_limits: { five_hour: { used_percentage, resets_at }, weekly: { ... }, monthly: { ... } }, at: <ms> }.
-// Windows: five_hour -> '5h', weekly -> 'week', monthly -> 'month'.
-export async function readOpenCode(cfg, now) {
-  const base = { plan: 'opencode', label: 'OpenCode', price: '20 EUR/month (OpenCode Go)', windows: [], source: 'status-line hook', at: null, stale: true };
-  const file = cfg.opencodeFile;
-  let j;
-  try { j = JSON.parse(await fs.readFile(file, 'utf8')); }
-  catch { return { ...base, note: 'not available: OpenCode Go rate limits not yet reported' }; }
+// The Go console exposes one usage meter per limit at opencode.ai/inference/go/v1/usage:
+// { usage: { rolling: {status, percent, resetsAt}, weekly: {...}, monthly: {...} } }, percent 0..100,
+// resetsAt ISO 8601. rolling is the 5-hour window, weekly the week, monthly the month.
+// The bearer token is the personal key opencode stores on `/connect` (auth.json entry `opencode-go`),
+// read at request time and never kept. Fallback: $GHOSTY_STATE_DIR/opencode-rate-limits.json written by
+// scripts/opencode-statusline-ratelimits.sh (weekly / monthly only).
+const OC_USAGE_URL = 'https://opencode.ai/inference/go/v1/usage';
+
+// Default token reader: opencode's auth store, read now and never kept. { key } | null.
+export async function readOpencodeLogin(file) {
+  if (!file) return null;
+  let j; try { j = JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; }
+  const rec = j?.['opencode-go'];
+  return rec && typeof rec.key === 'string' && rec.key ? { key: rec.key } : null;
+}
+
+// rolling -> '5h', weekly -> 'week', monthly -> 'month'. A meter with no numeric percent is left out.
+export function parseOpencodeUsage(body, now) {
+  const u = body?.usage;
+  if (!u || typeof u !== 'object') throw new Error('opencode: no usage in the reply');
+  const windows = [];
+  for (const [k, name] of [['rolling', '5h'], ['weekly', 'week'], ['monthly', 'month']]) {
+    const w = u[k];
+    if (!w || !Number.isFinite(w.percent)) continue;
+    const t = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN;
+    windows.push(finishWindow({ name, usedPercent: pctOf(w.percent), resetsAt: Number.isFinite(t) ? Math.round(t / 1000) : null }, now));
+  }
+  if (!windows.length) throw new Error('opencode: no usage windows in the reply');
+  return windows;
+}
+
+async function readOpencodeFile(file, now) {
+  const j = JSON.parse(await fs.readFile(file, 'utf8'));
   const rl = j.rate_limits || j;
   const windows = [];
   for (const [k, name] of [['five_hour', '5h'], ['weekly', 'week'], ['monthly', 'month']]) {
     const w = rl[k];
     if (w && Number.isFinite(w.used_percentage)) windows.push(finishWindow({ name, usedPercent: pctOf(w.used_percentage), resetsAt: Number.isFinite(w.resets_at) ? w.resets_at : null }, now));
   }
-  const at = Number(j.at) || (await fs.stat(file).then((s) => s.mtimeMs, () => null));
-  return { ...base, windows, at, stale: !at || now - at > 30 * 60e3, note: windows.length ? undefined : 'no rate_limits in the last status-line input (needs an OpenCode Go login and one reply)' };
+  return windows;
+}
+
+export async function readOpenCode(cfg, now) {
+  const base = { plan: 'opencode', label: 'OpenCode', price: '20 EUR/month (OpenCode Go)', windows: [], source: 'opencode go /usage', at: null, stale: true };
+  return cachedRead(cfg, 'opencode', now, base, async () => {
+    const login = await (cfg.opencodeLogin ? cfg.opencodeLogin() : readOpencodeLogin(cfg.opencodeAuthFile));
+    if (login?.key) {
+      const body = await httpJson(cfg, OC_USAGE_URL, { method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${login.key}` } }, { label: 'opencode', authMsg: 'OpenCode Go key rejected — sign in again with `opencode /connect`' });
+      return { ...base, windows: parseOpencodeUsage(body, now), at: now, stale: false };
+    }
+    // no key yet: fall back to the status-line hook's file, if one was written
+    if (!cfg.opencodeFile) throw new Error('no OpenCode Go key — sign in with `opencode /connect`');
+    const windows = await readOpencodeFile(cfg.opencodeFile, now);
+    if (!windows.length) throw new Error('no OpenCode Go reading yet — sign in with `opencode /connect`');
+    return { ...base, source: 'status-line hook', windows, at: now, stale: false };
+  });
 }
 
 // ---- MiniMax ----
@@ -181,13 +223,13 @@ export async function readMinimaxLogin(file) {
   return rec ? { accessToken: rec[1].accessToken, expiresAtMs: Number(rec[1].expiresAtMs) || null } : null;
 }
 
-async function httpJson(cfg, url, init) {
+async function httpJson(cfg, url, init, { label = 'minimax', authMsg = 'mcode login expired — open mcode once' } = {}) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), HTTP_TIMEOUT_MS);
   try {
     const r = await cfg.fetch(url, { ...init, signal: ac.signal });
-    if (r.status === 401 || r.status === 403) throw new Error('mcode login expired — open mcode once');
-    if (!r.ok) throw new Error(`minimax HTTP ${r.status}`);
+    if (r.status === 401 || r.status === 403) throw new Error(authMsg);
+    if (!r.ok) throw new Error(`${label} HTTP ${r.status}`);
     return await r.json();
   } finally { clearTimeout(t); }
 }

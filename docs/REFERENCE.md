@@ -1783,6 +1783,7 @@ account's percentages are its last reading. Only the account in use colours the 
 | Codex | live account read: `codex app-server` over stdio JSON-RPC (`initialize`, `initialized`, `account/rateLimits/read`), killed after the answer, 20 s timeout, no model call | 5h = `primary` (300 min), week = `secondary` (10080 min); a window whose reset time has passed reads 0 % (`expired`) |
 | Claude | `$GHOSTY_STATE_DIR/claude-rate-limits.json` written by `scripts/claude-statusline-ratelimits.sh` | no limit file exists on disk; Claude Code passes `rate_limits` (`five_hour`, `seven_day`: `used_percentage`, `resets_at`, Pro/Max logins, after the first reply) to its status-line command. Shows `?` until the script is installed as the status line |
 | MiniMax (Token Plan) | the calls mcode's `/usage` makes: `GET platform.minimax.io/v1/api/openplatform/coding_plan/remains` with mcode's stored login as bearer token (read per request, in memory, never logged or kept) (plan name/expiry are not read: that needs mcode's signed client calls, deliberately not replicated) | 5h used % = 100 - remaining %; week is `unlimited:true` (no %, never triggers the weekly-projection hold) or a %. The login is never refreshed: when mcode's access token has expired the plan shows the last value as stale with `mcode login expired — open mcode once` |
+| OpenCode Go | the Go console usage endpoint: `GET opencode.ai/inference/go/v1/usage` with the personal key opencode stores on `/connect` (`auth.json` entry `opencode-go`; read per request, in memory, never logged or kept). A host with no key falls back to the status-line file `scripts/opencode-statusline-ratelimits.sh` writes (weekly / monthly only) | one meter per limit: `rolling` (5 h), `weekly`, `monthly`, each `{status, percent, resetsAt}` (`resetsAt` ISO 8601). A meter whose reset has passed reads 0 % (`expired`) |
 
 A failed read keeps the last good value with `stale:true` and an `error` (the quota sheet shows it); a stale plan
 never holds a session. The quota sheet shows each plan under its provider's Subscription group, with its "unlimited" weekly windows.
@@ -2105,7 +2106,7 @@ in / out / cache r / cache w (`12.3M`). A session row opens that session's card;
 
 - **All costs are API-equivalent at list prices, not money spent.** The plans are flat subscriptions (Claude Max
   200 EUR, Codex / ChatGPT Plus 20 EUR, MiniMax 40 EUR, OpenCode Go 20 EUR per month); each agent row shows its
-  plan and the live 5 h / week quota % from `/api/quota` (OpenCode Go's windows are week and month). MiniMax and
+  plan and the live 5 h / week / month quota % from `/api/quota` (OpenCode Go's windows are 5 h, week and month). MiniMax and
   OpenCode Go have no list price: cost shows `—` and tokens are shown, never `$0`
   (`costOrNull()`: cost 0 with unpriced turns, or a missing cost, = null).
 - **Token chip** on every sidebar entry and board row (owner 2026-12-03): the session's tokens over the usage
