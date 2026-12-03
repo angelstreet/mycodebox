@@ -142,10 +142,10 @@ export function sessionRows(summary, tab, now = Date.now()) {
 }
 
 // Token speed rows for the usage sheet: min / avg / max in tok/s, per provider and per model.
-// summary.speed = { unit, windowDays, byAgent, byModel, today: { byAgent, byModel } } (usage/ingest.js).
+// summary.speed = { unit, windowDays, overall, byAgent, byModel, today: { overall, byAgent, byModel } } (usage/ingest.js).
 // tab 'today' -> the UTC day, '14d' -> the window. null when the summary carries no speed (an older tailer).
-// avg = the group's throughput (its tokens over its active time); min / max = its slowest and fastest
-// (session, model) pair; median = the middle pair.
+// avg = the mean of the group's (session, model) pair speeds (min <= avg <= max); min / max = its slowest and
+// fastest pair; median = the middle pair; throughput = the pooled speed (its tokens over its active time).
 export function speedRows(summary, tab = '14d') {
   const s = summary?.speed;
   if (!s) return null;

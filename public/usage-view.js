@@ -282,8 +282,8 @@ export function providersHtml(u, tab, rows, ui) {
 // ---------- token speed: min / avg / max tok/s per provider and per model (owner 2026-12-03) ----------
 
 // The stored speed numbers (usage/ingest.js): tokens per second of ACTIVE time (the 5-minute slots with a turn).
-// avg = the group's throughput (its tokens over its active time); min / max = its slowest and fastest
-// (session, model) pair. A missing figure is a dash, never a zero.
+// avg = the mean of the group's (session, model) pair speeds (min <= avg <= max); min / max = its slowest and
+// fastest pair. A missing figure is a dash, never a zero.
 export function speedHtml(u, tab, ui) {
   const isOpen = (ui.open?.has('speed') ?? true);
   const r = speedRows(u, tab);
