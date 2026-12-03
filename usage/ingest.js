@@ -21,6 +21,7 @@ import { parseManagerLine } from './manager-parse.js';
 import { createSessionHistory } from '../session-history.js';
 import { buildScorecard, langfuseScoreEvents, scorecardTraceId, foldRuns } from '../scorecard.js';
 import { createLoopScanner } from './loops.js';
+import { createRoundTripScanner } from './tool-round-trips.js';
 import { buildWaste, burnVsLimit, wasteLine, readLimits, foldAccounts } from './waste.js';
 import { buildSpeed, appendSpeedLog, speedLogRecord } from './speed.js';
 import { accountOfPid } from '../claude-accounts.js';
@@ -851,6 +852,19 @@ export function createIngester(cfg, hooks = {}) {
     return loopCache.map((l) => ({ ...l, label: label.get(l.session) || l.session.slice(0, 8) }));
   }
 
+  // Tool round trips per session (the batching measure, session-minimax review 2026-12-03): one tool call is one
+  // full-context round trip, so a turn that issues three calls in parallel reads the context once instead of three.
+  // Scanned from the MiniMax session files, at most every 10 minutes like the loop scan.
+  let rtScan = null, rtAt = 0, rtCache = [];
+  async function roundTripsNow(records) {
+    if (cfg.roundTripsOff) return [];
+    if (!rtScan) rtScan = createRoundTripScanner({ now: cfg.now });
+    if (cfg.now() - rtAt > 10 * 60e3 || !rtAt) { rtCache = await rtScan(); rtAt = cfg.now(); }
+    const label = new Map();
+    for (const r of records) if (r.agent === 'minimax' && r.label) label.set(r.session, r.label);
+    return rtCache.map((x) => ({ ...x, label: label.get(x.session) || x.session.slice(0, 8) }));
+  }
+
   const writer = cfg.writer || writerStamp({ cwd: join(HERE, '..') });   // stamped at start: the code this process runs
   async function summary() {
     if (!state) await init(false);
@@ -862,6 +876,7 @@ export function createIngester(cfg, hooks = {}) {
       s.waste = w; s.perAccount = w.perAccount;
       s.burn = burnVsLimit(await readLimits(cfg.stateDir, fs, join), w.hourly, now);
       s.loops = await loopsNow(records);
+      s.toolRoundTrips = await roundTripsNow(records);
       s.wasteLine = wasteLine(w, s.loops);
       // the waste detectors feed the outlier list: the usage view marks these sessions
       const seen = new Set(s.outliers.map((o) => o.id));

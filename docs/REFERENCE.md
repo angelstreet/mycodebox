@@ -2192,6 +2192,15 @@ The budget never forces a park. The watcher runs on the usage tick (30 s). manag
 default: Claude and Codex have their own money budgets (`api-credit.js`), and 23 Claude sessions passed 60M tokens in the 7 days
 to 2026-12-03. Tests: `test/token-budget.test.js`.
 
+**Tool round trips (`usage/tool-round-trips.js`).** One tool call is one full-context round trip: the whole conversation is
+sent again for every call. The metric counts, per MiniMax session, the assistant messages that carry tool calls and how many
+calls each carried; a session where more than 60% of the turns issued a single call is a finding (`single-call-turns`, with the
+calls a batched turn would have saved). The scan reads the runtime's session files, like `usage/loops.js` reads the Claude
+transcripts, at most every 10 minutes; the summary carries it as `toolRoundTrips` and the Usage view shows it under "Tool round
+trips". The AGENTS.md rule (2026-12-03) tells the sessions to batch the calls of one step; this is the measurement that shows
+whether they do. Measured on the transcripts of 7 days: 86% of the turns that carried tool calls issued exactly one (6025 of
+7000), although the runtime runs several in a single message when asked. Tests: `test/tool-round-trips.test.js`.
+
 **The runtime's own log (`scripts/disk-cleanup.js`).** Two steps for `~/.minimax/v2/sqlite/runtime-state.sqlite`: the
 write-ahead log checkpoint (`PRAGMA wal_checkpoint(TRUNCATE)` — deletes nothing, answers busy instead of waiting when a reader
 holds it) and a history retention that counts the rows older than 30 days and reports what it would reclaim. The policy
