@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createIntegrationLane, isCloudRequest, sandboxCmd, sandboxWorks } from '../integration-lane.js';
+import { spawnSync } from 'node:child_process';
+import { createIntegrationLane, isCloudRequest, pythonUserSite, sandboxCmd, sandboxWorks } from '../integration-lane.js';
 import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -73,6 +74,18 @@ test('sandboxCmd: home and /tmp hidden, net off unless asked, worktree writable,
   for (const x of ["'--unshare-net'", "'--tmpfs' '/home'", "'--tmpfs' '/tmp'", "'--bind' '/w' '/w'", "'--ro-bind' '/n' '/n'", "'--ro-bind' '/g' '/g'", "'HOME' '/s/h'", "'--chdir' '/w'"]) assert.ok(c.includes(x), x);
   assert.ok(!sandboxCmd('x', { cwd: '/w', home: '/h', net: true }).includes('--unshare-net'));
   assert.ok(!c.includes('--unshare-pid'), 'host pids: test-run.js tickets stay valid');
+});
+
+test('sandboxCmd: the python user site is bound read-only and on PYTHONPATH (pytest 9 / pluggy 1.6 for tests/conftest.py)', () => {
+  const c = sandboxCmd('python3 -m pytest', { cwd: '/w', home: '/s/h', pySite: '/u/site' });
+  for (const x of ["'--ro-bind' '/u/site' '/u/site'", "'PYTHONPATH' '/u/site'"]) assert.ok(c.includes(x), x);
+  assert.ok(!sandboxCmd('x', { cwd: '/w', home: '/h' }).includes('PYTHONPATH'));
+});
+
+test('sandboxed python3 imports the user-site pytest, not the system one (hookimpl wrapper=True needs pluggy >= 1.2)', { skip: !sandboxWorks() || !pythonUserSite() }, () => {
+  const out = spawnSync('sh', ['-c', sandboxCmd(`python3 -c "import pluggy;print(pluggy.__version__)"`, { cwd: '/', home: '/tmp/h', pySite: pythonUserSite() })], { encoding: 'utf8' });
+  const [maj, min] = out.stdout.trim().split('.').map(Number);
+  assert.ok(maj > 1 || min >= 2, out.stdout + out.stderr);
 });
 
 test('a Mac branch is not gated', async () => {
