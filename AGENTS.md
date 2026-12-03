@@ -146,7 +146,8 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   your branch (owner-triaged 2026-11-30: a 54 min fix spent about 45 min waiting on such runs). A branch the lane returns on a
   failing test: run that file, fix, request again. The full suite (`npm run test:full`) runs once a day on main as a daily
   check; do not run it yourself. In a fresh worktree run `npm ci` first: without `node_modules` the
-  server tests fail on "Cannot find package 'ws'", which reads like a real failure.
+  server tests fail on "Cannot find package 'ws'", which reads like a real failure (they stop at once with "server crashed at
+  start ... run `npm ci`", not after a 60 s timeout).
   A change under `claude-plugin/<name>/` with its own `*.test.ts`: also run `claude plugin test claude-plugin/<name>`.
   Naming test files skips the plugin tests; the lane runs them ([REFERENCE](docs/REFERENCE.md), "Plugin tests").
   Never symlink `node_modules` from another checkout: `npm ci` empties the link's target (2026-11-28, it crash-looped the live
