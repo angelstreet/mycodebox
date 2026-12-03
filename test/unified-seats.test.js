@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import {
   SEAT_IDS, normalizeUnified, buildRegistry, validateMove, moveOptions, capabilityTable,
-  resolveLaunch, createUnifiedSeats, seatForAccount, transitionFor, buildGatewayLaunchCommand,
+  resolveLaunch, createUnifiedSeats, seatForAccount, seatForCommittedMove, transitionFor, buildGatewayLaunchCommand,
 } from '../unified-seats.js';
 
 const NOW = 1_800_000_000_000;
@@ -138,6 +138,17 @@ test('createUnifiedSeats reads the state file and defaults off when it is missin
   assert.equal(seats.registry().featureEnabled, false);
   assert.equal(seatForAccount(seats.registry(), 'team1'), 'claude:seat-b');
   assert.equal(seats.launch('claude:seat-b').account, 'team1');
+});
+
+test('a live gateway seat is recovered only from its committed move and matching process identity', () => {
+  const reg = buildRegistry({ config: { enabled: true, seats: {
+    'codex:main': { enabled: true, mode: 'gateway', executor: 'claude-code-proxy', provider: 'codex', billing: 'subscription', baseUrl: 'http://127.0.0.1:18765', models: ['gpt-6-sol'], credentialRef: 'env:PROXY' },
+  } }, proxyHealthy: true, credentialPresent: () => true });
+  const move = { state: 'committed', request: { to: 'codex:main', model: 'gpt-6-sol' }, verified: { processId: 321, model: 'gpt-6-sol' } };
+  assert.equal(seatForCommittedMove(reg, { move, processId: 321, model: 'gpt-6-sol' }), 'codex:main');
+  assert.equal(seatForCommittedMove(reg, { move, processId: 322, model: 'gpt-6-sol' }), null, 'a restarted/replaced process is not attributed to the old move');
+  assert.equal(seatForCommittedMove(reg, { move, processId: 321, model: 'other-model' }), null, 'a model changed outside the move is not attributed to the old seat');
+  assert.equal(seatForCommittedMove(reg, { move: { ...move, state: 'failed' }, processId: 321, model: 'gpt-6-sol' }), null);
 });
 
 test('a claude-code-proxy seat is ready only while the bridge is healthy, and launches Claude at it', () => {
