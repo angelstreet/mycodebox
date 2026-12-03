@@ -35,10 +35,10 @@ const FAKE_QUOTA = {
           { name: '5h', usedPercent: 0, resetsAt: Math.floor((Date.now() + 3 * 3600000) / 1000) },
           { name: 'week', usedPercent: 42, resetsAt: Math.floor((Date.now() + 4 * 86400000) / 1000) }] },
       ] },
-    { plan: 'codex', label: 'Example Codex plan', price: '20 EUR/month (Example Plus)', source: 'example source', at: Date.now(), windows: [
+    { plan: 'codex', label: 'Example Codex plan', price: '20 EUR/month (Example Plus)', source: 'example codex source', at: Date.now(), windows: [
       { name: '5h', usedPercent: 10, resetsAt: Math.floor((Date.now() + 5 * 3600000) / 1000) },
       { name: 'week', usedPercent: 16, resetsAt: Math.floor((Date.now() + 6 * 86400000) / 1000) }] },
-    { plan: 'minimax', label: 'Example MiniMax plan', price: '40 EUR/month (Example Plan)', source: 'example source', at: Date.now(), windows: [
+    { plan: 'minimax', label: 'Example MiniMax plan', price: '40 EUR/month (Example Plan)', source: 'example minimax source', at: Date.now(), windows: [
       { name: '5h', usedPercent: 61, resetsAt: Math.floor((Date.now() + 1 * 3600000) / 1000) },
       { name: 'week', usedPercent: null, unlimited: true }] },
   ],
@@ -77,6 +77,17 @@ body{ overflow:auto; height:auto; }
   <div class="sheet-body">${body}</div>
   <div class="sheet-foot"><button class="sbtn">refresh</button><span class="grow"></span><button class="sbtn">close</button></div>
 </div></div></div>
+<script>
+// the provider header folds its section, exactly as the dashboard does (public/app.js): the page is static, but it must
+// show the behaviour, not only the picture of it
+document.querySelector('.sheet-body').addEventListener('click', (e) => {
+  const head = e.target.closest('.qsprov-h');
+  if (!head) return;
+  const sec = head.closest('.qsprov');
+  const folded = sec.classList.toggle('collapsed');
+  head.querySelector('.qsprov-t')?.setAttribute('aria-expanded', String(!folded));
+});
+</script>
 </body>
 </html>
 `;

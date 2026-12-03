@@ -45,6 +45,16 @@ def main():
         checks['api_groups'] = page.eval_on_selector_all('.qstag.api', 'els => els.map(e => e.textContent.trim())')
         checks['api_money'] = page.eval_on_selector_all('.qsg .qsrow-p', "els => els.map(e => e.textContent.trim()).filter(t => t.includes('$'))")
         checks['subscription_percent'] = page.eval_on_selector_all('.qsg .qsrow-p', "els => els.map(e => e.textContent.trim()).filter(t => t.endsWith('%'))")
+        checks['bars'] = page.eval_on_selector_all('.qsrow .qbar', 'els => els.length')
+        # each provider folds away: the name is a button, and clicking it hides that provider's rows
+        page.click('.qsprov .qsprov-t')
+        page.wait_for_timeout(200)
+        checks['fold'] = {
+            'expanded_after_click': page.get_attribute('.qsprov .qsprov-t', 'aria-expanded'),
+            'folded_body_display': page.eval_on_selector('.qsprov .qsb', 'e => getComputedStyle(e).display'),
+            'other_body_display': page.eval_on_selector('.qsprov[data-p="openai"] .qsb', 'e => getComputedStyle(e).display') if page.query_selector('.qsprov[data-p="openai"]') else 'n/a',
+        }
+        page.screenshot(path=args.out, full_page=True)
         checks['body'] = page.inner_text('.sheet.quota-sheet .sheet-body')
 
     problems = []
@@ -62,6 +72,15 @@ def main():
         problems.append('no dollar amount in the API group')
     if not checks['subscription_percent']:
         problems.append('no percentage in a Subscription group')
+    if checks['bars']:
+        problems.append(f"{checks['bars']} bars are drawn (the row is the value itself)")
+    fold = checks['fold']
+    if fold['expanded_after_click'] != 'false':
+        problems.append('a provider does not fold when its name is clicked')
+    if fold['folded_body_display'] != 'none':
+        problems.append('a folded provider still shows its rows')
+    if fold['other_body_display'] not in ('block', 'n/a'):
+        problems.append('folding one provider folded another')
     checks['problems'] = problems
     checks['blocked_writes'] = len(c.blocked)
     checks['page_errors'] = c.errors
