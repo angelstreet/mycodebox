@@ -1,6 +1,6 @@
 # TASK-285 — Token speed per provider and per model: min, max, average, stored and logged
 
-Status: implemented, 2026-12-03. Owner request: "I need somewhere to have min max average token speed per provider models;
+Status: implemented, 2026-12-03; metric replaced the same day by the per-call output speed (section 6). Owner request: "I need somewhere to have min max average token speed per provider models;
 we need to store those data and log them".
 
 ## 1. Goal and completion contract
@@ -60,3 +60,18 @@ appear within a minute. Before that the view says the tailer needs a restart.
 `test/usage.test.js`, `test/usageview.test.js`, `test/usage-memory.test.js`, `test/usage-waste.test.js`,
 `test/usage-loops.test.js`, `test/usage-code-version.test.js`, `test/usage-attribution.test.js`, `test/history-ui.test.js`.
 `scripts/ui-overflow-check.js` covers the new section at 390 px.
+
+## 6. Replaced: per-call output speed (2026-12-03)
+
+The first metric (all tokens over active time) was not a speed: about 98 % of the counted tokens were cache reads, so it
+showed "2.8k avg, 24k max tok/s". Owner: "drop it i want speed". It is now the output tokens of one API call over that
+call's time (request start to last token), per provider and per model: median, slow (p10), fast (p90), pooled average,
+plus a per-day history. The full description, with how each agent's call ends are found, is in `docs/REFERENCE.md`
+→ "Output speed". The ledger records gain `gen_start` / `gen_ms`; old records have none, so the figures start at the deploy.
+
+Measured on the last day of transcripts (dry run): Claude median 107 tok/s (Opus 5.5 101, Sonnet 5.5 119), OpenCode 95,
+MiniMax 76, Codex 33. Coverage: Claude, Codex and OpenCode > 99 % of calls; MiniMax ~57 % (a call that ends the turn, or
+whose tool is still running at poll time, has no end).
+
+Tests: `test/usage-speed.test.js` (rewritten), `test/usage-attribution.test.js` (the OpenCode `part` statement reads one
+scalar, never text or a credential table); `scripts/ui-overflow-check.js` carries the new shape (13 views fit 390 px).

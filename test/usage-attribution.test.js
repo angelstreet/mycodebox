@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createIngester, defaults, OPENCODE_SQL, normalizeMinimaxModel } from '../usage/ingest.js';
+import { createIngester, defaults, OPENCODE_SQL, OPENCODE_TOOL_SQL, normalizeMinimaxModel } from '../usage/ingest.js';
 import { tmp } from './helpers-tmp.js';
 
 const NOW = Date.parse('2026-10-03T12:00:00Z');
@@ -114,6 +114,11 @@ test('opencode SQL reads only the message table', () => {
   assert.deepEqual(tables, ['message']);
   assert.ok(!/\bdata\s*(,|FROM)|SELECT\s+\*/i.test(OPENCODE_SQL.replace(/json_extract\(data[^)]*\)/g, '')), 'raw data column is never selected');
   assert.ok(!/account|credential/i.test(OPENCODE_SQL));
+  // token speed: the second statement reads one scalar of the part table, never its text
+  const tt = [...OPENCODE_TOOL_SQL.matchAll(/\b(?:FROM|JOIN)\s+(\w+)/gi)].map((m) => m[1]);
+  assert.deepEqual(tt, ['part']);
+  assert.ok(!/\bdata\s*(,|FROM)|SELECT\s+\*/i.test(OPENCODE_TOOL_SQL.replace(/json_extract\(data[^)]*\)/g, '')), 'raw data column is never selected');
+  assert.ok(!/account|credential/i.test(OPENCODE_TOOL_SQL));
 });
 
 test('label: short-lived session keeps its own name from session-history (claude, tmux gone)', async () => {
