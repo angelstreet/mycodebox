@@ -4703,6 +4703,7 @@ async function openUsagePage() {
       selDay: null,
       f: { agent: '', project: '', q: '' },
       openAgents: new Set(),
+      open: new Set(lsGet('ghosty.usageOpen', ['models', 'providers', 'projects', 'quota'])),
     };
     let tab = lsGet('ghosty.usageTab', 'today') === '14d' ? '14d' : 'today';
     const v = { usage: null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false };
@@ -4710,6 +4711,8 @@ async function openUsagePage() {
     const live = (name) => !!state.status?.[name];
     const rows = () => (v.usage ? sessionRows(v.usage, tab) : []);
     const sortRows = (rs) => rs.sort((x, y) => (!!y.outlier - !!x.outlier) || (y.tokens - x.tokens));
+
+    const saveOpen = () => lsSet('ghosty.usageOpen', [...ui.open]);
 
     const fillOptions = () => {
       const rs = rows();
@@ -4743,6 +4746,8 @@ async function openUsagePage() {
     };
 
     body.addEventListener('click', (e) => {
+      const s = e.target.closest('[data-section]');
+      if (s) { const k = s.dataset.section; if (!ui.open.delete(k)) ui.open.add(k); saveOpen(); paint(); return; }
       const t = e.target.closest('[data-tab]');
       if (t) { tab = t.dataset.tab; lsSet('ghosty.usageTab', tab); ui.selDay = null; paint(); return; }
       const vw = e.target.closest('[data-view]');
