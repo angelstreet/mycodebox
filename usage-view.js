@@ -32,16 +32,21 @@ export function createUsage({ file, ttlMs = 30000, now = () => Date.now() } = {}
         totalCost: u.totalCost, totalTokens: u.totalTokens, windowDays: u.windowDays, outlier: u.outlier,
       };
     },
-    // /api/usage body: the summary plus the live sessions' entries ({ today, days[14] }); null without a file
-    async body(liveNames = []) {
+    // /api/usage body: the summary plus the live sessions' entries ({ today, days[14] }); null without a file.
+    // `since` is the version the caller already holds: when nothing changed (the summary is rewritten every minute,
+    // the payload is ~2 MB), the answer is { unchanged: true } and the route sends no data at all
+    // (owner 2026-12-03: "ensure that we cache those info to not reload refresh and fetch all time").
+    async body(liveNames = [], since = null) {
       const summary = await this.get();
       if (!summary) return null;
+      const version = `${summary.generatedAt || ''}|${(liveNames || []).join(',')}`;
+      if (since && since === version) return { unchanged: true, version };
       const sessions = {};
       for (const n of liveNames) {
         const u = index.get(n);
         if (u) sessions[n] = { ...u, days: sessionDays(summary, n, 14, now()) };
       }
-      return { ...summary, sessions };
+      return { ...summary, sessions, version };
     },
     invalidate() { at = 0; },
   };

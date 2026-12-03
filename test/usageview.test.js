@@ -178,6 +178,20 @@ test('createUsage: missing file -> null / null body (404-safe); present file is 
   assert.ok(await u.body(['busy']));
 });
 
+test('createUsage: the body carries a version, and the caller that holds it gets "unchanged" (no data)', async () => {
+  const dir = tmp('gv-');
+  const file = join(dir, 'usage-summary.json');
+  writeFileSync(file, JSON.stringify(summary));
+  const u = createUsage({ file, now: () => NOW });
+  const b = await u.body(['busy']);
+  assert.equal(b.version, '2026-10-03T11:59:00.000Z|busy', 'the version covers the summary and the live sessions');
+  const same = await u.body(['busy'], b.version);
+  assert.equal(same.unchanged, true, 'nothing changed: the answer carries no data at all');
+  const moved = await u.body(['busy', 'new'], b.version);
+  assert.equal(moved.unchanged, undefined, 'a new live session changes the version: the data is sent again');
+  rmSync(file);
+});
+
  test('session token warning thresholds use the raw displayed total, including today fallback', () => {
   for (const [totalTokens, level] of [[9_999_999, 'normal'], [10_000_000, 'high'], [49_999_999, 'high'], [50_000_000, 'critical'], [2_200_000_000, 'critical']]) {
     const chip = sessionTokenChip({totalTokens});

@@ -2288,12 +2288,23 @@ is left out. Records written before 2026-12-03 have no `gen_ms`, so the figures 
 - **The Tokens tab** (owner 2026-12-03: "lets rename Over time token / for the grah dont stack / lets have a second graph with
   average token speed so that e haev volume and speed per provider/models"): the tab that read "Over time" now reads **Tokens**
   and carries two charts — **Token volume** (the tokens of every day, one bar per series per day from the same baseline, never
-  stacked) and **Output speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
+  stacked) and **Token speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
   both share the selected day and its panel. The volume split also offers project and agent.
+- **The Tokens tab layout** (owner 2026-12-03: "quickly to save space Token volume - badges to select model project agent in same
+  line / then put in column both sections overtime and speeed side by side / rename to Token Speed to be coherent with token
+  volume / ensure that we cache those info to not reload refresh and fetch all time"): the split badges (provider / model / project /
+  agent) and the range badges (7d / 14d) sit on **one line**; the two sections stand **side by side in two columns**
+  (`.uv-cols`, one column under 900 px); the speed section reads **Token speed**, coherent with **Token volume**.
+- **The usage payload is cached** (owner 2026-12-03: "ensure that we cache those info to not reload refresh and fetch all time"):
+  the server answers `GET /api/usage?since=<version>` with **304** (no body) when nothing changed — the version is the summary's
+  `generatedAt` plus the live session names; the page keeps the payload it has (`public/usage-view.js`: `cachedUsage`, `cacheUsage`,
+  `clearUsageCache`, `NOT_MODIFIED`), paints it right away, asks the server conditionally, and polls once a minute (the summary is
+  rewritten every minute).
 - **Code**: `usage/speed.js` (`buildSpeed`, `callOf`, pure; `appendSpeedLog`), `usage/ingest.js` (the readers set
   `gen_start` / `gen_ms`; `minimaxEnds`, `openCodeGenMs`; `buildSummary` → `speed`), `public/usage.js` (`speedRows`, `speedByDay`),
-  `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`), `public/app.js` (the classic sheet).
-  Tests: `test/usage-speed.test.js`, `test/usage-view.test.js`.
+  `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`, the page cache), `usage-view.js` (server side: `body` and its
+  `version` / `unchanged`), `public/app.js` (the classic sheet, the conditional fetch and the poll).
+  Tests: `test/usage-speed.test.js`, `test/usage-view.test.js`, `test/usageview.test.js`.
 
 The block is written by the tailer, so after a deploy that touches `usage/` the `ghosty-usage` unit restarts
 (`restart-check.js`) and the numbers are there within a minute. A summary without the block (an older tailer) shows

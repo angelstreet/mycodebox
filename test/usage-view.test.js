@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, volumeHtml, speedTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds } from '../public/usage-view.js';
+import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, volumeHtml, speedTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds, cacheUsage, clearUsageCache, NOT_MODIFIED } from '../public/usage-view.js';
 
 // The page renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
 const NOW = Date.now();
@@ -194,7 +194,7 @@ test('output speed: the average tok/s of every day, per provider or model', () =
     [day(0)]: { byAgent: { claude: { calls: 2, tokens: 900, genMs: 10000, avg: 90 } }, byModel: { 'claude-opus-5': { calls: 2, tokens: 900, genMs: 10000, avg: 90 } }, overall: { calls: 2, tokens: 900, genMs: 10000, avg: 90 } },
   } } });
   const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
-  assert.match(h, /Output speed/);
+  assert.match(h, /Token speed/);
   assert.match(h, /uv-gbars/);
   assert.match(h, /Anthropic/, 'the provider is the series');
   assert.match(h, /90/, 'the average speed of the day');
@@ -206,7 +206,7 @@ test('output speed: the average tok/s of every day, per provider or model', () =
   const noVolume = speedTimeHtml(usage({ perDayModel: null, speed: { unit: 'tok/s', minOutput: 50, perDay: {
     [day(0)]: { overall: { calls: 2, tokens: 900, genMs: 10000, avg: 90 }, byAgent: { claude: { calls: 2, tokens: 900, genMs: 10000, avg: 90 } } },
   } } }), '14d', ui(), []);
-  assert.match(noVolume, /Output speed/);
+  assert.match(noVolume, /Token speed/);
   assert.match(noVolume, /Anthropic/);
   // a rate is a rate: 1500 tok/s is never shortened to "2k"
   const fast = speedTimeHtml(usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
@@ -364,4 +364,39 @@ test('loadFeeds: no usage summary still marks the page loaded', async () => {
   const v = {}; let n = 0;
   await loadFeeds(async (u) => { if (u === '/api/usage') throw new Error('404'); return null; }, v, () => n++);
   assert.equal(v.usage, null); assert.equal(v.loaded, true); assert.ok(n >= 1);
+});
+
+test('the Tokens tab: the two charts side by side, the badges on one line', () => {
+  const u = usage({ speed: { unit: 'tok/s', minOutput: 50, perDay: {
+    [day(0)]: { overall: { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 }, byAgent: { claude: { calls: 1, tokens: 1000, genMs: 1000, avg: 1000 } } },
+  } } });
+  const h = pageHtml({ usage: u, tab: '14d', ui: ui({ view: 'time', dim: 'provider' }), rows: [row()], live: () => false });
+  assert.match(h, /uv-cols/, 'the two sections sit in columns');
+  assert.match(h, /Token volume/);
+  assert.match(h, /Token speed/, 'the speed section is named after the volume one');
+  assert.doesNotMatch(h, /Output speed/, 'the old name is gone from the Tokens tab');
+  // the range badges follow the split badges, on the same line (no spacer pushing them to the far right)
+  assert.match(h, /data-dim="agent">agent<\/button><button class="uv-chip[^"]*" data-range="7"/);
+  assert.doesNotMatch(h, /<span class="grow"><\/span><button class="uv-chip" data-range/);
+});
+
+test('the page keeps the usage payload: it paints what it has and asks the server conditionally', async () => {
+  const data = { today: { total: { cost: 1 } }, version: 'v-1' };
+  cacheUsage(data, 'v-1');
+  const v = {}, seen = [], asked = [];
+  let release;
+  const getJson = (url) => {
+    asked.push(url);
+    return url.startsWith('/api/usage') ? new Promise((r) => { release = r; }) : Promise.resolve(null);
+  };
+  const paint = () => seen.push(v.usage);
+  const done = loadFeeds(getJson, v, paint);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(v.usage, data, 'the cached numbers are on the page before the fetch answers');
+  assert.ok(seen.length >= 1, 'it painted without waiting');
+  assert.match(asked[0], /^\/api\/usage\?since=/, 'the refresh is conditional: it asks for what it does not have');
+  release(NOT_MODIFIED);
+  await done;
+  assert.equal(v.usage, data, 'a 304 keeps the numbers it has');
+  clearUsageCache();
 });

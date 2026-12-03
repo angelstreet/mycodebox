@@ -4805,9 +4805,12 @@ async function handleHttp(req, res) {
     catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message }); }
   }
   if (req.method === 'GET' && p === '/api/usage') {
-    const b = await usage.body(Object.keys((latest || lastPolled)?.status || {}));
-    if (b?.writer) b.writer = { ...b.writer, behind: await usageBehind(b.writer.sha) };   // tailer runs older usage code (usage/code-version.js)
-    return b ? json(res, 200, { ...b, minimax: minimaxMeter.snapshot(), advisories: await advisoryLastFired() }) : json(res, 404, { error: 'no usage summary yet' });
+    const b = await usage.body(Object.keys((latest || lastPolled)?.status || {}), url.searchParams.get('since'));
+    if (!b) return json(res, 404, { error: 'no usage summary yet' });
+    // the caller already holds this version: nothing changed, so no data is sent (the payload is ~2 MB)
+    if (b.unchanged) { res.writeHead(304, { 'x-usage-version': b.version, 'cache-control': 'no-store' }); return res.end(); }
+    if (b.writer) b.writer = { ...b.writer, behind: await usageBehind(b.writer.sha) };   // tailer runs older usage code (usage/code-version.js)
+    return json(res, 200, { ...b, minimax: minimaxMeter.snapshot(), advisories: await advisoryLastFired() });
   }
   if (req.method === 'GET' && p === '/api/deploys') return json(res, 200, deployRunner.snapshot());
   const dm = p.match(/^\/api\/deploys\/([0-9a-f]+)\/(approve|cancel|log)$/);
