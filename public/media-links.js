@@ -24,6 +24,12 @@ export const isAbsPath = (p) => /^(?:~\/|\/)/.test(String(p || ''));
 // session: the tmux session a relative path belongs to
 export function fileUrl(path, session = '') {
   let p = String(path || '');
+  if (String(session).startsWith('cloud:')) {
+    try { p = decodeURIComponent(p); } catch {}
+    const absolute = p.startsWith('/');
+    return '/cloud-files/' + encodeURIComponent(session) + (absolute ? '/absolute/' : '/relative/')
+      + p.replace(absolute ? /^\// : /^\.\//, '').split('/').map(encodeURIComponent).join('/');
+  }
   if (!isAbsPath(p)) {
     if (!session) return '';
     return '/files-in/' + encodeURIComponent(session) + '/' + p.replace(/^\.\//, '').split('/').map(encodeURIComponent).join('/');

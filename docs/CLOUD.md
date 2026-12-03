@@ -202,6 +202,16 @@ for anyone signed in to another of the logins).
 - **Card chips.** The line under a cloud card's input box ends with `login <name>` (the Claude login running it; on a phone that line is hidden, like for every session), and attaching a picture while a cloud card is the
   target shows a note that it is shrunk to about 8 KB (`public/cloud-note.js`). Larger pictures: options in `cloud-pictures-design.md`, none chosen.
 - **Remove** takes the card off this dashboard only; the session stays on the Claude account.
+- **Files shared back to codebox.** Use `SendUserFile` for every file linked in a reply, and share it again after changing it. Codebox
+  reads successful share results from the conversation and downloads the exact files through the owning login, including screenshots
+  and files edited by shell commands. Copies stay outside git in `<state>/cloud-files/<session id>/`, with private directory/file modes.
+  Pictures open in the reader, HTML/PDF/video links open a new tab, and shared text/code opens in the file panel. Relative paths resolve
+  only among that session's shares; an ambiguous bare name needs its full path. Share an HTML page's CSS, scripts and images too, keeping
+  their relative paths: relative links redirect to the page's full cloud path so assets resolve beside it. HTML and SVG have the same
+  sandbox as local mockups. Up to 200 supported media/page/text files and 50 MB per session are copied; hidden paths and secret-looking
+  names are refused. Unshared files and failed transfers show an error, never a file from codebox's local filesystem. Reopen the file
+  to retry a failed copy; a newer failed share does not serve the old bytes. Copies survive dashboard restarts; cloud cards still follow
+  the seven-day listing window above. No public upload, repository commit, new credential or network access into codebox is needed.
 - **Harness rules do not apply.** The done check, the manager, the send queue and the NEEDS YOU triage do not read or type into cloud cards.
 
 Also listed: the **Cloud** view (More menu > Cloud, `/?cloud=1`: each session started with `cloud-start`, its task, its hand-off integration,

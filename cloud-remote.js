@@ -14,6 +14,7 @@ import { readCloudSessions } from './cloud-sessions.js';
 import { envFor } from './claude-accounts.js';
 import { titleSlug } from './remote-stops.js';
 import { needsManagerText, managerSilent, silentReason } from './manager-silent.js';
+import { createCloudFiles } from './cloud-files.js';
 
 export const PREFIX = 'cloud:';
 export const HIDDEN_FILE = 'cloud-hidden.json';
@@ -71,6 +72,8 @@ export function sendWithCli({ id, text, account, bin = process.env.CLAUDE_BIN ||
 }
 
 export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send = sendWithCli, token = readToken, now = Date.now, log = console.error, onNeedsManager = () => {} }) {
+  const files = createCloudFiles({ stateDir });
+  const fileAuth = (i) => ({ bearer: token(i.account.configDir, now()), fetchImpl });
   let items = new Map();         // name -> item (+ account)
   let listAt = 0, listing = null;
   const perAccount = new Map();  // account id -> last good items: a failed or signed-out account keeps its cards
@@ -196,14 +199,15 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
     if (c.jsonl !== null && c.key === key && !(live && now() - c.at > CONVO_MS)) return c;
     if (!c.busy) {
       c.busy = (async () => {
-        const lines = [];
+        const lines = [], records = [];
         let cursor = '';
         for (let n = 0; n < PAGES; n++) {
           const j = await get(i.account, `/${i.id}/teleport-events?limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-          for (const e of j.data || []) if (e?.payload) lines.push(JSON.stringify(e.payload));
+          for (const e of j.data || []) if (e?.payload) { lines.push(JSON.stringify(e.payload)); records.push(e.payload); }
           if (!(cursor = j.next_cursor)) break;
         }
-        c.jsonl = lines.join('\n'); c.text = renderConversation(c.jsonl); c.key = key; c.at = now();
+        c.jsonl = lines.join('\n'); c.text = renderConversation(c.jsonl); c.key = key; c.at = now(); c.records = records;
+        c.copies = files.sync(i.id, records, fileAuth(i)).catch(() => { log('[cloud] shared files could not be stored'); });
       })().finally(() => { c.busy = null; });
     }
     try { await c.busy; } catch (e) { if (c.jsonl === null) throw e; log(`[cloud] conversation: ${String(e.message).slice(0, 120)}`); }   // keep the last good text
@@ -212,6 +216,12 @@ export function createCloudRemote({ stateDir, accounts, fetchImpl = fetch, send 
 
   return {
     owns, refresh, rows, records,
+    async file(name, path, { text = false, base = '' } = {}) {
+      const i = await need(name), c = await records(name);
+      await c.copies;
+      await files.sync(i.id, c.records || [], fileAuth(i));
+      return text ? files.readText(i.id, path, base) : files.resolveFile(i.id, path, base);
+    },
     names: () => [...items.keys()],
     async transcript(name, maxChars = 0) {
       const { text } = await records(name);

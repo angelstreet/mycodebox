@@ -93,7 +93,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   // Never cache the live data: API + WebSocket.
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/')) {
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws/') || url.pathname.startsWith('/cloud-files/')) {
     return; // passthrough
   }
   // Network-first for the app's own HTML / JS / CSS / SVG (every module, not just app.js) so updates roll out;

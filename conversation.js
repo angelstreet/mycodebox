@@ -54,7 +54,8 @@ export function renderRecord(o) {
       // a file sent to the owner (a picture, a mockup): one ![](path) line each, shown inline by the reader (media-links.js)
       if (b.name === 'SendUserFile' && Array.isArray(b.input?.files)) {
         const f = b.input.files.filter((x) => typeof x === 'string' && x.startsWith('/'));
-        if (f.length) out.push(f.map((x) => `![](${x.replace(/[()\s]/g, encodeURIComponent)})`).join('\n'));
+        if (f.length) out.push(f.map((x) => /\.(png|jpe?g|gif|webp|svg|html?|pdf|mp4|webm)$/i.test(x)
+          ? `![](${x.replace(/[()\s]/g, encodeURIComponent)})` : x).join('\n'));
       }
     }
   }

@@ -3305,6 +3305,18 @@ whose reply approves the plan around the question (round 9 `approvedAction`).
   it runs `claude -p --cloud <session_id>` with the text on stdin and no API key (502 with what `claude` said; no confirmation in 120 s is a
   failure). `DELETE /api/sessions/cloud:<label>?confirm=…&by=owner` and park add the id to `<state>/cloud-hidden.json`: hidden here, untouched
   on the account. `GHOSTY_CLOUD_CARDS=0` turns the cards off; they are always off under `node --test`.
+- **Cloud file copies** (`cloud-files.js`, `cloud-remote.js`, owner 2026-12-03): successful `SendUserFile` results tied to assistant tool calls
+  identify exact files to download with the owning login through `GET https://api.anthropic.com/api/oauth/files/<uuid>/content`.
+  Conversation refresh starts copying in the background; a file request awaits it and retries missing copies. The login is never stored,
+  logged or refreshed, and redirects are refused. Each session has a private manifest and hashed blobs under `<state>/cloud-files/<cse id>/`;
+  VM paths are manifest keys only. There are at most 200 paths and 50 MB per session, a streaming download cap, and a 30-second copy budget
+  per refresh; later file opens retry unfinished copies. A reshare replaces the same path's blob. Failed replacements never serve stale
+  bytes. Only supported page/media and file-panel text types with non-hidden, non-secret-looking paths are imported; storage symlinks are refused.
+  `GET /cloud-files/<encoded cloud:name>/absolute/<VM path without leading slash>` serves media/pages with `no-store`, `nosniff`, byte ranges
+  and `PAGE_CSP` for HTML/SVG. `/relative/<path>` resolves an unambiguous suffix and redirects to the absolute form, preserving relative assets.
+  `GET /api/file?s=cloud:<name>&p=<path>&b=<optional VM base folder>` reads shared text in the existing panel. Neither path falls back to
+  local host files. The service worker bypasses cloud copies; updated screenshots do not stay in its cache. Share all page assets with
+  `SendUserFile` too. Runbook and limits: [Cloud sessions](CLOUD.md#in-the-dashboard-owner-2026-12-01-never-redirected).
 - **Shared pages** (`pages.js`, `scripts/page`, owner 2026-11-28): claude.ai Artifacts and Claude Docs are private to the Claude account that made
   them (three logins), so agents publish pages here instead and the Artifact tool is off for the three logins (`"enableArtifact": false` in each
   `settings.json`). `page publish <file.html|file.md|folder> [--slug s] [--title t] [--asset f ...]` copies the page into

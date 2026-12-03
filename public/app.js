@@ -263,7 +263,7 @@ function stateOf(name) {
   return state.status[name]?.state || 'offline';
 }
 const isCloud = (n) => String(n).startsWith('cloud:');   // a session on an Anthropic VM (cloud-remote.js)
-const isElsewhere = (n) => isCloud(n) || String(n).startsWith('mac:');   // no terminal and no files on codebox: the card is the chat view
+const isElsewhere = (n) => isCloud(n) || String(n).startsWith('mac:');   // no terminal: the card is the chat view
 const prioOf = (n) => state.status[n]?.priority || DEFAULT_PRIORITY;
 const pausedOf = (n) => !!state.status[n]?.paused;
 // for the filters a paused session is simply 'paused' (not also working / idle / done), so the status chips split the sessions cleanly
@@ -3399,9 +3399,9 @@ function toolGroupHtml(group, open) {
   const key = escapeHtml(group[0].slice(0, 200));
   return `<details class="rd-tools" data-k="${key}"${open ? ' open' : ''}><summary>${group.length} command${group.length === 1 ? '' : 's'} \u00b7 ${escapeHtml(what)}</summary><pre>${escapeHtml(group.map((g) => g.slice(1, -1)).join('\n'))}</pre></details>`;
 }
-// file paths in the reply open the file panel (file-links.js / file-panel.js); a Mac session's files are not on codebox
-// web links first, so a path inside a URL stays part of it; a Mac session's files are not on codebox, its URLs still open
-const withFileLinks = (html, n) => { const h = linkUrls(html); return isElsewhere(n) ? h : linkFilePaths(h, n); };
+// File paths open the file panel, including private copies of cloud shares. Mac files are not on codebox.
+// Web links first, so a path inside a URL stays part of it.
+const withFileLinks = (html, n) => { const h = linkUrls(html); return isElsewhere(n) && !isCloud(n) ? h : linkFilePaths(h, n); };
 document.addEventListener('click', (e) => {
   const a = e.target.closest?.('a.rd-path');
   if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;   // ctrl / middle click: the link's new tab
@@ -3425,7 +3425,7 @@ function renderReply(text, ai = [], openTools = null, session = '') {
     const key = escapeHtml(raw.join(' ').slice(0, 200)), first = raw.find((x) => x.trim() && !/^\s*<\/?pasted_content\b[^>]*>\s*$/.test(x)) || '';
     return `<details class="rq ai rd-fold" data-k="${key}"${openTools?.has(raw.join(' ').slice(0, 200)) ? ' open' : ''}><summary><span class="rq-by">${label}</span><span class="rq-first">${inlineMd(first.length > 140 ? first.slice(0, 140) + '…' : first)}</span></summary>${para.join('<br>')}</details>`;
   };
-  const rel = !!session && !isElsewhere(session);   // relative paths resolve in a codebox session's folder (a Mac's files are not here)
+  const rel = !!session && (!isElsewhere(session) || isCloud(session));   // cloud paths resolve in its private file copies
   const seen = new Set();   // a picture is shown once per reply, however often its path is named
   const flushPara = () => { if (para.length) { out.push(para.prompt ? promptHtml() : `<p>${para.join('<br>')}</p>`); if (para.media) out.push(mediaRowHtml(para.media, seen, rel ? session : '')); para = []; } };
   const noteMedia = (l) => { const m = mediaPathsIn(l, { relative: rel }); if (m.length) (para.media ||= []).push(...m); };

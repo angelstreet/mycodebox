@@ -108,6 +108,7 @@ session writes.
 ## Cloud sessions (claude.ai/code, `claude --cloud`; owner 2026-11-28)
 
 `CLAUDE_CODE_REMOTE=true` means you run in an Anthropic-hosted VM, not on codebox. There: code only.
+- Share every file linked to the owner with `SendUserFile`, including relative assets used by HTML pages. Codebox downloads those exact shared files into private storage; VM paths alone and VM localhost links cannot transfer a file. Share it again after changing it. Never commit private deliverables to this public repository.
 - First run `bash scripts/cloud-setup.sh` (idempotent); test what you touch ("Working in the code").
 - No secrets, `.env`, state dir, tailnet, lab or production host; no deploy, lease, device run, DB, `integrate`, `found-bug`
   or ghosty API (none is reachable, and none may be made reachable).
