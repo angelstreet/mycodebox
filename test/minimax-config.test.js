@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 
 import { DEFAULT_CONTEXT_WINDOW, contextWindowConfig, readContextWindow, setContextWindow, createMinimaxConfig } from '../minimax-config.js';
+import { tmp } from './helpers-tmp.js';
 
 const CONFIG = `logLevel: info
 defaultModel: minimax/MiniMax-M3.1-Flash
@@ -56,7 +56,7 @@ test('pure: a config without the key gets one, and the file keeps its trailing n
 });
 
 test('the module writes the window to the runtime config and writes nothing when it is right', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mmcfg-'));
+  const dir = tmp('mmcfg-');
   const file = join(dir, 'config.yaml');
   writeFileSync(file, CONFIG);
   const cfg = createMinimaxConfig({ file, value: () => 200000 });
@@ -72,7 +72,7 @@ test('the module writes the window to the runtime config and writes nothing when
 });
 
 test('a missing config file is reported, not thrown', async () => {
-  const cfg = createMinimaxConfig({ file: join(mkdtempSync(join(tmpdir(), 'mmcfg-')), 'nope.yaml'), value: () => 200000 });
+  const cfg = createMinimaxConfig({ file: join(tmp('mmcfg-'), 'nope.yaml'), value: () => 200000 });
   const r = await cfg.ensure();
   assert.equal(r.ok, false); assert.match(r.error, /cannot read/);
 });

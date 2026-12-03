@@ -1,18 +1,19 @@
 // scripts/mcode-token.js: prints mcode's MiniMax login token for Claude Code's apiKeyHelper, refreshing through mcode.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readToken, usable } from '../scripts/mcode-token.js';
+import { tmp } from './helpers-tmp.js';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'mcode-token.js');
 const store = (token, expiresAtMs) => JSON.stringify({ schemaVersion: 1, records: { 'com.minimax.mcode.oauth.prod.en fake': { accessToken: token, expiresAtMs, tokenType: 'Bearer' } } });
 
 function setup(token, expiresAtMs) {
-  const dir = mkdtempSync(join(tmpdir(), 'mcode-token-'));
+  const dir = tmp('mcode-token-');
   const auth = join(dir, 'auth.json');
   writeFileSync(auth, store(token, expiresAtMs), { mode: 0o600 });
   // A fake mcode that "refreshes" by rewriting the store, and records that it ran.

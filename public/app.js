@@ -33,12 +33,13 @@ import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
 import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
 import { renderMd } from '/md.js';
+import { startDropdowns } from '/dropdown.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
 import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
-import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel } from '/state.js';
+import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
@@ -64,6 +65,7 @@ const $$ = (q) => Array.from(document.querySelectorAll(q));
 const phoneView = matchMedia('(max-width: 720px), (hover: none) and (pointer: coarse)');
 
 hydrateIcons();
+startDropdowns();   // every list is a dropdown that opens downwards (public/dropdown.js)
 wireCopyPrompt();
 wireReaderCopy({
   replyOf: (n) => state.replies.get(n)?.text || '',
@@ -388,15 +390,17 @@ function agentBadgeHtml(name, { model = true } = {}) {
   return `<span class="agent ${a}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${AGENT_LABEL[a] || a}</span>${acct}${m && model ? `<span class="agent-model"> · ${escapeHtml(m)}</span>` : ''}${reporterMarkHtml(name)}`;
 }
 // The left list's badge shows the model the session runs, not the CLI (owner 2026-12-03: with the unified seats every session
-// runs Claude Code, so the word "claude" says nothing). The provider's colour stays; the tooltip names the model, the CLI and the
-// account. A session whose model is not known yet keeps its CLI name.
+// runs Claude Code, so the word "claude" says nothing). The colour follows the model, not the CLI: a MiniMax model on the Claude
+// CLI wore the Claude orange, and the colour code says MiniMax is purple (owner 2026-12-03). The tooltip names the model, the CLI
+// and the account. A session whose model is not known yet keeps its CLI name.
 function sideBadgeHtml(name) {
   const a = agentOf(name);
   const st = state.status[name] || {};
   const label = listBadgeLabel(st.model, AGENT_LABEL[a] || a);
+  const p = modelProvider(st.model) || a;   // the model's provider keeps its colour
   const acctTip = acctLabelOf(name);
   const tip = [st.model, a, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
-  return `<span class="agent ${a}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(label)}</span>${reporterMarkHtml(name)}`;
+  return `<span class="agent ${p}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(label)}</span>${reporterMarkHtml(name)}`;
 }
 // Claude account rotation (claude-accounts.js): which account a Claude session runs on, shown once there is more than one.
 const claudeAccountsOf = () => state.quota?.plans?.find((p) => p.plan === 'claude')?.accounts || null;
@@ -4799,7 +4803,7 @@ function openUsage() {
     let tab = 'today', data = null;
     body.innerHTML = `<div class="utabs"><button class="sbtn on" data-tab="today">Today</button><button class="sbtn" data-tab="14d">14 days</button></div>
       <div class="uviews"><button data-view="overview">Overview</button><button data-view="time">Over time</button><button data-view="trend">Trending</button><button data-view="sessions">Sessions</button><button data-io-toggle>in + out only</button></div>
-      <div class="ufilters"><select data-f="agent" aria-label="Filter by agent"><option value="">all agents</option></select><select data-f="project" aria-label="Filter by project"><option value="">all projects</option></select><div class="ucombo"><button type="button" class="ucb" data-combo aria-label="Filter by session"><span class="ucl">all sessions</span></button><div class="ucpanel hidden"><input class="ucs" type="search" placeholder="search session…" aria-label="Search sessions"><div class="uclist"></div></div></div></div>
+      <div class="ufilters"><select data-dd data-f="agent" aria-label="Filter by agent"><option value="">all agents</option></select><select data-dd data-f="project" aria-label="Filter by project"><option value="">all projects</option></select><div class="ucombo"><button type="button" class="ucb" data-combo aria-label="Filter by session"><span class="ucl">all sessions</span></button><div class="ucpanel hidden"><input class="ucs" type="search" placeholder="search session…" aria-label="Search sessions"><div class="uclist"></div></div></div></div>
       <div class="ucontent"><div class="sheet-empty">loading…</div></div>`;
     const content = body.querySelector('.ucontent');
     const fillOptions = () => {

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { launchConfig, launchWarnings, managerCommand, managerTrimSettings, MANAGER_SKILLS, hasBypass } from '../launch-config.js';
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resumeCommand } from '../parking.js';
 import { makeTmpAsync } from '../scripts/tmp-mark.js';
+import { tmp } from './helpers-tmp.js';
 
 test('listener and create/manager/resume command defaults skip permission prompts (owner decision 2026-10-11)', () => {
   const { host, commands } = launchConfig({});
@@ -59,7 +59,7 @@ test('manager launch trim: tools, no MCP, settings file; MANAGER_TRIM=0 or an un
 });
 
 test('manager script writes the trim settings to the state dir and launches with them', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ghosty-trim-'));
+  const dir = tmp('ghosty-trim-');
   try {
     mkdirSync(join(dir, 'cfg', 'skills', 'kozy'), { recursive: true });
     const output = execFileSync(process.execPath, ['scripts/manager-command.js'], { env: { AGENT_CMD_CLAUDE: '/fake/claude', GHOSTY_STATE_DIR: join(dir, 'state'), HOME: join(dir, 'home') }, encoding: 'utf8' });

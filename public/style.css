@@ -2364,7 +2364,8 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 .newsess .nsfree input{ appearance:none; -webkit-appearance:none; display:grid; place-content:center; width:18px; height:18px; margin:0; border-radius:5px; background:var(--bg-3); border:1px solid var(--line-2); cursor:pointer; }
 .newsess .nsfree input:checked{ background:rgba(232,154,74,.14); border-color:var(--accent); }
 .newsess .nsfree input:checked::after{ content:''; width:4px; height:9px; margin-top:-2px; border:solid var(--accent); border-width:0 2px 2px 0; transform:rotate(45deg); }
-.newsess .nsproj .ucpanel{ position:static; margin-top:6px; box-shadow:none; }
+/* the project list opens downwards like the model list: an overlay under the field, so it no longer pushes the fields down (owner 2026-12-03) */
+.newsess .nsproj .ucpanel{ left:0; right:0; width:auto; top:calc(100% + 4px); z-index:30; }
 .newsess .nsproj .uclist{ max-height:min(32dvh, 300px); }
 .newsess .nsprompt{ position:relative; }
 .newsess .nsprompt textarea{ width:100%; min-height:calc(5 * 1.4em + 22px); resize:vertical; padding-right:40px; font:inherit; font-size:13px; line-height:1.4; }
@@ -3510,3 +3511,23 @@ body:has(.main.sp-closed) #dock{ margin-right:46px; }
 /* a cloud card has no terminal, rename, priority or pause (cloud-remote.js) */
 .cell.cloudcell .rn, .cell.cloudcell .rd, .cell.cloudcell .pp, .cell.cloudcell .pz, .cell.cloudcell .pr .prio,
 [data-session^="cloud:"] .rn, [data-session^="cloud:"] .prio, [data-session^="cloud:"] .pz{ display:none !important; }
+
+/* the shared dropdown (public/dropdown.js): a native select marked data-dd stays in the page but is hidden; a button and a panel
+   take its place, and the panel always opens downwards, under the field (owner 2026-12-03: one list, one place, everywhere). */
+.dd-native{ display:none !important; }
+.ddcombo{ position:relative; min-width:0; }
+.ddb{ width:100%; height:34px; display:flex; align-items:center; justify-content:space-between; gap:6px; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; padding:0 8px; font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+.ddb::after{ content:''; width:6px; height:6px; border-right:2px solid var(--ink-3); border-bottom:2px solid var(--ink-3); transform:rotate(45deg); margin:-3px 2px 0 0; flex-shrink:0; }
+.ddb.sel{ border-color:var(--accent); color:var(--accent); }
+.ddb:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.ddl{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ddpanel{ position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:30; max-height:min(40dvh, 320px); overflow-y:auto; display:flex; flex-direction:column; background:var(--bg-2); border:1px solid var(--frame); border-radius:10px; padding:6px; box-shadow:0 10px 28px rgba(0,0,0,.6); }
+.ddpanel.hidden{ display:none; }
+.ddrow{ text-align:left; background:transparent; border:0; color:var(--ink); padding:7px 8px; border-radius:6px; font:inherit; font-size:12px; }
+.ddrow:hover, .ddrow.on{ background:var(--bg-3); } .ddrow.on{ color:var(--accent); }
+/* each filter keeps the width its native select had */
+.ufilters .ddcombo{ flex:1 1 0; }
+.uv-filters .ddcombo{ flex:1 1 160px; }
+.uv-filters .ddb{ height:36px; font-size:13px; border-radius:9px; padding:0 10px; }
+.hs-f .ddcombo{ flex:none; width:100%; }
+.dfilters .ddcombo{ width:100%; }

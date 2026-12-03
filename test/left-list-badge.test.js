@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { listBadgeLabel } from '../public/state.js';
+import { listBadgeLabel, modelProvider } from '../public/state.js';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
@@ -18,7 +18,7 @@ test('a session shows the model it runs', () => {
 
 test('a session on its own CLI shows its model too', () => {
   assert.equal(listBadgeLabel('gpt-6.1-terra', 'codex'), 'gpt-6.1-ter…');
-  assert.equal(listBadgeLabel('M3', 'minimax'), 'M3');
+  assert.equal(listBadgeLabel('M3', 'minimax'), 'minimax-M3', 'a bare MiniMax id names its provider');
   assert.equal(listBadgeLabel('deepseek/deepseek-v4.1-flash:free', 'opencode'), 'deepseek-v4…');
 });
 
@@ -39,13 +39,25 @@ test('a long model id is cut, never spills on the age', () => {
   assert.equal(listBadgeLabel('claude-sonnet-4-6', 'claude'), 'sonnet-4-6');
 });
 
+test('the badge colour follows the model, not the CLI (owner 2026-12-03: MiniMax is purple)', () => {
+  assert.equal(modelProvider('MiniMax-M3'), 'minimax');
+  assert.equal(modelProvider('M3'), 'minimax');
+  assert.equal(modelProvider('minimax/MiniMax-M3'), 'minimax');
+  assert.equal(modelProvider('gpt-6.1-sol'), 'codex');
+  assert.equal(modelProvider('Opus 5.5'), 'claude');
+  assert.equal(modelProvider('Sonnet 5.5'), 'claude');
+  assert.equal(modelProvider('openrouter/deepseek/deepseek-v4.1-flash'), '', 'a model we do not know keeps the CLI colour');
+  assert.equal(modelProvider('home/someone'), '', 'a path is not a model');
+});
+
 test('the left list uses that badge; the cards keep the agent name and the model beside it', () => {
   const side = app.slice(app.indexOf('function syncSide('), app.indexOf('function tickSide('));
   assert.match(side, /sideBadgeHtml\(n\)/);
   assert.doesNotMatch(side, /agentBadgeHtml\(n, \{ model: false \}\)/, 'the old CLI-name badge is gone from the left list');
   const badge = app.slice(app.indexOf('function sideBadgeHtml('), app.indexOf('function sideBadgeHtml(') + 900);
   assert.match(badge, /listBadgeLabel\(st\.model, AGENT_LABEL\[a\] \|\| a\)/);
-  assert.match(badge, /class="agent \$\{a\}"/, 'the provider keeps its colour');
+  assert.match(badge, /modelProvider\(st\.model\) \|\| a/, 'the model decides the colour');
+  assert.match(badge, /class="agent \$\{p\}"/, 'the provider keeps its colour');
   assert.match(badge, /escapeHtml\(label\)/, 'the label is escaped');
 });
 

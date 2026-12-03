@@ -1406,7 +1406,7 @@ sends `continue`. A held session that moves on by itself loses the hold. Cards, 
 
 **New session** (owner 2026-11-12: two clicks). A centred dialog: agent (claude, codex, minimax; bash is API only) and one priority button on the same line (each tap: P0, P1, P2, P0),
 model (a dropdown under the field, always opening downwards, owner 2026-12-03; at most 5 for codex, preselected: claude sonnet of opus / sonnet / haiku / fable; codex gpt-6.1-sol, then gpt-6-luna (always offered), then the first
-other models its CLI lists in `~/.codex/models_cache.json`; stale GPT-6 and GPT-6.2 entries are hidden; minimax MiniMax-M3; `GET /api/new-session/models`), project, an optional first message (images / .md picked, pasted or
+other models its CLI lists in `~/.codex/models_cache.json`; stale GPT-6 and GPT-6.2 entries are hidden; minimax MiniMax-M3 and MiniMax-M3.1-Flash; `GET /api/new-session/models`), project (a dropdown under the field like the model list, opening downwards, owner 2026-12-03), an optional first message (images / .md picked, pasted or
 dropped are uploaded and added as `@path`) and the name (left empty with a prompt: `POST /api/new-session/name {prompt}` -> `{name, source: ai|words}`, one Haiku `claude -p` call with a 25 s timeout, else the prompt's first words; the dialog then makes it unique). Every choice of the last create (agent, model per agent, project,
 priority) is preselected (the project defaults to virtualpytest), so "+" then "create" repeats it. `POST /api/sessions {name, agent, cwd, priority, model?, prompt?}`
 starts the CLI with the model flag and the prompt as its first message (read from `<state>/prompts/<name>-<ms>.txt`, so the
@@ -2925,7 +2925,9 @@ Call the helper (`test/helpers/reap-tmux.js`) before the first `new-session`: a 
 however it ended; `test/tmux-reap-guard.test.js` fails on a file that starts one without it, or calls it after the start (the file as a whole and each top-level test,
 read by position) (bug-bf40f5b6, 2026-11-30). The guard reads a start however it is written: `new-session` as any argument or in a command
 string, the `new` alias, `start-server`; a line holding such text as data that never runs ends in `// not a tmux start`. It does not read a
-command put together at run time, a shortened command name or a start inside a helper file. A test's own cleanup of a `default` server
+command put together at run time, a shortened command name or a start inside a helper file. The socket flag (`-L` name, `-S` path)
+counts only when tmux is the program that gets it, read in the statement it stands in: another program may use the same letter
+(`cbsession -S SEAT` is a unified seat, 2026-12-03), and that is no tmux server. A test's own cleanup of a `default` server
 names the socket path too (`tmux -S <dir>/tmux-<uid>/default kill-server`), for the same fallback.
 
 **A run whose output reader goes away** also ends its tests and sweeps (2026-11-30): a dashboard restart takes the pipes of a lane run with it, and
@@ -4970,3 +4972,14 @@ the grok-bot pane showed another session's `.html` upload work while its own sev
 *after* the process started is that pane's (`findOpencodeSession`, `opencode-log.js`); a session created before it belongs to another
 pane. `-s <id>` still wins, and a session resumed by hand (created long before) still falls back to the folder's newest.
 
+
+**One dropdown for every list (owner 2026-12-03: "open all models dropdown to the bottom to be uniform").** A native `<select>` opens its
+popup up or down by the browser's whim, so the same list landed in a different place from one view to the next (the New session model list
+opened upwards, over the top bar). `public/dropdown.js` replaces every select marked `data-dd` with a button and a panel that always opens
+downwards, under the field: the native select stays in the page but is hidden (`.dd-native`), so the code that fills it (`innerHTML`) and
+reads it (`.value`, `change`) keeps working unchanged, and a pick sets `selectedIndex` and fires the page's own `change` handler. It is
+used by the usage filters (agent, project, session), the history filters (provider, model, started by, status) and the Jev filters (use,
+result, outcome, confidence). The New session project list is the same idea: an overlay under the field instead of an inline list that
+pushed the fields down. `startDropdowns()` (called in `public/app.js`) enhances the selects that arrive later (a view redraws its
+filters); the module is in the app shell (`public/sw.js`). The small inline selects (the "wrong case" pick, the markdown file pick, the
+review page) keep the native control.
