@@ -7,6 +7,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **The right panel lists your pictures in every session, not only in a Claude one (owner, 2026-12-03)** — the Files section of the single card's right panel read only a Claude session file, so in every OpenCode, Codex and MiniMax session it stayed empty: a picture you attached was never listed and never clickable ("files are not showing and i cannot click to see them in new web page all should show in right panel section fi"). The panel now reads the record the session writes itself — a Claude session file, a Codex rollout, a MiniMax `messages.jsonl`, an OpenCode conversation in its own database — and answers the same prompts, files, links and summary for every one of them. Clicking a picture opens it in a new tab. Code: `session-panel.js`, `server.js`, `codex-log.js`, `opencode-log.js`; test: `test/side-panel.test.js`; doc: `docs/REFERENCE.md`, `docs/MAP.md` · area: dashboard
+
 - **Today's provider breakdown names OpenCode (owner, 2026-12-03)** — the "Today" tab's per-model entries carried
   no agent, so the usage view had to guess the provider from the model name; an OpenCode model (`opencode/…`,
   `openrouter/…`) has no name it can guess, and its tokens landed in "Other" next to Anthropic, OpenAI and

@@ -210,7 +210,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
-import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply } from './opencode-log.js';
+import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply, opencodeMessages } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
 import { MINIMAX_RECORDS, readMinimaxLog, minimaxSessionFiles } from './minimax-log.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
@@ -234,7 +234,7 @@ import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
 import { createRawTypingScanner } from './raw-typings.js';
-import { createPanelReader, panelOfText } from './session-panel.js';
+import { createPanelReader, panelOfText, panelOfOpencode, addCodexLine, addMinimaxLine } from './session-panel.js';
 import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
 import { createTts, parseRange } from './tts.js';
@@ -503,6 +503,9 @@ const paneShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) ||
 const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${session}|${lines}`, () => capturePane(session, lines));
 const transcriptShared = createFileCache({ stat });
 const panelReader = createPanelReader();   // the single card's right panel: prompts, files, links (session-panel.js)
+const codexPanelReader = createPanelReader({ record: addCodexLine });   // a Codex rollout: the same panel from its own record
+const minimaxPanelReader = createPanelReader({ record: addMinimaxLine });   // a MiniMax messages.jsonl: the same panel
+const ocMessages = new Map();   // an OpenCode conversation: its id -> { at, messages } (read from its database, not from a file)
 const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
 const codexReader = createConversationReader(CODEX_RECORDS);
 const minimaxReader = createConversationReader(MINIMAX_RECORDS);   // a MiniMax session's own messages.jsonl (minimax-log.js)
@@ -4036,10 +4039,30 @@ async function handleHttp(req, res) {
       try { return json(res, 200, { ok: true, session, source: 'cloud', ...panelOfText((await cloudRemote.records(session)).jsonl, promptSenders.shown(session)) }); }
       catch (e) { return json(res, e.status || 502, { ok: false, error: e.message }); }
     }
-    const sid = (latest || lastPolled || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
-    const file = sid ? await findSessionFile(sid).catch(() => null) : null;
-    if (!file) return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // not a Claude session with a file here
-    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.shown(session)) });
+    const ai = promptSenders.shown(session);
+    const status = (latest || lastPolled || await poll().catch(() => null))?.status?.[session] || {};
+    // Every agent kind writes its own record; the panel reads the one of this session (owner 2026-12-03: the Files section stayed
+    // empty for every session that is not a Claude one, so an attached picture was never listed and never clickable).
+    if (status.claudeSessionId) {
+      const file = await findSessionFile(status.claudeSessionId).catch(() => null);
+      if (file) return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, ai) });
+    }
+    const log = await codexLogOf(session).catch(() => null);
+    if (log?.file) return json(res, 200, { ok: true, session, source: 'codex-log', ...await codexPanelReader.read(log.file, ai) });
+    const mlog = await minimaxLogOf(session).catch(() => null);
+    if (mlog?.file) return json(res, 200, { ok: true, session, source: 'minimax-log', ...await minimaxPanelReader.read(mlog.file, ai) });
+    const ocId = await opencodeIdOf(session).catch(() => null);
+    if (ocId) {
+      let hit = ocMessages.get(ocId);
+      if (!hit || Date.now() - hit.at > 4000) {   // its database is read whole: the panel and the reader share one read
+        try { hit = { at: Date.now(), messages: await opencodeMessages(ocId) }; }
+        catch (e) { return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null, error: e.message }); }   // its database is locked
+        ocMessages.delete(ocId); ocMessages.set(ocId, hit);
+        while (ocMessages.size > 32) ocMessages.delete(ocMessages.keys().next().value);
+      }
+      return json(res, 200, { ok: true, session, source: 'opencode-db', ...panelOfOpencode(hit.messages, ai) });
+    }
+    return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // no record of this session here
   }
   if (req.method === 'GET' && p === '/api/manager/session-decisions') {   // every decision about a session, or all of them (session-decisions.js)
     const q = url.searchParams;

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile, appendFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createPanelReader, emptyState, addLine, panelView } from '../session-panel.js';
+import { createPanelReader, emptyState, addLine, addCodexLine, addMinimaxLine, panelOfOpencode, panelView } from '../session-panel.js';
 import { allDecisions, pickDecisions } from '../session-decisions.js';
 import { createDecisionStore } from '../session-decision-store.js';
 import { panelTarget, findPrompt, newerSameAs, promptBefore, shortPrompt, whenLabel, splitPath } from '../public/side-panel-model.js';
@@ -40,6 +40,55 @@ test('the reader takes only what was appended, and a half-written line waits', a
   assert.deepEqual((await r.read(file)).prompts.map((p) => p.text), ['two', 'one']);
   await writeFile(file, `${line('user', 'new')}\n`);   // shorter: read again from the start
   assert.deepEqual((await r.read(file)).prompts.map((p) => p.text), ['new']);
+  await rm(dir, { recursive: true, force: true });
+});
+
+// The owner attached a picture in a session that is not a Claude one: the Files section must list it (owner 2026-12-03: it stayed
+// empty for every OpenCode, Codex and MiniMax session, so the picture was never listed and never clickable).
+const SHOT = '/home/jndoye/.ghosty/uploads/1796286045602-2750f7-Screenshot_2026-12-03_at_09.20.42.jpg';
+const PROMPT = `look at this @${SHOT} and tell me`;
+
+test('a Codex rollout gives the same panel: the prompt, the attached picture, the reply', () => {
+  const st = emptyState();
+  addCodexLine(st, JSON.stringify({ type: 'response_item', timestamp: '2030-01-01T10:00:00Z', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: PROMPT }] } }));
+  addCodexLine(st, JSON.stringify({ type: 'response_item', timestamp: '2030-01-01T10:00:01Z', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Done.\n\nSummary:\nThe picture is fine.\n\nSTATUS: done' }] } }));
+  const v = panelView(st, []);
+  assert.deepEqual(v.prompts.map((p) => p.text), [PROMPT]);
+  assert.deepEqual(v.files.map((f) => [f.path, f.how]), [[SHOT, 'mentioned']]);
+  assert.deepEqual(v.summary.lines, ['The picture is fine.']);
+});
+
+test('a MiniMax session record gives the same panel', () => {
+  const st = emptyState();
+  addMinimaxLine(st, JSON.stringify({ message: { role: 'user', timestamp: 1796294796791, content: [{ type: 'text', text: PROMPT }] } }));
+  addMinimaxLine(st, JSON.stringify({ message: { role: 'assistant', timestamp: 1796294796930, content: [{ type: 'text', text: 'Done.\n\nSummary:\nThe picture is fine.' }] } }));
+  const v = panelView(st, []);
+  assert.deepEqual(v.prompts.map((p) => p.text), [PROMPT]);
+  assert.deepEqual(v.files.map((f) => f.path), [SHOT]);
+  assert.equal(v.prompts[0].at, '2026-12-03T10:46:36.791Z');   // a ms epoch becomes an ISO time
+  assert.deepEqual(v.summary.lines, ['The picture is fine.']);
+});
+
+test('an OpenCode conversation gives the same panel', () => {
+  const v = panelOfOpencode([
+    { role: 'user', at: 1796286053909, parts: [{ type: 'text', text: PROMPT }] },
+    { role: 'assistant', at: 1796286053948, parts: [{ type: 'reasoning', text: 'thinking' }] },
+    { role: 'assistant', at: 1796286059456, parts: [{ type: 'text', text: 'Done.\n\nSummary:\nThe picture is fine.' }] },
+  ], []);
+  assert.deepEqual(v.prompts.map((p) => p.text), [PROMPT]);
+  assert.deepEqual(v.files.map((f) => f.path), [SHOT]);
+  assert.equal(v.prompts[0].at, '2026-12-03T08:20:53.909Z');
+  assert.deepEqual(v.summary.lines, ['The picture is fine.']);
+});
+
+test('a reader with its own record reads only what was appended', async () => {
+  const dir = await makeTmpAsync('side-panel-');
+  const file = join(dir, 'c.jsonl'), r = createPanelReader({ record: addCodexLine });
+  const rec = (text) => JSON.stringify({ type: 'response_item', timestamp: '2030-01-01T10:00:00Z', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } });
+  await writeFile(file, `${rec('one')}\n`);
+  assert.equal((await r.read(file)).prompts.length, 1);
+  await appendFile(file, `${rec('two')}\n`);
+  assert.deepEqual((await r.read(file)).prompts.map((p) => p.text), ['two', 'one']);
   await rm(dir, { recursive: true, force: true });
 });
 
