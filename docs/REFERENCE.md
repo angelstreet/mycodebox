@@ -3510,9 +3510,15 @@ Before 2026-12-02 the sheet was one flat list — API credit first, then the Cla
 - **Subscription** (grey tag): a flat monthly fee. What it gives is time — a window (`5h`, `week`) and how full it is, in `%`. The plan's price is on the group header (`Claude Max · 200 EUR/month`).
 - **API** (blue tag): pay per token. What it costs is money — spent against a monthly budget, in `$`. Only Anthropic has one: the API credit the sheet reads is Anthropic's.
 
+**The other API spend is in the sheet too (owner, 2026-12-03).** Two more providers have no flat monthly fee, only money that drains with use, so they get a section of their own with an **API** group alone (no Subscription group): **OpenRouter** (`credit` left, `spent` against the key limit, `today` and `month` spent) and **RunPod** (`credit` prepaid left, `burn` per hour, `empty in` at that rate). Their header chip is the money left, not a percentage, so a folded section still answers "how much is left". A provider with no reading says so honestly (`credit not read: …`, `no API key yet: …`) instead of showing a number. The payloads are the same ones the top bar chips read (`state.credits`, `state.runpod`, pushed on `/ws/status`), so the sheet and the bar can never disagree.
+
+**One level, one file (owner, 2026-12-03).** The amber/red thresholds lived twice (`public/app.js` and `public/quota-sheet.js`), so changing one left the other behind. They are now in `public/quota-level.js`: `qLevel` (a percentage: amber at 80 %, red at 95 %), `usdLevel` (a balance: red at $0, amber under the provider's low mark), `OPENROUTER_LOW_USD` (2) and `RUNPOD_LOW_USD` (5). The bar, the sheet, `public/quota-chips.js` and `public/jev-view.js` all read that file.
+
 One row grammar for both (name, value, when): the value is the label itself, a percentage for a subscription and a dollar amount for an API spend. There is no bar (owner 2026-12-03: "no need for the bar visualization percentage label is better"): the number is what the eye compares, and the sheet stays short. On a phone the row keeps one line too — the time left is dropped there and the tooltip keeps it.
 
 Each provider folds away (owner 2026-12-03: "each provider collapsible"): the provider name is a `<button class="qsprov-t">` with `aria-expanded`, the whole header row folds it too, and the chevron turns when it is closed. The chip stays visible when folded, so the sheet still answers "how full is this one" at a glance. The folded providers are kept in `quotaFolded` (`public/app.js`), so they stay folded when the sheet refreshes and when it is opened again.
+
+**The sheet opens on a phone (owner, 2026-12-03).** The quota chip is hidden below 1320 px, so a phone had no way into the sheet. The **More** menu of the top bar now carries a **Quota by provider** entry (`#quotaBtn`, the `scale` icon) that opens the same sheet. On a phone the sessions drawer is the home and its overlay covers the top bar, so the drawer is tapped away first (one tap on the strip beside it); the menu entry is then in the top bar as everywhere else. `public/index.html` holds the button, `public/app.js` wires it to the same `openQuota()` as the chip.
 
 Top to bottom:
 
@@ -3536,9 +3542,11 @@ Top to bottom:
 
 `scripts/quota-sheet-check.py` opens the running dashboard in a browser, clicks the quota chip and checks that the sheet reads by
 provider (a section per provider, a Subscription group apart from an API group, a `$` on the API side and a `%` on the subscription
-side); it writes a screenshot. It goes through `scripts/live_check.py`, so every write the page tries is answered by the gate and
-never reaches the server; the status socket is the real one, because the quota reading arrives on it. The quota chip only shows
-above 1320 px (below 720 px the strip is hidden and the Usage page carries the quota instead), so the check runs wide.
+side, no bar); it writes a screenshot. It goes through `scripts/live_check.py`, so every write the page tries is answered by the gate and
+never reaches the server; the status socket is the real one, because the quota reading arrives on it. It runs the check twice: once wide
+(the chip) and once at 390 px (the phone), where the chip must be hidden and the More menu must open the sheet — that is how the phone
+entry is proven. The dashboard under test is `--url`, else `TEST_DASHBOARD_URL` (a throwaway dashboard of a worktree), else `GHOSTY_URL`,
+else the local one.
 
 ## STATUS vocabulary (owner, 2026-11-11)
 

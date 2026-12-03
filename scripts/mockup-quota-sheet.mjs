@@ -50,12 +50,20 @@ const FAKE_API = {
     { org: 'example2', label: 'Example API org two', budgetUsd: 200, spentUsd: 10, leftUsd: 190, usedPercent: 5, creditLeftUsd: -1, creditUsd: 0, creditAt: new Date().toISOString(), source: 'Example cost analytics', refreshedAt: new Date().toISOString() },
   ],
 };
+// The other API spend, in the shape the dashboard reads it (the OpenRouter credit report, the RunPod prepaid balance).
+const FAKE_CREDITS = {
+  ok: true, at: Math.floor(Date.now() / 1000), balance: 7.5,
+  endpoints: [{ endpoint: 'openrouter', balance: 7.5, key: { limit: 20, usage: 12.5, usage_daily: 0.42, usage_monthly: 8.2 } }],
+};
+const FAKE_RUNPOD = { ok: true, at: new Date().toISOString(), balance: 12.34, spendPerHr: 0.75, hoursLeft: 16.45 };
 
 const quota = FAKE ? FAKE_QUOTA : await get('/api/quota');
 const apiCredit = FAKE ? FAKE_API : await get('/api/api-credit').catch(() => null);
+const credits = FAKE ? FAKE_CREDITS : await get('/api/credits').catch(() => null);
+const runpod = FAKE ? FAKE_RUNPOD : await get('/api/runpod-credit').catch(() => null);
 
 const css = readFileSync(join(ROOT, 'public', 'style.css'), 'utf8');
-const body = quotaSheetHtml({ quota, apiCredit });
+const body = quotaSheetHtml({ quota, apiCredit, credits, runpod });
 
 const html = `<!doctype html>
 <html lang="en">

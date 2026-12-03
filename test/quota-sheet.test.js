@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quotaSheetHtml, qLevel, usd, when, rel, monthName, dayText, esc, PROVIDERS } from '../public/quota-sheet.js';
+import { readFileSync } from 'node:fs';
+import { quotaSheetHtml, usd, when, rel, monthName, dayText, esc, PROVIDERS, usdRate, hoursText, atText } from '../public/quota-sheet.js';
+import { qLevel, usdLevel, OPENROUTER_LOW_USD, RUNPOD_LOW_USD } from '../public/quota-level.js';
 
 // The quota sheet (owner 2026-12-02): one section per provider, subscription apart from API.
 // It renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
@@ -201,4 +203,147 @@ test('an org with a known spend but no percentage is not greyed out', () => {
   const html = quotaSheetHtml({ quota: quota(), apiCredit: c, now: NOW });
   assert.match(html, /qsrow ok">\s*<span class="qsrow-n">spent/);
   assert.doesNotMatch(html, /qsrow na">\s*<span class="qsrow-n">spent/);
+});
+
+// ---------- suggestion 3: the thresholds live once (public/quota-level.js) ----------
+
+test('the thresholds live in one file, not in the bar and the sheet', () => {
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const sheetSrc = readFileSync(new URL('../public/quota-sheet.js', import.meta.url), 'utf8');
+  // neither file defines a level of its own any more
+  assert.doesNotMatch(app, /const qLevel\s*=/);
+  assert.doesNotMatch(sheetSrc, /const qLevel\s*=/);
+  assert.doesNotMatch(app, /balance <= 2\b/);
+  assert.doesNotMatch(readFileSync(new URL('../public/jev-view.js', import.meta.url), 'utf8'), /balance <= 2\b/);
+  // and both read the same one
+  assert.match(app, /import \{ qLevel[^}]*\} from '\/quota-level\.js'/);
+  assert.match(sheetSrc, /import \{ qLevel[^}]*\} from '\.\/quota-level\.js'/);
+});
+
+test('the shared levels', () => {
+  assert.equal(qLevel(null), 'na');
+  assert.equal(qLevel(79), 'ok');
+  assert.equal(qLevel(80), 'warn');
+  assert.equal(qLevel(95), 'crit');
+  assert.equal(usdLevel(null, 2), 'na');
+  assert.equal(usdLevel(5, 2), 'ok');
+  assert.equal(usdLevel(2, 2), 'warn');
+  assert.equal(usdLevel(0, 2), 'crit');
+  assert.equal(usdLevel(-0.2, 2), 'crit');
+  assert.equal(OPENROUTER_LOW_USD, 2);
+  assert.equal(RUNPOD_LOW_USD, 5);
+});
+
+// ---------- suggestion 2: the other API spend is in the sheet ----------
+
+// Obvious placeholders, not the live balances: this repo is public.
+const credits = (o = {}) => ({
+  ok: true, at: Math.floor(NOW / 1000),
+  endpoints: [{ endpoint: 'openrouter', balance: 7.5, key: { limit: 20, usage: 12.5, usage_daily: 0.42, usage_monthly: 8.2 } }],
+  balance: 7.5,
+  ...o,
+});
+const runpod = (o = {}) => ({ ok: true, at: new Date(NOW).toISOString(), balance: 12.34, spendPerHr: 0.75, hoursLeft: 16.45, ...o });
+
+test('OpenRouter and RunPod get their own provider section', () => {
+  const html = quotaSheetHtml({ quota: quota(), apiCredit: apiCredit(), credits: credits(), runpod: runpod(), now: NOW });
+  assert.match(html, /<section class="qsprov" data-p="openrouter">/);
+  assert.match(html, /<section class="qsprov" data-p="runpod">/);
+  // they come after the three subscription providers
+  const order = [...html.matchAll(/<b>(Anthropic|OpenAI|MiniMax|OpenRouter|RunPod)<\/b>/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['Anthropic', 'OpenAI', 'MiniMax', 'OpenRouter', 'RunPod']);
+  // a provider with no flat fee has no subscription group
+  const or = html.slice(html.indexOf('data-p="openrouter"'), html.indexOf('data-p="runpod"'));
+  assert.doesNotMatch(or, /qstag">Subscription/);
+  assert.match(or, /qstag api">API<\/span>/);
+});
+
+test('OpenRouter shows the credit left and what was spent', () => {
+  const html = quotaSheetHtml({ quota: quota(), credits: credits(), now: NOW });
+  assert.match(html, /<span class="qsrow-n">credit<\/span><span class="qsrow-p">\$7\.50<\/span>/);
+  assert.match(html, /<span class="qsrow-n">spent<\/span><span class="qsrow-p">\$12\.50<\/span><span class="qsrow-t dim">of \$20\.00/);
+  assert.match(html, /<span class="qsrow-n">today<\/span><span class="qsrow-p">\$0\.42<\/span>/);
+  assert.match(html, /<span class="qsrow-n">month<\/span><span class="qsrow-p">\$8\.20<\/span>/);
+  // the header chip is the money left, so a folded section still answers the question
+  assert.match(html, /<span class="qschip ok">\$7\.50 left<\/span>/);
+});
+
+test('a credit that is spent over is red and says so', () => {
+  const html = quotaSheetHtml({ quota: quota(), credits: credits({ balance: -0.2, endpoints: [] }), now: NOW });
+  assert.match(html, /<span class="qsrow-n">credit<\/span><span class="qsrow-p">-\$0\.20<\/span><span class="qsrow-t dim">over the limit/);
+  assert.match(html, /<span class="qschip crit">over<\/span>/);
+});
+
+test('a low credit is amber, a full one is not', () => {
+  const low = quotaSheetHtml({ quota: quota(), credits: credits({ balance: 1 }), now: NOW });
+  assert.match(low, /qsrow warn"><span class="qsrow-n">credit/);
+  assert.match(low, /<span class="qschip warn">\$1\.00 left<\/span>/);
+});
+
+test('RunPod shows the balance, the burn and when it is empty', () => {
+  const html = quotaSheetHtml({ quota: quota(), runpod: runpod(), now: NOW });
+  assert.match(html, /<span class="qsrow-n">credit<\/span><span class="qsrow-p">\$12\.34<\/span><span class="qsrow-t dim">prepaid left/);
+  assert.match(html, /<span class="qsrow-n">burn<\/span><span class="qsrow-p">\$0\.750\/h<\/span>/);
+  assert.match(html, /<span class="qsrow-n">empty in<\/span><span class="qsrow-p">16 h<\/span><span class="qsrow-t dim">at this rate/);
+});
+
+test('a RunPod without a key says so, and nothing is invented', () => {
+  const html = quotaSheetHtml({ quota: quota(), runpod: { ok: false, noKey: true, error: 'no RunPod key' }, now: NOW });
+  assert.match(html, /data-p="runpod"/);
+  assert.match(html, /no API key yet/);
+  assert.doesNotMatch(html, /qsrow-p">\$/);      // no number without a reading
+});
+
+test('a failed reading says what failed', () => {
+  const html = quotaSheetHtml({ quota: quota(), credits: { ok: false, error: 'server not configured' }, runpod: { ok: false, error: 'http 500' }, now: NOW });
+  assert.match(html, /credit not read: server not configured/);
+  assert.match(html, /credit not read: http 500/);
+});
+
+test('the new providers fold away like the others', () => {
+  const folded = quotaSheetHtml({ quota: quota(), credits: credits(), runpod: runpod(), now: NOW, collapsed: ['openrouter', 'runpod'] });
+  assert.match(folded, /<section class="qsprov collapsed" data-p="openrouter">/);
+  assert.match(folded, /<button class="qsprov-t" aria-expanded="false"><i class="adot api"><\/i><b>OpenRouter<\/b><\/button>/);
+  assert.match(folded, /<section class="qsprov collapsed" data-p="runpod">/);
+});
+
+test('no reading at all still shows the sheet frame', () => {
+  assert.match(quotaSheetHtml({ now: NOW }), /no quota reading yet/);
+  // the API spend alone is a reading: the sheet is not empty
+  const html = quotaSheetHtml({ credits: credits(), now: NOW });
+  assert.match(html, /data-p="openrouter"/);
+});
+
+test('the money helpers', () => {
+  assert.equal(usdRate(1.5), '$1.50');
+  assert.equal(usdRate(0.003), '$0.003');
+  assert.equal(usdRate(null), '?');
+  assert.equal(hoursText(16.45), '16 h');
+  assert.equal(hoursText(1222), '51 days');
+  assert.equal(hoursText(0.5), '30 min');
+  assert.equal(hoursText(null), '?');
+  // the "read at" of a payload: seconds epoch, ISO string, or nothing
+  assert.match(atText(Math.floor(NOW / 1000)), /^Thu 3 Dec 03:00$/);
+  assert.match(atText(new Date(NOW).toISOString()), /^Thu 3 Dec 03:00$/);
+  assert.equal(atText(null), '');
+  assert.equal(atText('nonsense'), '');
+});
+
+// ---------- suggestion 1: the sheet opens on a phone ----------
+
+test('the More menu is the way in when the quota chip is hidden', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="quotaBtn"[^>]*aria-label="Quota by provider"/);
+  assert.match(html, /id="quotaBtn"[\s\S]{0,300}data-icon="scale"/);
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /els\.quotaBtn\.onclick = openQuota;/);
+  // the chip is hidden on a narrow screen, which is why the menu entry exists
+  assert.match(readFileSync(new URL('../public/style.css', import.meta.url), 'utf8'), /@media \(max-width: 1320px\)\{ \.quota\.inbar\{ display:none; \}/);
+});
+
+test('a plan without a reading shows no bar either', () => {
+  // the leftover empty bar stub of the old layout: the row is the value, even when there is none
+  const html = quotaSheetHtml({ quota: { plans: [{ plan: 'codex', label: 'Codex', error: 'no reading yet', windows: [] }] }, now: NOW });
+  assert.doesNotMatch(html, /qbar/);
+  assert.match(html, /<span class="qsrow-n">-<\/span><span class="qsrow-p">\?<\/span>/);
 });

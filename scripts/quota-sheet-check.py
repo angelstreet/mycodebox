@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Headless check of the quota sheet on a running dashboard (owner 2026-12-02).
+"""Headless check of the quota sheet on a running dashboard (owner 2026-12-02, extended 2026-12-03).
 
 Opens the dashboard in a real browser, clicks the quota chip, and checks that the sheet reads by provider: one section
 per provider, a Subscription group apart from an API group, a dollar amount for the API side and a percentage for the
 subscription side. It writes a screenshot so the result can be looked at, not only counted.
+
+It also checks the two entries that were missing (owner 2026-12-03):
+  - the OpenRouter credit and the RunPod balance are in the sheet, as their own provider sections;
+  - the sheet opens on a phone, where the quota chip is hidden: the More menu opens it.
 
 It goes through scripts/live_check.py: every write the page tries is answered by the gate and never reaches the server
 (the dashboard refuses a layout save from a headless browser anyway). The status socket is the real one -- the quota
@@ -22,7 +26,8 @@ from live_check import live_check  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--url', default=os.environ.get('GHOSTY_URL') or 'http://127.0.0.1:7777')
+    # the throwaway dashboard of a worktree first (TEST_DASHBOARD_URL), then the configured one, then the local default
+    ap.add_argument('--url', default=os.environ.get('TEST_DASHBOARD_URL') or os.environ.get('GHOSTY_URL') or 'http://127.0.0.1:7777')
     ap.add_argument('--out', default='/tmp/quota-sheet.png')
     ap.add_argument('--width', type=int, default=1440)
     args = ap.parse_args()
@@ -46,6 +51,17 @@ def main():
         checks['api_money'] = page.eval_on_selector_all('.qsg .qsrow-p', "els => els.map(e => e.textContent.trim()).filter(t => t.includes('$'))")
         checks['subscription_percent'] = page.eval_on_selector_all('.qsg .qsrow-p', "els => els.map(e => e.textContent.trim()).filter(t => t.endsWith('%'))")
         checks['bars'] = page.eval_on_selector_all('.qsrow .qbar', 'els => els.length')
+        # the API spend of the other providers: its own section, its own money
+        checks['openrouter_rows'] = page.eval_on_selector_all(
+            '.qsprov[data-p="openrouter"] .qsrow',
+            'els => els.map(e => e.innerText.replace(/\\s+/g, " ").trim())')
+        checks['runpod_rows'] = page.eval_on_selector_all(
+            '.qsprov[data-p="runpod"] .qsrow',
+            'els => els.map(e => e.innerText.replace(/\\s+/g, " ").trim())')
+        checks['openrouter_text'] = page.inner_text('.qsprov[data-p="openrouter"]').replace('\n', ' ') if page.query_selector('.qsprov[data-p="openrouter"]') else ''
+        checks['runpod_text'] = page.inner_text('.qsprov[data-p="runpod"]').replace('\n', ' ') if page.query_selector('.qsprov[data-p="runpod"]') else ''
+        checks['openrouter_chip'] = page.inner_text('.qsprov[data-p="openrouter"] .qschip') if page.query_selector('.qsprov[data-p="openrouter"] .qschip') else ''
+        checks['runpod_chip'] = page.inner_text('.qsprov[data-p="runpod"] .qschip') if page.query_selector('.qsprov[data-p="runpod"] .qschip') else ''
         # each provider folds away: the name is a button, and clicking it hides that provider's rows
         page.click('.qsprov .qsprov-t')
         page.wait_for_timeout(200)
@@ -56,6 +72,35 @@ def main():
         }
         page.screenshot(path=args.out, full_page=True)
         checks['body'] = page.inner_text('.sheet.quota-sheet .sheet-body')
+    checks['blocked_writes'] = len(c.blocked)
+
+    # The phone: the quota chip is hidden below 1320 px, so the sheet is opened from the More menu.
+    phone = {}
+    with live_check(args.url, viewport=(390, 844)) as c:
+        c.goto()
+        page = c.page
+        page.wait_for_selector('#moreBtn', timeout=30000)
+        phone['chip_display'] = page.eval_on_selector('#quota', 'e => getComputedStyle(e).display')
+        # On a phone the sessions drawer is open and its overlay covers the top bar: the owner taps it away first.
+        if page.eval_on_selector('.side-back', 'e => e.classList.contains("on")'):
+            edge = page.eval_on_selector('#side', 'e => e.getBoundingClientRect().right')
+            page.mouse.click(min(edge + 20, 380), 420)
+            page.wait_for_timeout(500)
+        phone['drawer_closed'] = not page.eval_on_selector('.side-back', 'e => e.classList.contains("on")')
+        page.click('#moreBtn')
+        page.wait_for_selector('#quotaBtn', timeout=10000)
+        phone['menu_entry'] = page.inner_text('#quotaBtn').strip()
+        page.click('#quotaBtn')
+        page.wait_for_selector('.sheet.quota-sheet .qsprov', timeout=15000)
+        page.wait_for_timeout(1500)
+        phone['providers'] = page.eval_on_selector_all('.qsprov-h b', 'els => els.map(e => e.textContent.trim())')
+        phone['title'] = page.inner_text('.sheet.quota-sheet .sheet-title').strip()
+        phone_out = args.out.replace('.png', '-phone.png')
+        page.screenshot(path=phone_out, full_page=True)
+        phone['screenshot'] = phone_out
+    checks['phone'] = phone
+    checks['blocked_writes'] += len(c.blocked)
+    checks['page_errors'] = c.errors
 
     problems = []
     # the title is shown uppercased by the stylesheet, so compare it case-folded
@@ -66,14 +111,32 @@ def main():
             problems.append(f"no {provider} section")
     if len(checks['subscription_groups']) < 1:
         problems.append('no Subscription group')
-    if len(checks['api_groups']) != 1:
-        problems.append(f"{len(checks['api_groups'])} API groups, expected 1")
+    # one API group per provider that has one: Anthropic, OpenRouter, RunPod
+    if len(checks['api_groups']) != 3:
+        problems.append(f"{len(checks['api_groups'])} API groups, expected 3")
     if not checks['api_money']:
         problems.append('no dollar amount in the API group')
     if not checks['subscription_percent']:
         problems.append('no percentage in a Subscription group')
     if checks['bars']:
         problems.append(f"{checks['bars']} bars are drawn (the row is the value itself)")
+    if 'OpenRouter' not in checks['providers']:
+        problems.append('no OpenRouter section')
+    if 'RunPod' not in checks['providers']:
+        problems.append('no RunPod section')
+    # A section with a reading shows money; a section without one says so honestly ("not read", "no key").
+    for name, rows, text in (('OpenRouter', checks['openrouter_rows'], checks['openrouter_text']),
+                              ('RunPod', checks['runpod_rows'], checks['runpod_text'])):
+        if not text:
+            continue
+        if rows and not any('$' in r for r in rows):
+            problems.append(f'the {name} section shows rows without a dollar amount')
+        if not rows and 'not read' not in text and 'no API key' not in text:
+            problems.append(f'the {name} section says nothing about its reading')
+    if not checks['openrouter_chip'] and 'not read' not in checks['openrouter_text']:
+        problems.append('the OpenRouter header shows no balance chip')
+    if not checks['runpod_chip'] and 'no API key' not in checks['runpod_text']:
+        problems.append('the RunPod header shows no balance chip')
     fold = checks['fold']
     if fold['expanded_after_click'] != 'false':
         problems.append('a provider does not fold when its name is clicked')
@@ -81,12 +144,20 @@ def main():
         problems.append('a folded provider still shows its rows')
     if fold['other_body_display'] not in ('block', 'n/a'):
         problems.append('folding one provider folded another')
+    # the phone: the chip is hidden and the More menu opens the sheet
+    if phone.get('chip_display') != 'none':
+        problems.append(f"the quota chip is still drawn on a phone ({phone.get('chip_display')})")
+    if 'quota' not in phone.get('menu_entry', '').lower():
+        problems.append(f"the More menu has no quota entry ({phone.get('menu_entry')!r})")
+    if phone.get('title', '').strip().lower() != 'quota by provider':
+        problems.append(f"the sheet did not open on a phone (title {phone.get('title')!r})")
+    if not phone.get('providers'):
+        problems.append('the sheet opened on a phone with no provider')
     checks['problems'] = problems
-    checks['blocked_writes'] = len(c.blocked)
-    checks['page_errors'] = c.errors
 
     print(json.dumps(checks, indent=1))
     print(f"screenshot: {args.out}")
+    print(f"phone screenshot: {phone.get('screenshot')}")
     if c.errors:
         print(f"page errors: {c.errors}", file=sys.stderr)
     return 1 if problems or c.errors else 0
