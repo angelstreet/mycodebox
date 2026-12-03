@@ -19,7 +19,7 @@ Codex and OpenCode Go. The feature is opt-in in code; the live registry turns it
 | Claude subscription C (`team2`) | native account | Move from B committed with the chosen model; weekly limit used up until Mon 7 Dec 13:00 Paris time. |
 | Anthropic API A (`individual` key) | API key, metered | One short response and file round trip passed on `claude-sonnet-4-6`. |
 | Anthropic API B (`angelstreet` key) | API key, metered | Wired to the second org's key (owner: no credit needed to integrate). That org has no credit, so a request answers "Credit balance is too low". |
-| MiniMax subscription | `mcode` login via apiKeyHelper | Response and file round trip passed on `MiniMax-M4` with the exact launch command. |
+| MiniMax subscription | `mcode` login via apiKeyHelper | Deployed (`dd9e3fea6a0c`) and enabled. A dashboard session moved onto it (move committed, revision 1); after the dashboard restart it answered on `MiniMax-M4` and wrote `out.txt` from `fact.txt` (3 Dec, 21:20 Paris time). |
 | Codex | local bridge | Response and file round trip passed on `gpt-6-sol`. |
 | OpenCode Go | local bridge | Response and file round trip passed on `opencode-go/deepseek-v4.1-flash`. |
 
@@ -36,12 +36,10 @@ If mcode is signed out, the seat shows blocked with "run `mcode login`".
 
 ## Remaining work
 
-1. **Deploy and enable MiniMax** on the live registry once the subscription-login executor is deployed; then start one
-   throwaway MiniMax session from the dashboard selector and check it answers.
-2. **API B credit**: a live API B response needs the angelstreet org funded (owner's call; not needed for integration).
-3. **Quota**: repeat the short live checks of seats A and C after their resets (dates above).
-4. **UI evidence**: deployed desktop/phone screenshots of the seat selector and the automatic graphical review.
-5. **Section 8 acceptance (T01–T21)**: who runs it (a separate tester as the plan says, or self-review as the newer
+1. **API B credit**: a live API B response needs the angelstreet org funded (owner's call; not needed for integration).
+2. **Quota**: repeat the short live checks of seats A and C after their resets (dates above).
+3. **UI evidence**: deployed desktop/phone screenshots of the seat selector and the automatic graphical review.
+4. **Section 8 acceptance (T01–T21)**: who runs it (a separate tester as the plan says, or self-review as the newer
    mycodebox rule says) is the owner's decision after implementation. The synthetic 8×8 matrix check (64/64) proves
    policy and control flow only.
 
