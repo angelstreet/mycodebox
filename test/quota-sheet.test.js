@@ -140,6 +140,15 @@ test('the HTML escapes what the payloads carry', () => {
   assert.match(html, /&lt;img/);
 });
 
+test('the names read from the config are marked as values, not as words of the interface', () => {
+  // The UI review judges every bold label as a word of the interface; a seat name and an org name are values, so they
+  // carry data-ui-data and are not judged (and a public page must not carry an operator name at all).
+  const html = sheet();
+  assert.equal((html.match(/data-ui-data/g) || []).length, 4);   // two seats and two orgs
+  assert.match(html, /<b data-ui-data>Team joachim<\/b>/);
+  assert.match(html, /<b data-ui-data>Example API org one<\/b>/);
+});
+
 test('helpers', () => {
   assert.equal(esc('<a "x">'), '&lt;a &quot;x&quot;&gt;');
   assert.equal(qLevel(null), 'na');
