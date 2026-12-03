@@ -65,8 +65,70 @@ const EVERY_RUN = ['test/tmux-reap-guard.test.js'];
 // The same for command-line scripts: a new one is named by no test, and the forced-exit check reads them all.
 const WITH_ANY_SCRIPT = { re: /^(scripts|agent|usage)\//, tests: ['test/forced-exit.test.js'] };
 
+// The modules a file imports, and the paths it names that resolve to a file of the repo. ESM imports carry the extension, so a
+// specifier resolves exactly; a path is a server a test starts or a file it reads.
+const IMPORT_RE = /(?:^|[\n;{}])\s*(?:import|export)\s+(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/g;
+const DYNAMIC_IMPORT_RE = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
+const STRING_RE = /'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`$\n]*)`/g;
+
+const importSpecifiers = (src) => {
+  const out = []; let m;
+  IMPORT_RE.lastIndex = 0; while ((m = IMPORT_RE.exec(src))) out.push(m[1]);
+  DYNAMIC_IMPORT_RE.lastIndex = 0; while ((m = DYNAMIC_IMPORT_RE.exec(src))) out.push(m[1]);
+  return out;
+};
+const quotedStrings = (src) => {
+  const out = []; let m;
+  STRING_RE.lastIndex = 0; while ((m = STRING_RE.exec(src))) out.push(m[1] ?? m[2] ?? m[3] ?? '');
+  return out;
+};
+// The files a name can be: relative to the file that names it (an import is always relative to its file), then to the repo root.
+const candidatesOf = (from, name) => {
+  if (!name || /[\s;|&$><*?'"`]/.test(name)) return [];
+  const dir = path.posix.dirname(from);
+  if (name.startsWith('/')) return [path.posix.normalize(name)];
+  return [path.posix.normalize(path.posix.join(dir, name)), path.posix.normalize(name)].filter((c) => !c.startsWith('..'));
+};
+
+// The files a test depends on: itself, the modules it imports (transitively, through its helpers) and the paths it names (a server it
+// starts, a file it reads) with the modules those import. Matching a plain substring was too wide: a change to server.js picked 104
+// test files and 66 of them only carried the name - a fixture path, a comment, wait-server.js, manager.json carrying manager.js
+// (owner 2026-12-03).
+export function dependenciesOf(test, read, has = (f) => { try { read(f); return true; } catch { return false; } }, cache = new Map()) {
+  // The modules a file imports, transitively. Cached: the server's own module graph is read once for the whole run. The walk stops at
+  // the product's modules: a test's helpers are part of the test, but the modules behind a product module are that module's own
+  // business (the daily full suite covers them).
+  const imported = (rel) => {
+    if (cache.has(rel)) return cache.get(rel);
+    const set = new Set([rel]);
+    cache.set(rel, set);   // a cycle sees the set while it grows
+    if (!rel.startsWith('test/')) return set;
+    let src = ''; try { src = read(rel) || ''; } catch { return set; }
+    for (const spec of importSpecifiers(src)) {
+      for (const c of candidatesOf(rel, spec)) if (has(c)) { for (const d of imported(c)) set.add(d); break; }
+    }
+    return set;
+  };
+  const out = new Set(imported(test));
+  let src = ''; try { src = read(test) || ''; } catch { /* no file */ }
+  // A path a test names is a file it uses: a server it starts or a file it reads. What that file imports directly comes with it (the
+  // server that reads manager.json is a test of the manager), but not the whole graph behind it: that would drag in every test that
+  // starts the server for a change to one module of it.
+  for (const s of quotedStrings(src)) {
+    for (const c of candidatesOf(test, s)) if (has(c)) {
+      out.add(c);
+      let csrc = ''; try { csrc = read(c) || ''; } catch { csrc = ''; }
+      for (const spec of importSpecifiers(csrc)) {
+        for (const d of candidatesOf(c, spec)) if (has(d)) { out.add(d); break; }
+      }
+      break;
+    }
+  }
+  return out;
+}
+
 // changed: repo-relative paths; read(file) -> source; browser: the test/browser/*.py files that exist. -> { full: reason } | { files: [...] }
-export function select(changed, all, read, browser = []) {
+export function select(changed, all, read, browser = [], has = (f) => { try { read(f); return true; } catch { return false; } }) {
   if (!changed) return { full: 'changed paths unknown' };
   const through = [];
   for (const f of changed) {
@@ -80,9 +142,15 @@ export function select(changed, all, read, browser = []) {
   if (picked.size) for (const t of WITH_ANY_TEST) picked.add(t);
   for (const t of EVERY_RUN) if (all.includes(t)) picked.add(t);
   if (changed.some((f) => WITH_ANY_SCRIPT.re.test(f))) for (const t of WITH_ANY_SCRIPT.tests) picked.add(t);
-  // A test covers a file when it names it: ESM imports carry the extension, so `name.js` is precise enough.
-  const needles = [...changed.filter((f) => !all.includes(f)).map((f) => path.basename(f)), ...through].filter((b) => b.length > 3);
-  if (needles.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (needles.some((n) => s.includes(n))) picked.add(t); }
+  // A test covers a file when it uses it: it imports it, or it names the path of a file it starts or reads.
+  const targets = changed.filter((f) => !all.includes(f));
+  if (targets.length) {
+    const cache = new Map();
+    const deps = new Map(all.map((t) => [t, dependenciesOf(t, read, has, cache)]));
+    for (const t of all) if (!picked.has(t) && targets.some((f) => deps.get(t).has(f))) picked.add(t);
+  }
+  // The browser files are Python: a test names them, it does not import them.
+  if (through.length) for (const t of all) if (!picked.has(t)) { const s = read(t); if (through.some((n) => s.includes(n))) picked.add(t); }
   return { files: all.filter((t) => picked.has(t)) };
 }
 
@@ -280,14 +348,36 @@ export function readerGone(streams) {
   return gone.signal;
 }
 
+// The durations of the test files (owner 2026-12-03): "why is the test slow" was answered by hand, reading the lane's log. Node's own
+// reporters do not name the file a test belongs to, so a run that is asked for the durations asks node for the junit report (every
+// case carries its file) and sums the times per file. The ten slowest are printed on one line.
+export const SLOWEST_LINE = 'test-run: slowest test files:';
+export function slowestFiles(xml, n = 10) {
+  const times = new Map();
+  for (const m of String(xml || '').matchAll(/<testcase\b([^>]*)\/?>/g)) {
+    const time = /time="([\d.]+)"/.exec(m[1])?.[1];
+    const file = /file="([^"]+)"/.exec(m[1])?.[1];
+    if (!time || !file) continue;
+    const rel = file.replace(/\\/g, '/').split('/').slice(-2).join('/');
+    times.set(rel, (times.get(rel) || 0) + Number(time) * 1000);
+  }
+  return [...times.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([file, ms]) => ({ file, ms: Math.round(ms) }));
+}
+export const slowestLine = (files) => files.length
+  ? `${SLOWEST_LINE} ${files.map((f) => `${f.file} (${(f.ms / 1000).toFixed(1)} s)`).join(', ')}`
+  : '';
+
 async function runNode(root, files, env, tmp, cut) {
   // node writes to a file, which we forward: with --test-force-exit its writes still queued on a pipe are lost at exit, and with them
   // the failure list and the totals (2026-11-29: a red lane run named no failing test). Each file's own results: test-blocking-stdio.js
   const outFile = path.join(tmp, 'test-run.out');
   const outFd = openSync(outFile, 'w');
   const forward = follow(outFile, process.stdout);
-  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', `--test-concurrency=${concurrencyOf(env)}`, '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
-   
+  // the durations of the files (TEST_DURATIONS=1): the junit report is the only node report that names the file of a test
+  const junit = env.TEST_DURATIONS ? path.join(tmp, 'durations.xml') : '';
+  const reporters = junit ? ['--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=junit', `--test-reporter-destination=${junit}`] : [];
+  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', `--test-concurrency=${concurrencyOf(env)}`, '--test-timeout=300000', '--test-force-exit', ...reporters, ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
+
     { cwd: root, stdio: ['inherit', outFd, outFd], env });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
   cut.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
@@ -296,6 +386,11 @@ async function runNode(root, files, env, tmp, cut) {
   closeSync(outFd);
   await forward.end();
   if (killedBy) console.log(`test-run: the test runner was ended by ${killedBy}: its output stops where it was`);
+  if (junit) {
+    let xml = ''; try { xml = readFileSync(junit, 'utf8'); } catch { /* no report: no durations */ }
+    const slow = slowestFiles(xml);
+    if (slow.length) console.log(slowestLine(slow));
+  }
   return code;
 }
 
@@ -310,7 +405,8 @@ async function main() {
   else {
     const { base, changed } = changedPaths(root);
     plugins = pluginsOf(changed, root);
-    const s = select(changed, all, (t) => readFileSync(path.join(root, t), 'utf8'), browserFiles(root));
+    const s = select(changed, all, (t) => readFileSync(path.join(root, t), 'utf8'), browserFiles(root),
+      (f) => { try { return statSync(path.join(root, f)).isFile(); } catch { return false; } });   // what exists, without reading it
     if (s.full) { files = all; why = `full: ${s.full}`; }
     else { files = s.files; why = `changed-only vs ${base}; the full suite runs daily on main`; }
   }

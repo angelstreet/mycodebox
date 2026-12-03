@@ -67,6 +67,17 @@ test('red after the deploy: the request is returned after its deploy, told to fi
   lane.stop();
 });
 
+test('the red after the deploy names the slowest test files (owner 2026-12-03)', async () => {
+  const w = makeWorld();
+  w.branch('feat-c', { 'c.js': 'c\n' });
+  const lane = mk(w, { testAfter: 'echo "test-run: slowest test files: test/slow.test.js (27.3 s), test/other.test.js (12.1 s)"; echo "\u2716 the widget renders"; exit 1' });
+  const r = lane.enqueue({ repo: 'env-a', branch: 'feat-c', session: 's3', deploy: 'server' });
+  await until(() => lane.get(r.id).state === 'returned_after_deploy');
+  const x = lane.get(r.id);
+  assert.match(x.reason, /slowest test files: test\/slow\.test\.js \(27\.3 s\)/, JSON.stringify(x.reason));
+  lane.stop();
+});
+
 // Main red after the deploy (2026-12-03): a red run whose failing tests fail on the tree before the merge too is main's own red.
 // The session that asked for the integration has nothing to fix, so it is not told to fix forward.
 const RED_TEST = "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('main broke', () => { assert.equal(1, 2); });\n";

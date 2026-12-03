@@ -206,6 +206,13 @@ export const failedStep = (text) => Number([...String(text ?? '').matchAll(/^\[l
 // The test command the lane runs: marked when the repo's whole-command baseTest is that same command, so both runs name their step.
 export const testCmd = (c) => (c.baseTest && c.baseTest === c.test ? steppedCmd(c.test) : c.test);
 
+// The ten slowest test files of a run (owner 2026-12-03): the runner prints them on one line (scripts/test-run.js), because node's own
+// reporters do not name the file of a test and "why is the test slow" was answered by hand, reading the log.
+export const slowFilesOf = (out) => {
+  const m = /test-run: slowest test files: ([^\n]+)/.exec(String(out || ''));
+  return m ? m[1].trim() : '';
+};
+
 export function testFailure(text, chars = 6000) {
   const t = redact(String(text ?? ''));
   const i = t.lastIndexOf('✖ failing tests:');
@@ -1530,7 +1537,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (!targetSha) throw new Ret(`target ${c.remote}/${c.target} not found`);
       r.targetBase = targetSha;
       if (r.revertOf && (await G(r, c, ['merge-base', '--is-ancestor', r.revertOf, targetSha])).code !== 0) throw new Ret(`the merge ${r.revertOf.slice(0, 12)} is not on ${c.remote}/${c.target}: nothing to revert`);
-      if (!r.revertOf && (await G(r, c, ['merge-base', '--is-ancestor', branchSha, targetSha])).code === 0) { r.alreadyMerged = true; r.sha = targetSha; markPushed(r); return; }
+      if (!r.revertOf && (r.alreadyMerged || (await G(r, c, ['merge-base', '--is-ancestor', branchSha, targetSha])).code === 0)) { r.alreadyMerged = true; r.sha = targetSha; markPushed(r); return; }
       const wt = wtPath(r);
       await dropWorktree(r, c);
       try {
@@ -1572,7 +1579,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
             if (pre) { tested = pre.reads ? { sha, reads: pre.reads } : null; return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } }; }
             const rec = box ? null : readsFile(r.id);   // no read record in the sandbox: its test is never reused
             const res = await loggedRun(r, `${r.id}.log`, box ? box(testCmd(c)) : withReads(testCmd(c), wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
-              env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
+              env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1', TEST_DURATIONS: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
             fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true }); if (box) fs.rmSync(path.join(dir, 'tmp', `${r.id}-home`), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
             const reads = takeReads(rec);
@@ -1580,13 +1587,16 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
             // the merge's own release-note collision (a shipped section differs from its tag): not the branch's doing
             if (!ok && RN_SHIPPED.test(res.out)) return { ok: false, tail: res.out, bounded: true, info: { code: res.code, releaseNote: true, failing: [] } };
             const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
-            return { ok, tail: f.tail, bounded: !ok, info: { code: res.code, timedOut: !!res.timedOut, failing: f.failing } };
+            const slow = slowFilesOf(res.out);
+            if (slow) { r.slowFiles = slow; persist(r); }
+            return { ok, tail: f.tail, bounded: !ok, info: { code: res.code, timedOut: !!res.timedOut, failing: f.failing, slow } };
           });
           const failing = t.info?.failing || [];
           const names = failing.length ? `: ${failing.length} failing: ${failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${failing.length > 3 ? '; …' : ''}` : '';
           if (!t.ok && t.info?.releaseNote) throw new Ret('release note conflict with main: merge origin/main and keep main\'s shipped sections', r.steps.at(-1).tail, { conflicts: ['docs/release_note/README.md'] });
           if (!t.ok && !t.info?.timedOut && !r.revertOf) { const mr = await mainRedRet(r, c, targetSha, failing, r.testLog, r.steps.at(-1).tail); if (mr) throw mr; }
-          if (!t.ok) throw new Ret(`${t.info?.timedOut ? `tests timed out after ${c.testTimeoutMin} min` : `tests red (exit ${t.info?.code})${names}`}${r.testLog ? ` · full output: ${r.testLog}` : ''}`, r.steps.at(-1).tail, failing.length ? { failing } : {});
+          const slow = t.info?.slow || r.slowFiles || '';
+          if (!t.ok) throw new Ret(`${t.info?.timedOut ? `tests timed out after ${c.testTimeoutMin} min` : `tests red (exit ${t.info?.code})${names}`}${slow ? ` · slowest test files: ${slow}` : ''}${r.testLog ? ` · full output: ${r.testLog}` : ''}`, r.steps.at(-1).tail, failing.length ? { failing } : {});
         }
         if (c.uiReview && !r.revertOf) await uiGate(r, c, wt, targetSha, sha);
         if (c.deploy?.kind === 'self') {
@@ -2052,7 +2062,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     fs.mkdirSync(run.tmpd, { recursive: true });
     const cmd = `${fs.existsSync(path.join(run.wt, 'package-lock.json')) ? `${INSTALL_CMD} && ` : ''}${c.testAfter}`;
     const prove = filesToProve([...reqs.values()], repo, now());   // `npm test` picks from this run's changes: it could skip the test that failed
-    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1', ...(prove.length ? { TEST_ALSO: prove.join(' ') } : {}) } };
+    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1', TEST_DURATIONS: '1', ...(prove.length ? { TEST_ALSO: prove.join(' ') } : {}) } };
     if (!runGiven) {   // an injected runner keeps the in-process run
       fs.mkdirSync(AFTER_DIR, { recursive: true, mode: 0o700 });
       const job = startDetached(cmd, { ...opts, env: { ...scrubEnv(), ...opts.env }, out: path.join(AFTER_DIR, `${head.id}.out`), exit: path.join(AFTER_DIR, `${head.id}.exit`) });
@@ -2191,9 +2201,10 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       if (named.has(x.id) && x.state === 'deployed') x.redRun = named.get(x.id);
       if (!ok && x.state === 'deployed') {
         const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
+        const slow = slowFilesOf(res.out);
         transition(x, 'returned_after_deploy', mainRed
           ? { reason: `${mainRed.reason} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}${logFile ? ` · full output: ${logFile}` : ''}`, tail: mainRed.tail, outcome: 'test_after_main_red' }
-          : { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
+          : { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names}${slow ? ` · slowest test files: ${slow}` : ''} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
       } else persist(x);
       // The session that waits on this request held on its pending test: the result is known now.
       wake(x.id);
@@ -2579,6 +2590,18 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     } catch (e) { log('manager item failed', e?.message); }
   }
 
+  // The content of the branch that the target does not have yet: the paths of the branch whose content differs from the target's. A
+  // branch whose content is already in the target - a second request for a branch that was merged, a branch that merged the target
+  // into itself - brings nothing: it must not ask an approval for code that is already live (owner 2026-12-03, the round that made
+  // the integration faster).
+  async function bringsNothing(r, c) {
+    const nm = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}...${r.branchSha}`]);
+    const paths = String(nm.out || '').split('\n').filter(Boolean);
+    if (!paths.length) return true;   // the branch changes nothing at all
+    const d = await G(r, c, ['diff', '--name-only', `${c.remote}/${c.target}`, r.branchSha, '--', ...paths]);
+    return !String(d.out || '').split('\n').filter(Boolean).length;
+  }
+
   // Fetch, resolve the branch, and run the merge floor (evaluate). -> true when the branch is already in the target.
   async function prepareMerge(r, c) {
     await fetch(r, c);
@@ -2605,6 +2628,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       // A V2 task branch merges only with the owner's SHA-bound integration grant in the task store (OWNER_DECISIONS §11.1); no store, no merge.
       const tm = TASK_BRANCH_RE.exec(r.branch);
       if (tm && !(taskGrant && await Promise.resolve(taskGrant(tm[1], r.branchSha)).catch(() => false))) throw new Ret(`${r.branch} at ${r.branchSha.slice(0, 12)}: no integration grant for this SHA in the V2 task store; the owner approves the merge of this exact SHA first`);
+      // The content of the branch may already be in the target: nothing to approve, nothing to merge (the tip is not an ancestor of
+      // the target, so the check above did not see it).
+      if (await bringsNothing(r, c)) { r.alreadyMerged = true; r.bringsNothing = true; persist(r); return true; }
       await evaluate(r, c);
     }
     return alreadyIn;

@@ -307,6 +307,9 @@ const launch = launchConfig();
 const HOST = launch.host;
 for (const warning of launchWarnings()) console.warn(`[launch] ${warning}`);
 const TICK_MS = Number(process.env.TICK_MS || 1000);
+// How long a pane that changed recently still reads as working (pane-state.js). The env is for the tests: they run the server on a
+// scaled clock (scripts/test-clock.js), and this window is the server's own observation delay.
+const WORKING_HOLD_MS = Number(process.env.WORKING_HOLD_MS || 4000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
@@ -2785,7 +2788,7 @@ async function pollOnce() {
     crashResumeStates.set(s.name, { name: s.name, tmuxName: s.name, cwd: p.cwd, lines: plain, agent: agentFromTree(p.pid, table)?.agent || null,
       shellForeground: SHELLS.has(p.cmd), scriptBusy: false, input: '', closed: /(?:^|\s)(?:\/exit|\^C)\s*$/.test(tail.at(-1) || ''), base: known.base || launch.commands[ag?.agent || 'claude'], claudeSessionId: known.claudeSessionId || null });
 
-    const live = liveState({ offline, agent, tail, changeAt: t.changeAt, now,
+    const live = liveState({ offline, agent, tail, changeAt: t.changeAt, now, workingHoldMs: WORKING_HOLD_MS,
       reportedWait: () => reporter.waitingNow(s.name, t.changeAt), handedTurn: () => reporter.handedOverTurn(s.name),
       runningAgents: () => reporter.summary(s.name)?.agents?.by?.running || 0 });
     let { state, waitReason } = live;
