@@ -8,7 +8,7 @@ import { createIntegrationLane } from '../integration-lane.js';
 import { integrationText } from '../integration-notify.js';
 import { describeAfterResult } from '../integration-routes.js';
 import { createTasks } from '../tasks.js';
-import { ALSO_LINE, provableFailures, ranAsAsked, filesToProve, mayClear, pickFixer, openFixFor, waitsOnOther, CLEAR_WITHIN_MS, STUCK_AFTER_MS } from '../lane-red-run.js';
+import { ALSO_LINE, provableFailures, ranAsAsked, filesToProve, mayClear, pickFixer, openFixFor, waitsOnOther, redReturn, mainRedReturn, anyRedReturn, mainRedText, CLEAR_WITHIN_MS, STUCK_AFTER_MS } from '../lane-red-run.js';
 import { makeWorld } from './helpers-lane.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -43,6 +43,19 @@ test('ranAsAsked, filesToProve, mayClear: only young test returns whose every fa
   assert.equal(go({ outcome: 'ui_review' }), false);
   assert.equal(go({ uiReviewLive: { verdict: 'fail' } }), false);
   assert.equal(go({ testAfterResult: { ...r.testAfterResult, failingFiles: undefined } }), false);
+});
+
+test('a red that main was already red for is answered by a later green run too, but names no fixer', () => {
+  const now = Date.parse('2026-01-02T00:00:00Z');
+  const r = { repo: 'r', state: 'returned_after_deploy', outcome: 'test_after_main_red', mergeSha: 'a'.repeat(40), testAfterResult: { ok: false, at: new Date(now - 1000).toISOString(), sha: 's1', failingFiles: ['test/a.test.js'] } };
+  assert.equal(mainRedReturn(r), true);
+  assert.equal(redReturn(r), false, 'not a red the run\'s merges caused');
+  assert.equal(anyRedReturn(r), true);
+  assert.deepEqual(filesToProve([r], 'r', now), ['test/a.test.js'], 'the next run proves the failed file');
+  assert.equal(mayClear(r, { repo: 'r', sha: 's2', ran: new Set(['test/a.test.js']), now }), true);
+  assert.equal(openFixFor([{ ...r, redRun: { fixer: 'a' } }], 'r', ['test/a.test.js']), null, 'no session is named to fix main\'s red');
+  assert.match(mainRedText(r), /Nothing to fix on your branch/);
+  assert.equal(mainRedText({ outcome: 'test_after' }), '');
 });
 
 test('pickFixer and openFixFor', () => {

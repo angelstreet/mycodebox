@@ -34,6 +34,12 @@ test('failingFiles: the files of the failing block, relative, never outside the 
   assert.equal(baseTestCmd({ test: 'make check' }), null);
   assert.equal(baseTestCmd({ test: 'npm test', baseTest: false }), null);
   assert.equal(baseTestCmd({ test: 'x', baseTest: 'y' }), 'y');
+  // a repo that tests only after the deploy (ship first, test after) has no `test`: the command it runs there is the one that
+  // re-runs the failing test files on the target alone (mycodebox, 2026-12-03)
+  assert.equal(baseTestCmd({ test: null, testAfter: 'npm test' }), 'npm test --');
+  assert.equal(baseTestCmd({ test: null, testAfter: 'npm ci && npm test' }), 'npm ci && npm test --');
+  assert.equal(baseTestCmd({ test: null, testAfter: 'node --test t/*.test.js' }), null);
+  assert.equal(baseTestCmd({ test: null }), null);
   assert.equal(baseWholeCmd({ test: 'make check' }), null, 'a whole base run only when the repo sets baseTest');
   assert.equal(baseWholeCmd({ test: 'make check', baseTest: 'make base' }), 'make base');
   assert.equal(baseWholeCmd({ test: 'make check', baseTest: false }), null);

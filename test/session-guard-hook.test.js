@@ -130,7 +130,8 @@ test('(d) a second event wait while one already holds the lock is refused; a fre
   assert.match(r.why, /Re-arm only once it has exited/);
   assert.equal(guardCommand('~/ghosty-sessions/scripts/manager-wait.sh', { ...m, waitBusy: null }), null, 'no wait running: the arm passes');
   assert.equal(managerBackground('~/ghosty-sessions/scripts/manager-wait.sh', { background: true, session: 'kpi-web', managers: ['manager'], waitBusy: '1' }), null, 'another session is not the manager');
-  assert.equal(managerBackground('~/ghosty-sessions/scripts/manager-wait.sh', m), null, 'foreground: no wake to save');
+  // the lock state is given, not read: the live manager holds its event wait now and then, and the rule must not depend on it
+  assert.equal(managerBackground('~/ghosty-sessions/scripts/manager-wait.sh', { ...m, waitBusy: null }), null, 'no other wait running: the arm passes');
 });
 
 test('(d) eventWaitBusy reads the real lock: free when nobody holds it, the holder pid when one does', async () => {

@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { makeTmp } from '../scripts/tmp-mark.js';
-import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, allPlugins, findClaude, runPlugins } from '../scripts/test-run.js';
+import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, allPlugins, findClaude, runPlugins, concurrencyOf } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -15,6 +15,15 @@ test('select: changed tests plus the tests that name a changed file', () => {
   assert.deepEqual(select(['lane.js'], all, read), { files: ['test/a.test.js'] });
   assert.deepEqual(select(['docs/USAGE.md', 'test/c.test.js'], all, read), { files: ['test/b.test.js', 'test/c.test.js'] });
   assert.deepEqual(select(['README.md'], all, read), { files: [] });
+});
+
+test('concurrency: the default is 3, TEST_CONCURRENCY sets it for one run, out of range is ignored', () => {
+  assert.equal(concurrencyOf({}), 3);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: '5' }), 5);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: '5.7' }), 5);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: '0' }), 3);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: '99' }), 3);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: 'x' }), 3);
 });
 
 test('select: an added or changed test file also runs the temp folder prefix check', () => {
