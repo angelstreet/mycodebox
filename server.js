@@ -5573,7 +5573,9 @@ server.listen(PORT, HOST, async () => {
     onResult: (r, v) => {
       tasks.live(r, { verdict: v.ok ? 'match' : v.live?.contains === false ? 'mismatch' : 'failed', running: v.live?.running || null, reason: v.reason || null });
       const up = v.ok && Date.parse(v.units?.find((u) => u.unit === 'ghosty-sessions')?.startedAt || '');
-      if (up) integrationLane.markLive(r.id, up);   // integrate status then shows the live time
+      const who0 = r.forSession || r.session;
+      // owner 2026-12-03: a session that deployed itself sits on "STATUS: waiting: dashboard restart" until woken, so tell it the restart is done (once: markLive is true only the first time)
+      if (up && integrationLane.markLive(r.id, up) && who0) harnessSend(who0, `Integration ${r.id}: the dashboard restart is done and it now runs ${String(r.sha || r.mergedSha || '').slice(0, 12) || 'the merged code'}. Run your live check now and end with a done STATUS line with the evidence. Do not write STATUS: waiting for the restart.`).catch((e) => console.error('[restart-done-wake]', e.message));   // integrate status then shows the live time
       // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
       const who = r.forSession || r.session;
       const ro = v.ok ? null : reopenTask(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });
