@@ -1,8 +1,8 @@
 # TASK-75 — Lower the codebox test time and speed up the integration lane
 
 Created: 2026-12-03. Product: mycodebox.
-Status: both parts merged (the lane change and the guard; the guard needed a manager approval, the owner can also approve it
-on the dashboard). The post-deploy test of the lane change was still running when this line was written.
+Status: done — both parts merged and live (the lane change and the guard; the guard needed a manager approval).
+The lane's post-deploy test on the merged commit passed 1775/1775 (164 of 633 test files, 8.4 min).
 
 ## Goal
 
@@ -67,9 +67,9 @@ area (the starter routing tests) therefore came back as the requesting session's
 6. **`scripts/test-run.js`** — `TEST_CONCURRENCY` sets how many test files run at once (default 3, unchanged).
 7. **`scripts/live-checkout-guard.js` + `scripts/session-guard-hook.js`** — a write into the live dashboard
    checkout is refused (the file tools by their target path, a shell command by its write targets), with the
-   worktree remedy in the message. *This part is in its own branch* (`fix/live-checkout-write-guard-20261203`):
-   the guard modules are floored for a manager approval (merge-policy.js, "guard-auth"), and the lane change
-   should not wait for that approval round-trip.
+   worktree remedy in the message. *This part was in its own branch* because the guard modules are floored
+   for a manager approval (merge-policy.js, "guard-auth") and the lane change should not wait for that
+   round-trip; the manager approved it and it is merged and live.
 
 ## The concurrency: measured, then not shipped
 
