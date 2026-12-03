@@ -5801,7 +5801,7 @@ function openNewSession() {
     const modelLabel = (m) => (m.endsWith(':free') ? escapeHtml(m.slice(m.indexOf('/') + 1, -5).split('-').slice(0, 2).join('-')) : escapeHtml(m).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>'));
     const drawModels = () => {
       const c = catalog[agent] || { models: [] };
-      const list = agent === 'opencode' && freeOnly ? c.models.filter((m) => m.endsWith(':free')) : c.models;
+      const list = agent === 'opencode' ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
       const cur = modelOf(agent, list);
       modelSeg.innerHTML = list.map((m) => `<button data-m="${escapeHtml(m)}" title="${escapeHtml(m)}" class="${m === cur ? 'on' : ''}">${modelLabel(m)}</button>`).join('');
       modelSeg.classList.toggle('hidden', !list.length);
