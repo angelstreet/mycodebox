@@ -1,4 +1,4 @@
-# Task: Preserve all sessions, logs and original evidence
+# TASK-71: Preserve all sessions, logs and original evidence
 
 Created: 2026-12-03. Product: mycodebox.
 Status: Planning brief recorded; implementation not started.

@@ -103,6 +103,9 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
 
 ## Working in the code
 
+- **Tasks have numbers (owner, 2026-12-03).** Every task must have a unique numeric `TASK-<number>` in its document filename,
+  heading and task title. Check this repository's numbered task files and references before assigning the next unused number.
+  Keep any harness `T-...` identifier as a separate technical record; it does not replace the visible task number.
 - **No workers by default (owner, 2026-11-13).** A session does all the work itself: it does not start workers (`cbsession`, other
   sessions, V2 tasks) or hand work to peers unless its brief or the owner says `workers: allowed` (`cbsession -K`). Sessions waited
   hours on idle workers on easy tasks. The manager (and the workers it starts for the owner) is exempt. `cbsession` states the rule in
