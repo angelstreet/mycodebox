@@ -10,7 +10,7 @@ import { limitStopNote } from '/policy.js';
 import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
-import { laneNote } from '/lane-note.js';
+import { claimWithLane } from '/lane-note.js';
 import { closeBgAtNewlines } from '/term-sgr.js';
 import { planPaint } from '/term-paint.js';
 import { stripResizeHint, stripDiffPanel, tintOwnerPrompts } from '/pane-hints.js';
@@ -1383,7 +1383,7 @@ function onLeases(msg) {
 function onPane(session, pane) {
   if (state.mode !== 'list') return;
   const row = els.listPane.querySelector(`[data-session="${cssEscape(session)}"] .last`);
-  if (row) row.textContent = rowLast(session);
+  if (row) row.textContent = rowLastLine(session);
 }
 
 // Stable alphabetical order by display name. Cards must not jump around
@@ -3553,12 +3553,17 @@ function renderGrid() {
 function rowLast(n) {
   const st = state.status[n] || {};
   const s = stateOf(n);
-  if (s === 'waiting' && st.waitReason) return st.waitReason + laneNote(st);
+  if (s === 'waiting' && st.waitReason) return st.waitReason;
   const mr = managerReasonOf(st);
   if (mr) return mr;
   if (s === 'working' && st.activity) return st.activity;
-  if ((s === 'done' || s === 'waiting') && st.lastTurn?.line) return st.lastTurn.line + laneNote(st);   // STATUS: verdict · elapsed · tokens · the agent's info
+  if ((s === 'done' || s === 'waiting') && st.lastTurn?.line) return st.lastTurn.line;   // STATUS: verdict · elapsed · tokens · the agent's info
   return st.lastMessage || lastLine(state.paneText.get(n) || '') || ' ';
+}
+// The claim and the lane truth beside it (2026-12-03, suggestion 1). The note goes on every path: the turn record often has no
+// STATUS line, so the card shows the session's last sentence — the very line that kept saying "waiting" after the request merged.
+function rowLastLine(n) {
+  return claimWithLane(rowLast(n), state.status[n] || {});
 }
 function renderList() {
   if (renaming(els.listPane)) return;
@@ -3581,7 +3586,7 @@ function renderList() {
       <div class="last"></div>
       <div class="apill hidden"></div>
       <div class="meta"></div>`;
-    row.querySelector('.last').textContent = rowLast(s.name);
+    row.querySelector('.last').textContent = rowLastLine(s.name);
     row.querySelector('.rn').onclick = (e) => { e.stopPropagation(); beginInlineRename(row.querySelector('.name'), s.name); };
     wireRow(row, s.name);
     els.listPane.appendChild(row);
@@ -3690,7 +3695,7 @@ function syncList() {
     const lb = row.querySelector('.lb'), lh = leaseChipHtml(state.status[n] || {}, 'chip-m');
     if (lb.dataset.h !== lh) { lb.dataset.h = lh; lb.innerHTML = lh; }
     syncAutoPill(row.querySelector('.apill'), n);
-    const last = row.querySelector('.last'), lt = rowLast(n);
+    const last = row.querySelector('.last'), lt = rowLastLine(n);
     if (last.textContent !== lt) last.textContent = lt;
     const mh = rowChipsHtml(n), meta = row.querySelector('.meta');
     if (meta.dataset.h !== mh) { meta.dataset.h = mh; meta.innerHTML = mh; }

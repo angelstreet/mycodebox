@@ -151,6 +151,13 @@ Defects, in order of cost:
 Options A and C are independent and small. B is what actually removes the owner's symptom (a card that says "waiting"
 on a request that merged an hour ago). D changes the rule the owner wrote and needs their word first.
 
+**What the live proof found (2026-12-03, after the merge).** The first version of B put the note on the two paths that read a
+wait reason or a STATUS line. A live check on the deployed board showed the payload carrying `waitLane` for three real sessions
+while their cards showed no note at all: the turn record of a finished session often holds no STATUS line, so the card shows the
+session's last sentence — the very line that keeps saying "waiting". The note now goes on every path that shows a claim, and the
+server scans the texts the board shows (the reported wait, the turn's line, the pane's last message, the closing text) in that
+order, so the note is about the request the card names.
+
 ## How to measure it yourself
 
 ```sh

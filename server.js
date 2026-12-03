@@ -205,7 +205,7 @@ import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
-import { waitLaneOf } from './public/lane-note.js';
+import { ownLaneOf } from './public/lane-note.js';
 import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
@@ -2845,12 +2845,14 @@ async function pollOnce() {
 
     const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));
     // the lane state of the integration this session names (2026-12-03, suggestion 1): the card shows the truth beside the claim.
-    // The claim is the reported wait, the stop's own closing text or the last done line: a session that ended on "waiting for
-    // integration int-…" keeps that sentence, and the board says next to it whether that request merged, deployed or came back.
-    const waitLane = waitLaneOf([waitReason, stallNow?.closing, stallNow?.excerpt, doneText], (id) => integrationLane.brief(id));
+    // The claim is the reported wait, the turn's own line, the pane's last message or the stop's closing text: a session that ended
+    // on "waiting for integration int-…" keeps that sentence, and the board says next to it whether that request merged, deployed
+    // or came back. The texts are scanned in the order the board shows them, so the note is about the request the card names, and a
+    // request of another session is not this card's business (a pasted id in the pane names no request of ours).
+    const waitLane = ownLaneOf([waitReason, lastTurn?.line, lastMessage, doneText, stallNow?.closing, stallNow?.excerpt], (id) => integrationLane.brief(id), s.name);
     status[s.name] = {
       state, agent, agentCmd, waitReason,
-      ...(waitLane ? { waitLane } : {}),
+      ...(waitLane ? { waitLane: { id: waitLane.id, state: waitLane.state, branch: waitLane.branch, sha: waitLane.sha, at: waitLane.at } } : {}),
       ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)
