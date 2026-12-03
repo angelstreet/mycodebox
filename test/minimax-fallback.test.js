@@ -5,7 +5,7 @@ import http from 'node:http';
 import fs, { readFileSync, writeFileSync, existsSync, chmodSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFallbackDecider, parseChoice, parseExecOutput, resetNoLightweightWarning } from '../minimax-fallback.js';
+import { createFallbackDecider, parseExecOutput, resetNoLightweightWarning } from '../minimax-fallback.js';
 import { tmp } from './helpers-tmp.js';
 
 const work = tmp('fallback-');
@@ -28,7 +28,7 @@ else {
   let text;
   if (mode === 'junk') text = 'I think you should continue.';
   else if (mode === 'junkonce') { const f = process.env.MCODE_FAKE_LOG + '.once'; if (!fs.existsSync(f)) { fs.writeFileSync(f, '1'); text = 'Yes, continue.'; } else text = JSON.stringify({ proposed_reply: 'Yes, continue.', reasoning: 'Planned work.', confidence: 0.9, owner_needed: false, owner_needed_why: '' }); }
-  else if (prompt.includes('Choices:')) text = JSON.stringify({ choice: mode === 'badchoice' ? 'nope' : 'ask_owner', confidence: 0.99, probabilities: { continue: 0.1, take_recommended: 0.1, ask_owner: 0.8 } });
+  else if (prompt.includes('Choices (')) text = mode === 'prose' ? 'Sure! {"case":"continue","confidence":0.9,"reply":"","reason":"x"} done.' : mode === 'extrakey' ? JSON.stringify({ case: 'continue', confidence: 0.9, reply: '', reason: 'x', choice: 'continue' }) : JSON.stringify({ case: mode === 'badchoice' ? 'nope' : 'owner_decision', confidence: mode === 'highconf' ? 7 : 0.99, reply: '', reason: 'needs the owner' });
   else text = JSON.stringify({ proposed_reply: 'Use Postgres.', reasoning: 'Already in the stack.', confidence: 0.9, owner_needed: false, owner_needed_why: '', options: [] });
   out({ type: 'exec.started', sessionId: 's1' });
   out({ type: 'item.completed', item: { type: 'agent_message', content: text } });
@@ -50,16 +50,6 @@ test('parseExecOutput: 0.6.3 and 0.6.5 shapes, failures', () => {
   assert.equal(parseExecOutput('{"type":"exec.completed","result":{"status":"succeeded","output":"new"}}\n').text, 'new');
   assert.match(parseExecOutput('{"type":"exec.failed","error":{"message":"quota"}}\n').error, /quota/);
   assert.match(parseExecOutput('garbage\n').error, /no answer/);
-});
-
-test('parseChoice: only listed choices, probabilities normalised, confidence capped', () => {
-  const keys = ['continue', 'take_recommended', 'ask_owner'];
-  assert.equal(parseChoice('{"choice":"merge"}', keys), null);
-  assert.equal(parseChoice('not json', keys), null);
-  const a = parseChoice('```json\n{"choice":"continue","confidence":1,"probabilities":{"continue":3,"take_recommended":1,"ask_owner":0}}\n```', keys);
-  assert.equal(a.choice, 'continue'); assert.ok(a.confidence <= 0.95); assert.ok(Math.abs(Object.values(a.probabilities).reduce((x, y) => x + y, 0) - 1) < 0.2);
-  const b = parseChoice('{"choice":"ask_owner","confidence":0.6}', keys);
-  assert.equal(b.confidence, 0.6); assert.equal(b.probabilities.ask_owner, 0.6);
 });
 
 test('reviewer(): same prompt and parser, headless and sandboxed: smart permission, empty temp cwd, one step, 40 s, no secrets in the environment', async () => {
@@ -87,7 +77,10 @@ test('reviewer(): same prompt and parser, headless and sandboxed: smart permissi
 test('choice(): a Jev-shaped reply; an invalid choice, a failure and a hang are errors (the hang is killed at the timeout)', async () => {
   const ok = await decider('ok').choice(BODY);
   assert.equal(ok.success, true); assert.equal(ok.answers.choice.choice, 'ask_owner'); assert.ok(ok.answers.choice.confidence <= 0.95); assert.equal(ok.cost, 0); assert.equal(ok.source, 'minimax-fallback');
-  assert.match((await decider('badchoice').choice(BODY)).error, /not a valid choice/);
+  assert.match((await decider('badchoice').choice(BODY)).error, /invalid decision: case is not one of/);
+  assert.match((await decider('highconf').choice(BODY)).error, /invalid decision: confidence/);
+  assert.match((await decider('extrakey').choice(BODY)).validation, /unknown key: choice/);
+  assert.match((await decider('prose').choice(BODY)).validation, /text around the JSON/);
   assert.match((await decider('fail').choice(BODY)).error, /plan usage limit/);
   assert.match((await decider('ok').choice({ state: 'x' })).error, /no choice/);
   const t0 = Date.now();
@@ -252,7 +245,7 @@ test('one fallback process at a time: a second call is skipped as "fallback busy
   await new Promise((r) => setTimeout(r, 150));
   const second = await d.choice(BODY);
   assert.equal(second.skipped, 'fallback busy');
-  assert.ok((await first).error, 'the first one still ran (its answer is not a valid choice)');
+  assert.ok((await first).error, 'the first one still ran (its answer is not a valid decision)');
   assert.notEqual((await d.reviewer({ facts: FACTS })).skipped, 'fallback busy', 'free again');
 });
 

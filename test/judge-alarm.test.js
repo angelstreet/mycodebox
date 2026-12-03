@@ -5,7 +5,7 @@ import { chmodSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createJudgeAlarm } from '../judge-alarm.js';
 import { extractJson, parseReviewerAnswer } from '../triage.js';
-import { createFallbackDecider, parseChoice, FALLBACK_MODES } from '../minimax-fallback.js';
+import { createFallbackDecider, FALLBACK_MODES } from '../minimax-fallback.js';
 import { tmp } from './helpers-tmp.js';
 
 test('alarm: one push per outage after 1 h of failures, per judge, re-armed by a good answer', () => {
@@ -35,7 +35,6 @@ test('extractJson: think blocks, fences, braces in prose, the keyed object wins'
   assert.equal(parseReviewerAnswer(`<think>unclosed ${ans}`).error, 'answer is not JSON', 'an unclosed think block holds no answer');
   assert.equal(parseReviewerAnswer('I think you should continue.').error, 'answer is not JSON');
   assert.deepEqual(extractJson('{"owner_needed":true} then {"other":1}', ['owner_needed']), { owner_needed: true });
-  assert.equal(parseChoice('<think>{"choice":"x"}</think> {"choice":"ask_owner","confidence":0.7}', ['continue', 'ask_owner']).choice, 'ask_owner');
 });
 
 test('claude provider: aiFallback "claude" is a mode; prompt on stdin, no tools, empty cwd, answer parsed', async () => {

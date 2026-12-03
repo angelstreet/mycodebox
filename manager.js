@@ -55,7 +55,8 @@ import { createWakeAnnotator, dueOutcomes, OUTCOME_BY, CAP_MS } from './wake-sha
 import { classifyKey, FILE_NAME as EVENTS_FILE } from './manager-events.js';
 import { isHardwareAsk, readyReply } from './ready-window.js';
 import { createJudgeAlarm } from './judge-alarm.js';
-import { createFallbackDecider, FALLBACK_MODES, FALLBACK_SOURCE } from './minimax-fallback.js';
+import { createFallbackDecider, FALLBACK_MODES, FALLBACK_SOURCE, OPENCODE_SOURCE } from './minimax-fallback.js';
+import { decisionFromJev } from './decision-schema.js';
 import { createRoundtrips, roundtripRecord, summarizeRoundtrips, FILE_NAME as ROUNDTRIPS_FILE } from './roundtrips.js';
 import { createDecisionsClient, createOutcomeQueue, outcomeFromLabel, outcomeFromReplyKind, outcomeBody, jevRequestBody, effectiveLabels, effectiveAiVerdicts, tabData, decisionsPage, MANAGER_USAGE, FALLBACK_USAGE } from './decisions.js';
 import { technicalStop } from './router.js';
@@ -94,7 +95,7 @@ setRoutineRestartUnits(process.env.GHOSTY_RESTART_UNITS || null);   // allowlist
 
 export const AUTO_CASES = ['continue', 'menu_recommended', 'stopped_short', 'ask_status'];   // the only cases that may ever auto-send
 let config = { enabled: true, autoSend: true, routerShadow: true, wakeShadow: true, autoCases: ['continue', 'menu_recommended'], autonomyVersion: 1, worktreeCleanup: true, decidedDigestHour: 18, minConfidence: 0.8, delayMs: 30000, maxPerSessionPerHour: 4, disabledSessions: [], deployRunner: false, leaseAnswers: true, selfChecks: true, mockupFirst: true, mockupWindowMin: WINDOW_DEFAULT_MIN,
-  jevUsage: 'auto', aiFallback: 'minimax', aiFallbackDailyCalls: 300, aiTriage: 'simulate', aiMinConfidence: 0.85, aiDailyUsd: 1.0, aiDailyCalls: 300, aiAutoCases: [],   // the owner picks; owner_decision is never a default
+  jevUsage: 'auto', aiFallback: 'minimax', aiFallbackModel: '', aiFallbackDailyCalls: 300, aiTriage: 'simulate', aiMinConfidence: 0.85, aiDailyUsd: 1.0, aiDailyCalls: 300, aiAutoCases: [],   // the owner picks; owner_decision is never a default
   ...MERGE_DEFAULTS, ...DECIDE_DEFAULTS, ...POLICY_DEFAULTS };
 let budget = { day: '', calls: 0, cost: 0 };
 export const jevBreaker = createJevBreaker({ file: BUDGET_FILE });   // 3 errors in a row: rules only, one probe per 10 min (jev-breaker.js)
@@ -238,7 +239,7 @@ const num = (v, lo, hi, name) => {
 
 export async function setManagerConfig(b = {}) {
   const before = structuredClone(config);
-  const { aiFallback, aiFallbackDailyCalls, jevUsage, enabled, autoSend, autoCases, minConfidence, delayMs, maxPerSessionPerHour, session, sessionEnabled, policyEnabled, p1MaxPct, p2MaxPct, deployRunner, aiTriage, aiMinConfidence, aiDailyUsd, aiDailyCalls, aiAutoCases, routerShadow, wakeShadow, mergeDecisions, mergeMinConfidence, mergeOptOut, mergeConventionFiles, schemaPaths, schemaIgnore, infoAnswers, infoRoots, pushDecisions, deployDecisions, pushMinConfidence, deployMinConfidence, pushOptOut, deployOptOut, decidedDigestHour, labEnvs, migrationProcedure, opsToManager } = b;
+  const { aiFallback, aiFallbackModel, aiFallbackDailyCalls, jevUsage, enabled, autoSend, autoCases, minConfidence, delayMs, maxPerSessionPerHour, session, sessionEnabled, policyEnabled, p1MaxPct, p2MaxPct, deployRunner, aiTriage, aiMinConfidence, aiDailyUsd, aiDailyCalls, aiAutoCases, routerShadow, wakeShadow, mergeDecisions, mergeMinConfidence, mergeOptOut, mergeConventionFiles, schemaPaths, schemaIgnore, infoAnswers, infoRoots, pushDecisions, deployDecisions, pushMinConfidence, deployMinConfidence, pushOptOut, deployOptOut, decidedDigestHour, labEnvs, migrationProcedure, opsToManager } = b;
   if (b.stopState !== undefined) { if (!['off', 'dry', 'live'].includes(b.stopState)) throw bad('stopState must be off, dry or live'); config.stopState = b.stopState; }   // stop-state.js: dry is the default
   if (typeof enabled === 'boolean') config.enabled = enabled;
   if (typeof autoSend === 'boolean') config.autoSend = autoSend;
@@ -251,6 +252,7 @@ export async function setManagerConfig(b = {}) {
   if (maxPerSessionPerHour !== undefined) config.maxPerSessionPerHour = Math.round(num(maxPerSessionPerHour, 0, 100, 'maxPerSessionPerHour'));
   if (jevUsage !== undefined) { if (!/^(auto|text\.decision(\.[a-z0-9_]+)*)$/.test(String(jevUsage))) throw bad('jevUsage must be "auto" or a text.decision usage key'); config.jevUsage = jevUsage; }
   if (aiFallback !== undefined) { if (!FALLBACK_MODES.includes(aiFallback)) throw bad(`aiFallback must be one of: ${FALLBACK_MODES.join(', ')}`); config.aiFallback = aiFallback; }
+  if (aiFallbackModel !== undefined) { if (typeof aiFallbackModel !== 'string' || aiFallbackModel.length > 120 || /\s/.test(aiFallbackModel)) throw bad('aiFallbackModel must be a model id without spaces, or empty for the default'); config.aiFallbackModel = aiFallbackModel; }
   if (aiFallbackDailyCalls !== undefined) config.aiFallbackDailyCalls = Math.round(num(aiFallbackDailyCalls, 0, 10000, 'aiFallbackDailyCalls'));
   if (aiTriage !== undefined) { if (!AI_MODES.includes(aiTriage)) throw bad(`aiTriage must be one of: ${AI_MODES.join(', ')}`); config.aiTriage = aiTriage; }
   if (aiMinConfidence !== undefined) config.aiMinConfidence = num(aiMinConfidence, 0, 1, 'aiMinConfidence');
@@ -579,7 +581,7 @@ export async function triageStop({ name, id, final, jevOut, state, agent, projec
     }
   }
   // what the eval sync and the Langfuse generation show: the prompt version used and the facts' flags (no closing text)
-  const ctxInfo = { ...(fb ? { source: FALLBACK_SOURCE, fallback: fb } : {}), ...(prompt.version != null ? { prompt: { name: prompt.name, version: prompt.version } } : {}), src: final.source, flags };
+  const ctxInfo = { ...(fb ? { source: r.source || fallbackSource(), fallback: fb } : {}), ...(prompt.version != null ? { prompt: { name: prompt.name, version: prompt.version } } : {}), src: final.source, flags };
   if (r.ai) judgeAlarm.ok('triage'); else if (r.error) judgeAlarm.fail('triage', r.error);
   return finish(r.ai ? { ...ctxInfo, ai: r.ai, cost: r.cost, costEstimated: r.costEstimated, ms: r.ms, model: r.model, tin: r.tin, tout: r.tout } : { ...ctxInfo, error: r.error, cost: r.cost || 0, ms: r.ms });
 }
@@ -929,20 +931,21 @@ export const resetJevCooldown = () => { creditsDownUntil = 0; };   // tests, and
 let fallbackDecider = null;
 export const setFallbackDecider = (d) => { fallbackDecider = d; };   // tests inject a fake-mcode decider
 const providerDeciders = {};
-const getFallback = () => fallbackDecider || (providerDeciders[config.aiFallback] ||= createFallbackDecider({ provider: config.aiFallback === 'claude' ? 'claude' : 'mcode' }));
+const getFallback = () => fallbackDecider || (providerDeciders[config.aiFallback] ||= createFallbackDecider({ provider: config.aiFallback === 'claude' ? 'claude' : config.aiFallback === 'opencode' ? 'opencode' : 'mcode', ...(config.aiFallback === 'opencode' && config.aiFallbackModel ? { model: config.aiFallbackModel } : {}) }));
+const fallbackSource = () => (fallbackDecider ? FALLBACK_SOURCE : config.aiFallback === 'opencode' ? OPENCODE_SOURCE : FALLBACK_SOURCE);   // what the stalls log shows as the answering path
 const creditsOut = () => { if (Date.now() < creditsDownUntil) return true; try { const cr = creditsPeek(); return !!(cr?.ok && cr.balance != null && cr.balance <= 0); } catch { return false; } };
 const fallbackOn = () => config.aiFallback !== 'off';
-const fallbackGate = () => (!fallbackOn() ? 'MiniMax fallback is off' : fallbackBudget.over(Infinity, config.aiFallbackDailyCalls) ? `MiniMax fallback daily cap reached (${config.aiFallbackDailyCalls})` : null);
+const fallbackGate = () => (!fallbackOn() ? 'AI fallback is off' : fallbackBudget.over(Infinity, config.aiFallbackDailyCalls) ? `AI fallback daily cap reached (${config.aiFallbackDailyCalls})` : null);
 const FALLBACK_BUSY_WAIT_MS = 90e3;
 async function fallbackRun(kind, session, fn, why) {
   const gate = fallbackGate();
-  if (gate) return { error: gate, source: FALLBACK_SOURCE, gated: true };
+  if (gate) return { error: gate, source: fallbackSource(), gated: true };
   let r = await fn(getFallback());
   // another stop is being read: wait for it (bounded) instead of leaving this ask without a suggestion
   for (let waited = 0; r.skipped === 'fallback busy' && waited < FALLBACK_BUSY_WAIT_MS; waited += 2000) { await new Promise((res) => setTimeout(res, 2000)); r = await fn(getFallback()); }
-  if (r.skipped) return { error: r.skipped, skipped: r.skipped, source: FALLBACK_SOURCE, gated: true };   // 'fallback busy': nothing ran, nothing counted
+  if (r.skipped) return { error: r.skipped, skipped: r.skipped, source: fallbackSource(), gated: true };   // 'fallback busy': nothing ran, nothing counted
   fallbackBudget.add(0);
-  logLater({ type: 'fallback', source: FALLBACK_SOURCE, for: kind, session: session || null, why, ok: !r.error, ...(r.error ? { error: String(r.error).slice(0, 200) } : {}), ...(r.tries > 1 ? { tries: r.tries } : {}), ms: r.ms ?? null, model: r.model || null, cost: 0, calls: fallbackBudget.snapshot().calls, cap: config.aiFallbackDailyCalls });
+  logLater({ type: 'fallback', source: r.source || fallbackSource(), for: kind, session: session || null, why, ok: !r.error, ...(r.error ? { error: String(r.error).slice(0, 200) } : {}), ...(r.validation ? { validation: String(r.validation).slice(0, 200) } : {}), ...(r.tries > 1 ? { tries: r.tries } : {}), ms: r.ms ?? null, model: r.model || null, cost: 0, calls: fallbackBudget.snapshot().calls, cap: config.aiFallbackDailyCalls });
   return r;
 }
 // a Jev-shaped choice ({ choice, confidence, probabilities, ... }) from the fallback, or null when it cannot answer (the caller then skips as before)
@@ -950,7 +953,7 @@ async function fallbackChoice(body, session, why) {
   const r = await fallbackRun('jev', session, (f) => f.choice(body), why);
   if (r.error || !r.answers?.choice) return null;
   const a = r.answers.choice;
-  return { choice: a.choice, confidence: a.confidence, probabilities: a.probabilities, cost: 0, ms: r.ms, model: r.model, source: FALLBACK_SOURCE };
+  return { choice: a.choice, confidence: a.confidence, probabilities: a.probabilities, cost: 0, ms: r.ms, model: r.model, source: r.source || fallbackSource(), ...(a.decision ? { decision: a.decision } : {}) };
 }
 
 // What the popup says when Jev gave no choice: not needed (the rules decided), skipped (no credit, budget, off) or failed (+ the reason).
@@ -1001,6 +1004,9 @@ async function jev(stall, ctx = {}) {
       if (kind === 'credits' && fallbackOn()) { const f = await fallbackChoice(jevRequestBody(stall, { usage: FALLBACK_USAGE }), ctx.session, 'OpenRouter answered 402'); if (f) return f; }
       return { error, kind, ms: Date.now() - started, ...(j.decision_id ? { decision_id: j.decision_id } : {}) };
     }
+    // typesafe jev (owner 2026-12-03): the answer must pass the decision schema before anything uses it; a failure is no answer (the rules decide) and is logged
+    const dv = decisionFromJev(a);
+    if (!dv.ok) { jevBreaker.success(); logLater({ type: 'decision_invalid', source: 'jev', session: ctx.session || null, stall: ctx.stallId || null, validation: dv.error, answer: JSON.stringify(a).slice(0, 300) }); return { error: `invalid decision: ${dv.error}`, kind: 'invalid', validation: dv.error, ms: j.ms ?? Date.now() - started, ...(j.decision_id ? { decision_id: j.decision_id } : {}) }; }
     jevBreaker.success();
     return { choice: a.choice, confidence: a.confidence, probabilities: a.probabilities, cost: j.cost, ms: j.ms ?? Date.now() - started, model: j.model, ...(j.decision_id ? { decision_id: j.decision_id } : {}) };
   } catch (e) {
