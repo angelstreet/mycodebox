@@ -477,9 +477,13 @@ body{ display:flex; flex-direction:column; }
 .row-item .state{ margin-left:auto; }
 .row-item .last{
   font-size:11.5px; color:var(--ink-2);
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  display:flex; align-items:baseline; gap:6px;
+  overflow:hidden;
   height:1.4em;
 }
+/* the claim is cut with an ellipsis; the lane truth beside it is never cut away (2026-12-03, suggestion 1) */
+.row-item .last .claim{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.row-item .last .lanote{ flex:0 0 auto; white-space:nowrap; color:var(--accent); }
 .row-item.working .last{ color:var(--working); }
 .row-item.waiting .last{ color:#ffb3b3; }
 .row-item .meta{ display:flex; gap:5px; flex-wrap:nowrap; overflow:hidden; }
