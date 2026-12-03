@@ -175,7 +175,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { paneClockMs } from './pane-clock.js';
 import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
 import { liveState } from './pane-state.js';
-import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
+import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf, mentionAsPath } from './send-verify.js';
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
@@ -538,8 +538,19 @@ async function sendKeys(session, keys, enter = true, origin = {}) {   // origin:
   const carry = enter && !st?.stall?.options?.length && !hookDelivers(reporter.takesNotes(session), st?.agent);
   return carryNotes(sessionNotes, session, String(keys || ''), carry, (text) => typeKeys(session, text, enter, String(keys || ''), origin));
 }
+// The agent a session's pane runs: the poll loop's status first (free), the process tree when the status has none yet (a session started a moment ago).
+async function agentOfPane(session) {
+  const st = (latest || lastPolled)?.status?.[session];
+  if (st?.agent) return st.agent;
+  const live = await liveAgentOf(session).catch(() => null);
+  return live?.agent || null;
+}
+
 // `keys` is what the caller asked to send; `text` is what is typed (the same, plus any carried notes).
 async function typeKeys(session, text, enter, keys, { by = null, queueId = null, guard = null } = {}) {
+  // OpenCode resolves an @-mention only inside the project folder: an upload outside it matches nothing ("No matching items"),
+  // so the message is never sent and the session sits empty. Its path goes plainly; the agent reads it (send-verify.js).
+  if (await agentOfPane(session) === 'opencode') text = mentionAsPath(text);
   // Always go through a tmux paste-buffer (QF-06). `send-keys -l` needs an
   // attached client on some tmux versions and the user hit "no current
   // client" with single-line text on codeboxv2. `paste-buffer` works without
@@ -3087,7 +3098,9 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     const pdir = join(STATE_DIR, 'prompts');
     await mkdir(pdir, { recursive: true });
     promptFile = join(pdir, `${real}-${Date.now()}.txt`);
-    await writeFile(promptFile, prompt, { mode: 0o600 });
+    // OpenCode's @-mention picker searches the project folder only: an upload outside it matches nothing ("No matching items"),
+    // so the first message is never sent. Its path goes plainly; the agent reads it (send-verify.js).
+    await writeFile(promptFile, agent === 'opencode' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
   }
   const chosen = cmd ? startModel(agent, model, process.env[`AGENT_CMD_${agent.toUpperCase()}`]) : model;
   if (cmd) cmd += launchArgs(agent, { model: chosen, promptFile });
