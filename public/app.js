@@ -5855,7 +5855,7 @@ function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replac
 const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
 const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' },
   opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' },
-  openrouter: { models: ['deepseek/deepseek-r1-0528:free', 'nvidia/nemotron-3-nano-30b-a3b:free', 'z-ai/glm-4.5-air:free', 'qwen/qwen3-coder:free', 'moonshotai/kimi-k2:free'], default: 'deepseek/deepseek-r1-0528:free' } };
+  openrouter: { models: ['deepseek/deepseek-r1-0528:free', 'nvidia/nemotron-3-nano-30b-a3b:free', 'z-ai/glm-4.5-air:free', 'qwen/qwen3-coder:free', 'moonshotai/kimi-k2:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'], default: 'deepseek/deepseek-r1-0528:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)
 const LS_NEW_LAST = 'ghosty.newLast';
 const LS_NEW_DRAFT = 'ghosty.newDraft';

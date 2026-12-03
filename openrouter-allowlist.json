@@ -1,10 +1,13 @@
 {
-  "_comment": "The only free model ids that may be sent to OpenRouter. Keep this list capped at five models.",
+  "_comment": "The only OpenRouter model ids that may be sent by dashboard sessions: five free and three low-cost coding models.",
   "models": [
     "deepseek/deepseek-r1-0528:free",
     "nvidia/nemotron-3-nano-30b-a3b:free",
     "z-ai/glm-4.5-air:free",
     "qwen/qwen3-coder:free",
-    "moonshotai/kimi-k2:free"
+    "moonshotai/kimi-k2:free",
+    "deepseek/deepseek-v4.1-flash",
+    "z-ai/glm-5.3-flash",
+    "moonshotai/kimi-k2.6"
   ]
 }
