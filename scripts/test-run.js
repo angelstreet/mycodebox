@@ -128,7 +128,7 @@ export function dependenciesOf(test, read, has = (f) => { try { read(f); return 
 }
 
 // changed: repo-relative paths; read(file) -> source; browser: the test/browser/*.py files that exist. -> { full: reason } | { files: [...] }
-export function select(changed, all, read, browser = []) {
+export function select(changed, all, read, browser = [], has = (f) => { try { read(f); return true; } catch { return false; } }) {
   if (!changed) return { full: 'changed paths unknown' };
   const through = [];
   for (const f of changed) {
@@ -146,7 +146,7 @@ export function select(changed, all, read, browser = []) {
   const targets = changed.filter((f) => !all.includes(f));
   if (targets.length) {
     const cache = new Map();
-    const deps = new Map(all.map((t) => [t, dependenciesOf(t, read, undefined, cache)]));
+    const deps = new Map(all.map((t) => [t, dependenciesOf(t, read, has, cache)]));
     for (const t of all) if (!picked.has(t) && targets.some((f) => deps.get(t).has(f))) picked.add(t);
   }
   // The browser files are Python: a test names them, it does not import them.
@@ -405,7 +405,8 @@ async function main() {
   else {
     const { base, changed } = changedPaths(root);
     plugins = pluginsOf(changed, root);
-    const s = select(changed, all, (t) => readFileSync(path.join(root, t), 'utf8'), browserFiles(root));
+    const s = select(changed, all, (t) => readFileSync(path.join(root, t), 'utf8'), browserFiles(root),
+      (f) => { try { return statSync(path.join(root, f)).isFile(); } catch { return false; } });   // what exists, without reading it
     if (s.full) { files = all; why = `full: ${s.full}`; }
     else { files = s.files; why = `changed-only vs ${base}; the full suite runs daily on main`; }
   }
