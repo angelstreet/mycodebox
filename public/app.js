@@ -29,6 +29,7 @@ import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
+import { isTextOnlyAgent, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
 import { renderMd } from '/md.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
@@ -5429,7 +5430,7 @@ function renderDockStatus() {
 }
 // Where the eye is after Send (owner 2026-11-29): right of Attach, level with it; with no room there (phone), right-aligned just above it.
 function placeDockStatus(el) {
-  const dock = el.offsetParent, btn = $('#attachBtn');
+  const dock = el.offsetParent, btn = ($('#attachBtn').classList.contains('hidden') ? els.sendBtn : $('#attachBtn'));
   if (!dock || !btn) return;
   const d = dock.getBoundingClientRect(), a = btn.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
   const beside = a.right + 8 + w <= d.right - 4;
@@ -5447,6 +5448,9 @@ function syncDock() {
   const n = state.active;
   for (const s of Array.from(dock.sel)) if (!state.status[s]) dock.sel.delete(s);
   const tg = dockTargets();
+  const noMedia = allTextOnly(tg.map((name) => agentOf(name)));   // a text-only target (OpenCode) reads a picture in no model: hide voice and attach
+  els.micBtn.classList.toggle('hidden', noMedia);
+  els.attachBtn.classList.toggle('hidden', noMedia);
   els.sendInput.disabled = !state.sessions.length;
   els.sendBtn.disabled = !tg.length;
   dk.multiBtn.classList.toggle('on', dock.multi);
@@ -5908,6 +5912,12 @@ function openNewSession() {
       freeBox.checked = freeOnly;
     };
     freeBox.onchange = () => { freeOnly = freeBox.checked; drawModels(); saveDraft(); };
+    // A text-only agent (OpenCode) cannot read a picture: hide the attach control and refuse drop / paste.
+    const drawMedia = () => {
+      const off = isTextOnlyAgent(agent);
+      clip.classList.toggle('hidden', off);
+      if (!(agent === 'claude' && cloud)) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
+    };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -5915,11 +5925,13 @@ function openNewSession() {
       for (const x of body.querySelectorAll('#nsAgent button')) x.classList.toggle('on', x === b);
       drawCloud();
       drawFree();
+      drawMedia();
       drawModels(); suggest(); saveDraft();
     };
     modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); saveDraft(); } };
     // attachments: picked, pasted or dropped files are uploaded to the codebox and added to the prompt as @path
     const attach = async (files) => {
+      if (isTextOnlyAgent(agent)) return;   // a text-only agent reads no picture
       const fs = Array.from(files || []).filter(uploadType);
       if (!fs.length) { toast(UPLOAD_HINT); return; }
       clip.classList.add('busy'); uploading++;
@@ -5935,9 +5947,10 @@ function openNewSession() {
     };
     clip.onclick = () => body.querySelector('#nsFile').click();
     body.querySelector('#nsFile').onchange = (e) => { attach(e.target.files); e.target.value = ''; };
-    promptIn.addEventListener('paste', (e) => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); attach(fs); } });
+    promptIn.addEventListener('paste', (e) => { if (isTextOnlyAgent(agent)) return; const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); attach(fs); } });
     const drop = body.querySelector('#nsDrop');
     for (const t of ['dragover', 'dragleave', 'drop']) drop.addEventListener(t, (e) => {
+      if (isTextOnlyAgent(agent)) return;
       if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
       e.preventDefault(); e.stopPropagation();   // the dock's page-wide drop handler must not take it
       drop.classList.toggle('over', t === 'dragover');
@@ -6019,6 +6032,7 @@ function openNewSession() {
     };
     drawCloud();
     drawFree();
+    drawMedia();
     drawModels();
     suggest();
     fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); } }).catch(() => {});
@@ -6533,7 +6547,9 @@ els.sendInput.oninput = (e) => {
 // ----- image attach: button, paste or drop -> /api/upload (saved on the codebox) -> "@path" added to the message -----
 // uploadOne (in /upload.js) handles transient-error retry + timeout; see that
 // file for the contract and the unit tests.
+const dockRefusesMedia = () => allTextOnly(dockTargets().map((name) => agentOf(name)));   // a text-only target reads no picture
 async function attachImages(files) {
+  if (dockRefusesMedia()) return;
   // Re-entrancy guard: the file input is separate from the attach button, so a second pick
   // (file picker already open when the first upload started) would otherwise start a second
   // upload while the first is still in flight. The two concurrent POSTs /api/upload can fail
@@ -6563,10 +6579,12 @@ els.attachBtn.onpointerdown = (e) => e.preventDefault();
 els.attachBtn.onclick = () => $('#attachFile').click();
 $('#attachFile').onchange = (e) => { attachImages(e.target.files); e.target.value = ''; };
 els.sendInput.addEventListener('paste', (e) => {
+  if (dockRefusesMedia()) return;
   const fs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
   if (fs.length) { e.preventDefault(); attachImages(fs); }
 });
 for (const t of ['dragover', 'drop']) document.addEventListener(t, (e) => {
+  if (dockRefusesMedia()) return;
   if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
   e.preventDefault();
   if (t === 'drop') attachImages(e.dataTransfer.files);
