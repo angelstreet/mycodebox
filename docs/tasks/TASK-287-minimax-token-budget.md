@@ -56,6 +56,11 @@ again.
    batched turn would have saved. It rides on the usage summary (`toolRoundTrips`) and shows in the Usage view under "Tool round
    trips". The AGENTS.md rule (batched calls) is the behaviour it measures.
 
+5. **The cached share next to the counted volume** (`usage/waste.js`, `public/usage-view.js`) — the dashboard counts every token
+   the model read, cached or not, because that is the volume the plan burns. The Waste tab's "By account" rows now say how much of
+   that context was a cached read, so the owner can read the price behind the volume. The count itself does not change: a cache
+   cannot skip the history.
+
 ## Not in this change
 
 - Deleting the old history rows: the policy entry exists and the delete path is tested on a copy of the database, but the

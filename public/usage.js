@@ -163,6 +163,24 @@ export function speedRows(summary, tab = '14d') {
   return { unit: s.unit || 'tok/s', minOutput: s.minOutput, overall, providers, models };
 }
 
+// The per-day speed rows: the tailer's speed.perDay = { 'YYYY-MM-DD': { overall, byAgent, byModel } } (usage/speed.js).
+// Each entry keeps the calls, the output tokens, the generation time and the average speed (tok/s) of that day.
+// null when the summary carries no per-day speed (a tailer older than the one that writes it).
+export function speedByDay(summary) {
+  const sp = summary?.speed;
+  if (!sp || !('minOutput' in sp) || !sp.perDay) return null;
+  const row = (e) => ({ calls: num(e.calls), tokens: num(e.tokens), genMs: num(e.genMs), avg: e.avg });
+  const out = {};
+  for (const [d, g] of Object.entries(sp.perDay)) {
+    out[d] = {
+      overall: g.overall ? row(g.overall) : null,
+      byAgent: Object.fromEntries(Object.entries(g.byAgent || {}).map(([k, e]) => [k, row(e)])),
+      byModel: Object.fromEntries(Object.entries(g.byModel || {}).map(([k, e]) => [k, row(e)])),
+    };
+  }
+  return out;
+}
+
 // Map of name -> entry as an array sorted by cost (unpriced last), top n. Used for per agent / project / model.
 export function topEntries(map, n = Infinity) {
   return Object.entries(map || {})
