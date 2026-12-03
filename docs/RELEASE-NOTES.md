@@ -1,5 +1,7 @@
 # mycodebox release notes
 
+- **DeepSeek OpenCode sessions open again (2026-12-03)** — route DeepSeek V4.1 Flash to OpenCode's actual free model instead of a nonexistent OpenRouter free ID. Keep OpenCode and OpenRouter credentials separate; preserve saved dashboard selections. Regression coverage: `test/opencode.test.js`.
+
 The release note of this repo (owner 2026-11-13). Every merged code change (not docs-only) adds one entry at the top of
 `## Unreleased`; the done-check reads the merged diff for this file (REFERENCE "Closing review"). Entry form: one line,
 
