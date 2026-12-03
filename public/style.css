@@ -1519,6 +1519,18 @@ button.prio{ cursor:pointer; }
 .qst-quota .dim{ font-size:12px; }
 .qst-quota .warn{ color:var(--accent); }
 .qst-quota .crit{ color:var(--waiting); }
+.qst-unified{ min-width:760px; }
+.qst-unified .c1{ width:31%; } .qst-unified .c2, .qst-unified .c3, .qst-unified .c4{ width:23%; }
+.qst-unified .qst-account{ white-space:normal; }
+.qst-unified .qst-plan{ display:block; font-size:11px; color:var(--ink-3); font-weight:400; }
+.qst-metric{ display:flex; align-items:center; gap:8px; }
+.qst-metric strong{ min-width:34px; }
+.qst-bar{ display:block; flex:1; height:5px; border-radius:4px; background:var(--bg-3); overflow:hidden; }
+.qst-bar i{ display:block; height:100%; border-radius:inherit; background:var(--ok); }
+.qst-quota.warn .qst-bar i{ background:var(--accent); }
+.qst-quota.crit .qst-bar i{ background:var(--waiting); }
+.qst-reset{ display:block; color:var(--ink-3); font-size:11px; white-space:nowrap; }
+.qst-money{ font-weight:700; white-space:nowrap; }
 .qsprov-h{ padding-top:12px; padding-bottom:6px; }
 
 /* usage view + cost chip (TASK-44 phase 3) */

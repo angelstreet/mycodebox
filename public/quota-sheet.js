@@ -225,29 +225,42 @@ const providerSection = (g, apiCredit, now, folded) => {
 // `provider` is the filter: null (or '') shows every section, an id shows only that one; the filter bar is always drawn
 // with every provider, so the reader can switch back without losing the way out.
 // OpenRouter and RunPod come last: they have no flat monthly fee, only money that drains with use, so they are API only.
-export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now(), collapsed = [], provider = null } = {}) => {
-  const folded = new Set(collapsed || []);
+const usageMetric = (w, now) => {
+  if (!w) return '<td class="qst-quota na">—</td>';
+  if (w.usedPercent == null) return `<td class="qst-quota"><strong>—</strong><span class="qst-reset">${w.unlimited ? 'unlimited' : 'unknown'}</span></td>`;
+  const pct = Math.max(0, Math.min(100, Number(w.usedPercent)));
+  const level = qLevel(pct);
+  const reset = w.expired ? 'reset' : w.resetsAt ? compactReset(w.resetsAt * 1000, now) : 'unknown';
+  const tip = w.resetsAt ? `resets ${when(w.resetsAt * 1000)} (${rel(w.resetsAt * 1000, now)})` : '';
+  return `<td class="qst-quota ${level}"><div class="qst-metric"><strong>${Math.round(pct)}%</strong><span class="qst-bar"><i style="width:${pct}%"></i></span></div><span class="qst-reset" title="${esc(tip)}">used per window, reset ${esc(reset)}</span></td>`;
+};
+
+const usageMoney = (name, left, spent = null) => `<tr><th scope="row" class="qst-account"><b>${esc(name)}</b></th><td class="qst-money">${left == null ? '—' : `${usd(left)} left`}</td><td class="qst-money">${spent == null ? '—' : `${usd(spent)} spent`}</td><td class="na">—</td></tr>`;
+
+export const quotaSheetHtml = ({ quota, apiCredit, credits, runpod, now = Date.now() } = {}) => {
   const plans = quota?.plans || [];
-  const groups = new Map();
-  const group = (id, label, dot) => {
-    if (!groups.has(id)) groups.set(id, { id, label, dot, plans: [] });
-    return groups.get(id);
-  };
+  const names = new Set(['5h', 'week', 'month']);
+  for (const p of plans) for (const w of p.windows || []) names.add(w.name);
+  for (const p of plans) for (const a of p.accounts || []) for (const w of a.windows || []) names.add(w.name);
+  const order = ['5h', 'week', 'month'];
+  const windows = [...names].sort((a, b) => (order.indexOf(a) < 0 ? 9 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 9 : order.indexOf(b)));
+  const rows = [];
   for (const p of plans) {
-    const known = PROVIDERS.find((x) => x.id === PROVIDER_OF[p.plan]);
-    const g = known ? group(known.id, known.label, known.dot) : group(`plan:${p.plan}`, p.label || p.plan, 'multi');
-    g.plans.push(p);
+    const accounts = p.accounts?.length ? p.accounts : [{ label: p.label || p.plan, windows: p.windows || [] }];
+    for (const a of accounts) {
+      const product = a.planLabel || (p.accounts?.length ? ((a.id === 'default' || a.id === 'max') ? 'Claude Max · 200 max' : 'Claude Team') : PRODUCT[p.plan] || p.label || p.plan);
+      const cells = windows.map((name) => usageMetric((a.windows || []).find((w) => w.name === name), now)).join('');
+      rows.push(`<tr><th scope="row" class="qst-account"><span class="qst-identity"><i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" aria-hidden="true"></i><b data-ui-data>${esc(a.label || product)}</b><span class="qst-plan">${esc(product)}</span></span></th>${cells}</tr>`);
+    }
   }
-  // The API credit belongs to Anthropic, so that provider is there even when no Claude plan was read.
-  if (apiCredit?.ok && apiCredit.orgs?.length && !groups.has('anthropic')) group('anthropic', 'Anthropic', 'claude');
-  const known = PROVIDERS.map((x) => groups.get(x.id)).filter(Boolean);
-  const rest = [...groups.values()].filter((g) => !PROVIDERS.some((x) => x.id === g.id));
-  const sections = [...known, ...rest].map((g) => ({ id: g.id, label: g.label, html: providerSection(g, apiCredit, now, folded.has(g.id)) }));
-  if (credits) sections.push({ id: 'openrouter', label: 'OpenRouter', html: section('openrouter', 'OpenRouter', 'api', openrouterGroup(credits), moneyChip(credits.balance, OPENROUTER_LOW_USD), folded.has('openrouter')) });
-  if (runpod) sections.push({ id: 'runpod', label: 'RunPod', html: section('runpod', 'RunPod', 'api', runpodGroup(runpod), moneyChip(runpod.balance, RUNPOD_LOW_USD), folded.has('runpod')) });
-  if (!sections.length) return '<div class="qsempty">no quota reading yet</div>';
-  // a filter that no longer matches a section (its reading went away) falls back to All, so a badge is always pressed
-  const active = provider && sections.some((s) => s.id === provider) ? provider : null;
-  const shown = active ? sections.filter((s) => s.id === active) : sections;
-  return filterBar(sections, active) + shown.map((s) => s.html).join('');
+  if (runpod?.ok && runpod.balance != null) rows.push(usageMoney('RunPod', runpod.balance));
+  if (credits?.ok && credits.balance != null) {
+    const keys = (credits.endpoints || []).map((e) => e.key).filter(Boolean);
+    const spent = keys.reduce((sum, k) => sum + (k.usage || 0), 0);
+    rows.push(usageMoney('OpenRouter', credits.balance, spent || null));
+  }
+  if (apiCredit?.ok) for (const o of apiCredit.orgs || []) rows.push(usageMoney(o.label || o.org, o.creditLeftUsd, o.spentUsd));
+  if (!rows.length) return '<div class="qsempty">no quota reading yet</div>';
+  const head = [{ t: 'Account' }, ...windows.map((w) => ({ t: w }))];
+  return `<div class="qst-scroll" tabindex="0" role="region" aria-label="Usage by account">${table('qst-sub qst-unified', head, rows.join(''))}</div>`;
 };
