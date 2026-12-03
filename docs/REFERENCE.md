@@ -1895,6 +1895,30 @@ tokens but re-reads ~200K of cached context), so sessions are ranked by calls; n
   gets a `<session>:minimax-poll` manager event naming the session and its poll share. The event filter defers it (it rides with the next wake); nothing
   is stopped (`newPollAlerts`, `minimax-meter.js`).
 
+### Per-lane MiniMax spend report (owner 2026-12-03, suggestion 1)
+
+The meter above ranks **sessions**; the owner asks about **jobs**, and a job is a family of sessions (the dated runs of one
+nightly or daily job). `usage/lane-spend.js` groups the meter's per-session rows into lanes, and
+`scripts/lane-spend-report.js` prints the table, so the cost question is answered by the tooling instead of by pasting a
+session table.
+
+- **The lane rule**: one trailing date (`-YYYYMMDD`) is stripped from the session label, with an optional trailing time
+  (`-HHMM`) right after it; what is left is the lane. `rtsp-nightly-20261202-0545` and `rtsp-nightly-20261201-0545` are the
+  lane `rtsp-nightly`, `coc-daily-20261202` is `coc-daily`, and a label with no such suffix (`task-180-phase-esp32-p4`,
+  `pause-deploy`, `minimax-usage`, `quota`, `managzr-aydit`) is its own lane. A suffix that only looks like a date or a time
+  (a month over 12, an hour over 23) is kept, so a random id never loses part of its name.
+- **The override map**: `usage/lane-overrides.json`, exact session label -> lane. An entry wins over the rule, so a session
+  whose name does not follow the pattern can still be pinned to a lane. A key that starts with `_` is a comment. Edit the
+  file; no code change is needed. (Shipped: `cwd` -> `mcode-fallback`, the manager's MiniMax fallback runs, whose label is
+  the last segment of their temp folder.)
+- **The report**: `node scripts/lane-spend-report.js` prints the lane table (lane | sessions | calls | new tokens | cache read
+  | total | share) for the plan's 5 h window, the last 24 h and the ledger tail (the dated daily runs of a job land there).
+  `--hours N` prints one window of the last N hours, `--24h` the last 24 h. The window start is printed; with no plan
+  reading the 5 h start is now - 5 h (`windowStart`, `minimax-meter.js`). The shares come from the lanes' own call totals
+  (never an average of per-session shares) and sum to 100.
+- Read-only: the ledger is tailed (never the whole file), the plan's reset comes from the quota mirror `quota.js` writes, no
+  credential is read and no secret is printed. Tests: `test/lane-spend.test.js`.
+
 ## Usage (Langfuse)
 
 

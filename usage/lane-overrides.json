@@ -1,0 +1,4 @@
+{
+  "_comment": "Exact session label -> lane. An entry here wins over the date/time rule in usage/lane-spend.js, so a session whose name does not follow the pattern can still be pinned to a lane. Keys that start with _ are comments. Edit this file; no code change is needed.",
+  "cwd": "mcode-fallback"
+}
