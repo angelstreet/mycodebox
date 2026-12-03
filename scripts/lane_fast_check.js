@@ -77,7 +77,36 @@ export function outDir(cwd, home = process.env.HOME || os.homedir()) {
   return dir;
 }
 
-export function main(env = process.env) {
+// Pure: does `running` hold `expected`? 'yes' | 'no' | 'unknown' (the commit is not in this clone).
+export function holds(cwd, expected, running) {
+  if (!expected || !running) return 'unknown';
+  if (expected === running) return 'yes';
+  try {
+    const r = spawnSync('git', ['-C', cwd, 'merge-base', '--is-ancestor', expected, running], { encoding: 'utf8' });
+    if (r.status === 0) return 'yes';
+    if (r.status === 1) return 'no';
+  } catch { /* git could not answer */ }
+  return 'unknown';
+}
+
+// The live service must run the merged commit before the check means anything: the deploy restarts the service, and a
+// check that runs before the restart would look at the old code and call it a pass.
+// -> { ok, running } ; ok when the live commit holds the merged one (or when the relation cannot be told).
+export async function waitForLive(url, expected, { timeoutMs = 90_000, cwd = ROOT, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const end = Date.now() + timeoutMs;
+  let running = null;
+  while (Date.now() < end) {
+    try {
+      const res = await fetch(`${url.replace(/\/+$/, '')}/api/health`, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) { const j = await res.json(); running = j.runningCommit || j.running_commit || null; }
+    } catch { /* the service is not up yet: the deploy restarted it */ }
+    if (running && holds(cwd, expected, running) !== 'no') return { ok: true, running };
+    await sleep(1000);
+  }
+  return { ok: false, running };
+}
+
+export async function main(env = process.env) {
   // The lane runs this from the merged worktree, so the script's own tree IS that tree.
   const base = env.V2_BASE_SHA || '';
   let files = [], known = false;
@@ -94,11 +123,21 @@ export function main(env = process.env) {
 
   const views = viewsFor(files);
   const dir = outDir(ROOT, env.HOME);
+  const url = env.GHOSTY_URL || 'http://127.0.0.1:7777';
+  let expected = null;
+  try { expected = execFileSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* unknown */ }
   console.log(`lane-fast-check: normal change (${files.length} file(s), no critical path) -> browser check on the live dashboard (views: ${views.join(', ')})`);
+  const live = await waitForLive(url, expected, { timeoutMs: Number(env.LANE_LIVE_WAIT_SEC || 90) * 1000 });
+  if (!live.ok) {
+    console.log(`FAIL  the live service does not run the merged commit ${String(expected).slice(0, 12)} (it runs ${String(live.running || 'nothing').slice(0, 12)}): the deploy is not live yet`);
+    console.log('lane-fast-check: 0 view(s) checked, the deploy is not live');
+    return 1;
+  }
+  console.log(`lane-fast-check: the live service runs ${String(live.running).slice(0, 12)}`);
   const res = spawnSync('python3', [path.join(ROOT, 'scripts', 'lane_browser_check.py'), '--out', dir, '--pages', views.join(',')], { cwd: ROOT, stdio: 'inherit', env });
   return res.status == null ? 1 : res.status;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
-  process.exit(main());
+  main().then((code) => process.exit(code)).catch((e) => { console.error(`lane-fast-check: ${e?.message || e}`); process.exit(1); });
 }
