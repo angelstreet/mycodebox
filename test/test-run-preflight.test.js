@@ -2,15 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { missingPackages } from '../scripts/test-run.js';
+import { tmp } from './helpers-tmp.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = (deps) => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-'));
+  const d = tmp('preflight-');
   fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ type: 'module', dependencies: deps }));
   return d;
 };

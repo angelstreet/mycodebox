@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -253,7 +252,7 @@ test('a start waits while /api/session-cap says held, then starts; off and an un
 // Owner 2026-12-03: every new session starts on Claude Code. -p minimax starts Claude Code on the MiniMax seat
 // (same launch as the dashboard); a seat that cannot take it refuses with its reason; the legacy CLI needs the env opt-in.
 test('cbsession -p minimax starts Claude Code on the minimax:main seat; a seat not ready refuses', () => {
-  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'ghtmp-cbs-seat-'));
+  const h = tmp('cbs-seat-');
   const w = path.join(h, 'work'); fs.mkdirSync(w);
   const state = path.join(h, 'state'); fs.mkdirSync(state);
   const authDir = path.join(h, '.minimax', 'auth', 'prod', 'en', 'mcode-public'); fs.mkdirSync(authDir, { recursive: true });

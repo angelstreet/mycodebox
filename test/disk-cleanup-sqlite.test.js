@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { writeFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 
 import { sqliteCheckpoint, sqliteRetention, sqliteDeleteOlder, planSqlite } from '../scripts/disk-cleanup.js';
+import { tmp } from './helpers-tmp.js';
 
 const NOW = 1_800_000_000_000;
 const DAY = 864e5;
@@ -29,7 +29,7 @@ function makeDb(dir) {
 }
 
 test('the checkpoint moves the write-ahead log into the database and deletes nothing', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mmsql-'));
+  const dir = tmp('mmsql-');
   const file = makeDb(dir);
   // The runtime keeps its connection open: SQLite removes the log when the last one closes, and a live reader is the
   // case that matters (the checkpoint answers busy instead of waiting).
@@ -49,7 +49,7 @@ test('the checkpoint moves the write-ahead log into the database and deletes not
 });
 
 test('the retention estimate counts the old rows and their bytes, and deletes nothing', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mmsql-'));
+  const dir = tmp('mmsql-');
   const file = makeDb(dir);
   const tables = [
     { table: 'local_runtime_message_rows', timeColumn: 'created_at_ms', bytes: ['data_json'] },
@@ -63,7 +63,7 @@ test('the retention estimate counts the old rows and their bytes, and deletes no
 });
 
 test('the delete path works on a copy of the database (the live one stays untouched by the dry run)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mmsql-'));
+  const dir = tmp('mmsql-');
   const file = makeDb(dir);
   const r = await sqliteDeleteOlder(file, { tables: [{ table: 'local_runtime_message_rows', timeColumn: 'created_at_ms' }], minAgeDays: 30, now: NOW });
   assert.equal(r.deleted, 2);
@@ -72,7 +72,7 @@ test('the delete path works on a copy of the database (the live one stays untouc
 });
 
 test('the plan holds the checkpoint and the retention as a dry run', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'mmsql-'));
+  const dir = tmp('mmsql-');
   const file = makeDb(dir);
   const live = new DatabaseSync(file);   // the runtime's own connection stays open, so the log exists
   live.prepare('INSERT INTO local_runtime_message_rows (session_id, created_at_ms, data_json) VALUES (?, ?, ?)').run('s1', NOW, 'z'.repeat(9000));
