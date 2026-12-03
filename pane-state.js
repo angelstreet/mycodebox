@@ -93,7 +93,7 @@ function menuQuestion(lines, idx) {
 //   (reporter.handedOverTurn), the count of running subagents.
 // -> { state, waitReason, spinning, behindAgents, doneGuess }
 //   spinning = real work this tick (not a repaint); behindAgents = done only because the spinner is the subagents'; doneGuess = when it stopped.
-export function liveState({ offline, agent, tail, changeAt = 0, now, reportedWait = () => null, handedTurn = () => null, runningAgents = () => 0 }) {
+export function liveState({ offline, agent, tail, changeAt = 0, now, reportedWait = () => null, handedTurn = () => null, runningAgents = () => 0, workingHoldMs = WORKING_HOLD_MS }) {
   const out = { state: 'idle', waitReason: null, spinning: false, behindAgents: false, doneGuess: null };
   if (offline) { out.state = 'offline'; return out; }
   if (agent !== 'bash' && (out.waitReason = findWaitReason(dialogRows(tail, agent))) !== null) { out.state = 'waiting'; return out; }
@@ -107,6 +107,6 @@ export function liveState({ offline, agent, tail, changeAt = 0, now, reportedWai
   // only background subagents spin under a hand-over STATUS turn: a finished turn (stall, push, red dot), not work
   if (handed && stoppedBehindAgents(tail, handed.text, runningAgents())) return { ...out, state: 'done', behindAgents: true, doneGuess: handed.at || now };
   out.spinning = spinning;
-  if (now - changeAt < WORKING_HOLD_MS || spinning) out.state = 'working';
+  if (now - changeAt < workingHoldMs || spinning) out.state = 'working';
   return out;
 }
