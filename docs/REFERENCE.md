@@ -2015,7 +2015,7 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
   next end for the same name (names are reused). There is no `started_by:'unknown'` (owner 2026-12-03: "we should never
   have unknown"): a session the harness did not see created is attributed to the opener read from the tmux option
   `@ghosty_parent` (`started_by:'cbsession'`, parent = that name) or, when that is missing, to the manager
-  (`started_by:'host'`, shown as `manager`, `manager-owned.js` treats it as no starter, server flags it once as `unowned:<name>:<instance>`). Writers: dashboard
+  (`started_by:'host'`, shown as `manager`, `manager-owned.js` treats it as no starter, server flags it once as `unowned:<name>:<instance>`, read as kind `unowned` with session `<name>`; a `zz-` throwaway is not flagged to the manager). Writers: dashboard
   create/kill (sets `@ghosty_parent=owner`), the tick (a live tmux session with no open instance starts as above, ts = first seen; one gone for 2
   consecutive ticks ends as `vanished`; rebuilt from the file at boot; a tmux session (same name and creation time) already ended as `killed` is not added again: the tick's
   listing is older than a kill made while it ran, 2026-11-30), V2 developer/reviewer runs (name = run id, `v2`, ended `exited`), and `scripts/cbsession`
