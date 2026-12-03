@@ -5,6 +5,7 @@ The release note of this repo (owner 2026-11-13). Every merged code change (not 
 what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
+- A session that deploys itself is now messaged when the dashboard restart is confirmed (first "live" mark), so it runs its live check and finishes instead of sitting on `STATUS: waiting: dashboard restart`; the restart text tells it not to wait.
 
 - **A held approval reaches the manager faster (owner, 2026-12-03)** — merges touching lane, guard, auth or CI files wait for a manager approval (6 today, one 45+ min). The first ask is now `high` priority, and the reminders come after 2 min, then every 5 min (was 5 then 15). The approval gate itself is unchanged: nothing is approved by a reminder.
 - **`npm test` without the packages stops before any test (suggestion 16, 2026-12-03)** — a checkout with no node_modules failed every server test one by one on "Cannot find package 'ws'"; the runner now says once which packages are missing and to run npm ci · area: tests

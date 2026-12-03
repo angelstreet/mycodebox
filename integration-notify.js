@@ -130,7 +130,7 @@ function restartWhen(n, sd, id) {
   if (n.dashboard) return ` ${n.dashboard.text}`;   // dashboard-load.js: read from the running process, not from the restart's plan
   if (n.times?.liveAt) return /^restart /.test(sd.note || '') ? '' : ` ${liveSince(n).replace(/^l/, 'L')}.`;   // already said in the note's place
   if (sd.restart !== 'scheduled' && sd.restart !== 'coalesced') return '';
-  return ` Not live until the restart: integrate status ${id} shows "live" with its time.`;
+  return ` Not live until the restart: integrate status ${id} shows "live" with its time. You are told when the restart is done, so do not write STATUS: waiting for it; end now or carry on.`;
 }
 export function integrationText(r) {
   const s = stateText(r);
