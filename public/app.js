@@ -373,11 +373,15 @@ function acctLabelOf(name) {
 }
 function acctBadgeHtml(name) {
   const accts = claudeAccountsOf(), id = (state.status[name] || {}).claudeAccount;
-  if (!accts || !id) return '';
-  const a = accts.find((x) => x.id === id);
-  return `<span class="agent-acct${a?.exhausted ? ' out' : ''}" title="Claude account${a?.exhausted ? `: used up (${escapeHtml(a.why || '')})` : ''}"> · ${escapeHtml(a?.label || id)}</span>`;
+  if (id) {
+    const a = accts && accts.find((x) => x.id === id);
+    return `<span class="agent-acct${a?.exhausted ? ' out' : ''}" title="Claude account${a?.exhausted ? `: used up (${escapeHtml(a.why || '')})` : ''}"> · ${escapeHtml(a?.label || id)}</span>`;
+  }
+  // Unified seats (phase 4): a Claude session with no legacy account label still offers the seat badge when on.
+  if (unified.enabled && agentOf(name) === 'claude') return '<span class="agent-acct" title="Choose a seat"> · seats</span>';
+  return '';
 }
-const canSwitchAccount = (n) => agentOf(n) === 'claude' && !!claudeAccountsOf() && !!(state.status[n] || {}).claudeAccount;
+const canSwitchAccount = (n) => agentOf(n) === 'claude' && ((!!claudeAccountsOf() && !!(state.status[n] || {}).claudeAccount) || unified.enabled);
 function openAccountSheet(name) {
   const accts = claudeAccountsOf() || [], cur = (state.status[name] || {}).claudeAccount;
   openSheet(`Claude account for ${name}`, ({ body, close }) => {
@@ -397,6 +401,54 @@ function openAccountSheet(name) {
     else if (r.ok) { const n = killedNote(j); if (n) topToast(`${name} now on ${b.dataset.acct}${n}`, 9000); else toast(`${name} now on ${b.dataset.acct}`, 2400); close(); }
         else topToast(parkRefusal(name, j, r.status).replace("Can't park", "Can't move"), 9000);
       } catch (err) { topToast(`Can't move ${name}: ${err.message}`, 9000); }
+    };
+  });
+}
+// Unified Claude Code seats (docs/tasks/TASK-unified-claude-code-plan.md, phase 4): when the server reports the
+// feature on, the account action becomes a seat selector driven by /api/providers and /api/sessions/:name/move-options.
+// The feature is off by default, so the legacy account sheet is unchanged until an operator switches it on.
+let unified = { enabled: false, fetchedAt: 0 };
+async function refreshUnified() {
+  if (Date.now() - unified.fetchedAt < 15000) return unified;
+  let enabled = false;
+  try { const j = await (await fetch('/api/providers')).json(); enabled = !!j?.enabled; } catch { /* off on any error */ }
+  const changed = enabled !== unified.enabled;
+  unified = { enabled, fetchedAt: Date.now() };
+  if (changed) { try { syncAll(); } catch { /* boot not ready */ } }
+  return unified;
+}
+async function openSeatOrAccount(name) {
+  const u = await refreshUnified();
+  if (u.enabled && agentOf(name) === 'claude') return openMoveSheet(name);
+  return openAccountSheet(name);
+}
+async function openMoveSheet(name) {
+  let j = null;
+  try { j = await (await fetch(`/api/sessions/${encodeURIComponent(name)}/move-options`)).json(); } catch { /* fall back */ }
+  if (!j?.ok || !Array.isArray(j.options)) return openAccountSheet(name);
+  const rev = j.revision;
+  openSheet(`Seat for ${name}`, ({ body, close }) => {
+    body.innerHTML = j.options.map((o) => {
+      const sub = [o.provider, o.mode, o.billing].filter(Boolean).join(' · ');
+      const right = o.current ? '<span class="dim">current</span>'
+        : (o.eligible ? `<button class="sbtn primary" data-seat="${escapeHtml(o.id)}">Move here</button>` : '<span class="dim">disabled</span>');
+      const why = (!o.current && !o.eligible) ? ` — ${escapeHtml(o.reason || 'not available')}` : '';
+      return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(o.label || o.id)}</b><small>${escapeHtml(sub)}${why}</small></span>${right}</div>`;
+    }).join('') + '<div class="sheet-empty">Moving parks the session and resumes it there.</div>';
+    body.onclick = async (e) => {
+      const b = e.target.closest('[data-seat]');
+      if (!b) return;
+      b.disabled = true;
+      toast(`moving ${name}…`, 6000);
+      try {
+        const key = `move:${name}:${Date.now()}:${b.dataset.seat}`;
+        const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: b.dataset.seat, expectedRevision: rev, idempotencyKey: key }) });
+        const out = await r.json().catch(() => ({}));
+        if (r.ok && out.state === 'noop') toast(`${name} is already there`, 2500);
+        else if (r.ok) { toast(`${name} moved`, 2500); close(); }
+        else if (r.status === 202) topToast(`${name} will move when its turn ends`, 9000);
+        else topToast(`Can't move ${name}: ${out.error || `HTTP ${r.status}`}`, 9000);
+      } catch (err) { b.disabled = false; topToast(`Can't move ${name}: ${err.message}`, 9000); }
     };
   });
 }
@@ -2470,7 +2522,7 @@ function buildSideRow(s) {
     saveLayout(); sortSessions(); renderTabStrip(); if (state.mode === 'grid') renderGrid(); syncAll();
   };
   li.querySelector('.park').onclick = (e) => { e.stopPropagation(); parkSession(s.name); };
-  li.querySelector('.acct').onclick = (e) => { e.stopPropagation(); openAccountSheet(s.name); };
+  li.querySelector('.acct').onclick = (e) => { e.stopPropagation(); openSeatOrAccount(s.name); };
   li.querySelector('.edit:not(.kill):not(.pin):not(.park):not(.acct):not(.hide)').onclick = (e) => { e.stopPropagation(); beginRename(li, s.name); };
   li.querySelector('.kill').onclick = (e) => { e.stopPropagation(); confirmKill(s.name); };
   return li;
@@ -6839,6 +6891,8 @@ if ('serviceWorker' in navigator) {
   loadRenames();
   loadPrefs();
   loadFilters();
+  refreshUnified();                        // unified Claude Code seats: on -> the account badge opens a seat selector
+  setInterval(() => { refreshUnified(); }, 20000);
   paintBell();
   syncPush();
   const wanted = new URLSearchParams(location.search).get('s');
