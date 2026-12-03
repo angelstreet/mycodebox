@@ -108,14 +108,14 @@ Review stops, Platforms, Jev decisions, Usage & cost, Alerts and Install app. Th
 do not change settings or sessions. Use the existing menu items for the live panels.
 
 Usage/quota may be unavailable until the relevant CLI or tailer is configured. Costs are estimates at API-equivalent prices, not subscription invoices.
-The quota button opens a centred dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax, OpenCode, and the pay-per-token ones), each
-with a chip for its fullest window and a **Subscription** badge beside its name. The wider dialog uses one horizontal
-row per account: identity, plan, status, and a percentage/reset column for each window. Every Claude seat gets the same
+The quota button opens a compact dialog that reads by provider: one section per provider (Anthropic, OpenAI, MiniMax, OpenCode, and the pay-per-token ones), each
+with a chip for its fullest window and a **Subscription** badge beside its name. The compact dialog uses one horizontal
+row per account: identity with an accessible status dot, plan, and a percentage/reset column for each window.
+Columns align across providers. Same-day resets show the time; later resets show the date. Hover for the full timestamp. Every Claude seat gets the same
 two window columns (5-hour and weekly); the 5-hour window is reported only while it is open (it opens with the seat's use
-and lasts five hours), so a seat that has not been used for five hours reads "not reported: no open 5-hour window" in that
-column. No progress bars or duplicate
+and lasts five hours), so a seat that has not been used for five hours shows a dash with "not reported: no open 5-hour window" in its tooltip. No progress bars or duplicate
 blocked-until lines are shown. On narrow screens the table scrolls horizontally; desktop account headers stay pinned.
-The **API** group (pay per token: this month's spend per
+The **API** group shows one organization per row (pay per token: this month's spend per
 Anthropic org, spent / limit / left and the prepaid credit left, also shown in the header as `Claude API 94/945$ - 200/200$`:
 spent / credit left per org, spent / limit once the limit is reached; needs an admin or organization-scoped key in
 `~/.config/anthropic/<org>.admin.key`, limits and the Console credit reading in `<state>/quota-budgets.json`).
