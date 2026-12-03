@@ -7,6 +7,11 @@ export const CLEAR_WITHIN_MS = 24 * 3600e3;
 export const STUCK_AFTER_MS = 2 * 3600e3;
 export const ownerOf = (r) => r?.forSession || r?.session || null;
 export const redReturn = (r) => r?.state === 'returned_after_deploy' && r.outcome === 'test_after' && r.testAfterResult?.ok === false;
+// The same red, but main was already red before this run's merges: the merge is live, no session is told to fix it (the fixer rules
+// are for a red the run's own merges caused). A later green run that ran the failed test files marks it landed, as for any red.
+export const mainRedReturn = (r) => r?.state === 'returned_after_deploy' && r.outcome === 'test_after_main_red' && r.testAfterResult?.ok === false;
+// a red return of either kind: both are answered by a later green run that ran the failed test files
+export const anyRedReturn = (r) => redReturn(r) || mainRedReturn(r);
 // the same return once a later green run answered it: it keeps its red result (the task keeps its `reopened` event too)
 export const clearedRed = (r) => r?.state === 'deployed' && r.outcome === 'test_after_cleared' && r.testAfterResult?.ok === false;
 
@@ -35,13 +40,13 @@ export function ranAsAsked(out) {
 }
 
 // the test files the next run must also run: those of every red return still young enough to be cleared
-export const filesToProve = (requests, repo, now) => [...new Set(requests.filter((r) => r.repo === repo && redReturn(r) && now - (Date.parse(r.testAfterResult.at) || 0) <= CLEAR_WITHIN_MS)
+export const filesToProve = (requests, repo, now) => [...new Set(requests.filter((r) => r.repo === repo && anyRedReturn(r) && now - (Date.parse(r.testAfterResult.at) || 0) <= CLEAR_WITHIN_MS)
   .flatMap((r) => r.testAfterResult.failingFiles || []))].sort();
 
 // A red return this green run may clear, before the git checks (its merge is in the tested commit and was not reverted)
 export function mayClear(r, { repo, sha, ran, now }) {
   const t = r?.testAfterResult;
-  return r?.repo === repo && redReturn(r) && !!r.mergeSha && t.sha !== sha && now - (Date.parse(t.at) || 0) <= CLEAR_WITHIN_MS
+  return r?.repo === repo && anyRedReturn(r) && !!r.mergeSha && t.sha !== sha && now - (Date.parse(t.at) || 0) <= CLEAR_WITHIN_MS
     && !!t.failingFiles?.length && t.failingFiles.every((f) => ran.has(f))
     && r.uiReviewLive?.verdict !== 'fail' && !r.uiLateFail;   // a UI review that also failed is not answered by a test run
 }
@@ -75,5 +80,11 @@ export function redRunText(r) {
     + `Until then keep to your other work, or end with STATUS: waiting: integration ${r.id}: you are woken when it is marked landed. If ${x.fixer} is gone or says the fault is in your change, it is yours again.`;
 }
 export const waitsOnOther = (r) => !!r?.redRun?.fixer && r.redRun.fixer !== ownerOf(r) && redReturn(r);
+
+// What the lane tells the session when the red after the deploy is main's own red: the merge is live and there is nothing to fix
+// on the branch (a later green run marks it landed).
+export const mainRedText = (r) => r?.outcome === 'test_after_main_red'
+  ? ' Nothing to fix on your branch: the test after the deploy is red because main was already red before this merge, not because of it. The merge stays live, and the lane marks it landed when a later test run passes the failed test file(s).'
+  : '';
 
 export const clearedText = (r) => `a later test run passed with it: ${r.clearedBy.files.join(', ')} ran on ${String(r.clearedBy.sha).slice(0, 12)}, which contains your merge`;

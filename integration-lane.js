@@ -26,7 +26,8 @@ import { isTaskId } from './tasks.js';
 import { attribute, createLedgerTailReader, rowCwdMatchesWorktree } from './usage-window.js';
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
 import { deployFlag } from './integration-notify.js';
-import { STUCK_AFTER_MS, ownerOf, redReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
+import { STUCK_AFTER_MS, ownerOf, redReturn, anyRedReturn, provableFailures, ranAsAsked, filesToProve, mayClear, openFixFor, pickFixer } from './lane-red-run.js';
+import { sharedSlotFree, LANE_CONCURRENCY, DEFAULT_CONCURRENCY } from './scripts/test-run.js';
 
 export const FINAL = Object.freeze(['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled']);
 // A request is settled when it is final AND the lane has no work left for it: a request that is deployed but whose test
@@ -165,11 +166,15 @@ export function failingFiles(text, root = '') {
 }
 // The command that re-runs some test files on the target alone: `baseTest` from the config, else `<test> --` for a test command
 // that ends in npm test, else plain pytest for a test command that runs `python3 -m pytest` (VirtualPyTest, 2026-11-30).
+// A repo that tests only after the deploy (ship first, test after) has no `test` of its own: the command it runs there is the one
+// that re-runs the failing test files on the target alone (mycodebox, 2026-12-03: without this the main red check could not run
+// there at all, so a red main always came back as the branch's fault).
 export function baseTestCmd(c) {
   if (c.baseTest === false) return null;
   if (c.baseTest) return c.baseTest;
-  if (/(^|&&\s*)npm (run )?test$/.test(c.test || '')) return `${c.test} --`;
-  const py = /(?:^|&&\s*)(python3?) -m pytest(?=\s|$)/.exec(c.test || '')?.[1];
+  const cmd = c.test || c.testAfter || '';
+  if (/(^|&&\s*)npm (run )?test$/.test(cmd)) return `${cmd} --`;
+  const py = /(?:^|&&\s*)(python3?) -m pytest(?=\s|$)/.exec(cmd)?.[1];
   return py ? `${py} -m pytest -q -p no:cacheprovider` : null;
 }
 // A main_red chain is retried on every move of the target for this long after its first return, then stopped with a notice
@@ -315,6 +320,9 @@ export function validateConfig(raw) {
       ...(c.uiReviewOffTurn === true ? { uiReviewOffTurn: true } : {}),
       ...(Number.isInteger(c.uiReviewMaxSkips) && c.uiReviewMaxSkips >= 0 && c.uiReviewMaxSkips <= 100 ? { uiReviewMaxSkips: c.uiReviewMaxSkips } : {}),
       ...(Number.isInteger(c.batchMax) && c.batchMax >= 1 && c.batchMax <= 20 ? { batchMax: c.batchMax } : {}),
+      // testAfterDelaySec: how long the lane waits after a deploy before the test after the deploy starts (the default is below).
+      // A burst of merges that lands inside it is covered by one run; a longer window means fewer runs, a shorter one less waiting.
+      ...(Number.isFinite(Number(c.testAfterDelaySec)) && Number(c.testAfterDelaySec) >= 0 ? { testAfterDelaySec: Number(c.testAfterDelaySec) } : {}),
       ...(Array.isArray(c.uiReviewKeepAlso) ? { uiReviewKeepAlso: c.uiReviewKeepAlso.filter((x) => typeof x === 'string' && x && !x.includes('*')) } : {}),
       ...uiReviewOf(c.uiReview, bad) };
   }
@@ -610,7 +618,8 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // every caller keeps today's behaviour, so an un-wired lane is never suddenly stricter.
   managerSessions = null,
   sandboxBin = 'bwrap',
-  testAfterDelayMs = 60_000,   // a deploy burst settles before the test after the deploy starts (testAfterDeploy)   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
+  testAfterDelayMs = 15_000,   // a deploy burst settles before the test after the deploy starts (testAfterDeploy): 60 s cost every
+  // request 60 s of pure waiting (2026-12-03: the run itself is minutes; the burst is already formed by the batch merge)   // the sandbox a cloud branch's install and tests run in (sandboxCmd); tests pass a missing one
   uiReviewer = null,   // ui-review-lane.js; null: built from this lane's own git / run
   // (2026-11-28) async ({ repo, branch, sha, target, reason, diffStat, diff, truncated }) -> { ok, text }: one model read of a diff held
   // for approval, sent to the manager as advice. It never approves: the gate is the manager's (or the owner's) approval only.
@@ -638,13 +647,14 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
   // test files run again on a worktree of the target; when every failing test fails there too the request is returned as
   // `main_red` and queued again by itself once the target moves (retryMainRed), instead of its author rebasing and force-pushing.
   // -> a Ret, or null (not main red, no file names to re-run, or the check itself could not run: the plain red return stands).
+  // `root`: the tree the run happened in; the failing test files are named relative to it (the post-deploy run uses its own worktree).
   const baseRuns = new Map();      // `${targetSha} ${files}` -> Promise<{ failing } | null>: one base run per red target per batch
-  async function mainRedRet(r, c, targetSha, failing, logFile, tail) {
+  async function mainRedRet(r, c, targetSha, failing, logFile, tail, root) {
     failing = failing || [];
     if (!targetSha) return null;
     let text = tail || '';
     try { if (logFile) text = fs.readFileSync(logFile, 'utf8'); } catch { /* the tail stands in */ }
-    const files = failing.length ? failingFiles(text, wtPath(r)) : [];
+    const files = failing.length ? failingFiles(text, root || wtPath(r)) : [];
     // named node test files: those files alone (the npm test selection on the target alone would pick nothing); else the whole
     // command, except an npm test lane without its own baseTest (the selection on the target would run nothing, or everything)
     // pytest names go only on our own pytest command: a hand-set baseTest of a non-node run may be the whole compound test
@@ -1965,7 +1975,12 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
   // woken to fix forward); nothing is reverted. A restart does not cut the run (lane-detached-run.js): the next server finds it in
   // after-run/<repo>.json and takes its result. A run that is gone without one is run again, within 2 h.
   const afterTimers = new Map();
-  function testAfterSoon(repo, ms = testAfterDelayMs) {
+  // How long the lane waits after a deploy before the test after the deploy starts: the repo's own setting, else the lane's default.
+  function afterDelay(repo) {
+    const s = Number(repoCfg(repo)?.testAfterDelaySec);
+    return Number.isFinite(s) && s >= 0 ? s * 1000 : testAfterDelayMs;
+  }
+  function testAfterSoon(repo, ms = afterDelay(repo)) {
     if (stopped || afterTimers.has(repo)) return;
     afterTimers.set(repo, setTimeout(() => { afterTimers.delete(repo); const job = testAfterDeploy(repo).catch((e) => log('test after deploy', repo, e?.message)).finally(() => tailJobs.delete(job)); tailJobs.add(job); }, ms));
   }
@@ -1996,7 +2011,11 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     fs.mkdirSync(run.tmpd, { recursive: true });
     const cmd = `${fs.existsSync(path.join(run.wt, 'package-lock.json')) ? `${INSTALL_CMD} && ` : ''}${c.testAfter}`;
     const prove = filesToProve([...reqs.values()], repo, now());   // `npm test` picks from this run's changes: it could skip the test that failed
-    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1', ...(prove.length ? { TEST_ALSO: prove.join(' ') } : {}) } };
+    // More files at once when this run is the only big one on the host (the changed-only run of a branch that touched server.js is
+    // 195 files and minutes; its ten slowest files are half of that, and they wait on timers more than they compute). With a session's
+    // big run beside it the lane keeps the safe default, so the host never runs more files at once than on 2026-11-26.
+    const conc = sharedSlotFree() ? LANE_CONCURRENCY : DEFAULT_CONCURRENCY;
+    const opts = { cwd: run.wt, timeoutMs: c.testTimeoutMin * 60_000, env: { GHOSTY_STATE_DIR: run.tmpd, CI: '1', V2_BASE_SHA: run.base, TEST_LANE: '1', TEST_CONCURRENCY: String(conc), ...(prove.length ? { TEST_ALSO: prove.join(' ') } : {}) } };
     if (!runGiven) {   // an injected runner keeps the in-process run
       fs.mkdirSync(AFTER_DIR, { recursive: true, mode: 0o700 });
       const job = startDetached(cmd, { ...opts, env: { ...scrubEnv(), ...opts.env }, out: path.join(AFTER_DIR, `${head.id}.out`), exit: path.join(AFTER_DIR, `${head.id}.exit`) });
@@ -2041,7 +2060,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const inside = await git(['merge-base', '--is-ancestor', x.mergeSha, run.sha], { cwd: c.clone });
       if (inside.code !== 0) continue;
       const undone = await git(['log', '--format=%H', `--grep=This reverts commit ${x.mergeSha}`, `${x.mergeSha}..${run.sha}`], { cwd: c.clone });
-      if (undone.code !== 0 || undone.out.trim() || all.some((r) => r.revertOf === x.id && r.pushed) || !redReturn(x)) continue;
+      if (undone.code !== 0 || undone.out.trim() || all.some((r) => r.revertOf === x.id && r.pushed) || !anyRedReturn(x)) continue;
       transition(x, 'deployed', { reason: null, tail: '', outcome: 'test_after_cleared', clearedBy: { headId: run.headId, sha: run.sha, at: iso(), files: x.testAfterResult.failingFiles } });
     }
   }
@@ -2098,6 +2117,22 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     }
     return out;
   }
+  // The red after the deploy can be main's own red: another session's merge landed on the target first and its tests fail on the
+  // tree before this run's merges too. Then this run's merges did not cause it, and the session that asked for the integration has
+  // nothing to fix (2026-12-03: five failures of another session's area came back as "fix forward on a new branch" and the session
+  // could do nothing but wait). The failing test files run again on the tree before the run's merges (run.base); when they all fail
+  // there too, the run is main red. -> a Ret, or null (not main red, or the check could not run: the plain red return stands).
+  async function mainRedAfter(c, run, r, failing, logFile, tail) {
+    if (!r || !run.base) return null;
+    let mr = null;
+    try { mr = await mainRedRet(r, c, run.base, failing, logFile, tail, run.wt); } catch (e) { log('main red after deploy', r.id, e?.message); return null; }
+    if (!mr || mr.extra?.outcome !== 'main_red') return null;
+    // The merge is already on the target here, so this is not the pre-merge case the check was written for: the merge stays live
+    // and a later green run marks it landed (nothing to request again).
+    const shown = failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ') + (failing.length > 3 ? '; …' : '');
+    const what = !failing.length ? 'the test command fails' : failing.length === 1 ? `the failing test (${shown}) fails` : `the ${failing.length} failing tests (${shown}) fail`;
+    return { reason: `main is red: ${what} on ${c.target} ${run.base.slice(0, 12)} without this merge; nothing to fix on your branch — the merge stays live, and the lane marks it landed when a later test run passes the failed test file(s)`, tail: mr.tail, extra: mr.extra };
+  }
   // The result goes to every covered request that still waits for one
   async function finishAfter(c, run, res) {
     const { sha, base, covers } = run;
@@ -2110,14 +2145,18 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     if (res.timedOut && !f.failing.length) { noResultAfter(run, logFile); return; }
     const files = ok || res.timedOut ? [] : provableFailures(res.out);
     const mine = () => covers.map((id) => reqs.get(id)).filter((x) => x?.testAfter === 'pending');
-    const named = ok ? new Map() : await nameFixer(c, run, mine().filter((x) => x.state === 'deployed'), files);
+    // main's own red: no session is named to fix it (the fixer rules are for a red this run's merges caused).
+    const mainRed = ok || res.timedOut ? null : await mainRedAfter(c, run, mine()[0], f.failing, logFile, f.tail);
+    const named = ok || mainRed ? new Map() : await nameFixer(c, run, mine().filter((x) => x.state === 'deployed'), files);
     for (const x of mine()) {
       delete x.testAfter;
-      x.testAfterResult = { ok, at: iso(), sha, base, covers, failing: f.failing.slice(0, 20), ...(files.length ? { failingFiles: files } : {}), log: logFile };
+      x.testAfterResult = { ok, at: iso(), sha, base, covers, failing: f.failing.slice(0, 20), ...(files.length ? { failingFiles: files } : {}), log: logFile, ...(mainRed ? { mainRed: mainRed.extra?.mainRed || null } : {}) };
       if (named.has(x.id) && x.state === 'deployed') x.redRun = named.get(x.id);
       if (!ok && x.state === 'deployed') {
         const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
-        transition(x, 'returned_after_deploy', { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
+        transition(x, 'returned_after_deploy', mainRed
+          ? { reason: `${mainRed.reason} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}${logFile ? ` · full output: ${logFile}` : ''}`, tail: mainRed.tail, outcome: 'test_after_main_red' }
+          : { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
       } else persist(x);
       // The session that waits on this request held on its pending test: the result is known now.
       wake(x.id);

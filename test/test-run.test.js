@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { makeTmp } from '../scripts/tmp-mark.js';
-import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, allPlugins, findClaude, runPlugins } from '../scripts/test-run.js';
+import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, allPlugins, findClaude, runPlugins, concurrencyOf, sharedSlotFree, LANE_CONCURRENCY } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -15,6 +15,27 @@ test('select: changed tests plus the tests that name a changed file', () => {
   assert.deepEqual(select(['lane.js'], all, read), { files: ['test/a.test.js'] });
   assert.deepEqual(select(['docs/USAGE.md', 'test/c.test.js'], all, read), { files: ['test/b.test.js', 'test/c.test.js'] });
   assert.deepEqual(select(['README.md'], all, read), { files: [] });
+});
+
+test('concurrency: the default is 3, TEST_CONCURRENCY raises it for one run, out of range is ignored', () => {
+  assert.equal(concurrencyOf({}), 3);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: '5' }), 5);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: '5.7' }), 5);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: '0' }), 3);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: '99' }), 3);
+  assert.equal(concurrencyOf({ TEST_CONCURRENCY: 'x' }), 3);
+  assert.equal(LANE_CONCURRENCY, 5);
+  assert.ok(LANE_CONCURRENCY + 3 <= 10, 'never more files at once than the 2026-11-26 breakage');
+});
+
+test('sharedSlotFree: the shared slot is free when no session run holds it', () => {
+  const dir = tmp('slots-');
+  assert.equal(sharedSlotFree(dir, 2), true, 'no slot file');
+  writeFileSync(path.join(dir, 'slot-0'), String(process.pid));
+  assert.equal(sharedSlotFree(dir, 2), false, 'a live run holds it');
+  writeFileSync(path.join(dir, 'slot-0'), '999999');
+  assert.equal(sharedSlotFree(dir, 2), true, 'a dead holder frees it');
+  assert.equal(sharedSlotFree(dir, 1), true, 'one slot: the lane has it alone');
 });
 
 test('select: an added or changed test file also runs the temp folder prefix check', () => {

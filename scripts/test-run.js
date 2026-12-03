@@ -21,6 +21,19 @@ import path from 'node:path';
 import { makeTmp } from './tmp-mark.js';
 
 export const BIG_RUN = 40;
+// How many test files run at once. Node's default is cores - 1 (5 on the codebox): two big runs started 10 files and their servers
+// on 6 cores on 2026-11-26 and the timing-sensitive tests timed out, so the default here is 3. TEST_CONCURRENCY raises it for one
+// run: the tests wait on timers and servers far more than they compute (a changed-only run of 195 files spent 6-9 min at 3, and its
+// ten slowest files were half of that), so a run alone on the host has room for more files at once.
+export const DEFAULT_CONCURRENCY = 3;
+export const MAX_CONCURRENCY = 12;
+// What the integration lane's own run uses when it is the only big run on the host (the shared slot is free). With a session's big
+// run beside it the lane falls back to the default, so the host never runs more files at once than the 2026-11-26 breakage (10).
+export const LANE_CONCURRENCY = 5;
+export const concurrencyOf = (env = process.env) => {
+  const n = Number(env.TEST_CONCURRENCY);
+  return Number.isFinite(n) && n >= 1 && n <= MAX_CONCURRENCY ? Math.floor(n) : DEFAULT_CONCURRENCY;
+};
 // A change to these can break any test: run everything.
 const FULL_IF = [/^package(?:-lock)?\.json$/, /^test\/(?!.*\.test\.js$)/];
 
@@ -147,6 +160,15 @@ export async function runPlugins(root, dirs, { env, lane = false, out = process.
 }
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+// The shared test slot: a session's big run takes it, the lane's own slot is reserved for the lane. Free = the lane's run would be
+// the only big run on the host.
+export function sharedSlotFree(dir = process.env.TEST_SLOT_DIR || path.join(os.tmpdir(), 'mycodebox-test-slots'), slots = Number(process.env.TEST_SLOTS) || 2) {
+  if (slots <= 1) return true;
+  try {
+    const owner = Number(readFileSync(path.join(dir, 'slot-0'), 'utf8')) || 0;
+    return !owner || !alive(owner);
+  } catch { return true; }   // no slot file: free
+}
 // The slot numbers a run may take, in the order it tries them. The lane tries its own first (the shared one stays free for
 // sessions) and may take any. With one slot there is nothing to reserve.
 // The turn test's state dir is the second sign: the lane's server sets TEST_LANE only once it has restarted onto this change,
@@ -275,7 +297,7 @@ async function runNode(root, files, env, tmp, cut) {
   const outFile = path.join(tmp, 'test-run.out');
   const outFd = openSync(outFile, 'w');
   const forward = follow(outFile, process.stdout);
-  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', '--test-concurrency=3', '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
+  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', `--test-concurrency=${concurrencyOf(env)}`, '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
    
     { cwd: root, stdio: ['inherit', outFd, outFd], env });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
