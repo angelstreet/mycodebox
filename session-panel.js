@@ -39,6 +39,8 @@ function addFile(st, path, how, at) {
   // stored key matches what fileUrl serves (/files/<abs>)
   if (path.startsWith('@')) path = path.slice(1);
   if (!path) return;
+  const base = path.slice(path.lastIndexOf('/') + 1);
+  if (/^\.+(\.[a-z0-9]+)?$/i.test(base)) return;   // "....jpg" / "….png": an ellipsis in prose, not a file (owner 2026-12-03)
   const old = st.files.get(path);
   // an absolute path and the short name a reply used for it are one file
   if (how === 'mentioned' && !old) for (const [k, v] of st.files) if (k.endsWith(`/${path}`)) { bump(st.files, k, { how: v.how, at }, CAPS.files); return; }
