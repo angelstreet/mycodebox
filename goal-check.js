@@ -177,7 +177,7 @@ function listOf(prompt) {
   return [];
 }
 // A result row of the harness's own vocabulary: "<n>. pass — <evidence>", "<n>. not checked — ...".
-const VERDICT_ROW = /^(?:pass|fail|not checked|reopen|found-bug)\b/i;
+const VERDICT_ROW = /^(?:pass|fail|not checked|reopen|found-bug)\s*(?:—|–|-|\:)\s+\S/i;
 // The line indexes of the numbered rows under a `Verification:` heading. That block answers the list; it never is the list
 // (2026-12-03, suggestion 6: a session that started from another session's closing text took its three result rows as its own
 // "Done when" lines, and the done check judged it against them).

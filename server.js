@@ -2679,9 +2679,6 @@ function activityText(pane) {
 const captureMeta = new Map();
 const paneUnchanged = (name, snap, p, now) => paneReusable(captureMeta.get(name), snap, p, now);
 
-// The lane state of the integration a session's claim names (2026-12-03, suggestion 1): the board shows the truth beside the claim,
-// so a card that says "waiting for integration int-…" also says whether that request merged, deployed or came back.
-
 async function pollOnce() {
   const [sessions, panes, table] = await Promise.all([listSessions(), listPanes(), processTable()]);
   const now = Date.now();
