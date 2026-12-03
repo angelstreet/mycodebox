@@ -10,7 +10,7 @@ import { proofGapOf, ofThisRound, proofGapMessage } from './proof-risk.js';
 import { isRuntimeDoc } from './merge-policy.js';
 import { pushableItems } from './done-leftovers.js';
 import { computeStopState, doneWhileMessage } from './stop-state.js';
-import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
+import { doneButFailedOf, doneButFailedMessage, proofWithoutEvidenceOf, proofWithoutEvidenceMessage, blockedHonestyOf, blockedHonestyMessage, failedHonestyOf, failedHonestyMessage, fixableNeedsManagerOf, fixableNeedsManagerMessage, doneWithOpenOf, doneWithOpenMessage, DECIDED_RULE, verificationOf, verificationMessage, timeBoxWakeMessage, laneWaitOf, unknownStatusWordOf, unknownStatusWordMessage, lastStatus as lastStatusOf } from './status-honesty.js';
 import { testerDoneMessage, TESTER_PREFIX } from './tester-worker.js';
 import { summaryOf } from './public/reader-summary.js';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
@@ -631,17 +631,18 @@ export function createDoneCheck({
       for (const s of await listBlocked().catch(() => [])) {
         const uw = unknownStatusWordOf(s.text);   // a word outside the seven: sent back naming them
         const ff = uw ? null : failedHonestyOf(s.text);   // a failed line without cause: / plan: (owner 2026-11-12): same switch, same once-per-line
-        const bf = uw ? { running: [], missing: [], text: `unknown word: ${uw.word}`, unknown: uw } : ff ? { running: [], missing: ff.missing, text: ff.text, failed: ff } : blockedHonestyOf(s.text);
-        const jk = bf?.failed ? 'failedHonesty' : 'blockedHonesty';
+        const fx = uw || ff ? null : fixableNeedsManagerOf(s.text);   // a needs-manager asking for a reversible step the session can do (owner 2026-12-03): same switch, same once-per-line
+        const bf = uw ? { running: [], missing: [], text: `unknown word: ${uw.word}`, unknown: uw } : ff ? { running: [], missing: ff.missing, text: ff.text, failed: ff } : fx ? { running: [], missing: [], text: fx.text, fixable: fx } : blockedHonestyOf(s.text);
+        const jk = bf?.fixable ? 'fixableNeedsManager' : bf?.failed ? 'failedHonesty' : 'blockedHonesty';
         if (!bf) continue;
         const sig = createHash('sha1').update(lastStatusLine(s.text)).digest('hex').slice(0, 12);
         if (st.toldBlocked[s.name]?.sig === sig) continue;
-        const detail = `${bf.running.join('+') || `lacks ${bf.missing.join(' ')}`}: ${bf.text}`.slice(0, 300);
+        const detail = `${bf.fixable ? bf.fixable.asks.join('+') : bf.running.join('+') || `lacks ${bf.missing.join(' ')}`}: ${bf.text}`.slice(0, 300);
         const bm = blockedMode();
         if (bm === 'off') continue;
         if (bm === 'dry') { await note({ dry: true, session: s.name, [jk]: detail }); st.toldBlocked[s.name] = { sig, dry: true }; continue; }
         if (s.working || s.draft || touched.has(s.name) || noRoom(s.name)) continue;
-        try { await send(s.name, bf.unknown ? unknownStatusWordMessage(bf.unknown) : bf.failed ? failedHonestyMessage(bf.failed) : blockedHonestyMessage(bf)); st.toldBlocked[s.name] = { sig }; nudged++; await note({ session: s.name, [jk]: detail }); }
+        try { await send(s.name, bf.unknown ? unknownStatusWordMessage(bf.unknown) : bf.fixable ? fixableNeedsManagerMessage(bf.fixable) : bf.failed ? failedHonestyMessage(bf.failed) : blockedHonestyMessage(bf)); st.toldBlocked[s.name] = { sig }; nudged++; await note({ session: s.name, [jk]: detail }); }
         catch (e) { sendFailed('blocked honesty', s.name, e); }
       }
       // (D) a lease wait while a healthy equivalent is free: one push; the manager is told on the second distinct stop

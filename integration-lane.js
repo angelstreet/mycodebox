@@ -888,7 +888,7 @@ export function createIntegrationLane({ stateDir, config = null, git = createDef
         + `${r.advice?.sha === r.branchSha ? `\nModel advice (not an approval): ${r.advice.text.slice(0, 600)}` : ''}\nRead the diff, then approve (covers commit ${r.branchSha.slice(0, 12)}): ${cmd}, or tell the session why not.`,
       priority: 'high', url: '/?integration=1', session: r.session || undefined });
   }
-  let realertTimer = null, mainRedTimer = null, redRunTimer = null;
+  let realertTimer = null, mainRedTimer = null, redRunTimer = null, retryDeployTimer = null;
   // A picked request: the older queued ones it passed count one more pass; its priority is spent.
   function picked(r) {
     for (const x of reqs.values()) if (x.repo === r.repo && x.state === 'queued' && x !== r && x.seq < r.seq) passedOver.set(x.id, (passedOver.get(x.id) || 0) + 1);
@@ -2391,6 +2391,35 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     sd.restart = 'launch_failed'; r.restartError = err; r.updatedAt = iso(); persist(r);
     return { retried: false, reason: `retry launch failed: ${err}` };
   }
+  // A merge the lane could not deploy because the live checkout was not on the target (detached, edited) is deployed again once
+  // the checkout is healthy (owner 2026-12-03: today it needed a hand fast-forward + safe-restart). Only the newest such request
+  // per repo runs (its deploy pulls everything before it); the older ones are marked covered. Never while a deploy is running.
+  // -> id of the request deployed again, or null.
+  async function retryRefusedDeploys() {
+    if (stopped) return null;
+    const refused = [...reqs.values()].filter((x) => x.state === 'deploy_failed' && x.selfDeploy?.checkout && !x.deployCoveredBy && !x.deployRetried);
+    for (const repo of new Set(refused.map((x) => x.repo))) {
+      const c = repoCfg(repo); if (c?.deploy?.kind !== 'self') continue;
+      if ([...reqs.values()].some((x) => x.repo === repo && x.state === 'running')) continue;
+      const mine = refused.filter((x) => x.repo === repo).sort((a, b) => String(b.endedAt).localeCompare(String(a.endedAt)));
+      const r = mine[0], live = c.deploy.liveCheckout;
+      const L = (args) => git(args, { cwd: live, timeoutMs: 60_000 });
+      const st = await L(['status', '--porcelain', '--untracked-files=no']);
+      if (st.code !== 0 || st.out.trim()) continue;   // still edited: stays refused, the manager has the commands
+      let branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
+      if (!branch) {
+        const head = (await L(['rev-parse', 'HEAD'])).out.trim();
+        await L(['fetch', '-q', c.remote]);
+        if ((await L(['merge-base', '--is-ancestor', head, `${c.remote}/${c.target}`])).code !== 0) continue;   // not an ancestor: never touched
+      } else if (branch !== c.target) continue;
+      for (const o of mine.slice(1)) { o.deployCoveredBy = r.id; persist(o); }
+      r.deployRetried = (r.deployRetried || 0) + 1; r.endedAt = null; r.reason = null;
+      transition(r, 'running', {}, {});
+      try { await selfDeploy(r, c); } catch (e) { transition(r, 'deploy_failed', { reason: `deploy retry failed: ${e?.message}` }); }
+      return r.id;
+    }
+    return null;
+  }
   function selfFail(r, outcome, reason, tail = '') {
     const sd = r.selfDeploy;
     sd.phase = 'done'; sd.outcome = outcome;
@@ -2422,12 +2451,38 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       const st = await L(['status', '--porcelain', '--untracked-files=no']);
       if (st.code !== 0) return { ok: false, tail: st.err || st.out };
       const dirty = st.out.split('\n').filter(Boolean).map((l) => l.slice(3));
-      const branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
-      return { ok: !dirty.length && branch === c.target, tail: dirty.join('\n'), info: { head, dirty, branch } };
+      let branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
+      // Self-heal (owner 2026-12-03): a detached live checkout whose HEAD is an ancestor of the target and has no tracked edits is
+      // reversible and safe to put back on the target (an unknown session ran `git checkout origin/main` there and every deploy
+      // was refused). Any other state (dirty tracked files, HEAD not an ancestor, another branch) still refuses, with the commands.
+      let healed = null;
+      if (!branch && !dirty.length) {
+        await L(['fetch', '-q', c.remote], { timeoutMs: 180_000 });
+        const anc = (await L(['merge-base', '--is-ancestor', head, `${c.remote}/${c.target}`])).code === 0;
+        if (anc) {
+          const co = await L(['checkout', '-q', c.target]);
+          if (co.code === 0) {
+            await L(['merge', '--ff-only', '-q', `${c.remote}/${c.target}`]);
+            branch = (await L(['symbolic-ref', '-q', '--short', 'HEAD'])).out.trim();
+            if (branch === c.target) healed = { from: head, to: await rev(r, c, 'HEAD', live) };
+          }
+        }
+      }
+      if (healed) {
+        const why = `the live checkout ${live} was on a detached HEAD at ${short(healed.from)} (an ancestor of ${c.target}, no tracked edits): put back on ${c.target} at ${short(healed.to)}`;
+        jr({ decision_id: `lane-live-reattach-${r.id}`, kind: 'deploy', ts: iso(), question: `Put the detached live checkout back on ${c.target}?`, chosen: 'git checkout',
+          rationale: why, evidence: [`HEAD ${short(healed.from)} is an ancestor of ${c.remote}/${c.target}`, 'no tracked changes (untracked files do not count)'],
+          confidence: null, reversible: true, rollback: `git -C ${live} checkout --detach ${short(healed.from)}`, session: r.session, repo: r.repo, branch: r.branch, request: r.id });
+        sendItem({ key: `lane:live-reattach:${r.repo}:${short(healed.from)}`, title: `${r.repo}: the live checkout was detached, the lane put it back on ${c.target}`, priority: 'default', body: why });
+        sd.reattached = { from: short(healed.from), to: short(healed.to) }; persist(r);
+      }
+      const fix = branch === c.target ? '' : ` Restore it: git -C ${live} checkout ${c.target} && git -C ${live} merge --ff-only ${c.remote}/${c.target} (only when HEAD is an ancestor of ${c.target} and no tracked file is edited), then re-request.`;
+      return { ok: !dirty.length && branch === c.target, tail: dirty.join('\n'), info: { head, dirty, branch, fix } };
     });
     const ci = chk.info || {};
+    if (ci.dirty?.length) sd.checkout = true;
     if (ci.dirty?.length) return selfFail(r, 'deploy_refused', `deploy refused: the live checkout ${live} has uncommitted changes to tracked files: ${ci.dirty.slice(0, 10).join(', ')}${ci.dirty.length > 10 ? ', …' : ''}`, chk.tail);
-    if (!chk.ok) return selfFail(r, 'deploy_refused', ci.head ? `deploy refused: the live checkout ${live} is on ${ci.branch || 'a detached HEAD'}, not ${c.target}` : `deploy refused: ${chk.tail || 'cannot read the live checkout'}`, chk.tail);
+    if (!chk.ok) { sd.checkout = true; return selfFail(r, 'deploy_refused', ci.head ? `deploy refused: the live checkout ${live} is on ${ci.branch || 'a detached HEAD'}, not ${c.target}.${ci.fix || ''}` : `deploy refused: ${chk.tail || 'cannot read the live checkout'}`, chk.tail); }
     sd.prevSha = prior || ci.head;
     // Never reset --hard: detach the live checkout on the previous sha, then revert the merge on the target through the lane.
     sd.rollback = `git -C ${live} checkout --detach ${short(sd.prevSha)} && cd ${live} && scripts/safe-restart.sh; then revert on ${c.target} through the lane: git revert -m 1 ${short(r.mergeSha)}`;
@@ -3413,6 +3468,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       load(); started = true; stopped = false; writeHold();
       if (!realertTimer) { realertTimer = setInterval(() => { realertApprovals().catch((e) => log('approval reminder failed', e?.message)); }, 60e3); realertTimer.unref?.(); }
       if (!redRunTimer) { redRunTimer = setInterval(() => { sweepRedRuns().catch((e) => log('red run check failed', e?.message)); }, 60e3); redRunTimer.unref?.(); }
+      if (!retryDeployTimer) { retryDeployTimer = setInterval(() => { retryRefusedDeploys().catch((e) => log('deploy retry failed', e?.message)); }, 60e3); retryDeployTimer.unref?.(); }
       if (!mainRedTimer) { mainRedTimer = setInterval(() => { checkMainRed().catch((e) => log('main red check failed', e?.message)); }, mainRedPollMs); mainRedTimer.unref?.(); }
       for (const r of reqs.values()) if (r.state === 'running') { r.steps ||= []; }
       stopOrphanRuns();
@@ -3443,9 +3499,9 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
       return this;
     },
     // Stop taking work. Does not wait for a step in flight (a hung test must not hang shutdown): await idle() for that.
-    stop() { stopped = true; if (redRunTimer) { clearInterval(redRunTimer); redRunTimer = null; } if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
+    stop() { stopped = true; if (redRunTimer) { clearInterval(redRunTimer); redRunTimer = null; } if (realertTimer) { clearInterval(realertTimer); realertTimer = null; } if (mainRedTimer) { clearInterval(mainRedTimer); mainRedTimer = null; } if (retryDeployTimer) { clearInterval(retryDeployTimer); retryDeployTimer = null; } for (const t of settleTimers.values()) clearTimeout(t); settleTimers.clear(); for (const t of afterTimers.values()) clearTimeout(t); afterTimers.clear(); },
     // The approval reminders, once (the timer calls it every minute; tests call it directly).
-    realertApprovals, sweepRedRuns,
+    realertApprovals, sweepRedRuns, retryRefusedDeploys,
     // The outside-push check for main_red returns, once (the timer calls it every mainRedPollMs).
     checkMainRed,
     // Queue order of a repo's queued requests (ids), as the picker will take them.

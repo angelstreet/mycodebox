@@ -280,7 +280,7 @@ import { createAskFold } from './ask-fold.js';
 import { createAskGuard } from './ask-guard.js';
 import { createOwnJobs, jobPids, parkedDeps } from './own-jobs.js';
 import { createScriptRunSource } from './wait-ids.js';
-import { findUnanswered, reminderText, reminderTarget, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
+import { findUnanswered, reminderText, reminderTarget, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
 import { createPendingWakes, MAX_ATTEMPTS as MAX_PENDING_ATTEMPTS } from './pending-wakes.js';
 import { createExternalResult } from './external-result.js';
 import { createIntegrationNotify, integrationDigestEnabled, isQuietState } from './integration-notify.js';
@@ -2859,6 +2859,14 @@ async function pollOnce() {
       if (t.reply && loadManagerSessions().includes(s.name) && askGuardSeen.get(s.name) !== t.replyHash) {
         askGuardSeen.set(s.name, t.replyHash);
         askGuard.checkReply(s.name, t.reply).catch((e) => console.error('[ask-guard]', e.message));
+        // an owner question in chat with no ask-opus record in 15 min is sent back to the manager once (stop-answer.js ownerQuestionWithoutOpus)
+        if (ownerQuestionWithoutOpus({ reply: t.reply, asks: [] })) {
+          const rep = t.reply, mgrName = s.name;
+          jsonlTail(join(STATE_DIR, 'manager-asks.jsonl')).then((asks) => {
+            const f = ownerQuestionWithoutOpus({ reply: rep, asks });
+            if (f) { pendingWakes.add({ session: mgrName, key: `opusfirst:${mgrName}:${shortHash(rep)}`, text: opusFirstText(f), by: 'opus-first' }); logEvent({ type: 'opus-first-reminder', session: mgrName }); }
+          }).catch((e) => console.error('[opus-first]', e.message));
+        }
       }
     } else if (!isAgent || offline) { t.reply = null; t.replyHash = null; }
 

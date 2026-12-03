@@ -119,3 +119,13 @@ test('ask-opus: the output and the record name the Claude account it ran on (202
   assert.equal(JSON.parse(r.stdout).account, 'team1');
   assert.equal(JSON.parse((await readFile(join(stateDir, 'manager-asks.jsonl'), 'utf8')).trim()).account, 'team1');
 });
+
+test('ask-opus floor refusal names the matched phrase and when rewording is allowed (floor itself unchanged)', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'askopus-'));
+  const out = JSON.parse(execFileSync('node', [new URL('../scripts/ask-opus.js', import.meta.url).pathname, '--question', 'Please pay the invoice with the company credit card now?'],
+    { env: { ...process.env, GHOSTY_STATE_DIR: dir }, encoding: 'utf8' }));
+  assert.equal(out.verdict, 'owner'); assert.equal(out.source, 'floor');
+  assert.match(out.text, /^Ask the owner: owner floor wording: "/); assert.match(out.text, /floor matched the phrase ".+" in the question/); assert.match(out.text, /reword/);
+});

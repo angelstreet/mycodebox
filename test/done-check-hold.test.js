@@ -48,6 +48,7 @@ const REMINDERS = {
   'proof without evidence': [/names no evidence/, () => done(`STATUS: done — playback proven green on the device · ${OK}`)],
   'blocked honesty': [/STATUS is blocked/, () => stopped('STATUS: blocked: waiting on the lane')],
   'failed honesty': [/STATUS is failed/, () => stopped('STATUS: failed — it broke')],
+  'fixable needs-manager': [/can do yourself/, () => stopped('STATUS: needs-manager: the live checkout is detached, please restore it with git checkout main')],
   'unknown STATUS word': [/is not a STATUS word/, () => stopped('STATUS: parked — x')],
   'lease wait with a free equivalent': [/equivalent|free/i, () => done('STATUS: waiting: lease ticket t-123',
     { equivalentOf: async () => ({ ticketId: 't-123', env: 'dev', resources: ['h1'], agent: 'a', equivalents: ['h2'], refused: [], group: 'g' }) })],
