@@ -4823,6 +4823,12 @@ runs old code until the lease ends (117 of 273 deploy runs 2026-11-24..25 ended 
 
 On a computer (721 px and wider) the single card's header shows how long the session has been open (`2d 4h 12m`; the tooltip gives the date). It is not shown in the grid, the board or on a phone. `openedAt` in `/ws/status` is the earliest start of that name in `session-history.jsonl` (`firstStarts()`; `tmux_created` for a session older than the log), else the tmux creation time, so a reopen under the same name keeps counting. A reopen under a new name starts its own clock, and a name used again for unrelated work counts from its first use. A header short of room drops the model, then the project chip, then the age (`fitHead`), so the name and the buttons stay.
 
+## The left list shows the session's age (owner, 2026-12-03)
+
+The time column of the left list is the session's age — the same number the single card's header shows — and not the state's own timer. It used to show that timer, which restarts whenever the pane goes quiet for a moment, so a session working for half an hour read `14s` while its card said `27m` (owner, 2026-12-03). `public/state.js` `fmtAgeShort` writes it for the 38 px column: the card's own words up to an hour (`40s`, `27m`), then `3h05` and `2d04h`. The state's own time (`working 27m`, `done 4m`) moved into the row's tooltip, next to the date the session was opened; a session the dashboard never saw open keeps the old text.
+
+The turn's timer behind that tooltip no longer restarts on every flicker either. A busy pane reads working, then done a few seconds later, then working again, and each change restarted the timer, so the board and the tooltip read seconds for a turn of minutes. `pane-state.js` `nextWorkingSince` keeps the timer through a quiet gap of up to `WORKING_GAP_MS` (60 s) and ends it after that; the turn that follows starts its own. The server passes its own `WORKING_GAP_MS` (the env var of the same name) to it. The last send is no help in telling turns apart: it is stamped for every key typed into the pane, not for a prompt.
+
 ## The single card's right panel (owner, 2026-11-30)
 
 `GET /api/session-panel/<session>` reads the record the session writes itself, so every agent kind gets the same panel

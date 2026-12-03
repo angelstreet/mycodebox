@@ -176,7 +176,7 @@ import { pushOf, replyFor } from './owner-push.js';
 import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, LEFTOVERS_WINDOW_MS } from './worker-auto-close.js';
 import { paneClockMs } from './pane-clock.js';
 import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
-import { liveState } from './pane-state.js';
+import { liveState, nextWorkingSince } from './pane-state.js';
 import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf, mentionAsPath } from './send-verify.js';
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
@@ -315,6 +315,10 @@ const TICK_MS = Number(process.env.TICK_MS || 1000);
 // How long a pane that changed recently still reads as working (pane-state.js). The env is for the tests: they run the server on a
 // scaled clock (scripts/test-clock.js), and this window is the server's own observation delay.
 const WORKING_HOLD_MS = Number(process.env.WORKING_HOLD_MS || 4000);
+// How long a pane may stay quiet and still read as the same working turn (owner 2026-12-03: a busy pane flickers
+// between working and done every few seconds — a repaint, a long tool call — and each flicker restarted the turn's
+// timer, so a session working for half an hour showed "14s").
+const WORKING_GAP_MS = Number(process.env.WORKING_GAP_MS || 60000);
 const PANE_LINES = Number(process.env.PANE_LINES || 1000);            // depth for a session someone has open
 const PANE_LINES_BG = Number(process.env.PANE_LINES_BG || 300);         // depth for the rest (state only needs the tail)
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
@@ -2835,8 +2839,12 @@ async function pollOnce() {
     else if (spinning) t.realWork = true;
     if (state !== 'waiting') waitReason = null;
     if (state === 'waiting') t.realWork = true;
-    if (state === 'working') { t.lastWorkAt = now; if (!t.workingSince) t.workingSince = now; }
-    else t.workingSince = null;
+    // The turn's working timer. A pane that goes quiet for a moment (a repaint, a long tool call) is the same turn,
+    // not a new one: the timer used to restart on every flicker, so a session working for half an hour read "14s"
+    // (owner 2026-12-03). A quiet gap longer than WORKING_GAP_MS ends the timer, and the turn that follows starts
+    // its own. The last send is no help here: it is stamped for every key typed into the pane, not for a prompt.
+    if (state === 'working') t.lastWorkAt = now;
+    t.workingSince = nextWorkingSince({ state, now, workingSince: t.workingSince, lastWorkAt: t.lastWorkAt, gapMs: WORKING_GAP_MS });
 
     // Parse once per tick; cheap (<=300 lines).
     const end = bodyEnd(plain);

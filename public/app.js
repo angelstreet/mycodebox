@@ -38,7 +38,7 @@ import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
-import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, listBadgeLabel } from '/state.js';
+import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
@@ -325,6 +325,28 @@ function fmtShort(sec) {
 // card / board badge: the pulsing dot already says "working", so show only the elapsed time
 // the dot's colour says the state; the badge only carries the time ("7m"), the word is in the tooltip
 function badgeText(name) { return vstateOf(name) === 'deploy' ? '' : stateText(name).replace(/^(working|done|idle|needs you|manager|starter) ?/, ''); }
+
+// The left list's time column: the session's own age, the same number the single card's header shows
+// (owner 2026-12-03: the column carried the state's own timer, which restarts whenever the pane goes quiet
+// for a moment, so a session working for half an hour read "14s" while its card said "27m"). The state's own
+// time moves into the row's tooltip. A session the dashboard never saw open keeps the old text.
+function sessionAgeText(name) {
+  const at = (state.status[name] || {}).openedAt;
+  return at ? fmtAgeShort((Date.now() - at) / 1000) : badgeText(name);
+}
+function sessionAgeTip(name) {
+  const at = (state.status[name] || {}).openedAt;
+  const st = stateText(name);
+  return at ? `open since ${new Date(at).toLocaleString()} · ${st}` : st;
+}
+function syncAgeCell(el, name) {
+  if (!el) return;
+  el.textContent = sessionAgeText(name);
+  const tip = sessionAgeTip(name);
+  // the framed tooltip (tip.js) took the title away while the pointer rests on the cell: keep its copy in step
+  if (el.dataset.tip != null) el.dataset.tip = tip;
+  else if (el.title !== tip) el.title = tip;
+}
 function stateText(name) {
   const st = state.status[name] || {};
   const s = vstateOf(name);   // a done session waiting on a loop / wakeup reads as working
@@ -2582,7 +2604,7 @@ function syncSide() {
     const ag = sideBadgeHtml(n);
     const agEl = li.querySelector('.ag');
     if (agEl.innerHTML !== ag) agEl.innerHTML = ag;
-    li.querySelector('.sst').textContent = badgeText(n);   // the dot's colour says the state (its tooltip names it); the row shows only the time
+    syncAgeCell(li.querySelector('.sst'), n);   // the dot's colour says the state (its tooltip names it); the row shows the session's age
     syncTokenChip(li.querySelector('.tok'), n);
     li.querySelector('.park').hidden = !parkable(n);
     li.querySelector('.acct').hidden = !canSwitchAccount(n);
@@ -2603,7 +2625,7 @@ function syncSide() {
 function tickSide() {
   for (const li of els.sessionList.children) {
     const st = li.querySelector('.sst');
-    if (st && li.dataset.session && !li.classList.contains('editing')) st.textContent = badgeText(li.dataset.session);
+    if (st && li.dataset.session && !li.classList.contains('editing')) syncAgeCell(st, li.dataset.session);
   }
 }
 
