@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 
 import { roundTripsOf, callsOfRecord, createRoundTripScanner } from '../usage/tool-round-trips.js';
+import { tmp } from './helpers-tmp.js';
 
 const NOW = Date.now();   // the scanner compares file times with the clock
 const turn = (calls, at = NOW - 60e3) => ({ at, calls });
@@ -51,7 +51,7 @@ test('pure: the finding counts the calls a batched turn would have saved', () =>
 });
 
 test('the scanner reads the MiniMax session files and names the session', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'mmrt-'));
+  const root = tmp('mmrt-');
   const dir = join(root, '2026', '12', '03', '20-00-00-000-session_bXZzXzUyZTIwNjIzNzM1ZDRi');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ sessionId: 'mvs_52e20623735d4bc88a615169a0e0dc04' }));

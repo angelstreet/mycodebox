@@ -2,16 +2,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { waitServer, startError } from './helpers/wait-server.js';
+import { tmp } from './helpers-tmp.js';
 
 const freePort = () => new Promise((res, rej) => { const s = net.createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => res(port)); }); });
 
 test('waitServer: a server that crashes at start fails the wait in seconds, with its log', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'waitsrv-'));
+  const dir = tmp('waitsrv-');
   try {
     // an ES module importing a package that is not installed: the same crash as server.js in a worktree without node_modules
     fs.writeFileSync(path.join(dir, 'srv.mjs'), "import 'no-such-package-ghosty-test';\n");
@@ -25,7 +25,7 @@ test('waitServer: a server that crashes at start fails the wait in seconds, with
 });
 
 test('waitServer: a missing node_modules gets the npm ci hint; a present one does not', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'waitsrv-'));
+  const dir = tmp('waitsrv-');
   try {
     const crash = "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'ws' imported from server.js\n\nNode.js v24.0.0\n";
     assert.match(startError(crash, 50, { root: dir }).message, /run `npm ci`/);
