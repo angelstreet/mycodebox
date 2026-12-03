@@ -141,25 +141,26 @@ export function sessionRows(summary, tab, now = Date.now()) {
   return rows;
 }
 
-// Token speed rows for the usage sheet: min / avg / max in tok/s, per provider and per model.
-// summary.speed = { unit, windowDays, overall, byAgent, byModel, today: { overall, byAgent, byModel } } (usage/ingest.js).
-// tab 'today' -> the UTC day, '14d' -> the window. null when the summary carries no speed (an older tailer).
-// avg = the mean of the group's (session, model) pair speeds (min <= avg <= max); min / max = its slowest and
-// fastest pair; median = the middle pair; throughput = the pooled speed (its tokens over its active time).
+// Token speed rows for the usage sheet: output tokens per second of ONE API call, per provider and per model.
+// summary.speed = { unit, windowDays, minOutput, overall, byAgent, byModel, perDay, today: { overall, byAgent, byModel } }
+// (usage/speed.js). tab 'today' -> the UTC day, '14d' -> the window. null when the summary carries no speed (an older
+// tailer) or the old shape (tokens of every kind over active time: no `calls` field).
+// avg = the pooled speed (output tokens over generation time); median = the middle call; slow / fast = the 10th / 90th
+// percentile call.
 export function speedRows(summary, tab = '14d') {
   const s = summary?.speed;
-  if (!s) return null;
+  if (!s || !('minOutput' in s)) return null;
   const today = tab === 'today';
   const g = today ? s.today?.byAgent : s.byAgent;
   const m = today ? s.today?.byModel : s.byModel;
   const o = today ? s.today?.overall : s.overall;
-  const row = (name, e) => ({ name, agent: e.agent || name, sessions: num(e.sessions), pairs: num(e.pairs), tokens: num(e.tokens),
-    min: e.min, avg: e.avg, max: e.max, median: e.median, throughput: e.throughput });
-  const sort = (a, b) => (b.avg ?? 0) - (a.avg ?? 0) || (b.tokens - a.tokens);
+  const row = (name, e) => ({ name, agent: e.agent || name, calls: num(e.calls), sessions: num(e.sessions), tokens: num(e.tokens),
+    avg: e.avg, median: e.median, slow: e.slow, fast: e.fast });
+  const sort = (a, b) => (b.median ?? 0) - (a.median ?? 0) || (b.calls - a.calls);
   const providers = Object.entries(g || {}).map(([name, e]) => row(name, e)).sort(sort);
   const models = Object.entries(m || {}).map(([name, e]) => row(name, e)).sort(sort);
-  const overall = o ? { name: 'all', agent: 'all', sessions: num(o.sessions), pairs: num(o.pairs), tokens: num(o.tokens), min: o.min, avg: o.avg, max: o.max, median: o.median, throughput: o.throughput } : null;
-  return { unit: s.unit || 'tok/s', overall, providers, models };
+  const overall = o ? row('all', o) : null;
+  return { unit: s.unit || 'tok/s', minOutput: s.minOutput, overall, providers, models };
 }
 
 // Map of name -> entry as an array sorted by cost (unpriced last), top n. Used for per agent / project / model.

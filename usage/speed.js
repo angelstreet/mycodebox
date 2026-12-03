@@ -1,121 +1,102 @@
-// Token speed: how fast tokens are burned, per provider and per model (owner 2026-12-03).
+// Token speed: how fast a model WRITES, per provider and per model (owner 2026-12-03: "drop it i want speed").
 //
-// Speed = tokens per second of ACTIVE time. Active time is the same 5-minute-slot active time the usage view
-// already uses for "cost per active hour" (usage/ingest.js): the idle wait between two turns does not count, so a
-// session left open overnight is not reported as slow.
+// Speed = output tokens / generation time of ONE API call. The generation time is the call's own clock: from the
+// request leaving to the response's end, so it includes the time to the first token but no tool run, no idle wait
+// and no other call (each record's gen_ms, set by usage/ingest.js from what the tool logs):
+//   Claude Code  the `api-request` line's timestamp (else the previous user / tool-result line) -> the reply's line
+//   Codex        the previous tool output / user message -> the token_usage_record line
+//   OpenCode     the message's time.created -> time.completed
+//   MiniMax      the assistant message's start -> the start of the next tool (its timer, or a quick tool's result)
+// Input and cache tokens are NOT counted: they are the context the model re-reads on every call (about 98 % of all
+// tokens), not text it writes. The first version (tokens of every kind over 5-minute slots of activity) measured
+// context size x turn rate and showed 24k tok/s; it is gone.
 //
-// The unit of observation is a (session, model) pair: the tokens that model produced in that session, over the
-// 5-minute slots in which that model was active. From the pairs of a group (a provider, or a model):
+// A call with fewer than MIN_OUTPUT tokens is left out: its time is mostly the time to the first token, so it says
+// nothing about speed. A call with no gen_ms (the tool did not log a start) or an implausible one is left out too.
 //
-//   avg     the mean speed of the group's pairs          (min <= avg <= max, always)
-//   min     the slowest pair of the group
-//   max     the fastest pair of the group
-//   median  the middle pair of the group
-//   throughput  the pooled speed: the group's tokens over the group's active time (the union of its slots). Two
-//               sessions of the same model active in the same slot add their tokens but share the slot, so this
-//               can be higher than max.
-//
-// A pair with no token has no speed and is left out (never a zero). A group with no active time has no speed.
+// Per group (a provider, a model, everything):
+//   avg     the pooled speed: the group's output tokens over its generation time (a long call weighs more)
+//   median  the middle call
+//   slow    the 10th percentile call; fast: the 90th (min / max of single calls are noise: one stalled stream)
+//   calls, sessions, tokens (output tokens of the measured calls), genMs
+// perDay: the same per UTC day (calls, tokens, genMs, avg), per provider and per model, for a speed-over-time chart.
 //
 // buildSpeed is pure. The caller stores the result (usage-summary.json) and logs it (usage-speed.jsonl).
 import { promises as fsp } from 'node:fs';
 import { dirname } from 'node:path';
 
 export const SPEED_UNIT = 'tok/s';
-export const SLOT_MS = 300000;          // 5-minute slots with activity (the usage view's active hours)
+export const MIN_OUTPUT = 50;              // output tokens below this: the call is all time-to-first-token
+export const MAX_GEN_MS = 15 * 60000;      // a longer "call" is a lost start mark, not a call
 const DAY_MS = 86400000;
 const dayOf = (ts) => new Date(ts).toISOString().slice(0, 10);
+const round = (v) => (v == null || !Number.isFinite(v) ? null : Math.round(v));
 
-const tokensOf = (u) => (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write_5m || 0) + (u.cache_write_1h || 0);
-const perSecond = (tokens, ms) => (ms > 0 ? tokens / (ms / 1000) : null);
-const round = (v) => (v == null ? null : Math.round(v));
-
-// The pairs of one window: key -> { agent, model, session, tokens, slots:Set, todayTokens, todaySlots:Set }.
-function pairsOf(records, since, today) {
-  const out = new Map();
-  for (const r of records) {
-    if (!r || !Number.isFinite(r.ts) || r.ts < since) continue;
-    const session = r.trace || r.label || r.session || 'unknown';
-    const model = r.model || 'unknown';
-    const key = `${session}\u0000${model}`;
-    let p = out.get(key);
-    if (!p) out.set(key, p = { agent: r.agent || 'unknown', model, session, tokens: 0, slots: new Set(), todayTokens: 0, todaySlots: new Set() });
-    const slot = Math.floor(r.ts / SLOT_MS);
-    const tokens = tokensOf(r.usage || {});
-    p.tokens += tokens;
-    p.slots.add(slot);
-    if (dayOf(r.ts) === today) { p.todayTokens += tokens; p.todaySlots.add(slot); }
-  }
-  return out;
+// One measured call of a record, or null. -> { agent, model, session, day, out, ms, speed }
+export function callOf(r) {
+  if (!r || !Number.isFinite(r.ts)) return null;
+  const out = r.usage?.output || 0, ms = r.gen_ms;
+  if (!(out >= MIN_OUTPUT) || !Number.isFinite(ms) || ms <= 0 || ms > MAX_GEN_MS) return null;
+  return { agent: r.agent || 'unknown', model: r.model || 'unknown', session: r.trace || r.label || r.session || 'unknown', day: dayOf(r.ts), out, ms, speed: out / (ms / 1000) };
 }
 
-// One group (a provider or a model) over its pairs. tokensOfPair / slotsOfPair pick the window (all, or today).
-function groupOf(pairs, keyOf, tokensOfPair, slotsOfPair) {
-  const groups = new Map();
-  for (const p of pairs.values()) {
-    const tokens = tokensOfPair(p);
-    const slots = slotsOfPair(p);
-    if (!(tokens > 0) || !slots.size) continue;   // no token, no speed: never a zero
-    const key = keyOf(p);
-    let g = groups.get(key);
-    if (!g) groups.set(key, g = { agent: p.agent, sessions: new Set(), pairs: 0, tokens: 0, slots: new Set(), speeds: [] });
-    g.sessions.add(p.session);
-    g.pairs++;
-    g.tokens += tokens;
-    for (const s of slots) g.slots.add(s);
-    const sp = perSecond(tokens, slots.size * SLOT_MS);
-    if (sp != null) g.speeds.push(sp);
-  }
-  const out = {};
-  for (const [key, g] of groups) {
-    const speeds = g.speeds.sort((a, b) => a - b);
-    const mid = speeds.length >> 1;
-    const activeMs = g.slots.size * SLOT_MS;
-    out[key] = {
-      sessions: g.sessions.size,
-      pairs: g.pairs,
-      tokens: g.tokens,
-      activeMs,
-      // avg / min / max / median are one population: the speeds of the group's own (session, model) pairs,
-      // so avg always sits between min and max.
-      avg: round(speeds.reduce((a, b) => a + b, 0) / speeds.length),
-      min: round(speeds[0]),
-      max: round(speeds[speeds.length - 1]),
-      median: round(speeds.length % 2 ? speeds[mid] : (speeds[mid - 1] + speeds[mid]) / 2),
-      // throughput is the pooled speed: the group's tokens over its active time (the union of its slots). Two
-      // sessions of the same model active in the same slot add their tokens but share the slot, so this can be
-      // higher than max (a pair's speed).
-      throughput: round(perSecond(g.tokens, activeMs)),
-      agent: g.agent,
-    };
-  }
-  return out;
+// The q-quantile of sorted numbers (linear between the two nearest).
+function quantile(sorted, q) {
+  if (!sorted.length) return null;
+  const i = (sorted.length - 1) * q, lo = Math.floor(i), hi = Math.ceil(i);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (i - lo);
 }
 
-// The provider groups carry no agent field: the key is the agent.
-const withoutAgent = (g) => Object.fromEntries(Object.entries(g).map(([k, v]) => { const { agent, ...rest } = v; return [k, rest]; }));
+function statsOf(calls, withAgent) {
+  const speeds = calls.map((c) => c.speed).sort((a, b) => a - b);
+  const tokens = calls.reduce((s, c) => s + c.out, 0), genMs = calls.reduce((s, c) => s + c.ms, 0);
+  return {
+    calls: calls.length,
+    sessions: new Set(calls.map((c) => c.session)).size,
+    tokens, genMs,
+    avg: round(tokens / (genMs / 1000)),
+    median: round(quantile(speeds, 0.5)),
+    slow: round(quantile(speeds, 0.1)),
+    fast: round(quantile(speeds, 0.9)),
+    ...(withAgent ? { agent: calls[0].agent } : {}),
+  };
+}
+
+function groupBy(calls, keyOf, withAgent = false) {
+  const m = new Map();
+  for (const c of calls) { const k = keyOf(c); if (!m.has(k)) m.set(k, []); m.get(k).push(c); }
+  return Object.fromEntries([...m].map(([k, cs]) => [k, statsOf(cs, withAgent)]).sort((a, b) => (b[1].avg ?? 0) - (a[1].avg ?? 0)));
+}
+
+const small = (g) => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, { calls: v.calls, tokens: v.tokens, genMs: v.genMs, avg: v.avg }]));
 
 // The speed block of a summary: the window (the last `days` days) and the current UTC day.
-// -> { unit, windowDays, byAgent, byModel, today: { byAgent, byModel } }
+// -> { unit, windowDays, minOutput, overall, byAgent, byModel, perDay, today: { overall, byAgent, byModel } }
 export function buildSpeed(records, now = Date.now(), days = 14) {
   const since = now - days * DAY_MS, today = dayOf(now);
-  const pairs = pairsOf(records || [], since, today);
-  const byAgent = groupOf(pairs, (p) => p.agent, (p) => p.tokens, (p) => p.slots);
-  const byModel = groupOf(pairs, (p) => p.model, (p) => p.tokens, (p) => p.slots);
-  const todayAgent = groupOf(pairs, (p) => p.agent, (p) => p.todayTokens, (p) => p.todaySlots);
-  const todayModel = groupOf(pairs, (p) => p.model, (p) => p.todayTokens, (p) => p.todaySlots);
-  // everything together: the tokens of the window over its active time (the union of every slot), and the
-  // spread over all the pairs. This is the headline figure.
-  const overall = groupOf(pairs, () => 'all', (p) => p.tokens, (p) => p.slots).all || null;
-  const todayOverall = groupOf(pairs, () => 'all', (p) => p.todayTokens, (p) => p.todaySlots).all || null;
+  const calls = [];
+  for (const r of records || []) { if (r && r.ts >= since) { const c = callOf(r); if (c) calls.push(c); } }
+  const todays = calls.filter((c) => c.day === today);
+  const perDay = {};
+  for (const [d, cs] of [...groupDays(calls)].sort()) {
+    perDay[d] = { overall: small({ all: statsOf(cs) }).all, byAgent: small(groupBy(cs, (c) => c.agent)), byModel: small(groupBy(cs, (c) => c.model)) };
+  }
   return {
     unit: SPEED_UNIT,
     windowDays: days,
-    overall: overall ? withoutAgent({ all: overall }).all : null,
-    byAgent: withoutAgent(byAgent),
-    byModel,
-    today: { overall: todayOverall ? withoutAgent({ all: todayOverall }).all : null, byAgent: withoutAgent(todayAgent), byModel: todayModel },
+    minOutput: MIN_OUTPUT,
+    overall: calls.length ? statsOf(calls) : null,
+    byAgent: groupBy(calls, (c) => c.agent),
+    byModel: groupBy(calls, (c) => c.model, true),
+    perDay,
+    today: { overall: todays.length ? statsOf(todays) : null, byAgent: groupBy(todays, (c) => c.agent), byModel: groupBy(todays, (c) => c.model, true) },
   };
+}
+
+function groupDays(calls) {
+  const m = new Map();
+  for (const c of calls) { if (!m.has(c.day)) m.set(c.day, []); m.get(c.day).push(c); }
+  return m;
 }
 
 // ---------------------------------------------------------------------------
@@ -128,7 +109,7 @@ export const SPEED_LOG_KEEP_LINES = 400;
 const chains = new Map();
 
 export function speedLogRecord(speed, now = Date.now()) {
-  return { ts: now, at: new Date(now).toISOString(), unit: speed.unit, windowDays: speed.windowDays, byAgent: speed.byAgent, byModel: speed.byModel, today: speed.today };
+  return { ts: now, at: new Date(now).toISOString(), unit: speed.unit, windowDays: speed.windowDays, overall: speed.overall, byAgent: speed.byAgent, byModel: speed.byModel, today: speed.today };
 }
 
 export function appendSpeedLog(file, record, { maxBytes = SPEED_LOG_MAX_BYTES, keepLines = SPEED_LOG_KEEP_LINES } = {}) {

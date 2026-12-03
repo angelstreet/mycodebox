@@ -146,10 +146,10 @@ export function tilesHtml(u, tab, score, rows = [], ui = {}) {
     ? `<span class="dim">filtered${ui.f.agent ? ` &middot; ${esc(ui.f.agent)}` : ''}</span>`
     : `${deltaPill(cur, prev, today ? 'today' : 'this week')}<span class="dim">${today ? 'today (UTC)' : 'last 7 days'}</span>`;
 
-  // the headline token speed (owner 2026-12-03): the average over the whole window, with its spread
+  // the headline token speed (owner 2026-12-03): how fast the models write, the median call of the window
   const sp = speedRows(u, tab)?.overall;
   const speedTile = sp
-    ? tile('Token speed (tok/s)', esc(fmtTok(sp.avg)), `<span class="dim">avg &middot; min ${esc(fmtTok(sp.min))} &middot; max ${esc(fmtTok(sp.max))} &middot; ${sp.sessions} sessions</span>`)
+    ? tile('Output speed (tok/s)', esc(fmtTok(sp.median)), `<span class="dim">median call &middot; ${esc(fmtTok(sp.slow))}&ndash;${esc(fmtTok(sp.fast))} &middot; ${esc(fmtTok(sp.calls))} calls</span>`)
     : '';
   return `<div class="uv-tiles">
     ${tile('Tokens', esc(fmtTok(tokenVal)), tokSub)}
@@ -279,29 +279,28 @@ export function providersHtml(u, tab, rows, ui) {
   return `${sectionStart('providers', 'Per Providers', 'by model provider', isOpen)}${head}${body}${sectionEnd()}`;
 }
 
-// ---------- token speed: min / avg / max tok/s per provider and per model (owner 2026-12-03) ----------
+// ---------- token speed: output tok/s of one API call, per provider and per model (owner 2026-12-03) ----------
 
-// The stored speed numbers (usage/ingest.js): tokens per second of ACTIVE time (the 5-minute slots with a turn).
-// avg = the mean of the group's (session, model) pair speeds (min <= avg <= max); min / max = its slowest and
-// fastest pair. A missing figure is a dash, never a zero.
+// The stored speed numbers (usage/speed.js): output tokens over the call's own generation time (request sent ->
+// response ended; no tool run, no idle wait). median = the middle call; slow / fast = the 10th / 90th percentile;
+// avg = output tokens over generation time. A missing figure is a dash, never a zero.
 export function speedHtml(u, tab, ui) {
   const isOpen = (ui.open?.has('speed') ?? true);
   const r = speedRows(u, tab);
-  if (!r) return `${sectionStart('speed', 'Token speed', 'tokens per second', isOpen)}<div class="uv-note dim">needs the updated ghosty-usage tailer (restart the unit)</div>${sectionEnd()}`;
+  if (!r) return `${sectionStart('speed', 'Output speed', 'tokens per second', isOpen)}<div class="uv-note dim">needs the updated ghosty-usage tailer (restart the unit)</div>${sectionEnd()}`;
   const sp = (v) => (v == null ? '<span class="dim">&mdash;</span>' : esc(fmtTok(v)));
   const row = (e, label, sub) => `<div class="uv-tr uv-tr-sp"><div class="uv-td uv-name"><b>${esc(label)}</b><span class="dim">${esc(sub)}</span></div>
-    <div class="uv-td uv-c" data-l="sessions">${e.sessions}</div>
-    <div class="uv-td uv-c dim" data-l="tokens">${esc(fmtTok(e.tokens))}</div>
-    <div class="uv-td uv-c dim" data-l="min">${sp(e.min)}</div>
-    <div class="uv-td uv-c" data-l="avg"><b class="tk">${sp(e.avg)}</b></div>
-    <div class="uv-td uv-c dim" data-l="max">${sp(e.max)}</div></div>`;
-  const head = `<div class="uv-th uv-th-sp"><span>Name</span><span class="uv-c">sessions</span><span class="uv-c">tokens</span><span class="uv-c">min</span><span class="uv-c">avg</span><span class="uv-c">max</span></div>`;
-  const providers = r.providers.map((e) => row(e, PROVIDER[e.name] || e.name, e.name)).join('') || '<div class="uv-note dim">no provider data</div>';
-  const models = r.models.slice(0, 25).map((e) => row(e, e.name, PROVIDER[e.agent] || e.agent)).join('') || '<div class="uv-note dim">no model data</div>';
+    <div class="uv-td uv-c" data-l="calls">${esc(fmtTok(e.calls))}</div>
+    <div class="uv-td uv-c dim" data-l="slow">${sp(e.slow)}</div>
+    <div class="uv-td uv-c" data-l="median"><b class="tk">${sp(e.median)}</b></div>
+    <div class="uv-td uv-c dim" data-l="avg">${sp(e.avg)}</div>
+    <div class="uv-td uv-c dim" data-l="fast">${sp(e.fast)}</div></div>`;
+  const head = `<div class="uv-th uv-th-sp"><span>Name</span><span class="uv-c">calls</span><span class="uv-c">slow</span><span class="uv-c">median</span><span class="uv-c">avg</span><span class="uv-c">fast</span></div>`;
+  const providers = r.providers.map((e) => row(e, PROVIDER[e.name] || e.name, e.name)).join('') || '<div class="uv-note dim">no measured call</div>';
+  const models = r.models.slice(0, 25).map((e) => row(e, e.name, PROVIDER[e.agent] || e.agent)).join('') || '<div class="uv-note dim">no measured call</div>';
   const left = r.models.length - Math.min(25, r.models.length);
-  const pooled = r.overall?.throughput;
-  const note = `<div class="uv-note dim">${esc(r.unit)} of active time &middot; avg = the mean of the group&rsquo;s session speeds &middot; min / max = its slowest and fastest session &times; model${pooled == null ? '' : ` &middot; pooled ${esc(fmtTok(pooled))} ${esc(r.unit)} (every session together)`}${left > 0 ? ` &middot; ${left} more model${left === 1 ? '' : 's'} (fastest first)` : ''}</div>`;
-  return `${sectionStart('speed', 'Token speed', 'tokens per second', isOpen)}${note}
+  const note = `<div class="uv-note dim">output ${esc(r.unit)} per API call, request to last token &middot; slow / fast = 10th / 90th percentile &middot; calls under ${esc(String(r.minOutput))} output tokens left out${left > 0 ? ` &middot; ${left} more model${left === 1 ? '' : 's'}` : ''}</div>`;
+  return `${sectionStart('speed', 'Output speed', 'tokens per second', isOpen)}${note}
     <div class="uv-sub">Providers</div>${head}${providers}
     <div class="uv-sub">Models</div>${head}${models}${sectionEnd()}`;
 }
