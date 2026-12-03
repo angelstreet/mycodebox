@@ -77,6 +77,9 @@ body{ overflow:auto; height:auto; }
 .wrap{ padding:20px 12px 40px; display:flex; justify-content:center; }
 .sheet-back{ position:static; background:none; padding:0; display:block; }
 .sheet{ max-width:560px; width:100%; transform:none; opacity:1; }
+/* the page is a record of the whole sheet, not a dialog: it shows every section at once */
+.sheet.quota-sheet{ max-height:none; }
+.sheet.quota-sheet .sheet-body{ overflow:visible; }
 </style>
 </head>
 <body>
