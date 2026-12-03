@@ -8,6 +8,12 @@ export const STATES = ['requested', 'waiting-idle', 'stopping', 'starting', 'ver
 export const TERMINAL = new Set(['committed', 'failed', 'rolled-back']);
 export const SIDE_EFFECT_STATES = new Set(['stopping', 'starting', 'verifying']);
 
+// External close requests stay blocked during a move. The transaction's own stop effect must be able to close its
+// parked pane, so it passes an explicit internalMoveStop capability rather than relying on an actor label.
+export function sessionKillRefusedDuringMove({ moveActive = false, internalMoveStop = false } = {}) {
+  return moveActive && !internalMoveStop;
+}
+
 const recordId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const errOf = (e) => String(e?.message || e || 'move failed').slice(0, 500);
 const httpErr = (status, message, reason) => Object.assign(new Error(message), { status, ...(reason ? { reason } : {}) });
