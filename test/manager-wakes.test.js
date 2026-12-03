@@ -216,3 +216,8 @@ test('a decision line about a session in manager-actions.jsonl is an answer (not
   assert.equal(w[0].decisionLines, 1); assert.equal(w[0].nothing, false);
   assert.equal(w[1].nothing, true);
 });
+
+test('summary counts the wakes that made more than 6 tool calls (the diagnosis cap, TASK-44 index)', () => {
+  const s = summarizeWakes([{ trigger: 'lane', calls: 7 }, { trigger: 'lane', calls: 6 }, { trigger: 'owner', calls: 12 }, { trigger: 'sweep' }]);
+  assert.equal(s.callsOverCap, 2);
+});

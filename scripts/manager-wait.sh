@@ -22,7 +22,7 @@
 # Single instance: two waits racing on .cursor crashed one of them on the shared .cursor.tmp, so the lock is taken
 # before anything else and held for the whole life of the wait (the fd survives the exec, filters inherit it).
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-export MANAGER_WAIT_DEFAULT_FILTER="$HERE/manager-event-filter.sh"
+export MANAGER_WAIT_DEFAULT_FILTER="${MANAGER_WAIT_DEFAULT_FILTER:-$HERE/manager-event-filter.sh}"   # overridable so a test can stand in a dying filter
 STATE="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}"
 mkdir -p "$STATE"
 exec {LOCKFD}>>"$STATE/manager-wait.lock"                     # append, never truncate: a loser must still read the winner's pid
@@ -103,7 +103,7 @@ def read_from(path, off):
     if i < 0: return b'', off
     return data[:i + 1], off + i + 1
 
-def cursored():
+def cursored_once():
     off = read_cursor()
     if off is None:
         off = size(events); write_cursor(off)      # first run: start at EOF, do not flood the manager
@@ -187,6 +187,7 @@ def cursored():
     if out: advance(off)                             # delivered: cursor moves; quiet ticks may already have
     sys.stdout.write(''.join(out))
     sys.stdout.flush()
+    if not out: return False
     if out:
         try: os.remove(held_file)
         except OSError: pass
@@ -195,6 +196,12 @@ def cursored():
             with open(tmp, 'w') as f: f.write('%.3f\n' % time.time())
             os.replace(tmp, last_file)
         except OSError: pass
+    return True
+
+def cursored():
+    # An empty batch is never delivered (owner 2026-12-03: 5 of 62 manager wakes were its own waiter returning nothing): when the filter ended
+    # or the loop broke with no line, wait again after a short pause instead of exiting.
+    while not cursored_once(): time.sleep(1)
 
 if filt and os.path.realpath(filt) != os.path.realpath(os.environ['MANAGER_WAIT_DEFAULT_FILTER']): legacy()
 else: cursored()

@@ -14,6 +14,7 @@ export const MIN_GAP_MS = 30 * 60 * 1000;
 // Pure. lastAt: ms of the last reminder sent (or 0). -> true when a new reminder may be typed now.
 export const mayRemind = ({ lastAt = 0, now = Date.now(), gapMs = MIN_GAP_MS } = {}) => !Number.isFinite(lastAt) || lastAt <= 0 || now - lastAt >= gapMs;
 
+import { createHash } from 'node:crypto';
 const STOP_KIND = /(^|:)(asks|needs-manager)$/;
 
 // The session a stop event is about, or null when the event is no stop for the manager.
@@ -51,6 +52,40 @@ export function findUnanswered({ events = [], sends = [], actions = [], now = Da
   }
   return out;
 }
+
+// ---- Owner-only asks and repeated questions never reach the manager's harness check (owner 2026-12-03, "manager repeats itself") ----
+// 24 h review: 3 wakes for one owner-money question of unified-ccode, 3 harness checks for time-sesison, goals asked the same question twice.
+// askKey: the same session asking the same thing (digits and spacing ignored) is the same ask.
+export const askKeyOf = (session, e) => `${bare(session)}|${createHash('sha1').update(String(`${e?.title || ''} ${e?.body || ''}`).toLowerCase().replace(/[\d\s\W_]+/g, ' ').trim().slice(0, 300)).digest('hex').slice(0, 12)}`;
+const MANAGERS = /manager/i;
+const HARNESS_LINE = 'escalated to owner, not the manager\'s';
+// -> { owner, repeats, rest } over findUnanswered's list.
+//   owner:   the stop is owner-only (the rules escalated it to the owner in stalls.jsonl, or the session has an open owner ask). The harness writes
+//            ONE decision line per askKey ({by:'harness', askKey}); a later stop with the same askKey is held silently (no line, no check) until the owner sent to the session.
+//   repeats: the session asked the same thing before and the manager answered it (send by a manager session after that stop): the answer is re-sent, no wake.
+// sends: stalls.jsonl rows (send / escalated); openAsks: open rows of manager-owner-asks.jsonl.
+export function classifyUnanswered({ list = [], events = [], sends = [], actions = [], openAsks = [], now = Date.now() } = {}) {
+  const owner = [], repeats = [], rest = [];
+  const byKey = new Map(events.filter((e) => stopSession(e)).map((e) => [`${String(e.key || `${stopSession(e)}:stop`)}@${e.at}`, e]));
+  for (const u of list) {
+    const e = byKey.get(u.key) || {}, at = Date.parse(u.at), ak = askKeyOf(u.session, e);
+    const ownerSent = (after) => sends.some((s) => s && s.type === 'send' && s.by === 'owner' && names(s.session, u.session) && Date.parse(s.at) >= after);
+    const held = actions.find((a) => a && a.by === 'harness' && a.askKey === ak && Date.parse(a.at) <= now + 60_000 && !ownerSent(Date.parse(a.at)) && /escalated to owner/.test(String(a.decision || '')));
+    const escalated = sends.some((s) => s && s.type === 'escalated' && names(s.session, u.session) && s.target !== 'starter' && s.escalatedTo !== 'manager' && s.case !== 'needs_manager'
+      && /owner|decision|floor/i.test(`${s.reason || ''} ${s.case || ''}`) && Math.abs(Date.parse(s.at) - at) <= GRACE_MS);
+    const openAsk = openAsks.some((a) => a && names(a.session, u.session));
+    if (held) { owner.push({ ...u, askKey: ak, held: true }); continue; }
+    if (escalated || openAsk) { owner.push({ ...u, askKey: ak, held: false }); continue; }
+    const prev = events.filter((p) => p !== e && stopSession(p) === u.session && Date.parse(p.at) < at && askKeyOf(u.session, p) === ak).map((p) => Date.parse(p.at)).sort((a, b) => b - a)[0];
+    const ans = prev == null ? null : sends.filter((s) => s && s.type === 'send' && MANAGERS.test(String(s.by || '')) && s.text && names(s.session, u.session) && Date.parse(s.at) >= prev && Date.parse(s.at) < at).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+    if (ans) { repeats.push({ ...u, askKey: ak, answer: String(ans.text) }); continue; }
+    rest.push({ ...u, askKey: ak });
+  }
+  return { owner, repeats, rest };
+}
+export const ownerLine = (u, now = new Date()) => ({ kind: 'decision', session: u.session, decision: `${HARNESS_LINE}: ${u.title || 'owner-only ask'}`.slice(0, 200), by: 'harness', askKey: u.askKey, at: now.toISOString() });
+export const repeatLine = (u, now = new Date()) => ({ kind: 'decision', session: u.session, decision: 'repeated question: the manager\'s earlier answer was re-sent by the harness', by: 'harness', askKey: u.askKey, at: now.toISOString() });
+export const repeatText = (u) => `This is the same question you asked before. The answer you were given then still stands: ${u.answer}`;
 
 export function reminderText(list) {
   const lines = list.slice(0, MAX_PER_PUSH).map((s) => `- ${s.session} (stopped ${s.at.slice(11, 16)} UTC): ${s.title}`);
