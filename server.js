@@ -194,6 +194,7 @@ import { createPush, createAlerts, tierConfig, isQuietHours } from './push.js';
 import { launchConfig, launchWarnings } from './launch-config.js';
 import { trustFolder, trustClaude } from './trust.js';
 import { sessionDirectory } from './session-directory.js';
+import { sessionWorktree } from './session-worktree.js';
 import { createLayoutStore } from './layout.js';
 import { createSessionMeta } from './session-meta.js';
 import { goneCwd, projectCandidates, restoreGoneCwd, DELETED_SUFFIX } from './cwd-gone.js';
@@ -283,7 +284,7 @@ import { createScriptRunSource } from './wait-ids.js';
 import { findUnanswered, reminderText, reminderTarget, ownerQuestionWithoutOpus, opusFirstText, MAX_PER_PUSH as STOP_ANSWER_MAX } from './stop-answer.js';
 import { createPendingWakes, MAX_ATTEMPTS as MAX_PENDING_ATTEMPTS } from './pending-wakes.js';
 import { createExternalResult } from './external-result.js';
-import { createIntegrationNotify, integrationDigestEnabled, isQuietState } from './integration-notify.js';
+import { createIntegrationNotify, integrationDigestEnabled, isQuietState, saidDone } from './integration-notify.js';
 import { createCrashResumer, findClaudeSessionId } from './crash-resume.js';
 import { createQuotaResumer } from './quota-resume.js';
 import { createClaudeRotation } from './claude-rotation.js';
@@ -1368,6 +1369,8 @@ const pendingWakes = createPendingWakes({
   canForce: async (session) => { const s = (latest || lastPolled)?.status?.[session]?.stall; return !s?.draft && !(s?.options?.length) && !(await liveDraft(session)); },   // the timeout path types even into a working session, never over a draft or a menu
   // a kept wake older than a minute goes to a session idle at its prompt (done or idle, no wait reason, nothing typed, no menu): the stop it waited for already happened
   canSoon: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return !!st && (st.state === 'done' || st.state === 'idle') && !st.waitReason && !st.stall?.draft && !(st.stall?.options?.length) && !(await liveDraft(session)); },
+  // owner 2026-12-03: a lane result kept for a later stop is dropped, not typed, when the session has ended on STATUS: done by then
+  drop: async (e) => (e.by === 'integration' && saidDone((latest || lastPolled)?.status?.[e.session]) ? 'the session already ended on STATUS: done' : null),
   whyNot: async (session) => { const st = (latest || lastPolled)?.status?.[session]; return st ? `state ${st.state}${st.waitReason ? ` (${st.waitReason})` : ''}${st.stall?.draft ? ', draft' : ''}${st.stall?.options?.length ? ', menu' : ''}${(await liveDraft(session)) ? ', typed text' : ''}` : 'not listed'; },
   // an integration result kept for a later stop: its "Running dashboard" sentence is read again when it is typed (suggestion 5)
   refresh: (e) => freshDashboardText(e.text, /^integration:([^:]+):/.exec(e.key)?.[1]),
@@ -3254,10 +3257,13 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
   launchArgs(agent, { model });   // refuses an invalid model before anything starts
   const acct = agent === 'claude' ? (claudeAccount || claudeAccounts.config().active) : null;
-  const dir = await sessionDirectory(cwd || HOME, HOME);
+  const given = await sessionDirectory(cwd || HOME, HOME);
   // tmux silently rewrites '.' and ':' in session names to '_'.
   const real = name.replace(/[.:]/g, '_');
   if (await sessionExists(real)) throw httpError(409, 'session already exists');
+  // owner 2026-12-03: a session started in the main checkout of a repository opens in its own worktree, packages installed (session-worktree.js)
+  const wt = await sessionWorktree({ dir: given, name: real, home: HOME, git: (args, cwd) => exec('git', args, { cwd, timeout: 60_000 }), exec, log: (m) => console.error(`[createSession] worktree ${real}: ${m}`) });
+  const dir = wt.dir;
   historyStarting.add(real);
   try {
   try {
@@ -3300,7 +3306,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   try { sessionMeta.setStartedBy(real, 'owner'); } catch (e) { console.error('[createSession] setStartedBy', e.message); }
   latest = null;
   } finally { historyStarting.delete(real); }
-  return { ok: true, name: real, agent, cwd: dir, priority: sessionMeta.priority(real), ...(acct ? { claudeAccount: acct } : {}) };
+  return { ok: true, name: real, agent, cwd: dir, ...(wt.worktree ? { worktree: wt.worktree, branch: wt.branch } : {}), priority: sessionMeta.priority(real), ...(acct ? { claudeAccount: acct } : {}) };
 }
 
 // Every delete is attributed (`by`, ip, user agent) in <state>/session-deletes.jsonl, allowed or refused (review 2026-11-11 item 1).
@@ -5257,6 +5263,7 @@ const integrationNotify = createIntegrationNotify({
   status: (session) => (latest || lastPolled)?.status?.[session],
   isRemote: (session) => remote.owns(session),
   canSend: (st, session) => canNote(session, st),   // stopped on a finished turn, no draft, no menu
+  settled: (st) => saidDone(st),   // a routine result (merged, deployed) never wakes a session that already ended on STATUS: done (owner 2026-12-03)
   send: async (session, text) => { await assertAgentPane(session, 'integration'); await sendKeys(session, text, true, { by: 'integration' }); logSend(session, 'integration', { keys: text }); },
   feed: (item) => push.record(item),
   // a quiet state (merged, deployed) waits for the digest: it must not take a slot in the owner's feed.
@@ -5626,7 +5633,7 @@ server.listen(PORT, HOST, async () => {
       const up = v.ok && Date.parse(v.units?.find((u) => u.unit === 'ghosty-sessions')?.startedAt || '');
       const who0 = r.forSession || r.session;
       // owner 2026-12-03: a session that deployed itself sits on "STATUS: waiting: dashboard restart" until woken, so tell it the restart is done (once: markLive is true only the first time)
-      if (up && integrationLane.markLive(r.id, up) && who0) harnessSend(who0, `Integration ${r.id}: the dashboard restart is done and it now runs ${String(r.sha || r.mergedSha || '').slice(0, 12) || 'the merged code'}. Run your live check now and end with a done STATUS line with the evidence. Do not write STATUS: waiting for the restart.`).catch((e) => console.error('[restart-done-wake]', e.message));   // integrate status then shows the live time
+      if (up && integrationLane.markLive(r.id, up) && who0 && !saidDone((latest || lastPolled)?.status?.[who0])) harnessSend(who0, `Integration ${r.id}: the dashboard restart is done and it now runs ${String(r.sha || r.mergedSha || '').slice(0, 12) || 'the merged code'}. Run your live check now and end with a done STATUS line with the evidence. Do not write STATUS: waiting for the restart.`).catch((e) => console.error('[restart-done-wake]', e.message));   // integrate status then shows the live time
       // step 3: merged but not live reopens the task and wakes its session once (tasks.reopen is keyed per task + request + cause)
       const who = r.forSession || r.session;
       const ro = v.ok ? null : reopenTask(r.task, { session: who, request: r.id, cause: 'not_live', detail: v.reason });

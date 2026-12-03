@@ -84,7 +84,8 @@ test('the list is read from the target repo at merge time', async () => {
 });
 
 test('docs state the rule', () => {
-  for (const f of ['AGENTS.md', 'docs/REFERENCE.md']) assert.match(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /fingerprint_algorithm_paths\.txt/);
+  // the agent-facing rule moved to ~/virtualpytest/AGENTS.md (owner 2026-12-03: one harness per project); the lane's own reference keeps it
+  for (const f of ['docs/REFERENCE.md']) assert.match(fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), /fingerprint_algorithm_paths\.txt/);
 });
 
 const RR = 'docs/agent/navigation/retest-reports/';

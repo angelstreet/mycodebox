@@ -8,6 +8,7 @@
 // the session side reads different names — `normRequest(r)` maps the lane shape onto the names below.
 import { pendingText, liveAfterSkipText, waitLine } from './deploy-live.js';
 import { followUpHint } from './tasks.js';
+import { lastStatus } from './status-honesty.js';
 import { redRunText, waitsOnOther, clearedText, mainRedText } from './lane-red-run.js';
 export const FINAL_STATES = ['merged', 'deployed', 'returned', 'merged_ci_red', 'merged_ci_superseded', 'deploy_failed', 'returned_after_deploy', 'cancelled'];
 export const isFinal = (state) => FINAL_STATES.includes(state);
@@ -19,6 +20,10 @@ export const isFinal = (state) => FINAL_STATES.includes(state);
 // merged_ci_superseded needs nobody: the commit is on the target and CI runs on the newer tip. It waits for the digest too.
 export const QUIET_STATES = ['merged', 'deployed', 'merged_ci_superseded'];
 export const isQuietState = (state) => QUIET_STATES.includes(String(state || ''));
+// A session that already ended its turn on `STATUS: done`. st: the status entry of a session ({ stall: { closing, excerpt } }).
+// Owner 2026-12-03: a routine lane result (merged, deployed) and the restart-done notice never wake such a session again (a one-line
+// CSS change was woken twice after its done line); a return, a red run or a failed deploy is still told.
+export const saidDone = (st) => lastStatus(String(st?.stall?.closing || st?.stall?.excerpt || ''))?.kind === 'done';
 
 // Pure: the manager.json switch. `integrationDigest` (default true) = the quiet states go into the digest
 // instead of the owner's feed; false restores one feed entry per integration event.
@@ -208,7 +213,7 @@ export const SESSION_OWNED_STATES = ['returned', 'returned_after_deploy', 'merge
 // defer: (session, request, text) => bool; keeps the wake for the next stop of a session that is not stopped / not listed now (pending-wakes.js).
 //   When it takes the wake, afterSend runs at once (the own-job watch is not needed: the pending wake owns the delivery).
 // quiet: the server decides which states are quiet (manager.json integrationDigest, default on).
-export function createIntegrationNotify({ liveTruth = async () => null, dashboardLoad = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
+export function createIntegrationNotify({ liveTruth = async () => null, dashboardLoad = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, settled = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
   const done = new Set();   // `${id}:${state}`: a transition is told once per process
   return async function notify(request, event = {}) {
     try {
@@ -243,6 +248,7 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
         if (request.state === 'cancelled') why = request.outcome === 'superseded' ? `cancelled (superseded: merged through ${request.supersededBy})` : 'cancelled (the session asked for it)';
         else if (target) {
           if (isRemote(target)) why = 'remote session (feed and manager only)';
+          else if (isQuietState(request.state) && settled(status(target))) why = 'session already ended on STATUS: done';
           else {
             const st = status(target);
             const wait = !st || !(await canSend(st, target));
