@@ -18,9 +18,11 @@ test('ticked keeps only free models and unticked keeps only paid models for Open
 
 test('new sessions show OpenRouter and do not expose a priority control', () => {
   assert.match(app, /'openrouter'/);
-  assert.match(app, /deepseek\/deepseek-r1-0528:free/);
-  assert.match(app, /nvidia\/nemotron-3-nano-30b-a3b:free/);
-  assert.match(app, /z-ai\/glm-4.5-air:free/);
+  const config = app.match(/openrouter: \{ models: (\[[^\n]+?\]), default:/)[1];
+  const models = Function('return ' + config)();
+  const allowed = JSON.parse(readFileSync(new URL('../openrouter-allowlist.json', import.meta.url))).models;
+  assert.deepEqual(models, allowed);
+  assert.deepEqual(models.filter((m) => m.endsWith(':free')), ['perplexity/pplx-decider-latest:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-embed-8b:free']);
   assert.doesNotMatch(app, /id="nsPrio"/);
   assert.doesNotMatch(app, /class="nsmodellabel"/);
   assert.match(app, /class="nsprojectrow"/);
