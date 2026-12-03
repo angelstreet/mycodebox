@@ -159,6 +159,7 @@ function listOf(prompt) {
     if (items.length === 1) return splitInline(unmark([firstRaw, ...items[0].slice(1)].join(' ')).trim()) || items;
     if (items.length) return items;
   }
+  const verRows = verificationRows(lines);
   for (let i = 0; i < lines.length; i++) {
     if (!/^\s*\(?1[.)]\s+\S/.test(lines[i])) continue;
     const items = [];
@@ -169,9 +170,32 @@ function listOf(prompt) {
       if (items.length && wraps(lines[j])) items.at(-1).push(lines[j].trim());
     }
     if (items.length < 2 || items.some((x) => PREAMBLE_STEP.test(x[0]))) continue;
+    if (verRows.has(i)) continue;   // the rows of a Verification block are results, not requirements (suggestion 6)
+    if (items.every((x) => VERDICT_ROW.test(String(x[0] || '').trim()))) continue;   // a list of verdicts is a result list
     return items;
   }
   return [];
+}
+// A result row of the harness's own vocabulary: "<n>. pass — <evidence>", "<n>. not checked — ...".
+const VERDICT_ROW = /^(?:pass|fail|not checked|reopen|found-bug)\s*(?:—|–|-|\:)\s+\S/i;
+// The line indexes of the numbered rows under a `Verification:` heading. That block answers the list; it never is the list
+// (2026-12-03, suggestion 6: a session that started from another session's closing text took its three result rows as its own
+// "Done when" lines, and the done check judged it against them).
+function verificationRows(lines) {
+  const out = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*(?:[*_#>\s-]*)verification\b[^:]*:/i.test(lines[i])) continue;
+    let j = i + 1;
+    while (j < lines.length && !lines[j].trim()) j++;   // the heading is often followed by a blank line
+    for (; j < lines.length; j++) {
+      const l = lines[j];
+      if (/^\s*(?:\(?\d+[.)]|[-*•])\s+\S/.test(l)) { out.add(j); continue; }
+      if (!l.trim()) break;                               // the block ends at a blank line after its first row
+      if (/^\s{2,}\S/.test(l) && out.size) continue;       // a row that wraps on the next line
+      break;
+    }
+  }
+  return out;
 }
 // Pure. For each part, a line of the reply that names it (its number, or 2 of its words) and carries evidence. -> [{ n, part }] without evidence.
 export function partsWithoutEvidence(text, parts = []) {

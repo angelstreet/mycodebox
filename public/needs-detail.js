@@ -1,6 +1,8 @@
 // The Needs you list, a stopped session with no filed question (owner 2026-12-01: "this is too empty for me to understand and take any decision").
 // One block of labelled lines from what the page already holds about the session: where it stopped, why it needs you, and what the AI would answer.
 // Pure; returns [{ label, text }] with the empty ones left out.
+import { laneDetail } from './lane-note.js';
+
 const clip = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
 
 export function needsDetail(st, { name = (x) => x } = {}) {
@@ -10,6 +12,9 @@ export function needsDetail(st, { name = (x) => x } = {}) {
   if (st.ownerAsk) rows.push({ label: 'Asks', text: clip(st.ownerAsk, 400) });
   else if (st.lastMessage) rows.push({ label: 'Its last message', text: clip(st.lastMessage, 300) });
   if (st.waitReason && !st.ownerAsk) rows.push({ label: 'Waiting for', text: clip(st.waitReason, 200) });
+  // the lane truth beside a claim that names an integration (2026-12-03, suggestion 1)
+  const lane = laneDetail(st);
+  if (lane) rows.push(lane);
   if (ai) {
     if (ai.owner_needed_why) rows.push({ label: 'Why you', text: clip(ai.owner_needed_why, 300) });
     else if (ai.reasoning) rows.push({ label: 'Why it stopped', text: clip(ai.reasoning, 300) });

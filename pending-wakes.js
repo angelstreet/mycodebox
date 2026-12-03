@@ -40,7 +40,9 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
   const rememberDone = (key) => { if (!done.includes(key)) { done.push(key); if (done.length > DONE_KEEP) done.splice(0, done.length - DONE_KEEP); } };
   const disarm = (key) => { const t = timers.get(key); if (t) { clearTimer(t); timers.delete(key); } };
   const remove = (e) => { disarm(e.key); pending = pending.filter((x) => x !== e); };
-  const finish = (e, how) => { remove(e); rememberDone(e.key); save(); log({ type: `pending_wake_${how}`, session: e.session, key: e.key, attempts: e.attempts }); };
+  const finish = (e, how) => { remove(e); rememberDone(e.key); save(); log({ type: `pending_wake_${how}`, session: e.session, key: e.key, attempts: e.attempts, outcome: firstLine(e.text) }); };
+  // The first line of the wake's text: what the session never got (the branch and the sha, for a lane result).
+  const firstLine = (t) => String(t || '').split('\n')[0].trim().slice(0, 240);
 
   function arm(e, minMs = 0) {
     disarm(e.key);
@@ -53,6 +55,7 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
   async function deliver(e, force, check = force ? canForce : canSend) {
     if (!pending.includes(e) || busy.has(e.key)) return false;
     busy.add(e.key);
+    e.refused = false;   // a refusal is a send that threw; a session that is not ready is not a refusal
     try {
       if (!(await exists(e.session))) { finish(e, 'session_gone'); return false; }
       if (!(await check(e.session))) return false;
@@ -63,7 +66,7 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       await send(e.session, text, e.by);
       finish(e, 'delivered');
       return true;
-    } catch (err) { log({ type: 'pending_wake_send_failed', session: e.session, key: e.key, error: String(err?.message || err).slice(0, 160) }); return false; } finally { busy.delete(e.key); }
+    } catch (err) { e.refused = true; log({ type: 'pending_wake_send_failed', session: e.session, key: e.key, error: String(err?.message || err).slice(0, 160) }); return false; } finally { busy.delete(e.key); }
   }
 
   async function fire(e) {
@@ -98,7 +101,14 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       for (const s of new Set(pending.map((e) => e.session))) n += await this.onStop(s);
       for (const e of pending.filter((x) => now() - x.at >= soonMs)) {
         if (await deliver(e, false, canSoon)) { n++; continue; }
-        if (pending.includes(e) && !e.heldLogged) { e.heldLogged = true; let why = ''; try { why = String(await whyNot(e.session) || ''); } catch { /* best effort */ } log({ type: 'pending_wake_held', session: e.session, key: e.key, why: why.slice(0, 160) }); }
+        if (!pending.includes(e)) continue;
+        // A pane that refused the text will refuse it again (no agent pane, a script-driven pane): count it, so the wake ends in
+        // gave_up + a manager event instead of retrying every 20 s for ten minutes (2026-12-03, suggestion 4).
+        if (e.refused) {
+          e.attempts += 1;
+          if (e.attempts >= MAX_ATTEMPTS) { finish(e, 'gave_up'); continue; }
+        }
+        if (!e.heldLogged) { e.heldLogged = true; let why = ''; try { why = String(await whyNot(e.session) || ''); } catch { /* best effort */ } log({ type: 'pending_wake_held', session: e.session, key: e.key, why: why.slice(0, 160) }); }
       }
       return n;
     },

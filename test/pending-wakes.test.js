@@ -172,3 +172,31 @@ test('a refreshed wake a restart interrupted in mid-send is cleared by the text 
   assert.deepEqual(after.add({ session: 's', key: 'k', text: 'old text' }), { dup: true });
   after.stop();
 });
+
+// suggestion 4: a pane that refuses the text (no agent pane) was retried every 20 s for ten minutes: 27 refusals for one wake.
+// The sweep counts a refusal now, so the wake ends in gave_up and the manager is told.
+test('the sweep counts a refusal: a pane that cannot take the text ends the wake in gave_up (suggestion 4)', async () => {
+  const w = world();
+  const pw = w.mk({ soonMs: 100, canSoon: () => true, send: async () => { throw new Error('not an agent pane: s1 (no claude/codex/minimax process running in the pane)'); } });
+  pw.add({ session: 's1', key: 'integration:int-9:deployed:s1', text: 'Integration int-9: deployed' });
+  w.t += 200;                                     // older than soonMs
+  assert.equal(await pw.sweep(), 0);
+  assert.equal(pw.has('s1'), true, 'one refusal is not yet a give-up');
+  assert.equal(await pw.sweep(), 0);
+  assert.equal(pw.has('s1'), false, 'the second refusal ends the wake');
+  assert.ok(w.logs.some((l) => l.type === 'pending_wake_gave_up'), 'gave up');
+  assert.equal(w.logs.filter((l) => l.type === 'pending_wake_send_failed').length, MAX_ATTEMPTS, 'no more attempts than the cap');
+  assert.equal(w.sent.length, 0, 'nothing was typed');
+});
+
+// suggestion 3: a result that never reached its session is the manager's, with the branch and the sha it names.
+test('a wake that gave up logs the lane result it never typed (suggestion 3)', async () => {
+  const w = world();
+  const pw = w.mk({ soonMs: 100, canSoon: () => true, send: async () => { throw new Error('not an agent pane: s1'); } });
+  pw.add({ session: 's1', key: 'integration:int-9:deployed:s1', text: 'Integration int-9: merged docs/task-71 into main at abc123456789, deployed live ghosty at abc123456789.\nSecond line.' });
+  w.t += 200;
+  await pw.sweep(); await pw.sweep();
+  const gave = w.logs.find((l) => l.type === 'pending_wake_gave_up');
+  assert.ok(gave, 'gave up');
+  assert.equal(gave.outcome, 'Integration int-9: merged docs/task-71 into main at abc123456789, deployed live ghosty at abc123456789.', 'the outcome names the branch and the sha');
+});

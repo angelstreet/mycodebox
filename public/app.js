@@ -10,6 +10,7 @@ import { limitStopNote } from '/policy.js';
 import { diskBannerView, diskDetailNote } from '/disk-banner.js';
 import { platformsBlocks, hiddenTestEnvs, envLabel, hostLabel } from '/platforms-view.js';
 import { stripSentEcho } from '/sent-echo.js';
+import { laneNote } from '/lane-note.js';
 import { closeBgAtNewlines } from '/term-sgr.js';
 import { planPaint } from '/term-paint.js';
 import { stripResizeHint, stripDiffPanel, tintOwnerPrompts } from '/pane-hints.js';
@@ -3552,11 +3553,11 @@ function renderGrid() {
 function rowLast(n) {
   const st = state.status[n] || {};
   const s = stateOf(n);
-  if (s === 'waiting' && st.waitReason) return st.waitReason;
+  if (s === 'waiting' && st.waitReason) return st.waitReason + laneNote(st);
   const mr = managerReasonOf(st);
   if (mr) return mr;
   if (s === 'working' && st.activity) return st.activity;
-  if ((s === 'done' || s === 'waiting') && st.lastTurn?.line) return st.lastTurn.line;   // STATUS: verdict · elapsed · tokens · the agent's info
+  if ((s === 'done' || s === 'waiting') && st.lastTurn?.line) return st.lastTurn.line + laneNote(st);   // STATUS: verdict · elapsed · tokens · the agent's info
   return st.lastMessage || lastLine(state.paneText.get(n) || '') || ' ';
 }
 function renderList() {

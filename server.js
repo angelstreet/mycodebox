@@ -205,6 +205,7 @@ import { scrollPlan, wheelPlan, altScrollApplies } from './alt-scroll.js';
 import { timelineOf, effortOf, createTaskDocsReader, findSessionFile, createConversationReader, tailChars, lastReplyText, defaultRoots as defaultClaudeRoots } from './conversation.js';
 import { createSessionUsage } from './session-usage.js';
 import { summaryOf } from './public/reader-summary.js';
+import { waitLaneOf } from './public/lane-note.js';
 import { createFrontendBuild } from './frontend-build.js';
 import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js';
 import { createJsonFileCache } from './json-file-cache.js';
@@ -1370,8 +1371,10 @@ const pendingWakes = createPendingWakes({
     logEvent(r);
     // an integration outcome the lane marked handled (the wake was kept for the session) never reached it: now it is the manager's
     if ((r.type === 'pending_wake_gave_up' || r.type === 'pending_wake_session_gone') && /^integration:/.test(String(r.key || ''))) {
+      // the outcome's first line names the branch and the sha: the manager can relay the result (2026-12-03, suggestion 3)
+      const outcome = String(r.outcome || '').trim();
       managerEvents.record({ key: `${r.key}:undelivered`, title: `${r.session}: integration result never delivered (${r.type === 'pending_wake_session_gone' ? 'session gone' : 'never stopped'})`,
-        body: `${r.key}: the kept wake was dropped after ${r.attempts ?? MAX_PENDING_ATTEMPTS} attempts; relay the lane result to the session or close the item`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default', session: r.session })
+        body: `${r.key}: the kept wake was dropped after ${r.attempts ?? MAX_PENDING_ATTEMPTS} attempts; relay the lane result to the session or close the item${outcome ? `.\nLane result: ${outcome}` : ''}`, url: `/?s=${encodeURIComponent(r.session)}`, priority: 'default', session: r.session })
         .catch((e) => console.error('[pending-wake] undelivered event', e.message));
     }
   },
@@ -2841,8 +2844,13 @@ async function pollOnce() {
     if (held?.state === 'pending' && stallNow && t.askedSoon !== t.doneAt) { t.askedSoon = t.doneAt; doneCheck.soon(); }
 
     const openedAt = Math.min(...[firstStart.get(s.name), s.created && s.created * 1000].filter(Boolean));
+    // the lane state of the integration this session names (2026-12-03, suggestion 1): the card shows the truth beside the claim.
+    // The claim is the reported wait, the stop's own closing text or the last done line: a session that ended on "waiting for
+    // integration int-…" keeps that sentence, and the board says next to it whether that request merged, deployed or came back.
+    const waitLane = waitLaneOf([waitReason, stallNow?.closing, stallNow?.excerpt, doneText], (id) => integrationLane.brief(id));
     status[s.name] = {
       state, agent, agentCmd, waitReason,
+      ...(waitLane ? { waitLane } : {}),
       ...(Number.isFinite(openedAt) ? { openedAt } : {}),   // first ever open of this name, across reopens
       ...(managerOwned(s.name) ? { managerStarted: true } : {}),   // the owner's turn only for an owner step (public/ask-model.js)
       ...(() => { const step = managerOwned(s.name) && ownerStep(s.name, stallOf(s.name)); return step ? { ownerStep: step } : {}; })(),   // 'ask' | 'line' (owner-step.js)

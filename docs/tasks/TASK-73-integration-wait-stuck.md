@@ -137,13 +137,15 @@ Defects, in order of cost:
 4. **The own-job watch is thin.** 9 watches against 166 queued wakes in 24 h: the deferred queue, not the watch, is
    what actually delivers results.
 
-## Options (not built; the owner's call)
+## Options
+
+**Built on 2026-12-03 (the owner's "ok go"): A, B and C.** D changes the rule the owner wrote and still needs their word.
 
 | option | what it changes | cost / risk |
 |---|---|---|
-| A. Count the sweep retries | `pending-wakes.js` `sweep` counts attempts like `fire` does, so a refusal ends at the first timeout (5 min) with `gave_up` + the manager event instead of 27 refused attempts over 8.5 min | small code change; the session still does not learn the result |
-| B. Show the lane state on the card | the status payload cross-checks the named integration ids and shows "merged / deployed at HH:MM" beside the claim, so a stale claim is visibly stale | medium: the payload needs the lane, a new field in `public/app.js`, a test |
-| C. Deliver to a one-shot session's owner instead | when the pane has no agent TUI, the result goes to the manager as "this session cannot be woken" with the branch and the sha, instead of a silent refusal | small; the manager event already exists at `server.js:1372`, it needs the branch and the outcome in the body |
+| A. Count the sweep retries **(built)**| `pending-wakes.js` `sweep` counts attempts like `fire` does, so a refusal ends at the first timeout (5 min) with `gave_up` + the manager event instead of 27 refused attempts over 8.5 min | small code change; the session still does not learn the result |
+| B. Show the lane state on the card **(built)**| the status payload cross-checks the named integration ids and shows "merged / deployed at HH:MM" beside the claim, so a stale claim is visibly stale | medium: the payload needs the lane, a new field in `public/app.js`, a test |
+| C. Deliver to a one-shot session's owner instead **(built)**| when the pane has no agent TUI, the result goes to the manager as "this session cannot be woken" with the branch and the sha, instead of a silent refusal | small; the manager event already exists at `server.js:1372`, it needs the branch and the outcome in the body |
 | D. Ask the session to name a lane id only when it is still running | a rule change: a session that just requested an integration should end on `running` (the lane is working) and only park on `waiting` if the lane is genuinely pending | a harness rule change; touches the STATUS vocabulary the owner owns |
 
 Options A and C are independent and small. B is what actually removes the owner's symptom (a card that says "waiting"
