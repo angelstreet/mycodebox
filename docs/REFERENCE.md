@@ -1874,7 +1874,8 @@ always reported; the 5-hour one only while it is open: it opens with the seat's 
 2026-12-03: a team seat's window opened at 15:00 and reset at 20:00, another at 16:00 and reset at 21:00). A seat that is
 idle, or that the server refuses, reports the weekly window alone, so two seats of the same plan can show different
 windows. The sheet therefore gives every seat the same two columns (`expected`), and a window the seat did not report
-says why ("not reported: no open 5-hour window") instead of a bare dash. A confirmed limit stop that names a window
+says why ("not reported: no open 5-hour window") instead of a bare dash: the cell carries it as its tooltip, and the
+reason also stands as one line under the table (the compact cell keeps only the dash, and the owner reads on a phone). A confirmed limit stop that names a window
 keeps its mark while the seat still reports no open 5-hour window: a seat that is not in use is a seat whose stop still
 stands, and a percentage below the limit does not say otherwise (the refused seat sat at 92 % of its week while every
 call on it was refused). A reading that reports every window means the seat is in use again, and the mark goes. A seat

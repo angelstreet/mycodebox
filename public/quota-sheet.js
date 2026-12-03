@@ -115,7 +115,11 @@ const subscriptionGroup = (p, now) => {
     return `<tr><th scope="row" class="qst-account" title="${esc(tip)}"><span class="qst-identity">${status ? `<i class="qsdot${a.active ? ' on' : a.exhausted ? ' out' : ''}" role="img" aria-label="${status}" title="${status}"></i>` : ''}<b data-ui-data>${esc(a.label)}</b>${a.email ? `<span class="dim" data-ui-data>${esc(a.email)}</span>` : ''}</span></th><td class="qst-plan">${esc(plan)}</td>${error ? `<td colspan="${names.length}" class="dim">${esc(error)}</td>` : cells}</tr>`;
   }).join('');
   const source = `${p.source || ""}${p.at ? `, read ${when(p.at)}` : ""}${p.stale ? " (not live)" : ""}`;
-  const foot = `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB'))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error && accounts.some((a) => a.windows?.length) ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}`;
+  // A window the seat did not report: the 5-hour window opens with the seat's use and lives five hours, so a seat that
+  // is idle, or that the server refuses, reports the weekly window alone. The compact cell keeps only the dash (the
+  // reason is its tooltip), so the reason also stands as one line under the table -- it is what the owner reads on a phone.
+  const missingWindow = names.some((name) => accounts.some((a) => a.windows?.length && !a.windows.some((w) => w.name === name)));
+  const foot = `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB'))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error && accounts.some((a) => a.windows?.length) ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}${missingWindow ? '<div class="qsfoot">— = not reported: the 5-hour window opens with the seat&#39;s use and lasts five hours.</div>' : ''}`;
   return `<div class="qsg"><div class="qst-scroll" tabindex="0" role="region" aria-label="Subscription usage" title="${esc(source)}">${table('qst-sub', head, rows)}</div>${foot}</div>`;
 };
 
