@@ -1842,7 +1842,13 @@ Max plan, then two team seats) are used one after the other. Each extra account 
 (`CLAUDE_CONFIG_DIR`, default `~/.claude-accounts/<id>`), logged in once; the default account is `~/.claude`. A new dir
 links `projects`, `sessions`, `settings.json`, `CLAUDE.md`, `hooks`, `agents`, `commands`, `skills`, `plugins` and the
 other conversation data from `~/.claude`, so a conversation resumes on any account and the board keeps finding its
-sessions; the login (`.credentials.json`, `.claude.json`) is never linked, read or copied. New Claude sessions, resumes
+sessions; the login (`.credentials.json`, `.claude.json`) is never linked, read or copied. **A shared file inside an
+account profile is a symlink into the live config**: editing `~/.claude-accounts/<id>/settings.json` or `.../CLAUDE.md`
+writes straight into `~/.claude` (owner, 2026-12-03: a copied profile dir flipped the shared language to french and
+replaced the shared CLAUDE.md). Edit `~/.claude/<file>` itself, never a file inside a profile, and never copy a profile
+dir. A shared file that is a copy instead of the link stops the sharing the other way round — the seat keeps its own
+settings while the others read another file — and the account view reports those names under `copied`
+(`copiedSharedFiles`, `claude-accounts.js`). New Claude sessions, resumes
 and crash resumes start as `CLAUDE_CONFIG_DIR=<dir> GHOSTY_CLAUDE_ACCOUNT=<id> claude ...` on the **active** account:
 the first one in list order whose 5 h and weekly windows are under 99 % and that carries no limit mark (list order is
 the preference, so new sessions go back to the first account once its window resets). A session started by

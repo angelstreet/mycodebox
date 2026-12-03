@@ -6,6 +6,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **A shared file inside a Claude account profile is reported when it stops sharing the live config (2026-12-03)** — the profile files are symlinks into `~/.claude`, so editing one *inside* a profile writes straight into the live config: a copied profile dir flipped the shared language to french and replaced the shared CLAUDE.md. The account view now names the shared files that are a copy instead of the link, so a seat that quietly keeps its own settings is visible instead of silent. Code: `claude-accounts.js`; test: `test/claude-accounts.test.js`; doc: `docs/REFERENCE.md` · area: harness
+
 - **The fast check also waits for the live service to run the merged commit (owner, 2026-12-03)** — the deploy restarts the service, so a check that ran before the restart would have looked at the old code and called it a pass. The check now waits for `GET /api/health` to report a running commit that holds the merged one (the ancestry rule of `restart-check.js`) and gives up with the reason when the service runs another branch. Code: `scripts/lane_fast_check.js` (`waitForLive`, `holds`); tests: `test/lane-fast-check.test.js` · area: harness
 
 - **Client scripts are version 25 (2026-12-03, suggestion 4)** — the `integrate` help says a returned request can be cancelled too (the lane allows it since suggestion 4). Run `integrate self-update` on a Mac. Code: `scripts/integrate`, `scripts/found-bug` · area: lane
