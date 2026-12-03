@@ -4839,7 +4839,7 @@ async function openUsagePage() {
       selDay: null,
       f: { agent: '', project: '', q: '' },
       openAgents: new Set(),
-      open: new Set(lsGet('ghosty.usageOpen', ['models', 'providers', 'projects', 'quota'])),
+      open: new Set(lsGet('ghosty.usageOpen', ['models'])),
     };
     let tab = lsGet('ghosty.usageTab', 'today') === '14d' ? '14d' : 'today';
     const v = { usage: null, score: null, jev: null, quota: state.quota, rows: [], poll: null, armed: false };

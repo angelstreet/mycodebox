@@ -378,7 +378,8 @@ const SESSION_KINDS = [
 
 // One stacked bar per session (top 60 by tokens) on a single chart: each bar is split into the token kinds, so the
 // whole page's sessions and their repartition are read at once (owner 2026-12-03: "one graphic for all with repartition").
-export function sessionHistHtml(rows = []) {
+export function sessionHistHtml(rows = [], ui = {}) {
+  const isOpen = (ui.open?.has('sesshist') ?? false);
   const shown = rows.slice(0, 60);
   if (!shown.length) return '';
   const totalOf = (r) => SESSION_KINDS.reduce((s, [, k]) => s + num(r[k]), 0);
@@ -396,7 +397,7 @@ export function sessionHistHtml(rows = []) {
     </div>`;
   }).join('');
   const axis = [1, 0.5, 0].map((f) => `<span style="bottom:${f * 100}%">${f ? esc(fmtTok(max * f)) : '0'}</span>`).join('');
-  return `${sectionStart('sesshist', 'Per Sessions', 'tokens per session, by kind', true)}
+  return `${sectionStart('sesshist', 'Per Sessions', 'tokens per session, by kind', isOpen)}
     <div class="uv-legend">${legend}</div>
     <div class="uv-sesswrap">
       <div class="uv-sessaxis" style="height:${BAR}px">${axis}</div>
@@ -513,13 +514,13 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   else if (view === 'minimax') bodyHtml = minimaxHtml(usage?.minimax);
   else if (view === 'time') bodyHtml = overTimeHtml(usage, tab, ui, rows);
   else if (view === 'trend') bodyHtml = trendHtml(usage);
-  else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows) + sessionsHtml(rows, ui, live);
+  else if (view === 'sessions') bodyHtml = projectsHtml(usage, tab, rows, ui) + sessionHistHtml(rows, ui) + sessionsHtml(rows, ui, live);
   else bodyHtml = tilesHtml(usage, tab, score, rows, ui)
     + (tab === 'today' && score && (!ui.f?.agent || ui.f.agent === 'claude') ? qualityHtml(score) : '')
     + agentsHtml(usage, tab, rows, ui)
     + providersHtml(usage, tab, rows, ui)
     + projectsHtml(usage, tab, rows, ui)
-    + sessionHistHtml(rows)
+    + sessionHistHtml(rows, ui)
     + quotaHtml(quota, jev, ui);
 
   return `<div class="uv-root">${head}${staleWriterHtml(usage)}${filters}<div class="uv-body">${bodyHtml}</div></div>`;

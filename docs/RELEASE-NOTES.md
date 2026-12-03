@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Per Sessions collapses from its header (2026-12-03)** — the section now reads and saves its open state like the others, and every usage section starts collapsed except Per Models, so the overview opens compact · area: dashboard
+
 - **A narrower quota dialog** — reduced the desktop width to keep subscription and spending figures closer together; phone sizing and table scrolling stay available.
 
 - Integration requests resolve the caller from its exact terminal pane and refuse an unidentified local caller, preventing another session from receiving deployment messages · area: integration
