@@ -2859,8 +2859,16 @@ async function pollOnce() {
   if (listOk) leaseTracker.observe(new Map(sessions.map((x) => [x.name, x.created]))).catch((e) => console.error('[lease] sessionGone', e.message));   // central: a vanished tmux session loses its leases
   if (listOk) {   // never judge sessions gone from a failed tmux listing
     const createdOf = new Map(sessions.map((x) => [x.name, x.created]));
-    const parentOf = new Map(sessions.map((x) => [x.name, x.parent ?? null]));
-    history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null, parent: parentOf.get(k) ?? null }])), { skip: historyStarting })
+    // The opener the tick reads: the tmux option @ghosty_parent, else the opener already recorded in sessions.json (set by
+    // cbsession / the dashboard). A session whose opener is known is never adopted as the manager's: the manager is only the
+    // fallback for a session with no opener at all (owner 2026-12-03: never 'unknown'). Without this, the tick overwrote a
+    // recorded starter (e.g. startedBy 'lead') with 'manager' and every starter-routed stop went to the manager instead.
+    const openerOf = new Map(sessions.map((x) => {
+      if (x.parent) return [x.name, x.parent];
+      const sb = sessionMeta.startedBy(x.name);
+      return [x.name, sb && sb !== 'unknown' && sb !== 'manager' ? sb : null];
+    }));
+    history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null, parent: openerOf.get(k) ?? null }])), { skip: historyStarting })
       .then((r) => {
         for (const [n] of unownedFlagged) if (!history.openOf(n)) unownedFlagged.delete(n);   // forget instances that ended
         for (const name of r?.adopted ?? []) flagUnownedSession(name);

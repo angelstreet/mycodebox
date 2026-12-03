@@ -12,7 +12,8 @@ const REVIEW = 'closing review: docs none needed · leftovers none · unverified
 const quiet = { error() {} };
 function harness(t, extra, fixture) {
   const dir = makeTmp('done-check-hold-');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // maxRetries: a tick's async log append can land while the dir is removed (ENOTEMPTY) — same guard as test/helpers-tmp.js
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   const sent = [], clock = { at: Date.parse('2026-01-10T12:00:00Z'), heard: null };
   const make = (more) => createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, listDone: async () => [], listSessions: async () => [], now: () => clock.at,
     lastMessageAt: () => clock.heard, mode: () => 'live', log: quiet, pressure: () => ({ loadPerCore: 0.2, ramAvailPct: 60 }), send: async (n, text) => { sent.push([n, text]); }, ...more });
@@ -204,7 +205,7 @@ test('hold: a pending hold retry never pushes a sooner early check back', async 
 
 test('a hold for a busy host is kept per session, journalled when it starts, and said in the unaccepted alert', async (t) => {
   const dir = makeTmp('dc-busy-');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   let at = 1_800_000_000_000, load = 4;
   const sent = [], evaluated = [];
   const w = createDoneCheck({ stateDir: dir, git: async () => { throw new Error('no git'); }, mode: () => 'live', log: { log() {}, error() {} }, now: () => at,
