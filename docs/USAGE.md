@@ -114,6 +114,7 @@ spent / credit left per org, spent / limit once the limit is reached; needs an a
 Two more providers have no flat fee, only money that drains with use, so they have their own section with an **API** group
 alone: **OpenRouter** (credit left, spent against the key limit, spent today and this month) and **RunPod** (prepaid credit
 left, the burn per hour and when it runs out). Each provider folds away with its name, and the folded ones stay folded.
+On a phone the quota button is not shown: the **More** menu carries a **Quota by provider** entry that opens the same dialog.
 The AI manager panel shows its effective state at the top and places unrated stops in the review queue. Expand
 Automatic replies to choose routine cases, AI reviewer to choose Suggest or Auto and any AI reply types, and Deploys
 to inspect the runner. AI Auto sends only when the reviewer is configured, automatic replies are on, and an eligible

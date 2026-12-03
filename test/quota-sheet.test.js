@@ -211,9 +211,25 @@ test('the thresholds live in one file, not in the bar and the sheet', () => {
   // neither file defines a level of its own any more
   assert.doesNotMatch(app, /const qLevel\s*=/);
   assert.doesNotMatch(sheetSrc, /const qLevel\s*=/);
+  assert.doesNotMatch(app, /balance <= 2\b/);
+  assert.doesNotMatch(readFileSync(new URL('../public/jev-view.js', import.meta.url), 'utf8'), /balance <= 2\b/);
   // and both read the same one
   assert.match(app, /import \{ qLevel[^}]*\} from '\/quota-level\.js'/);
   assert.match(sheetSrc, /import \{ qLevel[^}]*\} from '\.\/quota-level\.js'/);
+});
+
+test('the shared levels', () => {
+  assert.equal(qLevel(null), 'na');
+  assert.equal(qLevel(79), 'ok');
+  assert.equal(qLevel(80), 'warn');
+  assert.equal(qLevel(95), 'crit');
+  assert.equal(usdLevel(null, 2), 'na');
+  assert.equal(usdLevel(5, 2), 'ok');
+  assert.equal(usdLevel(2, 2), 'warn');
+  assert.equal(usdLevel(0, 2), 'crit');
+  assert.equal(usdLevel(-0.2, 2), 'crit');
+  assert.equal(OPENROUTER_LOW_USD, 2);
+  assert.equal(RUNPOD_LOW_USD, 5);
 });
 
 // ---------- suggestion 2: the other API spend is in the sheet ----------
@@ -311,18 +327,16 @@ test('the money helpers', () => {
   assert.equal(atText('nonsense'), '');
 });
 
-test('the shared levels', () => {
-  assert.equal(qLevel(null), 'na');
-  assert.equal(qLevel(79), 'ok');
-  assert.equal(qLevel(80), 'warn');
-  assert.equal(qLevel(95), 'crit');
-  assert.equal(usdLevel(null, 2), 'na');
-  assert.equal(usdLevel(5, 2), 'ok');
-  assert.equal(usdLevel(2, 2), 'warn');
-  assert.equal(usdLevel(0, 2), 'crit');
-  assert.equal(usdLevel(-0.2, 2), 'crit');
-  assert.equal(OPENROUTER_LOW_USD, 2);
-  assert.equal(RUNPOD_LOW_USD, 5);
+// ---------- suggestion 1: the sheet opens on a phone ----------
+
+test('the More menu is the way in when the quota chip is hidden', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /id="quotaBtn"[^>]*aria-label="Quota by provider"/);
+  assert.match(html, /id="quotaBtn"[\s\S]{0,300}data-icon="scale"/);
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /els\.quotaBtn\.onclick = openQuota;/);
+  // the chip is hidden on a narrow screen, which is why the menu entry exists
+  assert.match(readFileSync(new URL('../public/style.css', import.meta.url), 'utf8'), /@media \(max-width: 1320px\)\{ \.quota\.inbar\{ display:none; \}/);
 });
 
 test('a plan without a reading shows no bar either', () => {

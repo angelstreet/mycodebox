@@ -99,6 +99,7 @@ const els = {
   notifyBtn:   $('#notifyBtn'),
   mgrBtn:      $('#mgrBtn'),
   usageBtn:    $('#usageBtn'),
+  quotaBtn:    $('#quotaBtn'),
   edgeSwipe:   $('#edgeSwipe'),
   gridSizes:   $('#gridSizes'),
   toast:       $('#toast'),
@@ -4009,6 +4010,9 @@ function openQuota() {
   });
 }
 els.quota.onclick = openQuota;
+// The quota chip is hidden on a narrow screen, so the More menu is the way in from a phone (owner 2026-12-03).
+// Guarded: a browser that still has the old index.html in its cache must not break on a missing button.
+if (els.quotaBtn) els.quotaBtn.onclick = openQuota;
 
 // ---------- AI manager: auto-answer countdown + panel ----------
 const autoLeft = (at) => `${Math.max(0, Math.ceil((at - Date.now()) / 1000))}s`;
