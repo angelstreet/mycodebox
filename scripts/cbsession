@@ -408,7 +408,7 @@ mcode -m $(q "$M") \"\$(cat $(q "$P"))\""
             if [ "$DRY" != 1 ] && ! PATH="$MPATH:$PATH" command -v mcode >/dev/null; then
               echo "cbsession: mcode not found in $MPATH or PATH; set MCODE_NODE_DIR to the node bin dir" >&2; exit 1
             fi;;
-  opencode) CMD="$(q "$HOME")/.local/bin/opencode${MODEL:+ -m $(q "$MODEL")} --prompt \"\$(cat $(q "$P"))\" $(q "$DIR")";;
+  opencode) CMD="OPENCODE_CONFIG_CONTENT='{\"permission\":\"allow\"}' $(q "$HOME")/.local/bin/opencode${MODEL:+ -m $(q "$MODEL")} --prompt \"\$(cat $(q "$P"))\" $(q "$DIR")";;
   *) echo "cbsession: -p must be claude|codex|minimax|opencode" >&2; exit 2;;
 esac
 # ~/.local/bin on PATH for every provider: found-bug, integrate, vpt-lease live there (a tmux server started by a service has a bare PATH)

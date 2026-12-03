@@ -4551,6 +4551,8 @@ The Claude footer's shell count is also read as part of a list (`1 shell, 1 moni
 
 ## OpenCode sessions (owner 2026-12-01)
 
+Dashboard launches and `cbsession -p opencode` set `permission: "allow"` through `OPENCODE_CONFIG_CONTENT` (owner 2026-12-03). This allows every tool permission, including access outside the session folder, without an approval prompt. Reopen existing sessions to pick up the launch setting.
+
 `opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it reads `OPENROUTER_API_KEY` and
 `OPENCODE_API_KEY` independently (from the environment, else `GHOSTY_ENV_FILE`, default the live checkout's `.env`).
 Each key stays with its own provider and never appears on a command line. The launcher passes the config of

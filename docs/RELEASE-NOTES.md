@@ -7,6 +7,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **OpenCode sessions allow all permissions (2026-12-03)** — dashboard and command-line session launches set the blanket permission allow setting, including external directory access, so agents can work across checkout folders without approval blocks · area: sessions
+
 - **Unified Claude Code seats: a safe, opt-in move path (owner plan, 2026-11-30)** — the eight-seat plan now has a registry and a move journal in the tree: `GET /api/providers` reports each target seat and its capability honestly, `GET /api/sessions/<s>/move-options` and `POST /api/sessions/<s>/move` validate a native stop-and-resume move, and a restart recovery never launches a second agent. Off by default (`unified-sessions.json`); the existing Claude-account route is unchanged, legacy MiniMax/Codex/OpenCode CLIs stay on their own paths, and no provider was probed. API/gateway seats stay blocked until a credential reference and a verified route exist. Code: `unified-seats.js`, `move-transaction.js`, `server.js`; tests: `test/unified-seats.test.js`, `test/move-transaction.test.js`, `test/unified-routes.test.js`; doc: `docs/UNIFIED-CLAUDE-CODE.md` · area: sessions
 
 - **DeepSeek OpenCode sessions open again (2026-12-03)** — route DeepSeek V4.1 Flash to OpenCode's actual free model instead of a nonexistent OpenRouter free ID. Keep OpenCode and OpenRouter credentials separate; preserve saved dashboard selections. Regression coverage: `test/opencode.test.js`.
