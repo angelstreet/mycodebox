@@ -5837,7 +5837,7 @@ function openNewSession() {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   let priority = PRIORITIES.includes(last.priority) ? last.priority : DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
-  let freeOnly = false;   // model chip list: every model until the free box is ticked
+  let freeOnly = true;   // model chip list: the free models until the box is unticked (then the paid ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
   // an unfinished draft survives a mistaken close: restore the last incomplete create
@@ -5900,9 +5900,9 @@ function openNewSession() {
       const name = id.includes('/') ? id.slice(id.indexOf('/') + 1).split('-').slice(0, 2).join('-') : id;
       return escapeHtml(free ? `${name}-free` : name).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>');
     };
-    const currentModels = () => {   // the model chip list honoring the free toggle: ticked, free models only; unticked, every model
+    const currentModels = () => {   // the model chip list honoring the free toggle: ticked, the free models; unticked, the paid ones
       const c = catalog[agent] || { models: [] };
-      return agent === 'opencode' && freeOnly ? c.models.filter((m) => m.endsWith(':free')) : c.models;
+      return agent === 'opencode' ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
     };
     const drawModels = () => {
       const list = currentModels();
