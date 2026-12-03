@@ -35,3 +35,24 @@ test('the lane holds the wait of a deployed request until its test after the dep
     assert.equal(settled.testAfter, undefined, 'the request is settled now');
   } finally { lane.stop(); }
 });
+
+test('a repo with waitForTestAfter false settles at the deploy; the test after still runs and reports', async () => {
+  assert.equal(requestSettled({ state: 'deployed', testAfter: 'pending' }, { waitForTestAfter: false }), true);
+  assert.equal(requestSettled({ state: 'deployed', testAfter: 'pending' }, {}), false, 'the default still waits');
+  assert.equal(requestSettled({ state: 'running', testAfter: 'pending' }, { waitForTestAfter: false }), false, 'only a final request settles');
+  const w = makeWorld(); w.branch('infra', infra);
+  const deploys = { request: async () => ({ id: 'dep-1' }), wait: async () => ({ ok: true, version: 'v1', coveredRef: 'main' }) };
+  const lane = createIntegrationLane({ stateDir: tmp('lane-wait-fast-'), config: { repos: { 'env-a': w.cfg({ testAfter: 'sleep 3', waitForTestAfter: false, conventions: [], deploy: { env: 'test-env' } }) } },
+    deploys, notify: () => {}, managerItem: () => {}, journal: () => {}, pollMs: 1, sleep: () => new Promise((r) => setTimeout(r, 1)), testAfterDelayMs: 10 });
+  lane.start();
+  try {
+    const id = lane.enqueue({ repo: 'env-a', branch: 'infra', deploy: 'server' }).id;
+    const t0 = Date.now();
+    const deployed = await lane.wait(id, 30000);
+    assert.equal(deployed.state, 'deployed');
+    assert.equal(deployed.testAfter, 'pending', 'the test after the deploy is still to come');
+    const again = await lane.wait(id, 30000);
+    assert.ok(Date.now() - t0 < 1500, `the wait did not hold for the test after the deploy (${Date.now() - t0} ms)`);
+    assert.equal(again.testAfter, 'pending');
+  } finally { lane.stop(); }
+});
