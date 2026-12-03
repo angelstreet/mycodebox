@@ -5,9 +5,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { buildSpeed, appendSpeedLog, speedLogRecord, SPEED_UNIT } from '../usage/speed.js';
+import { buildSpeed, buildPerDaySpeed, appendSpeedLog, speedLogRecord, SPEED_UNIT } from '../usage/speed.js';
 import { buildSummary } from '../usage/ingest.js';
-import { speedRows } from '../public/usage.js';
+import { speedRows, speedByDay } from '../public/usage.js';
 import { speedHtml } from '../public/usage-view.js';
 import { tmp } from './helpers-tmp.js';
 
@@ -156,6 +156,55 @@ test('the usage page shows the speed table, and says so when the tailer is older
   const old = speedHtml({}, '14d', {});
   assert.match(old, /needs the updated ghosty-usage tailer/);
   assert.doesNotMatch(old, /<table/, 'no table without numbers');
+});
+
+// The per-day speed (owner 2026-12-03): the speed chart shows the average of each day, so the tailer
+// stores the groups day by day.
+test('buildPerDaySpeed: every day of the window gets its own groups', () => {
+  const perDay = buildPerDaySpeed(RECS, NOW - 14 * 86400000);
+  const today = '2026-10-03', older = '2026-10-01';
+  assert.deepEqual(Object.keys(perDay).sort(), [older, today].sort());
+  // 2026-10-03: session A (4000 tokens over 2 slots = 6.67 tok/s), session B (600 over 1 slot = 2),
+  // session C (1200 over 1 slot = 4). The claude group holds two pairs: avg 4.33 -> 4, min 2, max 7.
+  const d = perDay[today];
+  assert.equal(d.byAgent.claude.avg, 4);
+  assert.equal(d.byAgent.claude.min, 2);
+  assert.equal(d.byAgent.claude.max, 7);
+  assert.equal(d.byAgent.claude.tokens, 4600);
+  assert.equal(d.byAgent.claude.sessions, 2);
+  assert.equal(d.byAgent.minimax.avg, 4);
+  // the model groups keep their provider
+  assert.equal(d.byModel.m1.avg, 4);
+  assert.equal(d.byModel.m2.avg, 4);
+  assert.equal(d.byModel.m2.agent, 'minimax');
+  // 2026-10-01: session D alone, 5000 tokens over one slot
+  assert.equal(perDay[older].byAgent.claude.avg, 17);
+  // a day outside the window is not counted
+  assert.equal(buildPerDaySpeed(RECS, NOW - 86400000)[older], undefined);
+});
+
+test('buildSummary carries the per-day speed, and the page reads it', () => {
+  const s = buildSummary(RECS, NOW, 14);
+  assert.ok(s.speed.perDay['2026-10-03'], 'the day is in the summary');
+  assert.equal(s.speed.perDay['2026-10-03'].byAgent.claude.avg, 4);
+  const byDay = speedByDay(s);
+  assert.equal(byDay['2026-10-03'].byAgent.claude.avg, 4);
+  assert.equal(byDay['2026-10-03'].byModel.m1.avg, 4);
+  // the day carries its own overall speed (the headline of the day panel): the mean of the day's
+  // three pairs (6.67, 2 and 4 tok/s) -> 4
+  assert.equal(byDay['2026-10-03'].overall.avg, 4);
+  assert.equal(byDay['2026-10-03'].overall.tokens, 5800);
+  assert.equal(byDay['2026-10-01'].overall.avg, 17);
+  // an older summary has no per-day speed: the reader says so instead of throwing
+  assert.equal(speedByDay({}), null);
+  assert.equal(speedByDay({ speed: {} }), null);
+});
+
+test('the speed log record does not grow with the per-day block', () => {
+  const speed = buildSpeed(RECS, NOW, 14);
+  const rec = speedLogRecord(speed, NOW);
+  assert.equal(rec.perDay, undefined, 'the per-day speed is not logged line by line');
+  assert.ok(speed.perDay, 'the summary still holds it');
 });
 
 test('the speed log record carries the numbers and the time', () => {

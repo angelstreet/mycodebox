@@ -2226,16 +2226,25 @@ two sessions is counted once in the group's active time.
 **Where the data lives.**
 
 - **Stored**: `usage-summary.json` carries a `speed` block —
-  `{ unit: 'tok/s', windowDays, overall, byAgent, byModel, today: { overall, byAgent, byModel } }`. The usage tailer
-  (`ghosty-usage`) writes it on every summary pass.
+  `{ unit: 'tok/s', windowDays, overall, byAgent, byModel, perDay, today: { overall, byAgent, byModel } }`. The usage tailer
+  (`ghosty-usage`) writes it on every summary pass. `perDay` holds the same groups **day by day**
+  (`{ 'YYYY-MM-DD': { overall, byAgent, byModel } }`, each entry with its sessions, tokens and min / avg / max): a day has its
+  own (session, model) pairs, so its average is its own average, not the window's. It is what the speed chart draws, and it is
+  not written to the speed log (the log keeps the window figures).
 - **Logged**: `$GHOSTY_STATE_DIR/usage-speed.jsonl` gets one line per summary write
   (`{ ts, at, unit, windowDays, byAgent, byModel, today }`), so the history is greppable and not only the snapshot. Bounded:
   above 1 MiB the file is rewritten with its latest 400 lines (the `uploads.jsonl` precedent); writes are serialized per file.
 - **Shown**: the **Usage** view (the bar-chart icon in the topbar, and `/?usage-page=1`): a **Token speed** section with the
   providers and the models, plus a **Token speed (tok/s)** tile in the Overview carrying the overall average and its min / max.
-- **Code**: `usage/speed.js` (`buildSpeed`, pure; `appendSpeedLog`), `usage/ingest.js` (`buildSummary` → `speed`),
-  `public/usage.js` (`speedRows`), `public/usage-view.js` (`speedHtml`), `public/app.js` (the classic sheet).
-  Tests: `test/usage-speed.test.js`.
+- **The Tokens tab** (owner 2026-12-03: "lets rename Over time token / for the grah dont stack / lets have a second graph with
+  average token speed so that e haev volume and speed per provider/models"): the tab that read "Over time" now reads **Tokens**
+  and carries two charts — **Token volume** (the tokens of every day, one bar per series per day from the same baseline, never
+  stacked) and **Token speed** (the average tok/s of every day). Both split by **provider** (the default) or **model**, and
+  both share the selected day and its panel. The volume split also offers project and agent.
+- **Code**: `usage/speed.js` (`buildSpeed`, `buildPerDaySpeed`, pure; `appendSpeedLog`), `usage/ingest.js` (`buildSummary` → `speed`),
+  `public/usage.js` (`speedRows`, `speedByDay`), `public/usage-view.js` (`speedHtml`, `volumeHtml`, `speedTimeHtml`),
+  `public/app.js` (the classic sheet).
+  Tests: `test/usage-speed.test.js`, `test/usage-view.test.js`.
 
 The block is written by the tailer, so after a deploy that touches `usage/` the `ghosty-usage` unit restarts
 (`restart-check.js`) and the numbers are there within a minute. A summary without the block (an older tailer) shows

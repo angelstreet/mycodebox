@@ -3050,13 +3050,15 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .uv-chip{ background:var(--bg-3); color:var(--ink-2); border:1px solid var(--line-2); border-radius:999px; padding:4px 12px; font:inherit; font-size:11px; }
 .uv-chip.on{ border-color:var(--accent); color:var(--accent); }
 .uv-plot{ position:relative; height:190px; margin:0 0 10px; padding-left:52px; }
-.uv-grid{ position:absolute; inset:6px 0 20px 0; }
+.uv-grid{ position:absolute; inset:11px 0 20px 0; }
 .uv-grid span{ position:absolute; left:0; transform:translateY(-50%); font-size:10px; color:var(--ink-3); }
-.uv-bars{ position:absolute; inset:6px 0 0 52px; display:flex; align-items:flex-end; gap:4px; }
+.uv-bars{ position:absolute; inset:11px 0 0 52px; display:flex; align-items:flex-end; gap:4px; }
 .uv-col{ flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; background:transparent; border:0; padding:0; cursor:pointer; }
-.uv-stack{ width:100%; max-width:34px; display:flex; flex-direction:column-reverse; border-radius:3px; overflow:hidden; margin-top:auto; }
-.uv-stack i{ display:block; width:100%; }
-.uv-col.sel .uv-stack{ outline:1px solid var(--accent); }
+/* the grouped chart (owner 2026-12-03): one bar per series per day, every bar from the same baseline */
+.uv-gbars .uv-col{ align-items:stretch; }
+.uv-grow{ height:calc(100% - 18px); width:100%; display:flex; flex-direction:row; align-items:flex-end; justify-content:center; gap:2px; }
+.uv-grow i{ flex:1 1 0; max-width:14px; min-width:2px; border-radius:2px 2px 0 0; }
+.uv-col.sel .uv-grow{ outline:1px solid var(--accent); outline-offset:-1px; }
 .uv-x{ font-size:9px; color:var(--ink-3); height:18px; line-height:18px; text-align:center; }
 .uv-legend{ display:flex; gap:12px; flex-wrap:wrap; font-size:11px; color:var(--ink-2); margin-bottom:10px; }
 .uv-lg{ display:inline-flex; align-items:center; gap:5px; } .uv-lg i{ width:9px; height:9px; border-radius:2px; }

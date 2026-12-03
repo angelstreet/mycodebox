@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds } from '../public/usage-view.js';
+import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, volumeHtml, speedTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds } from '../public/usage-view.js';
 
 // The page renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
 const NOW = Date.now();
@@ -157,16 +157,62 @@ test('per-session chart: one stacked bar per session, all on a single chart, sho
   assert.doesNotMatch(sessionHistHtml(rows, ui({ open: new Set(['sesshist']) })), /uv-sec collapsed/, 'opens from ui.open');
 });
 
-test('over time: stacked bars, a legend, and the selected day panel', () => {
-  const h = overTimeHtml(usage(), '14d', ui({ selDay: day(0) }), []);
-  assert.match(h, /Over time/);
-  assert.match(h, /uv-stack/); assert.match(h, /uv-legend/);
+test('token volume: grouped bars (never stacked), a legend, and the selected day panel', () => {
+  const h = volumeHtml(usage(), '14d', ui({ selDay: day(0) }), []);
+  assert.match(h, /Token volume/);
+  assert.match(h, /uv-gbars/); assert.match(h, /uv-legend/);
   assert.match(h, /uv-panel/);
   assert.match(h, /data-cday=/, 'each day is selectable');
-  assert.match(h, /data-dim="model"/);
+  assert.match(h, /data-dim="provider"/);
+  assert.doesNotMatch(h, /uv-stack/, 'the bars are not stacked');
   // a missing perDayModel must say so instead of throwing
-  const noSplit = overTimeHtml(usage({ perDayModel: null }), '14d', ui(), []);
+  const noSplit = volumeHtml(usage({ perDayModel: null }), '14d', ui(), []);
   assert.match(noSplit, /tailer/);
+});
+
+test('every bar of a day has its own height: the series read side by side, not on top of each other', () => {
+  const u = usage({ perDayModel: { [day(0)]: { 'claude-opus-5': { total: 40000000 }, 'gpt-5': { total: 10000000 } } } });
+  const h = volumeHtml(u, '14d', ui({ dim: 'model' }), []);
+  const bars = h.match(/<i style="height:[\d.]+%;background:[^"]+"><\/i>/g) || [];
+  assert.ok(bars.length >= 2, `one bar per series, got ${bars.length}`);
+  const heights = bars.map((b) => Number(b.match(/height:([\d.]+)%/)[1]));
+  assert.ok(new Set(heights).size > 1, 'the two series do not share one height');
+});
+
+test('the provider split rolls the models up; the model split keeps them apart', () => {
+  const u = usage({ perDayModel: { [day(0)]: { 'claude-opus-5': { total: 40000000 }, 'gpt-5': { total: 10000000 } } } });
+  const prov = volumeHtml(u, '14d', ui({ dim: 'provider' }), []);
+  assert.match(prov, /Anthropic/); assert.match(prov, /OpenAI/);
+  assert.doesNotMatch(prov, /gpt-5/, 'the model name is not the series of the provider split');
+  const model = volumeHtml(u, '14d', ui({ dim: 'model' }), []);
+  assert.match(model, /claude-opus-5/); assert.match(model, /gpt-5/);
+  assert.doesNotMatch(model, /Anthropic/, 'the provider split is not mixed into the model split');
+});
+
+test('token speed: the average tok/s of every day, per provider or model', () => {
+  const u = usage({ speed: { unit: 'tok/s', perDay: {
+    [day(0)]: { byAgent: { claude: { sessions: 2, tokens: 900, min: 3, avg: 8, max: 12 } }, byModel: { 'claude-opus-5': { sessions: 2, tokens: 900, min: 3, avg: 8, max: 12 } }, overall: { sessions: 2, tokens: 900, avg: 8 } },
+  } } });
+  const h = speedTimeHtml(u, '14d', ui({ dimSpeed: 'provider' }), []);
+  assert.match(h, /Token speed/);
+  assert.match(h, /uv-gbars/);
+  assert.match(h, /Anthropic/, 'the provider is the series');
+  assert.match(h, /8/, 'the average speed of the day');
+  assert.match(h, /data-dim-speed="model"/, 'the speed graph has its own split');
+  // an older tailer has no per-day speed: it says so instead of drawing nothing
+  assert.match(speedTimeHtml(usage(), '14d', ui(), []), /tailer/);
+  // the speed graph stands on its own data: it draws without the volume split
+  const noVolume = speedTimeHtml(usage({ perDayModel: null, speed: { unit: 'tok/s', perDay: {
+    [day(0)]: { overall: { sessions: 2, tokens: 900, avg: 8 }, byAgent: { claude: { sessions: 2, tokens: 900, min: 3, avg: 8, max: 12 } } },
+  } } }), '14d', ui(), []);
+  assert.match(noVolume, /Token speed/);
+  assert.match(noVolume, /Anthropic/);
+  // a rate is a rate: 1500 tok/s is never shortened to "2k"
+  const fast = speedTimeHtml(usage({ speed: { unit: 'tok/s', perDay: {
+    [day(0)]: { overall: { sessions: 1, tokens: 900, avg: 1500 }, byAgent: { claude: { sessions: 1, tokens: 900, min: 1500, avg: 1500, max: 1500 } } },
+  } } }), '14d', ui(), []);
+  assert.match(fast, /1500/);
+  assert.doesNotMatch(fast, /2k/);
 });
 
 test('trending: 7 days against the 7 before, and it refuses to invent a split', () => {
@@ -197,6 +243,8 @@ test('the page wires the tabs, the nav and the filters', () => {
   assert.match(h, /uv-root/);
   assert.match(h, /data-tab="today".*?data-tab="14d"/s);
   for (const v of ['overview', 'time', 'trend', 'sessions']) assert.match(h, new RegExp(`data-view="${v}"`));
+  assert.match(h, />Tokens</, 'the tab reads Tokens');
+  assert.doesNotMatch(h, /Over time/, 'the old name is gone');
   assert.match(h, /data-f="agent"/); assert.match(h, /data-f="project"/); assert.match(h, /data-f="q"/);
   assert.doesNotMatch(h, /Langfuse/, 'langfuse link moved to the sheet header, not the page head');
   assert.match(h, /Per Models/);
@@ -252,16 +300,16 @@ test('a non-claude agent filter hides the manager quality row', () => {
 test('the page emits balanced markup (a stray closing tag nests content and only shows up visually)', () => {
   // regression: the bar markup closed the stack with </i> instead of </span>, which silently nested the x
   // label inside the stack so CSS could not move it below the bar
-  const html = overTimeHtml(usage(), '14d', ui(), []);
+  const html = volumeHtml(usage(), '14d', ui(), []);
   const opens = (html.match(/<span\b/g) || []).length, closes = (html.match(/<\/span>/g) || []).length;
   assert.equal(opens, closes, `unbalanced <span>: ${opens} open vs ${closes} close`);
   const sOpen = (html.match(/<button\b/g) || []).length, sClose = (html.match(/<\/button>/g) || []).length;
   assert.equal(sOpen, sClose, `unbalanced <button>: ${sOpen} vs ${sClose}`);
 });
 
-test('the x label is a sibling of the bar stack, not inside it', () => {
-  const html = overTimeHtml(usage(), '14d', ui(), []);
-  assert.match(html, /<\/span><span class="uv-x">/, 'the stack closes before the label opens');
+test('the x label is a sibling of the bars, not inside them', () => {
+  const html = volumeHtml(usage(), '14d', ui(), []);
+  assert.match(html, /<\/span><span class="uv-x">/, 'the bars close before the label opens');
   assert.doesNotMatch(html, /<i[^>]*><\/span><span class="uv-x"/);
 });
 

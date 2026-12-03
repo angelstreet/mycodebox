@@ -95,8 +95,33 @@ function groupOf(pairs, keyOf, tokensOfPair, slotsOfPair) {
 // The provider groups carry no agent field: the key is the agent.
 const withoutAgent = (g) => Object.fromEntries(Object.entries(g).map(([k, v]) => { const { agent, ...rest } = v; return [k, rest]; }));
 
+// The speed of every day of the window, computed on that day's records only: a day has its own
+// (session, model) pairs, so its average is that day's own average (the window's average mixes days).
+// The day keeps only what the chart needs: sessions, tokens and min / avg / max.
+export function buildPerDaySpeed(records, since) {
+  const days = new Map();
+  for (const r of records || []) {
+    if (!r || !Number.isFinite(r.ts) || r.ts < since) continue;
+    const d = dayOf(r.ts);
+    const list = days.get(d);
+    if (list) list.push(r); else days.set(d, [r]);
+  }
+  const lean = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { sessions: v.sessions, tokens: v.tokens, min: v.min, avg: v.avg, max: v.max, agent: v.agent }]));
+  const out = {};
+  for (const [d, recs] of days) {
+    const pairs = pairsOf(recs, 0, d);
+    const all = groupOf(pairs, () => 'all', (p) => p.tokens, (p) => p.slots).all;
+    out[d] = {
+      overall: all ? { sessions: all.sessions, tokens: all.tokens, min: all.min, avg: all.avg, max: all.max } : null,
+      byAgent: lean(groupOf(pairs, (p) => p.agent, (p) => p.tokens, (p) => p.slots)),
+      byModel: lean(groupOf(pairs, (p) => p.model, (p) => p.tokens, (p) => p.slots)),
+    };
+  }
+  return out;
+}
+
 // The speed block of a summary: the window (the last `days` days) and the current UTC day.
-// -> { unit, windowDays, byAgent, byModel, today: { byAgent, byModel } }
+// -> { unit, windowDays, byAgent, byModel, perDay, today: { byAgent, byModel } }
 export function buildSpeed(records, now = Date.now(), days = 14) {
   const since = now - days * DAY_MS, today = dayOf(now);
   const pairs = pairsOf(records || [], since, today);
@@ -114,6 +139,8 @@ export function buildSpeed(records, now = Date.now(), days = 14) {
     overall: overall ? withoutAgent({ all: overall }).all : null,
     byAgent: withoutAgent(byAgent),
     byModel,
+    // the same groups day by day: the usage page's speed chart (owner 2026-12-03)
+    perDay: buildPerDaySpeed(records, since),
     today: { overall: todayOverall ? withoutAgent({ all: todayOverall }).all : null, byAgent: withoutAgent(todayAgent), byModel: todayModel },
   };
 }
