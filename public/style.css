@@ -1549,7 +1549,8 @@ button.prio{ cursor:pointer; }
 .qsusage .qst tbody tr:first-child :is(th,td){ border-top:0; }
 .qsusage .qst-identity{ display:grid; grid-template-columns:7px minmax(0,1fr); gap:2px 7px; white-space:normal; }
 .qsusage .qst-plan{ grid-column:2; font-size:12px; font-weight:400; color:var(--ink-3); }
-.qsusage .qst-metric{ flex-direction:row; align-items:center; gap:8px; min-inline-size:0; }
+.qsusage .qst-metric{ display:grid; grid-template-columns:42px minmax(0,1fr); align-items:center; gap:8px; min-inline-size:0; }
+.qsusage .qst-metric strong{ min-width:0; }
 .qsusage .qst-reset{ margin:0; }
 .qsusage .qst-money{ vertical-align:middle; font-weight:600; }
 .qsusage .qst-quota.ok{ color:var(--working); }
