@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 const range = process.argv[2] || 'origin/main...HEAD';
 const PATTERNS = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
-  ['api token', /\b(?:sk-(?:ant-)?[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/],
+  ['api token', /\b(?:sk-(?:ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16})\b/],
+  ['bearer header value', /\b(?:Bearer|Basic)\s+(?!<|\$|\[redacted\]|\.\.\.|abcdefgh)[A-Za-z0-9._~+/=-]{20,}/],
   ['bearer/secret assignment', /\b(?:api[_-]?key|secret|token|password|passwd|vapid[_-]?private)\b\s*[:=]\s*['"][A-Za-z0-9+/_.=-]{16,}['"]/i],
   ['tailnet name', /\b[a-z0-9-]+\.(?!tail1234\.|example\.|tailnet\.)[a-z0-9-]+\.ts\.net\b/i],   // obvious fakes allowed
   ['home path', /\/home\/(?!<user>|user\b|me\b|owner\b|someone\b|alice\b|bob\b|example\b)[a-z_][a-z0-9_-]*/],

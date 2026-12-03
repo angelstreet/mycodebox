@@ -2273,9 +2273,29 @@ Tests: `test/reader-media.test.js` (the link, the search), `test/term-links.test
 Every tmux session visible to the server's Unix user/socket appears in the dashboard. See [Usage](USAGE.md#first-session)
 for creating a session. UI launch commands are configured above.
 
+## Boards, Bots and Pages: login and secrets (Phase 0, 2026-12-03)
+
+The Boards, Bots and Pages feature stores a GitHub token with write access and bot keys, so its routes have an owner login.
+**Every other route is unchanged** (agents and scripts call them from loopback); the "no user authentication" line under
+Security still holds for them. Code: `auth.js`, `secrets-store.js`, `boards-config.js`, `boards-bots-routes.js` (mounted by one
+line in `server.js`). Tests: `test/auth.test.js`, `test/secrets-store.test.js`, `test/boards-config.test.js`.
+
+| Piece | Rule |
+|---|---|
+| Gated routes | `/api/auth/*`, `/api/boards[/...]`, `/api/bots[/...]`, `/api/pages/refresh-ops` (not `/api/pages`) |
+| Owner token | `<state>/secrets/owner-token`, 256-bit, made on first use. Print it on the box with `node scripts/owner-token.js` (`--rotate` replaces it and ends every login). It is a credential: never paste it in a chat or a commit |
+| Login | `POST /api/auth/login {token}` (constant-time compare) sets `ghosty_auth=<id>.<hmac>; HttpOnly; SameSite=Strict; Path=/; Max-Age=30d` (+ `Secure` when `PUBLIC_URL` is https). Sessions live in `<state>/auth-sessions.json` keyed by sha256 of the id, so the file holds no usable cookie |
+| Rate limit | 5 wrong tokens per client per 10 minutes, then 429 until the window passes. The client is the socket peer, or `X-Forwarded-For` only when the peer is loopback (Tailscale Serve) |
+| Writes (CSRF) | an `Origin` whose host equals `Host` (a missing or `null` Origin is refused, unlike `originOk()`), plus `X-Ghosty-CSRF` equal to the session's value from `GET /api/auth/me` |
+| Secrets folder | `<state>/secrets/` 0700, files 0600, written atomically 0600 from creation, no symlinks. A wider mode turns every gated route into 503 with the `chmod` to run; nothing reads a secret meanwhile |
+| Redaction | every gated answer goes through `redact()`: stored values (longest first) and token shapes (`gh[pousr]_`, `github_pat_`, `sk-`, `xox?-`, `AKIA`, `Bearer/Basic/token <value>`) become `[redacted]` |
+| Config | `<state>/boards.json`, `<state>/bots.json` (real, never committed); `config/*.example.json` (fake, tests only). A missing file is an empty valid config. Validation names the field (`boards.json: boards.2.repo: must be owner/name`). A field named like a secret or a token-shaped value is refused: secrets go in `<state>/secrets/` and are referenced with `secretRef "<file>:<entry>"` |
+| Bot types | `native`, `local` (agent CLI on this box), `remote-cli` (OpenClaw over `ssh`, one dedicated remote agent per bot, never `main`), `webhook` (`secretRef`, `replyChannel` `http-callback` or `github-issue-comments`) |
+| Bot reply callback (Phase 4B) | server-to-server, so it uses a per-bot callback token, not the cookie + CSRF. The service stays tailnet-only (see Security): a cloud bot that cannot reach it replies through `github-issue-comments` |
+
 ## Security
 
-- No user authentication: every client allowed to reach the endpoint can read and control sessions as the service user.
+- No user authentication: every client allowed to reach the endpoint can read and control sessions as the service user. Exception: the Boards, Bots and Pages routes need the owner login (section above).
 - Bind explicitly and restrict tailnet grants/ACLs. Never publish the service with Funnel or a public tunnel/proxy.
 - Keep Origin checks, exact tmux targets, body/input validation and reporter tokens intact; none replaces the network gate.
 - Optional providers can receive data: ntfy receives alert content; AI review can receive session text; Langfuse evaluation can store closing text. Configure and assess these separately.

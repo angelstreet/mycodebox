@@ -19,3 +19,9 @@ desktop/dist/
 design/quota-sheet-mockup.html
 design/quota-sheet-mockup-fake.html
 design/quota-sheet-compact-mockup.html
+
+# Boards, Bots and Pages: real configs and secrets live in the state dir, never in this public repo
+secrets/
+auth-sessions.json
+boards.json
+bots.json
