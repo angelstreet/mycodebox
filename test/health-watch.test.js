@@ -1,7 +1,7 @@
 // Pure parts of scripts/health-watch.js: thresholds, owner resolution, scratch eligibility, worktree class, debounce, event shape.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTmp, readInodes, DEFAULT_CONFIG, evalLoad, evaluate, findRunaways, resolveOwner, ownerLabel, scratchEligible, classifyWorktree, shouldWake, buildEvent, isStuckNodeTest, parsePs, scanWorktrees, worktreeIsLive, worktreeReport, runOptionalFixes, stripDeletedSuffix, readProcCwds, readProcFds, mergeTarget, parseWorktreePorcelain, configRepos, configRoots, readCpuPressure300 } from '../scripts/health-watch.js';
+import { cleanTmp, tmpCleanRoots, readInodes, DEFAULT_CONFIG, evalLoad, evaluate, findRunaways, resolveOwner, ownerLabel, scratchEligible, classifyWorktree, shouldWake, buildEvent, isStuckNodeTest, parsePs, scanWorktrees, worktreeIsLive, worktreeReport, runOptionalFixes, stripDeletedSuffix, readProcCwds, readProcFds, mergeTarget, parseWorktreePorcelain, configRepos, configRoots, readCpuPressure300 } from '../scripts/health-watch.js';
 
 const cfg = DEFAULT_CONFIG;
 const base = { diskPct: 50, diskFreeGB: 30, load1: 0.5, load5: 0.5, cores: 6, ramAvailPct: 50, runaways: [], stuck: [], defunct: 0 };
@@ -260,7 +260,6 @@ import { mkdirSync, writeFileSync, symlinkSync, utimesSync, existsSync, readdirS
 import { fileURLToPath } from 'node:url';
 import { TMP_MARK, makeTmp, makeTmpAsync } from '../scripts/tmp-mark.js';
 import { PREFIX } from '../scripts/test-dashboard.js';
-import { homedir } from 'node:os';
 import { basename, join, relative } from 'node:path';
 
 // Every file under test/ and scripts/, sub-folders too, that makes a temp folder some other way than tmp-mark.js. The node call is
@@ -313,8 +312,22 @@ test('a new test folder cannot be missed: the other ways to make one are refused
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('tmpCleanRoots: the system temp dir, plus home when it is a different real directory', () => {
+  const tmp = makeTmp('roots-tmp-'), home = makeTmp('roots-home-');
+  try {
+    assert.deepEqual(tmpCleanRoots({ home, tmp }), [tmp, home]);
+    assert.deepEqual(tmpCleanRoots({ home: tmp, tmp }), [tmp]);
+    assert.deepEqual(tmpCleanRoots({ home: '/', tmp }), [tmp]);
+    assert.deepEqual(tmpCleanRoots({ home: '', tmp }), [tmp]);
+    assert.deepEqual(tmpCleanRoots({ tmp }), [tmp]);
+    // a symlink to the temp dir is the same directory: do not sweep it twice
+    const link = join(tmp, 'home-link'); symlinkSync(tmp, link);
+    assert.deepEqual(tmpCleanRoots({ home: link, tmp }), [tmp]);
+  } finally { rmSync(tmp, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
+});
+
 test('cleanTmp: removes only old, own, marked real dirs; never follows symlinks; bounded', () => {
-  const root = makeTmp('tmpclean-test-', homedir());
+  const root = makeTmp('tmpclean-test-');
   try {
     const now = Date.now(), old = new Date(now - 3 * 3600e3), fresh = new Date(now - 600e3);
     const mk = (name, t) => { const p = join(root, name); mkdirSync(join(p, 'sub'), { recursive: true }); writeFileSync(join(p, 'sub', 'f'), 'x'); utimesSync(p, t, t); return p; };

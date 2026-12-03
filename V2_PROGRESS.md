@@ -98,7 +98,7 @@ Extra hardening merged: v2/test-history-race `c0740e1`, v2/tmp-autoclean `91cc56
 | Ledger | `scripts/v2-ledger.js`: normalized ledger over the integration lane, manager runs and game-dispatch (`scripts/v2-score.js` already scores the V2 task store and stays) | DONE |
 | Metrics | per model / runtime / source: attempts, verified completions and rate, cost per verified completion, median/p90 latency, rework; `--json`, `--since`, `--by`, `--state-dir`; read-only, missing sources skipped | DONE |
 | Doc | `docs/v2/SCORING.md` "Round 14": record schema, per-source "verified" definitions, how the router reads `--json` (minimum samples, proposals only) | DONE |
-| Test | `test/v2-ledger.test.js` with synthetic fixtures under the home directory | DONE |
+| Test | `test/v2-ledger.test.js` with synthetic fixtures in a temp directory | DONE |
 | Later | A manager proposal job reading `--json` (reviewer evidence and MiniMax cost: see Round 14b) | OPEN |
 
 ## Round 14b (2026-10-19): recorded attribution

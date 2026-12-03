@@ -4,7 +4,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
@@ -14,7 +13,7 @@ import { makeTmp } from '../scripts/tmp-mark.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const CLIENT = path.join(ROOT, 'scripts', 'vpt-lease');
-const tmp = makeTmp('vpt-lease-noeq-', os.homedir());
+const tmp = makeTmp('vpt-lease-noeq-');
 const home = path.join(tmp, 'home'), bin = path.join(tmp, 'bin');
 let server, base;
 

@@ -1,19 +1,17 @@
 // Review fixes 16-18, 25: routing.history switch, unknown cost stays unknown, protected CI/deploy globs,
-// opsToManager, shadow log rotation, security_reviewer validation. Fake data; temp dirs under the home directory.
+// opsToManager, shadow log rotation, security_reviewer validation. Fake data.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { homedir } from 'node:os';
-import { makeTmp } from '../scripts/tmp-mark.js';
+import { tmp } from './helpers-tmp.js';
 
-const dir = makeTmp('fixscore-', homedir());
+const dir = tmp('fixscore-');
 process.env.GHOSTY_STATE_DIR = dir;
 const { validatePolicy, policyWarnings, checkAction, loadPolicy } = await import('../orchestration/policy.js');
 const { summarize } = await import('../scripts/v2-ledger.js');
 const { attribute } = await import('../usage-window.js');
 const { createRoutingShadow } = await import('../routing-shadow.js');
-test.after(() => rmSync(dir, { recursive: true, force: true }));
 
 const BASE = { schema_version: 1, project_id: 'p', test_command: ['npm', 'test'], allowlists: { commands: [['npm', 'test']], paths: ['src'] }, approval_policy: { requires: [] } };
 
@@ -57,7 +55,7 @@ test('attribute: an unpriced row makes cost unknown, not a partial sum', () => {
 });
 
 test('routing shadow log rotates at maxBytes', () => {
-  const sd = makeTmp('fixscore-sh-', homedir());
+  const sd = tmp('fixscore-sh-');
   try {
     const s = createRoutingShadow({ stateDir: sd, home: sd, maxBytes: 300 });
     for (let i = 0; i < 6; i++) s.note({ task_id: `t${i}`, entry: { id: 'a:b', model: 'b', runtime: 'a' } });
