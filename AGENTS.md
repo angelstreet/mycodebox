@@ -109,6 +109,12 @@ Never hand the owner commands to run; run them yourself, or ask only about a har
   every prompt and refuses a start from a session that was not started with `-K` (`CBSESSION_PARENT` / `CBSESSION_WORKERS_OK`;
   `-A` automation is exempt).
 - Node 20+, ES modules, one runtime dependency (`ws`). No build step: `server.js` serves `public/` as is.
+- **A 3D model is made with Forma, never with Blender Python** (owner, 2026-12-03). The skill is `vpt-3d`
+  (`~/virtualpytest/docs/agent/skills/vpt-3d/SKILL.md`), the one entry point is
+  `~/virtualpytest/scripts/agent/forma3d.sh` and the MCP server `forma` (`eval`, `inspect`, `tx`, `export`) is
+  registered for the VirtualPyTest project. Blender costs about 1.3 s per cold evaluation and ~300 k LLM tokens per
+  part. A model is a `.forma` script plus the exported file, evaluated strict (`WT=ok`, `NM=0`). Forma is
+  GPL-3.0-or-later: fine for an internal model, a copyleft question when it ships inside a closed-source product.
 - Before `integrate request`, run only the tests you touched, by file: `npm test -- test/a.test.js test/b.test.js` (the test
   files you added or changed and those that cover the behaviour you changed); they must pass. The wider changed-only run is
   the integration lane's: for mycodebox it runs right after the deploy (ship first, test after, owner 2026-11-30: a red run
