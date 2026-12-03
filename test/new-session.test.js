@@ -29,11 +29,11 @@ test('launch args carry the model per CLI and read the prompt from a file', () =
   assert.throws(() => launchArgs('claude', { model: 'opus; rm -rf ~' }), /invalid model/);
 });
 
-test('OpenRouter exposes five free and three paid coding models and rejects anything else', () => {
-  assert.equal(OPENROUTER_FREE_MODELS.length, 5);
+test('OpenRouter exposes four free and three paid coding models and rejects anything else', () => {
+  assert.equal(OPENROUTER_FREE_MODELS.length, 4);
   assert.equal(OPENROUTER_PAID_MODELS.length, 3);
-  assert.equal(OPENROUTER_MODELS.length, 8);
-  assert.deepEqual(OPENROUTER_FREE_MODELS, ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free', 'perplexity/pplx-decider-latest:free']);
+  assert.equal(OPENROUTER_MODELS.length, 7);
+  assert.deepEqual(OPENROUTER_FREE_MODELS, ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free']);
   assert.ok(OPENROUTER_PAID_MODELS.includes('deepseek/deepseek-v4.1-flash'));
   assert.ok(OPENROUTER_PAID_MODELS.includes('z-ai/glm-5.3-flash'));
   assert.ok(OPENROUTER_PAID_MODELS.includes('moonshotai/kimi-k2.6'));
