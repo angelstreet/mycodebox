@@ -33,7 +33,7 @@ const dirtyGit = async (cwd, args) => {
   if (args[0] === 'rev-parse') return 'feat-x\n';
   return args[0] === 'status' ? ' M src/x.js\n' : '';
 };
-const merged = [{ id: 'int-1', repo: 'mycodebox', branch: 'feat/x', files: ['server.js'], subjects: ['feat: x'] }];
+const merged = [{ id: 'int-1', repo: 'virtualpytest', branch: 'feat/x', files: ['backend/a.py'], subjects: ['feat: x'] }];   // a release note is owed by VirtualPyTest only (owner 2026-12-03)
 const mergedUi = [{ id: 'int-2', repo: 'mycodebox', branch: 'feat/y', files: ['public/app.js', 'docs/RELEASE-NOTES.md'], subjects: ['feat: add a button'],
   patch: '+  const el = document.createElement("button"); el.onclick = () => save();', mergedAt: '2026-01-10T10:00:00Z', deployedAt: '2026-01-10T10:05:00Z' }];
 const gateIn = (dir, now, extra) => createGoalGate({ stateDir: dir, now, goalOf: async () => 'make the thing work', log: quiet, ...extra });

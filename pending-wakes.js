@@ -13,6 +13,8 @@
 //       integration result came only with the timeout). whyNot(session) -> short text, logged once per wake when the sweep holds it back.
 //       refresh(wake) -> text: the text as it should read now, asked right before typing (suggestion 5, 2026-11-30: a wake kept across a
 //       restart said "has NOT loaded the merged code" while the dashboard already ran it). Fails or returns nothing: the kept text.
+//       drop(wake) -> reason or null, asked right before a kept wake is typed: a reason ends the wake as dropped (2026-12-03, owner: a lane
+//       result is never typed into a session that ended on STATUS: done in the meantime).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -22,7 +24,8 @@ export const DONE_KEEP = 2000;
 const BOOT_DELAY_MS = 5000;             // after a restart nothing fires sooner than this: sessions are listed again by then
 
 export function createPendingWakes({ file = null, now = () => Date.now(), setTimer = setTimeout, clearTimer = clearTimeout, timeoutMs = DEFAULT_TIMEOUT_MS,
-  canSend = () => false, canForce = () => false, canSoon = () => false, soonMs = 60_000, whyNot = () => '', exists = () => true, send = async () => {}, refresh = async (e) => e.text, log = () => {} } = {}) {
+  canSend = () => false, canForce = () => false, canSoon = () => false, soonMs = 60_000, whyNot = () => '', exists = () => true, send = async () => {}, refresh = async (e) => e.text, log = () => {},
+  drop = async () => null } = {}) {
   let pending = [];     // { session, key, text, by, at, due, attempts }
   let done = [];        // keys delivered or dropped, newest last
   const timers = new Map();   // key -> timer
@@ -60,6 +63,9 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
       if (!(await exists(e.session))) { finish(e, 'session_gone'); return false; }
       if (!(await check(e.session))) return false;
       if (!pending.includes(e)) return false;   // delivered or cleared while we looked
+      // asked right before typing: a reason drops the wake (owner 2026-12-03: a lane result for a session that ended on STATUS: done since)
+      const why = await drop(e).catch(() => null);
+      if (why) { finish(e, 'dropped'); log({ type: 'pending_wake_drop_reason', session: e.session, key: e.key, why: String(why).slice(0, 160) }); return false; }
       let text = e.text;
       try { text = (await refresh(e)) || e.text; } catch (err) { log({ type: 'pending_wake_refresh_failed', key: e.key, error: String(err?.message || err).slice(0, 160) }); }
       if (text !== (e.sent || e.text)) { e.sent = text; save(); }   // a restart in mid-send reports THIS text delivered (tester-3eb945285b)
@@ -91,7 +97,7 @@ export function createPendingWakes({ file = null, now = () => Date.now(), setTim
     // the session stopped: deliver its pending wakes in order, each only if it can still be typed
     async onStop(session) {
       let n = 0;
-      for (const e of pending.filter((x) => x.session === session)) { if (!(await deliver(e, false))) break; n++; }
+      for (const e of pending.filter((x) => x.session === session)) { const went = await deliver(e, false); if (!went && pending.includes(e)) break; n++; }   // a dropped wake is not a stop
       return n;
     },
     // every session with a kept wake that is stopped right now gets it (a turn-end event lost to a restart or a hook failure must not leave the result waiting for the 5 min timer: 2026-11-26, a deploy's own restart ate the stop)
