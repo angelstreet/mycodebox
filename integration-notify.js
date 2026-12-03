@@ -19,6 +19,11 @@ export const isFinal = (state) => FINAL_STATES.includes(state);
 // returned, deploy_failed, merged_ci_red and cancelled all need the owner.
 // merged_ci_superseded needs nobody: the commit is on the target and CI runs on the newer tip. It waits for the digest too.
 export const QUIET_STATES = ['merged', 'deployed', 'merged_ci_superseded'];
+// Info-only for a manager session that is the requester (owner 2026-12-03, wake noise): a merged / deployed / marked-landed line typed into the
+// manager's own box woke it for nothing (12 of 15 `lane` wakes on 2026-12-03). It reads it from the digest / the next sweep. Anything that needs
+// a decision (returned, CI red, deploy failed, conflicts, approvals) is still typed.
+export const INFO_ONLY_FOR_MANAGER = ['merged', 'deployed'];
+export const isInfoOnlyForManager = (state) => INFO_ONLY_FOR_MANAGER.includes(String(state || ''));
 export const isQuietState = (state) => QUIET_STATES.includes(String(state || ''));
 // A session that already ended its turn on `STATUS: done`. st: the status entry of a session ({ stall: { closing, excerpt } }).
 // Owner 2026-12-03: a routine lane result (merged, deployed) and the restart-done notice never wake such a session again (a one-line
@@ -213,7 +218,7 @@ export const SESSION_OWNED_STATES = ['returned', 'returned_after_deploy', 'merge
 // defer: (session, request, text) => bool; keeps the wake for the next stop of a session that is not stopped / not listed now (pending-wakes.js).
 //   When it takes the wake, afterSend runs at once (the own-job watch is not needed: the pending wake owns the delivery).
 // quiet: the server decides which states are quiet (manager.json integrationDigest, default on).
-export function createIntegrationNotify({ liveTruth = async () => null, dashboardLoad = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, settled = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
+export function createIntegrationNotify({ liveTruth = async () => null, dashboardLoad = async () => null, status = () => undefined, isRemote = () => false, canSend = () => false, settled = () => false, isManager = () => false, send = async () => {}, feed = () => {}, digest = () => {}, quiet = () => false, managerEvent = async () => {}, onMerged = () => {}, afterSend = () => {}, defer = null, log = () => {} } = {}) {
   const done = new Set();   // `${id}:${state}`: a transition is told once per process
   return async function notify(request, event = {}) {
     try {
@@ -246,7 +251,10 @@ export function createIntegrationNotify({ liveTruth = async () => null, dashboar
       const tell = async (target) => {
         let sent = false, why = 'no session', kept = false;
         if (request.state === 'cancelled') why = request.outcome === 'superseded' ? `cancelled (superseded: merged through ${request.supersededBy})` : 'cancelled (the session asked for it)';
-        else if (target) {
+        else if (target && isManager(target) && isInfoOnlyForManager(request.state)) {
+          why = 'manager session (info only: digest and the next sweep, no wake)';
+          try { afterSend(target, request); } catch { /* best effort */ }
+        } else if (target) {
           if (isRemote(target)) why = 'remote session (feed and manager only)';
           else if (isQuietState(request.state) && settled(status(target))) why = 'session already ended on STATUS: done';
           else {

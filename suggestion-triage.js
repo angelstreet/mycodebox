@@ -155,7 +155,7 @@ export function decide(items, verdicts) {
 }
 
 // Pure. The message the session gets at once: what is approved, what is not, what went to the owner (not waited on), and how to finish.
-export function sessionMessage(decisions, { round = '' } = {}) {
+export function sessionMessage(decisions, { round = '', fresh = '' } = {}) {
   const by = (d) => decisions.filter((x) => x.decision === d);
   const yes = by('yes'), no = by('no'), owner = by('owner'), manager = by('manager');
   const row = (x) => `${x.n}. ${x.text.slice(0, 70)}${x.why ? ` (${x.why.slice(0, 80)})` : ''}`;
@@ -164,9 +164,10 @@ export function sessionMessage(decisions, { round = '' } = {}) {
     no.length && `NO, do not build: ${no.map(row).join(' | ')}.`,
     owner.length && `With the owner, NOT for you: ${owner.map((x) => `${x.n}. ${x.text.slice(0, 60)}${x.floor ? ` [${x.floor}]` : ''}`).join(' | ')}. Do not wait for them and do not ask again: they are recorded as open owner items.`,
     manager.length && `With the manager (a technical call), NOT for you: ${manager.map((x) => `${x.n}. ${x.text.slice(0, 60)}`).join(' | ')}. Do not wait for them and do not ask again.`,
-    yes.length ? 'Build the YES items as a new round (your goal check follows), then end with your done line, Verification block and closing review.'
+    yes.length && fresh ? `The YES items are being built by a new, small session (${fresh}) because your context is large: do NOT build them yourself. Write your done line again now, with its Verification block, closing review and bugs field.`
+    : yes.length ? 'Build the YES items as a new round (your goal check follows), then end with your done line, Verification block and closing review.'
       : 'Nothing to build: write your done line again now, with its Verification block, closing review and bugs field.',
-    yes.length && round,
+    yes.length && !fresh && round,
   ].filter(Boolean).join(' ');
 }
 
@@ -214,7 +215,7 @@ export const askOpusOnAccounts = (prompt, { accounts, onLimit, ...opts } = {}) =
 // A session building an approved round has that round as its task. A model judging those items would read its own approval as the owner's request.
 const ROUND_TASK_RE = /^build the approved improvement suggestions\b/i;
 
-export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, askPlain = null, onReconsidered = () => {}, onRecalled = () => {}, onApproved = () => {}, tester = () => false, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
+export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, askSecond = null, askPlain = null, onReconsidered = () => {}, onRecalled = () => {}, onApproved = () => {}, tester = () => false, bigContext = async () => false, fresh = null, send, apply, ownerItems = () => {}, managerItems = () => {}, goalOf = () => '', mode = () => 'live', logEvent = () => {}, retryMs = 30 * 60000, now = Date.now, log = console } = {}) {
   const askedTask = async (s) => { const g = String((await goalOf(s)) || ''); return ROUND_TASK_RE.test(g) ? '' : g; };
   const running = new Map();   // session -> promise (one triage at a time per session)
   const record = (e) => {
@@ -258,12 +259,21 @@ export function createSuggestionTriage({ stateDir, ledger, ask = claudeOpus, ask
     if (!decisions.length) return { skipped: true };
     for (const d of decisions) record({ session: name, n: d.n, text: d.text.slice(0, 200), verdict: d.decision, opus: d.opus, proposed: d.proposed, why: d.why, ...(d.fable ? { fable: d.fable, ...(d.who ? { who: d.who } : {}), ...(d.opusWhy ? { opusWhy: d.opusWhy } : {}), ...(d.fableWhy ? { fableWhy: d.fableWhy } : {}) } : {}), ...(d.floor ? { floor: d.floor, floorRule: d.floorRule, floorWords: d.floorWords } : {}), source: 'opus', ...(r.account ? { account: r.account } : {}) });
     logEvent({ type: 'suggestion-triage', session: name, decisions: decisions.map((d) => `${d.n}:${d.decision}`) });
-    const round = roundListText(await apply(name, decisions));
+    // Approved items of a session with a large context (or a review / design session) go to a new small session, never back into the old one
+    // (owner 2026-12-03: a 160k-context review session built 4 items and cost ~$10 after its review was done).
+    const yesItems = decisions.filter((d) => d.decision === 'yes' && !tester(name));
+    let freshName = '';
+    if (yesItems.length && fresh) {
+      try {
+        if (await bigContext(name)) { const f = await fresh(name, yesItems); if (f?.name) { freshName = f.name; logEvent({ type: 'suggestion-fresh-session', session: name, fresh: f.name, items: yesItems.map((d) => d.n) }); } }
+      } catch (e) { log.error?.('[triage] fresh session', e.message); }
+    }
+    const round = roundListText(await apply(name, decisions, { skipRound: !!freshName }));
     const owner = decisions.filter((d) => d.decision === 'owner');
     if (owner.length) { try { ownerItems(name, owner.map((d) => ownerRow(name, d)), owner); } catch (e) { log.error?.('[triage] owner items', e.message); } }
     const mgr = decisions.filter((d) => d.decision === 'manager');
     if (mgr.length) { try { managerItems(name, mgr); } catch (e) { log.error?.('[triage] manager items', e.message); } }
-    try { await send(name, tester(name) ? testerTriageMessage(decisions) : sessionMessage(decisions, { round })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
+    try { await send(name, tester(name) ? testerTriageMessage(decisions) : sessionMessage(decisions, { round, fresh: freshName })); } catch (e) { log.error?.('[triage] send', e.message); logEvent({ type: 'suggestion-triage-send-failed', session: name, error: e.message }); }
     return { decisions };
   }
   // Start a triage for the session's open items (deduplicated while one runs). -> the promise

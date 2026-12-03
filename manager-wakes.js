@@ -233,6 +233,14 @@ export async function loadPrices(file = DEFAULT_PRICES_FILE) {
   try { return JSON.parse(await readFile(file, 'utf8')); } catch { return null; }
 }
 
+// A manager relaunched in its own tmux session is "<name>-restart" / "-sonnet" / "-opus" / "-fable" / "-minimax" / "-standby" (+ optional number).
+// Any other "<name>-<word>" is a worker session named after its task (manager-thin-wake-review, manager-wake-noise ...: 2026-12-03 transcript
+// 4096f680 was listed as a manager wake because the old rule took every "<name>-" prefix).
+export const MANAGER_SUFFIX = /^-(restart|sonnet|opus|fable|minimax|standby|haiku|new|failover)(-?\d+)?$/;
+export function isManagerLabel(wantList) {
+  return (label) => typeof label === 'string' && wantList.some((w) => label === w || (label.startsWith(`${w}-`) && MANAGER_SUFFIX.test(label.slice(w.length))));
+}
+
 export async function managerSessionLabels(stateDir) {
   try {
     const j = JSON.parse(await readFile(join(stateDir, 'manager.json'), 'utf8'));
@@ -320,7 +328,7 @@ export async function findManagerTranscripts({ stateDir = stateDirDefault(), cla
   const wantList = labels || await managerSessionLabels(stateDir);
   // A relaunched or restarted manager runs in its own tmux session ("manager-restart", "manager-sonnet"): the ledger label is
   // that name, so match the configured names and their "<name>-<suffix>" variants, or its turns never reach the wakes log.
-  const want = { has: (label) => typeof label === 'string' && wantList.some((w) => label === w || label.startsWith(`${w}-`)) };
+  const want = { has: isManagerLabel(wantList) };
   const ids = new Set();
   const pairs = await foldFor(join(stateDir, 'usage-ledger.jsonl'), LEDGER_FOLD)().catch(() => null);
   if (pairs) for (const p of pairs) { const i = p.indexOf('\t'); if (want.has(p.slice(0, i))) ids.add(p.slice(i + 1)); }
