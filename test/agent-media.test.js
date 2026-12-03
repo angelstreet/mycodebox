@@ -1,40 +1,56 @@
-// A text-only agent reads no picture: its attach and voice controls are hidden, in the New session dialog and
-// in the send dock, and a dropped or pasted file is ignored (owner, 2026-12-03).
+// A text-only model reads no picture: its attach and voice controls are hidden, in the New session dialog and
+// in the send dock, and a dropped or pasted file is ignored (owner, 2026-12-03). OpenCode runs models with
+// different abilities, so the choice is per model, not per agent.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { isTextOnlyAgent, allTextOnly, TEXT_ONLY_AGENTS } from '../public/agent-media.js';
+import { isTextOnlyModel, modelName, allTextOnly, TEXT_ONLY_MODELS } from '../public/agent-media.js';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 
-test('OpenCode is text-only; every other agent can take a picture', () => {
-  assert.deepEqual([...TEXT_ONLY_AGENTS], ['opencode']);
-  assert.equal(isTextOnlyAgent('opencode'), true);
-  for (const a of ['claude', 'codex', 'minimax', 'bash', '']) assert.equal(isTextOnlyAgent(a), false, a);
-  assert.equal(isTextOnlyAgent(undefined), false);
+test('the config id and the resolved provider id normalize to the same bare model name', () => {
+  assert.equal(modelName('deepseek/deepseek-v4.1-flash:free'), 'deepseek-v4.1-flash');
+  assert.equal(modelName('opencode/deepseek-v4.1-flash-free'), 'deepseek-v4.1-flash');
+  assert.equal(modelName('openrouter/z-ai/glm-5.3-flash:free'), 'glm-5.3-flash');
+  assert.equal(modelName(undefined), '');
+});
+
+test('OpenCode vision models read a picture; only its text-only models do not', () => {
+  // the five models the picker offers are all vision
+  for (const m of ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'nvidia/nemotron-3.5-super-vl:free']) {
+    assert.equal(isTextOnlyModel('opencode', m), false, m);
+    assert.equal(isTextOnlyModel('opencode', m.replace(':free', '-free')), false, m);
+  }
+  assert.deepEqual([...TEXT_ONLY_MODELS], ['glm-5.3', 'nemotron-3.5-lightning']);
+  assert.equal(isTextOnlyModel('opencode', 'z-ai/glm-5.3'), true);
+  assert.equal(isTextOnlyModel('opencode', 'openrouter/nvidia/nemotron-3.5-lightning'), true);
+  // every other agent keeps its picture controls
+  for (const a of ['claude', 'codex', 'minimax', 'bash', '']) assert.equal(isTextOnlyModel(a, 'glm-5.3'), false, a);
+  assert.equal(isTextOnlyModel(undefined, undefined), false);
 });
 
 test('allTextOnly: true only when there is at least one target and none of them reads a picture', () => {
-  assert.equal(allTextOnly(['opencode']), true);
-  assert.equal(allTextOnly(['opencode', 'opencode']), true);
-  assert.equal(allTextOnly('opencode'), true);
-  assert.equal(allTextOnly(['opencode', 'claude']), false);
-  assert.equal(allTextOnly(['claude']), false);
+  assert.equal(allTextOnly([['opencode', 'z-ai/glm-5.3']]), true);
+  assert.equal(allTextOnly([['opencode', 'z-ai/glm-5.3'], ['opencode', 'openrouter/nvidia/nemotron-3.5-lightning']]), true);
+  assert.equal(allTextOnly([['opencode', 'deepseek/deepseek-v4.1-flash:free']]), false);
+  assert.equal(allTextOnly([['opencode', 'z-ai/glm-5.3'], ['opencode', 'deepseek/deepseek-v4.1-flash:free']]), false);
+  assert.equal(allTextOnly([['claude', 'sonnet']]), false);
   assert.equal(allTextOnly([]), false, 'no target yet keeps the controls');
   assert.equal(allTextOnly(undefined), false);
 });
 
 test('the dock hides voice and attach for a text-only target and ignores drop and paste', () => {
-  assert.match(app, /const noMedia = allTextOnly\(tg\.map\(\(name\) => agentOf\(name\)\)\)/);
+  assert.match(app, /const noMedia = allTextOnly\(tg\.map\(\(name\) => \[agentOf\(name\), state\.status\[name\]\?\.model\]\)\)/);
   assert.match(app, /els\.micBtn\.classList\.toggle\('hidden', noMedia\)/);
   assert.match(app, /els\.attachBtn\.classList\.toggle\('hidden', noMedia\)/);
-  assert.match(app, /const dockRefusesMedia = \(\) => allTextOnly\(dockTargets\(\)\.map\(\(name\) => agentOf\(name\)\)\)/);
+  assert.match(app, /const dockRefusesMedia = \(\) => allTextOnly\(dockTargets\(\)\.map\(\(name\) => \[agentOf\(name\), state\.status\[name\]\?\.model\]\)\)/);
   assert.match(app, /async function attachImages\(files\) \{\n  if \(dockRefusesMedia\(\)\) return;/);
 });
 
-test('the New session dialog hides the attach control and refuses drop / paste for a text-only agent', () => {
+test('the New session dialog hides the attach control and refuses drop / paste for a text-only model', () => {
   assert.match(app, /const drawMedia = \(\) => \{/);
+  assert.match(app, /const off = isTextOnlyModel\(agent, models\[agent\]\);/);
   assert.match(app, /clip\.classList\.toggle\('hidden', off\)/);
-  assert.match(app, /const attach = async \(files\) => \{\n      if \(isTextOnlyAgent\(agent\)\) return;/);
-  assert.match(app, /if \(isTextOnlyAgent\(agent\)\) return; const fs = Array\.from\(e\.clipboardData\?\.files/);
+  assert.match(app, /const attach = async \(files\) => \{\n      if \(isTextOnlyModel\(agent, models\[agent\]\)\) return;/);
+  assert.match(app, /if \(isTextOnlyModel\(agent, models\[agent\]\)\) return; const fs = Array\.from\(e\.clipboardData\?\.files/);
 });

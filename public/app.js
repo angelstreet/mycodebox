@@ -29,7 +29,7 @@ import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
-import { isTextOnlyAgent, allTextOnly } from '/agent-media.js';
+import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
 import { renderMd } from '/md.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
@@ -5500,7 +5500,7 @@ function syncDock() {
   const n = state.active;
   for (const s of Array.from(dock.sel)) if (!state.status[s]) dock.sel.delete(s);
   const tg = dockTargets();
-  const noMedia = allTextOnly(tg.map((name) => agentOf(name)));   // a text-only target (OpenCode) reads a picture in no model: hide voice and attach
+  const noMedia = allTextOnly(tg.map((name) => [agentOf(name), state.status[name]?.model]));   // a text-only model (OpenCode glm-5.3, nemotron-3.5-lightning) reads no picture: hide voice and attach
   els.micBtn.classList.toggle('hidden', noMedia);
   els.attachBtn.classList.toggle('hidden', noMedia);
   els.sendInput.disabled = !state.sessions.length;
@@ -5837,7 +5837,7 @@ function openNewSession() {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   let priority = PRIORITIES.includes(last.priority) ? last.priority : DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
-  let freeOnly = true;   // model chip list: free models only until the box is unchecked
+  let freeOnly = false;   // model chip list: every model until the free box is ticked
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
   // an unfinished draft survives a mistaken close: restore the last incomplete create
@@ -5855,7 +5855,7 @@ function openNewSession() {
       <div class="nsrow"><div class="seg" id="nsAgent">${NEW_AGENTS.map((a) => `<button data-a="${a}" class="${a === agent ? 'on' : ''} ${a}">${a}</button>`).join('')}</div>
         <button type="button" class="nsprio" id="nsPrio"></button></div>
       <div class="seg nsmodel" id="nsModel"></div>
-      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox" checked> free models only</label>
+      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
       <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
       <div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
@@ -5900,9 +5900,9 @@ function openNewSession() {
       const name = id.includes('/') ? id.slice(id.indexOf('/') + 1).split('-').slice(0, 2).join('-') : id;
       return escapeHtml(free ? `${name}-free` : name).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>');
     };
-    const currentModels = () => {   // the model chip list honoring the free-only toggle
+    const currentModels = () => {   // the model chip list honoring the free toggle: ticked, free models only; unticked, every model
       const c = catalog[agent] || { models: [] };
-      return agent === 'opencode' ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
+      return agent === 'opencode' && freeOnly ? c.models.filter((m) => m.endsWith(':free')) : c.models;
     };
     const drawModels = () => {
       const list = currentModels();
@@ -5964,9 +5964,9 @@ function openNewSession() {
       freeBox.checked = freeOnly;
     };
     freeBox.onchange = () => { freeOnly = freeBox.checked; drawModels(); saveDraft(); };
-    // A text-only agent (OpenCode) cannot read a picture: hide the attach control and refuse drop / paste.
+    // A text-only model (OpenCode glm-5.3, nemotron-3.5-lightning) cannot read a picture: hide the attach control and refuse drop / paste.
     const drawMedia = () => {
-      const off = isTextOnlyAgent(agent);
+      const off = isTextOnlyModel(agent, models[agent]);
       clip.classList.toggle('hidden', off);
       if (!(agent === 'claude' && cloud)) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
     };
@@ -5980,10 +5980,10 @@ function openNewSession() {
       drawMedia();
       drawModels(); suggest(); saveDraft();
     };
-    modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); saveDraft(); } };
+    modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); drawMedia(); saveDraft(); } };
     // attachments: picked, pasted or dropped files are uploaded to the codebox and added to the prompt as @path
     const attach = async (files) => {
-      if (isTextOnlyAgent(agent)) return;   // a text-only agent reads no picture
+      if (isTextOnlyModel(agent, models[agent])) return;   // a text-only model reads no picture
       const fs = Array.from(files || []).filter(uploadType);
       if (!fs.length) { toast(UPLOAD_HINT); return; }
       clip.classList.add('busy'); uploading++;
@@ -5999,10 +5999,10 @@ function openNewSession() {
     };
     clip.onclick = () => body.querySelector('#nsFile').click();
     body.querySelector('#nsFile').onchange = (e) => { attach(e.target.files); e.target.value = ''; };
-    promptIn.addEventListener('paste', (e) => { if (isTextOnlyAgent(agent)) return; const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); attach(fs); } });
+    promptIn.addEventListener('paste', (e) => { if (isTextOnlyModel(agent, models[agent])) return; const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); attach(fs); } });
     const drop = body.querySelector('#nsDrop');
     for (const t of ['dragover', 'dragleave', 'drop']) drop.addEventListener(t, (e) => {
-      if (isTextOnlyAgent(agent)) return;
+      if (isTextOnlyModel(agent, models[agent])) return;
       if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
       e.preventDefault(); e.stopPropagation();   // the dock's page-wide drop handler must not take it
       drop.classList.toggle('over', t === 'dragover');
@@ -6087,7 +6087,7 @@ function openNewSession() {
     drawMedia();
     drawModels();
     suggest();
-    fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); } }).catch(() => {});
+    fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); drawMedia(); } }).catch(() => {});
     dirs = cachedDirs();                        // instant when this browser has seen the list before
     loadLayout().then(drawDirs);                // stars set on another device
     // last project (when it is still a main checkout), else virtualpytest
@@ -6599,7 +6599,7 @@ els.sendInput.oninput = (e) => {
 // ----- image attach: button, paste or drop -> /api/upload (saved on the codebox) -> "@path" added to the message -----
 // uploadOne (in /upload.js) handles transient-error retry + timeout; see that
 // file for the contract and the unit tests.
-const dockRefusesMedia = () => allTextOnly(dockTargets().map((name) => agentOf(name)));   // a text-only target reads no picture
+const dockRefusesMedia = () => allTextOnly(dockTargets().map((name) => [agentOf(name), state.status[name]?.model]));   // a text-only model reads no picture
 async function attachImages(files) {
   if (dockRefusesMedia()) return;
   // Re-entrancy guard: the file input is separate from the attach button, so a second pick
