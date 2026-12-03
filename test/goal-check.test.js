@@ -247,3 +247,15 @@ test('a `Reopens task:` line is followed only while that task is reopened', () =
   const off = createGoalStore({ stateDir: tmp('goals-reopen-off-'), newTask: () => 'T-261130-bbbbbb', taskIds: () => false, isReopened: () => true });
   assert.equal(off.capture('a', brief('T-261130-aaaaaa')).task, undefined, 'taskIds off: no id at all');
 });
+
+// suggestion 6: a session that starts from another session's closing text took its three result rows as its own "Done when" lines,
+// and the done check judged it against them. The rows of a Verification block answer the list; they never are the list.
+test('the numbered rows of a Verification block are results, not the Done-when list (suggestion 6)', () => {
+  const pasted = 'Submitted documentation only.\n\nVerification:\n\n1. pass — Number in filename and heading.\n2. pass — Links and task title updated.\n3. not checked — Link tests passed; merge pending.\n\nSTATUS: waiting: integration int-1a23c373eefff0979\n';
+  assert.deepEqual(taskPartsOf(pasted), [], 'a pasted closing text brings no list');
+  // a real brief still wins, and a Done-when block still wins over any other list
+  assert.deepEqual(taskPartsOf('Goal: ship the thing\nDone when:\n1. the file is numbered\n2. the links resolve\n'), ['the file is numbered', 'the links resolve']);
+  assert.deepEqual(taskPartsOf('Goal: ship the thing\n1. the file is numbered\n2. the links resolve\n'), ['the file is numbered', 'the links resolve']);
+  // a list that follows a Verification block, with a real list after it, uses the real one
+  assert.deepEqual(taskPartsOf('Verification:\n1. pass — a result\n2. pass — another result\n\n1. the real item\n2. the other real item\n'), ['the real item', 'the other real item']);
+});

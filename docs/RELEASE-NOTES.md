@@ -1630,3 +1630,5 @@ what changed and why it matters, ending with `· area: <area>`.
 
 - **The disk: 33 stale worktrees gone, 7.74 GB free (2026-12-03, suggestion 5)** — the lane never removed a merged worktree of the dashboard's own repository (it kept every one with the reason "is the live checkout"), so the pile grew to dozens of trees. That is fixed, and the reviewed prune plan removed the 33 worktrees it had left (all merged, clean, idle and unused; 29 local branches with them): the disk went from 84% to 79%. Doc: `docs/CODEBOX-STORAGE.md`, `docs/REFERENCE.md` · area: harness
 
+- **A session that starts from another session's closing text no longer takes its result rows as its own list (2026-12-03, suggestion 6)** — the done check judged a session against three "pass / not checked" rows that another session had written: the rows of a `Verification:` block are results, and they are no longer read as a task's "Done when" lines. A `Done when:` block still wins and a real numbered list elsewhere in the prompt is still read. Code: `goal-check.js`; test: `test/goal-check.test.js`; doc: `docs/REFERENCE.md` · area: harness
+

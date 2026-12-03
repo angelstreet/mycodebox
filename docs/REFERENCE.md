@@ -4098,6 +4098,11 @@ bug-2f32e7a7, bug-8fc8fc0d, bug-03ccc6a7, bug-80bdcdc1 · unverified: none · bu
   A whole list written on one line (`Done when: 1. a. 2. b. 3. c`, also `1)` / `(1)`) is stored as one item per number, so a tester passes or
   reopens each part (2026-11-30): only the next number in turn, in the first one's style, after punctuation, so `phase 2. Then` stays whole.
   Goals already stored keep their lines.
+  (c) The numbered rows of a **`Verification:`** block are results, not requirements: a session that started from another session's
+  closing text (its pasted `Verification:` rows and its `STATUS:` line) took three "pass / not checked" rows as its own "Done when"
+  lines, and the done check judged it against them (2026-12-03, suggestion 6). Such a list is skipped, as is any list whose rows are
+  all verdicts (`pass`, `fail`, `not checked`, `reopen`, `found-bug`). A `Done when:` block still wins, and a real numbered list
+  elsewhere in the prompt is still read. Code: `goal-check.js` (`listOf`, `verificationRows`). Test: `test/goal-check.test.js`.
   (c) `scripts/cbsession` copies the handover's `Goal:` and `Done when:` block into the prompt, wrapped text included (the Goal's whole paragraph, up to a blank line, heading, list or next `Label:` line; each numbered line with its indented continuation lines), and an explicit Goal is stored uncut up to 2000 characters; a brief with neither (and no `-g`) starts with a
   warning and the session is told to write both first. (d) The Mac hook sends the real first prompt (a content-list prompt counts; `<task-notification>`,
   `<system-reminder>` blocks do not) and its own `hook_sha`; `scripts/installed-copies-check.js` reports a Mac whose hook differs from the repo.
