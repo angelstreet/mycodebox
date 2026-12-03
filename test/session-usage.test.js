@@ -84,11 +84,22 @@ test('the status line starts jq once, and one field of an unexpected shape or an
 });
 
 test('the dock line shows context, session with subagents and cache', () => {
-  const html = dockUsageHtml({ context: { used: 174000, window: 200000, pct: 87 }, total: { tokens: 48200000, input: 1e5, output: 2e5, cacheRead: 46100000, cacheWrite: 1200000 }, subagents: { tokens: 12100000 }, cachePct: 97 });
+  const html = dockUsageHtml({ context: { used: 174000, window: 200000, pct: 87 }, total: { tokens: 47600000, input: 1e5, output: 2e5, cacheRead: 46100000, cacheWrite: 1200000 }, subagents: { tokens: 12100000 }, cachePct: 97 });
   const text = html.replace(/ title="[^"]*"/, '').replace(/<[^>]+>/g, '');
-  assert.match(text, /context 87% · 174k of 200k/);
-  assert.match(text, /session 48\.2M · subagents 12\.1M/);
+  assert.match(text, /context 174\/200k · 87%/);
+  assert.match(text, /session 47\.6M · subagents 12\.1M/);
   assert.match(text, /cache 97% · 46\.1M read/);
+  assert.match(text, /in 47\.4Mout 200k/);
+  assert.match(html, /dug critical/);
   assert.match(html, /dug high/);
   assert.equal(dockUsageHtml(null), '');
+});
+
+test('dock session colors share the sidebar thresholds and context uses capacity', () => {
+  for (const [tokens, level] of [[9999999, 'normal'], [10000000, 'high'], [50000000, 'critical']]) {
+    const html = dockUsageHtml({total:{tokens,input:tokens-1,output:1,cacheRead:0,cacheWrite:0},context:{used:60000,window:475000,pct:13}});
+    assert.ok(html.includes(`dug ${level}"><b>session`));
+    assert.ok(html.includes('context</b> 60/475k'));
+    assert.ok(html.includes('<b>out</b> 1'));
+  }
 });

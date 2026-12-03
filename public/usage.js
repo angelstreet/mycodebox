@@ -81,13 +81,15 @@ export function usageByLabel(summary, now = Date.now()) {
 // window, compact ("12.3M"), with the tooltip carrying today's split (input / output / cache read /
 // cache write) and the window total.
 // null when there is no figure to show: no usage summary yet, or the session never burned a token.
+export const tokenUsageLevel = (tokens) => tokens >= 50_000_000 ? 'critical' : tokens >= 10_000_000 ? 'high' : 'normal';
+
 export function sessionTokenChip(u) {
   if (!u) return null;
   const total = num(u.totalTokens);
   const today = num(u.todayTokens);
   const figure = total || today;
   if (!figure) return null;
-  const level = figure >= 50_000_000 ? 'critical' : figure >= 10_000_000 ? 'high' : 'normal';
+  const level = tokenUsageLevel(figure);
   const days = num(u.windowDays) || 14;
   const todayLine = !u.todayFresh
     ? 'today: unknown (the usage summary is from an earlier day)'
@@ -269,13 +271,22 @@ export function dockUsageHtml(u) {
   if (!u || !u.total?.tokens) return '';
   const part = (label, value, extra, cls = '') => `<span class="dug${cls}"><b>${label}</b> ${value}${extra ? `<span class="dux"> · ${extra}</span>` : ''}</span>`;
   const c = u.context, parts = [];
-  if (c) parts.push(c.pct != null ? part('context', `${c.pct}%`, `${fmtTok(c.used)} of ${fmtTok(c.window)}`, c.pct >= 85 ? ' high' : '') : part('context', fmtTok(c.used), ''));
+  if (c) {
+    const used = fmtTok(c.used), window = c.window ? fmtTok(c.window) : '';
+    const suffix = window.match(/[kMB]$/)?.[0];
+    const ratio = window ? `${suffix && used.endsWith(suffix) ? used.slice(0, -1) : used}/${window}` : used;
+    parts.push(part('context', ratio, c.pct != null ? `${c.pct}%` : '', c.pct >= 85 ? ' critical' : c.pct >= 70 ? ' high' : ''));
+  }
   const sub = u.subagents?.tokens;
-  parts.push(part('session', fmtTok(u.total.tokens), sub ? `subagents ${fmtTok(sub)}` : ''));
+  parts.push(part('session', fmtTok(u.total.tokens), sub ? `subagents ${fmtTok(sub)}` : '', ` ${tokenUsageLevel(u.total.tokens)}`));
+  parts.push(part('in', fmtTok(u.total.input + u.total.cacheRead + u.total.cacheWrite), ''));
+  parts.push(part('out', fmtTok(u.total.output), ''));
   if (u.cachePct != null) parts.push(part('cache', `${u.cachePct}%`, `${fmtTok(u.total.cacheRead)} read`));
   const tip = [
     c ? `context window: ${c.used.toLocaleString('en-US')} tokens${c.window ? ` of ${c.window.toLocaleString('en-US')}` : ''}` : '',
-    `this conversation: input ${fmtTok(u.total.input)} · output ${fmtTok(u.total.output)} · cache read ${fmtTok(u.total.cacheRead)} · cache write ${fmtTok(u.total.cacheWrite)}`,
+    'context is the latest call; session is cumulative across all calls, including repeated cached input and output',
+    'session warnings: orange at 10M, red at 50M; context warnings: orange at 70%, red at 85%',
+    `this conversation: fresh input ${fmtTok(u.total.input)} · output ${fmtTok(u.total.output)} · cache read ${fmtTok(u.total.cacheRead)} · cache write ${fmtTok(u.total.cacheWrite)}`,
     u.subagents ? `of which subagents: ${fmtTok(u.subagents.tokens)}` : '',
     u.cachePct != null ? `cache: ${u.cachePct}% of all input tokens were read from the cache` : '',
   ].filter(Boolean).join('\n');
