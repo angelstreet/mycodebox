@@ -3678,7 +3678,7 @@ async function handleHttp(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'DELETE'
       && req.method !== 'OPTIONS' && !/application\/json/i.test(req.headers['content-type'] || '')
       && !(p === '/api/transcribe' && /^audio\//i.test(req.headers['content-type'] || ''))
-      && !(p === '/api/upload' && (/^image\//i.test(req.headers['content-type'] || '') || /^text\/(markdown|x-markdown|plain|csv)$/i.test(req.headers['content-type'] || '')))) {   // image/* and text/markdown are not CORS-safelisted either
+      && !(p === '/api/upload' && (/^image\//i.test(req.headers['content-type'] || '') || /^text\/(markdown|x-markdown|plain|csv|html)$/i.test(req.headers['content-type'] || '')))) {   // image/* and text/markdown are not CORS-safelisted either
     return json(res, 415, { ok: false, error: 'content-type must be application/json' });
   }
 
@@ -3743,7 +3743,7 @@ async function handleHttp(req, res) {
     const done = (status, extra) => { logUpload(upLog, { ...rec, ok: status === 200, status, ms: Date.now() - t0, ...extra }); };
     try {
       const t = uploadTarget(ct, name);
-      if (!t) { done(415, { error: `refused: ${ct || 'no content type'}` }); return json(res, 415, { ok: false, error: `can't take ${ct || 'a file with no type'}: images (png, jpeg, gif, webp) or text files (.md, .txt, .csv, .json, .yaml, .log) only` }); }
+      if (!t) { done(415, { error: `refused: ${ct || 'no content type'}` }); return json(res, 415, { ok: false, error: `can't take ${ct || 'a file with no type'}: images (png, jpeg, gif, webp) or text files (.md, .txt, .csv, .json, .yaml, .log, .html) only` }); }
       const img = await readRawBody(req, MAX_IMAGE);
       if (!img.length) { done(400, { error: 'empty file' }); return json(res, 400, { ok: false, error: 'empty file' }); }
       const dir = join(homedir(), '.ghosty', 'uploads');
