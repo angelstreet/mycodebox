@@ -40,7 +40,9 @@ test('server: a spawned session asks its live spawner, never the owner or the ma
   const base = tmp('starter-wire-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, ...ALWAYS_AWAKE }));
-  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now() } }));
+  // kid is spawned by lead; lead is the owner's session. Both openers are recorded, as cbsession/the dashboard record them:
+  // a session with no opener is the manager's now, so the owner-started chain must name its top (owner 2026-12-03).
+  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'owner' } }));
   writeFileSync(join(state, 'suggestions.json'), JSON.stringify({ since: 1, s: { kid: { asked: { at: 1, sig: 'earlier-done' }, items: [] } } }));
   const socket = `starterwire${process.pid}`, tmuxBin = join(bin, 'tmux');
   writeFileSync(tmuxBin, `#!/bin/sh\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
@@ -152,7 +154,9 @@ test('server: a starter that does not answer, a restart and a failed delivery: t
   const base = tmp('starter-fallback-'), state = join(base, 'state'), home = join(base, 'home'), bin = join(base, 'bin');
   [state, home, bin].forEach((d) => mkdirSync(d, { recursive: true }));
   writeFileSync(join(state, 'manager.json'), JSON.stringify({ enabled: true, aiTriage: 'off', suggestionTriage: 'off', ownerStopTriage: 'off', routerShadow: false, wakeShadow: false, starterTimeoutMin: 30 / 60, ...ALWAYS_AWAKE }));
-  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now() } }));
+  // kid is spawned by lead; lead is the owner's session. Both openers are recorded, as cbsession/the dashboard record them:
+  // a session with no opener is the manager's now, so the owner-started chain must name its top (owner 2026-12-03).
+  writeFileSync(join(state, 'sessions.json'), JSON.stringify({ kid: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'lead' }, lead: { priority: 'P2', paused: false, seenAt: Date.now(), startedBy: 'owner' } }));
   const socket = `starterfb${process.pid}`, tmuxBin = join(bin, 'tmux'), failFlag = join(base, 'fail-lead');
   // send-keys into lead fails while the flag file exists (a lost delivery); everything else is the real tmux
   writeFileSync(tmuxBin, `#!/bin/sh\nif [ -f ${failFlag} ] && [ "$1" = send-keys ] && echo "$*" | grep -q lead; then echo "no pane" >&2; exit 1; fi\nexec ${execFileSync('sh', ['-c', 'command -v tmux']).toString().trim()} -L ${socket} "$@"\n`); chmodSync(tmuxBin, 0o755);
