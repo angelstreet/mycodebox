@@ -9,6 +9,7 @@ import { tmp } from './helpers-tmp.js';
 import { launchArgs, startModel, OPENCODE_MODELS, DEFAULT_MODELS } from '../new-session.js';
 import { launchConfig, hasBypass } from '../launch-config.js';
 import { opencodeConfig, opencodeModel } from '../opencode-config.js';
+import { mentionAsPath } from '../send-verify.js';
 import { agentFromArgs, interactiveAgentOf, scriptBusyOf, shouldRefuse } from '../api-extras.js';
 import { typedDraft, promptDraft } from '../send-journal.js';
 import { findWaitReason, dialogRows, liveState } from '../pane-state.js';
@@ -98,4 +99,13 @@ test('DeepSeek launches through the real free OpenCode provider, including saved
     assert.equal(launchArgs('opencode', { model }), " -m 'opencode/deepseek-v4.1-flash-free'");
   }
   assert.equal(opencodeModel(OPENCODE_MODELS[2]), `openrouter/${OPENCODE_MODELS[2]}`);
+});
+
+test('an upload reaches an OpenCode session as a plain path: its @-picker searches the project folder only', () => {
+  // OpenCode resolves an @-mention inside the project folder only. An upload outside it matches nothing
+  // ("No matching items"), so the message is never sent and the session sits empty (owner, 2026-12-03).
+  assert.equal(mentionAsPath('see @/home/u/.ghosty/uploads/1-a.png'), 'see /home/u/.ghosty/uploads/1-a.png');
+  const s = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(s, /if \(await agentOfPane\(session\) === 'opencode'\) text = mentionAsPath\(text\);/);   // a later message
+  assert.match(s, /agent === 'opencode' \? mentionAsPath\(prompt\) : prompt/);   // the first message
 });

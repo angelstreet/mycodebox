@@ -4605,6 +4605,13 @@ allows edit, bash, web fetch and outside folders without a prompt, like the othe
 other model. `OPENCODE_DISABLE_CLAUDE_CODE=1` keeps OpenCode from reading `CLAUDE.md`: free providers may keep what is sent.
 An `AGENT_CMD_OPENCODE` override gets no default model. `opencode run` counts as a script, not an agent pane.
 
+**An upload reaches an OpenCode session as a plain path** (owner 2026-12-03). OpenCode reads `@` as a file-mention trigger, not as a
+path: its picker searches the project folder only, so a mention of an upload outside it (`@/home/u/.ghosty/uploads/x.png`) matches
+nothing, the picker reads "No matching items" and the message is never sent — the session stays empty. `mentionAsPath`
+(`send-verify.js`) drops the `@` of a path-like mention for OpenCode sessions only: in the first message (`createSession`, the prompt
+file) and in every later one (`typeKeys`, before the paste). The agent then reads the file with its Read tool, wherever it is. The
+other agents keep the `@path` (Claude Code resolves it), and a name inside the project (`@README.md`) keeps its `@`: it resolves there.
+
 Screen reading: working while `esc interrupt` shows; only the rows under the input box's `╹▀▀▀` foot count as a dialog, so a reply
 that quotes "Press Enter to continue" is not "needs you"; an unsent draft is the `┃` rows above that foot, without the model line.
 Not covered: park / resume of an OpenCode session, a transcript reader view and Claude hooks (rules, done check by hook).

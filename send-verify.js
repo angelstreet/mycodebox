@@ -77,3 +77,12 @@ export function pasteTextOf(text) {
   const t = String(text || '');
   return /(?:^|\s)@\S+$/.test(t) ? `${t} ` : t;
 }
+
+// OpenCode reads "@" as a file-mention trigger, not as a path: its picker searches the project folder only, so a mention of an
+// upload outside it ("@/home/u/.ghosty/uploads/x.png") matches nothing ("No matching items"), the message is never sent and the
+// session sits empty (owner, 2026-12-03: a DeepSeek session showed "No matching items" and never answered). An OpenCode
+// session gets the path written plainly; its Read tool opens the file wherever it is. Only a path-like mention is rewritten:
+// an "@" inside a word (a@b.c) is text.
+export function mentionAsPath(text) {
+  return String(text || '').replace(/(^|\s)@(?=(?:\/|\.{1,2}\/|~\/))/g, '$1');
+}
