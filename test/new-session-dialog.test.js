@@ -25,6 +25,8 @@ test('the model list is a dropdown that opens downwards, under the button', () =
   assert.match(app, /<div class="ucpanel hidden" id="nsModelPanel" role="listbox"/);
   assert.match(css, /\.newsess \.nsmodels \.ucpanel\{[^}]*top:calc\(100% \+ 4px\)/);
   assert.doesNotMatch(css, /\.newsess \.nsmodels \.ucpanel\{[^}]*bottom:/);
+  // one model per row, like the native list it replaces (owner 2026-12-03)
+  assert.match(css, /\.newsess \.nsmodels \.ucpanel\{[^}]*flex-direction:column/);
 });
 
 test('new sessions show OpenRouter and do not expose a priority control', () => {
