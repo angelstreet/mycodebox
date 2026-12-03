@@ -85,7 +85,7 @@ test('quality is its own row, and the plan line is always stated', () => {
 
 test('agent table: one row per agent with real columns, models nested on demand', () => {
   const h = agentsHtml(usage(), 'today', [row()], ui());
-  assert.match(h, /Where it goes/);
+  assert.match(h, /Per Models/);
   assert.match(h, /cache r/); assert.match(h, /API-equiv\./);
   assert.match(h, /claude/);
   assert.doesNotMatch(h, /claude-opus-5/, 'models are hidden until expanded');
@@ -162,7 +162,7 @@ test('the page wires the tabs, the nav and the filters', () => {
   for (const v of ['overview', 'time', 'trend', 'sessions']) assert.match(h, new RegExp(`data-view="${v}"`));
   assert.match(h, /data-f="agent"/); assert.match(h, /data-f="project"/); assert.match(h, /data-f="q"/);
   assert.doesNotMatch(h, /Langfuse/, 'langfuse link moved to the sheet header, not the page head');
-  assert.match(h, /Where it goes/);
+  assert.match(h, /Per Models/);
   assert.match(h, /Quality/, 'the quality row is on the overview');
 });
 

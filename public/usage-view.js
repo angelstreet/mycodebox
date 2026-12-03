@@ -120,7 +120,7 @@ export function tilesHtml(u, tab, score, rows = []) {
 
   return `<div class="uv-tiles">
     ${tile('Tokens', esc(fmtTok(cur)), `${deltaPill(cur, prev, today ? 'today' : 'this week')}<span class="dim">${today ? 'today (UTC)' : 'last 7 days'}</span>`)}
-    ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0), unpriced > 0 ? '<span class="dim">lower bound: some models have no list price</span>' : '<span class="dim">list prices, not money spent</span>')}
+    ${tile('API-equivalent cost', usdCell(cost, unpriced > 0 && cost !== 0), '<span class="dim">list prices, not money spent</span>')}
     ${tile('Cache hit', esc(fmtTok(total.cache_read)), `<span class="dim">read ${esc(fmtTok(total.cache_read))} &middot; write ${esc(fmtTok(total.cache_creation))}</span>`)}
     ${tile('Sessions', esc(String(sessionCount)), `<span class="dim">${num(total.turns)} turns &middot; ${perM == null ? 'cost/M unpriced' : `$${perM.toFixed(2)} per M tokens`}</span>`)}
   </div>`;
@@ -204,7 +204,7 @@ export function agentsHtml(u, tab, rows, ui) {
     </div>`;
   }).join('') || '<div class="uv-note dim">no agent matches</div>';
 
-  return `<section class="uv-sec"><h2>Where it goes <span class="dim">by agent, then model</span></h2>${head}${body}</section>`;
+  return `<section class="uv-sec"><h2>Per Models <span class="dim">by agent, then model</span></h2>${head}${body}</section>`;
 }
 
 // ---------- charts: over time (stacked, click a day) ----------
@@ -282,7 +282,7 @@ export function projectsHtml(u, tab, rows, ui) {
       <div class="uv-bar"><i style="width:${pct.toFixed(1)}%;background:${PAL[Math.min(PAL.length - 1, Math.floor(pct / 20))]}"></i></div>
       <div class="uv-prs">${tokLine(p)}</div></div>`;
   }).join('') || '<div class="uv-note dim">no project matches</div>';
-  return `<section class="uv-sec"><h2>Projects <span class="dim">${esc(fmtTok(grand))} across ${list.length}</span></h2>${body}</section>`;
+  return `<section class="uv-sec"><h2>Per Projects <span class="dim">${esc(fmtTok(grand))} across ${list.length}</span></h2>${body}</section>`;
 }
 
 export function sessionsHtml(rows, ui, live) {
@@ -293,7 +293,7 @@ export function sessionsHtml(rows, ui, live) {
     const on = !!live(r.session);
     return `<div class="uv-tr uv-tr-s${on ? ' go' : ''}${r.outlier ? ' out' : ''}" ${on ? `data-open="${esc(r.session)}"` : ''}>
       <div class="uv-td uv-name">${r.outlier ? `<span class="uw" title="outlier">${icon('alert', 12)}</span>` : ''}<i class="adot ${esc(r.agent)}"></i><b>${esc(r.session)}</b></div>
-      <div class="uv-td uv-c dim" data-l="project">${esc(r.project || '')}</div>
+      <div class="uv-td uv-c dim" data-l="project">${esc(r.project || 'project unknown')}</div>
       <div class="uv-td uv-c" data-l="tokens"><b class="tk">${esc(fmtTok(r.tokens))}</b></div>
       <div class="uv-td uv-c dim" data-l="io">${ioLine(r)}</div>
       ${r.outlier ? `<div class="uv-td uv-out">outlier: ${esc(String(r.outlier).split(':')[0])}</div>` : ''}</div>`;
