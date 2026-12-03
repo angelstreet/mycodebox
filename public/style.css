@@ -2485,9 +2485,12 @@ body.phone-view .viewctl, body.phone-view #filterBtn{ display:none !important; }
 @media (hover: none){
   .session-list li{ gap:4px; }
   .session-list .acts{ display:flex; flex:0 0 auto; gap:0; }
-  .session-list li:not(.pinned) .edit.pin{ display:none !important; }
   .session-list .edit[hidden]{ display:none !important; }
   .session-list li .edit.park{ opacity:1; }
+  /* the pin is an action, not a hover reveal: a touch device has no hover to bring it out,
+     so it stays on the row (owner 2026-12-03: the pin icon was missing on the phone).
+     A pinned row keeps its accent colour, so the state still reads. */
+  .session-list li .edit.pin{ opacity:1; }
   .session-list .edit{ width:24px; height:32px; }
 }
 
