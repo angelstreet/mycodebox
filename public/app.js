@@ -2031,17 +2031,16 @@ function renderActiveFilters() {
   ];
   const html = items.map(([g, v, l]) => `<button class="afc" data-g="${g}" data-v="${escapeHtml(v)}" title="Remove this filter">${l}<span class="x" aria-hidden="true">\u00d7</span></button>`).join('');
   // QF-13 — the top row now carries the only "clear every filter" affordance. The button
-  // is shown as soon as ANY filter is on (not only at 3+ chips) and the literal label is
-  // "clear all clear ×" per the user's wording: the leading "clear all" tells what it
-  // does, the trailing "clear" emphasises the action. A "X/Y" indicator sits next to the
-  // button so the user sees how many sessions the current filter set lets through; both
-  // vanish when no filter is active (showing "33/33" or "0/33" would be noise).
+  // is shown as soon as ANY filter is on (not only at 3+ chips) and the label is "clear ×".
+  // A "X/Y" indicator sits next to the button so the user sees how many sessions the current
+  // filter set lets through; both vanish when no filter is active (showing "33/33" or "0/33"
+  // would be noise).
   const visible = byUrgency(visibleSessions()).length;
   const total = state.sessions.length;
   const indicator = items.length > 0 ? `<span class="afcount" title="visible sessions / total">${visible}/${total}</span>` : '';
-  const full = items.length > 0
-    ? `${html}<button class="afclear" title="Clear every filter (status, project, agent, tasks)">clear all clear \u00d7</button>${indicator}`
-    : html;
+    const full = items.length > 0
+      ? `${html}<button class="afclear" title="Clear every filter (status, project, agent, tasks)">clear \u00d7</button>${indicator}`
+      : html;
   if (host.dataset.h === full) return;
   host.dataset.h = full; host.innerHTML = full;
   host.querySelector('.afclear')?.addEventListener('click', clearAllFilters);
@@ -3720,7 +3719,7 @@ function syncTitle() {
   } else {
     els.appTitle.textContent = '';
     els.appTitle.classList.add('app-logo');
-    els.appTitle.innerHTML = icon('star', 16);
+    els.appTitle.innerHTML = icon('asterisk', 16);
   }
 }
 function focusSession(name) {
