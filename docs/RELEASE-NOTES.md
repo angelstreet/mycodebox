@@ -6,6 +6,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- **Client scripts are version 25 (2026-12-03, suggestion 4)** — the `integrate` help says a returned request can be cancelled too (the lane allows it since suggestion 4). Run `integrate self-update` on a Mac. Code: `scripts/integrate`, `scripts/found-bug` · area: lane
 - **Failed opener writes are logged, not hidden (2026-12-03, suggestion 1)** — every `@ghosty_parent` write in cbsession, the manager restart and the dashboard ended in `2>/dev/null || true` or an empty catch, which is how bug-c4485fab stayed unseen; a failure now prints a line (stderr / the ghosty log). Code: `scripts/cbsession`, `scripts/manager-fresh.sh`, `server.js`; test: `test/ghosty-parent-target.test.js` · area: harness
 
 - **An "opened outside the harness" notice about a zz- throwaway no longer wakes the manager (2026-12-03, suggestion 2)** — no repo code opens the `zz-` sessions: agents open them with raw tmux on the live server for UI repros and probes, which the convention allows; the manager-feed skip did not read the `unowned:<session>:<tag>` key, so they reached the manager (5 of the 13 such notices on 2026-12-03). Code: `check-guard.js`; test: `test/check-guard.test.js` · area: manager
