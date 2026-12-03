@@ -22,6 +22,7 @@ test('the mycodebox entry is valid: no test before the push, a self-deploy, the 
   assert.equal(r.deploy.kind, 'self');
   assert.match(r.deploy.liveCheckout, /ghosty-sessions$/, 'the live checkout is this repo');
   assert.equal(r.testAfter, 'node scripts/lane_fast_check.js', 'the check after the deploy is the fast one');
+  assert.equal(r.baseTest, 'npm test --', 'the base command: a red main is told as a red main, not as the branch\'s fault');
   assert.deepEqual(r.unionFiles, ['docs/RELEASE-NOTES.md']);
 });
 
