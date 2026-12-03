@@ -29,6 +29,10 @@ Read [AGENTS.md](../AGENTS.md) first. This contract applies to repository change
 - V2 is opt-in: `GHOSTY_V2=1` enables `/api/v2/*`; without it the routes answer 404 and nothing is constructed (no store, no timers, no polling). The server never starts the goal loop; creating a task only records it. Only an `accepted` task (passing required checks on the exact SHA plus an independent approve) is shown as done. Owner approvals must name the pending request (`action_id`, and the head SHA when set); never add a blanket approve. Unknown usage and prices stay unknown, never 0.
 - Use `public/icons.js` for icons, ES modules and the existing dependency set. Explain any new dependency.
 
+## Post-deploy checks removed (owner 2026-12-03)
+
+Mycodebox no longer runs automatic integration checks after deployment: its lane entry has `testAfter: null` and no UI review. This supersedes older instructions requiring the lane's changed-only suite or browser check after each deploy. Keep merging and deploying through the lane, and run focused tests before shipping. This does not change agent verification of a UI fix or feature, or other repositories' checks.
+
 ## Validation and delivery
 
 - Tests must use temporary state; never write the live `layout.json`. Create test temp dirs with `tmp()` from `test/helpers-tmp.js`, never a bare `mkdtemp()` (where you remove the folder yourself, `makeTmp()` from `scripts/tmp-mark.js`; both give the name the mark the cleanup reads, and a test refuses any other way): the tracker removes them when the test file ends (untracked calls filled the system temp dir until the box ran out of inodes; `test/tmp-cleanup.test.js` guards it). Before `integrate request`, run only the test files you touched: `GHOSTY_STATE_DIR="$(mktemp -d)" npm test -- test/<name>.test.js`. The integration lane runs the wider changed-only selection (plain `npm test`) on every merge; the full suite (`npm run test:full`) runs daily on main. Add meaningful tests for behavior changes, not duplicate tests for prose.
