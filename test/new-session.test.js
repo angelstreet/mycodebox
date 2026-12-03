@@ -33,9 +33,7 @@ test('OpenRouter exposes five free and three paid coding models and rejects anyt
   assert.equal(OPENROUTER_FREE_MODELS.length, 5);
   assert.equal(OPENROUTER_PAID_MODELS.length, 3);
   assert.equal(OPENROUTER_MODELS.length, 8);
-  assert.ok(OPENROUTER_FREE_MODELS.some((m) => m.startsWith('deepseek/')));
-  assert.ok(OPENROUTER_FREE_MODELS.some((m) => m.startsWith('nvidia/nemotron')));
-  assert.ok(OPENROUTER_FREE_MODELS.some((m) => m.startsWith('z-ai/glm')));
+  assert.deepEqual(OPENROUTER_FREE_MODELS, ['perplexity/pplx-decider-latest:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-embed-8b:free']);
   assert.ok(OPENROUTER_PAID_MODELS.includes('deepseek/deepseek-v4.1-flash'));
   assert.ok(OPENROUTER_PAID_MODELS.includes('z-ai/glm-5.3-flash'));
   assert.ok(OPENROUTER_PAID_MODELS.includes('moonshotai/kimi-k2.6'));
