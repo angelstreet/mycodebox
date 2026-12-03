@@ -16,7 +16,11 @@ session, account-rotation, park/resume, manager or judge path reads it, and no p
   `POST /api/sessions/:name/move`, `POST /api/sessions/:name/move/retry`, `POST /api/sessions/:name/move/cancel`, a
   five-second `retryWaiting` sweep, and a best-effort `recover()` after the first poll. The existing
   `/api/sessions/:name/claude-account` route and `swapClaudeAccount` keep their behaviour but take the same gate.
-- Tests: `test/unified-seats.test.js`, `test/move-transaction.test.js`, `test/unified-routes.test.js`.
+- `public/app.js` (phase 4, merged `5aaf394c4dd8`): when `GET /api/providers` reports the feature on, the account badge
+  opens a seat selector (`move-options`, then `move` with `expectedRevision` and an idempotency key); a `waiting-idle`
+  move (HTTP 202) is reported, never claimed done. Off by default, so the legacy account sheet is unchanged.
+- Tests: `test/unified-seats.test.js`, `test/move-transaction.test.js`, `test/unified-routes.test.js`,
+  `test/unified-selector-ui.test.js`.
 
 State: `$GHOSTY_STATE_DIR/unified-sessions.json` (registry) and `$GHOSTY_STATE_DIR/unified-moves.json` (journal). Both
 are absent by default; a missing registry means `enabled: false`.
@@ -80,14 +84,15 @@ credential value in the config is dropped and reported as a warning.
   Anthropic-compatible gateway) and a route-verification probe; this build has neither and must not invent them.
 - **`minimax:main`, `codex:main`, `opencode-go:main`**: a verified Claude-compatible gateway or translation bridge;
   until then the legacy CLIs stay supported on their existing paths.
-- **Frontend**: no new UI; `/api/providers` and `/move-options` are JSON-only. Any later UI change follows the
-  frontend review and deployed headless-proof gates.
+- **Frontend**: the phase-4 selector ships off by default (merged `5aaf394c4dd8`); its deployed desktop/phone evidence
+  needs the feature switched on (phase 5), which is an operator action, not done here. `/api/providers` and
+  `/move-options` stay JSON-only until then.
 - **Manager, judges and batch sessions** are not migrated.
 
 ## Tests
 
 ```sh
-npm test -- test/unified-seats.test.js test/move-transaction.test.js test/unified-routes.test.js
+npm test -- test/unified-seats.test.js test/move-transaction.test.js test/unified-routes.test.js test/unified-selector-ui.test.js
 ```
 
 The route test boots the real server on a temp state dir and a private tmux socket: feature-off safety, the eight seats,
