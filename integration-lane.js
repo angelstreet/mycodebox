@@ -23,6 +23,7 @@ import { mergeReleaseNote } from './release-note-merge.js';
 import { dedupeList, mergeUnionList } from './union-list-merge.js';
 import { cleanupWorktree } from './worktree-cleanup.js';
 import { isTaskId } from './tasks.js';
+import { duplicateTaskNumbers, duplicateReason, TASK_DIR } from './task-number.js';
 import { attribute, createLedgerTailReader, rowCwdMatchesWorktree } from './usage-window.js';
 import { createUiReview, parseUiReview, touchesVisual, uiReviewLines } from './ui-review-lane.js';
 import { deployFlag } from './integration-notify.js';
@@ -1403,6 +1404,15 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     return { reason: fg.reasons[0], tail: '', extra: { outcome: r.approvedBy ? 'needs_report' : 'needs_approval', fingerprintPaths: fg.touched, reasons: fg.reasons },
       item: r.approvedBy ? null : { kind: 'merge', id: r.id, repo: r.repo, branch: r.branch, session: r.session, paths: fg.touched, text: `${fg.reasons[0]}\nApprove (covers commit ${String(r.branchSha).slice(0, 12)}) once the retest report exists: integrate request ${r.branch} --repo ${r.repo} --approved-by manager --sha ${String(r.branchSha).slice(0, 12)}${deployFlag(r)} --note <report path>` } };
   }
+  // Duplicate task numbers (owner 2026-12-03): a branch that adds docs/tasks/TASK-<n>-*.md next to another file with that n is returned.
+  async function duplicateTaskNumberReason(r, c) {
+    const add = await G(r, c, ['diff', '--name-only', '--diff-filter=A', `${c.remote}/${c.target}...${r.branchSha}`, '--', `${TASK_DIR}/`]);
+    const added = String(add.out || '').split('\n').filter(Boolean);
+    if (!added.length) return null;
+    const ls = await G(r, c, ['ls-tree', '-r', '--name-only', `${c.remote}/${c.target}`, `${TASK_DIR}/`]);
+    const dups = duplicateTaskNumbers({ added, targetFiles: String(ls.out || '').split('\n').filter(Boolean) });
+    return dups.length ? { reason: duplicateReason(dups), dups } : null;
+  }
   async function infraAsk(r, c, paths, reasons) {
     const stat = await diffStat(r, c);
     const what = paths.every((p) => sensitivePath(p) === 'deploy') ? 'CI/deploy/infra paths' : 'CI/deploy/infra, lane-control or guard/auth paths';   // every APPROVABLE kind
@@ -1454,6 +1464,8 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     });
     const fp = await fingerprintAsk(r, c);
     if (fp) throw askReturn(fp);
+    const dupNum = await duplicateTaskNumberReason(r, c);
+    if (dupNum) throw new Ret(dupNum.reason, '', { reasons: [dupNum.reason], duplicateTaskNumbers: dupNum.dups.map((d) => d.number) });
     if (!ev.ok && ev.info.destructive) throw askReturn(await destructiveAsk(r, c, ev.info.destructive));
     if (!ev.ok && ev.info.infra) throw askReturn(await infraAsk(r, c, ev.info.infra, ev.info.reasons));
     if (!ev.ok) throw new Ret(`merge evaluation: ${ev.info.reasons.join('; ') || 'not mergeable'}`, ev.tail, { reasons: ev.info.reasons });

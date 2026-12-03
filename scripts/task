@@ -1,0 +1,5 @@
+#!/bin/sh
+# task new <slug> -> scripts/task-new.js (reserves the next TASK number); anything else -> scripts/task.js (a T-id's record).
+d=$(dirname "$(readlink -f "$0")")
+if [ "$1" = new ]; then shift; exec node "$d/task-new.js" "$@"; fi
+exec node "$d/task.js" "$@"
