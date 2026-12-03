@@ -348,14 +348,36 @@ export function readerGone(streams) {
   return gone.signal;
 }
 
+// The durations of the test files (owner 2026-12-03): "why is the test slow" was answered by hand, reading the lane's log. Node's own
+// reporters do not name the file a test belongs to, so a run that is asked for the durations asks node for the junit report (every
+// case carries its file) and sums the times per file. The ten slowest are printed on one line.
+export const SLOWEST_LINE = 'test-run: slowest test files:';
+export function slowestFiles(xml, n = 10) {
+  const times = new Map();
+  for (const m of String(xml || '').matchAll(/<testcase\b([^>]*)\/?>/g)) {
+    const time = /time="([\d.]+)"/.exec(m[1])?.[1];
+    const file = /file="([^"]+)"/.exec(m[1])?.[1];
+    if (!time || !file) continue;
+    const rel = file.replace(/\\/g, '/').split('/').slice(-2).join('/');
+    times.set(rel, (times.get(rel) || 0) + Number(time) * 1000);
+  }
+  return [...times.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([file, ms]) => ({ file, ms: Math.round(ms) }));
+}
+export const slowestLine = (files) => files.length
+  ? `${SLOWEST_LINE} ${files.map((f) => `${f.file} (${(f.ms / 1000).toFixed(1)} s)`).join(', ')}`
+  : '';
+
 async function runNode(root, files, env, tmp, cut) {
   // node writes to a file, which we forward: with --test-force-exit its writes still queued on a pipe are lost at exit, and with them
   // the failure list and the totals (2026-11-29: a red lane run named no failing test). Each file's own results: test-blocking-stdio.js
   const outFile = path.join(tmp, 'test-run.out');
   const outFd = openSync(outFile, 'w');
   const forward = follow(outFile, process.stdout);
-  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', `--test-concurrency=${concurrencyOf(env)}`, '--test-timeout=300000', '--test-force-exit', ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
-   
+  // the durations of the files (TEST_DURATIONS=1): the junit report is the only node report that names the file of a test
+  const junit = env.TEST_DURATIONS ? path.join(tmp, 'durations.xml') : '';
+  const reporters = junit ? ['--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=junit', `--test-reporter-destination=${junit}`] : [];
+  const child = spawn(process.execPath, ['--import', new URL('./test-blocking-stdio.js', import.meta.url).href, '--test', `--test-concurrency=${concurrencyOf(env)}`, '--test-timeout=300000', '--test-force-exit', ...reporters, ...files],   // 3 files at once (Node's default is cores - 1 = 5: two big runs started 10 files and their servers, 2026-11-26)
+
     { cwd: root, stdio: ['inherit', outFd, outFd], env });
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => child.kill(sig));
   cut.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
@@ -364,6 +386,11 @@ async function runNode(root, files, env, tmp, cut) {
   closeSync(outFd);
   await forward.end();
   if (killedBy) console.log(`test-run: the test runner was ended by ${killedBy}: its output stops where it was`);
+  if (junit) {
+    let xml = ''; try { xml = readFileSync(junit, 'utf8'); } catch { /* no report: no durations */ }
+    const slow = slowestFiles(xml);
+    if (slow.length) console.log(slowestLine(slow));
+  }
   return code;
 }
 

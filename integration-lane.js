@@ -194,6 +194,13 @@ export const failedStep = (text) => Number([...String(text ?? '').matchAll(/^\[l
 // The test command the lane runs: marked when the repo's whole-command baseTest is that same command, so both runs name their step.
 export const testCmd = (c) => (c.baseTest && c.baseTest === c.test ? steppedCmd(c.test) : c.test);
 
+// The ten slowest test files of a run (owner 2026-12-03): the runner prints them on one line (scripts/test-run.js), because node's own
+// reporters do not name the file of a test and "why is the test slow" was answered by hand, reading the log.
+export const slowFilesOf = (out) => {
+  const m = /test-run: slowest test files: ([^\n]+)/.exec(String(out || ''));
+  return m ? m[1].trim() : '';
+};
+
 export function testFailure(text, chars = 6000) {
   const t = redact(String(text ?? ''));
   const i = t.lastIndexOf('✖ failing tests:');
@@ -1530,7 +1537,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
             if (pre) { tested = pre.reads ? { sha, reads: pre.reads } : null; return { ok: true, tail: `the same tree passed its tests while queued (${pre.at}, ${Math.round(pre.ms / 1000)} s): not run again`, info: { code: 0, reused: pre.at } }; }
             const rec = box ? null : readsFile(r.id);   // no read record in the sandbox: its test is never reused
             const res = await loggedRun(r, `${r.id}.log`, box ? box(testCmd(c)) : withReads(testCmd(c), wt, rec), { cwd: wt, timeoutMs: c.testTimeoutMin * 60_000, onData: setLive,
-              env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
+              env: { GHOSTY_STATE_DIR: path.join(dir, 'tmp', r.id), CI: '1', V2_BASE_SHA: targetSha, TEST_LANE: '1', TEST_DURATIONS: '1' } });   // tests what the merge touches; full suite nightly (scripts/test-run.js)
             fs.rmSync(path.join(dir, 'tmp', r.id), { recursive: true, force: true }); if (box) fs.rmSync(path.join(dir, 'tmp', `${r.id}-home`), { recursive: true, force: true });
             const ok = res.code === 0 && !res.timedOut;
             const reads = takeReads(rec);
@@ -1538,13 +1545,16 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
             // the merge's own release-note collision (a shipped section differs from its tag): not the branch's doing
             if (!ok && RN_SHIPPED.test(res.out)) return { ok: false, tail: res.out, bounded: true, info: { code: res.code, releaseNote: true, failing: [] } };
             const f = ok ? { tail: res.out, failing: [] } : testFailure(res.out);
-            return { ok, tail: f.tail, bounded: !ok, info: { code: res.code, timedOut: !!res.timedOut, failing: f.failing } };
+            const slow = slowFilesOf(res.out);
+            if (slow) { r.slowFiles = slow; persist(r); }
+            return { ok, tail: f.tail, bounded: !ok, info: { code: res.code, timedOut: !!res.timedOut, failing: f.failing, slow } };
           });
           const failing = t.info?.failing || [];
           const names = failing.length ? `: ${failing.length} failing: ${failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${failing.length > 3 ? '; …' : ''}` : '';
           if (!t.ok && t.info?.releaseNote) throw new Ret('release note conflict with main: merge origin/main and keep main\'s shipped sections', r.steps.at(-1).tail, { conflicts: ['docs/release_note/README.md'] });
           if (!t.ok && !t.info?.timedOut && !r.revertOf) { const mr = await mainRedRet(r, c, targetSha, failing, r.testLog, r.steps.at(-1).tail); if (mr) throw mr; }
-          if (!t.ok) throw new Ret(`${t.info?.timedOut ? `tests timed out after ${c.testTimeoutMin} min` : `tests red (exit ${t.info?.code})${names}`}${r.testLog ? ` · full output: ${r.testLog}` : ''}`, r.steps.at(-1).tail, failing.length ? { failing } : {});
+          const slow = t.info?.slow || r.slowFiles || '';
+          if (!t.ok) throw new Ret(`${t.info?.timedOut ? `tests timed out after ${c.testTimeoutMin} min` : `tests red (exit ${t.info?.code})${names}`}${slow ? ` · slowest test files: ${slow}` : ''}${r.testLog ? ` · full output: ${r.testLog}` : ''}`, r.steps.at(-1).tail, failing.length ? { failing } : {});
         }
         if (c.uiReview && !r.revertOf) await uiGate(r, c, wt, targetSha, sha);
         if (c.deploy?.kind === 'self') {
@@ -2151,7 +2161,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
         const names = f.failing.length ? `: ${f.failing.length} failing: ${f.failing.slice(0, 3).map((n) => n.slice(0, 80)).join('; ')}${f.failing.length > 3 ? '; …' : ''}` : '';
         transition(x, 'returned_after_deploy', mainRed
           ? { reason: `${mainRed.reason} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}${logFile ? ` · full output: ${logFile}` : ''}`, tail: mainRed.tail, outcome: 'test_after_main_red' }
-          : { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
+          : { reason: `tests after the deploy red (${res.timedOut ? 'timed out' : `exit ${res.code}`})${names}${slowFilesOf(res.out) ? ` · slowest test files: ${slowFilesOf(res.out)}` : ''} · tested ${sha.slice(0, 12)} against ${base.slice(0, 12)}, covering ${covers.length} merge(s): ${covers.join(', ')}; fix forward on a new branch${logFile ? ` · full output: ${logFile}` : ''}`, tail: f.tail, outcome: 'test_after' });
       } else persist(x);
       // The session that waits on this request held on its pending test: the result is known now.
       wake(x.id);

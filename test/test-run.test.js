@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { makeTmp } from '../scripts/tmp-mark.js';
-import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, allPlugins, findClaude, runPlugins, concurrencyOf } from '../scripts/test-run.js';
+import { BIG_RUN, KEPT, changedPaths, laneRun, select, slotsFor, ticket, endLeftovers, leftoversOf, pluginsOf, allPlugins, findClaude, runPlugins, concurrencyOf, slowestFiles, slowestLine, SLOWEST_LINE } from '../scripts/test-run.js';
 import { tmp } from './helpers-tmp.js';
 
 const all = ['test/a.test.js', 'test/b.test.js', 'test/c.test.js'];
@@ -63,6 +63,19 @@ test('select: a test that starts the server is a test of the server', () => {
   assert.deepEqual(select(['server.js'], list, readFiles).files, ['test/a.test.js', 'test/b.test.js']);
   // what the server imports directly comes with it
   assert.deepEqual(select(['push.js'], list, readFiles).files, ['test/a.test.js', 'test/b.test.js']);
+});
+
+test('the durations of the test files: the ten slowest, from the junit report (owner 2026-12-03)', () => {
+  const xml = ['<testsuites>',
+    '<testcase name="a" time="27.5" classname="test" file="/repo/test/slow.test.js"/>',
+    '<testcase name="b" time="2.5" classname="test" file="/repo/test/slow.test.js"/>',
+    '<testcase name="c" time="1.25" classname="test" file="/repo/test/quick.test.js"/>',
+    '</testsuites>'].join('\n');
+  const slow = slowestFiles(xml);
+  assert.deepEqual(slow, [{ file: 'test/slow.test.js', ms: 30000 }, { file: 'test/quick.test.js', ms: 1250 }]);
+  assert.equal(slowestLine(slow), `${SLOWEST_LINE} test/slow.test.js (30.0 s), test/quick.test.js (1.3 s)`);
+  assert.deepEqual(slowestFiles(''), [], 'no report, no durations');
+  assert.deepEqual(slowestFiles(xml, 1), [{ file: 'test/slow.test.js', ms: 30000 }], 'only the slowest one');
 });
 
 test('concurrency: the default is 3, TEST_CONCURRENCY sets it for one run, out of range is ignored', () => {
