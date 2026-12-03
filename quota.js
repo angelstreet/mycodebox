@@ -150,8 +150,8 @@ export async function readClaude(cfg, now) {
 
 // ---- OpenCode Go ----
 // OpenCode Go reports its rate limits to a status-line hook the same shape as Claude's:
-// { rate_limits: { weekly: { used_percentage, resets_at }, monthly: { ... } }, at: <ms> }.
-// Windows: weekly -> 'week', monthly -> 'month'.
+// { rate_limits: { five_hour: { used_percentage, resets_at }, weekly: { ... }, monthly: { ... } }, at: <ms> }.
+// Windows: five_hour -> '5h', weekly -> 'week', monthly -> 'month'.
 export async function readOpenCode(cfg, now) {
   const base = { plan: 'opencode', label: 'OpenCode', price: '20 EUR/month (OpenCode Go)', windows: [], source: 'status-line hook', at: null, stale: true };
   const file = cfg.opencodeFile;
@@ -160,7 +160,7 @@ export async function readOpenCode(cfg, now) {
   catch { return { ...base, note: 'not available: OpenCode Go rate limits not yet reported' }; }
   const rl = j.rate_limits || j;
   const windows = [];
-  for (const [k, name] of [['weekly', 'week'], ['monthly', 'month']]) {
+  for (const [k, name] of [['five_hour', '5h'], ['weekly', 'week'], ['monthly', 'month']]) {
     const w = rl[k];
     if (w && Number.isFinite(w.used_percentage)) windows.push(finishWindow({ name, usedPercent: pctOf(w.used_percentage), resetsAt: Number.isFinite(w.resets_at) ? w.resets_at : null }, now));
   }
