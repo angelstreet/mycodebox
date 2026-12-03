@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, quotaHtml, providersHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds } from '../public/usage-view.js';
+import { pageHtml, tilesHtml, qualityHtml, agentsHtml, projectsHtml, sessionsHtml, sessionHistHtml, quotaHtml, providersHtml, overTimeHtml, trendHtml, usdCell, esc, lastDays, modelAgent, pageScore, loadFeeds } from '../public/usage-view.js';
 
 // The page renders pure HTML over the same payloads the sheet reads, so every assertion here is on a string.
 const NOW = Date.now();
@@ -135,6 +135,21 @@ test('sessions: a row per session, live ones are clickable, outliers are flagged
   assert.doesNotMatch(h, /data-open="dev2"/, 'a stopped session is not clickable');
   assert.match(h, /outlier: 6x the project median/, 'the outlier reason is readable');
   assert.match(sessionsHtml([], ui(), () => false), /no session matches/);
+});
+
+test('per-session histogram: one vertical bar chart per session, showing where the tokens go', () => {
+  const rows = [
+    row({ session: 'big', tokens: 124000000, cr: 124000000, in: 2000000, out: 375000, cw: 0 }),
+    row({ session: 'small', tokens: 1000, cr: 0, in: 1000, out: 0, cw: 0 }),
+  ];
+  const h = sessionHistHtml(rows);
+  assert.match(h, /Per Sessions/);
+  assert.match(h, /uv-shgrid/);
+  assert.match(h, /cache r/); assert.match(h, /cache w/);
+  assert.match(h, /124\.0M/);
+  assert.match(h, /title="big:/, 'each card names its session and split');
+  assert.equal(sessionHistHtml([]), '', 'no sessions means no section');
+  assert.doesNotMatch(sessionHistHtml(rows), /undefined|NaN/);
 });
 
 test('over time: stacked bars, a legend, and the selected day panel', () => {
