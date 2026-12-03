@@ -7,12 +7,10 @@ to deploy, merge, push, or change production settings.
 | File | What it is |
 |---|---|
 | [MYCODEBOXV2_AGENT_TASK.md](MYCODEBOXV2_AGENT_TASK.md) | Phases 0–7 implementation plan, V2 additions (sections 12, 13), and the T01–T40 verification matrix. |
-| [PROMPT.md](PROMPT.md) | Operational launch prompt for the V2 autonomous lead coordinator. Defines manager / developer / verifier / integration / system-ops roles and the execution loop. |
 
 ## Reading order
 
 1. `MYCODEBOXV2_AGENT_TASK.md` — scope, phases, exit criteria, T-matrix.
-2. `PROMPT.md` — operating model for the lead coordinator and worker model.
 
 ## Status
 
