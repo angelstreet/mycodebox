@@ -8,7 +8,7 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- **OpenRouter free models refreshed (2026-12-03)** — the free picker and launcher now offer only Perplexity PPLX Decider, Nemotron 3 Nano Omni reasoning, Gemma 4 26B and 31B, and Nemotron 3.5 Embed 8B, using the five model ids supplied by the owner. Removed the five outdated free entries; paid choices stay available.
+- **OpenRouter free models refreshed (2026-12-03)** — the free picker and launcher now offer only Perplexity PPLX Decider, Nemotron 3 Nano Omni reasoning, Gemma 4 26B and 31B, and Nemotron 3.5 Embed 8B, using the five model ids supplied by the owner, listed alphabetically. Removed the five outdated free entries; paid choices stay available.
 
 - Files shared by cloud sessions now copy privately to codebox: pictures and mockups open from their replies, shared text opens in the file panel, and updated shares replace the same link without exposing files through the public repository · area: cloud
 
