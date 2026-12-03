@@ -58,8 +58,16 @@ function statsOf(calls, withAgent) {
     median: round(quantile(speeds, 0.5)),
     slow: round(quantile(speeds, 0.1)),
     fast: round(quantile(speeds, 0.9)),
-    ...(withAgent ? { agent: calls[0].agent } : {}),
+    ...(withAgent ? agentsOf(calls) : {}),
   };
+}
+// A model can run under several agents (a Claude Code session may run MiniMax-M3): `agents` = every one, busiest first;
+// `agent` = the busiest.
+function agentsOf(calls) {
+  const n = new Map();
+  for (const c of calls) n.set(c.agent, (n.get(c.agent) || 0) + 1);
+  const agents = [...n].sort((a, b) => b[1] - a[1]).map(([a]) => a);
+  return { agent: agents[0], agents };
 }
 
 function groupBy(calls, keyOf, withAgent = false) {
