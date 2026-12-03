@@ -24,7 +24,7 @@ export const OPENROUTER_MODELS = [...OPENROUTER_FREE_MODELS, ...OPENROUTER_PAID_
 // Preselected until the owner picks another one (owner 2026-11-12); at most 4 models per provider.
 export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3', opencode: OPENCODE_MODELS[0], openrouter: OPENROUTER_MODELS[0] };
 export const MAX_MODELS = 4;
-const CODEX_VERIFIED_MODELS = ['gpt-6.1-sol'];
+const CODEX_VERIFIED_MODELS = ['gpt-6.1-sol', 'gpt-6-luna']; // always offered: newer listed models must not push luna out of the 4 (2026-12-03)
 
 // Codex models as the CLI lists them (~/.codex/models_cache.json, visibility "list"), the configured default first.
 export function codexModels(cache, configToml = '') {
