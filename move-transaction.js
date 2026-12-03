@@ -1,0 +1,252 @@
+// Durable per-session move transaction (docs/tasks/TASK-unified-claude-code-plan.md, phase 2).
+// One journal per session, intent written before every side effect, one lock shared by manual moves and recovery.
+// The module never launches a second agent: recovery only verifies or rolls back what the journal says already exists.
+import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+export const STATES = ['requested', 'waiting-idle', 'stopping', 'starting', 'verifying', 'committed', 'failed', 'rolled-back'];
+export const TERMINAL = new Set(['committed', 'failed', 'rolled-back']);
+export const SIDE_EFFECT_STATES = new Set(['stopping', 'starting', 'verifying']);
+
+const recordId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+const errOf = (e) => String(e?.message || e || 'move failed').slice(0, 500);
+const httpErr = (status, message, reason) => Object.assign(new Error(message), { status, ...(reason ? { reason } : {}) });
+
+function emptyStore() { return { version: 1, sessions: {} }; }
+function saneRecord(r, session) {
+  return !!r && r.session === session && typeof r.id === 'string' && Number.isFinite(r.revision)
+    && STATES.includes(r.state) && typeof r.request === 'object';
+}
+
+export function createMoveTransaction({
+  file = null,
+  effects,
+  now = Date.now,
+  read = readFileSync,
+  write = writeFileSync,
+  mkdir = mkdirSync,
+  rename = renameSync,
+  log = () => {},
+} = {}) {
+  if (!effects) throw new Error('createMoveTransaction needs effects');
+  const locks = new Map();
+  let store = load();
+
+  function load() {
+    if (!file) return emptyStore();
+    try {
+      const j = JSON.parse(read(file, 'utf8'));
+      if (!j || typeof j !== 'object' || !j.sessions || typeof j.sessions !== 'object') return emptyStore();
+      const sessions = {};
+      for (const [name, r] of Object.entries(j.sessions)) if (saneRecord(r, name)) sessions[name] = r;
+      return { version: 1, sessions };
+    } catch { return emptyStore(); }
+  }
+  function save() {
+    if (!file) return;
+    mkdir(dirname(file), { recursive: true });
+    const tmp = `${file}.tmp.${process.pid}`;
+    write(tmp, JSON.stringify(store, null, 2));
+    rename(tmp, file);
+  }
+  function withLock(session, fn) {
+    const prev = locks.get(session) || Promise.resolve();
+    const run = prev.then(fn, fn);
+    locks.set(session, run.finally(() => { if (locks.get(session) === run) locks.delete(session); }));
+    return run;
+  }
+  const clone = (r) => (r ? structuredClone(r) : null);
+  const setState = (rec, state, note = null) => {
+    rec.state = state;
+    rec.updatedAt = now();
+    rec.history.push({ state, at: rec.updatedAt, ...(note ? { note: String(note).slice(0, 300) } : {}) });
+    save();
+    log(`[move] ${rec.session} -> ${state}${note ? ` (${note})` : ''}`);
+  };
+  const currentRevision = (rec) => (rec ? (Number.isFinite(rec.resultRevision) ? rec.resultRevision : rec.baseRevision) : 0);
+
+  function validateRequest({ session, from, to, idempotencyKey, expectedRevision } = {}) {
+    if (!session || typeof session !== 'string' || session.length > 40) throw httpErr(400, 'invalid session');
+    if (!from || !to) throw httpErr(400, 'from and to seats are required');
+    if (!idempotencyKey || typeof idempotencyKey !== 'string' || idempotencyKey.length > 120) throw httpErr(400, 'idempotencyKey is required (max 120 characters)');
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 0) throw httpErr(400, 'expectedRevision must be a non-negative integer');
+  }
+
+  function sameProcess(a, b) {
+    if (!a || !b) return false;
+    if (a.processId != null && b.processId != null) return String(a.processId) === String(b.processId);
+    return !!a.conversationId && a.conversationId === b.conversationId;
+  }
+
+  async function run(rec, plan) {
+    const session = rec.session;
+    try {
+      if (rec.state === 'requested' || rec.state === 'waiting-idle') {
+        const busy = await effects.isBusy(session);
+        if (busy) {
+          if (rec.state !== 'waiting-idle') setState(rec, 'waiting-idle', busy === true ? 'busy' : String(busy));
+          return { ok: false, state: 'waiting-idle', retryable: true, reason: busy === true ? 'session is busy' : String(busy), revision: rec.baseRevision, id: rec.id };
+        }
+        if (!rec.source) rec.source = await effects.identity(session);
+        save();
+        setState(rec, 'stopping');
+      }
+      if (rec.state === 'stopping') {
+        if (!rec.recovery) {
+          rec.recovery = {
+            ...(await effects.collectRecovery(session, rec.source)),
+            options: plan,
+          };
+          save();
+        }
+        await effects.stop(session, rec.source);
+        const snap = await effects.snapshot(session);
+        const sourceAlive = (snap?.processes || []).some((p) => sameProcess(p, rec.source));
+        if (sourceAlive) throw httpErr(409, 'the source process is still running after the stop; not starting a second agent', 'source-still-running');
+        setState(rec, 'starting');
+      }
+      if (rec.state === 'starting') {
+        const started = await effects.start(session, plan.target, rec.recovery);
+        rec.target = { ...(plan.target || {}), ...(started || {}) };
+        rec.targetUpdatedAt = now();
+        save();
+        setState(rec, 'verifying');
+      }
+      if (rec.state === 'verifying') {
+        const v = await effects.verify(session, plan.target, rec.target?.processId);
+        if (!v || v.ok !== true) throw httpErr(409, `verification failed: ${v?.reason || 'target not attached'}`, 'verify-failed');
+        rec.verified = { at: now(), ...v };
+        const pending = Array.isArray(rec.recovery?.pendingInputs) ? rec.recovery.pendingInputs : [];
+        if (pending.length && !rec.inputDelivered) {
+          try {
+            const d = await effects.deliverInput(session, pending);
+            rec.inputDelivered = (d?.delivered ?? pending.length) === pending.length;
+            if (!rec.inputDelivered) rec.inputWarning = 'not every pending input was delivered';
+          } catch (e) {
+            rec.inputDelivered = false;
+            rec.inputWarning = errOf(e);
+          }
+        } else {
+          rec.inputDelivered = true;
+        }
+        rec.resultRevision = rec.revision;
+        setState(rec, 'committed');
+        return { ok: true, state: 'committed', revision: rec.resultRevision, id: rec.id, inputDelivered: rec.inputDelivered, ...(rec.inputWarning ? { warning: rec.inputWarning } : {}) };
+      }
+      return { ok: rec.state === 'committed', state: rec.state, revision: currentRevision(rec), id: rec.id };
+    } catch (e) {
+      rec.error = errOf(e);
+      rec.errorCode = e?.reason || null;
+      let restored = null;
+      try { restored = await effects.restore(session, rec.source, rec.recovery); } catch (re) { rec.restoreError = errOf(re); }
+      const sourceAlive = !!(restored && restored.ok);
+      setState(rec, sourceAlive ? 'rolled-back' : 'failed', rec.error);
+      rec.sourceAlive = sourceAlive;
+      return { ok: false, state: rec.state, error: rec.error, code: rec.errorCode, restored: sourceAlive, id: rec.id };
+    }
+  }
+
+  return {
+    // request -> plan -> run. dryRun and same-target are decided before the journal is written.
+    async request(args) {
+      validateRequest(args);
+      const { session, from, to, idempotencyKey, expectedRevision, dryRun = false, plan = {} } = args;
+      return withLock(session, async () => {
+        let rec = store.sessions[session];
+        if (rec && rec.idempotencyKey === idempotencyKey) {
+          return { ok: true, idempotent: true, state: rec.state, revision: currentRevision(rec), id: rec.id, ...(TERMINAL.has(rec.state) ? {} : { inProgress: true }) };
+        }
+        if (rec && !TERMINAL.has(rec.state)) throw httpErr(409, `a move for ${session} is already in progress (${rec.state})`, 'move-in-progress');
+        const current = currentRevision(rec);
+        if (expectedRevision !== current) throw httpErr(409, `stale revision: expected ${expectedRevision}, current ${current}`, 'stale-revision');
+        if (from === to) return { ok: true, state: 'noop', noop: true, revision: current, id: rec?.id || null };
+        if (dryRun) return { ok: true, dryRun: true, state: 'planned', revision: current, plan };
+        rec = {
+          id: recordId(), session, idempotencyKey, revision: current + 1, baseRevision: current,
+          request: { from, to, at: now(), ...(args.model ? { model: args.model } : {}) },
+          plan: { from, to, ...plan },
+          state: 'requested', source: null, target: null, recovery: null,
+          history: [{ state: 'requested', at: now() }], createdAt: now(), updatedAt: now(),
+        };
+        store.sessions[session] = rec;
+        save();
+        try { return await run(rec, { from, to, ...plan }); }
+        catch (e) { return { ok: false, state: rec.state, error: errOf(e), id: rec.id }; }
+      });
+    },
+
+    // Continue a move that stopped at waiting-idle once the session is free. Same idempotency key.
+    async retry({ session, idempotencyKey, plan = {} } = {}) {
+      if (!session || !idempotencyKey) throw httpErr(400, 'session and idempotencyKey are required');
+      return withLock(session, async () => {
+        const rec = store.sessions[session];
+        if (!rec) throw httpErr(404, 'no move for this session');
+        if (rec.idempotencyKey !== idempotencyKey) throw httpErr(409, 'idempotencyKey does not match the recorded move', 'idempotency-mismatch');
+        if (TERMINAL.has(rec.state)) return { ok: rec.state === 'committed', idempotent: true, state: rec.state, revision: currentRevision(rec), id: rec.id };
+        return run(rec, { ...(rec.plan || rec.request), ...plan });
+      });
+    },
+
+    // After a restart: every intermediate state is resolved without launching anything new.
+    async recover() {
+      const out = { committed: [], rolledBack: [], failed: [], untouched: [] };
+      for (const [session, rec] of Object.entries(store.sessions)) {
+        if (TERMINAL.has(rec.state)) continue;
+        await withLock(session, async () => {
+          const snap = await effects.snapshot(session);
+          const processes = snap?.processes || [];
+          const sourceAlive = processes.some((p) => sameProcess(p, rec.source));
+          const targetAlive = processes.some((p) => sameProcess(p, rec.target));
+          if (rec.state === 'requested' || rec.state === 'waiting-idle') {
+            // Intent was written, no side effect had started: reverse it without a launch.
+            setState(rec, 'rolled-back', 'recovered before any side effect');
+            out.rolledBack.push({ session, id: rec.id });
+            return;
+          }
+          if (sourceAlive && targetAlive) {
+            setState(rec, 'failed', 'two processes after restart; left for a person, no second launch');
+            out.failed.push({ session, id: rec.id, reason: 'multiple-processes' });
+            return;
+          }
+          if (targetAlive && !sourceAlive && (rec.state === 'verifying' || rec.state === 'starting')) {
+            try {
+              const v = await effects.verify(session, rec.plan?.target || rec.request, rec.target?.processId);
+              if (v?.ok === true) {
+                rec.verified = { at: now(), recovered: true, ...v };
+                rec.resultRevision = rec.revision;
+                setState(rec, 'committed', 'recovered after restart');
+                out.committed.push({ session, id: rec.id });
+                return;
+              }
+            } catch (e) { rec.error = errOf(e); }
+            setState(rec, 'failed', 'target process present but verification failed after restart');
+            out.failed.push({ session, id: rec.id, reason: 'verify-failed' });
+            return;
+          }
+          if (sourceAlive && !targetAlive) {
+            setState(rec, 'rolled-back', 'source still present after restart; intent reversed without a launch');
+            out.rolledBack.push({ session, id: rec.id });
+            return;
+          }
+          if (!sourceAlive && !targetAlive) {
+            setState(rec, 'failed', 'neither source nor target process is present; left stopped and resumable');
+            out.failed.push({ session, id: rec.id, reason: 'stopped-resumable' });
+            return;
+          }
+          out.untouched.push({ session, id: rec.id, state: rec.state });
+        });
+      }
+      return out;
+    },
+
+    view(session) {
+      const rec = clone(store.sessions[session]);
+      return rec ? { ...rec, currentRevision: currentRevision(rec) } : null;
+    },
+    list() { return Object.values(store.sessions).map((r) => ({ ...clone(r), currentRevision: currentRevision(r) })); },
+    revisionOf(session) { return currentRevision(store.sessions[session]); },
+    _reload() { store = load(); return this; },
+  };
+}
+
+export const moveJournalFile = (stateDir) => `${stateDir}/unified-moves.json`;
