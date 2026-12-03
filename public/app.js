@@ -4645,20 +4645,19 @@ function trendHtml(u, tab, ui) {
   const ctrl = '<div class="octrl"><span class="dim">tokens &middot; last 7 days vs the 7 before</span></div>';
   return `<div class="ot">${ctrl}${rows.map((r) => `<div class="trow"><i class="adot ${escapeHtml(r.agent)}"></i><div class="tn"><b>${escapeHtml(r.m)}</b><div class="u2">${escapeHtml(PROVIDER[r.agent] || '')}</div></div>${sparkSvg(r.series, r.delta != null && r.delta < 0 ? '#8a8d96' : '#6ed1c0')}<div class="tv"><b>${fmtV(r.total)}</b><div class="u2 ${r.delta == null ? '' : r.delta >= 0 ? 'up' : 'dn'}">${r.delta == null ? (r.cur > 0 ? 'new' : '') : `${r.delta >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(r.delta))}%`}</div></div></div>`).join('') || '<div class="dim">no usage</div>'}</div>`;
 }
-// Token speed (owner 2026-12-03): min / avg / max tok/s per provider and per model, from the tailer's stored
-// speed block. The unit is tokens per second of active time (the 5-minute slots with a turn).
-// sp = speedRows(summary, tab) or null (an older tailer that writes no speed block).
+// Output speed (owner 2026-12-03): output tok/s of one API call, per provider and per model, from the tailer's
+// stored speed block (usage/speed.js). sp = speedRows(summary, tab) or null (an older tailer).
 function speedSectionHtml(sp) {
   if (!sp) return '<div class="dim">needs the updated ghosty-usage tailer (restart the unit)</div>';
+  const v = (x) => (x == null ? '&mdash;' : escapeHtml(fmtTok(x)));
   const table = (title, rows) => `<div class="urow"><div class="u1"><b>${escapeHtml(title)}</b></div></div>
-    <div class="trow"><div class="tn"><span class="dim">name</span></div><div class="tv"><span class="dim">min</span></div><div class="tv"><span class="dim">avg</span></div><div class="tv"><span class="dim">max</span></div></div>
-    ${rows.map((e) => `<div class="trow"><div class="tn"><b>${escapeHtml(e.name)}</b><div class="u2">${e.sessions} session${e.sessions === 1 ? '' : 's'} &middot; ${fmtTok(e.tokens)} tok</div></div><div class="tv"><b>${fmtTok(e.min)}</b></div><div class="tv"><b>${fmtTok(e.avg)}</b></div><div class="tv"><b>${fmtTok(e.max)}</b></div></div>`).join('') || '<div class="dim">none</div>'}`;
+    <div class="trow"><div class="tn"><span class="dim">name</span></div><div class="tv"><span class="dim">slow</span></div><div class="tv"><span class="dim">median</span></div><div class="tv"><span class="dim">fast</span></div></div>
+    ${rows.map((e) => `<div class="trow"><div class="tn"><b>${escapeHtml(e.name)}</b><div class="u2">${escapeHtml(fmtTok(e.calls))} call${e.calls === 1 ? '' : 's'} &middot; avg ${v(e.avg)}</div></div><div class="tv"><b>${v(e.slow)}</b></div><div class="tv"><b>${v(e.median)}</b></div><div class="tv"><b>${v(e.fast)}</b></div></div>`).join('') || '<div class="dim">no measured call</div>'}`;
   const models = sp.models.slice(0, 20);
   const left = sp.models.length - models.length;
-  const pooled = sp.overall?.throughput;
-  return `<div class="urow"><div class="u2">${escapeHtml(sp.unit)} of active time (the 5-minute slots with a turn) &middot; avg = the mean of the group&rsquo;s session speeds &middot; min / max = its slowest and fastest session &times; model${pooled == null ? '' : ` &middot; pooled ${escapeHtml(fmtTok(pooled))} ${escapeHtml(sp.unit)} (every session together)`}</div></div>`
+  return `<div class="urow"><div class="u2">output ${escapeHtml(sp.unit)} per API call, request to last token &middot; slow / fast = 10th / 90th percentile</div></div>`
     + table('Providers', sp.providers) + table('Models', models)
-    + (left > 0 ? `<div class="urow"><div class="u2">${left} more model${left === 1 ? '' : 's'} (fastest first)</div></div>` : '');
+    + (left > 0 ? `<div class="urow"><div class="u2">${left} more model${left === 1 ? '' : 's'}</div></div>` : '');
 }
 // headline for Overview: cost, change vs the previous period, and what that is worth against the flat subscriptions
 function valueHtml(u, tab) {
@@ -4731,7 +4730,7 @@ function usageHtml(u, tab, ui) {
     + valueHtml(u, tab)
     + sec('quota', 'Quota &amp; pace', '', undefined, quotaPaceHtml(state.quota, fa) + (filtered ? '' : creditRowHtml(ui.jev?.credits)))
     + sec('agent', 'Agents &amp; models', agents.length + (jevRow ? 1 : 0), undefined, agentHtml + jevRow)
-    + sec('speed', 'Token speed', sp ? `${sp.providers.length} provider${sp.providers.length === 1 ? '' : 's'}` : '', sp ? `<b class="tk">${escapeHtml(sp.unit)}</b>` : '', speedSectionHtml(sp))
+    + sec('speed', 'Output speed', sp ? `${sp.providers.length} provider${sp.providers.length === 1 ? '' : 's'}` : '', sp ? `<b class="tk">${escapeHtml(sp.unit)}</b>` : '', speedSectionHtml(sp))
     + sec('total', 'Total', '', `<b class="tk">${fmtTok(total.total)}</b>`, totalHtml);
 }
 function openUsage() {
@@ -5862,7 +5861,7 @@ function safeName(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-').replac
 const NEW_AGENTS = ['claude', 'codex', 'minimax', 'opencode', 'openrouter'];   // bash left out of the dialog (owner 2026-11-12); the API still takes it
 const NEW_MODELS = { claude: { models: ['opus', 'sonnet', 'haiku', 'fable'], default: 'sonnet' }, codex: { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' }, minimax: { models: ['MiniMax-M3'], default: 'MiniMax-M3' },
   opencode: { models: ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4', 'nvidia/nemotron-3.5-super-vl:free'], default: 'deepseek/deepseek-v4.1-flash:free' },
-  openrouter: { models: ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free', 'perplexity/pplx-decider-latest:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'], default: 'perplexity/pplx-decider-latest:free' } };
+  openrouter: { models: ['google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'nvidia/nemotron-3.5-embed-8b:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash', 'moonshotai/kimi-k2.6'], default: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' } };
 const NEW_DEFAULT_PROJECT = 'virtualpytest';   // preselected until the owner creates a session elsewhere (owner 2026-11-12)
 const LS_NEW_LAST = 'ghosty.newLast';
 const LS_NEW_DRAFT = 'ghosty.newDraft';

@@ -162,3 +162,47 @@ test('pure: the token counts read as tokens', () => {
   assert.equal(fmtTokens(1.5e6), '1.5M');
   assert.equal(fmtTokens(900e3), '900k');
 });
+
+test('a session that stopped spending is not parked and not warned about', async () => {
+  const events = [], parked = [];
+  const b = createTokenBudget({
+    cfg: () => budgetConfig({ warn: 25e6, park: 60e6 }),
+    readRows: () => [row('finished', NOW - 5 * 3600e3, 'minimax', { cache_read: 98e6 })],
+    park: async (name) => { parked.push(name); return {}; },
+    record: async (e) => { events.push(e); },
+    now: () => NOW,
+  });
+  await b.tick();
+  assert.equal(parked.length, 0, 'a session that ended five hours ago is not parked');
+  assert.equal(events.length, 0, 'and it is not warned about either');
+});
+
+test('a session the board says is done is not parked', async () => {
+  const events = [], parked = [];
+  const b = createTokenBudget({
+    cfg: () => budgetConfig({ warn: 25e6, park: 60e6 }),
+    readRows: () => [row('justdone', NOW - 60e3, 'minimax', { cache_read: 70e6 })],
+    park: async (name) => { parked.push(name); return {}; },
+    record: async (e) => { events.push(e); },
+    stateOf: (n) => (n === 'justdone' ? 'done' : 'working'),
+    now: () => NOW,
+  });
+  await b.tick();
+  assert.equal(parked.length, 0, 'the board says it finished');
+  assert.equal(events.length, 0);
+});
+
+test('a running session over the line is parked', async () => {
+  const parked = [];
+  const b = createTokenBudget({
+    cfg: () => budgetConfig({ warn: 25e6, park: 60e6 }),
+    readRows: () => [row('burning', NOW - 60e3, 'minimax', { cache_read: 70e6 })],
+    park: async (name, opts) => { parked.push({ name, opts }); return { parked: { cwd: '/tmp/wt' } }; },
+    record: async () => {},
+    stateOf: () => 'working',
+    now: () => NOW,
+  });
+  await b.tick();
+  assert.equal(parked.length, 1);
+  assert.equal(parked[0].name, 'burning');
+});

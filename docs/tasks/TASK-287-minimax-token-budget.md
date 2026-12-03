@@ -50,9 +50,13 @@ again.
    the rows older than 30 days and reports what it would reclaim. The policy keeps the deletion off (`apply: false`) until the
    owner says yes.
 
+4. **`usage/tool-round-trips.js` (new)** — the measurement for point 5: one tool call is one full-context round trip, so a turn
+   that issues three calls in parallel reads the context once instead of three. The metric counts the assistant messages that
+   carry tool calls per MiniMax session and reports the sessions where most turns issued a single call, with the calls a
+   batched turn would have saved. It rides on the usage summary (`toolRoundTrips`) and shows in the Usage view under "Tool round
+   trips". The AGENTS.md rule (batched calls) is the behaviour it measures.
+
 ## Not in this change
 
-- The batching metric (calls per assistant message): 86% of the turns issue one tool call and each one is a full-context round
-  trip, but the measurement needs the transcripts and a new usage column. Not built here.
 - Deleting the old history rows: the policy entry exists and the delete path is tested on a copy of the database, but the
   live deletion waits for the owner.

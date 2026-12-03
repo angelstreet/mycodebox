@@ -25,6 +25,7 @@ export const BUDGET_DEFAULTS = {
   agents: ['minimax'], // whose sessions the budget covers ('manager' is never covered)
   warnCooldownMin: 60, // one warning per session per hour
   parkGraceMin: 10,    // a refused park is retried after this many minutes
+  activeMin: 10,       // a session counts as running when it spent tokens in the last minutes
 };
 
 export const BUDGET_WARN = 'token-budget-warn';
@@ -41,6 +42,7 @@ export function budgetConfig(j = {}) {
   c.windowH = pos(j.windowH) ?? c.windowH;
   c.warnCooldownMin = pos(j.warnCooldownMin) ?? c.warnCooldownMin;
   c.parkGraceMin = pos(j.parkGraceMin) ?? c.parkGraceMin;
+  c.activeMin = pos(j.activeMin) ?? c.activeMin;
   c.agents = Array.isArray(j.agents) ? j.agents.filter((a) => typeof a === 'string' && a && a !== 'manager') : [...c.agents];
   if (c.park < c.warn) c.park = c.warn;
   return c;
@@ -82,7 +84,7 @@ export function isWorkingRefusal(reasons) {
 // The watcher. IO is injected: readRows() gives the ledger rows, park(name, { force }) parks a session,
 // record(event) writes a manager event.
 // -> { tick }
-export function createTokenBudget({ cfg = () => budgetConfig(), readRows = () => [], park, record, now = Date.now, log = () => {} } = {}) {
+export function createTokenBudget({ cfg = () => budgetConfig(), readRows = () => [], park, record, stateOf = () => null, now = Date.now, log = () => {} } = {}) {
   const warned = new Map();    // session -> ms of the last warning
   const tries = new Map();     // session -> { at, ok, reasons, attempts }
   let running = false;
@@ -96,6 +98,11 @@ export function createTokenBudget({ cfg = () => budgetConfig(), readRows = () =>
       const t = now();
       const totals = sessionTotals(readRows(), t - c.windowH * H, t, { agents: c.agents });
       for (const e of overBudget(totals, c)) {
+        // A session that stopped spending is not running: it is not parked and not warned about. Without this a session
+        // that finished five hours ago over the line would be parked when the watcher starts (2026-12-03: coc-slm).
+        const spending = t - e.last < c.activeMin * 60000;
+        if (!spending) continue;
+        if ((stateOf(e.session) || '') === 'done') continue;   // the board says it finished
         const over = e.tokens >= c.park;
         const last = warned.get(e.session) || 0;
         if (t - last > c.warnCooldownMin * 60000) {
