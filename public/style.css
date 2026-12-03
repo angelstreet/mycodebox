@@ -2797,6 +2797,37 @@ body:not(.res-hidden) .fgrp{ display:none; }
 .iv-stats th,.iv-stats td{ padding:3px 6px; text-align:right; white-space:nowrap; } .iv-stats th:first-child,.iv-stats td:first-child,.iv-stats td:nth-child(2){ text-align:left; }
 .iv-stats tr.is-first td{ border-top:1px solid var(--line-2); } .iv-stats .dim{ opacity:.65; font-size:11px; }
 .lv-env{ margin-bottom:14px; } .lv-h{ display:flex; align-items:center; gap:6px; margin:10px 0 6px; font-size:13px; }
+
+/* Bugs page (bugs-view.js): one section per project, ideas kept out of the open count */
+.bg-view{ display:flex; flex-direction:column; gap:8px; }
+.bg-head{ display:flex; align-items:center; gap:10px; }
+.bg-sum{ margin:0; display:flex; flex-wrap:wrap; gap:6px 12px; font-size:14px; }
+.bg-sum b{ font-size:16px; }
+.bg-sum i, .bg-proj h3 i{ font-style:normal; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+.bg-sum i.hot, .bg-proj h3 i.hot{ color:var(--waiting); font-weight:700; }
+.bg-sum i.dim, .bg-proj h3 i.dim, .bg-note, .bg-dim, .bg-sub{ color:var(--ink-3); }
+.bg-note{ margin:0; font-size:12px; }
+.bg-stats{ display:flex; flex-wrap:wrap; gap:6px; }
+.bg-stat{ display:flex; align-items:baseline; gap:6px; padding:6px 10px; background:var(--bg-3); color:var(--ink); border:1px solid var(--line-2); border-radius:8px; font:inherit; font-size:12px; cursor:pointer; }
+.bg-stat b{ font-size:18px; font-variant-numeric:tabular-nums; }
+.bg-stat i{ font-style:normal; color:var(--ink-3); }
+.bg-proj{ margin-top:6px; }
+.bg-proj h3{ display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; margin:8px 0 6px; font-size:14px; }
+.bg-proj h3 span{ font-weight:700; }
+.bg-bug{ background:var(--bg-3); border:1px solid var(--line-2); border-left:4px solid var(--line); border-radius:10px; padding:8px 10px; margin-bottom:6px; }
+.bg-bug.block{ border-left-color:var(--waiting); }
+.bg-bug.idea{ border-left-color:var(--accent); opacity:.92; }
+.bg-top{ display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; }
+.bg-title{ font-weight:600; overflow-wrap:anywhere; }
+.bg-tag{ font-style:normal; font-size:10px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; border:1px solid currentColor; border-radius:999px; padding:0 6px; }
+.bg-tag.block{ color:var(--waiting); }
+.bg-tag.idea{ color:var(--accent); }
+.bg-tag.maybe{ color:var(--ink-2); }
+.bg-meta{ display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:3px; font-size:11.5px; color:var(--ink-3); }
+.bg-meta a{ color:var(--ink-2); }
+.bg-meta code{ font-family:var(--mono, monospace); }
+.bg-err, .bg-sub, .bg-none{ margin:4px 0 0; font-size:12px; overflow-wrap:anywhere; }
+.bg-none{ color:var(--ink-3); }
 .lv-row{ display:flex; flex-wrap:wrap; gap:3px 12px; background:var(--bg-3); border:1px solid var(--line-2); border-left:4px solid var(--working); border-radius:10px; padding:9px 11px; margin-bottom:6px; font-size:12px; min-width:0; }
 .lv-row.pin, .lv-row.observe{ border-left-color:var(--idle); } .lv-row.ticket{ border-left-color:var(--waiting); } .lv-row.idle{ border-left-color:var(--waiting); }
 .lv-c{ min-width:0; overflow-wrap:anywhere; } .lv-k{ color:var(--ink-2, var(--idle)); font-size:10px; text-transform:uppercase; letter-spacing:.05em; }
@@ -3164,6 +3195,8 @@ body.fv-page{ margin:0; background:var(--bg); }
 .alertrow.tiles > .tile.in{ --c:var(--done); }
 .alertrow.tiles > .tile.ts{ --c:var(--working); }
 .alertrow.tiles > .tile.ls{ --c:var(--accent); }
+.alertrow.tiles > .tile.bug{ --c:var(--accent); }
+.alertrow.tiles > .tile.bug.hot{ --c:var(--waiting); }
 /* owner 2026-11-29: an empty tile is hidden so the others get its room; nothing at all hides the row */
 .alertrow.tiles > .tile.idle{ display:none; }
 #alertRow.alert-empty{ display:none; }
