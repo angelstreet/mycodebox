@@ -22,7 +22,7 @@ export const opencodeConfig = (models = OPENCODE_MODELS) => ({
   small_model: opencodeModel(models[0]),
   share: 'disabled',
   autoupdate: false,
-  permission: { edit: 'allow', bash: 'allow', webfetch: 'allow', external_directory: 'allow' },
+  permission: 'allow', // All tools, including external directories and future permission types.
   provider: Object.fromEntries(['opencode', 'openrouter'].map((provider) => [provider, {
     whitelist: models.map(opencodeModel).filter((id) => id.startsWith(`${provider}/`)).map((id) => id.slice(provider.length + 1)),
   }])),

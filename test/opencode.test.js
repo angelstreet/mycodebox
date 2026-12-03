@@ -57,6 +57,7 @@ test('the launcher keeps provider credentials separate and holds OpenCode to the
   const [first, cfg] = execFileSync(join(root, 'scripts/opencode-agent'), ['-m', 'x'], { env, encoding: 'utf8' }).split('\n');
   assert.equal(first, 'fake-key-123|unset|1|-m x');
   assert.deepEqual(JSON.parse(cfg), opencodeConfig());
+  assert.equal(JSON.parse(cfg).permission, 'allow', 'the launched process allows every permission, including external directories');
   writeFileSync(join(dir, 'env'), 'OPENCODE_API_KEY="fake-subscription"\n');
   writeFileSync(join(dir, 'bin'), '#!/bin/sh\nprintf "%s|%s" "$OPENCODE_API_KEY" "$OPENROUTER_API_KEY"\n');
   assert.equal(execFileSync(join(root, 'scripts/opencode-agent'), [], { env, encoding: 'utf8' }), 'fake-subscription|');
