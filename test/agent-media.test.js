@@ -17,7 +17,7 @@ test('the config id and the resolved provider id normalize to the same bare mode
 
 test('OpenCode vision models read a picture; only its text-only models do not', () => {
   // the models the picker offers read a picture; deepseek-v4-pro of the plan reads none
-  for (const m of ['opencode-go/deepseek-v4.1-flash:free', 'opencode-go/glm-5.3-flash:free', 'opencode-go/glm-5.4', 'opencode-go/mimo-v2.6-flash:free']) {
+  for (const m of ['deepseek/deepseek-v4.1-flash:free', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3-flash:free', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.4']) {
     assert.equal(isTextOnlyModel('opencode', m), false, m);
     assert.equal(isTextOnlyModel('opencode', m.replace(':free', '-free')), false, m);
   }
