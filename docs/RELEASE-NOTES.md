@@ -10,6 +10,8 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
+- New session shows Claude version numbers and restores up to four Codex choices from the CLI catalogue instead of filtering out listed models · area: dashboard
+
 - Subscription usage shows the percentage and reset time on one line without visualization bars, making the quota table more compact · area: dashboard
 
 - Dock usage shows compact context ratios, cumulative input including cache and output separately; session totals share sidebar warning thresholds, with context capacity orange at 70% and red at 85% · area: dashboard

@@ -25,13 +25,12 @@ export const OPENROUTER_MODELS = [...OPENROUTER_FREE_MODELS, ...OPENROUTER_PAID_
 export const DEFAULT_MODELS = { claude: 'sonnet', codex: 'gpt-6.1-sol', minimax: 'MiniMax-M3', opencode: OPENCODE_MODELS[0], openrouter: OPENROUTER_MODELS[0] };
 export const MAX_MODELS = 4;
 const CODEX_VERIFIED_MODELS = ['gpt-6.1-sol'];
-const LEGACY_CODEX_MODEL_RE = /^gpt-6(?:-(?:luna|sol|astra)|\.2-(?:sol|astra))$/;
 
 // Codex models as the CLI lists them (~/.codex/models_cache.json, visibility "list"), the configured default first.
 export function codexModels(cache, configToml = '') {
   const list = [...CODEX_VERIFIED_MODELS, ...(Array.isArray(cache) ? cache : cache?.models || [])
     .filter((m) => m && (m.visibility == null || m.visibility === 'list'))
-    .map((m) => m.slug || m.id).filter((s) => typeof s === 'string' && MODEL_RE.test(s) && !LEGACY_CODEX_MODEL_RE.test(s))];
+    .map((m) => m.slug || m.id).filter((s) => typeof s === 'string' && MODEL_RE.test(s))];
   const conf = /^\s*model\s*=\s*"([^"]+)"/m.exec(configToml)?.[1];
   const def = list.includes(DEFAULT_MODELS.codex) ? DEFAULT_MODELS.codex : (conf && MODEL_RE.test(conf) ? conf : list[0]);
   const out = [...new Set([...(def ? [def] : []), ...list])].slice(0, MAX_MODELS);

@@ -48,8 +48,8 @@ test('codex models: listed ones only, configured default first', () => {
   const many = { models: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-reserve'].map((slug) => ({ slug, visibility: 'list' })) };
   assert.deepEqual(codexModels(many, 'model = "gpt-5.6-luna"\n'), { models: ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-5.6-sol', 'gpt-reserve'], default: 'gpt-6.1-sol' });
   assert.deepEqual(codexModels(null, ''), { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' });
-  const stale = { models: ['gpt-6-luna', 'gpt-6-sol', 'gpt-6-astra', 'gpt-6.1-sol'].map((slug) => ({ slug, visibility: 'list' })) };
-  assert.deepEqual(codexModels(stale, ''), { models: ['gpt-6.1-sol'], default: 'gpt-6.1-sol' });
+  const listed = { models: ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol'].map((slug) => ({ slug, visibility: 'list' })) };
+  assert.deepEqual(codexModels(listed, ''), { models: ['gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra'], default: 'gpt-6.1-sol' });
 });
 
 test('a Mac Claude worktree reports its repo as the project', () => {
