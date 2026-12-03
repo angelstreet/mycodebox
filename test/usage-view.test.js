@@ -137,17 +137,19 @@ test('sessions: a row per session, live ones are clickable, outliers are flagged
   assert.match(sessionsHtml([], ui(), () => false), /no session matches/);
 });
 
-test('per-session histogram: one vertical bar chart per session, showing where the tokens go', () => {
+test('per-session chart: one stacked bar per session, all on a single chart, showing the repartition', () => {
   const rows = [
     row({ session: 'big', tokens: 124000000, cr: 124000000, in: 2000000, out: 375000, cw: 0 }),
     row({ session: 'small', tokens: 1000, cr: 0, in: 1000, out: 0, cw: 0 }),
   ];
   const h = sessionHistHtml(rows);
   assert.match(h, /Per Sessions/);
-  assert.match(h, /uv-shgrid/);
+  assert.match(h, /uv-sessinner/);
+  assert.match(h, /uv-sessaxis/);
+  assert.equal((h.match(/class="uv-sesscol"/g) || []).length, 2, 'one column per session in the same chart');
   assert.match(h, /cache r/); assert.match(h, /cache w/);
   assert.match(h, /124\.0M/);
-  assert.match(h, /title="big:/, 'each card names its session and split');
+  assert.match(h, /title="big:/, 'each bar names its session and split');
   assert.equal(sessionHistHtml([]), '', 'no sessions means no section');
   assert.doesNotMatch(sessionHistHtml(rows), /undefined|NaN/);
 });
