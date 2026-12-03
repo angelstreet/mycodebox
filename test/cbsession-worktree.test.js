@@ -19,7 +19,7 @@ const bin = path.join(home, 'bin'); fs.mkdirSync(bin);
 fs.writeFileSync(path.join(bin, 'tmux'), '#!/bin/sh\n[ "$1" = has-session ] && exit 1\nexit 0\n', { mode: 0o755 });
 fs.writeFileSync(path.join(bin, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 const run = (...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8',
-  env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state') } });
+  env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state') } });
 const launch = (name) => fs.readFileSync(path.join(home, 'handovers', `${name}.launch.sh`), 'utf8');
 
 test('dry run prints the worktree step, creates nothing, launches in the worktree', () => {

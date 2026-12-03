@@ -7,7 +7,10 @@
 #   -B  batch start (minimax): the session runs one prompt headless (`mcode exec`) and ends by itself when the work
 #       is done, instead of leaving a TUI open; the final message is written to ~/handovers/<name>.final.md
 #   -d  working directory on this host (repo checkout)
-#   -p  provider (default claude)
+#   -p  provider (default claude). Owner 2026-12-03: every new session starts on Claude Code, so codex, minimax and
+#       opencode start Claude Code on that provider's unified seat (codex:main, minimax:main, opencode-go:main; same
+#       launch as the dashboard, scripts/unified-launch.js); CBSESSION_LEGACY_PROVIDER=1 keeps the provider's own CLI.
+#   -S  start Claude Code on this unified seat (e.g. minimax:main, anthropic-api:seat-a); exit 2 with the reason when it is not ready
 #   -m  model: claude haiku|sonnet|opus|fable|<id> (default sonnet, owner 2026-11-28); codex <model>; minimax MiniMax-M3 (default; the only MiniMax model, owner decision 2026-10-14);
 #       opencode <provider/model>
 #   -b  claude billing: sub (default, the Max plan login) or NAME = the API key in ~/.config/anthropic/NAME.key
@@ -49,13 +52,23 @@
 # Env: MCODE_NODE_DIR (node bin dir for mcode), GHOSTY_STATE_DIR, GHOSTY_PORT (default $PORT or 7777) (to report the start to the dashboard history).
 set -euo pipefail
 q() { printf '%q' "$1"; }
-NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=() BATCH=0
-while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:ANKOFxWhB" o; do case $o in
-  R) REOPENS=$OPTARG;; n) NAME=$OPTARG;; d) DIR=$OPTARG;; p) PROV=$OPTARG;; m) MODEL=$OPTARG;; b) BILL=$OPTARG;; H) HANDOVER=$OPTARG;;
+NAME= DIR= PROV=claude MODEL= BILL=sub HANDOVER= PFILE= TEXT= DRY=0 WAIT=0 WTB= NOWT=0 GOAL= TIMEBOX= AUTOMATION=0 WORKERS=0 FOROWNER=0 FABLE_OK=${CBSESSION_ALLOW_FABLE:-0} REOPENS= DONEWHEN=() BATCH=0 SEAT= REQPROV=
+while getopts "n:d:p:m:b:H:f:t:w:g:D:T:R:S:ANKOFxWhB" o; do case $o in
+  R) REOPENS=$OPTARG;; S) SEAT=$OPTARG;; n) NAME=$OPTARG;; d) DIR=$OPTARG;; p) PROV=$OPTARG;; m) MODEL=$OPTARG;; b) BILL=$OPTARG;; H) HANDOVER=$OPTARG;;
   f) PFILE=$OPTARG;; t) TEXT=$OPTARG;; w) WTB=$OPTARG;; N) NOWT=1;; x) DRY=1;; W) WAIT=1;; g) GOAL=$OPTARG;; D) DONEWHEN+=("$OPTARG");; T) TIMEBOX=$OPTARG;; A) AUTOMATION=1;; K) WORKERS=1;; O) FOROWNER=1;; F) FABLE_OK=1;; B) BATCH=1;; *) sed -n 2,45p "$0"; exit 2;; esac; done
 [[ $NAME =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "cbsession: -n NAME required (A-Z a-z 0-9 _ -, max 40)" >&2; exit 2; }
 [ -d "$DIR" ] || { echo "cbsession: -d DIR must be an existing directory" >&2; exit 2; }
 DIR=$(cd "$DIR" && pwd)
+# Every new session starts on Claude Code (owner 2026-12-03): another provider becomes Claude Code on its unified seat.
+if [ -z "$SEAT" ] && [ "${CBSESSION_LEGACY_PROVIDER:-}" != 1 ]; then
+  case $PROV in codex) SEAT=codex:main;; minimax) SEAT=minimax:main;; opencode) SEAT=opencode-go:main;; esac
+  [ -n "$SEAT" ] && echo "cbsession: -p $PROV starts Claude Code on seat $SEAT (owner 2026-12-03: every new session starts on Claude Code; CBSESSION_LEGACY_PROVIDER=1 keeps the $PROV CLI)" >&2
+fi
+if [ -n "$SEAT" ]; then
+  [[ $SEAT =~ ^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$ ]] || { echo "cbsession: -S SEAT must look like provider:name" >&2; exit 2; }
+  [ "$BILL" = sub ] || { echo "cbsession: -b does not combine with a seat (-S $SEAT): the seat carries its own billing" >&2; exit 2; }
+  REQPROV=$PROV; PROV=claude
+fi
 if [ -n "$REOPENS" ]; then   # checked before the worktree: a wrong id must not quietly become a new task
   node --input-type=module -e '
     const { createTasks } = await import(process.argv[1]);
@@ -68,9 +81,9 @@ if [ "$PROV" = claude ] && [ "$FABLE_OK" != 1 ] && [[ ${MODEL,,} == *fable* ]]; 
 fi
 # New Claude sessions run on Sonnet (owner 2026-11-28). Passed explicitly: /model in any session rewrites the shared Claude Code
 # default (~/.claude/settings.json), which a start without --model would then follow. -m still wins.
-if [ "$PROV" = claude ]; then MODEL=${MODEL:-sonnet}; fi
+if [ "$PROV" = claude ] && [ -z "$SEAT" ]; then MODEL=${MODEL:-sonnet}; fi
 SUBM=sonnet; [ -n "${CBSESSION_SUBAGENT_MODEL+x}" ] && SUBM=$CBSESSION_SUBAGENT_MODEL
-{ [[ ${MODEL,,} == *haiku* ]] || [ "$SUBM" = inherit ]; } && SUBM=
+{ [[ ${MODEL,,} == *haiku* ]] || [ "$SUBM" = inherit ] || [ -n "$SEAT" ]; } && SUBM=
 [[ $BILL =~ ^[A-Za-z0-9_-]{1,40}$ ]] || { echo "cbsession: -b BILLING must be sub or a key name (A-Z a-z 0-9 _ -)" >&2; exit 2; }
 KF="$HOME/.config/anthropic/$BILL.key"
 if [ "$BILL" != sub ]; then
@@ -85,7 +98,7 @@ fi
 # default account and burned its quota while the other seats sat idle (bug-6434d8a9).
 # Only the subscription billing takes an account (an API key is its own billing), and only an account that has a login.
 ACC_ID= ACC_DIR= ACC_EXPORT=
-if [ "$PROV" = claude ] && [ "$BILL" = sub ] && command -v node >/dev/null 2>&1; then
+if [ "$PROV" = claude ] && [ "$BILL" = sub ] && [ -z "$SEAT" ] && command -v node >/dev/null 2>&1; then
   ACC="$(node -e '
     const fs = require("fs"), os = require("os"), path = require("path");
     const dir = process.env.GHOSTY_STATE_DIR || path.join(os.homedir(), ".local", "state", "ghosty");
@@ -383,10 +396,18 @@ if [ "$BILL" != sub ]; then
     process.stdout.write(JSON.stringify(o, null, 2) + "\n");' > "$SJ"
   CS=" --settings $(q "$SJ")"
 fi
-if [ "$BATCH" = 1 ] && [ "$PROV" != minimax ]; then
-  echo "cbsession: -B (batch) is only supported for -p minimax (mcode exec)" >&2; exit 2
+if [ "$BATCH" = 1 ] && [ "$PROV" != minimax ] && [ -z "$SEAT" ]; then
+  echo "cbsession: -B (batch) is only supported for -p minimax (Claude Code on its seat, or mcode exec with CBSESSION_LEGACY_PROVIDER=1) or a seat (-S)" >&2; exit 2
 fi
-case $PROV in
+if [ -n "$SEAT" ]; then
+  # Claude Code on the seat; a batch start runs the prompt headless (claude -p) and writes the answer next to the prompt.
+  if [ "$BATCH" = 1 ]; then EXTRA=" -p \"\$(cat $(q "$P"))\" --output-format text > $(q "$H/$NAME.final.md")"
+  else EXTRA=" \"\$(cat $(q "$P"))\""; fi
+  SEATSD=; [ "$DRY" = 1 ] && SEATSD=$(mktemp -d)   # a dry run writes no settings file into the live state dir
+  CMD=$(node "$(dirname "$(readlink -f "$0")")/unified-launch.js" --seat "$SEAT" --name "$NAME" ${SEATSD:+--settings-dir "$SEATSD"} --claude "$(q "$HOME")/.local/bin/claude --dangerously-skip-permissions -n $(q "$NAME")" ${MODEL:+--model "$MODEL"} --extra "$EXTRA") \
+    || { echo "cbsession: seat $SEAT cannot start this session (reason above); CBSESSION_LEGACY_PROVIDER=1 with -p ${REQPROV:-<provider>} starts the old CLI" >&2; exit 2; }
+fi
+[ -n "$SEAT" ] || case $PROV in
   claude)   CMD="env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN${SUBM:+ CLAUDE_CODE_SUBAGENT_MODEL=$(q "$SUBM")} $(q "$HOME")/.local/bin/claude${CS} --dangerously-skip-permissions --remote-control $(q "$NAME") -n $(q "$NAME")${MODEL:+ --model $(q "$MODEL")} \"\$(cat $(q "$P"))\"";;
   codex)    CMD="$(q "$HOME")/.local/bin/codex --dangerously-bypass-approvals-and-sandbox${MODEL:+ -m $(q "$MODEL")} \"\$(cat $(q "$P"))\"";;
   minimax)  M=${MODEL:-MiniMax-M3}; [[ $M == */* ]] || M="minimax/$M"
@@ -464,13 +485,13 @@ for i in $(seq 1 30); do
     grep -E "^\s*❯.*Yes" <<<"$S" >/dev/null || tmux send-keys -t "=$NAME:" Down
     sleep 1; tmux send-keys -t "=$NAME:" Enter; continue
   fi
-  [ "$PROV" != claude ] && [ "$i" -ge 5 ] && break
+  { [ "$PROV" != claude ] || [ -n "$SEAT" ]; } && [ "$i" -ge 5 ] && break   # a seat start has no Remote Control
   grep -q "remote-control is active" <<<"$S" && break
 done
 S=$(tmux capture-pane -p -t "=$NAME:" 2>/dev/null || true)
 URL=$(grep -o "https://claude.ai/code/session_[A-Za-z0-9]*" <<<"$S" | tail -1 || true)
-echo "started: $NAME ($PROV${MODEL:+ $MODEL}${CS:+, billing $BILL}) in $DIR${WTCMD:+ (worktree: $WTCMD)}"
-[ "$PROV" = claude ] && { [ -n "$URL" ] && echo "remote control: $URL" || echo "remote control: not confirmed yet — check: tmux capture-pane -p -t $NAME"; }
+echo "started: $NAME ($PROV${SEAT:+ on seat $SEAT}${MODEL:+ $MODEL}${CS:+, billing $BILL}) in $DIR${WTCMD:+ (worktree: $WTCMD)}"
+[ "$PROV" = claude ] && [ -z "$SEAT" ] && { [ -n "$URL" ] && echo "remote control: $URL" || echo "remote control: not confirmed yet — check: tmux capture-pane -p -t $NAME"; }
 echo "prompt: $P"
 
 # Report who started this session (STARTED_BY, resolved above) and the start.
@@ -480,9 +501,10 @@ echo "prompt: $P"
 {
   TOKF="${GHOSTY_STATE_DIR:-$HOME/.local/state/ghosty}/reporter.token"
   if [ -r "$TOKF" ] && command -v curl >/dev/null && command -v node >/dev/null; then
-    BODY=$(NAME=$NAME PROV=$PROV MODEL=$MODEL DIR=$DIR P=$P HANDOVER=$HANDOVER URL=$URL STARTED_BY="$STARTED_BY" FOROWNER=$FOROWNER node -e '
+    BODY=$(NAME=$NAME PROV=$PROV SEAT=$SEAT REQPROV=$REQPROV MODEL=$MODEL DIR=$DIR P=$P HANDOVER=$HANDOVER URL=$URL STARTED_BY="$STARTED_BY" FOROWNER=$FOROWNER node -e '
       const e = process.env, o = { name: e.NAME, provider: e.PROV, model: e.MODEL || null, cwd: e.DIR, prompt_ref: e.P, handover_ref: e.HANDOVER || null, started_by: e.STARTED_BY };
       if (e.FOROWNER === "1") o.requested_by = "owner";
+      if (e.SEAT) { o.seat = e.SEAT; if (e.REQPROV && e.REQPROV !== "claude") o.requested = e.REQPROV; }
       if (e.URL) o.remote_control_url = e.URL; process.stdout.write(JSON.stringify(o));' 2>/dev/null) || BODY=
     [ -n "$BODY" ] && curl -fsS -m 5 -o /dev/null -X POST -H 'content-type: application/json' --config - \
       --data "$BODY" "http://127.0.0.1:${GHOSTY_PORT:-${PORT:-7777}}/api/history/started" 2>/dev/null \

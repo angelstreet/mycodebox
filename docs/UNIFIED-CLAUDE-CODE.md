@@ -84,6 +84,22 @@ Codex and OpenCode Go use their bridge-owned credentials; each is a different pr
 5. Recovery at startup inspects the journal and either commits a target that is already attached or rolls back; it never
    starts an agent. A target process is never mistaken for the source during rollback.
 
+## New sessions start on Claude Code (owner 2026-12-03)
+
+Every new session starts as Claude Code. A dashboard start (`POST /api/sessions`) or a `cbsession -p` asking for
+`codex`, `minimax` or `opencode` starts Claude Code on that provider's gateway seat (`codex:main`, `minimax:main`,
+`opencode-go:main`); `claude`, `bash` and `openrouter` are unchanged. `cbsession -S SEAT` names any gateway seat directly.
+
+- One builder (`unified-launch.js`, `gatewayCommand`) serves moves, dashboard starts and `cbsession`
+  (`scripts/unified-launch.js`). Credentials never enter the command: keys and the MiniMax token come through
+  apiKeyHelper settings (mode 0600) or the key file.
+- The launched process carries `GHOSTY_UNIFIED_SEAT=<seat>`; the dashboard reads it from `/proc/<pid>/environ`, so the
+  Move dialog shows the right current seat with no move record.
+- A requested model the seat does not list falls back to the seat's first model.
+- A seat that is not ready refuses the start with its reason (dashboard 409, `cbsession` exit 2). No silent fallback.
+- The old CLI stays reachable: `CBSESSION_LEGACY_PROVIDER=1 cbsession -p ...` or `"legacyAgent": true` on the dashboard API.
+  With the feature turned off (`enabled: false`) every start uses the old CLI.
+
 ## Turning it on (owner or operator)
 
 Write `$GHOSTY_STATE_DIR/unified-sessions.json`, for example:

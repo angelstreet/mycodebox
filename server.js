@@ -224,7 +224,8 @@ import { createHistoryView } from './history-view.js';
 import { createQuota, defaults as quotaDefaults } from './quota.js';
 import { createManagerRotation, restartResult, parisTime } from './manager-rotation.js';
 import { createClaudeAccounts, rateFile as claudeRateFile, accountOfPid, scanClaudeLimit, usableAccounts, accountsHealth, recordSwitch, DEFAULT_ID as CLAUDE_DEFAULT_ACCOUNT } from './claude-accounts.js';
-import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, buildGatewayLaunchCommand } from './unified-seats.js';
+import { buildRegistry, seatForAccount, seatForSessionIdentity, moveOptions, validateMove, capabilityTable, AGENT_SEATS, seatOfEnviron } from './unified-seats.js';
+import { gatewayCommand, seatRefusal } from './unified-launch.js';
 import { createMoveTransaction, moveJournalFile, sessionKillRefusedDuringMove } from './move-transaction.js';
 import { createMinimaxMeter, meterConfig, newShareAlerts, newPollAlerts } from './minimax-meter.js';
 import { createCredits } from './credits.js';
@@ -2413,11 +2414,9 @@ async function unifiedCurrentSession(name) {
   // Processes without a GHOSTY_CLAUDE_ACCOUNT marker are reported as the default account by accountOfPid.
   // Resolve a committed gateway move first, or a gateway process can be mislabeled as Claude subscription A.
   const move = unifiedMoves.view(name);
-  let identity = null;
-  if (move?.state === 'committed') {
-    identity = await unifiedIdentity(name);
-  }
-  const seat = seatForSessionIdentity(reg, { move, processId: identity?.processId, model: unifiedArg(identity?.args, '--model'), account });
+  // The process is read every time: a session started on a gateway seat carries the seat marker and has no move record.
+  const identity = await unifiedIdentity(name);
+  const seat = seatForSessionIdentity(reg, { move, processId: identity?.processId, model: unifiedArg(identity?.args, '--model'), account, seatMarker: identity?.seatMarker });
   return { row, account, seat };
 }
 async function unifiedIdentity(name) {
@@ -2426,8 +2425,11 @@ async function unifiedIdentity(name) {
   const claude = claudeOfPane(pane.pid || 0, await processTable(), await claudeIndex.get(true));
   const pid = claude?.pid || null;
   const account = pid ? claudeAccountOfPid(pid) : null;
+  let seatMarker = null;
+  try { if (pid) seatMarker = seatOfEnviron(readFileSync(`/proc/${pid}/environ`, 'utf8')); } catch { /* process gone */ }
   const reg = unifiedRegistry();
-  return { seat: account ? seatForAccount(reg, account) : null, account, processId: pid, conversationId: claude?.info?.sessionId || null, args: claude?.args || '' };
+  const seat = seatForSessionIdentity(reg, { seatMarker, account });
+  return { seat, account: seatMarker ? null : account, seatMarker, processId: pid, conversationId: claude?.info?.sessionId || null, args: claude?.args || '' };
 }
 async function unifiedSnapshot(name) { const id = await unifiedIdentity(name); return { processes: id?.processId ? [id] : [] }; }
 async function unifiedBusy(name) {
@@ -2481,65 +2483,18 @@ async function unifiedStart(name, target) {
     const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
     return { processId: null, account: target.account, model: target.model || null, effort: target.effort || null, resumed: out.resumed };
   }
-  // A claude-code-proxy seat starts a fresh Claude Code pointed at the bridge in the session's pane (the source was parked).
+  // A gateway seat starts a fresh Claude Code in the session's pane (the source was parked). unified-launch.js builds the
+  // command for every executor (bridge, API key, MiniMax key, MiniMax login); no credential enters the command text.
   const seat = target?.id ? unifiedRegistry().seats.find((s) => s.id === target.id) : null;
-  if (seat?.mode === 'gateway' && seat.executor === 'claude-code-proxy') {
-    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
-    if (!model) throw httpError(400, 'the gateway seat has no model to launch');
-    const cmd = buildGatewayLaunchCommand({ executor: seat.executor, baseUrl: seat.baseUrl || 'http://127.0.0.1:18765', model, effort: target.effort, claudeCommand: AGENT_CMDS.claude });
+  if (seat?.mode === 'gateway') {
+    let built;
+    try { built = gatewayCommand({ seat, name, model: target.model, effort: target.effort, stateDir: STATE_DIR, claudeCommand: AGENT_CMDS.claude }); }
+    catch (e) { throw httpError(400, e.message); }
     await ensureUnifiedGatewayPane(name);
-    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
+    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', built.cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
     latest = null;
-    return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
-  }
-  // An Anthropic API seat launches Claude Code with a settings file whose apiKeyHelper reads the key at launch, so the
-  // key never lands in argv or the pane (same mechanism as `cbsession -b NAME`).
-  if (seat?.mode === 'gateway' && seat.executor === 'anthropic-api-key') {
-    const keyFile = unifiedCredentialFile(seat.credentialRef);
-    if (!keyFile) throw httpError(400, 'the API seat has no non-empty private credential file');
-    const settingsFile = join(STATE_DIR, `unified-${name}.settings.json`);
-    writeFileSync(settingsFile, JSON.stringify({ apiKeyHelper: `cat ${JSON.stringify(keyFile)}` }, null, 2), { mode: 0o600 });
-    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
-    const cmd = `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR ${AGENT_CMDS.claude} --settings ${JSON.stringify(settingsFile)}${model ? ` --model ${model}` : ''}${target.effort ? ` --effort ${target.effort}` : ''}`;
-    await ensureUnifiedGatewayPane(name);
-    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
-    await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
-    latest = null;
-    return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
-  }
-  // MiniMax's Anthropic-compatible endpoint expects a bearer token. Read it inside the child shell from the protected
-  // key file so neither the token nor its contents enter tmux's command text, process arguments or settings JSON.
-  if (seat?.mode === 'gateway' && seat.executor === 'anthropic-compatible-key') {
-    const keyFile = unifiedCredentialFile(seat.credentialRef);
-    if (!keyFile) throw httpError(400, 'the compatible API seat has no non-empty private credential file');
-    if (!seat.baseUrl) throw httpError(400, 'the compatible API seat has no base URL');
-    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
-    if (!model) throw httpError(400, 'the compatible API seat has no model to launch');
-    const cmd = buildGatewayLaunchCommand({ executor: seat.executor, baseUrl: seat.baseUrl, model, effort: target.effort, claudeCommand: AGENT_CMDS.claude, keyFile });
-    await ensureUnifiedGatewayPane(name);
-    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
-    await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
-    latest = null;
-    return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
-  }
-  // The MiniMax subscription seat: Claude Code's apiKeyHelper runs scripts/mcode-token.js, which prints mcode's own login
-  // token and lets mcode refresh it on expiry. The token never enters tmux's command text, argv or the settings JSON.
-  if (seat?.mode === 'gateway' && seat.executor === 'anthropic-compatible-login') {
-    if (!unifiedCredentialPresent(seat.credentialRef)) throw httpError(400, 'the MiniMax CLI is not signed in (run mcode login)');
-    if (!seat.baseUrl) throw httpError(400, 'the subscription seat has no base URL');
-    const model = target.model || (Array.isArray(seat.models) ? seat.models[0] : null);
-    if (!model) throw httpError(400, 'the subscription seat has no model to launch');
-    const region = String(seat.credentialRef).split(':')[1];
-    const helper = `MCODE_TOKEN_REGION=${region} ${JSON.stringify(process.execPath)} ${JSON.stringify(join(dirname(fileURLToPath(import.meta.url)), 'scripts', 'mcode-token.js'))}`;
-    const settingsFile = join(STATE_DIR, `unified-${name}.settings.json`);
-    writeFileSync(settingsFile, JSON.stringify({ apiKeyHelper: helper }, null, 2), { mode: 0o600 });
-    const cmd = buildGatewayLaunchCommand({ executor: seat.executor, baseUrl: seat.baseUrl, model, effort: target.effort, claudeCommand: AGENT_CMDS.claude, settingsFile });
-    await ensureUnifiedGatewayPane(name);
-    await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', cmd]);
-    await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
-    latest = null;
-    return { processId: null, account: null, model, effort: target.effort || null, resumed: false };
+    return { processId: null, account: null, model: built.model, effort: target.effort || null, resumed: false };
   }
   throw httpError(400, 'only a native, claude-code-proxy, Anthropic API-key, compatible API-key or subscription-login seat can be started by this executor');
 }
@@ -3278,14 +3233,27 @@ async function tmuxCreated(name) {   // tmux #{session_created} (seconds), or nu
   try { const { stdout } = await exec(TMUX, ['display-message', '-p', '-t', `=${name}:`, '#{session_created}']); return Number(stdout.trim()) || null; } catch { return null; }
 }
 
-async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount }) {
+async function createSession({ name, agent, cwd, priority, model, prompt, handover, claudeAccount, legacyAgent }) {
   if (priority !== undefined && !isPriority(priority)) throw httpError(400, 'priority must be P0, P1 or P2');
   if (typeof name !== 'string' || !NAME_RE.test(name)) throw httpError(400, 'invalid name (A-Z a-z 0-9 _ . -, max 40)');
   if (!Object.hasOwn(AGENT_CMDS, agent)) throw httpError(400, 'agent must be claude|codex|minimax|opencode|openrouter|bash');
+  // Owner 2026-12-03: every new session starts on Claude Code. Codex, MiniMax and OpenCode start as Claude Code on that
+  // provider's unified seat (unified-launch.js); `legacyAgent: true` keeps the provider's own CLI. A seat that is not
+  // ready refuses the start with its reason instead of quietly falling back.
+  let seat = null;
+  const requested = agent;
+  if (Object.hasOwn(AGENT_SEATS, agent) && legacyAgent !== true && readUnifiedConfig().enabled) {
+    const reg = unifiedRegistry();
+    const why = seatRefusal(reg, AGENT_SEATS[agent]);
+    if (why) throw httpError(409, `${agent} starts on Claude Code (seat ${AGENT_SEATS[agent]}), and ${why}`);
+    seat = reg.seats.find((x) => x.id === AGENT_SEATS[agent]);
+    agent = 'claude';
+    if (claudeAccount != null) throw httpError(400, 'a seat start takes no claude account');
+  }
   if (claudeAccount != null && (agent !== 'claude' || !claudeAccounts.byId(claudeAccount))) throw httpError(400, 'unknown claude account');
   if (prompt != null && typeof prompt !== 'string') throw httpError(400, 'prompt must be text');
-  launchArgs(agent, { model });   // refuses an invalid model before anything starts
-  const acct = agent === 'claude' ? (claudeAccount || claudeAccounts.config().active) : null;
+  if (!seat) launchArgs(agent, { model });   // refuses an invalid model before anything starts
+  const acct = agent === 'claude' && !seat ? (claudeAccount || claudeAccounts.config().active) : null;
   const given = await sessionDirectory(cwd || HOME, HOME);
   // tmux silently rewrites '.' and ':' in session names to '_'.
   const real = name.replace(/[.:]/g, '_');
@@ -3294,6 +3262,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   const wt = await sessionWorktree({ dir: given, name: real, home: HOME, git: (args, cwd) => exec('git', args, { cwd, timeout: 60_000 }), exec, log: (m) => console.error(`[createSession] worktree ${real}: ${m}`) });
   const dir = wt.dir;
   historyStarting.add(real);
+  let chosen;   // read by the return below, after the finally
   try {
   try {
     await exec(TMUX, ['new-session', '-d', '-s', real, '-c', dir, '-x', '120', '-y', '40']);
@@ -3317,15 +3286,21 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     // so the first message is never sent. Its path goes plainly; the agent reads it (send-verify.js).
     await writeFile(promptFile, agent === 'opencode' || agent === 'openrouter' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
   }
-  const chosen = cmd ? startModel(agent, model, process.env[`AGENT_CMD_${agent.toUpperCase()}`]) : model;
-  if (cmd) cmd += launchArgs(agent, { model: chosen, promptFile });
+  if (seat) {
+    const built = gatewayCommand({ seat, name: real, model, stateDir: STATE_DIR, claudeCommand: `${AGENT_CMDS.claude} -n '${real}'`,
+      extraArgs: promptFile ? ` "$(cat '${promptFile.replaceAll("'", "'\\''")}')"` : '' });
+    cmd = built.cmd; chosen = built.model;
+  } else {
+    chosen = cmd ? startModel(agent, model, process.env[`AGENT_CMD_${agent.toUpperCase()}`]) : model;
+    if (cmd) cmd += launchArgs(agent, { model: chosen, promptFile });
+  }
   if (cmd) {
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
   try { await exec(TMUX, ['set-option', '-t', `=${real}:`, '@ghosty_parent', 'owner']); } catch (e) { console.error(`[opener] could not record the opener of ${real}:`, e.message); }   // logged, not hidden: a swallowed failure hid bug-c4485fab (suggestion 1)   // the opener the tick reads (a dashboard start is the owner)
   const createdAt = await tmuxCreated(real);
-  await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
+  await historyLog({ kind: 'session.started', name: real, provider: agent, ...(seat ? { seat: seat.id, requested } : {}), model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
   goalGate.drop(real).catch(() => {}); suggestions.drop(real); goals.forget(real); if (prompt || handover) captureGoal(real, prompt || handover, 'dashboard');   // goal check: the goal as given at start
   sessionMeta.reset(real);
@@ -3335,7 +3310,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
   try { sessionMeta.setStartedBy(real, 'owner'); } catch (e) { console.error('[createSession] setStartedBy', e.message); }
   latest = null;
   } finally { historyStarting.delete(real); }
-  return { ok: true, name: real, agent, cwd: dir, ...(wt.worktree ? { worktree: wt.worktree, branch: wt.branch } : {}), priority: sessionMeta.priority(real), ...(acct ? { claudeAccount: acct } : {}) };
+  return { ok: true, name: real, agent, ...(seat ? { seat: seat.id, model: chosen } : {}), cwd: dir, ...(wt.worktree ? { worktree: wt.worktree, branch: wt.branch } : {}), priority: sessionMeta.priority(real), ...(acct ? { claudeAccount: acct } : {}) };
 }
 
 // Every delete is attributed (`by`, ip, user agent) in <state>/session-deletes.jsonl, allowed or refused (review 2026-11-11 item 1).

@@ -7,6 +7,7 @@ import { tmp } from './helpers-tmp.js';
 import {
   SEAT_IDS, normalizeUnified, buildRegistry, validateMove, moveOptions, capabilityTable,
   resolveLaunch, createUnifiedSeats, seatForAccount, seatForCommittedMove, seatForSessionIdentity, transitionFor, buildGatewayLaunchCommand,
+  seatOfEnviron, AGENT_SEATS, seatModel,
 } from '../unified-seats.js';
 
 const NOW = 1_800_000_000_000;
@@ -309,4 +310,37 @@ test('a subscription-login launch passes the apiKeyHelper settings file and no t
   const cmd = buildGatewayLaunchCommand({ executor: 'anthropic-compatible-login', baseUrl: 'https://x.test/llm', model: 'MiniMax-M4', claudeCommand: runner, settingsFile });
   execFileSync('/bin/bash', ['-c', cmd], { env: { ...process.env, ANTHROPIC_AUTH_TOKEN: 'inherited-must-be-cleared' } });
   assert.deepEqual(readFileSync(output, 'utf8').trim().split('\n'), ['none', 'https://x.test/llm', '300000', '--settings', settingsFile, '--model', 'MiniMax-M4']);
+});
+
+test('a seat-tagged launch carries GHOSTY_UNIFIED_SEAT and the first prompt after the model (owner 2026-12-03)', () => {
+  const dir = tmp('unified-seat-tag-');
+  const runner = join(dir, 'claude-stub');
+  const output = join(dir, 'output.txt');
+  const settingsFile = join(dir, 'settings.json');
+  writeFileSync(runner, `#!/bin/sh\nprintf '%s\\n' "$GHOSTY_UNIFIED_SEAT" "\${GHOSTY_CLAUDE_ACCOUNT:-none}" "$@" > ${JSON.stringify(output)}\n`, { mode: 0o700 });
+  const env = { ...process.env, GHOSTY_CLAUDE_ACCOUNT: 'team1' };
+  for (const [executor, extra] of [['claude-code-proxy', { baseUrl: 'http://127.0.0.1:18765' }], ['anthropic-compatible-login', { baseUrl: 'https://x.test/llm', settingsFile }], ['anthropic-api-key', { settingsFile }]]) {
+    const cmd = buildGatewayLaunchCommand({ executor, model: 'm1', claudeCommand: runner, seatId: 'minimax:main', extraArgs: ` 'first prompt'`, ...extra });
+    execFileSync('/bin/bash', ['-c', cmd], { env });
+    const out = readFileSync(output, 'utf8').trim().split('\n');
+    assert.equal(out[0], 'minimax:main', executor);
+    assert.equal(out[1], 'none', `${executor}: a seat process carries no Claude account marker`);
+    assert.equal(out.at(-1), 'first prompt', executor);
+  }
+  assert.throws(() => buildGatewayLaunchCommand({ executor: 'claude-code-proxy', baseUrl: 'http://x', model: 'm', claudeCommand: runner, seatId: "x'; rm -rf /" }), /invalid seat id/);
+});
+
+test('the seat marker names a gateway seat; a committed move still wins and a native id is ignored', () => {
+  assert.equal(seatOfEnviron(`PATH=/bin\0GHOSTY_UNIFIED_SEAT=minimax:main\0HOME=/h`), 'minimax:main');
+  assert.equal(seatOfEnviron('PATH=/bin'), null);
+  assert.equal(seatOfEnviron('GHOSTY_UNIFIED_SEAT=bad seat'), null);
+  const reg = registry({ enabled: true });
+  assert.equal(seatForSessionIdentity(reg, { seatMarker: 'minimax:main', account: 'default' }), 'minimax:main');
+  assert.equal(seatForSessionIdentity(reg, { seatMarker: 'claude:seat-b', account: 'default' }), seatForAccount(reg, 'default'));
+  assert.equal(AGENT_SEATS.minimax, 'minimax:main');
+  assert.equal(AGENT_SEATS.codex, 'codex:main');
+  assert.equal(AGENT_SEATS.opencode, 'opencode-go:main');
+  assert.equal(seatModel({ models: ['MiniMax-M4', 'MiniMax-M3'] }, 'minimax/MiniMax-M3'), 'MiniMax-M3');
+  assert.equal(seatModel({ models: ['MiniMax-M4'] }, null), 'MiniMax-M4');
+  assert.equal(seatModel({ models: ['gpt-6-sol'] }, 'gpt-6.1-sol'), 'gpt-6-sol', 'a model the seat does not list falls back to its first');
 });

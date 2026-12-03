@@ -9,6 +9,24 @@ export const SEAT_IDS = [
   'anthropic-api:seat-a', 'anthropic-api:seat-b',
   'minimax:main', 'codex:main', 'opencode-go:main',
 ];
+// The env marker a seat-launched Claude Code carries; read back from /proc/<pid>/environ.
+export const SEAT_ENV = 'GHOSTY_UNIFIED_SEAT';
+// Owner 2026-12-03: every new session starts on Claude Code. A request for another provider's CLI starts Claude Code on
+// that provider's seat instead (openrouter has no seat yet and keeps its own CLI).
+export const AGENT_SEATS = Object.freeze({ codex: 'codex:main', minimax: 'minimax:main', opencode: 'opencode-go:main' });
+export function seatOfEnviron(environ) {
+  const v = String(environ || '').split('\0').find((e) => e.startsWith(`${SEAT_ENV}=`));
+  const id = v ? v.slice(SEAT_ENV.length + 1) : '';
+  return SEAT_RE.test(id) ? id : null;
+}
+// The model to launch a seat with: the asked one when the seat lists it (a `minimax/` CLI prefix dropped), else the
+// seat's first model; a CLI's own model name (the dialog's Codex or OpenCode list) is not a seat model.
+export function seatModel(seat, model) {
+  const models = Array.isArray(seat?.models) ? seat.models : [];
+  const asked = model ? String(model).replace(/^minimax\//, '') : '';
+  if (!models.length) return asked || null;
+  return models.includes(asked) ? asked : models[0];
+}
 export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
 export const BILLINGS = ['subscription', 'metered', 'unknown'];
@@ -214,8 +232,14 @@ export function seatForCommittedMove(registry, { move, processId, model } = {}) 
   return seat.id;
 }
 
-export function seatForSessionIdentity(registry, { move, processId, model, account } = {}) {
-  return seatForCommittedMove(registry, { move, processId, model }) || seatForAccount(registry, account);
+// A process tagged with a gateway seat (started on that seat) wins over its account, which a gateway process does not have.
+export function seatForMarker(registry, seatMarker) {
+  const seat = seatMarker ? registry.seats.find((s) => s.id === seatMarker) : null;
+  return seat && seat.mode === 'gateway' ? seat.id : null;
+}
+
+export function seatForSessionIdentity(registry, { move, processId, model, account, seatMarker = null } = {}) {
+  return seatForCommittedMove(registry, { move, processId, model }) || seatForMarker(registry, seatMarker) || seatForAccount(registry, account);
 }
 
 export function transitionFor(from, to, { gatewayRouteVerified = false } = {}) {
@@ -366,12 +390,23 @@ const shellQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 
 // Build a per-task gateway command. Models and effort are CLI arguments so the process verifier can confirm the
 // requested selection; compatible-provider credentials are read from a key file only after the child starts.
-export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = null, claudeCommand, keyFile = null, settingsFile = null } = {}) {
-  if (!baseUrl || !model || !claudeCommand) throw new Error('gateway launch needs a base URL, model and Claude command');
-  const selectedArgs = ` --model ${shellQuote(model)}${effort ? ` --effort ${shellQuote(effort)}` : ''}`;
+// seatId tags the process (GHOSTY_UNIFIED_SEAT) so the dashboard knows its seat without a move record (a session started
+// on a seat); extraArgs (e.g. the first prompt) go after the model and effort arguments.
+export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = null, claudeCommand, keyFile = null, settingsFile = null, seatId = null, extraArgs = '' } = {}) {
+  if ((!baseUrl && executor !== 'anthropic-api-key') || !model || !claudeCommand) throw new Error('gateway launch needs a base URL, model and Claude command');
+  if (seatId != null && !SEAT_RE.test(String(seatId))) throw new Error('invalid seat id');
+  const tag = seatId ? ` ${SEAT_ENV}=${shellQuote(seatId)}` : '';
+  const selectedArgs = ` --model ${shellQuote(model)}${effort ? ` --effort ${shellQuote(effort)}` : ''}${extraArgs || ''}`;
+  const unset = `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR -u GHOSTY_CLAUDE_ACCOUNT${tag}`;
+  // An Anthropic API seat: the settings file's apiKeyHelper reads the key file at launch (same as `cbsession -b NAME`).
+  if (executor === 'anthropic-api-key') {
+    if (!settingsFile) throw new Error('API key launch needs a settings file with an apiKeyHelper');
+    return `${unset} ${claudeCommand} --settings ${shellQuote(settingsFile)}${selectedArgs}`;
+  }
   if (executor === 'claude-code-proxy') {
     const env = [
-      '-u ANTHROPIC_API_KEY', '-u ANTHROPIC_AUTH_TOKEN', '-u ANTHROPIC_BASE_URL', '-u ANTHROPIC_CUSTOM_HEADERS', '-u CLAUDE_CONFIG_DIR',
+      '-u ANTHROPIC_API_KEY', '-u ANTHROPIC_AUTH_TOKEN', '-u ANTHROPIC_BASE_URL', '-u ANTHROPIC_CUSTOM_HEADERS', '-u CLAUDE_CONFIG_DIR', '-u GHOSTY_CLAUDE_ACCOUNT',
+      ...(seatId ? [`${SEAT_ENV}=${shellQuote(seatId)}`] : []),
       `ANTHROPIC_BASE_URL=${shellQuote(baseUrl)}`, 'ANTHROPIC_AUTH_TOKEN=unified-proxy',
       `ANTHROPIC_MODEL=${shellQuote(model)}`, `ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)}`,
       'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
@@ -388,7 +423,7 @@ export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = n
       ...(effort ? [] : ['CLAUDE_CODE_EFFORT_LEVEL=max']),
     ].join(' ');
     const inner = `export ANTHROPIC_AUTH_TOKEN="$(cat -- ${shellQuote(keyFile)})"; exec ${claudeCommand}${selectedArgs}`;
-    return `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 bash -c ${shellQuote(inner)}`;
+    return `${unset} ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 bash -c ${shellQuote(inner)}`;
   }
   // A subscription-login seat: the settings file's apiKeyHelper prints the CLI's current token; Claude Code calls it again
   // every 5 minutes and on a 401, so a refreshed login is picked up without restarting the session.
@@ -401,7 +436,7 @@ export function buildGatewayLaunchCommand({ executor, baseUrl, model, effort = n
       'CLAUDE_CODE_AUTO_COMPACT_WINDOW=524288',
       'CLAUDE_CODE_API_KEY_HELPER_TTL_MS=300000',
     ].join(' ');
-    return `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u ANTHROPIC_CUSTOM_HEADERS -u CLAUDE_CONFIG_DIR ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ${claudeCommand} --settings ${shellQuote(settingsFile)}${selectedArgs}`;
+    return `${unset} ANTHROPIC_BASE_URL=${shellQuote(baseUrl)} ANTHROPIC_MODEL=${shellQuote(model)} ANTHROPIC_SMALL_FAST_MODEL=${shellQuote(model)} ${defaults} CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 ${claudeCommand} --settings ${shellQuote(settingsFile)}${selectedArgs}`;
   }
   throw new Error(`unsupported gateway executor: ${executor || 'none'}`);
 }

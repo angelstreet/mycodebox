@@ -21,7 +21,7 @@ the manager counted bugs at the hourly sweep and started workers ad hoc. Now `sc
    inventory unreadable) is skipped too (`unreachable` ids in the journal).
 2. Ranks: blocking first, then age (older first), then impact (deploy / lease / CI / data > other > UI > idea). Takes at most 3, never more than 2 drain workers alive (`bugdrain-*`).
 3. Starts one `cbsession` worker per bug (own worktree of the main checkout, `-g fix <id>`, brief in `<state>/bug-drain/brief-<id>.md`): **small and clear** (repro and exact error, not
-   blocking, not large, not an idea) -> `-p minimax` (MiniMax-M3) while the MiniMax 5h window is <= 80 %; otherwise `-m sonnet` only while the Claude default account's weekly window is < 85 %
+   blocking, not large, not an idea) -> `-p minimax` (MiniMax-M3, run as Claude Code on the `minimax:main` seat) while the MiniMax 5h window is <= 80 %; otherwise `-m sonnet` only while the Claude default account's weekly window is < 85 %
    (account rotation handles the rest). A gate that is closed skips the bug for this tick; an unknown quota starts no Sonnet worker.
 4. Live: the tick claims the bug for the worker's session (`POST /api/bugs/<id>/claim`) before starting it; a refused claim starts nothing; a failed start releases the claim.
 5. Never starts anything when the disk is >= 90 % (same threshold as `disk-guard.js`), when two workers are alive, or when `/api/sessions` is unreachable.

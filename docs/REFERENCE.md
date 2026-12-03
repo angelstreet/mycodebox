@@ -4832,7 +4832,7 @@ The Claude footer's shell count is also read as part of a list (`1 shell, 1 moni
 
 ## OpenCode sessions (owner 2026-12-01)
 
-Dashboard launches and `cbsession -p opencode` set `permission: "allow"` through `OPENCODE_CONFIG_CONTENT` (owner 2026-12-03). This allows every tool permission, including access outside the session folder, without an approval prompt. Reopen existing sessions to pick up the launch setting.
+Since 2026-12-03 a new `opencode` session starts as Claude Code on the `opencode-go:main` seat (`docs/UNIFIED-CLAUDE-CODE.md`); the OpenCode CLI below is the legacy path (`CBSESSION_LEGACY_PROVIDER=1`, or `"legacyAgent": true`). Legacy dashboard launches and `cbsession -p opencode` set `permission: "allow"` through `OPENCODE_CONFIG_CONTENT` (owner 2026-12-03). This allows every tool permission, including access outside the session folder, without an approval prompt. Reopen existing sessions to pick up the launch setting.
 
 `opencode` is a dashboard agent. `scripts/opencode-agent` is its default command: it runs on the **OpenCode Go
 subscription** (owner, 2026-12-03), not on OpenRouter. Go is a flat monthly fee, so a session never stops for

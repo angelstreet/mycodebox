@@ -11,7 +11,7 @@ const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 const home = tmp('cbs-');
 const work = path.join(home, 'work'); fs.mkdirSync(work);
 fs.writeFileSync(path.join(home, 'handover.md'), '# h\nGoal: do it.\nDone when:\n1. the check passes with a run id\n');
-const runEnv = (extra, ...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home, MCODE_NODE_DIR: '/opt/fake-node/bin', GHOSTY_STATE_DIR: path.join(home, 'state'), ...extra } });
+const runEnv = (extra, ...args) => spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: process.env.PATH, HOME: home, MCODE_NODE_DIR: '/opt/fake-node/bin', GHOSTY_STATE_DIR: path.join(home, 'state'), ...extra } });
 const run = (...args) => runEnv({}, ...args);
 const API_OK = { CBSESSION_API_INTERACTIVE: '1' };   // -b NAME is refused without it (interactive Claude Code on an API key)
 const launch = (name) => fs.readFileSync(path.join(home, 'handovers', `${name}.launch.sh`), 'utf8');
@@ -96,7 +96,7 @@ test('the script has no host name or hard-coded node dir without the override', 
 
 test('minimax: the newest ~/.local/node-v24* wins, MCODE_NODE_DIR overrides, a missing mcode fails loudly', () => {
   for (const v of ['v24.9.0', 'v24.22.1', 'v24.21.0']) fs.mkdirSync(path.join(home, '.local', `node-${v}-linux-x64`, 'bin'), { recursive: true });
-  const env = { PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state') };
+  const env = { CBSESSION_LEGACY_PROVIDER: '1', PATH: process.env.PATH, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state') };
   let r = spawnSync('bash', [SCRIPT, '-x', '-n', 'cb-mm2', '-d', work, '-p', 'minimax', '-t', 'x'], { encoding: 'utf8', env });
   assert.equal(r.status, 0, r.stderr);
   assert.match(launch('cb-mm2'), /node-v24\.22\.1-linux-x64\/bin:\S+\/\.local\/bin:\$PATH/);
@@ -187,7 +187,7 @@ test('a manager start is on record before the tmux session exists; an owner star
   const bin = path.join(home, 'shim'); fs.mkdirSync(bin, { recursive: true });
   const seen = path.join(home, 'at-new-session.jsonl'), state = path.join(home, 'state-early'), children = path.join(state, 'manager-children.jsonl');
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\n[ "$1" = new-session ] && cat "${children}" > "${seen}" 2>/dev/null\nexit 1\n`, { mode: 0o755 });
-  const start = (name, by) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x'], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: state, CBSESSION_BY: by, CBSESSION_CAP: 'off' } });
+  const start = (name, by) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x'], { encoding: 'utf8', env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: state, CBSESSION_BY: by, CBSESSION_CAP: 'off' } });
   start('cb-early', 'manager');
   assert.match(fs.readFileSync(seen, 'utf8'), /"session":"cb-early","by":"manager"/);
   start('cb-early-own', 'dashboard');
@@ -229,7 +229,7 @@ test('a start waits while /api/session-cap says held, then starts; off and an un
   fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\ncase "$*" in *session-cap*) echo x >> "${n}"; echo cap >> "${log}"\n  if [ "$(wc -l < "${n}")" -le 2 ]; then echo '{"held":true,"reasons":["9 sessions working (cap 8)"]}'; else echo '{"held":false,"reasons":[]}'; fi; exit 0;; esac\nexit 7\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\n[ "$1" = new-session ] && echo tmux >> "${log}"\nexit 1\n`, { mode: 0o755 });
   const start = (name, extra = {}) => spawnSync('bash', [SCRIPT, '-n', name, '-d', work, '-p', 'codex', '-t', 'x'], { encoding: 'utf8',
-    env: { PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state-cap'), CBSESSION_CAP_POLL: '0', ...extra } });
+    env: { CBSESSION_LEGACY_PROVIDER: '1', PATH: `${bin}:${process.env.PATH}`, HOME: home, GHOSTY_STATE_DIR: path.join(home, 'state-cap'), CBSESSION_CAP_POLL: '0', ...extra } });
   let r = start('cb-cap');
   assert.match(r.stderr, /this host is full \(9 sessions working \(cap 8\)\): cb-cap waits for room/);
   assert.equal(r.stderr.match(/waits for room/g).length, 1, 'said once while the reason stays the same');
@@ -248,4 +248,37 @@ test('a start waits while /api/session-cap says held, then starts; off and an un
   fs.writeFileSync(path.join(bin, 'curl'), '#!/bin/sh\nexit 7\n', { mode: 0o755 });
   r = start('cb-cap-down');
   assert.doesNotMatch(r.stderr, /full/); assert.match(fs.readFileSync(log, 'utf8'), /tmux/);
+});
+
+// Owner 2026-12-03: every new session starts on Claude Code. -p minimax starts Claude Code on the MiniMax seat
+// (same launch as the dashboard); a seat that cannot take it refuses with its reason; the legacy CLI needs the env opt-in.
+test('cbsession -p minimax starts Claude Code on the minimax:main seat; a seat not ready refuses', () => {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'ghtmp-cbs-seat-'));
+  const w = path.join(h, 'work'); fs.mkdirSync(w);
+  const state = path.join(h, 'state'); fs.mkdirSync(state);
+  const authDir = path.join(h, '.minimax', 'auth', 'prod', 'en', 'mcode-public'); fs.mkdirSync(authDir, { recursive: true });
+  fs.writeFileSync(path.join(authDir, 'auth-state.json'), JSON.stringify({ status: 'authenticated' }));
+  const go = (extra, ...a) => spawnSync('bash', [SCRIPT, ...a], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: h, GHOSTY_STATE_DIR: state, ...extra } });
+  // feature off: refused with the reason, nothing silently falls back to the mcode CLI
+  let r = go({}, '-x', '-n', 'cb-seat0', '-d', w, '-p', 'minimax', '-t', 'x');
+  assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /unified Claude Code sessions are turned off/);
+  fs.writeFileSync(path.join(state, 'unified-sessions.json'), JSON.stringify({ enabled: true, seats: { 'minimax:main': { enabled: true } } }));
+  r = go({}, '-x', '-n', 'cb-seat1', '-d', w, '-p', 'minimax', '-m', 'MiniMax-M3.1-Flash', '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /-p minimax starts Claude Code on seat minimax:main/);
+  const l = fs.readFileSync(path.join(h, 'handovers', 'cb-seat1.launch.sh'), 'utf8');
+  assert.match(l, /GHOSTY_UNIFIED_SEAT='minimax:main'/);
+  assert.match(l, /\.local\/bin\/claude --dangerously-skip-permissions -n '?cb-seat1'? --settings '[^']+' --model 'MiniMax-M3\.1-Flash' "\$\(cat /);
+  assert.doesNotMatch(l, /mcode -m|--remote-control|CLAUDE_CODE_SUBAGENT_MODEL/);
+  assert.ok(!fs.readdirSync(state).some((f) => f.endsWith('.settings.json')), 'a dry run writes no settings file into the live state dir');
+  // batch: headless claude -p, the answer next to the prompt
+  r = go({}, '-x', '-B', '-n', 'cb-seat2', '-d', w, '-p', 'minimax', '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(path.join(h, 'handovers', 'cb-seat2.launch.sh'), 'utf8'), / -p "\$\(cat [^)]+\)" --output-format text > '?[^' ]+cb-seat2\.final\.md'?/);
+  // -b and a seat do not mix; the legacy CLI stays reachable with the opt-in
+  r = go({}, '-x', '-n', 'cb-seat3', '-d', w, '-S', 'minimax:main', '-b', 'team', '-t', 'x');
+  assert.equal(r.status, 2); assert.match(r.stderr, /-b does not combine with a seat/);
+  r = go({ CBSESSION_LEGACY_PROVIDER: '1', MCODE_NODE_DIR: '/opt/fake-node/bin' }, '-x', '-n', 'cb-seat4', '-d', w, '-p', 'minimax', '-t', 'x');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(path.join(h, 'handovers', 'cb-seat4.launch.sh'), 'utf8'), /mcode -m '?minimax\/MiniMax-M3'?/);
 });
