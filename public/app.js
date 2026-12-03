@@ -5875,7 +5875,7 @@ function openNewSession() {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   const priority = DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
-  let freeOnly = false;   // model chip list: the paid models until the free box is ticked (then the free ones)
+  let freeOnly = false;   // model list: all models until the free box is ticked (then only free ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
   // an unfinished draft survives a mistaken close: restore the last incomplete create
@@ -5891,8 +5891,9 @@ function openNewSession() {
     body.innerHTML = `
       <div class="nsrow"><div class="seg" id="nsAgent">${NEW_AGENTS.map((a) => `<button data-a="${a}" class="${a === agent ? 'on' : ''} ${a}">${a}</button>`).join('')}</div>
         </div>
-      <div class="seg nsmodel" id="nsModel"></div>
-      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
+      <label class="nsmodellabel" for="nsModel">model</label>
+      <select class="nsmodel" id="nsModel" aria-label="Model"></select>
+      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free models only</label>
       <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
       <div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
@@ -5905,7 +5906,7 @@ function openNewSession() {
     foot.innerHTML = `<button class="sbtn" data-a="cancel">cancel</button><span class="grow"></span><button class="sbtn primary" id="nsGo" data-a="go">create</button>`;
     const nameIn = body.querySelector('#nsName'), cwdIn = body.querySelector('#nsCwd'), list = body.querySelector('#nsDirs');
     const panel = body.querySelector('#nsPanel'), search = body.querySelector('#nsSearch'), projBtn = body.querySelector('#nsProj');
-    const promptIn = body.querySelector('#nsPrompt'), modelSeg = body.querySelector('#nsModel'), clip = body.querySelector('#nsAttach');
+    const promptIn = body.querySelector('#nsPrompt'), modelSelect = body.querySelector('#nsModel'), clip = body.querySelector('#nsAttach');
     const taken = (n) => state.sessions.some((s) => s.name === n);
     // put the unfinished draft back into the fields once the project list is ready
     const restoreDraft = () => {
@@ -5930,24 +5931,19 @@ function openNewSession() {
       nameIn.value = '';
     };
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
-    // a phone hides the prefix: one line. OpenCode ids shorten to their first two words (deepseek-v4.1, glm-5.3); the free variant ends in -free, the full id stays in the tooltip
-    const modelLabel = (m) => {
-      const free = m.endsWith(':free');
-      const id = free ? m.slice(0, -5) : m;
-      const name = id.includes('/') ? id.slice(id.indexOf('/') + 1).split('-').slice(0, 2).join('-') : id;
-      return escapeHtml(free ? `${name}-free` : name).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>');
-    };
-    const currentModels = () => {   // the model chip list honoring the free toggle: ticked, the free models; unticked, the paid ones
+    // Keep the provider/model id visible in the native select; free entries are explicitly marked for quick scanning.
+    const modelLabel = (m) => m.endsWith(':free') ? `${m.slice(0, -5)} (free)` : m;
+    const currentModels = () => {   // ticked: free models for either OpenCode or OpenRouter; unticked: the full catalog
       const c = catalog[agent] || { models: [] };
-      return agent === 'opencode' ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
+      return freeOnly && (agent === 'opencode' || agent === 'openrouter') ? c.models.filter((m) => m.endsWith(':free')) : c.models;
     };
     const drawModels = () => {
       const list = currentModels();
       const cur = modelOf(agent, list);
       // keep the stored selection inside the currently shown list
       if (!list.includes(models[agent])) models[agent] = cur;
-      modelSeg.innerHTML = list.map((m) => `<button data-m="${escapeHtml(m)}" title="${escapeHtml(m)}" class="${m === cur ? 'on' : ''}">${modelLabel(m)}</button>`).join('');
-      modelSeg.classList.toggle('hidden', !list.length);
+      modelSelect.innerHTML = list.map((m) => `<option value="${escapeHtml(m)}"${m === cur ? ' selected' : ''}>${escapeHtml(modelLabel(m))}</option>`).join('');
+      modelSelect.classList.toggle('hidden', !list.length);
     };
     // main checkouts only: worktrees are made per task by the session itself (owner 2026-11-12)
     const projects = () => (dirs || []).filter((d) => d.git !== false && !d.worktree && pickableDir(d.path));
@@ -5991,8 +5987,8 @@ function openNewSession() {
     };
     cloudBox.onchange = () => { cloud = cloudBox.checked; drawCloud(); saveDraft(); };
     const freeBox = body.querySelector('#nsFreeBox');
-    const drawFree = () => {   // the free/paid toggle only matters for OpenCode's model list
-      body.querySelector('#nsFree').classList.toggle('hidden', agent !== 'opencode');
+    const drawFree = () => {   // both OpenCode and OpenRouter expose a free-only view
+      body.querySelector('#nsFree').classList.toggle('hidden', !['opencode', 'openrouter'].includes(agent));
       freeBox.checked = freeOnly;
     };
     freeBox.onchange = () => { freeOnly = freeBox.checked; drawModels(); saveDraft(); };
@@ -6012,7 +6008,7 @@ function openNewSession() {
       drawMedia();
       drawModels(); suggest(); saveDraft();
     };
-    modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); drawMedia(); saveDraft(); } };
+    modelSelect.onchange = () => { models[agent] = modelSelect.value; drawModels(); drawMedia(); saveDraft(); };
     // attachments: picked, pasted or dropped files are uploaded to the codebox and added to the prompt as @path
     const attach = async (files) => {
       if (isTextOnlyModel(agent, models[agent])) return;   // a text-only model reads no picture

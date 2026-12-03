@@ -2302,10 +2302,9 @@ body.res-hidden .health.inbar, body.res-hidden .quota.inbar{ display:none !impor
 .newsess #nsAgent{ grid-template-columns:repeat(5,minmax(0,1fr)); }
 .newsess .nsprio{ flex:0 0 44px; height:42px; border-radius:10px; font-size:12.5px; font-weight:600; color:var(--accent); border:1px solid var(--accent); background:rgba(232,154,74,.14); }
 .newsess .nsprio:disabled{ opacity:.35; }
-.newsess .nsmodel{ grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:4px; }
-@media (max-width:720px){ .newsess .nsmodel{ gap:4px; grid-auto-columns:auto; } .newsess .nsmodel .mpre{ display:none; } .newsess .nsmodel button{ padding:0; font-size:11px; letter-spacing:-.2px; } }
-.newsess .nsmodel button.on{ color:var(--accent); border-color:var(--accent); background:rgba(232,154,74,.14); }
-.newsess .nsmodel button{ text-transform:none; white-space:nowrap; font-size:12px; padding:0 6px; overflow:hidden; text-overflow:ellipsis; }
+.newsess .nsmodellabel{ display:block; font-size:11px; color:var(--ink-2); margin-top:8px; }
+.newsess .nsmodel{ width:100%; min-height:36px; font:inherit; color:var(--ink); background:var(--panel-2); border:1px solid var(--line); border-radius:6px; padding:0 8px; }
+.newsess .nsmodel:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
 .newsess .nsfree{ display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-2); margin-top:6px; }
 .newsess .nsfree input{ margin:0; }
 .newsess .nsproj .ucpanel{ position:static; margin-top:6px; box-shadow:none; }
