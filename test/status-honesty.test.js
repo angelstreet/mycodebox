@@ -387,3 +387,12 @@ test('goal achieved + all-pass Verification + reported bug id: a mentioned faile
   assert.ok(doneButFailedOf(v('pass') + line.replace('could not start', 'goal not achieved'), 'fix the thing'), 'goal not achieved still fires');
   assert.ok(doneButFailedOf(v('pass') + line.replace(' · goal: achieved', '').replace('bug-9a737e9b', 'none'), 'fix the thing'));
 });
+
+// suggestion 13 (2026-12-03): the word after the number is the verdict only when a separator follows it; a label-first row
+// `<n>. <label>: pass — <evidence>` reads the verdict after the label (a label starting "Failed ..." read as fail before).
+test('verification rows: a label-first row reads its verdict after the label, a label starting with Failed is not a fail', () => {
+  const rows = verificationRowsOf('Verification:\n1. Failed opener writes are logged (suggestion 1): pass. Merged at c29f4b6161ab\n2. Notices about zz- sessions: pass — live check\n3. pass — the plain form\n4. fail: still red\n5. pass ok\n6. Failing tests on main: not checked — the run has not started');
+  assert.deepEqual(rows.map((r) => [r.n, r.verdict]), [[1, 'pass'], [2, 'pass'], [3, 'pass'], [4, 'fail'], [5, 'pass'], [6, 'not checked']]);
+  assert.match(rows[0].text, /^Failed opener writes are logged \(suggestion 1\): Merged at c29f4b6161ab$/, 'the label stays in the evidence');
+  assert.deepEqual(verificationRowsOf('Verification:\n1. failing tests were fixed\n2. pass — b').map((r) => r.n), [2], 'a row with no verdict is not read as a fail');
+});
