@@ -55,3 +55,18 @@ test('integrate request: an ignored task id is said, with how to file under it',
     assert.match(r.out, /integrate cancel int-x, then request again with --task T-261129-bbbbbb/, r.out);
   } finally { f.close(); }
 });
+
+// suggestion 2: a wait that prints nothing looks like a hang (a session waited on it twice and gave up on it). One line per poll.
+test('integrate wait says it is waiting while it waits (suggestion 2)', async () => {
+  let polls = 0;
+  const f = await fake((req, res) => {
+    polls++;
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.end(polls === 1 ? 'id=int-x\nstate=running\nfinal=false\n' : 'id=int-x\nstate=merged\nfinal=true\nexit=0\ntext=Integration int-x: merged into main\n');
+  });
+  try {
+    const r = await run(['wait', 'int-x', '--timeout', '1'], f.env).done;
+    assert.match(r.out, /integrate: waiting for int-x \(running\)/, r.out);
+    assert.match(r.out, /Integration int-x: merged into main/, r.out);
+  } finally { f.close(); }
+});
