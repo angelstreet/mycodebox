@@ -38,7 +38,7 @@ import { decideReaderPaint, autoFullDue, autoFullDone } from '/reader-paint.js';
 import { spokenSummaryOf } from '/reader-summary.js';
 import { localScrollEnters, localScrollExits, flingVelocity, flingStep, ENTER_PX } from '/local-scroll.js';
 import { chipModel, machinesOf, holdingsOf, blocksDeploy, shortResource, shortRef, leaseHolders, holderName, nameDevices } from '/platforms.js';
-import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel } from '/state.js';
+import { STATE_RANK, STATE_LABEL, isRoutineAlert, managerReasonOf, fmtAge, fmtAgeShort, listBadgeLabel, modelProvider } from '/state.js';
 import { fmtTok, fmtUsd, sessionRows, topEntries, dayBars, summaryFresh, managerBlockHtml, claudeAccountChips, dockUsageHtml, sessionTokenChip, speedRows } from '/usage.js';
 import '/tip.js';
 import { mountAskPopup } from '/ask-popup.js';
@@ -388,15 +388,17 @@ function agentBadgeHtml(name, { model = true } = {}) {
   return `<span class="agent ${a}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${AGENT_LABEL[a] || a}</span>${acct}${m && model ? `<span class="agent-model"> · ${escapeHtml(m)}</span>` : ''}${reporterMarkHtml(name)}`;
 }
 // The left list's badge shows the model the session runs, not the CLI (owner 2026-12-03: with the unified seats every session
-// runs Claude Code, so the word "claude" says nothing). The provider's colour stays; the tooltip names the model, the CLI and the
-// account. A session whose model is not known yet keeps its CLI name.
+// runs Claude Code, so the word "claude" says nothing). The colour follows the model, not the CLI: a MiniMax model on the Claude
+// CLI wore the Claude orange, and the colour code says MiniMax is purple (owner 2026-12-03). The tooltip names the model, the CLI
+// and the account. A session whose model is not known yet keeps its CLI name.
 function sideBadgeHtml(name) {
   const a = agentOf(name);
   const st = state.status[name] || {};
   const label = listBadgeLabel(st.model, AGENT_LABEL[a] || a);
+  const p = modelProvider(st.model) || a;   // the model's provider keeps its colour
   const acctTip = acctLabelOf(name);
   const tip = [st.model, a, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
-  return `<span class="agent ${a}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(label)}</span>${reporterMarkHtml(name)}`;
+  return `<span class="agent ${p}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(label)}</span>${reporterMarkHtml(name)}`;
 }
 // Claude account rotation (claude-accounts.js): which account a Claude session runs on, shown once there is more than one.
 const claudeAccountsOf = () => state.quota?.plans?.find((p) => p.plan === 'claude')?.accounts || null;
