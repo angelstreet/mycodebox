@@ -1390,10 +1390,8 @@ button.prio{ cursor:pointer; }
    the dialog is centred, so a height that followed the content moved the whole panel up and down on every provider
    pick. The height is constant now and the body scrolls its own content, so the panel stays put. */
 .sheet-back.center .sheet.quota-sheet{ height:min(88dvh, 780px); max-height:min(88dvh, 780px); }
-/* a table wants width, but not more than its columns need: the sheet is a little wider than the other dialogs and no
-   wider, so the columns sit together instead of spread across a mostly empty row (owner 2026-12-03: "we waste too
-   much space, see how to organize better") */
-.sheet.quota-sheet{ max-width:640px; }
+/* Owner-selected horizontal layout A: identity, plan, status and quota windows share one row. */
+.sheet.quota-sheet{ width:min(96vw, 1500px); max-width:1500px; }
 .sheet.quota-sheet .sheet-body{ overflow-y:auto; }
 
 /* Quota sheet by provider (owner 2026-12-02: "very hard to read ... section per provider, subscription distinguished
@@ -1490,6 +1488,29 @@ button.prio{ cursor:pointer; }
   .qsg-src{ display:none; }
   .qrel{ display:none; }
 }
+
+/* Horizontal account comparison: keep cells legible and allow keyboard scrolling on phones. */
+.qst-scroll{ overflow:auto; max-width:100%; margin-top:8px; }
+.qst-scroll:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.qst-sub{ table-layout:auto; min-width:1050px; border-collapse:separate; border-spacing:0; }
+.qst-sub col{ width:auto !important; }
+.qst-sub th, .qst-sub td{ padding:10px 14px; white-space:nowrap; vertical-align:middle; }
+.qst-orgs tbody th{ text-transform:none; letter-spacing:normal; font-size:12px; color:var(--ink); border-top:1px solid var(--line); padding:8px 12px 8px 0; }
+.qst-orgs td{ padding-top:8px; padding-bottom:8px; }
+.qst-sub tbody th{ border-top:1px solid var(--line); font-size:12px; letter-spacing:normal; text-transform:none; color:var(--ink); }
+.qst-sub thead th{ position:sticky; top:0; background:var(--bg-2); z-index:1; }
+.qst-sub .qst-account{ position:sticky; left:0; background:var(--bg-2); z-index:1; }
+@media (max-width:600px){ .qst-sub .qst-account{ position:static; } }
+.qst-identity{ display:flex; align-items:baseline; gap:10px; }
+.qst-identity .dim{ font-weight:400; }
+.qst-sub .qst-plan{ color:var(--ink-2); }
+.qst-status{ color:var(--ink-3); font-size:11px; }
+.qst-status.on{ color:var(--accent); }
+.qst-quota strong{ display:inline-block; min-width:42px; }
+.qst-quota .dim{ font-size:11px; }
+.qst-quota .warn{ color:var(--accent); }
+.qst-quota .crit{ color:var(--waiting); }
+.qsprov-h{ padding-top:12px; padding-bottom:6px; }
 
 /* usage view + cost chip (TASK-44 phase 3) */
 .utabs{ display:flex; gap:8px; }
