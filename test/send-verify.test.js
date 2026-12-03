@@ -86,3 +86,20 @@ test('pasteTextOf: a trailing @path gets a space so the Enter is not taken by th
   assert.equal(pasteTextOf('mail me at a@b.c'), 'mail me at a@b.c');
   assert.equal(pasteTextOf('plain text'), 'plain text');
 });
+
+test('mentionAsPath: a path mention loses its @, an @ inside a word and a project-relative name keep it', async () => {
+  const { mentionAsPath } = await import('../send-verify.js');
+  // OpenCode's picker searches the project folder only: an upload outside it matches nothing ("No matching items")
+  // and the message is never sent. The path goes plainly, the agent reads it.
+  assert.equal(mentionAsPath('look @/home/u/.ghosty/uploads/1-a.png'), 'look /home/u/.ghosty/uploads/1-a.png');
+  assert.equal(mentionAsPath('@/home/u/.ghosty/uploads/1-a.png'), '/home/u/.ghosty/uploads/1-a.png');
+  assert.equal(mentionAsPath('see @/tmp/a.png then fix it'), 'see /tmp/a.png then fix it');
+  assert.equal(mentionAsPath('look at @./notes.md'), 'look at ./notes.md');
+  assert.equal(mentionAsPath('look at @~/notes.md'), 'look at ~/notes.md');
+  // not a path: text, an @ inside a word, a name inside the project (it resolves there)
+  assert.equal(mentionAsPath('mail me at a@b.c'), 'mail me at a@b.c');
+  assert.equal(mentionAsPath('read @README.md'), 'read @README.md');
+  assert.equal(mentionAsPath('ping @joachim'), 'ping @joachim');
+  assert.equal(mentionAsPath('plain text'), 'plain text');
+  assert.equal(mentionAsPath(''), '');
+});

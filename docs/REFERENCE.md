@@ -1370,6 +1370,7 @@ without picking it. Starred projects are listed first, then recently used ones, 
 `layout.json`, so every device shows the same stars; only the star sends that key (`PUT /api/layout {favDirs}`). The old headroom suggestion is gone.
 Compact on a phone (owner 2026-12-01): the models stay on one line and, at 720 px or less, drop the `gpt-` / `MiniMax-` prefix (the tooltip keeps the full name).
 **cloud** (Claude only) is a dark tick box under the models; ticked, the create button reads "start in cloud", the priority button is greyed out and the first message is the task ([CLOUD.md](CLOUD.md)).
+**free** (OpenCode only) is a tick box under the models, ticked by default; ticked, the list keeps only the `:free` models, unticked it keeps only the paid ones (the two lists never merge). An OpenCode session's attach and voice controls follow the chosen model, not the agent: the offered models are all vision (deepseek-v4.1-flash, glm-5.3-flash, nemotron-3.5-super-vl), while a text-only one (glm-5.3, nemotron-3.5-lightning) reads no picture and hides them (`public/agent-media.js` `isTextOnlyModel`).
 
 **Project of a session** (owner 2026-11-12). A session is grouped and filtered by the git project of its pane's folder; one in no
 repo belongs to virtualpytest (it used to show its agent name, which read as a fake "claude" project), and the GitHub name
@@ -1783,6 +1784,7 @@ account's percentages are its last reading. Only the account in use colours the 
 | Codex | live account read: `codex app-server` over stdio JSON-RPC (`initialize`, `initialized`, `account/rateLimits/read`), killed after the answer, 20 s timeout, no model call | 5h = `primary` (300 min), week = `secondary` (10080 min); a window whose reset time has passed reads 0 % (`expired`) |
 | Claude | `$GHOSTY_STATE_DIR/claude-rate-limits.json` written by `scripts/claude-statusline-ratelimits.sh` | no limit file exists on disk; Claude Code passes `rate_limits` (`five_hour`, `seven_day`: `used_percentage`, `resets_at`, Pro/Max logins, after the first reply) to its status-line command. Shows `?` until the script is installed as the status line |
 | MiniMax (Token Plan) | the calls mcode's `/usage` makes: `GET platform.minimax.io/v1/api/openplatform/coding_plan/remains` with mcode's stored login as bearer token (read per request, in memory, never logged or kept) (plan name/expiry are not read: that needs mcode's signed client calls, deliberately not replicated) | 5h used % = 100 - remaining %; week is `unlimited:true` (no %, never triggers the weekly-projection hold) or a %. The login is never refreshed: when mcode's access token has expired the plan shows the last value as stale with `mcode login expired — open mcode once` |
+| OpenCode Go | the Go console usage endpoint: `GET opencode.ai/inference/go/v1/usage` with the personal key opencode stores on `/connect` (`auth.json` entry `opencode-go`; read per request, in memory, never logged or kept). A host with no key falls back to the status-line file `scripts/opencode-statusline-ratelimits.sh` writes (weekly / monthly only) | one meter per limit: `rolling` (5 h), `weekly`, `monthly`, each `{status, percent, resetsAt}` (`resetsAt` ISO 8601). A meter whose reset has passed reads 0 % (`expired`) |
 
 A failed read keeps the last good value with `stale:true` and an `error` (the quota sheet shows it); a stale plan
 never holds a session. The quota sheet shows each plan under its provider's Subscription group, with its "unlimited" weekly windows.
@@ -1971,7 +1973,8 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
 - **State**: `~/.local/state/ghosty/usage-offsets.json` (byte offsets), `usage-ledger.jsonl` (one compact
   record per turn; compacted by id at tailer start, rows older than `BACKFILL_DAYS` kept since round 6b), `usage-summary.json` (rewritten every minute: totals per session / project / agent / model /
   day for the last 14 days, plus `outliers` = sessions whose cost per active hour today is over 3x their
-  project's median; rule in `buildSummary()`), a `today` block (totals / agent / project / model for the UTC day)
+  project's median; rule in `buildSummary()`), a `today` block (totals / agent / project / model for the UTC day,
+  each model with its agent, like the window's)
   and per session `today`, `days`, `activeHours` for the usage view.
 - **Session history** (`session-history.js`, `history-view.js`): `$GHOSTY_STATE_DIR/session-history.jsonl`, append-only,
   one JSON object per line, `schema_version: 1`; a torn or invalid last line is skipped on read.
@@ -2104,7 +2107,7 @@ in / out / cache r / cache w (`12.3M`). A session row opens that session's card;
 
 - **All costs are API-equivalent at list prices, not money spent.** The plans are flat subscriptions (Claude Max
   200 EUR, Codex / ChatGPT Plus 20 EUR, MiniMax 40 EUR, OpenCode Go 20 EUR per month); each agent row shows its
-  plan and the live 5 h / week quota % from `/api/quota` (OpenCode Go's windows are week and month). MiniMax and
+  plan and the live 5 h / week / month quota % from `/api/quota` (OpenCode Go's windows are 5 h, week and month). MiniMax and
   OpenCode Go have no list price: cost shows `—` and tokens are shown, never `$0`
   (`costOrNull()`: cost 0 with unpriced turns, or a missing cost, = null).
 - **Token chip** on every sidebar entry and board row (owner 2026-12-03): the session's tokens over the usage
@@ -4526,9 +4529,13 @@ On a computer (721 px and wider) the single card's header shows how long the ses
 
 ## The single card's right panel (owner, 2026-11-30)
 
-`GET /api/session-panel/<session>` reads the Claude session file: `prompts` (the owner's, newest first, without the ones the AI side
-typed), `files` (`sent` / `edited` / `mentioned`), `links` and `summary` (the last `Summary:` block). The first read takes the newest
-32 MB, later reads only what was appended; subagent lines and compaction summaries are skipped. Other agents get empty lists.
+`GET /api/session-panel/<session>` reads the record the session writes itself, so every agent kind gets the same panel
+(owner, 2026-12-03: only a Claude session had one, and the Files section stayed empty in every other session, so an attached
+picture was never listed and never clickable): a Claude session file, a Codex rollout, a MiniMax `messages.jsonl`, an OpenCode
+conversation in its own database. It answers `prompts` (the owner's, newest first, without the ones the AI side typed), `files`
+(`sent` / `edited` / `mentioned`), `links` and `summary` (the last `Summary:` block). The first read takes the newest
+32 MB, later reads only what was appended; subagent lines and compaction summaries are skipped. An OpenCode conversation is read
+whole from its database (cached 4 s, the reader shares the read); a session with no record here gets empty lists.
 
 `GET /api/manager/session-decisions?session=&limit=100&auto=0` merges `manager-actions.jsonl`, the suggestion-triage and Opus rows of
 `manager-asks.jsonl`, the manager's answers in `suggestions.jsonl` and `accepted-final.jsonl`, `decidedItems()` and the escalations and
@@ -4598,6 +4605,13 @@ The config turns sharing and updates off and
 allows edit, bash, web fetch and outside folders without a prompt, like the other dashboard agents. `launchArgs` answers 400 for any
 other model. `OPENCODE_DISABLE_CLAUDE_CODE=1` keeps OpenCode from reading `CLAUDE.md`: free providers may keep what is sent.
 An `AGENT_CMD_OPENCODE` override gets no default model. `opencode run` counts as a script, not an agent pane.
+
+**An upload reaches an OpenCode session as a plain path** (owner 2026-12-03). OpenCode reads `@` as a file-mention trigger, not as a
+path: its picker searches the project folder only, so a mention of an upload outside it (`@/home/u/.ghosty/uploads/x.png`) matches
+nothing, the picker reads "No matching items" and the message is never sent — the session stays empty. `mentionAsPath`
+(`send-verify.js`) drops the `@` of a path-like mention for OpenCode sessions only: in the first message (`createSession`, the prompt
+file) and in every later one (`typeKeys`, before the paste). The agent then reads the file with its Read tool, wherever it is. The
+other agents keep the `@path` (Claude Code resolves it), and a name inside the project (`@README.md`) keeps its `@`: it resolves there.
 
 Screen reading: working while `esc interrupt` shows; only the rows under the input box's `╹▀▀▀` foot count as a dialog, so a reply
 that quotes "Press Enter to continue" is not "needs you"; an unsent draft is the `┃` rows above that foot, without the model line.

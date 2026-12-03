@@ -13,7 +13,7 @@ test('normalizeLayout drops junk, dedupes and derives group names', () => {
   assert.deepEqual(n.groups, { a: 'G' });
   assert.deepEqual(n.groupNames, ['G']);
   assert.deepEqual(n.collapsed, ['pin']);
-  assert.deepEqual(normalizeLayout(null), { order: [], pins: [], groups: {}, groupNames: [], collapsed: [], hidden: [], groupBy: '', favDirs: [] });
+  assert.deepEqual(normalizeLayout(null), { order: [], pins: [], groups: {}, groupNames: [], groupOrder: [], collapsed: [], hidden: [], groupBy: '', favDirs: [] });
   assert.equal(normalizeLayout({ groupBy: 'project' }).groupBy, 'project');
   assert.equal(normalizeLayout({ groupBy: 'x' }).groupBy, '');
 });

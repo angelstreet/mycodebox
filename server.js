@@ -100,7 +100,7 @@
 //                                 at 90 % used, starting new work is refused with 409 and the reason code `disk_low`
 //   GET  /api/dirs              → candidate working dirs (repos / worktrees / pane cwds)
 //   GET  /api/new-session/models → model choices per agent for the New session dialog
-//   GET|PUT /api/layout         → the session list's order / pins / groups ({order,pins,groups,groupNames,collapsed}); PUT merges the keys it carries
+//   GET|PUT /api/layout         → the session list's order / pins / groups ({order,pins,groups,groupNames,groupOrder,collapsed}); PUT merges the keys it carries
 //   POST /api/send-many         → {sessions:[...], keys|key} fan-out send
 //   GET  /api/v2/tasks, /api/v2/tasks/:id → V2 task board (orchestration/http.js); GHOSTY_V2=1 only, else 404 and nothing is built
 //   POST /api/v2/tasks          → create a task (run by the goal loop, orchestration/v2-runtime.js); POST /api/v2/tasks/:id/cancel | approve | deny
@@ -175,7 +175,7 @@ import { createWorkerAutoClose, shouldClose as shouldCloseWorker, politeClose, L
 import { paneClockMs } from './pane-clock.js';
 import { statusLine, endsHandedOver, endsOnStatus, endsOnLiveWork, closingLines, noticeEnd, todoPanelStart, mcodeToolsStart } from './stall.js';
 import { liveState } from './pane-state.js';
-import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf } from './send-verify.js';
+import { isOurDraft, verifyDelivered, confirmDelivered, waitSettled, settleBudgetMs, pasteTextOf, mentionAsPath } from './send-verify.js';
 import { createLastSend } from './last-send.js';
 import { createSendJournal, otherPaste, promptDraft, typedDraft, withoutCommandList, queueEventOf, tellUnsent } from './send-journal.js';
 import { createDraftHold } from './draft-hold.js';
@@ -210,7 +210,7 @@ import { createLimiter, createCoalescer, createFileCache } from './pane-cache.js
 import { createJsonFileCache } from './json-file-cache.js';
 import { createTranscriptWatch } from './transcript-watch.js';
 import { codexBoxStart, codexMenuStart } from './codex-pane.js';
-import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply } from './opencode-log.js';
+import { findOpencodeSession as findOpencodeIn, processStartMs, readOpencodeLog, lastOpencodeReply, opencodeMessages } from './opencode-log.js';
 import { createCodexLogFinder, processStart, lastCodexReply, CODEX_RECORDS } from './codex-log.js';
 import { MINIMAX_RECORDS, readMinimaxLog, minimaxSessionFiles } from './minimax-log.js';
 import { findInFolder, resolveServedFile } from './files-route.js';
@@ -234,7 +234,7 @@ import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
 import { createRawTypingScanner } from './raw-typings.js';
-import { createPanelReader, panelOfText } from './session-panel.js';
+import { createPanelReader, panelOfText, panelView, opencodePanelState, addCodexLine, addMinimaxLine } from './session-panel.js';
 import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
 import { createTts, parseRange } from './tts.js';
@@ -254,7 +254,7 @@ import { createPeerSession } from './peer-session.js';
 import { createHostAllow } from './host-allow.js';
 import { createArchiveHold } from './archive-hold.js';
 import { createClaudeIndex, claudeOfPane, minimaxOfPane, opencodeOfPane, opencodePidsUnder, codexOfPane, codexRolloutsOf, busyChildren, lastActivityOf, leasesOfSession, capView, createParking, readManualNotes, autoParkArchived, transcriptFile, SESSION_CAP, ownChildTree, isDescendant } from './parking.js';
-import { headlessResizeRefused, headlessLayoutRefused, footerModelOf, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
+import { headlessResizeRefused, headlessLayoutRefused, footerInfo, opencodeModelOfArgs, actorOf, senderOf, fromDashboard, agentFromArgs, createAlertApi, DEFAULT_ACTOR, interactiveAgentOf, paneBackgroundOf, paneShellOf, scriptBusyOf, shouldRefuse } from './api-extras.js';
 import { gitCleanOf } from './git-facts.js';
 import { callerOf, closeCaller, deleteVerdict } from './session-delete-guard.js';
 import { afterClose } from './close-cleanup.js';
@@ -412,7 +412,7 @@ function agentFromTree(pid, table) {
       const a = table.args.get(p);
       if (a) {
         const hit = agentFromArgs(a);
-        if (hit) return hit;
+        if (hit) return { ...hit, args: a };
       }
       next.push(...(table.children.get(p) || []));
     }
@@ -503,6 +503,9 @@ const paneShared = createCoalescer({ ttlMs: Number(process.env.PANE_SHARE_MS) ||
 const capturePaneShared = (session, lines = PANE_LINES) => paneShared.get(`${session}|${lines}`, () => capturePane(session, lines));
 const transcriptShared = createFileCache({ stat });
 const panelReader = createPanelReader();   // the single card's right panel: prompts, files, links (session-panel.js)
+const codexPanelReader = createPanelReader({ record: addCodexLine });   // a Codex rollout: the same panel from its own record
+const minimaxPanelReader = createPanelReader({ record: addMinimaxLine });   // a MiniMax messages.jsonl: the same panel
+const ocMessages = new Map();   // an OpenCode conversation: its id -> { at, state } (read from its database, not from a file)
 const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
 const codexReader = createConversationReader(CODEX_RECORDS);
 const minimaxReader = createConversationReader(MINIMAX_RECORDS);   // a MiniMax session's own messages.jsonl (minimax-log.js)
@@ -538,8 +541,19 @@ async function sendKeys(session, keys, enter = true, origin = {}) {   // origin:
   const carry = enter && !st?.stall?.options?.length && !hookDelivers(reporter.takesNotes(session), st?.agent);
   return carryNotes(sessionNotes, session, String(keys || ''), carry, (text) => typeKeys(session, text, enter, String(keys || ''), origin));
 }
+// The agent a session's pane runs: the poll loop's status first (free), the process tree when the status has none yet (a session started a moment ago).
+async function agentOfPane(session) {
+  const st = (latest || lastPolled)?.status?.[session];
+  if (st?.agent) return st.agent;
+  const live = await liveAgentOf(session).catch(() => null);
+  return live?.agent || null;
+}
+
 // `keys` is what the caller asked to send; `text` is what is typed (the same, plus any carried notes).
 async function typeKeys(session, text, enter, keys, { by = null, queueId = null, guard = null } = {}) {
+  // OpenCode resolves an @-mention only inside the project folder: an upload outside it matches nothing ("No matching items"),
+  // so the message is never sent and the session sits empty. Its path goes plainly; the agent reads it (send-verify.js).
+  if (await agentOfPane(session) === 'opencode') text = mentionAsPath(text);
   // Always go through a tmux paste-buffer (QF-06). `send-keys -l` needs an
   // attached client on some tmux versions and the user hit "no current
   // client" with single-line text on codeboxv2. `paste-buffer` works without
@@ -857,18 +871,6 @@ function transcriptOf(lines, end) {
   let text = out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (text.length > 60000) { text = text.slice(-60000); text = '…' + text.slice(text.indexOf('\n') + 1 || 0); }
   return text;
-}
-
-// Footer facts: context left %, model name.
-export function footerInfo(lines) {
-  const foot = lines.slice(-12).join('\n');
-  let contextLeft = null, model = null;
-  let m = foot.match(/Context (\d+)% left/i) || foot.match(/(\d+)%\s+context left/i) || foot.match(/Context left until auto-compact:\s*(\d+)%/i) || foot.match(/auto-compact[^\n]*?(\d+)%/i);
-  if (m) contextLeft = Number(m[1]);
-  const own = footerModelOf(lines);   // Claude Code's own footer line, found even when subagent lines push it out of the last 12
-  m = own ? [own, own] : foot.match(/✦\s*([A-Za-z][\w.-]*)/) || foot.match(/\b(gpt-[\w.-]+)/i) || foot.match(/\b((?:opus|sonnet|haiku|fable)(?:[ -]\d+(?:[.-]\d+)?)?)/i) || foot.match(/\b([a-z][a-z0-9-]*\/(?:[a-z0-9]+(?:[-._+/][a-z0-9]+)*)(?::free)?)\b/i);
-  if (m) model = m[1].includes('/') ? m[1] : m[1].replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ');
-  return { contextLeft, model };
 }
 
 // effort of a Claude session, from its file's tail; read at most once a minute per session
@@ -2745,6 +2747,10 @@ async function pollOnce() {
     if (isAgent) {
       if (foot.contextLeft != null) t.contextLeft = foot.contextLeft;
       if (foot.model) t.model = foot.model;
+      else if (ag?.agent === 'opencode' && ag.args) {
+        const m = opencodeModelOfArgs(ag.args);
+        if (m) t.model = m;
+      }
     } else { t.contextLeft = null; t.model = null; }
     const meta = offline ? { cwd: p.cwd || null, repo: null, branch: null, dirty: null } : await getMeta(s.name, p.cwd || null);
 
@@ -3087,7 +3093,9 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     const pdir = join(STATE_DIR, 'prompts');
     await mkdir(pdir, { recursive: true });
     promptFile = join(pdir, `${real}-${Date.now()}.txt`);
-    await writeFile(promptFile, prompt, { mode: 0o600 });
+    // OpenCode's @-mention picker searches the project folder only: an upload outside it matches nothing ("No matching items"),
+    // so the first message is never sent. Its path goes plainly; the agent reads it (send-verify.js).
+    await writeFile(promptFile, agent === 'opencode' ? mentionAsPath(prompt) : prompt, { mode: 0o600 });
   }
   const chosen = cmd ? startModel(agent, model, process.env[`AGENT_CMD_${agent.toUpperCase()}`]) : model;
   if (cmd) cmd += launchArgs(agent, { model: chosen, promptFile });
@@ -3670,7 +3678,7 @@ async function handleHttp(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'DELETE'
       && req.method !== 'OPTIONS' && !/application\/json/i.test(req.headers['content-type'] || '')
       && !(p === '/api/transcribe' && /^audio\//i.test(req.headers['content-type'] || ''))
-      && !(p === '/api/upload' && (/^image\//i.test(req.headers['content-type'] || '') || /^text\/(markdown|x-markdown|plain|csv)$/i.test(req.headers['content-type'] || '')))) {   // image/* and text/markdown are not CORS-safelisted either
+      && !(p === '/api/upload' && (/^image\//i.test(req.headers['content-type'] || '') || /^text\/(markdown|x-markdown|plain|csv|html)$/i.test(req.headers['content-type'] || '')))) {   // image/* and text/markdown are not CORS-safelisted either
     return json(res, 415, { ok: false, error: 'content-type must be application/json' });
   }
 
@@ -3735,7 +3743,7 @@ async function handleHttp(req, res) {
     const done = (status, extra) => { logUpload(upLog, { ...rec, ok: status === 200, status, ms: Date.now() - t0, ...extra }); };
     try {
       const t = uploadTarget(ct, name);
-      if (!t) { done(415, { error: `refused: ${ct || 'no content type'}` }); return json(res, 415, { ok: false, error: `can't take ${ct || 'a file with no type'}: images (png, jpeg, gif, webp) or text files (.md, .txt, .csv, .json, .yaml, .log) only` }); }
+      if (!t) { done(415, { error: `refused: ${ct || 'no content type'}` }); return json(res, 415, { ok: false, error: `can't take ${ct || 'a file with no type'}: images (png, jpeg, gif, webp) or text files (.md, .txt, .csv, .json, .yaml, .log, .html) only` }); }
       const img = await readRawBody(req, MAX_IMAGE);
       if (!img.length) { done(400, { error: 'empty file' }); return json(res, 400, { ok: false, error: 'empty file' }); }
       const dir = join(homedir(), '.ghosty', 'uploads');
@@ -4036,10 +4044,30 @@ async function handleHttp(req, res) {
       try { return json(res, 200, { ok: true, session, source: 'cloud', ...panelOfText((await cloudRemote.records(session)).jsonl, promptSenders.shown(session)) }); }
       catch (e) { return json(res, e.status || 502, { ok: false, error: e.message }); }
     }
-    const sid = (latest || lastPolled || await poll().catch(() => null))?.status?.[session]?.claudeSessionId;
-    const file = sid ? await findSessionFile(sid).catch(() => null) : null;
-    if (!file) return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // not a Claude session with a file here
-    return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, promptSenders.shown(session)) });
+    const ai = promptSenders.shown(session);
+    const status = (latest || lastPolled || await poll().catch(() => null))?.status?.[session] || {};
+    // Every agent kind writes its own record; the panel reads the one of this session (owner 2026-12-03: the Files section stayed
+    // empty for every session that is not a Claude one, so an attached picture was never listed and never clickable).
+    if (status.claudeSessionId) {
+      const file = await findSessionFile(status.claudeSessionId).catch(() => null);
+      if (file) return json(res, 200, { ok: true, session, source: 'session-file', ...await panelReader.read(file, ai) });
+    }
+    const log = await codexLogOf(session).catch(() => null);
+    if (log?.file) return json(res, 200, { ok: true, session, source: 'codex-log', ...await codexPanelReader.read(log.file, ai) });
+    const mlog = await minimaxLogOf(session).catch(() => null);
+    if (mlog?.file) return json(res, 200, { ok: true, session, source: 'minimax-log', ...await minimaxPanelReader.read(mlog.file, ai) });
+    const ocId = await opencodeIdOf(session).catch(() => null);
+    if (ocId) {
+      let hit = ocMessages.get(ocId);
+      if (!hit || Date.now() - hit.at > 4000) {   // its database is read whole: the panel and the reader share one read
+        try { hit = { at: Date.now(), state: opencodePanelState(await opencodeMessages(ocId)) }; }
+        catch (e) { return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null, error: e.message }); }   // its database is locked
+        ocMessages.delete(ocId); ocMessages.set(ocId, hit);
+        while (ocMessages.size > 16) ocMessages.delete(ocMessages.keys().next().value);
+      }
+      return json(res, 200, { ok: true, session, source: 'opencode-db', ...panelView(hit.state, ai) });
+    }
+    return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // no record of this session here
   }
   if (req.method === 'GET' && p === '/api/manager/session-decisions') {   // every decision about a session, or all of them (session-decisions.js)
     const q = url.searchParams;

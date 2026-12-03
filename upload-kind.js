@@ -3,8 +3,8 @@
 // be saved as .md and a .txt was refused. The file keeps its own name after a unique prefix, so the agent sees
 // "…-ai_bot_story_ep01_final_script.md", not a number.
 export const UPLOAD_IMAGE = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
-export const UPLOAD_TEXT_EXT = new Set(['md', 'markdown', 'txt', 'log', 'csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml']);
-export const UPLOAD_TEXT_TYPES = new Set(['text/markdown', 'text/x-markdown', 'text/plain', 'text/csv']);
+export const UPLOAD_TEXT_EXT = new Set(['md', 'markdown', 'txt', 'log', 'csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml', 'html', 'htm']);
+export const UPLOAD_TEXT_TYPES = new Set(['text/markdown', 'text/x-markdown', 'text/plain', 'text/csv', 'text/html']);
 
 // contentType: the request's (no parameters); name: the original file name (x-upload-name, may be empty)
 // -> { ext, stem } (stem: a safe version of the original name without its extension, '' when none) or null (refused)
@@ -17,5 +17,5 @@ export function uploadTarget(contentType, name = '') {
   if (UPLOAD_IMAGE[ct]) return { ext: UPLOAD_IMAGE[ct], stem };
   if (!UPLOAD_TEXT_TYPES.has(ct)) return null;
   if (UPLOAD_TEXT_EXT.has(nameExt)) return { ext: nameExt, stem };
-  return { ext: ct === 'text/plain' && !nameExt ? 'md' : ct === 'text/csv' ? 'csv' : ct === 'text/plain' ? 'txt' : 'md', stem };   // no name: the old behaviour (.md)
+  return { ext: ct === 'text/plain' && !nameExt ? 'md' : ct === 'text/csv' ? 'csv' : ct === 'text/html' ? 'html' : ct === 'text/plain' ? 'txt' : 'md', stem };   // no name: the old behaviour (.md)
 }

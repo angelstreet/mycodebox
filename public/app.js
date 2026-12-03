@@ -29,6 +29,7 @@ import { audioChipHtml, wireAudioChips } from '/audio-chip.js';
 import { copyPromptButtonHtml, wireCopyPrompt } from '/copy-prompt.js';
 import { readerCopyButtonHtml, wireReaderCopy } from '/reader-copy.js';
 import { uploadOne, uploadType, UPLOAD_ACCEPT, UPLOAD_HINT } from '/upload.js';
+import { isTextOnlyModel, allTextOnly } from '/agent-media.js';
 import { cloudPictureNote, cloudLoginText } from '/cloud-note.js';
 import { renderMd } from '/md.js';
 import { oldestAsk, namesAsk, promptBlockBefore } from '/ask-place.js';
@@ -171,6 +172,7 @@ const normLayout = (x) => ({
   pins: Array.isArray(x?.pins) ? x.pins.filter((n) => typeof n === 'string') : [],
   groups: x?.groups && typeof x.groups === 'object' && !Array.isArray(x.groups) ? { ...x.groups } : {},
   groupNames: Array.isArray(x?.groupNames) ? [...new Set(x.groupNames)] : [],
+  groupOrder: Array.isArray(x?.groupOrder) ? [...new Set(x.groupOrder.filter((n) => typeof n === 'string'))] : [],
   collapsed: Array.isArray(x?.collapsed) ? x.collapsed : [],
   hidden: Array.isArray(x?.hidden) ? [...new Set(x.hidden.filter((n) => typeof n === 'string'))] : [],
   groupBy: x?.groupBy === 'project' ? 'project' : '',
@@ -371,11 +373,15 @@ function acctLabelOf(name) {
 }
 function acctBadgeHtml(name) {
   const accts = claudeAccountsOf(), id = (state.status[name] || {}).claudeAccount;
-  if (!accts || !id) return '';
-  const a = accts.find((x) => x.id === id);
-  return `<span class="agent-acct${a?.exhausted ? ' out' : ''}" title="Claude account${a?.exhausted ? `: used up (${escapeHtml(a.why || '')})` : ''}"> · ${escapeHtml(a?.label || id)}</span>`;
+  if (id) {
+    const a = accts && accts.find((x) => x.id === id);
+    return `<span class="agent-acct${a?.exhausted ? ' out' : ''}" title="Claude account${a?.exhausted ? `: used up (${escapeHtml(a.why || '')})` : ''}"> · ${escapeHtml(a?.label || id)}</span>`;
+  }
+  // Unified seats (phase 4): a Claude session with no legacy account label still offers the seat badge when on.
+  if (unified.enabled && agentOf(name) === 'claude') return '<span class="agent-acct" title="Choose a seat"> · seats</span>';
+  return '';
 }
-const canSwitchAccount = (n) => agentOf(n) === 'claude' && !!claudeAccountsOf() && !!(state.status[n] || {}).claudeAccount;
+const canSwitchAccount = (n) => agentOf(n) === 'claude' && ((!!claudeAccountsOf() && !!(state.status[n] || {}).claudeAccount) || unified.enabled);
 function openAccountSheet(name) {
   const accts = claudeAccountsOf() || [], cur = (state.status[name] || {}).claudeAccount;
   openSheet(`Claude account for ${name}`, ({ body, close }) => {
@@ -395,6 +401,54 @@ function openAccountSheet(name) {
     else if (r.ok) { const n = killedNote(j); if (n) topToast(`${name} now on ${b.dataset.acct}${n}`, 9000); else toast(`${name} now on ${b.dataset.acct}`, 2400); close(); }
         else topToast(parkRefusal(name, j, r.status).replace("Can't park", "Can't move"), 9000);
       } catch (err) { topToast(`Can't move ${name}: ${err.message}`, 9000); }
+    };
+  });
+}
+// Unified Claude Code seats (docs/tasks/TASK-unified-claude-code-plan.md, phase 4): when the server reports the
+// feature on, the account action becomes a seat selector driven by /api/providers and /api/sessions/:name/move-options.
+// The feature is off by default, so the legacy account sheet is unchanged until an operator switches it on.
+let unified = { enabled: false, fetchedAt: 0 };
+async function refreshUnified() {
+  if (Date.now() - unified.fetchedAt < 15000) return unified;
+  let enabled = false;
+  try { const j = await (await fetch('/api/providers')).json(); enabled = !!j?.enabled; } catch { /* off on any error */ }
+  const changed = enabled !== unified.enabled;
+  unified = { enabled, fetchedAt: Date.now() };
+  if (changed) { try { syncAll(); } catch { /* boot not ready */ } }
+  return unified;
+}
+async function openSeatOrAccount(name) {
+  const u = await refreshUnified();
+  if (u.enabled && agentOf(name) === 'claude') return openMoveSheet(name);
+  return openAccountSheet(name);
+}
+async function openMoveSheet(name) {
+  let j = null;
+  try { j = await (await fetch(`/api/sessions/${encodeURIComponent(name)}/move-options`)).json(); } catch { /* fall back */ }
+  if (!j?.ok || !Array.isArray(j.options)) return openAccountSheet(name);
+  const rev = j.revision;
+  openSheet(`Seat for ${name}`, ({ body, close }) => {
+    body.innerHTML = j.options.map((o) => {
+      const sub = [o.provider, o.mode, o.billing].filter(Boolean).join(' · ');
+      const right = o.current ? '<span class="dim">current</span>'
+        : (o.eligible ? `<button class="sbtn primary" data-seat="${escapeHtml(o.id)}">Move here</button>` : '<span class="dim">disabled</span>');
+      const why = (!o.current && !o.eligible) ? ` — ${escapeHtml(o.reason || 'not available')}` : '';
+      return `<div class="prow-s${o.current ? ' on' : ''}"><span class="pn"><b>${escapeHtml(o.label || o.id)}</b><small>${escapeHtml(sub)}${why}</small></span>${right}</div>`;
+    }).join('') + '<div class="sheet-empty">Moving parks the session and resumes it there.</div>';
+    body.onclick = async (e) => {
+      const b = e.target.closest('[data-seat]');
+      if (!b) return;
+      b.disabled = true;
+      toast(`moving ${name}…`, 6000);
+      try {
+        const key = `move:${name}:${Date.now()}:${b.dataset.seat}`;
+        const r = await fetch(`/api/sessions/${encodeURIComponent(name)}/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: b.dataset.seat, expectedRevision: rev, idempotencyKey: key }) });
+        const out = await r.json().catch(() => ({}));
+        if (r.ok && out.state === 'noop') toast(`${name} is already there`, 2500);
+        else if (r.ok) { toast(`${name} moved`, 2500); close(); }
+        else if (r.status === 202) topToast(`${name} will move when its turn ends`, 9000);
+        else topToast(`Can't move ${name}: ${out.error || `HTTP ${r.status}`}`, 9000);
+      } catch (err) { b.disabled = false; topToast(`Can't move ${name}: ${err.message}`, 9000); }
     };
   });
 }
@@ -2254,6 +2308,23 @@ function renderSide() {
 // Sections of the list: Pinned, then each named group, then the rest. Headers show only when a pin or group exists.
 const autoGroupOf = (n) => (state.layout.groupBy === 'project' ? (projectOf(n) || 'no repo') : '');
 const secOfName = (n) => (state.layout.pins.includes(n) ? 'pin' : (state.layout.groups[n] || autoGroupOf(n)) ? `g:${state.layout.groups[n] || autoGroupOf(n)}` : 'other');
+// The group sections of the list, in the order the owner set with the arrows on the header: the saved order first, then the
+// groups that are new (a project that appeared since) by name. Pinned stays on top and the rest stays at the bottom.
+function groupSections() {
+  const L = state.layout;
+  const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups || {})]);
+  const all = [...new Set([...manual, ...(L.groupBy === 'project' ? state.sessions.map((s) => s.name).map(autoGroupOf) : [])])];
+  const saved = (L.groupOrder || []).filter((g) => all.includes(g));
+  const fresh = all.filter((g) => !saved.includes(g)).sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+  return [...saved, ...fresh];
+}
+// The arrows of a group header: the first group cannot go up (pinned stays on top), the last cannot go down (the rest stays last).
+function groupMoveState(key, groupNames) {
+  if (!key.startsWith('g:')) return null;
+  const gi = groupNames.indexOf(key.slice(2));
+  if (gi < 0) return null;
+  return { up: gi > 0, down: gi < groupNames.length - 1 };
+}
 function layoutSide() {
   const list = els.sessionList;
   const L = state.layout;
@@ -2266,8 +2337,8 @@ function layoutSide() {
   const visible = new Set(phone ? names.filter((n) => !state.layout.hidden.includes(n)) : visibleSessions().map((s) => s.name));
   const filtered = !phone && anyFilter();
   $('#sideFilterEmpty').classList.toggle('hidden', !names.length || visible.size > 0 || !filtered);
-  const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups)]);
-  const groupNames = [...new Set([...manual, ...(L.groupBy === 'project' ? names.map(autoGroupOf) : [])])].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+  const manual = new Set([...(L.groupNames || []), ...Object.values(L.groups || {})]);
+  const groupNames = groupSections();
   const sections = [];
   if (L.pins.length) sections.push({ key: 'pin', title: 'Pinned' });
   for (const g of groupNames) sections.push({ key: `g:${g}`, title: g, group: manual.has(g) ? g : '' });
@@ -2292,12 +2363,16 @@ function layoutSide() {
       if (!h) {
         h = hdrs[p.hdr.key] = document.createElement('li');
         h.className = 'grp'; h.dataset.sec = p.hdr.key;
-        h.innerHTML = `<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
+        // the arrows move the group section up or down (owner 2026-12-03); only a group has them, pinned stays on top
+        const move = p.hdr.key.startsWith('g:') ? `<span class="gmove"><button class="gup" aria-label="Move group up" title="Move this group up">${icon('chevron-up', 12)}</button><button class="gdn" aria-label="Move group down" title="Move this group down">${icon('chevron-down', 12)}</button></span>` : '';
+        h.innerHTML = `<i class="uch"></i>${p.hdr.icon ? icon(p.hdr.icon, 12) : ''}<span class="gt"></span><span class="gc"></span><span class="grow"></span>${move}${p.hdr.group ? `<button class="gx" aria-label="Remove group" title="Remove group (sessions go back to Other)">${icon('x', 12)}</button>` : ''}`;
       }
       h.querySelector('.gt').textContent = p.hdr.title;
       h.querySelector('.gc').textContent = String(p.count);
       h.title = String(p.count).includes('/') ? 'a filter is hiding some sessions' : '';
       h.querySelector('.uch').classList.toggle('on', !L.collapsed.includes(p.hdr.key));
+      const mv = groupMoveState(p.hdr.key, groupNames);      // the first group cannot go up, the last cannot go down
+      if (mv) { h.querySelector('.gup').disabled = !mv.up; h.querySelector('.gdn').disabled = !mv.down; }
       place(h);
     } else {
       const row = rows.get(p.name);
@@ -2362,18 +2437,33 @@ function wireSideDnd() {
     drag = null; clear();
     moveInSidebar(name, li, before);
   });
-  // headers: tap = fold / unfold, x = remove the group
+  // headers: tap = fold / unfold, x = remove the group, the arrows = move the group up or down
   list.addEventListener('click', (e) => {
     const h = e.target.closest('li.grp');
     if (!h) return;
     const key = h.dataset.sec, L = state.layout;
+    if (e.target.closest('.gup, .gdn')) {
+      moveGroup(key.slice(2), e.target.closest('.gup') ? -1 : 1);
+      return;                                     // the click on an arrow never folds the section
+    }
     if (e.target.closest('.gx')) {
       const g = key.slice(2);
       for (const [n, v] of Object.entries(L.groups)) if (v === g) delete L.groups[n];
       L.groupNames = L.groupNames.filter((x) => x !== g); L.collapsed = L.collapsed.filter((k) => k !== key);
+      L.groupOrder = (L.groupOrder || []).filter((x) => x !== g);   // the removed group leaves the saved order too
     } else L.collapsed = L.collapsed.includes(key) ? L.collapsed.filter((k) => k !== key) : [...L.collapsed, key];
     saveLayout(); layoutSide();
   });
+}
+// Move a group section up or down in the list (owner 2026-12-03): the pinned section stays on top, the rest stays at the bottom.
+function moveGroup(name, dir) {
+  const L = state.layout;
+  const names = groupSections();
+  const i = names.indexOf(name), j = i + dir;
+  if (i < 0 || j < 0 || j >= names.length) return;
+  names.splice(j, 0, names.splice(i, 1)[0]);
+  L.groupOrder = names;
+  saveLayout(); layoutSide();
 }
 function openNewGroup() {
   openSheet('New group', ({ body, foot, close }) => {
@@ -2432,7 +2522,7 @@ function buildSideRow(s) {
     saveLayout(); sortSessions(); renderTabStrip(); if (state.mode === 'grid') renderGrid(); syncAll();
   };
   li.querySelector('.park').onclick = (e) => { e.stopPropagation(); parkSession(s.name); };
-  li.querySelector('.acct').onclick = (e) => { e.stopPropagation(); openAccountSheet(s.name); };
+  li.querySelector('.acct').onclick = (e) => { e.stopPropagation(); openSeatOrAccount(s.name); };
   li.querySelector('.edit:not(.kill):not(.pin):not(.park):not(.acct):not(.hide)').onclick = (e) => { e.stopPropagation(); beginRename(li, s.name); };
   li.querySelector('.kill').onclick = (e) => { e.stopPropagation(); confirmKill(s.name); };
   return li;
@@ -4428,7 +4518,7 @@ function groupRows(rows, key) {
   })).sort((x, y) => ((y.cost ?? -1) - (x.cost ?? -1)) || (y.total - x.total));
 }
 // Burn-rate projection for one quota window: where usage lands at the reset if it keeps this pace.
-const WIN_MIN = { '5h': 300, week: 10080 };
+const WIN_MIN = { '5h': 300, week: 10080, month: 43200 };
 const fmtMin = (m) => { m = Math.max(0, Math.round(m)); const d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60); return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${m}m`; };
 function paceOf(w) {
   const total = w.minutes || WIN_MIN[w.name];
@@ -5392,7 +5482,7 @@ function renderDockStatus() {
 }
 // Where the eye is after Send (owner 2026-11-29): right of Attach, level with it; with no room there (phone), right-aligned just above it.
 function placeDockStatus(el) {
-  const dock = el.offsetParent, btn = $('#attachBtn');
+  const dock = el.offsetParent, btn = ($('#attachBtn').classList.contains('hidden') ? els.sendBtn : $('#attachBtn'));
   if (!dock || !btn) return;
   const d = dock.getBoundingClientRect(), a = btn.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
   const beside = a.right + 8 + w <= d.right - 4;
@@ -5410,6 +5500,9 @@ function syncDock() {
   const n = state.active;
   for (const s of Array.from(dock.sel)) if (!state.status[s]) dock.sel.delete(s);
   const tg = dockTargets();
+  const noMedia = allTextOnly(tg.map((name) => [agentOf(name), state.status[name]?.model]));   // a text-only model (OpenCode glm-5.3, nemotron-3.5-lightning) reads no picture: hide voice and attach
+  els.micBtn.classList.toggle('hidden', noMedia);
+  els.attachBtn.classList.toggle('hidden', noMedia);
   els.sendInput.disabled = !state.sessions.length;
   els.sendBtn.disabled = !tg.length;
   dk.multiBtn.classList.toggle('on', dock.multi);
@@ -5744,7 +5837,7 @@ function openNewSession() {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   let priority = PRIORITIES.includes(last.priority) ? last.priority : DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
-  let freeOnly = true;   // model chip list: free models only until the box is unchecked
+  let freeOnly = true;   // model chip list: the free models until the box is unticked (then the paid ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
   // an unfinished draft survives a mistaken close: restore the last incomplete create
@@ -5762,7 +5855,7 @@ function openNewSession() {
       <div class="nsrow"><div class="seg" id="nsAgent">${NEW_AGENTS.map((a) => `<button data-a="${a}" class="${a === agent ? 'on' : ''} ${a}">${a}</button>`).join('')}</div>
         <button type="button" class="nsprio" id="nsPrio"></button></div>
       <div class="seg nsmodel" id="nsModel"></div>
-      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox" checked> free models only</label>
+      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
       <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
       <div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
@@ -5793,15 +5886,11 @@ function openNewSession() {
     const saveDraft = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => {
       lsSet(LS_NEW_DRAFT, JSON.stringify({ agent, model: models[agent], cwd: cwdIn.value, priority, cloud, freeOnly, name: nameIn.value, prompt: promptIn.value }));
     }, 300); };
-    // no prompt: the project's name as before; a prompt and no name typed: the field stays empty and the prompt names the session
+    // The field stays empty (owner 2026-12-03): a typed name is kept, and create fills one only when it is left empty
     const suggest = () => {
       if (nameTouched) return;
       nameIn.placeholder = promptIn.value.trim() ? 'named from your prompt' : 'session name';
-      if (promptIn.value.trim()) { nameIn.value = ''; return; }
-      const b = safeName(baseName(cwdIn.value)) || agent;
-      let n = b, i = 2;
-      while (taken(n)) n = `${b}-${i++}`;
-      nameIn.value = n;
+      nameIn.value = '';
     };
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
     // a phone hides the prefix: one line. OpenCode ids shorten to their first two words (deepseek-v4.1, glm-5.3); the free variant ends in -free, the full id stays in the tooltip
@@ -5811,7 +5900,7 @@ function openNewSession() {
       const name = id.includes('/') ? id.slice(id.indexOf('/') + 1).split('-').slice(0, 2).join('-') : id;
       return escapeHtml(free ? `${name}-free` : name).replace(/^(gpt-|MiniMax-)/, '<span class="mpre">$1</span>');
     };
-    const currentModels = () => {   // the model chip list honoring the free-only toggle
+    const currentModels = () => {   // the model chip list honoring the free toggle: ticked, the free models; unticked, the paid ones
       const c = catalog[agent] || { models: [] };
       return agent === 'opencode' ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
     };
@@ -5875,6 +5964,12 @@ function openNewSession() {
       freeBox.checked = freeOnly;
     };
     freeBox.onchange = () => { freeOnly = freeBox.checked; drawModels(); saveDraft(); };
+    // A text-only model (OpenCode glm-5.3, nemotron-3.5-lightning) cannot read a picture: hide the attach control and refuse drop / paste.
+    const drawMedia = () => {
+      const off = isTextOnlyModel(agent, models[agent]);
+      clip.classList.toggle('hidden', off);
+      if (!(agent === 'claude' && cloud)) promptIn.placeholder = off ? 'first message (optional)' : 'first message (optional) — drop or paste images / .md here';
+    };
     body.querySelector('#nsAgent').onclick = (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -5882,11 +5977,13 @@ function openNewSession() {
       for (const x of body.querySelectorAll('#nsAgent button')) x.classList.toggle('on', x === b);
       drawCloud();
       drawFree();
+      drawMedia();
       drawModels(); suggest(); saveDraft();
     };
-    modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); saveDraft(); } };
+    modelSeg.onclick = (e) => { const b = e.target.closest('button'); if (b) { models[agent] = b.dataset.m; drawModels(); drawMedia(); saveDraft(); } };
     // attachments: picked, pasted or dropped files are uploaded to the codebox and added to the prompt as @path
     const attach = async (files) => {
+      if (isTextOnlyModel(agent, models[agent])) return;   // a text-only model reads no picture
       const fs = Array.from(files || []).filter(uploadType);
       if (!fs.length) { toast(UPLOAD_HINT); return; }
       clip.classList.add('busy'); uploading++;
@@ -5902,9 +5999,10 @@ function openNewSession() {
     };
     clip.onclick = () => body.querySelector('#nsFile').click();
     body.querySelector('#nsFile').onchange = (e) => { attach(e.target.files); e.target.value = ''; };
-    promptIn.addEventListener('paste', (e) => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); attach(fs); } });
+    promptIn.addEventListener('paste', (e) => { if (isTextOnlyModel(agent, models[agent])) return; const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); attach(fs); } });
     const drop = body.querySelector('#nsDrop');
     for (const t of ['dragover', 'dragleave', 'drop']) drop.addEventListener(t, (e) => {
+      if (isTextOnlyModel(agent, models[agent])) return;
       if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
       e.preventDefault(); e.stopPropagation();   // the dock's page-wide drop handler must not take it
       drop.classList.toggle('over', t === 'dragover');
@@ -5918,7 +6016,6 @@ function openNewSession() {
       if (uploading) { toast('a file is still uploading — wait a moment'); return; }
       let name = safeName(nameIn.value);
       const cwd = cwdIn.value.trim(), model = modelOf(agent, currentModels()), prompt = promptIn.value.trim();
-      if (!name && !prompt) { toast('name required'); return; }
       if (!cwd) { toast('pick a project'); return; }
       const go = foot.querySelector('#nsGo');
       if (agent === 'claude' && cloud) {   // cloud-start takes up to 2 min: no 20 s abort here
@@ -5939,11 +6036,11 @@ function openNewSession() {
         finally { go.disabled = false; drawCloud(); }
         return;
       }
-      go.disabled = true; go.textContent = name ? 'creating…' : 'naming…';
+      go.disabled = true; go.textContent = name || !prompt ? 'creating…' : 'naming…';
       try {
-        if (!name) {   // the prompt names the session (about 6 s); a failure falls back to the project's name
-          const j = await fetch('/api/new-session/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-          const b = safeName(j?.name) || safeName(baseName(cwd)) || agent;
+        if (!name) {   // left empty: a prompt names it (about 6 s), otherwise the project's name (owner 2026-12-03)
+          const j = prompt ? await fetch('/api/new-session/name', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt }) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+          const b = safeName(j?.name || '') || safeName(baseName(cwd)) || agent;   // no answer: never "undefined", the project
           name = b; for (let i = 2; taken(name); i++) name = safeName(`${b.slice(0, 28)}-${i}`);
           nameIn.value = name; go.textContent = 'creating…';
         }
@@ -5987,9 +6084,10 @@ function openNewSession() {
     };
     drawCloud();
     drawFree();
+    drawMedia();
     drawModels();
     suggest();
-    fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); } }).catch(() => {});
+    fetch('/api/new-session/models').then((r) => (r.ok ? r.json() : null)).then((c) => { if (c) { catalog = state.newModels = { ...NEW_MODELS, ...c }; drawModels(); drawMedia(); } }).catch(() => {});
     dirs = cachedDirs();                        // instant when this browser has seen the list before
     loadLayout().then(drawDirs);                // stars set on another device
     // last project (when it is still a main checkout), else virtualpytest
@@ -6501,7 +6599,9 @@ els.sendInput.oninput = (e) => {
 // ----- image attach: button, paste or drop -> /api/upload (saved on the codebox) -> "@path" added to the message -----
 // uploadOne (in /upload.js) handles transient-error retry + timeout; see that
 // file for the contract and the unit tests.
+const dockRefusesMedia = () => allTextOnly(dockTargets().map((name) => [agentOf(name), state.status[name]?.model]));   // a text-only model reads no picture
 async function attachImages(files) {
+  if (dockRefusesMedia()) return;
   // Re-entrancy guard: the file input is separate from the attach button, so a second pick
   // (file picker already open when the first upload started) would otherwise start a second
   // upload while the first is still in flight. The two concurrent POSTs /api/upload can fail
@@ -6531,10 +6631,12 @@ els.attachBtn.onpointerdown = (e) => e.preventDefault();
 els.attachBtn.onclick = () => $('#attachFile').click();
 $('#attachFile').onchange = (e) => { attachImages(e.target.files); e.target.value = ''; };
 els.sendInput.addEventListener('paste', (e) => {
+  if (dockRefusesMedia()) return;
   const fs = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
   if (fs.length) { e.preventDefault(); attachImages(fs); }
 });
 for (const t of ['dragover', 'drop']) document.addEventListener(t, (e) => {
+  if (dockRefusesMedia()) return;
   if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
   e.preventDefault();
   if (t === 'drop') attachImages(e.dataTransfer.files);
@@ -6789,6 +6891,8 @@ if ('serviceWorker' in navigator) {
   loadRenames();
   loadPrefs();
   loadFilters();
+  refreshUnified();                        // unified Claude Code seats: on -> the account badge opens a seat selector
+  setInterval(() => { refreshUnified(); }, 20000);
   paintBell();
   syncPush();
   const wanted = new URLSearchParams(location.search).get('s');

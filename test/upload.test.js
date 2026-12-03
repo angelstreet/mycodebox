@@ -140,6 +140,8 @@ test('text uploads from a Mac: .md / .txt with no type or text/plain are taken a
   assert.equal(uploadType(f('ai_bot_story_ep01_voice_only.txt')), 'text/plain');
   assert.equal(uploadType(f('notes.txt', 'text/plain')), 'text/plain');
   assert.equal(uploadType(f('a.png', 'image/png')), 'image/png');
+  assert.equal(uploadType(f('a.html')), 'text/html', 'a .html with no type');
+  assert.equal(uploadType(f('m.htm')), 'text/html');
   assert.equal(uploadType(f('a.zip', 'application/zip')), '');
   assert.equal(uploadType(f('a.heic', 'image/heic')), '');
   assert.deepEqual(uploadTarget('text/markdown', 'ai_bot_story_ep01_final_script.md'), { ext: 'md', stem: 'ai_bot_story_ep01_final_script' });
@@ -149,7 +151,9 @@ test('text uploads from a Mac: .md / .txt with no type or text/plain are taken a
   assert.deepEqual(uploadTarget('image/png', 'shot.png'), { ext: 'png', stem: 'shot' });
   assert.deepEqual(uploadTarget('text/plain', '../../etc/passwd.txt'), { ext: 'txt', stem: 'passwd' }, 'only the base name');
   assert.equal(uploadTarget('application/octet-stream', 'a.md'), null);
-  assert.equal(uploadTarget('text/html', 'a.html'), null);
+  assert.deepEqual(uploadTarget('text/html', 'a.html'), { ext: 'html', stem: 'a' });
+  assert.deepEqual(uploadTarget('text/html', 'page.htm'), { ext: 'htm', stem: 'page' });
+  assert.deepEqual(uploadTarget('text/html'), { ext: 'html', stem: '' });
   let sent = null;
   const file = Object.assign(new Blob(['# x']), { name: 'ai bot.md' });
   await uploadOne(file, { timeoutMs: 0, fetchImpl: async (u, o) => { sent = o.headers; return { ok: true, json: async () => ({ ok: true, path: '/p' }) }; } });

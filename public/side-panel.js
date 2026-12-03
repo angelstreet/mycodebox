@@ -55,7 +55,7 @@ export function mountSidePanel(ctx) {
     if (!data) { for (const k of ['pr', 'fi', 'li']) paint(k, none('Loading…'), ''); return; }
     const empty = data.source ? null : none('No conversation file for this session.');
     paint('pr', empty || data.prompts.map((p, i) => `<button type="button" class="sp-it sp-prompt" data-i="${i}"><small>${esc(whenLabel(p.at))}</small><span>${esc(shortPrompt(p.text))}</span></button>`).join('') || none('No prompt of yours yet.'), data.prompts.length);
-    paint('fi', empty || data.files.map((f, i) => { const { name, dir } = splitPath(f.path); return `<button type="button" class="sp-it sp-file" data-i="${i}" title="${esc(f.path)}"><span class="sp-name">${esc(name)}</span><i class="sp-tag ${esc(f.how)}">${esc(f.how)}</i>${dir ? `<small>${esc(dir)}</small>` : ''}</button>`; }).join('') || none('No file yet.'), data.files.length);
+    paint('fi', empty || data.files.map((f, i) => { const { name, dir } = splitPath(f.path); const tag = f.how === 'mentioned' ? '' : `<i class="sp-tag ${esc(f.how)}">${esc(f.how)}</i>`; return `<button type="button" class="sp-it sp-file" data-i="${i}" title="${esc(f.path)}"><span class="sp-name">${esc(name)}</span>${tag}${dir ? `<small>${esc(dir)}</small>` : ''}</button>`; }).join('') || none('No file yet.'), data.files.length);
     paint('li', empty || data.links.map((l) => `<a class="sp-it sp-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer" title="${esc(l.url)}"><span>${esc(l.url.replace(/^https?:\/\//, ''))}</span></a>`).join('') || none('No link yet.'), data.links.length);
   }
   function decisionRow(d) {

@@ -12,6 +12,8 @@ export const SEAT_IDS = [
 export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
 export const BILLINGS = ['subscription', 'metered', 'unknown'];
+// How a seat's process is launched: a native Claude account, or the claude-code-proxy bridge (docs/UNIFIED-GATEWAY.md).
+export const EXECUTORS = ['native-claude-resume', 'claude-code-proxy'];
 export const EFFORTS = ['low', 'medium', 'high', 'max'];
 const MODEL_RE = /^[\w.\-[\]/:]{1,80}$/;
 const REF_RE = /^(?:anthropic-key|env):[A-Za-z0-9_-]{1,40}$/;
@@ -70,10 +72,13 @@ function normalizeSeat(id, raw) {
   const account = r.account ? norm(r.account, 24) : null;
   if (mode === 'native' && !account) warnings.push(`seat ${id}: a native seat needs an account reference`);
   if (mode === 'gateway' && !credentialRef) warnings.push(`seat ${id}: a gateway seat needs a credentialRef`);
+  const executor = EXECUTORS.includes(r.executor) ? r.executor : (mode === 'native' ? 'native-claude-resume' : null);
+  if (mode === 'gateway' && executor === 'claude-code-proxy' && !baseUrl) warnings.push(`seat ${id}: a claude-code-proxy seat needs a baseUrl`);
   return {
     id,
     label: norm(r.label, 80) || id,
     provider, mode, billing,
+    ...(executor ? { executor } : {}),
     ...(account ? { account } : {}),
     ...(credentialRef ? { credentialRef } : {}),
     ...(baseUrl && URL_RE.test(baseUrl) ? { baseUrl } : {}),
@@ -111,10 +116,16 @@ const cap = (reason) => ({ selectable: false, reason });
 
 // A seat's honest capability, from local facts only: a configured login (native), a present credential ref (gateway),
 // or the legacy CLI path. No provider claim is made without a live probe.
-export function seatCapability(seat, { globalEnabled, login = false, credentialPresent = false, gatewayRouteVerified = false } = {}) {
+export function seatCapability(seat, { globalEnabled, login = false, credentialPresent = false, gatewayRouteVerified = false, proxyHealthy = false } = {}) {
   if (seat.mode === 'legacy') return { state: 'legacy', selectable: false, reason: seat.reason || 'Legacy CLI kept; not a unified Claude Code seat.' };
   if (seat.mode === 'native') {
     if (!login) return { state: 'blocked', selectable: false, reason: 'No login on the referenced Claude account.' };
+    return { state: 'ready', selectable: true, reason: null };
+  }
+  // A claude-code-proxy seat is launchable only while the bridge answers; the provider account is proven by a real
+  // round trip, not by configuration (docs/UNIFIED-GATEWAY.md).
+  if (seat.executor === 'claude-code-proxy') {
+    if (!proxyHealthy) return { state: 'blocked', selectable: false, reason: 'The claude-code-proxy bridge is not reachable.' };
     return { state: 'ready', selectable: true, reason: null };
   }
   // Configuration (a credential reference and a verified route) is not an executor. Until a per-session gateway
@@ -122,7 +133,7 @@ export function seatCapability(seat, { globalEnabled, login = false, credentialP
   return { state: 'blocked', selectable: false, reason: 'No per-session gateway executor in this build; configuration alone does not prove execution.' };
 }
 
-export function buildRegistry({ config, accounts = [], login = () => false, credentialPresent = () => false, now = Date.now } = {}) {
+export function buildRegistry({ config, accounts = [], login = () => false, credentialPresent = () => false, proxyHealthy = false, now = Date.now } = {}) {
   const cfg = normalizeUnified(config);
   const acct = new Map((accounts || []).map((a) => [a.id, a]));
   const seats = Object.entries(cfg.seats).map(([id, s]) => {
@@ -130,14 +141,14 @@ export function buildRegistry({ config, accounts = [], login = () => false, cred
     const hasLogin = s.mode === 'native' ? !!account && login(account) : false;
     const cred = s.mode === 'gateway' ? !!s.credentialRef : false;
     const present = cred ? credentialPresent(s.credentialRef) : false;
-    const c = seatCapability(s, { globalEnabled: cfg.enabled, login: hasLogin, credentialPresent: present, gatewayRouteVerified: cfg.gatewayRouteVerified });
+    const c = seatCapability(s, { globalEnabled: cfg.enabled, login: hasLogin, credentialPresent: present, gatewayRouteVerified: cfg.gatewayRouteVerified, proxyHealthy });
     return {
       id,
       label: s.label,
       provider: s.provider,
       mode: s.mode,
       billing: s.billing,
-      executor: s.mode === 'native' ? 'native-claude-resume' : 'none',
+      executor: s.executor || (s.mode === 'native' ? 'native-claude-resume' : 'none'),
       ...(s.account ? { account: s.account } : {}),
       ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
       ...(s.baseUrl ? { baseUrl: s.baseUrl } : {}),
@@ -240,6 +251,19 @@ export function resolveLaunch(registry, seatId, { accounts = [], resolveSecret =
     const env = { GHOSTY_CLAUDE_ACCOUNT: account.id };
     if (account.configDir) env.CLAUDE_CONFIG_DIR = account.configDir;
     return { seat: seat.id, mode: 'native', cli: 'claude', account: account.id, credentialRef: null, env, clear };
+  }
+  // A claude-code-proxy seat launches Claude Code pointed at the bridge; the bridge routes by model id and owns the
+  // provider credentials (docs/UNIFIED-GATEWAY.md). The bridge has no client auth, so any token value is accepted.
+  if (seat.mode === 'gateway' && seat.executor === 'claude-code-proxy') {
+    const baseUrl = seat.baseUrl || 'http://127.0.0.1:18765';
+    const model = (seat.models && seat.models[0]) || null;
+    const env = {
+      ANTHROPIC_BASE_URL: baseUrl,
+      ANTHROPIC_AUTH_TOKEN: 'unified-proxy',
+      ...(model ? { ANTHROPIC_MODEL: model, ANTHROPIC_SMALL_FAST_MODEL: model } : {}),
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    };
+    return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef || null, env, clear };
   }
   // A credential reference and a base URL are not an executor: refuse rather than launch native Claude with a gateway label.
   throw Object.assign(new Error(`no per-session gateway executor for ${seatId} in this build`), { status: 400, reason: 'executor-unavailable' });

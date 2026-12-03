@@ -5,8 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldRefuse, agentFromArgs, DEFAULT_ACTOR } from '../api-extras.js';
-import { footerInfo } from '../server.js';
+import { shouldRefuse, agentFromArgs, DEFAULT_ACTOR, footerInfo, opencodeModelOfArgs } from '../api-extras.js';
 
 // --- shouldRefuse: the pure policy assertAgentPane applies in server.js. ---
 
@@ -338,6 +337,16 @@ test('footerInfo: OpenRouter model paths with multiple segments are captured ful
   assert.equal(footerInfo(['  openrouter/x:free']).model, 'openrouter/x:free');
   assert.equal(footerInfo(['  nemotron-3.5-super-vl:free']).model, null);
   assert.equal(footerInfo(['  Opus 5.5 5h 2% wk 0%']).model, 'Opus 5.5');
+});
+
+test('opencodeModelOfArgs: reads the -m model flag from an opencode process command line', () => {
+  assert.equal(opencodeModelOfArgs("opencode -m 'openrouter/nvidia/nemotron-3.5-super-vl:free' --prompt 'x'"), 'openrouter/nvidia/nemotron-3.5-super-vl:free');
+  assert.equal(opencodeModelOfArgs('opencode -m opencode/deepseek-v4.1-flash-free --prompt x'), 'opencode/deepseek-v4.1-flash-free');
+  assert.equal(opencodeModelOfArgs("bash -c opencode -m 'openrouter/auto'"), 'openrouter/auto');
+  assert.equal(opencodeModelOfArgs('opencode --no-model'), null);
+  assert.equal(opencodeModelOfArgs('opencode -m'), null);
+  assert.equal(opencodeModelOfArgs(''), null);
+  assert.equal(opencodeModelOfArgs(null), null);
 });
 
 import { effortOf, taskDocsWritten, timelineOf } from '../conversation.js';

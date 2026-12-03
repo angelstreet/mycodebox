@@ -1,0 +1,18 @@
+# EXAMPLE (user unit): install a copy into ~/.config/systemd/user (scripts/install-claude-code-proxy.sh does it).
+# Replace /home/<user> with the user's home. The OpenCode Go key lives in ~/.config/claude-code-proxy/env (0600), never here.
+[Unit]
+Description=claude-code-proxy: Anthropic-compatible bridge for Codex / OpenCode Go (unified Claude Code seats)
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=HOME=/home/<user>
+Environment=PATH=/home/<user>/.local/bin:/usr/local/bin:/bin:/usr/bin
+EnvironmentFile=%h/.config/claude-code-proxy/env
+ExecStart=/home/<user>/.local/bin/claude-code-proxy serve --port 18765
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
