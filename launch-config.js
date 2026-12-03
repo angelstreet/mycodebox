@@ -50,10 +50,30 @@ export function launchWarnings(env = process.env) {
 }
 
 // The manager runs on Sonnet (owner 2026-10-21); MANAGER_MODEL overrides (a model alias or id: letters, digits, . _ - [ ] only).
-export function managerCommand(env = process.env) {
+// Fixed-context trim (2026-12-03, docs/MANAGER-WAKE-AUDIT-2026-12-03.md): the manager re-reads its whole first-call context on
+// every wake. Only the built-in tools it uses (48 h of transcripts), no MCP servers or claude.ai connectors, and only the skills it
+// may need in the model's listing (the rest stay callable as /name). MANAGER_TRIM=0 launches untrimmed.
+export const MANAGER_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'Agent', 'ScheduleWakeup', 'SendMessage', 'ListAgents', 'ToolSearch', 'TaskStop', 'SendUserFile', 'Skill', 'AskUserQuestion'];
+export const MANAGER_SKILLS = ['codebox-sessions', 'deploy', 'manager-resume', 'infra-connect'];
+// Bundled and plugin skills that are not files in the skills dir (Claude Code 2.1.336); a name that no longer exists is ignored.
+const BUILTIN_SKILLS = ['dataviz', 'update-config', 'keybindings-help', 'code-review', 'simplify', 'fewer-permission-prompts', 'claude-approvals',
+  'loop', 'schedule', 'claude-api', 'workflow-authoring', 'run', 'plugin-authoring', 'init', 'security-review', 'skill-doctor',
+  ...['artifact-emulator', 'built-in-browser', 'chrome-browser', 'computer-use', 'deep-research', 'docs', 'docx', 'google-workspace',
+    'import-memory', 'morning', 'pdf', 'pptx', 'skill-creator', 'xlsx'].map((n) => `anthropic-skills:${n}`)];
+
+// Settings JSON for --settings: connectors off, every skill outside MANAGER_SKILLS hidden from the model.
+export function managerTrimSettings(skillNames = []) {
+  const hide = [...new Set([...skillNames, ...BUILTIN_SKILLS])].filter((n) => !MANAGER_SKILLS.includes(n)).sort();
+  return { disableClaudeAiConnectors: true, skillOverrides: Object.fromEntries(hide.map((n) => [n, 'user-invocable-only'])) };
+}
+
+// settingsFile: the file managerTrimSettings() was written to (scripts/manager-command.js); without it there is no trim.
+export function managerCommand(env = process.env, { settingsFile = null } = {}) {
   const model = /^[\w.\-\[\]]+$/.test(env.MANAGER_MODEL || '') ? env.MANAGER_MODEL : 'sonnet';
   // MANAGER_FRESH_SESSION: manager-fresh.sh run against another tmux session (a throw-away one when the restart path is
   // verified) must not register a second remote control called "manager".
   const name = /^[\w.\-]+$/.test(env.MANAGER_FRESH_SESSION || '') ? env.MANAGER_FRESH_SESSION : 'manager';
-  return `${launchConfig(env).commands.claude} --model ${model} --remote-control ${name} -n ${name}`;
+  const trim = settingsFile && env.MANAGER_TRIM !== '0' && /^[\w./\-]+$/.test(settingsFile)
+    ? ` --tools ${MANAGER_TOOLS.join(',')} --strict-mcp-config --settings ${settingsFile}` : '';
+  return `${launchConfig(env).commands.claude} --model ${model}${trim} --remote-control ${name} -n ${name}`;
 }
