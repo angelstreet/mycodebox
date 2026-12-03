@@ -21,6 +21,14 @@ session, account-rotation, park/resume, manager or judge path reads it, and no p
 State: `$GHOSTY_STATE_DIR/unified-sessions.json` (registry) and `$GHOSTY_STATE_DIR/unified-moves.json` (journal). Both
 are absent by default; a missing registry means `enabled: false`.
 
+Review corrections (2026-12-03, merged `1cd34dcc04b1`): a gateway seat can no longer be selected or launched from a
+credential reference plus a verified route; the move forwards and verifies `--model`/`--effort`; an idempotent replay
+returns the original failure and a changed payload is `idempotency-mismatch`; waiting moves have `retry`/`cancel` and a
+five-second retry sweep with source revalidation; the send queue is the single input owner and holds while a move is
+active; the move, legacy account swap, park/resume and auto-park share one session gate; rollback verifies the original
+identity and never counts a live target as restored; MiniMax/OpenCode Go billing is `unknown`. The feature remains off
+live; `/api/providers` on the deployed revision reports `enabled: false` and all eight seats.
+
 ## The eight seats, as the registry reports them
 
 | Seat | Mode | Billing | Capability in this build |
