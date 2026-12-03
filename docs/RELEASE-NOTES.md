@@ -10,8 +10,6 @@ what changed and why it matters, ending with `· area: <area>`.
 
 ## Unreleased
 
-- **The manager re-reads far less on every call (2026-12-03)** — a fresh manager reads a 7 KB index (hard floors, STATUS words, standing owner rules, which manual section to open per event kind) instead of the 75 KB manual, about 26k fewer tokens on every later call; its status scan and wake summary are compact by default (under 4 KB, `--full` for the old form; the scan was 8 to 21 KB per sweep); the context-cap restart allows 6 a day by default (`contextCapMaxPerDay`, up to 12) with a 30 min gap between cap restarts · area: manager harness
-
 - **Fewer manager wakes that decide nothing (2026-12-03)** — merged / deployed / marked-landed lines are no longer typed into the manager's own box; the harness check is sent at most once per 30 min; approved suggestions of a big-context (over 80k) or review / design session start a new small session instead of re-opening the old one; a worker named manager-<task> is no longer counted as a manager in the wakes log · area: manager
 
 - **The MiniMax seat runs on the MiniMax subscription (2026-12-03)** — Claude Code uses the `mcode` login through an apiKeyHelper (`scripts/mcode-token.js`, refreshes through mcode on expiry), so no separate MiniMax API key is needed; the unified plan is numbered TASK-284 · area: sessions
