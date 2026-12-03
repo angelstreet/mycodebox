@@ -234,7 +234,7 @@ import { evaluatePolicy } from './public/policy.js';
 import { isPriority } from './public/prio.js';
 import { createPromptSenders } from './prompt-senders.js';
 import { createRawTypingScanner } from './raw-typings.js';
-import { createPanelReader, panelOfText, panelOfOpencode, addCodexLine, addMinimaxLine } from './session-panel.js';
+import { createPanelReader, panelOfText, panelView, opencodePanelState, addCodexLine, addMinimaxLine } from './session-panel.js';
 import { createDecisionStore } from './session-decision-store.js';
 import { failureOf } from './disk-error.js';
 import { createTts, parseRange } from './tts.js';
@@ -505,7 +505,7 @@ const transcriptShared = createFileCache({ stat });
 const panelReader = createPanelReader();   // the single card's right panel: prompts, files, links (session-panel.js)
 const codexPanelReader = createPanelReader({ record: addCodexLine });   // a Codex rollout: the same panel from its own record
 const minimaxPanelReader = createPanelReader({ record: addMinimaxLine });   // a MiniMax messages.jsonl: the same panel
-const ocMessages = new Map();   // an OpenCode conversation: its id -> { at, messages } (read from its database, not from a file)
+const ocMessages = new Map();   // an OpenCode conversation: its id -> { at, state } (read from its database, not from a file)
 const conversationReader = createConversationReader();   // /api/transcript: only the bytes appended since the last read (conversation.js)
 const codexReader = createConversationReader(CODEX_RECORDS);
 const minimaxReader = createConversationReader(MINIMAX_RECORDS);   // a MiniMax session's own messages.jsonl (minimax-log.js)
@@ -4055,12 +4055,12 @@ async function handleHttp(req, res) {
     if (ocId) {
       let hit = ocMessages.get(ocId);
       if (!hit || Date.now() - hit.at > 4000) {   // its database is read whole: the panel and the reader share one read
-        try { hit = { at: Date.now(), messages: await opencodeMessages(ocId) }; }
+        try { hit = { at: Date.now(), state: opencodePanelState(await opencodeMessages(ocId)) }; }
         catch (e) { return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null, error: e.message }); }   // its database is locked
         ocMessages.delete(ocId); ocMessages.set(ocId, hit);
-        while (ocMessages.size > 32) ocMessages.delete(ocMessages.keys().next().value);
+        while (ocMessages.size > 16) ocMessages.delete(ocMessages.keys().next().value);
       }
-      return json(res, 200, { ok: true, session, source: 'opencode-db', ...panelOfOpencode(hit.messages, ai) });
+      return json(res, 200, { ok: true, session, source: 'opencode-db', ...panelView(hit.state, ai) });
     }
     return json(res, 200, { ok: true, session, source: null, prompts: [], files: [], links: [], summary: null });   // no record of this session here
   }

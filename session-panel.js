@@ -137,14 +137,17 @@ export function panelOfText(jsonl, ai = []) {
 }
 // The same panel from an OpenCode conversation (opencode-log.js opencodeMessages): its messages hold the owner's prompts and the
 // agent's replies, with the text parts only (reasoning and tool calls are not words).
-export function panelOfOpencode(messages, ai = []) {
+export function opencodePanelState(messages) {
   const st = emptyState();
   for (const m of messages || []) {
     const text = (m.parts || []).filter((p) => p?.type === 'text' && !p.synthetic).map((p) => String(p.text || '')).join('\n').trim();
     if (!text) continue;
     addMessage(st, { role: m.role, text, at: atOf(m.at) });
   }
-  return panelView(st, ai);
+  return st;
+}
+export function panelOfOpencode(messages, ai = []) {
+  return panelView(opencodePanelState(messages), ai);
 }
 
 export function createPanelReader({ firstBytes = FIRST_BYTES, maxSessions = 24, record = addLine } = {}) {
