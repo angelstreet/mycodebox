@@ -13,26 +13,24 @@ const save = () => saveConfig(cfgFile, cfg);
 function showSetup() { win?.loadFile(path.join(__dirname, 'pages', 'setup.html')); }
 function loadDashboard() { return cfg.serverUrl ? win.loadURL(cfg.serverUrl) : showSetup(); }
 
-// A page or file of the server opens in a new app window (no preload, sandboxed); any other site in the system browser.
-// The new window follows the same rule for the links it shows.
-function openAppWindow(url) {
-  const child = new BrowserWindow({ width: 1100, height: 800, backgroundColor: '#0f1014', webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  guardLinks(child.webContents);
-  child.loadURL(url);
+// Every link goes to the computer's normal browser, as a new page (owner 2026-12-03): the app opens no second window
+// of its own for a link, a page or file of the server included. The dashboard's own navigation stays in this window.
+function openInBrowser(url) {
+  try {
+    const p = shell.openExternal(url);
+    if (p && typeof p.catch === 'function') p.catch(() => {});   // no browser took it
+  } catch { /* the system refused the URL */ }
 }
 function guardLinks(wc) {
   wc.setWindowOpenHandler(({ url }) => {
-    const route = newWindowRoute(url, cfg.serverUrl);
-    if (route === 'window') openAppWindow(url);
-    else if (route === 'browser') shell.openExternal(url);
+    if (newWindowRoute(url) === 'browser') openInBrowser(url);
     return { action: 'deny' };
   });
   wc.on('will-navigate', (e, url) => {
     const route = navigationRoute(url, cfg.serverUrl);
     if (route === 'app') return;
     e.preventDefault();
-    if (route === 'window') openAppWindow(url);
-    else if (route === 'browser') shell.openExternal(url);
+    if (route === 'browser') openInBrowser(url);
   });
 }
 

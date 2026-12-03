@@ -36,12 +36,14 @@ Menu **mycodebox > Change server address…** (Cmd+,). If the server cannot be r
 ## Behaviour
 
 - **Certificates:** a self-signed or tailnet certificate is accepted only for the stored server's origin (scheme, host, port). Any other host with a bad certificate is refused.
-- **Links (since 0.1.2, owner 2026-12-01):** a page or file of your own server (`/p/<slug>/`, the Pages list, files and pictures, "open page",
-  "Open in a new tab", links printed in a terminal card) opens in a new window of the app, which follows the same rule for its own links.
-  A link to any other site opens in the Mac's default browser (the browser must be on the tailnet for your server only if you
-  open it there yourself). The dashboard's own navigation, any other page of the server (a sign-in page) and the setup page stay
-  in the main window. Only `http` and `https` are loaded or handed to the system. The rule is in the app, not on the server: an
-  installed app gets it only from a new build (quit it, replace it in Applications; the server address is kept). Not yet tried on a real Mac.
+- **Links (since 0.1.3, owner 2026-12-03):** every link the app opens goes to your Mac's default browser, as a new
+  page — a link printed in a terminal card, a shared page (`/p/<slug>/`), the Pages list, a file or a picture, "open
+  page", "Open in a new tab", and any other site. The app never opens a second window of its own for a link (the 0.1.2
+  rule did, and that was the regression). A link to your own server opens in the browser, so that browser must be on the
+  tailnet (the app itself is on it, the browser may not be). The dashboard's own navigation, any other page of the
+  server (a sign-in page) and the setup page stay in the main window. Only `http` and `https` are loaded or handed to
+  the system. The rule is in the app, not on the server: an installed app gets it only from a new build (quit it,
+  replace it in Applications; the server address is kept).
 - **Reload:** Cmd+R; Cmd+Shift+R ignores the cache.
 - **Notifications:** the notification permission is granted for the stored origin only. The dashboard's in-page
   notifications use the web Notification API, which Electron supports. Web Push (the phone path) does not work in
