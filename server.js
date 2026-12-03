@@ -2329,7 +2329,7 @@ async function unifiedIdentity(name) {
   const pid = claude?.pid || null;
   const account = pid ? claudeAccountOfPid(pid) : null;
   const reg = unifiedRegistry();
-  return { seat: account ? seatForAccount(reg, account) : null, account, processId: pid, conversationId: claude?.info?.sessionId || null };
+  return { seat: account ? seatForAccount(reg, account) : null, account, processId: pid, conversationId: claude?.info?.sessionId || null, args: claude?.args || '' };
 }
 async function unifiedSnapshot(name) { const id = await unifiedIdentity(name); return { processes: id?.processId ? [id] : [] }; }
 async function unifiedBusy(name) {
@@ -2341,41 +2341,66 @@ async function unifiedBusy(name) {
   return null;
 }
 async function unifiedCollectRecovery(name, source) {
-  let pending = [];
-  try { pending = sendQueue.list(name).map((e) => ({ id: e.id, keys: e.keys ?? e.key ?? '', enter: e.enter !== false, by: e.by })).filter((e) => e.keys); } catch { /* no queue */ }
+  let pending = 0;
+  try { pending = sendQueue.pending(name); } catch { /* no queue */ }
+  // The queue keeps the text, actor and durable acknowledgement. The move only records how many are waiting.
   return { at: Date.now(), source, pendingInputs: pending };
 }
-async function unifiedDeliverInput(name, pending) {
-  let delivered = 0;
-  for (const e of pending) { await sendKeys(name, e.keys, e.enter !== false, { by: 'unified-move' }); sendQueue.cancel(e.id); delivered++; }
-  return { delivered };
+function unifiedArg(args, flag) {
+  const m = new RegExp(`(?:^|\\s)${flag}(?:=|\\s+)([A-Za-z0-9._\\[\\]/-]+)`).exec(String(args || ''));
+  return m ? m[1] : null;
 }
 async function unifiedStart(name, target) {
-  const out = await resumeSession(name, { claudeAccount: target.account });
-  return { processId: null, account: target.account, resumed: out.resumed };
+  if (!target || target.mode !== 'native' || !target.account) throw httpError(400, 'only a verified native seat can be started by this executor');
+  const out = await resumeSession(name, { claudeAccount: target.account, model: target.model || undefined, effort: target.effort || undefined });
+  return { processId: null, account: target.account, model: target.model || null, effort: target.effort || null, resumed: out.resumed };
 }
 async function unifiedVerify(name, target) {
   for (let i = 0; i < 30; i++) {
     if (await sessionExists(name)) {
       const id = await unifiedIdentity(name);
-      if (id?.processId && (!target?.account || id.account === target.account)) return { ok: true, processId: id.processId, account: id.account, conversationId: id.conversationId };
+      if (!id?.processId) continue;
+      if (target?.account && id.account !== target.account) continue;
+      if (target?.model && unifiedArg(id.args, '--model') !== target.model) continue;
+      if (target?.effort && unifiedArg(id.args, '--effort') !== target.effort) continue;
+      return { ok: true, processId: id.processId, account: id.account, model: unifiedArg(id.args, '--model'), effort: unifiedArg(id.args, '--effort'), conversationId: id.conversationId };
     }
     await new Promise((r) => setTimeout(r, 500));
   }
   return { ok: false, reason: 'the target agent is not attached with the expected account' };
 }
+function unifiedSameSource(a, source) {
+  if (!a?.processId || !source) return false;
+  if (source.account && a.account !== source.account) return false;
+  if (source.processId != null) return String(a.processId) === String(source.processId);
+  return !!source.conversationId && a.conversationId === source.conversationId;
+}
 async function unifiedRestore(name, source) {
   try {
-    if (await sessionExists(name)) {
-      const id = await unifiedIdentity(name);
-      if (id?.processId) return { ok: true, reason: 'source process is still present' };
-    }
-    if (await parking.get(name)) { await resumeSession(name, { claudeAccount: source?.account || undefined }); return { ok: true }; }
-    return { ok: false, reason: 'no parked source to resume' };
+    const live = await unifiedIdentity(name);
+    if (unifiedSameSource(live, source)) return { ok: true, reason: 'source process is still present' };
+    if (live?.processId) return { ok: false, reason: 'a different process is live; not counting it as a source rollback' };
+    if (!(await parking.get(name))) return { ok: false, reason: 'no parked source to resume' };
+    await resumeSession(name, { claudeAccount: source?.account || undefined });
+    const after = await unifiedIdentity(name);
+    if (unifiedSameSource(after, source)) return { ok: true };
+    return { ok: false, reason: 'the resumed process does not match the original source identity' };
   } catch (e) { return { ok: false, reason: String(e?.message || e).slice(0, 200) }; }
+}
+// One gate per session shared by unified moves, the legacy Claude-account swap, manual park/resume and auto-park.
+// The tail never rejects, so a failed operation cannot leave the queue stuck or unhandled.
+const sessionGates = new Map();
+function withSessionGate(name, fn) {
+  const prev = sessionGates.get(name) || Promise.resolve();
+  const run = prev.then(fn, fn);
+  let tail;
+  tail = run.then(() => {}, () => {}).then(() => { if (sessionGates.get(name) === tail) sessionGates.delete(name); });
+  sessionGates.set(name, tail);
+  return run;
 }
 const unifiedMoves = createMoveTransaction({
   file: moveJournalFile(STATE_DIR),
+  lock: withSessionGate,
   effects: {
     isBusy: unifiedBusy,
     identity: unifiedIdentity,
@@ -2383,12 +2408,14 @@ const unifiedMoves = createMoveTransaction({
     stop: async (name) => { await parkSession(name, { ownerAsked: false, force: false }); },
     start: unifiedStart,
     verify: unifiedVerify,
-    deliverInput: unifiedDeliverInput,
     snapshot: unifiedSnapshot,
     restore: unifiedRestore,
   },
   log: (m) => console.log(m),
 });
+// A parked move is retried only when the session is free; run() revalidates the source before any side effect.
+const unifiedRetryTimer = setInterval(() => { try { if (!unifiedRegistry().featureEnabled) return; } catch { return; } unifiedMoves.retryWaiting().catch((e) => console.error('[unified-move] retry', e.message)); }, 5000);
+unifiedRetryTimer.unref?.();
 // Cloud sessions as cards (cloud-remote.js). Their rows are added where the page is answered, never into the poll's status.
 const cloudRemote = createCloudRemote({ stateDir: STATE_DIR, accounts: () => claudeAccounts.config().accounts,
   // a cloud session's `STATUS: needs-manager` reaches the manager like a local one (the harness cannot read its screen, cloud-remote.js scan)
@@ -3087,6 +3114,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
 async function killSession(name, confirm, { by = 'unknown', guard = true, meta = {} } = {}) {
   if (confirm !== name) throw httpError(400, 'confirm must equal the session name');
   if (!(await sessionExists(name))) throw httpError(404, 'no such session');
+  if (unifiedMoves.isActive(name)) throw httpError(409, 'a unified move is in progress for this session; finish or cancel it first');
   let verdict = { allow: true, reasons: [], by };
   if (guard) {
     const facts = { openAsk: false, leases: [], unmerged: false };
@@ -3261,13 +3289,13 @@ async function autoParkTick() {
   archiveHold.prune();
   await autoParkArchived({
     panes: rows, tailOf: readTail, factsOf: parkFacts, checks: (f) => parking.checks(f), seen: autoParkSeen, skip: (n) => managers.has(n) || archiveHold.blocks(n, bridgeOf.get(n)),
-    park: async (n) => { const out = await parkSession(n); await dropAsksOfStopped(n, 'archived'); return out; }, cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
+    park: async (n) => { const out = await withSessionGate(n, () => parkSession(n)); await dropAsksOfStopped(n, 'archived'); return out; }, cloudArchived: (info) => cloudArchived.has(cseOf(info.bridgeSessionId)),
     notice: async ({ session, parked, reasons }) => push.record({ title: parked ? `Archived in Claude, parked: ${session}` : `Archived in Claude, not parked yet: ${session}`, body: parked ? 'Done and no lease: parked (Resume brings it back).' : reasons.join('; ').slice(0, 300), url: `/?s=${encodeURIComponent(session)}`, tag: 'auto-park' }),
   });
 }
 
 // claudeAccount: the Claude account to resume on (default: the active one, so a session parked on a used-up account comes back on one with headroom).
-async function resumeSession(name, { claudeAccount, model } = {}) {
+async function resumeSession(name, { claudeAccount, model, effort } = {}) {
   const rec = await parking.get(name);
   if (!rec) throw httpError(404, 'not parked');
   // Claude entries have no `agent` field (legacy); MiniMax entries store agent:'minimax', Codex agent:'codex'. Dispatch on that.
@@ -3279,7 +3307,7 @@ async function resumeSession(name, { claudeAccount, model } = {}) {
   // folder removed while parked: recreate it at the same path so `claude --resume` still finds its transcript
   if (!existsSync(rec.cwd || '')) { const back = await restoreGoneCwd(rec.cwd, HOME, { exists: existsSync, run: (c, a) => exec(c, a, { timeout: 30000 }), mkdir }); if (back) rec.cwd = back; }
   const out = await parking.resume(name, {
-    base, model,
+    base, model, effort,
     validate: async (r) => { r.cwd = await sessionDirectory(r.cwd, HOME); },
     start: async (n, r, cmd) => {
       try { await trustFolder(trustAgent, r.cwd); } catch { /* best effort */ }
@@ -3321,7 +3349,7 @@ async function claudeAccountsRefresh() {
   return r;
 }
 // Park the Claude session and resume the same conversation on `account`, then say "continue" (the last prompt hit the limit).
-async function swapClaudeAccount(name, account, by, { limitStop = false, force = false, ownerAsked = false } = {}) {
+async function swapClaudeAccountUnlocked(name, account, by, { limitStop = false, force = false, ownerAsked = false } = {}) {
   if (!claudeAccounts.byId(account)) throw httpError(400, 'unknown claude account');
   const row = (latest || lastPolled)?.status?.[name];
   if (row && row.agent !== 'claude') throw httpError(400, 'not a Claude session');
@@ -3332,6 +3360,10 @@ async function swapClaudeAccount(name, account, by, { limitStop = false, force =
   const out = await resumeSession(name, { claudeAccount: account, ...(/--model[= ]fable/i.test(parkedArgs) ? { model: 'opus' } : {}) });
   logEvent({ type: 'claude-account-swap', session: name, by, account, ...(force ? { killed: parkOut.killed, leases: parkOut.leases } : {}) });
   return { ok: true, session: name, claudeAccount: account, resumed: out.resumed, ...(force ? { killed: parkOut.killed, leases: parkOut.leases } : {}) };
+}
+// The legacy account swap takes the same per-session gate as a unified move, so two owners cannot park/resume one session at once.
+function swapClaudeAccount(name, account, by, opts = {}) {
+  return withSessionGate(name, () => swapClaudeAccountUnlocked(name, account, by, opts));
 }
 // A Claude session stopped on its usage limit: mark that account used up and, with another account free, restart the session
 // on it (manager.json-independent switch: claude-accounts.json autoSwapSessions, default on). One handling per stop and account.
@@ -4292,6 +4324,15 @@ async function handleHttp(req, res) {
           options: moveOptions(r, { currentSeat: cur.seat, allowMetered: r.allowMetered }), warnings: r.warnings });
       } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
     }
+    const moveView = req.method === 'GET' && /^\/api\/sessions\/([^/]+)\/move$/.exec(p);
+    if (moveView) {
+      try {
+        const name = decodeURIComponent(moveView[1]);
+        const rec = unifiedMoves.view(name);
+        if (!rec) return json(res, 404, { ok: false, error: 'no move recorded for this session' });
+        return json(res, 200, { ok: true, session: name, move: rec });
+      } catch (err) { return json(res, err.status || 500, { ok: false, error: err.message }); }
+    }
     const move = req.method === 'POST' && /^\/api\/sessions\/([^/]+)\/move$/.exec(p);
     if (move) {
       try {
@@ -4317,10 +4358,41 @@ async function handleHttp(req, res) {
         }
         if (!Number.isInteger(body?.expectedRevision)) return json(res, 400, { ok: false, error: 'expectedRevision (integer) is required; read it from move-options', reason: 'expected-revision-required' });
         await diskGuard.assertStart('Moving a session');
+        const selected = v.selected || { model: body?.model || null, effort: body?.effort || null };
         const idempotencyKey = String(body?.idempotencyKey || `move:${name}:${Date.now()}:${to}`);
-        const out = await unifiedMoves.request({ session: name, from, to, expectedRevision: body.expectedRevision, idempotencyKey, model: body?.model, plan: { target: { id: to, account: v.target.account || null, mode: v.target.mode }, transition: v.transition } });
+        const plan = { target: { id: to, account: v.target.account || null, mode: v.target.mode, model: selected.model || null, effort: selected.effort || null }, transition: v.transition };
+        const out = await unifiedMoves.request({ session: name, from, to, expectedRevision: body.expectedRevision, idempotencyKey, model: selected.model || undefined, effort: selected.effort || undefined, allowMetered, plan });
         latest = null;
         return json(res, out.ok ? 200 : (out.retryable ? 202 : 409), { ok: out.ok, ...out, transition: v.transition });
+      } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, reason: err.reason }); }
+    }
+    const op = req.method === 'POST' && /^\/api\/sessions\/([^/]+)\/move\/(retry|cancel)$/.exec(p);
+    if (op) {
+      try {
+        const name = decodeURIComponent(op[1]);
+        if (!(await sessionExists(name))) throw httpError(404, 'no such session');
+        const r = unifiedRegistry();
+        if (!r.featureEnabled) return json(res, 403, { ok: false, error: 'unified Claude Code sessions are disabled (off by default)', reason: 'feature-disabled' });
+        const body = await readJsonBody(req);
+        const journal = unifiedMoves.view(name);
+        if (!journal) return json(res, 404, { ok: false, error: 'no move recorded for this session' });
+        const idempotencyKey = String(body?.idempotencyKey || journal.idempotencyKey || '');
+        if (!idempotencyKey) return json(res, 400, { ok: false, error: 'idempotencyKey is required' });
+        if (op[2] === 'cancel') {
+          const out = await unifiedMoves.cancel({ session: name, idempotencyKey });
+          return json(res, out.ok ? 200 : 409, { ok: out.ok, ...out });
+        }
+        // Every retry revalidates the recorded destination against today's registry; a seat that became a
+        // gateway or was disabled is refused instead of resumed on a guess.
+        const from = journal.request?.from || '';
+        const to = journal.request?.to || '';
+        const v = validateMove(r, { from, to, model: journal.request?.model || null, effort: journal.request?.effort || null, allowMetered: journal.request?.allowMetered === true });
+        if (!v.ok) return json(res, 409, { ok: false, error: v.reason, reason: v.code });
+        await diskGuard.assertStart('Retrying a session move');
+        const plan = { target: { id: to, account: v.target.account || null, mode: v.target.mode, model: journal.request?.model || null, effort: journal.request?.effort || null }, transition: v.transition };
+        const out = await unifiedMoves.retry({ session: name, idempotencyKey, plan });
+        latest = null;
+        return json(res, out.ok ? 200 : (out.retryable ? 202 : 409), { ok: out.ok, ...out });
       } catch (err) { return json(res, err instanceof SyntaxError ? 400 : (err.status || 500), { ok: false, error: err.message, reason: err.reason }); }
     }
   }
@@ -4355,8 +4427,8 @@ async function handleHttp(req, res) {
         if (m[2] === 'park' && name.startsWith('mac:')) { const had = remote.drop(name); await dropAsksOfStopped(name, 'archived'); return json(res, 200, { ok: true, removed: true, remote: true, existed: had }); }   // a Mac session has no tmux pane: Park removes its row
         let force = false, ownerAsked = false;
         if (m[2] === 'park') { const b = await readJsonBody(req).catch(() => ({})); force = b?.force === true; ownerAsked = senderOf(req.headers, b) === 'owner'; }   // the dashboard button sends force (owner-initiated)
-        if (m[2] !== 'park') return json(res, 200, await resumeSession(name));
-        const out = await parkSession(name, { force, ownerAsked });
+        if (m[2] !== 'park') return json(res, 200, await withSessionGate(name, () => resumeSession(name)));
+        const out = await withSessionGate(name, () => parkSession(name, { force, ownerAsked }));
         await dropAsksOfStopped(name, 'archived');
         return json(res, 200, out);
       }
@@ -5068,7 +5140,7 @@ async function tick() {
     if (quotaResumeEnabled()) await quotaResumer.tick(Object.keys(status)).catch((e) => console.error('[quota-resume]', e.message));
     await claudeLimitTick(status).catch((e) => console.error('[claude-accounts]', e.message));
     await sendJournal.sweep();   // first: a message left in a box is submitted before the queue looks at that session
-    await sendQueueTick(status);
+    sendQueueTick(status);   // not awaited: a move or a slow guarded delivery must not stall the status poll; send-queue serialises its own ticks
     try { starterPendingTick(status); } catch (e) { console.error('[starter-pending]', e.message); }
     for (const name of remote.names()) {   // a Mac session's card follows its stops
       const pane = remote.paneText(name);
@@ -5090,11 +5162,16 @@ async function sendQueueTick(status) {
   try {
     await sendQueue.tick({
       status: (s) => status?.[s] ?? (latest || lastPolled)?.status?.[s],
-      isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s),
+      isHeld: (s) => !!heldOf(s) || sendJournal.blocks(s) || unifiedMoves.isActive(s),
       isPaused: (s) => !!sessionMeta.isPaused(s),
       hasDraft: async (s) => (await liveDraft(s)) || !!permissionPrompt(await capturePane(s, 60).catch(() => '')),   // a queued note waits for the prompt to go too
       // a lane notice parked here (draft, permission prompt) reads the running dashboard again when it is typed (suggestion 5, tester-47aedd67a4)
-      deliver: async (s, e) => guardedSend(s, { key: e.key, keys: e.keys == null ? e.keys : await freshDashboardText(e.keys).catch(() => e.keys), enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen }),
+      // The queue is the single delivery owner, and it takes the same per-session gate as a move: it either runs
+      // before the stop or after the target is verified, never into a half-moved pane.
+      deliver: (s, e) => withSessionGate(s, async () => {
+        if (unifiedMoves.isActive(s)) throw new Error('unified move in progress');
+        return guardedSend(s, { key: e.key, keys: e.keys == null ? e.keys : await freshDashboardText(e.keys).catch(() => e.keys), enter: e.enter, by: e.by, queueId: e.id, ownerScreen: e.ownerScreen });
+      }),
       onDelivered: (e) => { if (!sendJournal.awaitResult(e.id)) reportQueuedSent(e); },
       onError: (e, err) => console.error('[send-queue]', e.session, err.message),
     });

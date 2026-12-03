@@ -92,7 +92,7 @@ test('feature off: move options are visible but a move is refused with feature-d
 });
 
 test('feature on: a no-op and a dry run write nothing, an unavailable or legacy target is refused', async () => {
-  const s = await boot({ enabled: true, seats: { 'claude:seat-a': { enabled: true }, 'claude:seat-b': { enabled: true }, 'minimax:main': { enabled: true } } });
+  const s = await boot({ enabled: true, seats: { 'claude:seat-a': { enabled: true }, 'claude:seat-b': { enabled: true }, 'minimax:main': { enabled: true }, 'anthropic-api:seat-a': { enabled: true } } });
   const p = await s.api('GET', '/api/providers');
   assert.equal(p.body.enabled, true);
   const same = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'claude:seat-a', expectedRevision: 0, idempotencyKey: 'same-1' });
@@ -104,9 +104,10 @@ test('feature on: a no-op and a dry run write nothing, an unavailable or legacy 
   const legacy = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'minimax:main', expectedRevision: 0, idempotencyKey: 'legacy-1' });
   assert.equal(legacy.status, 409);
   assert.equal(legacy.body.reason, 'unsupported-mode');
-  const metered = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'anthropic-api:seat-a', expectedRevision: 0, idempotencyKey: 'meter-1' });
-  assert.equal(metered.status, 409);
-  assert.ok(['disabled', 'unavailable', 'metered-not-authorized'].includes(metered.body.reason));
+  const gateway = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'anthropic-api:seat-a', expectedRevision: 0, idempotencyKey: 'meter-1' });
+  assert.equal(gateway.status, 409);
+  assert.equal(gateway.body.reason, 'unsupported-mode');
+  assert.match(String(gateway.body.error || ''), /no per-session executor/);
   assert.ok(!fs.existsSync(path.join(s.state, 'unified-moves.json')), 'no side effect for a no-op, dry run or refusal');
 });
 
@@ -118,4 +119,24 @@ test('feature on: a stale expectedRevision is refused and a missing one is a cle
   const stale = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'claude:seat-b', expectedRevision: 7, idempotencyKey: 'x-2' });
   assert.equal(stale.status, 409);
   assert.match(String(stale.body.error || ''), /stale revision|unavailable|not present|login/);
+});
+
+test('feature on: move inspection and retry/cancel need a recorded move; retry revalidates the destination', async () => {
+  const s = await boot({ enabled: true });
+  const none = await s.api('GET', '/api/sessions/move-fixture/move');
+  assert.equal(none.status, 404);
+  const retry = await s.api('POST', '/api/sessions/move-fixture/move/retry', { idempotencyKey: 'none-1' });
+  assert.equal(retry.status, 404);
+  const cancel = await s.api('POST', '/api/sessions/move-fixture/move/cancel', { idempotencyKey: 'none-1' });
+  assert.equal(cancel.status, 404);
+});
+
+test('feature on: model and effort are accepted on a dry run but never on an unexecutable gateway', async () => {
+  const s = await boot({ enabled: true, seats: { 'claude:seat-a': { enabled: true }, 'claude:seat-b': { enabled: true } } });
+  const dry = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'claude:seat-b', model: 'sonnet', effort: 'high', expectedRevision: 0, idempotencyKey: 'dry-me', dryRun: true });
+  assert.equal(dry.status, 200);
+  assert.equal(dry.body.transition, 'stop-and-resume');
+  const bad = await s.api('POST', '/api/sessions/move-fixture/move', { from: 'claude:seat-a', to: 'claude:seat-b', effort: 'extreme', expectedRevision: 0, idempotencyKey: 'bad-effort', dryRun: true });
+  assert.equal(bad.status, 409);
+  assert.equal(bad.body.reason, 'unsupported-effort');
 });

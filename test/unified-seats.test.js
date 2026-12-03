@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmp } from './helpers-tmp.js';
 import {
   SEAT_IDS, normalizeUnified, buildRegistry, validateMove, moveOptions, capabilityTable,
-  resolveLaunch, createUnifiedSeats, seatForAccount,
+  resolveLaunch, createUnifiedSeats, seatForAccount, transitionFor,
 } from '../unified-seats.js';
 
 const NOW = 1_800_000_000_000;
@@ -46,15 +46,23 @@ test('a credential value in config is dropped and reported, only references surv
   assert.equal(cfg.seats['anthropic-api:seat-a'].credentialRef, 'anthropic-key:api1');
 });
 
-test('gateway seats stay blocked until route verification and credential presence are both true', () => {
+test('gateway seats stay blocked even with a credential and a verified route: configuration is not an executor', () => {
   const off = registry(allEnabled({ enabled: true }), { cred: true });
-  assert.equal(off.seats.find((s) => s.id === 'anthropic-api:seat-a').capability, 'blocked');
-  assert.match(off.seats.find((s) => s.id === 'anthropic-api:seat-a').reason, /gateway route/);
+  const blocked = off.seats.find((s) => s.id === 'anthropic-api:seat-a');
+  assert.equal(blocked.capability, 'blocked');
+  assert.match(blocked.reason, /executor/);
+  assert.equal(blocked.executor, 'none');
   const on = registry(allEnabled({ enabled: true, gatewayRouteVerified: true }), { cred: true });
   const s = on.seats.find((s) => s.id === 'anthropic-api:seat-a');
-  assert.equal(s.capability, 'ready');
-  assert.equal(s.enabled, true);
+  assert.equal(s.capability, 'blocked');
   assert.equal(s.billing, 'metered');
+  assert.equal(s.executor, 'none');
+});
+
+test('legacy gateways report billing unknown, never a guessed plan', () => {
+  const r = registry();
+  assert.equal(r.seats.find((s) => s.id === 'minimax:main').billing, 'unknown');
+  assert.equal(r.seats.find((s) => s.id === 'opencode-go:main').billing, 'unknown');
 });
 
 test('move validation: disabled, same-target no-op, metered authorization, model and effort', () => {
@@ -63,38 +71,34 @@ test('move validation: disabled, same-target no-op, metered authorization, model
 
   const on = registry(allEnabled({ enabled: true }));
   assert.deepEqual(validateMove(on, { from: 'claude:seat-a', to: 'claude:seat-a' }), { ok: true, noop: true, transition: 'noop', source: on.seats[0], target: on.seats[0] });
-  const ready = registry(allEnabled({ enabled: true, gatewayRouteVerified: true }), { cred: true });
-  const metered = validateMove(ready, { from: 'claude:seat-a', to: 'anthropic-api:seat-a' });
-  assert.equal(metered.code, 'metered-not-authorized');
+  const gateway = validateMove(on, { from: 'claude:seat-a', to: 'anthropic-api:seat-a' });
+  assert.equal(gateway.code, 'unsupported-mode');
+  assert.match(gateway.reason, /no per-session executor/);
   const legacy = validateMove(on, { from: 'claude:seat-a', to: 'minimax:main' });
   assert.equal(legacy.code, 'unsupported-mode');
   const badModel = validateMove(on, { from: 'claude:seat-a', to: 'claude:seat-b', model: 'nope' });
   assert.equal(badModel.code, 'unsupported-model');
-  const badEffort = validateMove(on, { from: 'claude:seat-a', to: 'claude:seat-b', effort: 'max' });
+  const badEffort = validateMove(on, { from: 'claude:seat-a', to: 'claude:seat-b', effort: 'extreme' });
   assert.equal(badEffort.code, 'unsupported-effort');
-  const ok = validateMove(on, { from: 'claude:seat-a', to: 'claude:seat-b', model: 'sonnet' });
+  const ok = validateMove(on, { from: 'claude:seat-a', to: 'claude:seat-b', model: 'sonnet', effort: 'high' });
   assert.equal(ok.ok, true);
   assert.equal(ok.transition, 'stop-and-resume');
+  assert.deepEqual(ok.selected, { model: 'sonnet', effort: 'high' });
 });
 
-test('metered seats require explicit authorization even when otherwise ready', () => {
-  const on = registry(allEnabled({ enabled: true, gatewayRouteVerified: true }), { cred: true });
-  assert.equal(validateMove(on, { from: 'claude:seat-a', to: 'anthropic-api:seat-a' }).code, 'metered-not-authorized');
-  const allowed = validateMove(on, { from: 'claude:seat-a', to: 'anthropic-api:seat-a', allowMetered: true });
+test('metered native seats still require explicit authorization and the handover label', () => {
+  // A synthetic native metered seat exercises the billing gate without pretending a gateway executor exists.
+  const on = registry(allEnabled({ enabled: true }));
+  const target = { ...on.seats.find((s) => s.id === 'claude:seat-b'), id: 'claude:metered', billing: 'metered', available: true, enabled: true, reason: null };
+  const synthetic = { ...on, seats: [...on.seats, target] };
+  assert.equal(validateMove(synthetic, { from: 'claude:seat-a', to: 'claude:metered' }).code, 'metered-not-authorized');
+  const allowed = validateMove(synthetic, { from: 'claude:seat-a', to: 'claude:metered', allowMetered: true });
   assert.equal(allowed.ok, true);
-  assert.equal(allowed.transition, 'stop-and-resume-handover');
-  assert.ok(allowed.warnings.length >= 1);
-});
-
-test('handover transition is labeled, never claimed lossless; gateway-to-gateway stays restart unless proven', () => {
-  const on = registry(allEnabled({ enabled: true, gatewayRouteVerified: true }), { cred: true });
-  const a = validateMove(on, { from: 'claude:seat-a', to: 'anthropic-api:seat-a', allowMetered: true });
-  assert.equal(a.transition, 'stop-and-resume-handover');
-  const g = validateMove(on, { from: 'anthropic-api:seat-a', to: 'anthropic-api:seat-b', allowMetered: true });
-  assert.equal(g.transition, 'in-process', 'route verified in this synthetic config');
-  const notProven = registry(allEnabled({ enabled: true }), { cred: true });
-  const g2 = validateMove(notProven, { from: 'anthropic-api:seat-a', to: 'anthropic-api:seat-b', allowMetered: true });
-  assert.equal(g2.code, 'unavailable');
+  assert.equal(allowed.transition, 'stop-and-resume');
+  const native = on.seats.find((s) => s.id === 'claude:seat-a');
+  const gateway = { ...native, id: 'gateway:fake', mode: 'gateway', billing: 'metered' };
+  assert.equal(transitionFor(native, gateway), 'stop-and-resume-handover');
+  assert.equal(transitionFor(gateway, { ...gateway, id: 'gateway:fake-2' }, { gatewayRouteVerified: true }), 'in-process');
 });
 
 test('move options and capability table keep every target seat visible and honest', () => {
@@ -104,25 +108,23 @@ test('move options and capability table keep every target seat visible and hones
   assert.equal(opts.find((o) => o.id === 'claude:seat-a').current, true);
   assert.equal(opts.find((o) => o.id === 'claude:seat-b').eligible, true);
   assert.equal(opts.find((o) => o.id === 'claude:seat-c').eligible, false);
+  assert.equal(opts.find((o) => o.id === 'anthropic-api:seat-a').eligible, false);
   const table = capabilityTable(on);
   assert.equal(table.length, 8);
   assert.ok(table.every((row) => row.liveAcceptance === 'not-run'));
   assert.equal(table.find((r) => r.seat === 'minimax:main').capability, 'legacy');
+  assert.equal(table.find((r) => r.seat === 'anthropic-api:seat-a').executor, 'none');
 });
 
-test('resolveLaunch: native clears gateway/API vars, gateway never exposes a secret in the registry', () => {
+test('resolveLaunch: native clears gateway/API vars, gateway refuses without an executor', () => {
   const on = registry(allEnabled({ enabled: true, gatewayRouteVerified: true }), { cred: true });
   const native = resolveLaunch(on, 'claude:seat-b', { accounts });
   assert.equal(native.mode, 'native');
   assert.equal(native.env.GHOSTY_CLAUDE_ACCOUNT, 'team1');
   assert.equal(native.env.CLAUDE_CONFIG_DIR, '/h/.c1');
   assert.ok(native.clear.includes('ANTHROPIC_API_KEY'));
-  const gw = resolveLaunch(on, 'anthropic-api:seat-a', { accounts, resolveSecret: () => 'synthetic-token' });
-  assert.equal(gw.mode, 'gateway');
-  assert.equal(gw.env.ANTHROPIC_AUTH_TOKEN, 'synthetic-token');
-  assert.ok(gw.clear.includes('CLAUDE_CONFIG_DIR'));
+  assert.throws(() => resolveLaunch(on, 'anthropic-api:seat-a', { accounts, resolveSecret: () => 'synthetic-token' }), /no per-session gateway executor/);
   assert.ok(!JSON.stringify(on).includes('synthetic-token'));
-  assert.throws(() => resolveLaunch(on, 'anthropic-api:seat-a', { accounts, resolveSecret: () => null }), /credential/);
 });
 
 test('createUnifiedSeats reads the state file and defaults off when it is missing', () => {

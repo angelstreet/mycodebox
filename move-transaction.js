@@ -27,6 +27,7 @@ export function createMoveTransaction({
   mkdir = mkdirSync,
   rename = renameSync,
   log = () => {},
+  lock = null,
 } = {}) {
   if (!effects) throw new Error('createMoveTransaction needs effects');
   const locks = new Map();
@@ -50,9 +51,14 @@ export function createMoveTransaction({
     rename(tmp, file);
   }
   function withLock(session, fn) {
+    if (typeof lock === 'function') return lock(session, fn);
     const prev = locks.get(session) || Promise.resolve();
     const run = prev.then(fn, fn);
-    locks.set(session, run.finally(() => { if (locks.get(session) === run) locks.delete(session); }));
+    // Store a *tail* that never rejects: the caller gets `run` and handles its rejection, while the
+    // queue's next link still runs and the map is cleared (the old code compared the wrong promise).
+    let tail;
+    tail = run.then(() => {}, () => {}).then(() => { if (locks.get(session) === tail) locks.delete(session); });
+    locks.set(session, tail);
     return run;
   }
   const clone = (r) => (r ? structuredClone(r) : null);
@@ -74,20 +80,24 @@ export function createMoveTransaction({
 
   function sameProcess(a, b) {
     if (!a || !b) return false;
+    if (a.account && b.account && a.account !== b.account) return false;
     if (a.processId != null && b.processId != null) return String(a.processId) === String(b.processId);
-    return !!a.conversationId && a.conversationId === b.conversationId;
+    if (a.conversationId && b.conversationId) return a.conversationId === b.conversationId;
+    return false;
   }
 
   async function run(rec, plan) {
     const session = rec.session;
     try {
       if (rec.state === 'requested' || rec.state === 'waiting-idle') {
+        const current = await effects.identity(session);
+        if (rec.source && !sameProcess(current, rec.source)) throw httpErr(409, 'the source process changed while waiting; not stopping it', 'source-changed');
+        if (!rec.source && current) { rec.source = current; save(); }
         const busy = await effects.isBusy(session);
         if (busy) {
           if (rec.state !== 'waiting-idle') setState(rec, 'waiting-idle', busy === true ? 'busy' : String(busy));
           return { ok: false, state: 'waiting-idle', retryable: true, reason: busy === true ? 'session is busy' : String(busy), revision: rec.baseRevision, id: rec.id };
         }
-        if (!rec.source) rec.source = await effects.identity(session);
         save();
         setState(rec, 'stopping');
       }
@@ -98,6 +108,10 @@ export function createMoveTransaction({
             options: plan,
           };
           save();
+        }
+        if (rec.source) {
+          const current = await effects.identity(session);
+          if (!sameProcess(current, rec.source)) throw httpErr(409, 'the source process changed before the stop; not stopping it', 'source-changed');
         }
         await effects.stop(session, rec.source);
         const snap = await effects.snapshot(session);
@@ -116,30 +130,27 @@ export function createMoveTransaction({
         const v = await effects.verify(session, plan.target, rec.target?.processId);
         if (!v || v.ok !== true) throw httpErr(409, `verification failed: ${v?.reason || 'target not attached'}`, 'verify-failed');
         rec.verified = { at: now(), ...v };
-        const pending = Array.isArray(rec.recovery?.pendingInputs) ? rec.recovery.pendingInputs : [];
-        if (pending.length && !rec.inputDelivered) {
-          try {
-            const d = await effects.deliverInput(session, pending);
-            rec.inputDelivered = (d?.delivered ?? pending.length) === pending.length;
-            if (!rec.inputDelivered) rec.inputWarning = 'not every pending input was delivered';
-          } catch (e) {
-            rec.inputDelivered = false;
-            rec.inputWarning = errOf(e);
-          }
-        } else {
-          rec.inputDelivered = true;
-        }
+        // Pending input stays in the send queue: its one guarded owner delivers it with the original actor and
+        // durable per-input acknowledgement. The move never types it a second time.
+        rec.inputHandover = { owner: 'send-queue', pending: Number(rec.recovery?.pendingInputs) || 0 };
         rec.resultRevision = rec.revision;
         setState(rec, 'committed');
-        return { ok: true, state: 'committed', revision: rec.resultRevision, id: rec.id, inputDelivered: rec.inputDelivered, ...(rec.inputWarning ? { warning: rec.inputWarning } : {}) };
+        return { ok: true, state: 'committed', revision: rec.resultRevision, id: rec.id, inputHandover: rec.inputHandover };
       }
       return { ok: rec.state === 'committed', state: rec.state, revision: currentRevision(rec), id: rec.id };
     } catch (e) {
       rec.error = errOf(e);
       rec.errorCode = e?.reason || null;
-      let restored = null;
-      try { restored = await effects.restore(session, rec.source, rec.recovery); } catch (re) { rec.restoreError = errOf(re); }
-      const sourceAlive = !!(restored && restored.ok);
+      let sourceAlive = false;
+      if (rec.errorCode !== 'source-changed') {
+        try {
+          sourceAlive = sameProcess(await effects.identity(session), rec.source);
+          if (!sourceAlive) {
+            await effects.restore(session, rec.source, rec.recovery);
+            sourceAlive = sameProcess(await effects.identity(session), rec.source);
+          }
+        } catch (re) { rec.restoreError = errOf(re); }
+      }
       setState(rec, sourceAlive ? 'rolled-back' : 'failed', rec.error);
       rec.sourceAlive = sourceAlive;
       return { ok: false, state: rec.state, error: rec.error, code: rec.errorCode, restored: sourceAlive, id: rec.id };
@@ -154,7 +165,15 @@ export function createMoveTransaction({
       return withLock(session, async () => {
         let rec = store.sessions[session];
         if (rec && rec.idempotencyKey === idempotencyKey) {
-          return { ok: true, idempotent: true, state: rec.state, revision: currentRevision(rec), id: rec.id, ...(TERMINAL.has(rec.state) ? {} : { inProgress: true }) };
+          const samePayload = rec.request?.from === from && rec.request?.to === to
+            && (rec.request?.model || null) === (args.model || null) && (rec.request?.effort || null) === (args.effort || null);
+          if (!samePayload) throw httpErr(409, 'idempotencyKey was already used for a different move payload', 'idempotency-mismatch');
+          return {
+            ok: rec.state === 'committed', idempotent: true, state: rec.state, revision: currentRevision(rec), id: rec.id,
+            ...(TERMINAL.has(rec.state) ? {} : { inProgress: true }),
+            ...(rec.error ? { error: rec.error } : {}), ...(rec.errorCode ? { code: rec.errorCode } : {}),
+            ...(rec.state === 'committed' ? {} : { restored: rec.sourceAlive === true }),
+          };
         }
         if (rec && !TERMINAL.has(rec.state)) throw httpErr(409, `a move for ${session} is already in progress (${rec.state})`, 'move-in-progress');
         const current = currentRevision(rec);
@@ -163,7 +182,7 @@ export function createMoveTransaction({
         if (dryRun) return { ok: true, dryRun: true, state: 'planned', revision: current, plan };
         rec = {
           id: recordId(), session, idempotencyKey, revision: current + 1, baseRevision: current,
-          request: { from, to, at: now(), ...(args.model ? { model: args.model } : {}) },
+          request: { from, to, at: now(), allowMetered: args.allowMetered === true, ...(args.model ? { model: args.model } : {}), ...(args.effort ? { effort: args.effort } : {}) },
           plan: { from, to, ...plan },
           state: 'requested', source: null, target: null, recovery: null,
           history: [{ state: 'requested', at: now() }], createdAt: now(), updatedAt: now(),
@@ -182,10 +201,40 @@ export function createMoveTransaction({
         const rec = store.sessions[session];
         if (!rec) throw httpErr(404, 'no move for this session');
         if (rec.idempotencyKey !== idempotencyKey) throw httpErr(409, 'idempotencyKey does not match the recorded move', 'idempotency-mismatch');
-        if (TERMINAL.has(rec.state)) return { ok: rec.state === 'committed', idempotent: true, state: rec.state, revision: currentRevision(rec), id: rec.id };
+        if (TERMINAL.has(rec.state)) return { ok: rec.state === 'committed', idempotent: true, state: rec.state, revision: currentRevision(rec), id: rec.id,
+          ...(rec.error ? { error: rec.error } : {}), ...(rec.errorCode ? { code: rec.errorCode } : {}), ...(rec.state === 'committed' ? {} : { restored: rec.sourceAlive === true }) };
         return run(rec, { ...(rec.plan || rec.request), ...plan });
       });
     },
+
+    // Cancel a move that has not touched the process yet. A side effect already in flight is never cancelled blindly.
+    async cancel({ session, idempotencyKey } = {}) {
+      if (!session || !idempotencyKey) throw httpErr(400, 'session and idempotencyKey are required');
+      return withLock(session, async () => {
+        const rec = store.sessions[session];
+        if (!rec) throw httpErr(404, 'no move for this session');
+        if (rec.idempotencyKey !== idempotencyKey) throw httpErr(409, 'idempotencyKey does not match the recorded move', 'idempotency-mismatch');
+        if (TERMINAL.has(rec.state)) return { ok: rec.state === 'committed', idempotent: true, state: rec.state, revision: currentRevision(rec), id: rec.id };
+        if (rec.state !== 'requested' && rec.state !== 'waiting-idle') throw httpErr(409, `move is already ${rec.state}; it cannot be cancelled safely`, 'not-cancellable');
+        setState(rec, 'rolled-back', 'cancelled before any side effect');
+        rec.sourceAlive = true;
+        return { ok: true, state: rec.state, revision: currentRevision(rec), id: rec.id, cancelled: true };
+      });
+    },
+
+    // The safe scheduler: retry every parked move whose session is now free. Revalidation happens in run().
+    async retryWaiting() {
+      const out = [];
+      for (const rec of Object.values(store.sessions)) {
+        if (rec.state !== 'waiting-idle') continue;
+        try { out.push({ session: rec.session, ...(await this.retry({ session: rec.session, idempotencyKey: rec.idempotencyKey })) }); }
+        catch (e) { out.push({ session: rec.session, ok: false, error: errOf(e), code: e?.reason || null }); }
+      }
+      return out;
+    },
+
+    // True from intent until a terminal state: the send queue must not deliver into a session while it is true.
+    isActive(session) { const rec = store.sessions[session]; return !!rec && !TERMINAL.has(rec.state); },
 
     // After a restart: every intermediate state is resolved without launching anything new.
     async recover() {

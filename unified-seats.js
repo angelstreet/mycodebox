@@ -11,7 +11,7 @@ export const SEAT_IDS = [
 ];
 export const SEAT_RE = /^[a-z0-9][a-z0-9-]{0,23}:[a-z0-9][a-z0-9-]{0,23}$/;
 export const MODES = ['native', 'gateway', 'legacy'];
-export const BILLINGS = ['subscription', 'metered'];
+export const BILLINGS = ['subscription', 'metered', 'unknown'];
 export const EFFORTS = ['low', 'medium', 'high', 'max'];
 const MODEL_RE = /^[\w.\-[\]/:]{1,80}$/;
 const REF_RE = /^(?:anthropic-key|env):[A-Za-z0-9_-]{1,40}$/;
@@ -30,15 +30,15 @@ function defaults() {
       'claude:seat-c': { label: 'Claude subscription C', provider: 'claude', mode: 'native', billing: 'subscription', account: 'team2', enabled: true },
       'anthropic-api:seat-a': { label: 'Anthropic API A', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', credentialRef: 'anthropic-key:api1', baseUrl: 'https://api.anthropic.com', enabled: false },
       'anthropic-api:seat-b': { label: 'Anthropic API B', provider: 'anthropic-api', mode: 'gateway', billing: 'metered', credentialRef: 'anthropic-key:api2', baseUrl: 'https://api.anthropic.com', enabled: false },
-      'minimax:main': { label: 'MiniMax', provider: 'minimax', mode: 'legacy', billing: 'metered', enabled: false, reason: 'Legacy MiniMax CLI is kept; no verified Claude-compatible gateway in this build.' },
+      'minimax:main': { label: 'MiniMax', provider: 'minimax', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy MiniMax CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
       'codex:main': { label: 'Codex', provider: 'codex', mode: 'legacy', billing: 'subscription', enabled: false, reason: 'Legacy Codex CLI is kept; no verified translation bridge in this build.' },
-      'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'metered', enabled: false, reason: 'Legacy OpenCode CLI is kept; no verified Claude-compatible gateway in this build.' },
+      'opencode-go:main': { label: 'OpenCode Go', provider: 'opencode-go', mode: 'legacy', billing: 'unknown', enabled: false, reason: 'Legacy OpenCode CLI is kept; billing is unknown until proven, and no verified gateway exists in this build.' },
     },
   };
 }
 
 const features = (raw) => ({
-  effort: Array.isArray(raw?.effort) ? raw.effort.filter((e) => EFFORTS.includes(e)) : ['medium'],
+  effort: Array.isArray(raw?.effort) ? raw.effort.filter((e) => EFFORTS.includes(e)) : [...EFFORTS],
   tools: asBool(raw?.tools, true),
   images: asBool(raw?.images, false),
   streaming: asBool(raw?.streaming, true),
@@ -117,10 +117,9 @@ export function seatCapability(seat, { globalEnabled, login = false, credentialP
     if (!login) return { state: 'blocked', selectable: false, reason: 'No login on the referenced Claude account.' };
     return { state: 'ready', selectable: true, reason: null };
   }
-  if (!seat.credentialRef) return { state: 'blocked', selectable: false, reason: 'No credential reference configured.' };
-  if (!credentialPresent) return { state: 'blocked', selectable: false, reason: 'Credential reference is not present on this host.' };
-  if (!gatewayRouteVerified) return { state: 'blocked', selectable: false, reason: 'No verified Anthropic-compatible gateway route in this build.' };
-  return { state: 'ready', selectable: true, reason: null };
+  // Configuration (a credential reference and a verified route) is not an executor. Until a per-session gateway
+  // executor with real identity verification ships, a gateway seat cannot be selected or launched.
+  return { state: 'blocked', selectable: false, reason: 'No per-session gateway executor in this build; configuration alone does not prove execution.' };
 }
 
 export function buildRegistry({ config, accounts = [], login = () => false, credentialPresent = () => false, now = Date.now } = {}) {
@@ -138,6 +137,7 @@ export function buildRegistry({ config, accounts = [], login = () => false, cred
       provider: s.provider,
       mode: s.mode,
       billing: s.billing,
+      executor: s.mode === 'native' ? 'native-claude-resume' : 'none',
       ...(s.account ? { account: s.account } : {}),
       ...(s.credentialRef ? { credentialRef: s.credentialRef } : {}),
       ...(s.baseUrl ? { baseUrl: s.baseUrl } : {}),
@@ -189,6 +189,8 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   if (!dst.featureEnabled) return { ok: false, code: 'disabled', reason: `target seat ${to} is turned off in the registry`, source: src, target: dst };
   if (!dst.configuredEnabled) return { ok: false, code: 'disabled', reason: dst.reason || `target seat ${to} is turned off`, source: src, target: dst };
   if (dst.mode === 'legacy') return { ok: false, code: 'unsupported-mode', reason: dst.reason || `seat ${to} is a legacy CLI, not a unified Claude Code seat`, source: src, target: dst };
+  if (dst.mode !== 'native') return { ok: false, code: 'unsupported-mode', reason: `seat ${to} has no per-session executor in this build; only verified native seats can move`, source: src, target: dst };
+  if (src.mode !== 'native') return { ok: false, code: 'unsupported-mode', reason: `seat ${from} has no per-session executor in this build; only verified native seats can move`, source: src, target: dst };
   if (!dst.available) return { ok: false, code: 'unavailable', reason: dst.reason || `target seat ${to} is not available`, source: src, target: dst };
   if (dst.billing === 'metered' && !(allowMetered || registry.allowMetered)) {
     return { ok: false, code: 'metered-not-authorized', reason: `seat ${to} is metered: a person or an authorized budget must allow it`, source: src, target: dst };
@@ -198,7 +200,7 @@ export function validateMove(registry, { from, to, model, effort, allowMetered =
   if (effort && !dst.features.effort.includes(effort)) return { ok: false, code: 'unsupported-effort', reason: `effort ${effort} is not supported by ${to}`, source: src, target: dst };
   const transition = transitionFor(src, dst, { gatewayRouteVerified: registry.gatewayRouteVerified });
   return {
-    ok: true, transition, source: src, target: dst,
+    ok: true, transition, source: src, target: dst, selected: { model: model || null, effort: effort || null },
     warnings: transition === 'stop-and-resume-handover'
       ? ['The target may not be able to resume this transcript: a deterministic handover is written and clearly labeled as a new conversation segment.']
       : [],
@@ -220,7 +222,7 @@ export function moveOptions(registry, { currentSeat = null, allowMetered = false
 export function capabilityTable(registry) {
   return registry.seats.map((s) => ({
     seat: s.id, provider: s.provider, mode: s.mode, billing: s.billing,
-    capability: s.capability, selectable: s.available, reason: s.reason,
+    capability: s.capability, selectable: s.available, executor: s.executor, reason: s.reason,
     liveAcceptance: 'not-run',
   }));
 }
@@ -239,11 +241,8 @@ export function resolveLaunch(registry, seatId, { accounts = [], resolveSecret =
     if (account.configDir) env.CLAUDE_CONFIG_DIR = account.configDir;
     return { seat: seat.id, mode: 'native', cli: 'claude', account: account.id, credentialRef: null, env, clear };
   }
-  const secret = resolveSecret(seat.credentialRef);
-  if (!secret) throw Object.assign(new Error(`credential ${seat.credentialRef} is not present`), { status: 400, reason: 'credential-missing' });
-  const env = { ANTHROPIC_BASE_URL: seat.baseUrl || 'https://api.anthropic.com', ANTHROPIC_AUTH_TOKEN: secret };
-  if (baseEnv.ANTHROPIC_MODEL) env.ANTHROPIC_MODEL = baseEnv.ANTHROPIC_MODEL;
-  return { seat: seat.id, mode: 'gateway', cli: 'claude', account: null, credentialRef: seat.credentialRef, env, clear };
+  // A credential reference and a base URL are not an executor: refuse rather than launch native Claude with a gateway label.
+  throw Object.assign(new Error(`no per-session gateway executor for ${seatId} in this build`), { status: 400, reason: 'executor-unavailable' });
 }
 
 export function createUnifiedSeats({ file = null, accounts = [], hasLogin = () => false, credentialPresent = () => false, read = readFileSync, now = Date.now } = {}) {
