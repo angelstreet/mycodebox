@@ -32,11 +32,12 @@ tokens, average 431k cache reads per wake).
 
 Three findings behind the cost:
 
-1. **The wait returns too often.** `MANAGER_WAIT_MIN_S` (default 300 s) is meant to hold a routine batch until 5 minutes
-   after the last delivery, so a trickle of events becomes one wake instead of one per event. 153 of the 266 gaps between
-   wakes were under 300 s anyway, and 88 of those were `task_done` right after `task_done`: the floor is not holding. The
-   wait script is also relaunched 91 times in one session and 25 more times under a second description ("Wait for the next
-   manager event"), so several waiters compete for one `.cursor`.
+1. **The wait returns too often.** `MANAGER_WAIT_MIN_S` (default 300 s) is meant to hold a batch until 5 minutes after the
+   last delivery, so a trickle of events becomes one wake instead of one per event. It never applied to an urgent line: the
+   filter marks a stop, an ask, a health alert or a failed deploy urgent, and each closed its own batch 2 s after it arrived,
+   so a burst woke the manager once per line. 153 of the 266 gaps between wakes were under 300 s anyway, and 88 of those were
+   `task_done` right after `task_done`. The wait is also relaunched 91 times in one session and 25 more times under a second
+   description ("Wait for the next manager event"); a lock keeps only one waiter on the `.cursor`.
 2. **The hourly sweep does not pay for itself.** 22 sweeps, $2.26, and 16 of them did nothing (the sweep found nothing
    to act on). The sweep is also mostly redundant with the event wait: both wake the manager on the same information.
 3. **The manager is out of credits and cannot work.** Since 2026-12-02 16:36 UTC every turn is refused ("You've hit your
@@ -69,12 +70,17 @@ watchdog nudges and the 24 harness checks that were hiding inside them. Tests: `
 per defect). After the fix the recomputed total matches the ledger exactly ($32.0574), which is the cross-check that the
 split is right.
 
-## What is not fixed here
+## What this audit then changed (owner, 2026-12-03: "do what you recommend")
 
-- The wait cadence itself (the `MANAGER_WAIT_MIN_S` floor not holding, several waiters racing for one cursor) is a change
-  to `scripts/manager-wait.sh` and to how the manager relaunches it. It is the biggest lever on the remaining cost
-  ($26.54 of $32.06 is self-wakes) but it changes the manager's event loop, so it is a separate decision, not a side
-  effect of this audit.
-- The exhausted accounts: all three are marked until their weekly reset (earliest 2026-12-03 15:00 UTC). Rotation is
-  automatic (`claude-accounts.json` `auto: true`); the manager resumes on its own when an account frees up.
-- The per-wake table names the sessions the manager was woken for, so it stays on the private page and not in this repo.
+- **The wait cadence, the biggest lever.** `scripts/manager-wait.sh` now holds a batch that contains an urgent line for the
+  spacing floor too, so a burst of asks / stops becomes one wake instead of one per line. A lone urgent still closes 2 s
+  after it arrives once the floor has passed; `MANAGER_WAIT_URGENT_MIN_S` overrides the floor for urgent batches
+  (0 = never delay an urgent). Tests: `test/manager-wait.test.js`.
+- **The watchdog.** `scripts/manager-watch.sh` now asks `scripts/manager-accounts-used-up.js` before nudging and stays quiet
+  while every Claude account is used up: all 10 watchdog wakes of the window landed on an exhausted manager and none could
+  be acted on. The dead-pane relaunch still runs, so the loop is back for the reset.
+- **The sweep.** The restart kickoff (`scripts/manager-fresh.sh`) and the watchdog nudge ask for a sweep every 2 hours
+  instead of hourly: 16 of 22 sweeps did nothing and the event wait already delivers what a sweep acts on.
+
+Not changed here: the accounts (rotation is automatic; the earliest reset was 2026-12-03 15:00 UTC), and the per-wake
+table stays on the private page because it names the sessions the manager was woken for.

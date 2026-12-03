@@ -1383,8 +1383,10 @@ button.prio{ cursor:pointer; }
 @media (max-width: 720px){ .quota{ font-size:10.5px; padding:2px 8px; } }
 /* quota popup: a centred dialog (owner 2026-11-28), one section per provider */
 .sheet-back.center .sheet.quota-sheet{ max-height:min(88dvh, 780px); }
-/* a table wants width: the quota sheet is wider than the other dialogs, so the columns have room (owner 2026-12-03) */
-.sheet.quota-sheet{ max-width:760px; }
+/* a table wants width, but not more than its columns need: the sheet is a little wider than the other dialogs and no
+   wider, so the columns sit together instead of spread across a mostly empty row (owner 2026-12-03: "we waste too
+   much space, see how to organize better") */
+.sheet.quota-sheet{ max-width:640px; }
 .sheet.quota-sheet .sheet-body{ overflow-y:auto; }
 
 /* Quota sheet by provider (owner 2026-12-02: "very hard to read ... section per provider, subscription distinguished
@@ -1393,10 +1395,10 @@ button.prio{ cursor:pointer; }
 /* WCAG AA in the sheet: --ink-3 (#85837b) reaches only 4.3:1 on the sheet (#1f1f1f) and 3.7:1 on the chip fill
    (#2b2b2a), under the 4.5:1 the UI review measures. This ink gives 5.6:1 and 4.8:1 and still reads as the dim step. */
 .quota-sheet{ --ink-3:#989690; }
-.qsprov{ border-bottom:1px solid var(--line); padding:2px 0 10px; }
+.qsprov{ border-bottom:1px solid var(--line); padding:0 0 5px; }
 .qsprov:last-child{ border-bottom:0; }
-.qsprov-h{ display:flex; align-items:center; gap:8px; padding:9px 14px 3px; cursor:pointer; }
-.qsprov-h b{ font-size:14px; font-weight:700; letter-spacing:.02em; }
+.qsprov-h{ display:flex; align-items:center; gap:8px; padding:5px 14px 2px; cursor:pointer; }
+.qsprov-h b{ font-size:13px; font-weight:700; letter-spacing:.02em; }
 .qsprov-h .grow{ flex:1; }
 /* the provider name is the fold control: a button that looks like the name (owner 2026-12-03: "each provider collapsible") */
 .qsprov-t{ display:flex; align-items:center; gap:8px; background:none; border:0; padding:0; margin:0; color:inherit; font:inherit; cursor:pointer; text-align:left; }
@@ -1408,9 +1410,11 @@ button.prio{ cursor:pointer; }
 .qschip.warn{ background:rgba(232,154,74,.16); color:var(--accent); }
 .qschip.crit{ background:rgba(255,95,95,.10); color:var(--waiting); }
 .qsg{ padding:0 14px; }
-.qsg-h{ display:flex; align-items:center; gap:8px; padding:6px 0 2px; }
+.qsg-h{ display:flex; align-items:center; gap:8px; padding:3px 0 0; }
 .qsg-h .grow{ flex:1; }
-.qsg-h .dim{ font-size:11px; color:var(--ink-3); }
+.qsg-h .dim{ font-size:11px; color:var(--ink-3); white-space:nowrap; flex-shrink:0; }
+/* where the reading came from: dim, small, and cut with an ellipsis (never wraps the product off the line) */
+.qsg-src{ font-size:11px; color:var(--ink-3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
 .qstag{ font-size:9.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; padding:2px 7px; border-radius:6px; background:var(--bg-3); color:var(--ink-2); }
 .qstag.api{ background:rgba(111,168,255,.14); color:var(--done); }
 .qsent{ padding:4px 0 6px; }
@@ -1424,16 +1428,16 @@ button.prio{ cursor:pointer; }
    The value is the label itself (a % for a subscription, a $ for an API spend) and there is no bar (owner 2026-12-03:
    "no need for the bar visualization percentage label is better"). */
 .qst{ width:100%; border-collapse:collapse; table-layout:fixed; font-size:12px; font-variant-numeric:tabular-nums; }
-.qst th{ text-align:left; font-size:9.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-3); padding:0 12px 5px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.qst th{ text-align:left; font-size:9.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:var(--ink-3); padding:0 12px 3px 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .qst th.num{ text-align:right; padding-right:12px; }
 .qst th:last-child{ padding-right:0; }
-.qst td{ padding:3px 12px 3px 0; border-top:1px solid var(--line); vertical-align:top; overflow:hidden; text-overflow:ellipsis; }
+.qst td{ padding:1px 12px 1px 0; border-top:1px solid var(--line); vertical-align:top; overflow:hidden; text-overflow:ellipsis; }
 .qst td:last-child{ padding-right:0; }
 .qst tbody tr:first-child td{ border-top:0; }
 /* the column widths: a subscription table is a seat, a window, a percentage and a date; an API table is an item, an
    amount and what is left of it */
-.qst-sub .c1{ width:38%; } .qst-sub .c2{ width:16%; } .qst-sub .c3{ width:15%; } .qst-sub .c4{ width:31%; }
-.qst-api .c1{ width:28%; } .qst-api .c2{ width:24%; } .qst-api .c3{ width:48%; }
+.qst-sub .c1{ width:29%; } .qst-sub .c2{ width:12%; } .qst-sub .c3{ width:11%; } .qst-sub .c4{ width:48%; }
+.qst-api .c1{ width:26%; } .qst-api .c2{ width:22%; } .qst-api .c3{ width:52%; }
 /* the seat: the name of the account, and whether it is the one in use */
 .qst-seat{ padding-right:12px !important; }
 .qst-name{ display:flex; align-items:center; gap:6px; font-weight:700; min-width:0; }
@@ -1448,13 +1452,13 @@ button.prio{ cursor:pointer; }
 .qst-when{ font-size:11px; color:var(--ink-3); text-align:right; white-space:nowrap; }
 .qst-item{ color:var(--ink-2); white-space:nowrap; }
 /* an API org: its name and its monthly limit on a strip of its own, above its money */
-.qst-grp td{ padding:7px 0 2px; border-top:1px solid var(--line); }
+.qst-grp td{ padding:5px 0 1px; border-top:1px solid var(--line); }
 .qst-grp:first-child td{ border-top:0; }
 .qst-grp b{ font-weight:700; }
 .qst-grp .dim{ font-size:11px; color:var(--ink-3); padding-left:8px; }
 /* a blocked seat says until when, under its own rows */
 .qst-mark td{ font-size:11px; color:var(--accent); border-top:0; padding-top:0; }
-.qsfoot{ font-size:11px; color:var(--ink-3); padding-top:1px; line-height:1.35; }
+.qsfoot{ font-size:11px; color:var(--ink-3); padding-top:0; line-height:1.3; }
 .qsfoot.warn{ color:var(--accent); }
 .qsempty{ padding:18px 14px; color:var(--ink-3); font-size:12px; text-align:center; }
 @media (max-width:420px){
@@ -1468,6 +1472,8 @@ button.prio{ cursor:pointer; }
   .qst-sub .c1{ width:30%; } .qst-sub .c2{ width:17%; } .qst-sub .c3{ width:15%; } .qst-sub .c4{ width:38%; }
   .qst-api .c1{ width:24%; } .qst-api .c2{ width:26%; } .qst-api .c3{ width:50%; }
   .qst-name b{ white-space:normal; overflow:visible; }
+  /* on a phone the reading source is dropped: the product and the numbers are what fit (owner 2026-12-03: less space) */
+  .qsg-src{ display:none; }
   .qrel{ display:none; }
 }
 

@@ -64,6 +64,10 @@ const table = (cls, head, body) => `<table class="qst ${cls}">
   <tbody>${body}</tbody>
 </table>`;
 
+// The head of a group, one line: what it is (Subscription / API), where the reading came from, and the product or the
+// month -- so the source no longer takes a line of its own under every table (owner 2026-12-03: less wasted space).
+const groupHead = (kind, src, right) => `<div class="qsg-h"><span class="qstag${kind === 'api' ? ' api' : ''}">${kind === 'api' ? 'API' : 'Subscription'}</span>${src ? `<span class="qsg-src">${src}</span>` : ''}<span class="grow"></span><span class="dim">${right}</span></div>`;
+
 // The header of a subscription table: a seat, a window, how full it is, when it opens again.
 const SUB_HEAD = [{ t: 'Seat' }, { t: 'Window' }, { t: 'Used', num: true }, { t: 'Resets' }];
 // The header of an API table: what the row is, what it is worth, and what is left of it.
@@ -120,11 +124,14 @@ const subscriptionGroup = (p, now) => {
   const price = String(p.price || '').replace(/\s*\([^)]*\)\s*$/, '');
   const accounts = p.accounts?.length ? p.accounts : null;
   const body = accounts ? accounts.map((a) => acctRows(a, now)).join('') : planRows(p, now);
+  // the plan's own reading source rides the group head now, not a line of its own under the table
+  const src = accounts ? '' : `${esc(p.source || '')}${p.at ? `, read ${esc(when(p.at))}` : ''}${p.stale && p.windows?.length ? ' (not live)' : ''}`;
   const foot = accounts
     ? ''
-    : `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}<div class="qsfoot">${esc(p.source || '')}${p.at ? `, read ${esc(when(p.at))}` : ''}${p.stale && p.windows?.length ? ' (not live)' : ''}</div>`;
+    : `${p.expires ? `<div class="qsfoot">plan expires ${esc(new Date(p.expires).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}</div>` : ''}${p.note ? `<div class="qsfoot">${esc(p.note)}</div>` : ''}${p.error ? `<div class="qsfoot warn">${esc(p.error)}</div>` : ''}`;
+  const right = `${esc(PRODUCT[p.plan] || p.label || p.plan)}${price ? ` · ${esc(price)}` : ''}`;
   return `<div class="qsg">
-    <div class="qsg-h"><span class="qstag">Subscription</span><span class="grow"></span><span class="dim">${esc(PRODUCT[p.plan] || p.label || p.plan)}${price ? ` · ${esc(price)}` : ''}</span></div>
+    ${groupHead('sub', src, right)}
     ${table('qst-sub', SUB_HEAD, body)}
     ${foot}
   </div>`;
@@ -149,20 +156,20 @@ const orgRows = (o) => {
 const apiGroup = (apiCredit) => {
   const orgs = apiCredit?.orgs?.length ? apiCredit.orgs : null;
   const month = monthName(apiCredit?.month);
-  const head = `<div class="qsg-h"><span class="qstag api">API</span><span class="grow"></span><span class="dim">${month ? `pay per token · ${esc(month)}` : 'pay per token'}</span></div>`;
+  const right = month ? `pay per token · ${esc(month)}` : 'pay per token';
   if (!orgs) {
     // Not read yet and not read badly are different things, and say different things.
     const why = apiCredit == null ? 'reading the Admin API cost report…' : (apiCredit.error ? `API credit not read: ${apiCredit.error}` : 'no API credit reading');
-    return `<div class="qsg">${head}<div class="qsfoot">${esc(why)}</div></div>`;
+    return `<div class="qsg">${groupHead('api', '', right)}<div class="qsfoot">${esc(why)}</div></div>`;
   }
   const total = orgs.reduce((s, o) => s + (o.spentUsd || 0), 0);
-  // The source line is the same for every org of the provider, so it goes once, at the end of the group.
+  // The reading source is the same for every org of the provider, so it rides the group head once, not a line under the table.
   const src = orgs.find((o) => o.source);
-  const srcLine = src ? `<div class="qsfoot">${esc(src.source)}${src.refreshedAt ? `, to ${esc(dayText(src.refreshedAt))}` : ''}${src.stale ? ' (not live)' : ''}</div>` : '';
+  const srcTxt = src ? `${esc(src.source)}${src.refreshedAt ? `, to ${esc(dayText(src.refreshedAt))}` : ''}${src.stale ? ' (not live)' : ''}` : '';
   const built = orgs.map(orgRows);
   const notes = built.map((b) => b.notes).join('');
-  return `<div class="qsg">${head}${table('qst-api', API_HEAD, built.map((b) => b.rows).join(''))}`
-    + `${notes}${orgs.length > 1 ? `<div class="qsfoot">${usd(total)} spent this month</div>` : ''}${srcLine}</div>`;
+  return `<div class="qsg">${groupHead('api', srcTxt, right)}${table('qst-api', API_HEAD, built.map((b) => b.rows).join(''))}`
+    + `${notes}${orgs.length > 1 ? `<div class="qsfoot">${usd(total)} spent this month</div>` : ''}</div>`;
 };
 
 // A row of money: what it is, what it is worth, and what it means.
@@ -174,8 +181,7 @@ const moneyChip = (v, low) => (v == null ? '' : `<span class="qschip ${usdLevel(
 
 // OpenRouter: a prepaid balance on the AI router, and what the key spent today and this month.
 const openrouterGroup = (credits) => {
-  const head = `<div class="qsg-h"><span class="qstag api">API</span><span class="grow"></span><span class="dim">pay per token</span></div>`;
-  if (!credits.ok) return `<div class="qsg">${head}<div class="qsfoot warn">credit not read: ${esc(credits.error || 'no answer')}</div></div>`;
+  if (!credits.ok) return `<div class="qsg">${groupHead('api', '', 'pay per token')}<div class="qsfoot warn">credit not read: ${esc(credits.error || 'no answer')}</div></div>`;
   const rows = [];
   const bal = credits.balance;
   if (bal != null) rows.push(moneyRow('credit', usd(bal), bal < 0 ? 'over the limit' : 'left', usdLevel(bal, OPENROUTER_LOW_USD)));
@@ -187,23 +193,22 @@ const openrouterGroup = (credits) => {
   const daily = sum((k) => k.usage_daily), monthly = sum((k) => k.usage_monthly);
   if (daily != null) rows.push(moneyRow('today', usd(daily), 'spent'));
   if (monthly != null) rows.push(moneyRow('month', usd(monthly), 'spent'));
-  const src = `<div class="qsfoot">OpenRouter credit${credits.at ? `, read ${esc(atText(credits.at))}` : ''}${credits.stale ? ' (not live)' : ''}</div>`;
-  return `<div class="qsg">${head}${table('qst-api', API_HEAD, rows.join(''))}${src}</div>`;
+  const src = `OpenRouter credit${credits.at ? `, read ${esc(atText(credits.at))}` : ''}${credits.stale ? ' (not live)' : ''}`;
+  return `<div class="qsg">${groupHead('api', src, 'pay per token')}${table('qst-api', API_HEAD, rows.join(''))}</div>`;
 };
 
 // RunPod: a prepaid balance that drains by the hour while a machine runs.
 const runpodGroup = (runpod) => {
-  const head = `<div class="qsg-h"><span class="qstag api">API</span><span class="grow"></span><span class="dim">pay per hour</span></div>`;
-  if (runpod.noKey) return `<div class="qsg">${head}<div class="qsfoot">no API key yet: put RUNPOD_API_KEY on the box</div></div>`;
-  if (!runpod.ok) return `<div class="qsg">${head}<div class="qsfoot warn">credit not read: ${esc(runpod.error || 'no answer')}</div></div>`;
+  if (runpod.noKey) return `<div class="qsg">${groupHead('api', '', 'pay per hour')}<div class="qsfoot">no API key yet: put RUNPOD_API_KEY on the box</div></div>`;
+  if (!runpod.ok) return `<div class="qsg">${groupHead('api', '', 'pay per hour')}<div class="qsfoot warn">credit not read: ${esc(runpod.error || 'no answer')}</div></div>`;
   const rows = [];
   if (runpod.balance != null) rows.push(moneyRow('credit', usd(runpod.balance), 'prepaid left', usdLevel(runpod.balance, RUNPOD_LOW_USD)));
   const rate = runpod.spendPerHr > 0;
   const burnNote = runpod.spendPerHr == null ? 'not read' : (rate ? 'right now' : 'nothing running');
   rows.push(moneyRow('burn', runpod.spendPerHr == null ? '?' : `${usdRate(runpod.spendPerHr)}/h`, burnNote));
   if (rate && runpod.hoursLeft != null) rows.push(moneyRow('empty in', hoursText(runpod.hoursLeft), 'at this rate'));
-  const src = `<div class="qsfoot">RunPod prepaid balance${runpod.at ? `, read ${esc(atText(runpod.at))}` : ''}${runpod.stale ? ' (not live)' : ''}</div>`;
-  return `<div class="qsg">${head}${table('qst-api', API_HEAD, rows.join(''))}${src}</div>`;
+  const src = `RunPod prepaid balance${runpod.at ? `, read ${esc(atText(runpod.at))}` : ''}${runpod.stale ? ' (not live)' : ''}`;
+  return `<div class="qsg">${groupHead('api', src, 'pay per hour')}${table('qst-api', API_HEAD, rows.join(''))}</div>`;
 };
 
 // One provider section: the header folds it (owner 2026-12-03: "each provider collapsible"), so the chip alone answers

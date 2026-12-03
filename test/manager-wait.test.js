@@ -211,7 +211,8 @@ test('a waiter killed while holding a deferred line hands it to the next one (.d
   assert.equal(existsSync(held), false, 'the file goes once its lines are printed');
 });
 
-// ---- minimum spacing (token audit 2026-11-28 point d): a routine batch never goes out sooner than MANAGER_WAIT_MIN_S after the last delivery ----
+// ---- minimum spacing (token audit 2026-11-28 point d, extended 2026-12-03): no batch goes out sooner than MANAGER_WAIT_MIN_S after the last
+// ---- delivery, an urgent batch included (MANAGER_WAIT_URGENT_MIN_S overrides it; 0 restores an immediate urgent) ----
 test('min spacing: a routine event right after a delivery waits until MANAGER_WAIT_MIN_S has passed, then rides with what came meanwhile', async () => {
   const s = setup(); s.env.MANAGER_WAIT_WINDOW = '0.5'; s.env.MANAGER_WAIT_MIN_S = '3';
   const last = join(dirname(s.cursor), '.last-delivery');
@@ -233,8 +234,46 @@ test('min spacing: a routine event right after a delivery waits until MANAGER_WA
   assert.equal(Number(readFileSync(s.cursor, 'utf8')), readFileSync(s.events).length);
 });
 
-test('min spacing never delays an urgent event', () => {
+test('min spacing holds an urgent event too: it rides with what came meanwhile (one wake, not one per ask)', async () => {
+  const s = setup(); s.env.MANAGER_WAIT_WINDOW = '0.5'; s.env.MANAGER_WAIT_MIN_S = '3';
+  const last = join(dirname(s.cursor), '.last-delivery');
+  writeFileSync(last, String(Date.now() / 1000) + '\n');                  // delivered just now: the floor has not passed
+  writeFileSync(s.cursor, '0\n');
+  writeFileSync(s.events, quiet(1) + ev(2));                             // ev = asks: urgent
+  const p = spawn('bash', [SH], { env: s.env });
+  let out = ''; p.stdout.on('data', (d) => { out += d; });
+  const t0 = Date.now();
+  await new Promise((r) => setTimeout(r, 900)); appendFileSync(s.events, quiet(3));
+  await new Promise((r) => p.on('close', r));
+  assert.deepEqual(ids(out), ['q1', 's2', 'q3'], 'one batch, everything that arrived while the floor held');
+  assert.ok(Date.now() - t0 >= 2500, `held until the spacing passed (${Date.now() - t0} ms)`);
+});
+
+test('an urgent event is immediate when the spacing has already passed', () => {
   const s = setup(); s.env.MANAGER_WAIT_MIN_S = '30';
+  writeFileSync(join(dirname(s.cursor), '.last-delivery'), String(Date.now() / 1000 - 100) + '\n');   // last delivery 100 s ago
+  writeFileSync(s.cursor, '0\n');
+  writeFileSync(s.events, quiet(1) + ev(2));
+  const t0 = Date.now();
+  const r = run(s);
+  assert.deepEqual(ids(r.stdout), ['q1', 's2']);
+  assert.ok(Date.now() - t0 < 2500, `urgent closes after the grace (${Date.now() - t0} ms)`);
+});
+
+test('a burst of urgent events within the floor comes out of ONE wait', async () => {
+  const s = setup(); s.env.MANAGER_WAIT_WINDOW = '0.5'; s.env.MANAGER_WAIT_GRACE = '0.5'; s.env.MANAGER_WAIT_MIN_S = '3';
+  writeFileSync(join(dirname(s.cursor), '.last-delivery'), String(Date.now() / 1000) + '\n');
+  writeFileSync(s.cursor, '0\n');
+  writeFileSync(s.events, ev(1));
+  const p = spawn('bash', [SH], { env: s.env });
+  let out = ''; p.stdout.on('data', (d) => { out += d; });
+  await new Promise((r) => setTimeout(r, 900)); appendFileSync(s.events, ev(2));
+  await new Promise((r) => p.on('close', r));
+  assert.deepEqual(ids(out), ['s1', 's2'], 'the two asks share one wake');
+});
+
+test('MANAGER_WAIT_URGENT_MIN_S=0 never delays an urgent event', () => {
+  const s = setup(); s.env.MANAGER_WAIT_MIN_S = '30'; s.env.MANAGER_WAIT_URGENT_MIN_S = '0';
   writeFileSync(join(dirname(s.cursor), '.last-delivery'), String(Date.now() / 1000) + '\n');   // delivered just now
   writeFileSync(s.cursor, '0\n');
   writeFileSync(s.events, quiet(1) + ev(2));
