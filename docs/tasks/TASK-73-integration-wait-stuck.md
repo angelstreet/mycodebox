@@ -93,10 +93,11 @@ concentrate in one shape of session.
 - 14:03:14 — the lane deployed its request; the session was mid-turn, so the result was kept
   (`integration_notify`, `sent: false`, "kept for the next stop").
 - 14:04:46 onwards — every attempt is refused: *"not an agent pane: fille-char (no claude/codex/minimax process
-  running in the pane)"*. The sweep retries every 20 s (`server.js:5144`), and that path has **no attempt cap**, so it
-  loops.
-- 14:11:54 — after two timeout attempts (`pending-wakes.js:20`, `MAX_ATTEMPTS`), the first key gives up and the manager
-  is told: *"fille-char: integration result never delivered (never stopped)"* (`server.js:1372`).
+  running in the pane)"*. The sweep retries every 20 s (`server.js:5144`) and does not count an attempt, so it keeps
+  retrying: **27 refusals for this one wake, from 14:04:46 to 14:13:14**, and 4 "held" notes in between.
+- 14:11:54 — the first of its three keys gives up, after two timeout attempts (`pending-wakes.js:20`, `MAX_ATTEMPTS`),
+  and the manager is told: *"fille-char: integration result never delivered (never stopped)"* (`server.js:1372`). The
+  deployed key gives up the same way at 14:13:14.
 
 Three wakes for that session were pending at once (a returned one, the deployed one, a returned-after-deploy one).
 The session is over and cannot be resumed, so its last sentence — `STATUS: waiting: integration int-…` — is its last
@@ -123,9 +124,12 @@ got a new stop first — the new stop is the truth), and the 5 give-ups with the
 
 Defects, in order of cost:
 
-1. **A refused typing has no end on the sweep path.** `pending-wakes.js:96` `sweep` retries a wake that `canSoon`
-   cannot deliver, forever; only the timeout path counts attempts (`pending-wakes.js:69` `fire`). A pane that will
-   never accept typing therefore keeps the wake, the session and the log noise alive indefinitely.
+1. **A refused typing costs ten minutes and a pile of log lines before it gives up.** The sweep
+   (`pending-wakes.js:96`) retries a wake that `canSoon` cannot deliver every 20 s and does not count an attempt; only
+   the timeout path counts (`pending-wakes.js:69` `fire`), so the wake ends at the second timeout (5 min, then 5 min
+   more) with `gave_up` and a manager event — 27 refusals in 8.5 minutes for one wake, measured. The session learns
+   nothing either way: a pane that will never accept typing cannot be woken, and the card keeps the claim all the
+   same.
 2. **The board never re-checks a claim.** Nothing compares a session's named integration id with the lane's state to
    clear a stale sentence. The lane knows (`integration/requests.jsonl`), the card does not ask.
 3. **A one-shot session cannot be woken, by construction.** Its result can only reach the manager (which it did) and
@@ -137,7 +141,7 @@ Defects, in order of cost:
 
 | option | what it changes | cost / risk |
 |---|---|---|
-| A. Cap the sweep retries | `pending-wakes.js` `sweep` counts attempts like `fire` does, so a refusal ends in `gave_up` + the manager event instead of looping | small code change; the session still does not learn the result |
+| A. Count the sweep retries | `pending-wakes.js` `sweep` counts attempts like `fire` does, so a refusal ends at the first timeout (5 min) with `gave_up` + the manager event instead of 27 refused attempts over 8.5 min | small code change; the session still does not learn the result |
 | B. Show the lane state on the card | the status payload cross-checks the named integration ids and shows "merged / deployed at HH:MM" beside the claim, so a stale claim is visibly stale | medium: the payload needs the lane, a new field in `public/app.js`, a test |
 | C. Deliver to a one-shot session's owner instead | when the pane has no agent TUI, the result goes to the manager as "this session cannot be woken" with the branch and the sha, instead of a silent refusal | small; the manager event already exists at `server.js:1372`, it needs the branch and the outcome in the body |
 | D. Ask the session to name a lane id only when it is still running | a rule change: a session that just requested an integration should end on `running` (the lane is working) and only park on `waiting` if the lane is genuinely pending | a harness rule change; touches the STATUS vocabulary the owner owns |
