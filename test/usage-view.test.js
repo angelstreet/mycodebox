@@ -161,7 +161,7 @@ test('the page wires the tabs, the nav and the filters', () => {
   assert.match(h, /data-tab="today".*?data-tab="14d"/s);
   for (const v of ['overview', 'time', 'trend', 'sessions']) assert.match(h, new RegExp(`data-view="${v}"`));
   assert.match(h, /data-f="agent"/); assert.match(h, /data-f="project"/); assert.match(h, /data-f="q"/);
-  assert.match(h, /Langfuse/);
+  assert.doesNotMatch(h, /Langfuse/, 'langfuse link moved to the sheet header, not the page head');
   assert.match(h, /Where it goes/);
   assert.match(h, /Quality/, 'the quality row is on the overview');
 });

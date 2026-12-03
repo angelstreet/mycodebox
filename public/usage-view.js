@@ -392,8 +392,6 @@ export function pageHtml({ usage, tab = 'today', score = null, jev = null, quota
   const head = `<div class="uv-head">
     <div class="uv-tabs">${[['today', 'Today'], ['14d', '14 days']].map(([k, l]) => `<button class="uv-tab${tab === k ? ' on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>
     <div class="uv-nav">${[['overview', 'Overview'], ['time', 'Over time'], ['trend', 'Trending'], ['sessions', 'Sessions'], ['waste', 'Waste'], ['minimax', 'MiniMax']].map(([k, l]) => `<button class="uv-navb${view === k ? ' on' : ''}" data-view="${k}">${l}</button>`).join('')}</div>
-    <span class="grow"></span>
-    ${links.langfuse ? `<a class="uv-lf" href="${esc(links.langfuse)}" target="_blank" rel="noopener">Langfuse ↗</a>` : ''}
   </div>`;
 
   const filters = ['overview', 'sessions'].includes(view) ? `<div class="uv-filters">
