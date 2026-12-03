@@ -1,0 +1,59 @@
+#!/usr/bin/env node
+// Cost of the manager's wakes over a window, from $GHOSTY_STATE_DIR/manager-wakes.jsonl (suggestion 5, 2026-12-03).
+// Measures each thin-wake slice against the same baseline: run it for the days before a change and for the days after.
+//   scripts/manager-wake-stats [--since <ISO>] [--until <ISO>] [--json]
+// Default window: the last 24 hours. Times are UTC. Read-only.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+
+export function stats(wakes) {
+  const q = (xs, p) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
+  const tok = (w) => ['input', 'output', 'cache_read', 'cache_write'].reduce((n, k) => n + (w.tokens?.[k] || 0), 0);
+  const usd = wakes.map((w) => w.usd || 0), ctx = wakes.map((w) => w.ctxMax || 0);
+  const byTrigger = {};
+  for (const w of wakes) { const t = byTrigger[w.trigger || 'other'] ||= { wakes: 0, usd: 0 }; t.wakes++; t.usd += w.usd || 0; }
+  for (const t of Object.values(byTrigger)) t.usd = +t.usd.toFixed(2);
+  const total = usd.reduce((a, b) => a + b, 0);
+  return {
+    wakes: wakes.length,
+    usd: { total: +total.toFixed(2), mean: wakes.length ? +(total / wakes.length).toFixed(3) : 0, median: +q(usd, 0.5).toFixed(3) },
+    ctx: { p50: q(ctx, 0.5), p90: q(ctx, 0.9), max: ctx.length ? Math.max(...ctx) : 0 },
+    tokensPerWake: { p50: q(wakes.map(tok), 0.5) },
+    calls: { p50: q(wakes.map((w) => w.calls || 0), 0.5) },
+    nothing: wakes.filter((w) => w.nothing).length,
+    byTrigger,
+  };
+}
+
+export function readWakes(file, { since, until }) {
+  let txt = '';
+  try { txt = readFileSync(file, 'utf8'); } catch { return []; }
+  const out = [];
+  for (const line of txt.split('\n')) {
+    if (!line.trim()) continue;
+    let w; try { w = JSON.parse(line); } catch { continue; }   // a torn last line
+    if (typeof w?.start !== 'string') continue;
+    if (since && w.start < since) continue;
+    if (until && w.start >= until) continue;
+    out.push(w);
+  }
+  return out;
+}
+
+function main(argv) {
+  const arg = (n) => { const i = argv.indexOf(n); return i >= 0 ? argv[i + 1] : undefined; };
+  const iso = (v, name) => { if (v === undefined) return undefined; const d = new Date(v); if (Number.isNaN(+d)) { console.error(`manager-wake-stats: ${name} is not a date: ${v}`); process.exit(2); } return d.toISOString(); };
+  const since = iso(arg('--since'), '--since') ?? new Date(Date.now() - 86_400_000).toISOString();
+  const until = iso(arg('--until'), '--until');
+  const dir = process.env.GHOSTY_STATE_DIR || join(homedir(), '.local/state/ghosty');
+  const s = stats(readWakes(join(dir, 'manager-wakes.jsonl'), { since, until }));
+  if (argv.includes('--json')) { console.log(JSON.stringify({ since, until: until ?? null, ...s })); return; }
+  const k = (n) => `${Math.round(n / 1000)}k`;
+  console.log(`window ${since} to ${until ?? 'now'} (UTC)`);
+  console.log(`wakes ${s.wakes} (${s.nothing} did nothing) · $ total ${s.usd.total}, per wake median ${s.usd.median} mean ${s.usd.mean}`);
+  console.log(`context p50 ${k(s.ctx.p50)} p90 ${k(s.ctx.p90)} max ${k(s.ctx.max)} · tokens per wake p50 ${k(s.tokensPerWake.p50)} · calls p50 ${s.calls.p50}`);
+  for (const [t, v] of Object.entries(s.byTrigger).sort((a, b) => b[1].usd - a[1].usd)) console.log(`  ${t}: ${v.wakes} wakes, $${v.usd}`);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) main(process.argv.slice(2));
