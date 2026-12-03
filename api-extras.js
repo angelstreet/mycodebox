@@ -231,13 +231,72 @@ export function footerModelOf(lines) {
 // so a test can read it without server.js's listen-on-import binding the live port (test/send-guard.test.js).
 export function footerInfo(lines) {
   const foot = lines.slice(-12).join('\n');
-  let contextLeft = null, model = null;
+  let contextLeft = null, model = null, strict = null;
   let m = foot.match(/Context (\d+)% left/i) || foot.match(/(\d+)%\s+context left/i) || foot.match(/Context left until auto-compact:\s*(\d+)%/i) || foot.match(/auto-compact[^\n]*?(\d+)%/i);
   if (m) contextLeft = Number(m[1]);
   const own = footerModelOf(lines);   // Claude Code's own footer line, found even when subagent lines push it out of the last 12
-  m = own ? [own, own] : foot.match(/✦\s*([A-Za-z][\w.-]*)/) || foot.match(/\b(gpt-[\w.-]+)/i) || foot.match(/\b((?:opus|sonnet|haiku|fable)(?:[ -]\d+(?:[.-]\d+)?)?)/i) || foot.match(/\b([a-z][a-z0-9-]*\/(?:[a-z0-9]+(?:[-._+/][a-z0-9]+)*)(?::free)?)\b/i);
+  const mcode = foot.match(/✦\s*((?:M\d[\w.-]*|minimax[\w.-]*))/i);
+  const gpt = foot.match(/\b(gpt-[\w.-]+)/i);
+  const fam = foot.match(/\b((?:opus|sonnet|haiku|fable)(?:[ -]\d+(?:[.-]\d+)?)?)/i);
+  const vendor = foot.match(/\b([a-z][a-z0-9-]*\/(?:[a-z0-9]+(?:[-._+/][a-z0-9]+)*)(?::free)?)\b/i);
+  m = own ? [own, own] : mcode || gpt || fam || vendor;
   if (m) model = m[1].includes('/') ? m[1] : m[1].replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/-/g, ' ');
-  return { contextLeft, model };
+  // `strict` is the model when the footer names one for sure. The loose `model` above is not always a model: it once read
+  // "home/<user>" out of a path and the session list showed a user name where the model belongs (owner 2026-12-03).
+  if (own) strict = own;
+  else if (mcode) strict = mcode[1];
+  else if (gpt) strict = gpt[1];
+  else if (fam) strict = fam[1];
+  else if (vendor && /\d/.test(vendor[1]) && !isPathLikeModel(vendor[1])) strict = vendor[1];   // a vendor id with a version in it ("opencode/glm-5.3")
+  return { contextLeft, model, strict };
+}
+
+// A model id is never a path: a pane's "home/<user>" was read as one and the list showed the user name (owner 2026-12-03).
+const PATH_SEGMENTS = /^(?:home|users|var|usr|etc|tmp|opt|root|mnt|srv|proc|sys|dev|run|media|private|volumes|workspace|workspaces|projects|project|repos|repo|src|lib|bin|doc|docs|data|code)$/i;
+export function isPathLikeModel(s) {
+  const v = String(s || '').trim();
+  if (!v) return true;
+  if (v.startsWith('/') || v.startsWith('./') || v.startsWith('../') || v.startsWith('~')) return true;
+  return PATH_SEGMENTS.test(v.split('/')[0]);
+}
+
+// The model an agent was started with: Claude Code takes "--model x", the other CLIs "-m x". Null when it was started
+// without one (the CLI then uses its own default). The command line of a session carries its prompt after the flags, so
+// only the first flags count: a prompt that mentions "--model" is not a launch flag.
+const MODEL_FLAG_RE = /^(?:--model|-m)(?:=(.*))?$/;
+export function modelOfArgs(argline) {
+  if (!argline) return null;
+  const toks = String(argline).split(/\s+/).filter(Boolean).slice(0, 24);
+  for (let i = 0; i < toks.length; i++) {
+    const m = MODEL_FLAG_RE.exec(toks[i]);
+    if (!m) continue;
+    const v = m[1] !== undefined ? m[1] : toks[i + 1];
+    if (!v || v.startsWith('-')) return null;
+    const clean = v.replace(/^["']|["']$/g, '');
+    if (!/^[A-Za-z0-9][\w.:+@/-]*$/.test(clean)) return null;
+    // A plain family word ("sonnet") is a model only where a launch flag sits: further down the command line it is a
+    // word of the prompt, not the model of the session.
+    if (/^[A-Za-z]+$/.test(clean) && i > 3) return null;
+    return clean;
+  }
+  return null;
+}
+
+// The model a session runs (owner 2026-12-03: the session list shows the model in use). What the agent was started with is
+// the truth ("--model MiniMax-M3", "-m gpt-6.1-sol"); Claude Code's own footer names the same model in a friendlier way
+// ("sonnet" -> "Sonnet 5.5"), so that wins for a family name. A loose footer guess is never used: it can be a path.
+export function sessionModelOf({ args, footerModel } = {}) {
+  const launched = modelOfArgs(args);
+  if (launched) {
+    if (/^(?:opus|sonnet|haiku|fable)$/i.test(launched)) {
+      const fam = String(footerModel || '').trim();
+      if (/^(?:opus|sonnet|haiku|fable)\b/i.test(fam)) return fam;
+      return launched[0].toUpperCase() + launched.slice(1);
+    }
+    return launched;
+  }
+  const guess = String(footerModel || '').trim();
+  return guess && !isPathLikeModel(guess) ? guess : null;
 }
 
 export function opencodeModelOfArgs(argline) {

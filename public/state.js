@@ -112,13 +112,19 @@ export function managerReasonOf(status) {
   return a ? `for the manager, not for you: ${a}` : '';
 }
 
-// The badge of a row in the left list: the model the session runs, not the word "claude" (owner 2026-12-03: with the unified
-// seats every session runs Claude Code, so the CLI name says nothing). A pane still on its own CLI (a legacy Codex, MiniMax
-// or OpenCode one) keeps the CLI name, and so does a Claude session whose model is not known yet.
-export function listBadgeLabel(agent, model, agentLabel, max = 12) {
+// The badge of a row in the left list: the model the session runs, not the CLI name (owner 2026-12-03: with the unified seats
+// every session runs Claude Code, so the word "claude" says nothing). A value that looks like a path is never a model (it
+// once read "home/<user>" and the list showed the user name), and a session whose model is unknown keeps its CLI name.
+// The path rule mirrors isPathLikeModel in api-extras.js (the server side keeps the same guard).
+const PATH_SEGMENTS = /^(?:home|users|var|usr|etc|tmp|opt|root|mnt|srv|proc|sys|dev|run|media|private|volumes|workspace|workspaces|projects|project|repos|repo|src|lib|bin|doc|docs|data|code)$/i;
+function pathLikeModel(v) {
+  if (v.startsWith('/') || v.startsWith('./') || v.startsWith('../') || v.startsWith('~')) return true;
+  return PATH_SEGMENTS.test(v.split('/')[0]);
+}
+export function listBadgeLabel(model, agentLabel, max = 12) {
   const m = String(model || '').trim();
-  if (agent !== 'claude' || !m) return agentLabel || '';
-  const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;   // "minimax/MiniMax-M3" reads as "MiniMax-M3"
+  if (!m || pathLikeModel(m)) return agentLabel || '';
+  const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m.replace(/^claude-/, '');   // "minimax/MiniMax-M3" reads as "MiniMax-M3"
   return bare.length > max ? `${bare.slice(0, max - 1)}…` : bare;
 }
 

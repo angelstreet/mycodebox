@@ -367,11 +367,11 @@ function agentBadgeHtml(name, { model = true } = {}) {
 }
 // The left list's badge shows the model the session runs, not the CLI (owner 2026-12-03: with the unified seats every session
 // runs Claude Code, so the word "claude" says nothing). The provider's colour stays; the tooltip names the model, the CLI and the
-// account. A pane still on its own CLI (a legacy Codex, MiniMax or OpenCode one) keeps the CLI name.
+// account. A session whose model is not known yet keeps its CLI name.
 function sideBadgeHtml(name) {
   const a = agentOf(name);
   const st = state.status[name] || {};
-  const label = listBadgeLabel(a, st.model, AGENT_LABEL[a] || a);
+  const label = listBadgeLabel(st.model, AGENT_LABEL[a] || a);
   const acctTip = acctLabelOf(name);
   const tip = [st.model, a, acctTip && `account: ${acctTip}`].filter(Boolean).join('\n');
   return `<span class="agent ${a}"${tip ? ` title="${escapeHtml(tip)}"` : ''}>${escapeHtml(label)}</span>${reporterMarkHtml(name)}`;
