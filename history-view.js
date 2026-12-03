@@ -4,12 +4,13 @@
 // ledger is read incrementally (no day cap).
 // active_ms = sum of the gaps between consecutive turns of the instance, each gap capped at ACTIVE_GAP_CAP_MS (5 min),
 // so idle waiting does not count. Unknown stays null: no turns -> tokens/cost null; any unpriced turn -> cost null.
-// Round 6b: history began with PR #4, the ledger long before. A first-seen instance (started_by unknown) starts at its
-// label's earliest ledger turn after the previous instance of that name and after its tmux session was created
-// (start_source 'ledger'), and every turn no instance covers becomes an ended row (source 'ledger', start/end =
-// first/last turn; split on 6 h idle gaps and at instance starts), so the view covers the whole ledger. Derived at
-// read time: the history file is never rewritten.
+// Round 6b: history began with PR #4, the ledger long before. A first-seen instance (started_by UNOWNED_STARTED_BY:
+// the manager adopted it, no opener recorded) starts at its label's earliest ledger turn after the previous instance
+// of that name and after its tmux session was created (start_source 'ledger'), and every turn no instance covers
+// becomes an ended row (source 'ledger', start/end = first/last turn; split on 6 h idle gaps and at instance starts),
+// so the view covers the whole ledger. Derived at read time: the history file is never rewritten.
 import { promises as fsp } from 'node:fs';
+import { UNOWNED_STARTED_BY } from './session-history.js';
 
 export const ACTIVE_GAP_CAP_MS = 5 * 60000;
 const SUBSCRIPTION = new Set(['minimax', 'mcode']);   // flat-rate plans: per-token cost is not meaningful
@@ -89,7 +90,7 @@ export function withLedger(instances, led) {
     // Backfill each first-seen instance down to the earliest turn after the previous instance of the name and after
     // its tmux session was created.
     own.forEach((inst, k) => {
-      if (inst.started_by !== 'unknown') return;
+      if (inst.started_by !== UNOWNED_STARTED_BY) return;
       const prevEnd = k > 0 ? (own[k - 1].end ?? Infinity) : -Infinity;
       const floor = inst.tmux_created ? Math.max(prevEnd, inst.tmux_created * 1000 - TMUX_SLACK_MS) : prevEnd;
       const first = rows.find((r) => r.ts >= floor && r.ts < inst.start);
@@ -102,7 +103,7 @@ export function withLedger(instances, led) {
     const flush = () => {
       if (!group.length) return;
       const agents = new Map(); for (const r of group) if (r.agent) agents.set(r.agent, (agents.get(r.agent) || 0) + 1);
-      out.push({ name: label, provider: [...agents.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null, model: null, started_by: 'unknown',
+      out.push({ name: label, provider: [...agents.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null, model: null, started_by: UNOWNED_STARTED_BY,
         cwd: group.at(-1).cwd, prompt_ref: null, handover_ref: null, remote_control_url: null, start: group[0].ts, end: group.at(-1).ts,
         win_end: group.at(-1).ts + 1, end_reason: null, source: 'ledger' });
       group = [];

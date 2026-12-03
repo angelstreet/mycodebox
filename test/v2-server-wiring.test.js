@@ -348,21 +348,21 @@ test('integrate hook: an unreachable remote is a note (no effect recorded, bound
   assert.equal(effects.length, before, 'no effect recorded for an unreachable remote');
 });
 
-test('session history: dashboard create/kill, unknown tick start, v2 runs, cbsession endpoint (loopback + token), GET /api/history', { timeout: 60_000 }, async () => {
+test('session history: dashboard create/kill, manager tick start, v2 runs, cbsession endpoint (loopback + token), GET /api/history', { timeout: 60_000 }, async () => {
   const w = world();
   const s = await boot(w);
   const histFile = path.join(w.state, 'session-history.jsonl');
   const recs = () => (fs.existsSync(histFile) ? fs.readFileSync(histFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   try {
-    // The tick records the fixture tmux session first seen as 'unknown'.
-    await until(() => recs().some((r) => r.name === 'wiring-fixture' && r.started_by === 'unknown'), 15_000, () => s.log());
+    // The tick records the fixture tmux session first seen as the manager's (no opener).
+    await until(() => recs().some((r) => r.name === 'wiring-fixture' && r.started_by === 'manager'), 15_000, () => s.log());
     // Dashboard create (agent bash = no command) and kill.
     const c = await s.api('POST', '/api/sessions', { name: 'hist-dash', agent: 'bash', cwd: path.join(w.base, 'home') });
     assert.equal(c.status, 200, JSON.stringify(c.body));
-    // A tick may see the new tmux session first and log an 'unknown' start; the folder enriches it in place (session-history.js).
+    // A tick may see the new tmux session first and log a provisional start; the folder enriches it in place (session-history.js).
     const st = recs().find((r) => r.name === 'hist-dash' && r.started_by === 'dashboard');
     assert.deepEqual([st.kind, st.started_by, st.provider, st.cwd, st.schema_version], ['session.started', 'dashboard', 'bash', fs.realpathSync(path.join(w.base, 'home')), 1]);
-    await sleep(2500);   // ticks must not add an 'unknown' start for it after the dashboard start
+    await sleep(2500);   // ticks must not add a provisional start for it after the dashboard start
     const starts = recs().filter((r) => r.name === 'hist-dash' && r.kind === 'session.started');
     assert.equal(starts.filter((r) => r.started_by === 'dashboard').length, 1);
     assert.equal(starts.slice(starts.findIndex((r) => r.started_by === 'dashboard') + 1).length, 0, JSON.stringify(starts));

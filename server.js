@@ -323,7 +323,9 @@ const CONCURRENCY = 6;
 
 let listOk = true;   // false after a tmux error other than "no server running" (an empty list is then not trusted)
 async function listSessions() {
-  const fmt = '#{session_name}|#{session_attached}|#{session_activity}|#{session_windows}|#{session_created}';
+  // @ghosty_parent is the opener (a session name, or 'owner'/'cbsession') set at creation by cbsession and the dashboard;
+  // the tick reads it so a session the harness did not see created is attributed to its opener, never 'unknown'.
+  const fmt = '#{session_name}|#{session_attached}|#{session_activity}|#{session_windows}|#{session_created}|#{@ghosty_parent}';
   let raw = '';
   try {
     ({ stdout: raw } = await exec(TMUX, ['list-sessions', '-F', fmt]));
@@ -337,12 +339,13 @@ async function listSessions() {
   listOk = true;
   const now = Math.floor(Date.now() / 1000);
   const sessions = raw.trim().split('\n').filter(Boolean).map((line) => {
-    const [name, attached, activity, windows, created] = line.split('|');
+    const [name, attached, activity, windows, created, parent] = line.split('|');
     return {
       name,
       attached: Number(attached) > 0,
       windows: Number(windows) || 1,
       created: Number(created) || null,
+      parent: parent || null,
       lastActivitySec: Math.max(0, now - Number(activity)),
     };
   });
@@ -1233,8 +1236,25 @@ const askGuardSeen = new Map();   // manager session -> reply hash already check
 const sessionMeta = createSessionMeta({ file: join(STATE_DIR, 'sessions.json') });
 const history = createSessionHistory({ file: join(STATE_DIR, 'session-history.jsonl'), missMs: 2 * Number(process.env.TICK_MS || 1000) });   // start/end log of sessions; open instances are rebuilt from the file at boot
 const historyView = createHistoryView({ history, ledgerFile: join(STATE_DIR, 'usage-ledger.jsonl') });
-const historyStarting = new Set();   // names being created right now: the tick must not record them as 'unknown'
+const historyStarting = new Set();   // names being created right now: the tick must not record their opener itself
 const historyLog = (rec) => history.append(rec).catch((e) => console.error('[history]', e.message));   // history never breaks a session action
+// A session opened outside the harness (raw `tmux new-session`, so no @ghosty_parent) is the manager's: the owner asked
+// that it never read 'unknown' and that the opener close it (owner 2026-12-03). Flag the manager once per instance.
+const unownedFlagged = new Map();   // name -> tmux_created of the flagged instance (pruned when the session ends)
+function flagUnownedSession(name) {
+  const inst = history.openOf(name);
+  const tag = inst?.tmux_created ?? inst?.start ?? null;
+  if (unownedFlagged.get(name) === tag) return;
+  unownedFlagged.set(name, tag);
+  try { sessionMeta.setStartedBy(name, 'manager'); } catch (e) { console.error('[unowned] setStartedBy', e.message); }   // the manager's close passes the delete guard (by=manager === startedBy)
+  managerEvents.record({
+    key: `unowned:${name}:${tag}`,
+    title: `${name} was opened outside the harness (no opener recorded)`,
+    body: `The session ${name} was not started by cbsession or the dashboard, so no opener is recorded. It is the manager's: find who opened it (the agent that ran raw \`tmux new-session\`), and close it with DELETE /api/sessions/${name}?confirm=${name} with by "manager" once it is done. A session is closed by the one that opened it.`,
+    url: `/?s=${encodeURIComponent(name)}`,
+    priority: 'default',
+  }).catch((e) => console.error('[unowned]', e.message));
+}
 const layoutStore = createLayoutStore({ file: join(STATE_DIR, 'layout.json') });   // order / pins / groups of the session list
 const sendQueue = createSendQueue({ file: join(STATE_DIR, 'send-queue.json') });   // when:'idle' sends parked while a session is busy (send-queue.js)
 const draftHold = createDraftHold({ hasDraft: boxHasText, queue: sendQueue, log: (e) => logEvent(e), personOnly: (s, send) => personOnlyNow(s, send) });
@@ -2839,7 +2859,12 @@ async function pollOnce() {
   if (listOk) leaseTracker.observe(new Map(sessions.map((x) => [x.name, x.created]))).catch((e) => console.error('[lease] sessionGone', e.message));   // central: a vanished tmux session loses its leases
   if (listOk) {   // never judge sessions gone from a failed tmux listing
     const createdOf = new Map(sessions.map((x) => [x.name, x.created]));
-    history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null }])), { skip: historyStarting })
+    const parentOf = new Map(sessions.map((x) => [x.name, x.parent ?? null]));
+    history.sync(new Map(Object.entries(status).map(([k, v]) => [k, { provider: v.agent ?? null, model: v.model ?? null, cwd: v.cwd ?? null, created: createdOf.get(k) ?? null, parent: parentOf.get(k) ?? null }])), { skip: historyStarting })
+      .then((r) => {
+        for (const [n] of unownedFlagged) if (!history.openOf(n)) unownedFlagged.delete(n);   // forget instances that ended
+        for (const name of r?.adopted ?? []) flagUnownedSession(name);
+      })
       .catch((e) => console.error('[history] sync', e.message));
   }
   const claudeIdx = await claudeIndex.get();
@@ -3113,6 +3138,7 @@ async function createSession({ name, agent, cwd, priority, model, prompt, handov
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, '-l', '--', cmd]);
     await exec(TMUX, ['send-keys', '-t', `=${real}:`, 'Enter']);
   }
+  try { await exec(TMUX, ['set-option', '-t', `=${real}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'manager' */ }   // the opener the tick reads (a dashboard start is the owner)
   const createdAt = await tmuxCreated(real);
   await historyLog({ kind: 'session.started', name: real, provider: agent, model: chosen ?? null, cwd: dir, started_by: 'dashboard', prompt_ref: promptFile ?? prompt ?? null, handover_ref: handover ?? null, tmux_created: createdAt });
   reopenFinal(real, 'dashboard', 'a new session took the name');
@@ -3337,6 +3363,12 @@ async function resumeSession(name, { claudeAccount, model, effort } = {}) {
       sessionMeta.reset(n);
       sessionMeta.sync([n]);
       if (r.priority) sessionMeta.set(n, { priority: r.priority });
+      // A resume keeps the opener (owner 2026-12-03): without it the tick would flag the session as the manager's.
+      try {
+        const prev = history.instances().filter((i) => i.name === n).at(-1);
+        const opener = prev?.parent ?? (prev?.started_by === 'dashboard' ? 'owner' : null);
+        if (opener) await exec(TMUX, ['set-option', '-t', `=${n}`, '@ghosty_parent', opener]);
+      } catch { /* best effort: the tick falls back to the manager */ }
     },
   });
    latest = null;
@@ -4336,6 +4368,7 @@ async function handleHttp(req, res) {
         const name = `login-${m[1]}`.slice(0, 40).replace(/[.:]/g, '_');
         if (await sessionExists(name)) return json(res, 200, { ok: true, name, existing: true });
         await exec(TMUX, ['new-session', '-d', '-s', name, '-c', HOME, '-x', '120', '-y', '40']);
+        try { await exec(TMUX, ['set-option', '-t', `=${name}`, '@ghosty_parent', 'owner']); } catch { /* the tick falls back to 'manager' */ }   // an owner helper, not an unowned session
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, '-l', '--', claudeAccounts.commandFor('claude', m[1])]);
         await exec(TMUX, ['send-keys', '-t', `=${name}:`, 'Enter']);
         sessionMeta.reset(name); sessionMeta.sync([name]);

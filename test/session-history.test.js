@@ -48,18 +48,24 @@ test('byCwd is null when two instances overlap in one directory', () => {
   assert.equal(createSessionHistory({ file: f }).byCwd('/w/a', 5), null);
 });
 
-test('an unknown instance is enriched by the real start, keeping the earlier start time', () => {
-  const l = fold([start('a', 100, { started_by: 'unknown' }), start('a', 160, { started_by: 'cbsession', model: 'haiku', prompt_ref: '/p.md' })]);
+test('a legacy unknown record reads as the manager, never as unknown (owner 2026-12-03)', () => {
+  const l = fold([start('a', 100, { started_by: 'unknown' })]);
+  assert.equal(l[0].started_by, 'manager');
+});
+
+test('a provisional instance is enriched by the real start, keeping the earlier start time', () => {
+  const l = fold([start('a', 100, { started_by: 'manager' }), start('a', 160, { started_by: 'cbsession', model: 'haiku', prompt_ref: '/p.md' })]);
   assert.equal(l.length, 1);
   assert.deepEqual([l[0].start, l[0].started_by, l[0].model, l[0].prompt_ref], [100, 'cbsession', 'haiku', '/p.md']);
 });
 
-test('sync: starts unseen live sessions as unknown; ends after >= missMs of wall clock; idempotent across restarts', async () => {
+test('sync: starts unseen live sessions as manager (never unknown); ends after >= missMs of wall clock; idempotent across restarts', async () => {
   const f = tmp(); let t = 5000; let h = createSessionHistory({ file: f, now: () => t, missMs: 2000 });
   const live = new Map([['a', { provider: 'claude', model: 'm', cwd: '/w', created: 100 }]]);
-  await h.sync(live); await h.sync(live);
+  const r = await h.sync(live); await h.sync(live);
   assert.equal(h.instances().length, 1);
-  assert.equal(h.instances()[0].started_by, 'unknown');
+  assert.equal(h.instances()[0].started_by, 'manager');   // never 'unknown' (owner 2026-12-03)
+  assert.deepEqual(r.adopted, ['a']);   // the manager is told to own it
   h = createSessionHistory({ file: f, now: () => t, missMs: 2000 });   // restart: rebuilt from the file
   await h.sync(live);
   assert.equal(h.instances().length, 1);
@@ -72,6 +78,16 @@ test('sync: starts unseen live sessions as unknown; ends after >= missMs of wall
   await h.append(start('run1', 1, { started_by: 'v2' }));
   t += 9000; await h.sync(new Map()); t += 9000; await h.sync(new Map());
   assert.equal(h.openOf('run1').name, 'run1', 'v2 runs are not tmux sessions');
+});
+
+test('sync: the opener on the tmux option (@ghosty_parent) becomes the cbsession parent, not a manager adoption', async () => {
+  const h = createSessionHistory({ file: tmp() });
+  const r = await h.sync(new Map([['child', { provider: 'claude', cwd: '/w', created: 10, parent: 'opener' }]]));
+  assert.deepEqual([h.instances()[0].started_by, h.instances()[0].parent, r.adopted], ['cbsession', 'opener', []]);
+  // a self-referential or invalid opener is ignored: the session falls back to the manager and is adopted
+  const h2 = createSessionHistory({ file: tmp() });
+  const r2 = await h2.sync(new Map([['self', { created: 11, parent: 'self' }]]));
+  assert.deepEqual([h2.instances()[0].started_by, h2.instances()[0].parent ?? null, r2.adopted], ['manager', null, ['self']]);
 });
 
 test('sync: a reused name (different tmux session_created) starts a new instance', async () => {
@@ -124,8 +140,8 @@ test('readOnly mode follows appends and rewrites made by another process; it ref
 });
 
 // 2026-11-30: the tick lists tmux, then reads panes for a while; a kill in between left the list stale, and the sync added a
-// second, dead 'unknown' session (v2-server-wiring failed on it under load)
-test('a listing taken before a kill does not bring the killed session back as unknown', async () => {
+// second, dead provisional session (v2-server-wiring failed on it under load)
+test('a listing taken before a kill does not bring the killed session back as provisional', async () => {
   const h = createSessionHistory({ file: tmp() });
   const listed = new Map([['gone', { provider: 'bash', model: null, cwd: '/x', created: 100 }]]);
   await h.append({ kind: 'session.started', name: 'gone', provider: 'bash', cwd: '/x', started_by: 'dashboard', tmux_created: 100 });

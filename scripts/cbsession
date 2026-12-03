@@ -343,6 +343,8 @@ GOAL_RULE
   else printf '\n%s\n' '**No workers** (owner 2026-11-13): do all the work yourself. Do not start workers (cbsession, other sessions, V2 tasks) or hand work to peers unless this brief or the owner says "workers: allowed".'; fi
   # Shared pages (owner 2026-11-28): Artifacts and Claude Docs are private to one of three Claude accounts; the dashboard serves pages to the owner
   printf '\n%s\n' '**Pages for the owner** (owner 2026-11-28): publish any page, mockup or report with `page publish <file.html|file.md|folder>` and give the URL it prints (stable: publish again to update it; list at /p/). Never a claude.ai Artifact or a Claude Doc: they are private to one of our three Claude accounts.'
+  # Opener = closer (owner 2026-12-03): a session is closed by the one that opened it, and the opener is recorded only via cbsession/the dashboard.
+  printf '\n%s\n' '**A session is closed by the one that opened it** (owner 2026-12-03): anything you open you close once it is done. Open sessions only with `cbsession` or the dashboard, never raw `tmux new-session`: only those record the opener, and a session the harness did not see opened is flagged to the manager as its own. If you leave a session open, say why in your `STATUS:` line.'
 } >> "$P"
 # A brief whose "Done when" line bundles numbered parts: said to whoever starts it, and to the session itself (goal-check.js bundleWarning)
 if command -v node >/dev/null; then
@@ -450,6 +452,9 @@ if [ -n "${MRULE:-}" ]; then
   printf '{"session":"%s","by":"%s","at":"%s","note":"cbsession"}\n' "$NAME" "$(tr -cd 'A-Za-z0-9_.-' <<<"$STARTED_BY")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$SD/manager-children.jsonl"
 fi
 tmux new-session -d -s "$NAME" -c "$DIR" -x 160 -y 45 "bash $(q "$L"); exec bash -l"
+# Record the opener on the tmux session itself (owner 2026-12-03): the tick reads @ghosty_parent if the history report
+# below is late or lost, so a session started here is never attributed to 'unknown'. Raw `tmux new-session` sets nothing.
+tmux set-option -t "=$NAME" @ghosty_parent "$STARTED_BY" 2>/dev/null || true
 # Claude: accept the folder-trust dialog if it appears (the selected option differs by version), then wait for Remote Control.
 for i in $(seq 1 30); do
   sleep 2; S=$(tmux capture-pane -p -t "=$NAME:" 2>/dev/null || true)

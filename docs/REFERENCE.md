@@ -1981,14 +1981,17 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
   and per session `today`, `days`, `activeHours` for the usage view.
 - **Session history** (`session-history.js`, `history-view.js`): `$GHOSTY_STATE_DIR/session-history.jsonl`, append-only,
   one JSON object per line, `schema_version: 1`; a torn or invalid last line is skipped on read.
-  `{kind:'session.started', name, provider, model|null, cwd, started_by:'dashboard'|'cbsession'|'v2'|'manager'|'unknown', parent? (the starting session's name),
+  `{kind:'session.started', name, provider, model|null, cwd, started_by:'dashboard'|'cbsession'|'v2'|'manager', parent? (the opener's name),
   prompt_ref, handover_ref, remote_control_url?, ts}` and `{kind:'session.ended', name, ts, reason:'killed'|'exited'|'vanished'}`.
   `prompt_ref` is a file path or at most 200 sanitized characters of prompt text. A session instance is a start plus the
-  next end for the same name (names are reused). Writers: dashboard create/kill, the tick (a live tmux session with no
-  open instance becomes `unknown`, ts = first seen; one gone for 2 consecutive ticks ends as `vanished`; rebuilt from the
-  file at boot; a tmux session (same name and creation time) already ended as `killed` is not added again: the tick's
+  next end for the same name (names are reused). There is no `started_by:'unknown'` (owner 2026-12-03: "we should never
+  have unknown"): a session the harness did not see created is attributed to the opener read from the tmux option
+  `@ghosty_parent` (`started_by:'cbsession'`, parent = that name) or, when that is missing, to the manager
+  (`started_by:'manager'`, `manager-owned.js` adopts it, server flags it once as `unowned:<name>:<instance>`). Writers: dashboard
+  create/kill (sets `@ghosty_parent=owner`), the tick (a live tmux session with no open instance starts as above, ts = first seen; one gone for 2
+  consecutive ticks ends as `vanished`; rebuilt from the file at boot; a tmux session (same name and creation time) already ended as `killed` is not added again: the tick's
   listing is older than a kill made while it ran, 2026-11-30), V2 developer/reviewer runs (name = run id, `v2`, ended `exited`), and `scripts/cbsession`
-  via `POST /api/history/started` (loopback + `x-ghosty-reporter-token`; an `unknown` instance is enriched in place).
+  via `POST /api/history/started` (loopback + `x-ghosty-reporter-token`; sets `@ghosty_parent=<opener>` on the tmux session; a provisional instance is enriched in place).
   `GET /api/history?offset=&limit=&provider=&model=&started_by=&from=&to=&status=running|ended` (newest first, limit
   default 50, max 200; from/to filter the start time, ms or ISO) returns `{ok,total,offset,limit,sessions:[{name, provider,
   model, started_by, cwd, prompt_ref, handover_ref, remote_control_url, start, end (null = running), elapsed_ms, active_ms,
@@ -1998,10 +2001,10 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
   (cached by size+mtime), no day cap. `active_ms` = sum of gaps between consecutive turns, each gap capped at 5 minutes.
   Unknown stays `null`: no turns -> `tokens`, `active_ms`, `cost_usd` null; any unpriced turn -> `cost_usd` null;
   subscription providers (MiniMax) -> `billing:'subscription'`, cost null.
-  Round 6b, derived at read time (the history file is never rewritten): a first-seen instance (`started_by:'unknown'`)
+  Round 6b, derived at read time (the history file is never rewritten): a first-seen instance (`started_by:'manager'`, no opener)
   starts at its label's earliest ledger turn after the previous instance of that name and after its tmux session was
   created (`start_source:'ledger'`, `recorded_start` = when it was first seen; the detail route accepts either start),
-  and every turn of a label that no instance covers forms ended rows (`source:'ledger'`, `started_by:'unknown'`,
+  and every turn of a label that no instance covers forms ended rows (`source:'ledger'`, `started_by:'manager'`,
   start/end = first/last turn, provider = most frequent agent), split on 6 h idle gaps and at instance starts. Turns
   of V2 runs (joined by cwd, or by the run's own name as label) are counted only in the run. The joined list is cached per ledger generation and history
   state. The tailer rewrites the ledger at start through a temp file + rename.
@@ -3930,7 +3933,7 @@ i need to answer it has to come from your session". And: "it is your session if 
 started answer to the manager". Owner-started sessions behave as before.
 
 - **Who** (`manager-owned.js`): the recorded starter is a manager session (`managerSessions`) or `manager-agent`; a session one of those started is the
-  manager's only once its own starter is gone (2026-11-30, previous section). With no recorded starter (`unknown`, `cbsession`) a line in `manager-children.jsonl` counts, unless it is more than a day older than
+  manager's only once its own starter is gone (2026-11-30, previous section). A session the harness did not see opened reads `started_by:'manager'`, so it is the manager's too (owner 2026-12-03: never `unknown`; the opener, when it exists, is the `@ghosty_parent` tmux option). With no recorded starter (`unknown` legacy, `cbsession`) a line in `manager-children.jsonl` counts, unless it is more than a day older than
   the running instance (a reused name). `cbsession` writes that line before it creates the tmux session, because its start report arrives only once the
   agent is up (a startup prompt in between was queued for the owner, 2026-11-26). `dashboard`, `owner` and `v2` starts are never the manager's. A starter that is a session name is stored in
   `session-history.jsonl` as `parent` (`started_by: "cbsession"`); before this, `POST /api/history/started` refused it and nothing was recorded.
