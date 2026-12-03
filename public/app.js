@@ -5875,7 +5875,7 @@ function openNewSession() {
   let dirs, nameTouched = false;   // dirs: undefined = loading, null = unavailable
   const priority = DEFAULT_PRIORITY;
   let cloud = last.cloud === true;   // cloud switch (owner 2026-11-30): a Claude session in an Anthropic cloud VM instead of a card here
-  let freeOnly = false;   // model list: all models until the free box is ticked (then only free ones)
+  let freeOnly = false;   // model list: paid models until the free box is ticked (then only free ones)
   let draft = {};
   try { draft = JSON.parse(lsGet(LS_NEW_DRAFT, '{}')) || {}; } catch { /* none */ }
   // an unfinished draft survives a mistaken close: restore the last incomplete create
@@ -5893,7 +5893,7 @@ function openNewSession() {
         </div>
       <label class="nsmodellabel" for="nsModel">model</label>
       <select class="nsmodel" id="nsModel" aria-label="Model"></select>
-      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free models only</label>
+      <label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free</label>
       <label class="nscloud" id="nsCloud" title="Run in an Anthropic cloud VM: code only, it pushes a claude/ branch"><input type="checkbox" id="nsCloudBox">cloud</label>
       <div class="ucombo nsproj"><button type="button" class="ucb" id="nsProj" aria-label="Choose a project"><span class="ucl">choose a project…</span></button>
         <div class="ucpanel hidden" id="nsPanel"><input class="ucs" id="nsSearch" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="search projects or type a path…"><div class="uclist" id="nsDirs"><div class="sheet-empty">loading…</div></div></div></div>
@@ -5933,9 +5933,9 @@ function openNewSession() {
     const modelOf = (a, list) => { const c = catalog[a] || { models: [] }; const l = list || c.models; return l.includes(models[a]) ? models[a] : (c.default && l.includes(c.default) ? c.default : l[0] || null); };
     // Keep the provider/model id visible in the native select; free entries are explicitly marked for quick scanning.
     const modelLabel = (m) => m.endsWith(':free') ? `${m.slice(0, -5)} (free)` : m;
-    const currentModels = () => {   // ticked: free models for either OpenCode or OpenRouter; unticked: the full catalog
+    const currentModels = () => {   // ticked: free models; unticked: paid models, for either OpenCode or OpenRouter
       const c = catalog[agent] || { models: [] };
-      return freeOnly && (agent === 'opencode' || agent === 'openrouter') ? c.models.filter((m) => m.endsWith(':free')) : c.models;
+      return (agent === 'opencode' || agent === 'openrouter') ? c.models.filter((m) => m.endsWith(':free') === freeOnly) : c.models;
     };
     const drawModels = () => {
       const list = currentModels();

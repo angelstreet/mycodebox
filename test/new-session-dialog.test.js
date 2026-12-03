@@ -1,18 +1,18 @@
-// The New session dialog's free-model filter: it starts off and applies to both OpenCode and OpenRouter.
+// The New session dialog's free/paid toggle: it starts off on paid models and applies to both OpenCode and OpenRouter.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 
-test('the free filter starts unticked', () => {
-  assert.match(app, /<label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free models only<\/label>/);
+test('the free box reads "free" and starts unticked', () => {
+  assert.match(app, /<label class="nsfree" id="nsFree"><input type="checkbox" id="nsFreeBox"> free<\/label>/);
   assert.doesNotMatch(app, /id="nsFreeBox" checked/);
   assert.match(app, /let freeOnly = false;/);
 });
 
-test('ticked keeps only free models for OpenCode and OpenRouter', () => {
-  assert.match(app, /freeOnly && \(agent === 'opencode' \|\| agent === 'openrouter'\) \? c\.models\.filter\(\(m\) => m\.endsWith\(':free'\)\)/);
+test('ticked keeps only free models and unticked keeps only paid models for OpenCode and OpenRouter', () => {
+  assert.match(app, /\(agent === 'opencode' \|\| agent === 'openrouter'\) \? c\.models\.filter\(\(m\) => m\.endsWith\(':free'\) === freeOnly\) : c\.models/);
   assert.match(app, /<select class="nsmodel" id="nsModel" aria-label="Model"><\/select>/);
 });
 
