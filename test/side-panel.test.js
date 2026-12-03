@@ -15,14 +15,15 @@ const text = (t) => [{ type: 'text', text: t }];
 test('prompts, files, links and the last summary come out of the session file', () => {
   const st = emptyState();
   addLine(st, line('user', 'first request, see https://example.test/page.'));
+  addLine(st, line('user', 'look at this @/home/jndoye/.ghosty/uploads/1796286045602-2750f7-Screenshot_2026-12-03_at_09.20.42.jpg'));
   addLine(st, line('assistant', [{ type: 'tool_use', name: 'Edit', input: { file_path: '/home/fake/app/main.js' } }, { type: 'text', text: 'Done.\n\nSummary:\nThe page works.\n\nSTATUS: done' }]));
   addLine(st, line('user', 'second request'));
   addLine(st, line('user', 'This session is being continued; the user said: first request', { isCompactSummary: true }));
   addLine(st, line('user', 'a subagent prompt', { isSidechain: true }));
   addLine(st, 'not json "type":"user"');
   const v = panelView(st, []);
-  assert.deepEqual(v.prompts.map((p) => p.text), ['second request', 'first request, see https://example.test/page.']);
-  assert.deepEqual(v.files.map((f) => [f.path, f.how]), [['/home/fake/app/main.js', 'edited']]);
+  assert.deepEqual(v.prompts.map((p) => p.text), ['second request', 'look at this @/home/jndoye/.ghosty/uploads/1796286045602-2750f7-Screenshot_2026-12-03_at_09.20.42.jpg', 'first request, see https://example.test/page.']);
+  assert.deepEqual(v.files.map((f) => [f.path, f.how]), [['/home/fake/app/main.js', 'edited'], ['/home/jndoye/.ghosty/uploads/1796286045602-2750f7-Screenshot_2026-12-03_at_09.20.42.jpg', 'mentioned']]);
   assert.deepEqual(v.links.map((l) => l.url), ['https://example.test/page']);
   assert.deepEqual(v.summary.lines, ['The page works.']);
 });
