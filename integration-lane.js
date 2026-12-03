@@ -121,13 +121,23 @@ export const INSTALL_CMD = 'npm ci --no-audit --no-fund';
 // home dir and /tmp hidden, node and the repo's git dir read-only, only the worktree, its temp state and the test slots
 // writable, no network for the tests, and the install with --ignore-scripts. Host pids are kept so test-run.js tickets hold.
 export const CLOUD_INSTALL_CMD = `${INSTALL_CMD} --ignore-scripts`;
-export function sandboxCmd(cmd, { bin = 'bwrap', cwd, rw = [], ro = [], home, net = false, nodeDir } = {}) {
+// The python user site (pip --user packages: pytest 9 / pluggy 1.6 on codebox) lives under the hidden /home: without it the sandboxed
+// `python3 -m pytest` fell back to the system pytest 7.2 / pluggy 1.0 and tests/conftest.py failed on `hookimpl(wrapper=True)`
+// (int-1a23c899fe83a9899, 2026-12-03). Bound read-only and put on PYTHONPATH; the real HOME stays hidden. -> path | null
+export function pythonUserSite() {
+  try {
+    const r = spawnSync('python3', ['-c', 'import site;print(site.getusersitepackages())'], { timeout: 10_000, encoding: 'utf8' });
+    const p = r.status === 0 ? r.stdout.trim() : '';
+    return p && path.isAbsolute(p) && fs.existsSync(p) ? p : null;
+  } catch { return null; }
+}
+export function sandboxCmd(cmd, { bin = 'bwrap', cwd, rw = [], ro = [], home, net = false, nodeDir, pySite } = {}) {
   const a = [bin, '--die-with-parent', '--new-session', '--unshare-user', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', ...(net ? [] : ['--unshare-net']),
     '--ro-bind', '/', '/', '--tmpfs', '/home', '--tmpfs', '/tmp', '--proc', '/proc', '--dev', '/dev'];
   for (const p of ['/root', '/run/user']) if (fs.existsSync(p)) a.push('--tmpfs', p);
-  for (const p of [nodeDir, ...ro].filter(Boolean)) a.push('--ro-bind', p, p);
+  for (const p of [nodeDir, pySite, ...ro].filter(Boolean)) a.push('--ro-bind', p, p);
   for (const p of rw.filter(Boolean)) a.push('--bind', p, p);
-  a.push('--setenv', 'HOME', home, '--setenv', 'PATH', `${nodeDir ? `${nodeDir}/bin:` : ''}/usr/local/bin:/usr/bin:/bin`, '--chdir', cwd, 'sh', '-c', cmd);
+  a.push('--setenv', 'HOME', home, ...(pySite ? ['--setenv', 'PYTHONPATH', pySite] : []), '--setenv', 'PATH', `${nodeDir ? `${nodeDir}/bin:` : ''}/usr/local/bin:/usr/bin:/bin`, '--chdir', cwd, 'sh', '-c', cmd);
   return a.map((x) => `'${String(x).replace(/'/g, "'\\''")}'`).join(' ');
 }
 // -> true when the sandbox starts here (bwrap present and user namespaces allowed); a cloud branch never runs without it.
@@ -1471,7 +1481,7 @@ const resolvable = (c) => [...new Set([...c.conventions, ...(c.unionFiles || [])
     const slots = process.env.TEST_SLOT_DIR || path.join(os.tmpdir(), 'mycodebox-test-slots');
     for (const d of [home, state, slots]) fs.mkdirSync(d, { recursive: true });
     const nodeDir = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
-    return (cmd, { net = false } = {}) => sandboxCmd(cmd, { bin: sandboxBin, cwd: wt, rw: [wt, state, home, slots], ro: gc.code === 0 ? [gc.out.trim()] : [], home, net, nodeDir });
+    return (cmd, { net = false } = {}) => sandboxCmd(cmd, { bin: sandboxBin, cwd: wt, rw: [wt, state, home, slots], ro: gc.code === 0 ? [gc.out.trim()] : [], home, net, nodeDir, pySite: pythonUserSite() });
   }
   const readsFile = (id) => { if (!readsCmd()) return null; fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true }); return path.join(dir, 'tmp', `${id}.reads.json`); };
   const withReads = (cmd, wt, rec) => (rec ? `${readsCmd()} ${sq(wt)} ${sq(rec)} -- sh -c ${sq(cmd)}` : cmd);
