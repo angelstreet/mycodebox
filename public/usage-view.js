@@ -325,7 +325,7 @@ export function speedHtml(u, tab, ui) {
   const head = `<div class="uv-th uv-th-sp"><span>Name</span><span class="uv-c">calls</span><span class="uv-c">slow</span><span class="uv-c">median</span><span class="uv-c">avg</span><span class="uv-c">fast</span></div>`;
   // grouped by the agent (the CLI that ran the session), not the model's maker: a Claude Code session may run MiniMax-M3
   const providers = r.providers.map((e) => row(e, e.name, '')).join('') || '<div class="uv-note dim">no measured call</div>';
-  const models = r.models.slice(0, 25).map((e) => row(e, e.name, `via ${e.agent}`)).join('') || '<div class="uv-note dim">no measured call</div>';
+  const models = r.models.slice(0, 25).map((e) => row(e, e.name, `via ${e.agents.join(', ')}`)).join('') || '<div class="uv-note dim">no measured call</div>';
   const left = r.models.length - Math.min(25, r.models.length);
   const note = `<div class="uv-note dim">output ${esc(r.unit)} per API call, request to last token &middot; slow / fast = 10th / 90th percentile &middot; calls under ${esc(String(r.minOutput))} output tokens left out${left > 0 ? ` &middot; ${left} more model${left === 1 ? '' : 's'}` : ''}</div>`;
   return `${sectionStart('speed', 'Output speed', 'tokens per second', isOpen)}${note}

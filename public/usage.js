@@ -154,7 +154,7 @@ export function speedRows(summary, tab = '14d') {
   const g = today ? s.today?.byAgent : s.byAgent;
   const m = today ? s.today?.byModel : s.byModel;
   const o = today ? s.today?.overall : s.overall;
-  const row = (name, e) => ({ name, agent: e.agent || name, calls: num(e.calls), sessions: num(e.sessions), tokens: num(e.tokens),
+  const row = (name, e) => ({ name, agent: e.agent || name, agents: e.agents || [e.agent || name], calls: num(e.calls), sessions: num(e.sessions), tokens: num(e.tokens),
     avg: e.avg, median: e.median, slow: e.slow, fast: e.fast });
   const sort = (a, b) => (b.median ?? 0) - (a.median ?? 0) || (b.calls - a.calls);
   const providers = Object.entries(g || {}).map(([name, e]) => row(name, e)).sort(sort);
