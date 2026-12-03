@@ -1519,7 +1519,7 @@ button.prio{ cursor:pointer; }
 .qst-status.on{ color:var(--accent); }
 .qst-status.crit{ color:var(--waiting); }
 .qst-quota strong{ display:inline-block; min-width:34px; }
-.qst-quota .dim{ font-size:12px; }
+.qst-quota .dim{ font-size:14px; }
 .qst-quota .warn{ color:var(--accent); }
 .qst-quota .crit{ color:var(--waiting); }
 .qst-unified{ min-width:760px; }
