@@ -67,12 +67,31 @@ test('a subscription shows a flat fee and percentage windows', () => {
   assert.match(html, /16%/);         // codex week
 });
 
-test('the row is the value itself, with no bar (owner 2026-12-03)', () => {
+test('the value is the label itself, with no bar (owner 2026-12-03)', () => {
   const html = sheet();
   assert.doesNotMatch(html, /qbar/);                 // no bar anywhere in the sheet
-  // one row: name | value | when
-  assert.match(html, /<span class="qsrow-n">week<\/span><span class="qsrow-p">100%<\/span><span class="qsrow-t dim"/);
-  assert.match(html, /<span class="qsrow-n">spent<\/span><span class="qsrow-p">\$12\.34<\/span>/);
+  // one row: the window, the percentage, the date
+  assert.match(html, /<td class="qst-win">week<\/td><td class="qst-val crit">100%<\/td>/);
+  assert.match(html, /<td class="qst-item">spent<\/td><td class="qst-val ok">\$12\.34<\/td>/);
+});
+
+test('the sheet is a table with a header row (owner 2026-12-03)', () => {
+  const html = sheet();
+  // a subscription table names its columns: the seat, the window, how full it is, when it opens again
+  assert.match(html, /<table class="qst qst-sub">/);
+  assert.match(html, /<th scope="col">Seat<\/th><th scope="col">Window<\/th><th scope="col" class="num">Used<\/th><th scope="col">Resets<\/th>/);
+  // an API table names its own columns: what the row is, what it is worth, what is left of it
+  assert.match(html, /<table class="qst qst-api">/);
+  assert.match(html, /<th scope="col">Item<\/th><th scope="col" class="num">Value<\/th><th scope="col">Detail<\/th>/);
+  // the columns have their own width, so a header never sits over another column
+  assert.match(html, /<colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><\/colgroup>/);
+});
+
+test('the seat of a row is its header, and it spans its own windows', () => {
+  const html = sheet();
+  // the seat cell is a row header, and one seat covers the windows under it
+  assert.match(html, /<td class="qst-seat" role="rowheader" rowspan="2"[^>]*>.*Team joachim.*<\/td>/);
+  assert.match(html, /<td class="qst-seat" role="rowheader"[^>]*>.*Team contact.*<\/td>/);
 });
 
 test('an API row shows dollars, never a percentage', () => {
@@ -103,6 +122,8 @@ test('a blocked account says until when, and keeps the reason in the tooltip', (
   const html = quotaSheetHtml({ quota: q, apiCredit: apiCredit(), now: NOW });
   assert.match(html, /blocked until/);
   assert.match(html, /title="usage limit stop in manager"/);
+  // the notice is a row of the table, under the seat it belongs to, with the reason as its tooltip
+  assert.match(html, /<tr class="qst-mark"><td colspan="4" title="usage limit stop in manager">blocked until Thu 3 Dec 05:00<\/td><\/tr>/);
 });
 
 test('an expired mark is not shown', () => {
@@ -122,7 +143,7 @@ test('the provider chip reads the worst window of that provider', () => {
 test('a plan with no reading yet says so instead of an empty row', () => {
   const html = quotaSheetHtml({ quota: { plans: [{ plan: 'codex', label: 'Codex', price: '20 EUR/month', windows: [], error: 'login expired, open the tool once' }] }, apiCredit: null, now: NOW });
   assert.match(html, /login expired, open the tool once/);
-  assert.match(html, /qsrow na/);
+  assert.match(html, /qst-val na/);
 });
 
 test('an unread API report says it is reading, a failed one says it failed', () => {
@@ -201,8 +222,8 @@ test('an org with a known spend but no percentage is not greyed out', () => {
   const c = apiCredit();
   delete c.orgs[0].usedPercent;
   const html = quotaSheetHtml({ quota: quota(), apiCredit: c, now: NOW });
-  assert.match(html, /qsrow ok">\s*<span class="qsrow-n">spent/);
-  assert.doesNotMatch(html, /qsrow na">\s*<span class="qsrow-n">spent/);
+  assert.match(html, /qst-val ok">\$12\.34/);
+  assert.doesNotMatch(html, /qst-val na">\$12\.34/);
 });
 
 // ---------- suggestion 3: the thresholds live once (public/quota-level.js) ----------
@@ -260,38 +281,38 @@ test('OpenRouter and RunPod get their own provider section', () => {
 
 test('OpenRouter shows the credit left and what was spent', () => {
   const html = quotaSheetHtml({ quota: quota(), credits: credits(), now: NOW });
-  assert.match(html, /<span class="qsrow-n">credit<\/span><span class="qsrow-p">\$7\.50<\/span>/);
-  assert.match(html, /<span class="qsrow-n">spent<\/span><span class="qsrow-p">\$12\.50<\/span><span class="qsrow-t dim">of \$20\.00/);
-  assert.match(html, /<span class="qsrow-n">today<\/span><span class="qsrow-p">\$0\.42<\/span>/);
-  assert.match(html, /<span class="qsrow-n">month<\/span><span class="qsrow-p">\$8\.20<\/span>/);
+  assert.match(html, /<td class="qst-item">credit<\/td><td class="qst-val ok">\$7\.50<\/td>/);
+  assert.match(html, /<td class="qst-item">spent<\/td><td class="qst-val ok">\$12\.50<\/td><td class="qst-when">of \$20\.00<\/td>/);
+  assert.match(html, /<td class="qst-item">today<\/td><td class="qst-val ok">\$0\.42<\/td>/);
+  assert.match(html, /<td class="qst-item">month<\/td><td class="qst-val ok">\$8\.20<\/td>/);
   // the header chip is the money left, so a folded section still answers the question
   assert.match(html, /<span class="qschip ok">\$7\.50 left<\/span>/);
 });
 
 test('a credit that is spent over is red and says so', () => {
   const html = quotaSheetHtml({ quota: quota(), credits: credits({ balance: -0.2, endpoints: [] }), now: NOW });
-  assert.match(html, /<span class="qsrow-n">credit<\/span><span class="qsrow-p">-\$0\.20<\/span><span class="qsrow-t dim">over the limit/);
+  assert.match(html, /<td class="qst-item">credit<\/td><td class="qst-val crit">-\$0\.20<\/td><td class="qst-when">over the limit<\/td>/);
   assert.match(html, /<span class="qschip crit">over<\/span>/);
 });
 
 test('a low credit is amber, a full one is not', () => {
   const low = quotaSheetHtml({ quota: quota(), credits: credits({ balance: 1 }), now: NOW });
-  assert.match(low, /qsrow warn"><span class="qsrow-n">credit/);
+  assert.match(low, /qst-val warn">\$1\.00/);
   assert.match(low, /<span class="qschip warn">\$1\.00 left<\/span>/);
 });
 
 test('RunPod shows the balance, the burn and when it is empty', () => {
   const html = quotaSheetHtml({ quota: quota(), runpod: runpod(), now: NOW });
-  assert.match(html, /<span class="qsrow-n">credit<\/span><span class="qsrow-p">\$12\.34<\/span><span class="qsrow-t dim">prepaid left/);
-  assert.match(html, /<span class="qsrow-n">burn<\/span><span class="qsrow-p">\$0\.750\/h<\/span>/);
-  assert.match(html, /<span class="qsrow-n">empty in<\/span><span class="qsrow-p">16 h<\/span><span class="qsrow-t dim">at this rate/);
+  assert.match(html, /<td class="qst-item">credit<\/td><td class="qst-val ok">\$12\.34<\/td><td class="qst-when">prepaid left<\/td>/);
+  assert.match(html, /<td class="qst-item">burn<\/td><td class="qst-val ok">\$0\.750\/h<\/td>/);
+  assert.match(html, /<td class="qst-item">empty in<\/td><td class="qst-val ok">16 h<\/td><td class="qst-when">at this rate<\/td>/);
 });
 
 test('a RunPod without a key says so, and nothing is invented', () => {
   const html = quotaSheetHtml({ quota: quota(), runpod: { ok: false, noKey: true, error: 'no RunPod key' }, now: NOW });
   assert.match(html, /data-p="runpod"/);
   assert.match(html, /no API key yet/);
-  assert.doesNotMatch(html, /qsrow-p">\$/);      // no number without a reading
+  assert.doesNotMatch(html, /qst-val[^>]*">\$/);      // no number without a reading
 });
 
 test('a failed reading says what failed', () => {
@@ -345,5 +366,5 @@ test('a plan without a reading shows no bar either', () => {
   // the leftover empty bar stub of the old layout: the row is the value, even when there is none
   const html = quotaSheetHtml({ quota: { plans: [{ plan: 'codex', label: 'Codex', error: 'no reading yet', windows: [] }] }, now: NOW });
   assert.doesNotMatch(html, /qbar/);
-  assert.match(html, /<span class="qsrow-n">-<\/span><span class="qsrow-p">\?<\/span>/);
+  assert.match(html, /<td class="qst-win">-<\/td><td class="qst-val na">\?<\/td>/);
 });

@@ -48,15 +48,16 @@ def main():
         checks['providers'] = page.eval_on_selector_all('.qsprov-h b', 'els => els.map(e => e.textContent.trim())')
         checks['subscription_groups'] = page.eval_on_selector_all('.qstag:not(.api)', 'els => els.map(e => e.textContent.trim())')
         checks['api_groups'] = page.eval_on_selector_all('.qstag.api', 'els => els.map(e => e.textContent.trim())')
-        checks['api_money'] = page.eval_on_selector_all('.qsg .qsrow-p', "els => els.map(e => e.textContent.trim()).filter(t => t.includes('$'))")
-        checks['subscription_percent'] = page.eval_on_selector_all('.qsg .qsrow-p', "els => els.map(e => e.textContent.trim()).filter(t => t.endsWith('%'))")
-        checks['bars'] = page.eval_on_selector_all('.qsrow .qbar', 'els => els.length')
+        # each group is a table: the value column is .qst-val (a % for a subscription, a $ for an API spend)
+        checks['api_money'] = page.eval_on_selector_all('.qsg .qst-val', "els => els.map(e => e.textContent.trim()).filter(t => t.includes('$'))")
+        checks['subscription_percent'] = page.eval_on_selector_all('.qsg .qst-val', "els => els.map(e => e.textContent.trim()).filter(t => t.endsWith('%'))")
+        checks['bars'] = page.eval_on_selector_all('.qbar', 'els => els.length')
         # the API spend of the other providers: its own section, its own money
         checks['openrouter_rows'] = page.eval_on_selector_all(
-            '.qsprov[data-p="openrouter"] .qsrow',
+            '.qsprov[data-p="openrouter"] .qst tbody tr',
             'els => els.map(e => e.innerText.replace(/\\s+/g, " ").trim())')
         checks['runpod_rows'] = page.eval_on_selector_all(
-            '.qsprov[data-p="runpod"] .qsrow',
+            '.qsprov[data-p="runpod"] .qst tbody tr',
             'els => els.map(e => e.innerText.replace(/\\s+/g, " ").trim())')
         checks['openrouter_text'] = page.inner_text('.qsprov[data-p="openrouter"]').replace('\n', ' ') if page.query_selector('.qsprov[data-p="openrouter"]') else ''
         checks['runpod_text'] = page.inner_text('.qsprov[data-p="runpod"]').replace('\n', ' ') if page.query_selector('.qsprov[data-p="runpod"]') else ''
