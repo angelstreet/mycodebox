@@ -5,7 +5,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldRefuse, agentFromArgs, DEFAULT_ACTOR, footerInfo, opencodeModelOfArgs } from '../api-extras.js';
+import { shouldRefuse, agentFromArgs, DEFAULT_ACTOR, footerInfo, opencodeModelOfArgs, modelOfArgs, sessionModelOf, isPathLikeModel } from '../api-extras.js';
 
 // --- shouldRefuse: the pure policy assertAgentPane applies in server.js. ---
 
@@ -337,6 +337,53 @@ test('footerInfo: OpenRouter model paths with multiple segments are captured ful
   assert.equal(footerInfo(['  openrouter/x:free']).model, 'openrouter/x:free');
   assert.equal(footerInfo(['  nemotron-3.5-super-vl:free']).model, null);
   assert.equal(footerInfo(['  Opus 5.5 5h 2% wk 0%']).model, 'Opus 5.5');
+});
+
+test('footerInfo: the strict model is never a path', () => {
+  assert.equal(footerInfo(['  Opus 5.5 5h 2% wk 0%']).strict, 'Opus 5.5');
+  assert.equal(footerInfo(['  ✦ M3']).strict, 'M3');
+  assert.equal(footerInfo(['  gpt-6.1-sol']).strict, 'gpt-6.1-sol');
+  assert.equal(footerInfo(['  opencode/glm-5.3']).strict, 'opencode/glm-5.3');
+  assert.equal(footerInfo(['  /home/someone/virtualpytest']).strict, null, 'a path is not a model');
+  assert.equal(footerInfo(['  home/someone']).strict, null, 'a user name is not a model');
+  assert.equal(footerInfo(['  home/someone/2024']).strict, null, 'a project path is not a model');
+});
+
+test('modelOfArgs: reads the model flag an agent was started with', () => {
+  assert.equal(modelOfArgs('/home/u/.local/bin/claude --dangerously-skip-permissions --model sonnet some prompt'), 'sonnet');
+  assert.equal(modelOfArgs('claude --model MiniMax-M3 --effort high'), 'MiniMax-M3');
+  assert.equal(modelOfArgs('claude --model=claude-sonnet-4-6'), 'claude-sonnet-4-6');
+  assert.equal(modelOfArgs("opencode -m 'openrouter/deepseek/deepseek-v4.1-flash' --prompt x"), 'openrouter/deepseek/deepseek-v4.1-flash');
+  assert.equal(modelOfArgs('codex -m gpt-6.1-sol'), 'gpt-6.1-sol');
+  assert.equal(modelOfArgs('claude --dangerously-skip-permissions'), null);
+  assert.equal(modelOfArgs(''), null);
+  assert.equal(modelOfArgs(null), null);
+});
+
+test('modelOfArgs: a prompt that mentions a model flag is not a launch flag', () => {
+  assert.equal(modelOfArgs('claude --dangerously-skip-permissions please run --model opus on the repo'), null, 'a word of the prompt is not the model');
+  assert.equal(modelOfArgs('claude --model sonnet'), 'sonnet', 'a family name on a launch flag is the model');
+});
+
+test('sessionModelOf: the model in use, from the launch flag first', () => {
+  assert.equal(sessionModelOf({ args: 'claude --model MiniMax-M3', footerModel: 'Sonnet 5.5' }), 'MiniMax-M3', 'the launched model wins over the footer');
+  assert.equal(sessionModelOf({ args: 'claude --model sonnet', footerModel: 'Sonnet 5.5' }), 'Sonnet 5.5', 'the footer names a family model in full');
+  assert.equal(sessionModelOf({ args: 'claude --model sonnet' }), 'Sonnet');
+  assert.equal(sessionModelOf({ args: 'opencode -m openrouter/deepseek/deepseek-v4.1-flash' }), 'openrouter/deepseek/deepseek-v4.1-flash');
+  assert.equal(sessionModelOf({ footerModel: 'M3' }), 'M3');
+  assert.equal(sessionModelOf({ footerModel: '/home/someone' }), null, 'a path is never a model');
+  assert.equal(sessionModelOf({}), null);
+});
+
+test('isPathLikeModel: a path is not a model', () => {
+  assert.equal(isPathLikeModel('/home/someone/virtualpytest'), true);
+  assert.equal(isPathLikeModel('home/someone'), true);
+  assert.equal(isPathLikeModel('./src/server.js'), true);
+  assert.equal(isPathLikeModel('~/virtualpytest'), true);
+  assert.equal(isPathLikeModel('openrouter/nvidia/nemotron-3.5-super-vl:free'), false);
+  assert.equal(isPathLikeModel('MiniMax-M3'), false);
+  assert.equal(isPathLikeModel('Sonnet 5.5'), false);
+  assert.equal(isPathLikeModel(''), true);
 });
 
 test('opencodeModelOfArgs: reads the -m model flag from an opencode process command line', () => {
