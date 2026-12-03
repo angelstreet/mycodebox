@@ -43,6 +43,7 @@ import { isOwnersTurn, unattachedAsks, shownState } from '/ask-model.js';
 import { askSummary, askLine, askOptionButtonsHtml, wireAskOptions } from '/manager-ask.js';
 import { parkedRowsHtml, parkedNoteHtml, undeliveredRowsHtml } from '/parked-view.js';
 import { tileHeadHtml, needsModel, deployModel, deployRowsHtml, integrationModel, integrationRowsHtml, testingModel, testingRowsHtml, leaseModel, leaseRows, leaseRowsHtml, suggestionsModel, inProject, projectBarHtml } from '/status-tiles.js';
+import { groupBugs, bugsTileModel, bugsTileRowsHtml, bugsViewHtml } from '/bugs-view.js';
 import { reloadGuard } from '/sw-update.js';
 import { buildStep } from '/build-reload.js';
 import { listHtml, detailHtml, newFormHtml, scorecardHtml } from '/tasks-view.js';
@@ -1861,10 +1862,46 @@ function renderTestBar() {
   syncAlertRowVisibility();
 }
 
-renderIntegBar(); renderTestBar(); renderDeployBanner(); renderLeaseBar();   // the idle tiles are drawn before the first data
-fetchIntegration(); fetchTesting();
+// ---------- Bugs tile: open found-bug reports per project (GET /api/bugs is the store; grouped in the browser) ----------
+function bugSessions() {
+  const out = {};
+  for (const s of state.sessions || []) {
+    const st = state.status?.[s.name];
+    const v = st?.project || st?.repo || st?.cwd || '';
+    if (v) out[s.name] = v;
+  }
+  return out;
+}
+function bugGroups() { return groupBugs(state.bugs?.bugs || [], { sessions: bugSessions() }); }
+async function fetchBugs() {
+  if (document.hidden || isPhone()) return;   // the phone hides the tile row; the Bugs page fetches when it is opened
+  try {
+    const r = await fetch('/api/bugs?state=open&limit=5000');
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    state.bugs = { bugs: Array.isArray(j.bugs) ? j.bugs : [], error: null };
+  } catch (err) { state.bugs = { bugs: state.bugs?.bugs || [], error: err.message }; }
+  renderBugBar();
+}
+function renderBugBar() {
+  const el = $('#bugBar');
+  if (!el) return;
+  const had = (state.bugs?.bugs || []).length;
+  const m = bugsTileModel(bugGroups(), { error: had ? null : state.bugs?.error || null });
+  if (el.dataset.key === m.key) return;
+  el.dataset.key = m.key;
+  el.className = `tile bug${m.idle ? ' idle' : ''}${m.hot ? ' hot' : ''}`;
+  el.innerHTML = tileHeadHtml({ count: m.count, title: m.title, line: m.line, meta: m.meta, idle: m.idle });
+  setTilePop(el, m.idle ? null : () => bugsTileRowsHtml(m.rows), (pop) => {
+    for (const b of pop.querySelectorAll('[data-bg-project], [data-bg-all]')) b.onclick = () => { closeTilePop(); openBugsView(b.dataset.bgProject || null); };
+  });
+  syncAlertRowVisibility();
+}
+renderIntegBar(); renderTestBar(); renderDeployBanner(); renderLeaseBar(); renderBugBar();   // the idle tiles are drawn before the first data
+fetchIntegration(); fetchTesting(); fetchBugs();
 setInterval(() => { fetchIntegration(); fetchTesting(); }, 15000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { fetchIntegration(); fetchTesting(); } });
+setInterval(fetchBugs, 60000);   // the open list is the whole ledger: once a minute, not with the lane poll
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { fetchIntegration(); fetchTesting(); fetchBugs(); } });
 
 // a small panel with the manager's open questions for one session: the text, what it recommends, the options to tap.
 // Its own id (not #attnPop): the strip redraws after each answer and must not close it before the next one.
@@ -5137,6 +5174,43 @@ async function openIntegrationView(focus = null) {
   });
 }
 $('#integrationBtn').onclick = openIntegrationView;
+// ----- Bugs (⋮ menu, /?bugs=1): GET /api/bugs?state=open. public/bugs-view.js groups that live list per project. -----
+function openBugsView(focus = null) {
+  openSheet('Bugs', ({ body, foot, close }) => {
+    body.closest('.sheet').classList.add('history');
+    foot.classList.remove('hidden');
+    foot.innerHTML = '<button class="sbtn" data-a="refresh">refresh</button><span class="grow"></span><button class="sbtn" data-a="close">close</button>';
+    const v = { showIdeas: false, focus: typeof focus === 'string' ? focus : '' };
+    const paint = () => {
+      const data = state.bugs;
+      if (!data) { body.innerHTML = '<div class="sheet-empty">loading…</div>'; return; }
+      if (data.error && !(data.bugs || []).length) { body.innerHTML = `<div class="sheet-empty">${escapeHtml(data.error)}</div>`; return; }
+      body.innerHTML = bugsViewHtml(bugGroups(), { showIdeas: v.showIdeas });
+      if (v.focus) body.querySelector(`[data-project="${CSS.escape(v.focus)}"]`)?.scrollIntoView({ block: 'start' });
+    };
+    const load = async () => {
+      try {
+        const r = await fetch('/api/bugs?state=open&limit=5000');
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        state.bugs = { bugs: Array.isArray(j.bugs) ? j.bugs : [], error: null };
+      } catch (err) { state.bugs = { bugs: state.bugs?.bugs || [], error: err.message }; }
+      renderBugBar();
+      if (body.isConnected) paint();
+    };
+    foot.onclick = (e) => { const a = e.target.closest('[data-a]')?.dataset.a; if (a === 'close') close(); else if (a === 'refresh') load(); };
+    body.addEventListener('click', (e) => {
+      if (e.target.closest('[data-bg-ideas]')) { v.showIdeas = !v.showIdeas; v.focus = ''; paint(); return; }
+      const jump = e.target.closest('[data-bg-jump]');
+      if (jump) { body.querySelector(`[data-project="${CSS.escape(jump.dataset.bgJump)}"]`)?.scrollIntoView({ block: 'start' }); return; }
+      const open = e.target.closest('[data-bg-open]');
+      if (open) { e.preventDefault(); close(); openCard(open.dataset.bgOpen); }
+    });
+    paint();
+    load();
+  });
+}
+$('#bugsBtn').onclick = () => openBugsView();
 // ----- Voice mode (⋮ menu, or /?voice=1 from the notification's "Speak it"): voice-view.js is loaded when first opened -----
 async function openVoiceMode() {
   try {
@@ -6783,6 +6857,7 @@ if ('serviceWorker' in navigator) {
   if (new URLSearchParams(location.search).get('cloud')) openCloudView();
   if (['usage-page', 'usage'].some((k) => new URLSearchParams(location.search).get(k))) openUsagePage();   // /?usage=1 is the documented alias
   if (new URLSearchParams(location.search).get('integration')) openIntegrationView();
+  if (new URLSearchParams(location.search).get('bugs')) openBugsView();
   if (new URLSearchParams(location.search).get('voice')) openVoiceMode();
   const openPlat = ['platforms', 'deploys'].some((k) => new URLSearchParams(location.search).get(k));
   const view = new URLSearchParams(location.search).get('view');

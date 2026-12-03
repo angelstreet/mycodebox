@@ -76,6 +76,9 @@
     <button class="icon-btn" id="integrationBtn" aria-label="Integration" title="Integration: the merge queue per repo, the running step, recent results">
       <i data-icon="git-branch" data-size="17"></i>
     <span class="ml">Integration</span></button>
+    <button class="icon-btn" id="bugsBtn" aria-label="Bugs" title="Bugs: open found-bug reports per project, and how many are blocking">
+      <i data-icon="bug" data-size="17"></i>
+    <span class="ml">Bugs</span></button>
     <button class="icon-btn" id="historyBtn" aria-label="History" title="History: every session, when it ran, active time, tokens and cost">
       <i data-icon="history" data-size="17"></i>
     <span class="ml">History</span></button>
@@ -168,6 +171,7 @@
     <div class="tile in idle" id="integBar"></div>
     <div class="tile ts idle" id="testBar"></div>
     <div class="tile ls idle" id="leaseBar"></div>
+    <div class="tile bug idle" id="bugBar"></div>
   </div>
 
   <nav id="tabs" class="tabs" aria-label="Sessions"></nav>

@@ -9,10 +9,10 @@ import { nameDevices, shortResource } from '../public/platforms.js';
 
 const pub = join(dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
-test('index.html holds the six tiles in order, app.js imports the builders, the service worker caches them', () => {
+test('index.html holds the tiles in order, app.js imports the builders, the service worker caches them', () => {
   const html = readFileSync(join(pub, 'index.html'), 'utf8');
   const ids = [...html.matchAll(/class="tile [a-z]+ idle" id="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ['attention', 'suggBar', 'deployBanner', 'integBar', 'testBar', 'leaseBar']);
+  assert.deepEqual(ids, ['attention', 'suggBar', 'deployBanner', 'integBar', 'testBar', 'leaseBar', 'bugBar']);
   assert.match(readFileSync(join(pub, 'app.js'), 'utf8'), /from '\/status-tiles\.js'/);
   assert.match(readFileSync(join(pub, 'sw.js'), 'utf8'), /'\/status-tiles\.js'/);
 });
