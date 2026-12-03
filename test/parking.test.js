@@ -39,6 +39,9 @@ test('resumeCommand reuses the launch command, model and remote-control, then --
   // a name-less record (old entries) and a base that already sets Remote Control add nothing
   assert.equal(resumeCommand({ base, args: 'claude', sessionId: 'abc' }), 'claude --dangerously-skip-permissions --resume abc');
   assert.equal(resumeCommand({ base: 'claude --remote-control', args: 'claude', name: 'n', sessionId: 'abc' }), 'claude --remote-control --resume abc');
+  // the unified move forwards its selected effort; a bad level is refused, never typed
+  assert.equal(resumeCommand({ base, args: 'claude', name: 'n', sessionId: 'abc', effort: 'high' }), "claude --dangerously-skip-permissions --effort high --remote-control 'n' -n 'n' --resume abc");
+  assert.throws(() => resumeCommand({ base, args: 'claude', sessionId: 'abc', effort: 'extreme' }), /invalid effort/);
 });
 
 test('leasesOfSession matches by session or Claude name, ignores others', () => {

@@ -13,15 +13,14 @@ function rig({ busy = false, failStop = false, failStart = false, failVerify = f
   const log = [];
   let procs = [{ processId: 'p1', seat: 'claude:seat-a' }];
   let busyVal = busy;
-  let restores = 0, starts = 0, deliveries = 0;
+  let restores = 0, starts = 0;
   const effects = {
     isBusy: async () => { log.push('busy'); return busyVal ? 'working' : null; },
     identity: async () => { log.push('identity'); return procs[0] ? { ...procs[0] } : null; },
-    collectRecovery: async () => { log.push('collect'); return { goal: 'keep me', pendingInputs: [{ keys: 'pending input' }] }; },
+    collectRecovery: async () => { log.push('collect'); return { goal: 'keep me', pendingInputs: 1 }; },
     stop: async () => { log.push('stop'); if (failStop) throw new Error('synthetic stop failure'); if (!keepSource) procs = []; },
     start: async (_s, target) => { log.push('start'); starts += 1; if (failStart) throw new Error('synthetic start failure'); procs = [{ processId: startProc, seat: target.id, conversationId: 'same-conversation' }]; return { processId: startProc, conversationId: 'same-conversation' }; },
     verify: async () => { log.push('verify'); if (failVerify) return { ok: false, reason: 'not attached' }; return { ok: true, seat: 'claude:seat-b', processId: startProc }; },
-    deliverInput: async () => { log.push('deliver'); deliveries += 1; return { delivered: 1 }; },
     snapshot: async () => ({ processes: procs.map((p) => ({ ...p })) }),
     restore: async () => { log.push('restore'); restores += 1; if (restoreOk) { procs = [{ processId: 'p1', seat: 'claude:seat-a' }]; return { ok: true }; } return { ok: false, reason: 'source unavailable' }; },
   };
@@ -29,7 +28,7 @@ function rig({ busy = false, failStop = false, failStart = false, failVerify = f
   return {
     dir, file, tx, log, effects,
     setBusy: (v) => { busyVal = v; }, setProcs: (v) => { procs = v; }, procs: () => procs,
-    counts: () => ({ restores, starts, deliveries }),
+    counts: () => ({ restores, starts }),
   };
 }
 
@@ -59,15 +58,15 @@ test('happy native move: stop, start, verify, one input delivery, revision commi
   assert.equal(out.ok, true);
   assert.equal(out.state, 'committed');
   assert.equal(out.revision, 1);
-  assert.equal(out.inputDelivered, true);
-  assert.deepEqual(e.log.filter((x) => x !== 'busy'), ['identity', 'collect', 'stop', 'start', 'verify', 'deliver']);
+  assert.deepEqual(out.inputHandover, { owner: 'send-queue', pending: 1 });
+  assert.deepEqual(e.log.filter((x) => x !== 'busy'), ['identity', 'collect', 'identity', 'stop', 'start', 'verify']);
   const rec = e.tx.view('task');
   assert.equal(rec.state, 'committed');
   assert.equal(rec.resultRevision, 1);
   assert.equal(rec.source.processId, 'p1');
   assert.equal(rec.target.processId, 'p2');
   assert.equal(rec.history.map((h) => h.state).join(','), 'requested,stopping,starting,verifying,committed');
-  assert.deepEqual(e.counts(), { restores: 0, starts: 1, deliveries: 1 });
+  assert.deepEqual(e.counts(), { restores: 0, starts: 1 });
 });
 
 test('same-target and dry-run are no-ops and write nothing', async () => {
@@ -112,7 +111,6 @@ test('busy session parks the move at waiting-idle and retry finishes it once', a
   assert.equal(out.state, 'committed');
   assert.equal(out.revision, 1);
   assert.equal(e.counts().starts, 1);
-  assert.equal(e.counts().deliveries, 1);
 });
 
 test('idempotent repeat returns the same result with no new effects', async () => {
@@ -124,7 +122,6 @@ test('idempotent repeat returns the same result with no new effects', async () =
   assert.equal(b.state, 'committed');
   assert.equal(b.revision, a.revision);
   assert.equal(e.log.length, before);
-  assert.equal(e.counts().deliveries, 1);
 });
 
 test('stop failure restores the source and never starts a target', async () => {
@@ -134,7 +131,7 @@ test('stop failure restores the source and never starts a target', async () => {
   assert.equal(out.state, 'rolled-back');
   assert.equal(out.restored, true);
   assert.equal(e.counts().starts, 0);
-  assert.equal(e.counts().restores, 1);
+  assert.equal(e.counts().restores, 0, 'a still-present source is verified, not resumed');
   assert.equal(e.tx.revisionOf('task'), 0);
 });
 
@@ -215,4 +212,77 @@ test('after restart, a second request sees the committed revision and a rerun do
   assert.equal(next.ok, true);
   assert.equal(next.revision, 2);
   assert.ok(TERMINAL.has(reloaded.view('task').state));
+});
+
+test('a failed move replays honestly and an idempotency key is bound to its payload', async () => {
+  const e = rig({ failStart: true, restoreOk: false });
+  const first = await e.tx.request(req());
+  assert.equal(first.ok, false);
+  assert.equal(first.state, 'failed');
+  const before = e.log.length;
+  const again = await e.tx.request(req());
+  assert.equal(again.ok, false);
+  assert.equal(again.idempotent, true);
+  assert.equal(again.state, 'failed');
+  assert.match(again.error, /synthetic start failure/);
+  assert.equal(e.log.length, before);
+  await assert.rejects(() => e.tx.request(req({ to: 'claude:seat-c' })), (err) => err.reason === 'idempotency-mismatch');
+});
+
+test('cancel reverses a waiting move before any side effect', async () => {
+  const e = rig({ busy: true });
+  await e.tx.request(req());
+  const out = await e.tx.cancel({ session: 'task', idempotencyKey: 'idem-1' });
+  assert.equal(out.ok, true);
+  assert.equal(out.state, 'rolled-back');
+  assert.equal(out.cancelled, true);
+  assert.equal(e.tx.isActive('task'), false);
+  assert.equal(e.counts().starts, 0);
+});
+
+test('retryWaiting retries only parked moves and revalidates the source', async () => {
+  const e = rig({ busy: true });
+  await e.tx.request(req());
+  assert.equal(e.tx.isActive('task'), true);
+  e.setBusy(false);
+  const out = await e.tx.retryWaiting();
+  assert.equal(out.length, 1);
+  assert.equal(out[0].state, 'committed');
+  assert.equal(e.tx.isActive('task'), false);
+});
+
+test('a source that changed while parked is never stopped for the old move', async () => {
+  const e = rig({ busy: true });
+  await e.tx.request(req());
+  e.setProcs([{ processId: 'p3', seat: 'claude:seat-b' }]);
+  e.setBusy(false);
+  const out = await e.tx.retry({ session: 'task', idempotencyKey: 'idem-1' });
+  assert.equal(out.ok, false);
+  assert.equal(out.code, 'source-changed');
+  assert.equal(e.counts().starts, 0);
+  assert.equal(e.counts().restores, 0);
+});
+
+test('the selected model and effort reach the start effect', async () => {
+  const e = rig();
+  let seen = null;
+  const tx = createMoveTransaction({ file: e.file, now: () => NOW, effects: { ...e.effects,
+    start: async (_s, target) => { seen = target; return { processId: 'p2' }; } } });
+  const out = await tx.request(req({ model: 'sonnet', effort: 'high', plan: { target: { id: 'claude:seat-b', model: 'sonnet', effort: 'high' } } }));
+  assert.equal(out.ok, true);
+  assert.equal(seen.model, 'sonnet');
+  assert.equal(seen.effort, 'high');
+  assert.equal(tx.view('task').request.model, 'sonnet');
+  assert.equal(tx.view('task').request.effort, 'high');
+});
+
+test('an injected shared lock is used and a rejection does not poison later operations', async () => {
+  const e = rig();
+  let locks = 0;
+  const lock = async (_s, fn) => { locks += 1; return fn(); };
+  const tx = createMoveTransaction({ file: e.file, effects: e.effects, now: () => NOW, lock });
+  await assert.rejects(() => tx.request(req({ expectedRevision: 9 })), /stale revision/);
+  const out = await tx.request(req({ expectedRevision: 0 }));
+  assert.equal(out.ok, true);
+  assert.ok(locks >= 2);
 });
