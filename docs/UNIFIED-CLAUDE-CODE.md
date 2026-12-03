@@ -1,8 +1,10 @@
 # Unified Claude Code seats: implementation status
 
-The shipped part of [the plan](tasks/TASK-unified-claude-code-plan.md): one registry of eight target seats, a safe
-move route with a durable journal, and provider capability reporting. **The feature is off by default**; no existing
-session, account-rotation, park/resume, manager or judge path reads it, and no provider was probed.
+The shipped implementation in [the plan](tasks/TASK-unified-claude-code-plan.md) has one registry of eight target
+seats, a safe move route with a durable journal, and provider capability reporting. The code default remains off;
+the live registry currently enables the feature. A live `/api/providers` check on 2026-12-03 found six locally
+selectable seats and two gaps. “Ready” below means the local login/key/bridge check passes; it is not proof of a real
+provider response or full acceptance.
 
 ## What is in the tree
 
@@ -21,6 +23,9 @@ session, account-rotation, park/resume, manager or judge path reads it, and no p
   move (HTTP 202) is reported, never claimed done. Off by default, so the legacy account sheet is unchanged.
 - Tests: `test/unified-seats.test.js`, `test/move-transaction.test.js`, `test/unified-routes.test.js`,
   `test/unified-selector-ui.test.js`.
+- This change adds key-backed Anthropic-compatible endpoint launches for MiniMax Coding Plan, and gives both Anthropic
+  API seats explicit per-session API-key executors. The MiniMax key is read from its protected key file inside the child
+  shell; the key is not embedded in tmux command text or settings JSON. The seat stays off by default.
 
 State: `$GHOSTY_STATE_DIR/unified-sessions.json` (registry) and `$GHOSTY_STATE_DIR/unified-moves.json` (journal). Both
 are absent by default; a missing registry means `enabled: false`.
@@ -30,8 +35,10 @@ credential reference plus a verified route; the move forwards and verifies `--mo
 returns the original failure and a changed payload is `idempotency-mismatch`; waiting moves have `retry`/`cancel` and a
 five-second retry sweep with source revalidation; the send queue is the single input owner and holds while a move is
 active; the move, legacy account swap, park/resume and auto-park share one session gate; rollback verifies the original
-identity and never counts a live target as restored; MiniMax/OpenCode Go billing is `unknown`. The feature remains off
-live; `/api/providers` on the deployed revision reports `enabled: false` and all eight seats.
+identity and never counts a live target as restored; at that point MiniMax/OpenCode Go billing was `unknown`. Billing
+is `metered` for Anthropic API, `subscription` for native Claude, Codex, OpenCode Go and the dedicated MiniMax Coding
+Plan path; unknown usage/cost remains unknown. The MiniMax launcher is implemented, but its provider has not been
+live-probed.
 
 ## The eight seats, as the registry reports them
 
@@ -40,16 +47,18 @@ live; `/api/providers` on the deployed revision reports `enabled: false` and all
 | `claude:seat-a` | native (account `default`) | subscription | `ready` (default account has a login) |
 | `claude:seat-b` | native (account `team1`) | subscription | `ready` (team1 is logged in) |
 | `claude:seat-c` | native (account `team2`) | subscription | `ready` (team2 is logged in) |
-| `anthropic-api:seat-a` | gateway (ref `anthropic-key:api1`) | metered | `blocked`: no per-session gateway executor in this build |
-| `anthropic-api:seat-b` | gateway (ref `anthropic-key:api2`) | metered | `blocked`: no per-session gateway executor in this build |
-| `minimax:main` | legacy | **unknown** | `legacy`: the MiniMax CLI is kept, not a unified seat |
-| `codex:main` | legacy | subscription | `legacy`: the Codex CLI is kept, not a unified seat |
-| `opencode-go:main` | legacy | **unknown** | `legacy`: the OpenCode CLI is kept, not a unified seat |
+| `anthropic-api:seat-a` | gateway (`anthropic-api-key`) | metered | `ready` on live registry; key file present; live response not acceptance-tested |
+| `anthropic-api:seat-b` | gateway (`anthropic-api-key`) | metered | `blocked` on live registry: seat disabled; default `api2` file absent; a previously tried alternate key was not accepted for billing |
+| `minimax:main` | gateway (`anthropic-compatible-key`) | subscription | `blocked` on live registry before this change: legacy; MiniMax key file absent |
+| `codex:main` | gateway (`claude-code-proxy`) | subscription | `ready` on live registry; live response not acceptance-tested |
+| `opencode-go:main` | gateway (`claude-code-proxy`) | subscription | `ready` on live registry; live response not acceptance-tested |
 
-A seat whose `enabled` is false stays `disabled`; `moveOptions` lists it with its reason rather than hiding it. A
-metered target needs `allowMetered: true` **and** a dashboard-origin request. A gateway seat is always `blocked` here:
-a credential reference and a verified route are configuration, not an executor, so this build refuses to launch one
-under a gateway label. MiniMax and OpenCode Go report billing `unknown` rather than guessing a plan.
+A seat whose `enabled` is false stays disabled; `moveOptions` lists it with its reason rather than hiding it. A metered
+target needs `allowMetered: true` and a dashboard-origin request. The API seats use independent key references
+(`api1` and `api2`) and Claude Code's API-key helper. MiniMax uses its documented Anthropic-compatible endpoint at
+`https://api.minimax.io/anthropic`, bearer-token auth from `~/.config/anthropic/minimax.key`, and the documented
+`MiniMax-M4[1m]` model. Its default remains disabled until its credential is installed and live acceptance passes.
+Codex and OpenCode Go use their bridge-owned credentials; each is a different provider seat/model selection.
 
 ## Move semantics (native, proven path)
 
@@ -73,23 +82,23 @@ Write `$GHOSTY_STATE_DIR/unified-sessions.json`, for example:
 { "enabled": true, "seats": { "claude:seat-a": { "enabled": true }, "claude:seat-b": { "enabled": true } } }
 ```
 
-Credential references look like `anthropic-key:api1` (a file at `~/.config/anthropic/api1.key`) or `env:NAME`. A raw
-credential value in the config is dropped and reported as a warning.
+Credential references look like `anthropic-key:api1` (a file at `~/.config/anthropic/api1.key`) or `env:NAME`. The
+default API B reference is `anthropic-key:api2`; MiniMax uses `anthropic-key:minimax`. Store each key in its own protected
+file. A raw credential value in the config is dropped and reported as a warning. Keep API seats disabled unless the
+owner has authorized their metered use.
 
 ## Not done here (concrete blockers, no seat silently omitted)
 
-- **Three of eight seats are ready now**: the three Claude subscriptions (`claude:seat-a/b/c`) report `ready` with
-  executor `native-claude-resume`; the accounts and their logins already exist on the box. Live acceptance of all eight
-  seats has not run: it needs a separate deployed revision, an independent tester, and the owner's confirmation for the
-  account/credential actions below.
-- **`anthropic-api:seat-a` / `seat-b`**: an interactive-capable Anthropic API key (or an owner decision on an
-  Anthropic-compatible gateway) and a route-verification probe; this build has neither and must not invent them.
-- **`minimax:main`, `codex:main`, `opencode-go:main`**: a verified Claude-compatible gateway or translation bridge.
-  `raine/claude-code-proxy` is a candidate that translates Codex and OpenCode Go into an Anthropic-shaped API (MiniMax
-  is not on its provider list); it is not yet evaluated, installed or proven, so the legacy CLIs stay on their paths.
-- **Frontend**: the phase-4 selector ships off by default (merged `5aaf394c4dd8`); its deployed desktop/phone evidence
-  needs the feature switched on (phase 5), which is an operator action, not done here. `/api/providers` and
-  `/move-options` stay JSON-only until then.
+- **Two of eight seats remain unavailable on the live box**: API B is off; its default `api2` file is absent and a
+  previously tried alternate key was not accepted for billing. MiniMax's `minimax` credential file is absent. These
+  account/credential steps require owner authorization; no new provider call or account funding was attempted.
+- **Live provider acceptance remains open for all eight seats.** Local readiness is not a real response, tool call,
+  file operation, billing verification or account-isolation test. Do not send live requests until the owner authorizes
+  the provider usage; a separate tester must run Section 8 on the deployed revision.
+- **Codex/OpenCode Go bridge**: `/api/providers` reports both locally ready, but the prior `UNIFIED-GATEWAY.md` notes
+  contain stale setup blockers. Reconcile them against current live model/access evidence before claiming acceptance.
+- **Frontend**: the selector is enabled by the live registry; deployed desktop/phone evidence and automatic graphical
+  review have not been recorded for this acceptance task.
 - **Manager, judges and batch sessions** are not migrated.
 
 ## Tests
