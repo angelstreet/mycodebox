@@ -23,9 +23,12 @@ export function laneNote(st, claim = '') {
   const word = WORDS[l.state] || l.state;
   return named ? ` · ${word}${at(l)}` : ` · its integration ${word}${at(l)}`;
 }
-// The claim a card shows, with the lane truth beside it. Every card path goes through here: the note must not be lost on the
-// path that shows the session's last sentence (the common one: the STATUS line is often absent from the turn record).
-export const claimWithLane = (claim, st) => `${String(claim ?? '').trim()}${laneNote(st, claim)}`;
+// The claim a card shows and the lane truth beside it, as two pieces: the card cuts the claim with an ellipsis, the truth must
+// not be cut away with it (2026-12-03: the note sat at the end of the line and disappeared on a long one).
+export function claimAndNote(claim, st) {
+  const text = String(claim ?? '').trim();
+  return { claim: text, note: laneNote(st, text) };
+}
 // The same truth as a labelled line for the Needs you detail.
 export function laneDetail(st) {
   const l = st?.waitLane;

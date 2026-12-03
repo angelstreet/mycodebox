@@ -2239,11 +2239,13 @@ ended on `STATUS: waiting: integration int-…` kept that sentence for ever: the
 now carries `waitLane` `{id, state, branch, sha, at}` when the session's claim (its reported wait, its turn's line, its pane's last
 message, its stop's closing text or its last done line) names an integration the lane knows, and the board row and the Needs you
 detail say what became of it (" · merged at 14:03 UTC", " · came back"). A queued or running request adds nothing: the claim is still
-true. The note goes on **every** path that shows a claim (`rowLastLine`), because the turn record often holds no STATUS line and the
+true. The note goes on **every** path that shows a claim (`rowLastParts`), because the turn record often holds no STATUS line and the
 card then shows the session's last sentence — the very line that kept saying "waiting" after the request merged. A claim that names
 another request gets no note (the note is not about that one); a claim that names none gets " · its integration merged at 14:03 UTC".
-Code: `public/lane-note.js`, `public/app.js` (`rowLastLine`), `public/needs-detail.js`, `server.js` (`waitLaneOf`),
-`integration-lane.js` (`brief`), `public/sw.js` (precache). Test: `test/lane-note.test.js`.
+The claim and the note are two pieces of the row (`claimAndNote`, `.claim` + `.lanote`): the claim is cut with an ellipsis, the
+truth is never cut away with it.
+Code: `public/lane-note.js` (`claimAndNote`), `public/app.js` (`rowLastParts`, `setRowLast`), `public/style.css` (`.lanote`),
+`public/needs-detail.js`, `server.js` (`ownLaneOf`), `integration-lane.js` (`brief`), `public/sw.js` (precache). Test: `test/lane-note.test.js`.
 
 ## Files
 
