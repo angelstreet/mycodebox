@@ -279,13 +279,14 @@ export function dockUsageHtml(u) {
   }
   const sub = u.subagents?.tokens;
   parts.push(part('session', fmtTok(u.total.tokens), sub ? `subagents ${fmtTok(sub)}` : '', ` ${tokenUsageLevel(u.total.tokens)}`));
+  parts.push(part('in', fmtTok(u.total.input), ''));
   parts.push(part('out', fmtTok(u.total.output), ''));
   if (u.cachePct != null) parts.push(part('cache', `${u.cachePct}%`, ''));
   const tip = [
     c ? `context window: ${c.used.toLocaleString('en-US')} tokens${c.window ? ` of ${c.window.toLocaleString('en-US')}` : ''}` : '',
     'context is the latest call; session is cumulative across all calls, including repeated cached input and output',
     'session warnings: orange at 10M, red at 50M; context warnings: orange at 70%, red at 85%',
-    `this conversation: fresh input ${fmtTok(u.total.input)} · output ${fmtTok(u.total.output)} · cache read ${fmtTok(u.total.cacheRead)} · cache write ${fmtTok(u.total.cacheWrite)}`,
+    `this conversation: fresh input ${fmtTok(u.total.input)} · cached input ${fmtTok(u.total.cacheRead)} · cache write ${fmtTok(u.total.cacheWrite)} · output ${fmtTok(u.total.output)} · cache read ${fmtTok(u.total.cacheRead)} · cache write ${fmtTok(u.total.cacheWrite)}`,
     u.subagents ? `of which subagents: ${fmtTok(u.subagents.tokens)}` : '',
     u.cachePct != null ? `cache: ${u.cachePct}% of all input tokens were read from the cache` : '',
   ].filter(Boolean).join('\n');
