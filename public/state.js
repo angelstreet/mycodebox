@@ -112,6 +112,16 @@ export function managerReasonOf(status) {
   return a ? `for the manager, not for you: ${a}` : '';
 }
 
+// The badge of a row in the left list: the model the session runs, not the word "claude" (owner 2026-12-03: with the unified
+// seats every session runs Claude Code, so the CLI name says nothing). A pane still on its own CLI (a legacy Codex, MiniMax
+// or OpenCode one) keeps the CLI name, and so does a Claude session whose model is not known yet.
+export function listBadgeLabel(agent, model, agentLabel, max = 12) {
+  const m = String(model || '').trim();
+  if (agent !== 'claude' || !m) return agentLabel || '';
+  const bare = m.includes('/') ? m.slice(m.lastIndexOf('/') + 1) : m;   // "minimax/MiniMax-M3" reads as "MiniMax-M3"
+  return bare.length > max ? `${bare.slice(0, max - 1)}…` : bare;
+}
+
 // A session's full age for the single card's header: "40s", "12m", "3h 05m", "2d 4h 12m".
 export function fmtAge(sec) {
   const t = Math.max(0, Math.floor(sec)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60);
