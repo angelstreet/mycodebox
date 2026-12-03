@@ -24,5 +24,6 @@ test('new sessions show OpenRouter and do not expose a priority control', () => 
   assert.doesNotMatch(app, /id="nsPrio"/);
   assert.doesNotMatch(app, /class="nsmodellabel"/);
   assert.match(app, /class="nsprojectrow"/);
+  assert.match(app, /class="nsmodelrow"><select class="nsmodel"[^>]*><\/select>\s*<label class="nsfree"/);
   assert.match(app, /body: JSON\.stringify\(\{ name, agent, cwd, priority,/);
 });
