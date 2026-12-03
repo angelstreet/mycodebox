@@ -22,8 +22,9 @@ export function fmtUsd(c) {
   return `$${c.toFixed(2)}`;
 }
 // A usage entry's cost, or null when it has turns but none of them could be priced (cost 0 with unpriced > 0).
+// A missing cost (null) is "no price for this", never a measured zero: it is a dash, never $0.
 export function costOrNull(e) {
-  if (!e) return null;
+  if (!e || e.cost == null) return null;
   return e.cost === 0 && e.unpriced > 0 ? null : num(e.cost);
 }
 // True when only some of an entry's turns were priced (the cost is a lower bound).

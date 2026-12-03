@@ -2079,13 +2079,16 @@ in / out / cache r / cache w (`12.3M`). A session row opens that session's card;
 (`http://<tailscale-ip>:3100`, tailnet).
 
 - **All costs are API-equivalent at list prices, not money spent.** The plans are flat subscriptions (Claude Max
-  200 EUR, Codex / ChatGPT Plus 20 EUR, MiniMax 40 EUR per month); each agent row shows its plan and the live 5 h /
-  week quota % from `/api/quota`. MiniMax has no price: cost shows `—` and tokens are shown, never `$0`
-  (`costOrNull()`: cost 0 with unpriced turns = null).
+  200 EUR, Codex / ChatGPT Plus 20 EUR, MiniMax 40 EUR, OpenCode Go 20 EUR per month); each agent row shows its
+  plan and the live 5 h / week quota % from `/api/quota` (OpenCode Go's windows are week and month). MiniMax and
+  OpenCode Go have no list price: cost shows `—` and tokens are shown, never `$0`
+  (`costOrNull()`: cost 0 with unpriced turns, or a missing cost, = null).
 - **Token chip** on every sidebar entry and board row (owner 2026-12-03): the session's tokens over the usage
   window, compact (`12.3M tok`), next to the elapsed time; the tooltip gives the window total and today's split
-  (input / output / cache read / cache write). Nothing to show = nothing shown: a session that never burned a
-  token has no chip, and a summary from an earlier day says "today: unknown" instead of zero. The **cost** chip
+  (input / output / cache read / cache write). Nothing to show = the chip stays empty but keeps its slot, so the
+  row's time and token columns line up from one row to the next (owner 2026-12-03: "reserve space in case we
+  don't have token usage"); a session that never burned a token shows no figure, and a summary from an earlier
+  day says "today: unknown" instead of zero. The **cost** chip
   is gone (`7f7d13a0`, 2026-10-04): cost stays in the Usage view.
 - **`GET /api/usage`**: the summary plus `sessions` = `{ <live tmux name>: { todayCost, todayTokens, todayInput,
   todayOutput, todayCacheRead, todayCacheWrite, todayFresh, totalCost, totalTokens, windowDays, outlier,
