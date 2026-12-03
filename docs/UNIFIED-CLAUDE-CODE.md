@@ -37,9 +37,9 @@ live; `/api/providers` on the deployed revision reports `enabled: false` and all
 
 | Seat | Mode | Billing | Capability in this build |
 |---|---|---|---|
-| `claude:seat-a` | native (account `default`) | subscription | `ready` when that account has a login, else `blocked` |
-| `claude:seat-b` | native (account `team1`) | subscription | `blocked` until the account is configured and logged in |
-| `claude:seat-c` | native (account `team2`) | subscription | `blocked` until the account is configured and logged in |
+| `claude:seat-a` | native (account `default`) | subscription | `ready` (default account has a login) |
+| `claude:seat-b` | native (account `team1`) | subscription | `ready` (team1 is logged in) |
+| `claude:seat-c` | native (account `team2`) | subscription | `ready` (team2 is logged in) |
 | `anthropic-api:seat-a` | gateway (ref `anthropic-key:api1`) | metered | `blocked`: no per-session gateway executor in this build |
 | `anthropic-api:seat-b` | gateway (ref `anthropic-key:api2`) | metered | `blocked`: no per-session gateway executor in this build |
 | `minimax:main` | legacy | **unknown** | `legacy`: the MiniMax CLI is kept, not a unified seat |
@@ -78,12 +78,15 @@ credential value in the config is dropped and reported as a warning.
 
 ## Not done here (concrete blockers, no seat silently omitted)
 
-- **Live acceptance of all eight seats has not run.** It needs a separate deployed revision and an independent tester,
-  and the owner's confirmation for the account/credential actions below.
+- **Three of eight seats are ready now**: the three Claude subscriptions (`claude:seat-a/b/c`) report `ready` with
+  executor `native-claude-resume`; the accounts and their logins already exist on the box. Live acceptance of all eight
+  seats has not run: it needs a separate deployed revision, an independent tester, and the owner's confirmation for the
+  account/credential actions below.
 - **`anthropic-api:seat-a` / `seat-b`**: an interactive-capable Anthropic API key (or an owner decision on an
   Anthropic-compatible gateway) and a route-verification probe; this build has neither and must not invent them.
-- **`minimax:main`, `codex:main`, `opencode-go:main`**: a verified Claude-compatible gateway or translation bridge;
-  until then the legacy CLIs stay supported on their existing paths.
+- **`minimax:main`, `codex:main`, `opencode-go:main`**: a verified Claude-compatible gateway or translation bridge.
+  `raine/claude-code-proxy` is a candidate that translates Codex and OpenCode Go into an Anthropic-shaped API (MiniMax
+  is not on its provider list); it is not yet evaluated, installed or proven, so the legacy CLIs stay on their paths.
 - **Frontend**: the phase-4 selector ships off by default (merged `5aaf394c4dd8`); its deployed desktop/phone evidence
   needs the feature switched on (phase 5), which is an operator action, not done here. `/api/providers` and
   `/move-options` stay JSON-only until then.
