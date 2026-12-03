@@ -323,7 +323,8 @@ export function buildSummary(records, now, days = 14) {
       days: Object.fromEntries([...dm].sort().map(([k, v]) => [k, { cost: Math.round(v.cost * 1e6) / 1e6, total: v.total, unpriced: v.unpriced }])),
     })).sort((a, b) => b.cost - a.cost),
     // token speed (owner 2026-12-03): tokens per second of active time, per provider and per model.
-    // avg = the group's throughput, min / max / median = the spread over its (session, model) pairs.
+    // avg = the mean of the group's (session, model) pair speeds (min <= avg <= max); throughput = the pooled
+    // speed (the group's tokens over its active time).
     speed: buildSpeed(records, now, days),
     outliers: outliers.map((o) => ({ ...o, reason: `${o.ratio}x the ${o.project} median: $${o.costPerHour}/h vs $${o.projectMedianPerHour}/h` })),
   };
