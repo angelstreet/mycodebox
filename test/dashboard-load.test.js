@@ -120,5 +120,6 @@ test('a lane notice parked in the send queue is typed with the dashboard sentenc
 test('server.js reads the dashboard sentence again on both late paths', () => {
   const src = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(src, /refresh: \(e\) => freshDashboardText\(e\.text/);
-  assert.match(src, /deliver: async \(s, e\) => guardedSend\(s, \{[^\n]*await freshDashboardText\(e\.keys\)/);
+  assert.match(src, /deliver: \(s, e\) => withSessionGate\(s, async \(\) => \{/);
+  assert.match(src, /guardedSend\(s, \{[^\n]*await freshDashboardText\(e\.keys\)/);
 });
