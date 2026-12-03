@@ -2028,7 +2028,7 @@ Nothing is ever closed, and a dashboard start is not held. `manager.json` `sessi
 | `USAGE_POLL_MS` / `USAGE_SUMMARY_MS` | `15000` / `60000` | tail cadence / summary cadence |
 | `CLAUDE_PROJECTS_DIR` / `CODEX_SESSIONS_DIR` / `MINIMAX_DB` | under `$HOME` | source locations |
 | `MINIMAX_DEFAULT_MODEL` | `MiniMax-M3` | MiniMax model used only when session-history knows no launch for that cwd/ts |
-| `OPENCODE_DB` | `~/.local/share/opencode/opencode.db` | OpenCode sqlite, read-only. Usage reads only the `message` table (scalar columns via `json_extract`, never text). The reader, last reply and park/resume (`opencode-log.js`) also read `session` and `part`; a pane's session is its `-s <id>`, else the one created right after its process started, else the folder's newest |
+| `OPENCODE_DB` | `~/.local/share/opencode/opencode.db` | OpenCode sqlite, read-only. Usage reads only the `message` table (scalar columns via `json_extract`, never text). The reader, last reply and park/resume (`opencode-log.js`) also read `session` and `part`; a pane's session is its `-s <id>`, else the one created right after its process started (a session created before it belongs to another pane), else the folder's newest |
 | `OPENCODE_METERED_PROVIDERS` | `openrouter,anthropic,openai,google,xai` | providers whose OpenCode `cost` is recorded; others stay unknown (null) |
 | `USAGE_PRICES` | `usage/prices.json` | price table |
 
@@ -4552,9 +4552,19 @@ On a computer (721 px and wider) the single card's header shows how long the ses
 (owner, 2026-12-03: only a Claude session had one, and the Files section stayed empty in every other session, so an attached
 picture was never listed and never clickable): a Claude session file, a Codex rollout, a MiniMax `messages.jsonl`, an OpenCode
 conversation in its own database. It answers `prompts` (the owner's, newest first, without the ones the AI side typed), `files`
-(`sent` / `edited` / `mentioned`), `links` and `summary` (the last `Summary:` block). The first read takes the newest
+(`sent` / `edited` / `mentioned`), `links`, `summary` (the last `Summary:` block) and `questions` (the open questions the
+session asked in its own words). The first read takes the newest
 32 MB, later reads only what was appended; subagent lines and compaction summaries are skipped. An OpenCode conversation is read
 whole from its database (cached 4 s, the reader shares the read); a session with no record here gets empty lists.
+
+**The QUESTIONS section shows the questions the session asked itself** (owner, 2026-12-03: "here is 7 questions and it is not shown
+in the right side panel"). It read only the owner-asks ledger, so a session's own numbered list was invisible unless the manager
+filed it — and the manager was out of credits that day, so it never did, and the section read "No open question." next to seven
+questions on screen. The panel now reads them from the session's own last reply (`public/open-questions.js` `openQuestionsOf`: the
+`**Open questions**` block, its numbered items, the options under an item and the recommended one), so they show whatever the
+manager is doing. The ledger's asks are listed under them, as "From the manager". A question stops being open when the owner replies
+after it, or when a later turn ends (a STATUS line) without asking again. Clicking one shows the reply that asked it
+(`onReply` -> `openAtQuestion`).
 
 `GET /api/manager/session-decisions?session=&limit=100&auto=0` merges `manager-actions.jsonl`, the suggestion-triage and Opus rows of
 `manager-asks.jsonl`, the manager's answers in `suggestions.jsonl` and `accepted-final.jsonl`, `decidedItems()` and the escalations and
@@ -4635,4 +4645,12 @@ other agents keep the `@path` (Claude Code resolves it), and a name inside the p
 Screen reading: working while `esc interrupt` shows; only the rows under the input box's `╹▀▀▀` foot count as a dialog, so a reply
 that quotes "Press Enter to continue" is not "needs you"; an unsent draft is the `┃` rows above that foot, without the model line.
 Not covered: park / resume of an OpenCode session, a transcript reader view and Claude hooks (rules, done check by hook).
+
+**A pane reads its own conversation, not a neighbour's** (owner, 2026-12-03: "here is 7 questions and it is not shown in the right
+side panel"). Seven OpenCode panes shared the `mycodebox` folder, and a pane's session was resolved as "the session created closest
+to the process start" — with a ten-second tolerance on the near side, so the conversation of the pane that had run two seconds
+earlier won over the pane's own. The reader, the last reply and the right panel then showed that other session's prompts and reply:
+the grok-bot pane showed another session's `.html` upload work while its own seven questions were nowhere. Only a session created
+*after* the process started is that pane's (`findOpencodeSession`, `opencode-log.js`); a session created before it belongs to another
+pane. `-s <id>` still wins, and a session resumed by hand (created long before) still falls back to the folder's newest.
 

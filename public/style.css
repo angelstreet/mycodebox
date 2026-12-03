@@ -3330,6 +3330,7 @@ body:has(.main.sp-closed) #dock{ margin-right:46px; }
 #sidePanel summary::before{ content:'\25B8'; } #sidePanel details[open] > summary::before{ content:'\25BE'; }
 #sidePanel summary span{ flex:1; } #sidePanel summary b{ font-weight:400; }
 #sidePanel .sp-none{ padding:4px 12px 12px; color:var(--ink-3); }
+#sidePanel .sp-group{ padding:8px 12px 2px; color:var(--ink-3); font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; }
 #sidePanel .sp-sum{ margin:0; padding:0 12px 12px 28px; line-height:1.45; } #sidePanel .sp-sum li{ margin-bottom:5px; overflow-wrap:anywhere; }
 #sidePanel .sp-it{ display:block; width:100%; text-align:left; background:none; border:0; border-top:1px solid var(--line); color:inherit; font:inherit; padding:7px 12px; cursor:pointer; text-decoration:none; overflow-wrap:anywhere; }
 #sidePanel .sp-it:hover, #sidePanel .sp-dec:hover{ background:rgba(255,255,255,0.04); }

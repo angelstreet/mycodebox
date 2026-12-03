@@ -3755,6 +3755,7 @@ function mountPanel() {
     onJump: jumpToPromptIn,
     asks: (session) => (state.ownerAsks || []).filter((q) => (q.session || '').replace(/^manager:/, '') === session),
     onAsk: (session, q) => openAtQuestion(session, [q]),
+    onReply: (session) => openAtQuestion(session, []),   // the session's own question: show the reply that asked it
     openFile: (session, path) => openFilePanel({ session, path }),
     label: displayName,
   });

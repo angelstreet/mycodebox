@@ -100,6 +100,44 @@ test('a reader with its own record reads only what was appended', async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+// The owner asked why a session's seven questions were not in the right panel (owner 2026-12-03): the panel reads them from the
+// session's own reply, so they show even when nothing was filed in the owner-asks ledger.
+const QUESTIONS = `**Open questions**\n\n1. **Reply backend** — which one to build first?\n   - (a) The local tool.\n   - (b) A webhook service.\n   - (c) Both. **Recommendation: (c).**\n\n2. **Keep the old bot?** — or drop it?\n\nSTATUS: needs-owner: answer open questions 1–2\n`;
+
+test('the panel shows the open questions the session asked in its own words', () => {
+  const st = emptyState();
+  addLine(st, line('assistant', [{ type: 'text', text: QUESTIONS }]));
+  const v = panelView(st, []);
+  assert.equal(v.questions.items.length, 2);
+  assert.equal(v.questions.items[0].what, 'Reply backend — which one to build first?');
+  assert.deepEqual(v.questions.items[0].options.map((o) => o.n), ['a', 'b', 'c']);
+  assert.deepEqual(v.questions.items[0].options.map((o) => o.rec), [false, false, true]);
+});
+
+test('a turn that ends without questions moved on: the old ones are not open any more', () => {
+  const st = emptyState();
+  addLine(st, line('assistant', [{ type: 'text', text: QUESTIONS }]));
+  addLine(st, line('user', 'answer (c)'));
+  addLine(st, line('assistant', [{ type: 'text', text: 'Done.\n\nSTATUS: done — built' }]));
+  assert.equal(panelView(st, []).questions, null);
+});
+
+test('a session with no question block has no questions', () => {
+  const st = emptyState();
+  addLine(st, line('assistant', [{ type: 'text', text: 'All good.\n\nSTATUS: done' }]));
+  assert.equal(panelView(st, []).questions, null);
+});
+
+// The times are compared as dates: "10:00:00Z" is before "10:00:00.295Z", the wrong way round as plain strings.
+test('the owner reply is read by its date, not by the text of the time', () => {
+  const st = emptyState();
+  addLine(st, line('assistant', [{ type: 'text', text: QUESTIONS }], { timestamp: '2030-01-01T10:00:00.295Z' }));
+  addLine(st, line('user', 'the question before, in the same second', { timestamp: '2030-01-01T10:00:00Z' }));
+  assert.equal(panelView(st, []).questions?.items.length, 2, 'a prompt from before the questions does not close them');
+  addLine(st, line('user', 'the answer', { timestamp: '2030-01-01T10:00:05Z' }));
+  assert.equal(panelView(st, []).questions, null, 'a prompt from after them does');
+});
+
 const records = {
   actions: [{ at: '2030-01-01T09:00:00Z', session: 'alpha, beta', kind: 'answer', decision: 'Use the blue one.' }],
   asks: [{ at: '2030-01-01T11:00:00Z', point: 'suggestion-triage', session: 'alpha', n: 2, text: 'add a test', verdict: 'yes', why: 'small and safe' }],
